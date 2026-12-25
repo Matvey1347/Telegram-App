@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { testChannel } from "./channel-fixture";
 import { TrafficBlockV2 } from "./traffic-block-v2";
 import { useChannelText } from "./use-channel-text";
@@ -91,6 +92,22 @@ it("stores excluded channels for the system network and cannot delete it", async
   await click("Save channels");
   expect(actions.onSave).toHaveBeenCalledWith(net, { excludedTelegramChannelIds: ["6", "1"] });
   expect(screen.queryByRole("button", { name: "Delete network" })).toBeNull();
+});
+
+it("says the stored description of the system network in Russian, and keeps a typed one", () => {
+  const about = "All own channels with analytics or financial activity";
+  const inRussian = (description: string) => render(
+    <I18nProvider initialLocale="ru">
+      <NetworkListV2 networks={[network("all", channels.slice(0, 2), { name: "All", isSystem: true, description })]} loading={false} failed={false} saving={false}
+        openId="all" channels={channels} candidates={channels} channelActions={channelActions} {...actions} />
+    </I18nProvider>,
+  );
+  const view = inRussian(about);
+  expect(screen.getByText("Свои каналы, где есть статистика или деньги")).toBeInTheDocument();
+  expect(screen.queryByText(about)).toBeNull();
+  view.unmount();
+  inRussian("Мои главные");
+  expect(screen.getByText("Мои главные")).toBeInTheDocument();
 });
 
 it("hides editing and deleting without the permission", () => {

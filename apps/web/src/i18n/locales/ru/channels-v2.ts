@@ -25,6 +25,7 @@ const channelsV2 = {
   "channelsV2.createNetwork": "Создать сеть",
   "channelsV2.connectAccount": "Подключить аккаунт",
   "channelsV2.allChannels": "Все каналы",
+  "channelsV2.allChannelsAbout": "Свои каналы, где есть статистика или деньги",
   "channelsV2.waitingToJoin": "Ждут вступления",
   "channelsV2.viewRate": "Просмотры",
   "channelsV2.reactionRate": "Реакции",
