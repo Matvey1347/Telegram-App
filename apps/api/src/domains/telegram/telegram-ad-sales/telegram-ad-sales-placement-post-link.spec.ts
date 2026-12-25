@@ -11,7 +11,11 @@ type Placement = {
   deleteAfterHoursSnapshot: number | null;
 };
 type LinkArgs = {
-  where: { id: string; workspaceId: string; managedPostId: null };
+  where: {
+    id: string;
+    workspaceId: string;
+    OR: [{ managedPostId: null }, object];
+  };
   data: {
     managedPostId: string;
     creativeKey?: string | null;
@@ -39,7 +43,7 @@ function world() {
     const free =
       where.id === placement.id &&
       where.workspaceId === placement.workspaceId &&
-      placement.managedPostId === where.managedPostId;
+      placement.managedPostId === where.OR[0].managedPostId;
     if (free) placement.managedPostId = data.managedPostId;
     return Promise.resolve({ count: free ? 1 : 0 });
   });

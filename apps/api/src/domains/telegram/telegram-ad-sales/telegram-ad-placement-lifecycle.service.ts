@@ -25,6 +25,7 @@ export class TelegramAdPlacementLifecycleService {
         telegramChannelId: true,
         scheduledAt: true,
         status: true,
+        managedPostId: true,
         telegramPostId: true,
         deleteAfterHoursSnapshot: true,
         isPermanentSnapshot: true,
@@ -44,23 +45,25 @@ export class TelegramAdPlacementLifecycleService {
     const placements: typeof rows = [];
     for (const row of rows) {
       const placement = withOwnPosts(row);
-      const unlink = {
-        ...(row.managedPost && !placement.managedPost
-          ? { managedPostId: null }
-          : {}),
-        ...(row.telegramPost && !placement.telegramPost
-          ? { telegramPostId: null }
-          : {}),
-      };
-      if (!Object.keys(unlink).length) {
-        placements.push(placement);
-        continue;
+      const { managedPostId, telegramPostId } = placement;
+      if (
+        managedPostId !== row.managedPostId ||
+        telegramPostId !== row.telegramPostId
+      ) {
+        // Such a row stays due for ever: without this the wake would repeat at
+        // once. A link that was replaced meanwhile is left to the next pass.
+        const dropped = await this.prisma.telegramAdSalePlacement.updateMany({
+          where: {
+            id: row.id,
+            managedPostId: row.managedPostId,
+            telegramPostId: row.telegramPostId,
+          },
+          data: { managedPostId, telegramPostId },
+        });
+        if (!dropped.count) continue;
       }
-      // Such a row stays due for ever: without this the wake would repeat at once.
-      await this.prisma.telegramAdSalePlacement.update({
-        where: { id: row.id },
-        data: unlink,
-      });
+      if (placement.managedPost || placement.telegramPost)
+        placements.push(placement);
     }
     let reconciled = 0;
     for (const placement of placements) {

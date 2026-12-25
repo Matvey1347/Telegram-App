@@ -2149,6 +2149,7 @@ describe('TelegramAdSalesService', () => {
         status: TelegramAdPlacementStatus.SCHEDULED,
         managedPostId: 'managed-post-1',
         managedPost: {
+          workspaceId: 'ws-1',
           status: TelegramManagedPostStatus.SCHEDULED,
           scheduledAt,
         },
@@ -2215,7 +2216,7 @@ describe('TelegramAdSalesService', () => {
     const current = makePlacement({
       status: TelegramAdPlacementStatus.SCHEDULED,
       managedPostId: 'managed-post-1',
-      managedPost: { status: TelegramManagedPostStatus.SCHEDULED, scheduledAt },
+      managedPost: { workspaceId: 'ws-1', status: TelegramManagedPostStatus.SCHEDULED, scheduledAt },
       scheduledAt,
       telegramAdProductId: 'old-format',
     });

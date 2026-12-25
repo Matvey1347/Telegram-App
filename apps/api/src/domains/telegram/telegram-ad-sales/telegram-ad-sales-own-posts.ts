@@ -6,11 +6,14 @@ type LinkedPost = { workspaceId: string } | null;
 /**
  * The placement with only the posts of its own workspace. Post links are plain
  * foreign keys, so a wrong one could point at a post of another workspace: such
- * a post must not be shown, counted or changed. Select `workspaceId` of the posts.
+ * a post must not be shown, counted or changed, and its id must not leave either.
+ * Select `workspaceId` of the posts.
  */
 export function withOwnPosts<
   T extends {
     workspaceId: string;
+    managedPostId?: string | null;
+    telegramPostId?: string | null;
     managedPost?: LinkedPost;
     telegramPost?: LinkedPost;
   },
@@ -19,12 +22,19 @@ export function withOwnPosts<
     !!post && post.workspaceId !== placement.workspaceId;
   return {
     ...placement,
-    ...(foreign(placement.managedPost) ? { managedPost: null } : {}),
-    ...(foreign(placement.telegramPost) ? { telegramPost: null } : {}),
+    ...(foreign(placement.managedPost)
+      ? { managedPost: null, managedPostId: null }
+      : {}),
+    ...(foreign(placement.telegramPost)
+      ? { telegramPost: null, telegramPostId: null }
+      : {}),
   };
 }
 
-/** Posts an edit links must be posts of the placement's own channel. */
+/**
+ * Posts an edit links must be posts of the placement's own channel. A link that
+ * stays is not checked again: pass a placement read through `withOwnPosts`.
+ */
 export async function assertOwnPosts(
   prisma: Pick<PrismaService, 'telegramManagedPost' | 'telegramPost'>,
   placement: {

@@ -533,9 +533,11 @@ export async function reconcileSale(
   let dueWorkChanged = false;
   await runBounded(refreshed.placements, 4, async (placement) => {
     const metrics = await operations.reconcilePlacementMetrics(workspaceId, placement.id);
-    const managedPost = await operations.prisma.telegramManagedPost.findFirst({
-      where: { id: placement.managedPostId ?? undefined, workspaceId },
-    });
+    const managedPost = placement.managedPostId
+      ? await operations.prisma.telegramManagedPost.findFirst({
+          where: { id: placement.managedPostId, workspaceId },
+        })
+      : null;
     const updateData: Prisma.TelegramAdSalePlacementUpdateInput = {
       actualViews24h: metrics.actualViews24h,
       actualViews48h: metrics.actualViews48h,

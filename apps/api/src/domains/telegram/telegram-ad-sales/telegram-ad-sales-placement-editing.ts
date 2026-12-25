@@ -423,7 +423,11 @@ export async function createManagedPostFromPlacement(
       // second post.
       onCreated: async (tx, postId) => {
         const linked = await tx.telegramAdSalePlacement.updateMany({
-          where: { id: placementId, workspaceId, managedPostId: null },
+          where: {
+            id: placementId,
+            workspaceId,
+            OR: [{ managedPostId: null }, { managedPost: { workspaceId: { not: workspaceId } } }],
+          },
           data: { managedPostId: postId, ...creative },
         });
         if (linked.count !== 1) throw alreadyLinked();
