@@ -1,6 +1,6 @@
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan } from "@telegram-system/shared";
 import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import "@/components/ui/v2/dialog-test";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -506,6 +506,14 @@ it("explains the move-times limit without suggesting another save", async () => 
   expect(screen.queryByText(/save again to retry/i)).not.toBeInTheDocument();
 });
 
+it("also reports other unconfirmed changes when a move hits the limit", async () => {
+  const onSubmit = vi.fn().mockResolvedValue({ saveReport: { failed: [{ error: "MANAGED_POST_MOVE_TIMES_LIMIT" }, { error: "Telegram did not confirm the edit" }] } });
+  renderDraftPlan(onSubmit);
+  await act(async () => {});
+  fireEvent.click(submitButton());
+  expect(await screen.findByText(/Other channel changes were not confirmed by Telegram/i)).toBeVisible();
+});
+
 it("keeps the deletion deadline when formats arrive after opening the editor", async () => {
   const client = createQueryClient(false);
   const onSubmit = vi.fn().mockResolvedValue(undefined);
@@ -522,6 +530,26 @@ it("keeps the deletion deadline when formats arrive after opening the editor", a
   });
   const slot = onSubmit.mock.calls[0][0].publicationPost.publisherPublications[0].placements[0];
   expect(new Date(slot.deleteAt).getTime() - new Date(slot.scheduledAt).getTime()).toBe(24 * 3_600_000);
+});
+
+it("does not save with placeholder formats from the previous channel set", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false, placeholderData: keepPreviousData } } });
+  client.setQueryData(telegramAdSalesKeys.productsByChannels(["own-1"]), { "own-1": [{ id: "f1", name: "24 hours", deleteAfterHours: 24 }] });
+  const onSubmit = vi.fn();
+  const onUpdateDetails = vi.fn();
+  const tree = (id: string) => <QueryClientProvider client={client}>
+    <CrossPromotionPlanModal open kind="DIRECT_MUTUAL" mode="edit" initial={{ ...savedPlan, status: "ACTIVE", publisherChannelIds: [id], publicationPost: { ...post, formDraft: { ...formDraft, publisherIds: [id] } } } as never}
+      channels={[{ id: "own-1", title: "First" } as never, { id: "own-2", title: "Second" } as never]} networks={[]} loading={false} saving={false}
+      onClose={vi.fn()} onSubmit={onSubmit} onSaveDraft={vi.fn()} onUpdateDetails={onUpdateDetails} />
+  </QueryClientProvider>;
+  const view = render(tree("own-1"));
+  await act(async () => {});
+  view.rerender(tree("own-2"));
+  await act(async () => {});
+  fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+  expect(await screen.findByText(/channel formats are still loading/i)).toBeVisible();
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(onUpdateDetails).not.toHaveBeenCalled();
 });
 
 it.each([["classic", false], ["v2", true]] as const)(

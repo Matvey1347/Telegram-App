@@ -37,7 +37,7 @@ import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
-import { formatsUnavailableMessage, summarizeSaveReport } from "./cross-promotion-save-report";
+import { formatsUnavailableMessage, moveLimitMessage, summarizeSaveReport } from "./cross-promotion-save-report";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
@@ -397,7 +397,7 @@ export function CrossPromotionPlanModal({
     channelId?: string,
   ): Promise<StepProblem | undefined> => {
     const fail = (message: string) => { setError(message); return { message }; };
-    if (placementChannelIds.length && !productsQuery.isSuccess) return fail(formatsUnavailableMessage(productsQuery.isError, i18n?.locale));
+    if (placementChannelIds.length && (!productsQuery.isSuccess || productsQuery.isPlaceholderData)) return fail(formatsUnavailableMessage(productsQuery.isError, i18n?.locale));
     const uniqueLinks = kind === "OWN_CHANNELS" && targets.some((target) =>
       publisherIds.some((id) => Boolean(target.publisherInviteLinks?.[id])));
     const ownPosts = kind === "OWN_CHANNELS"
@@ -588,7 +588,7 @@ export function CrossPromotionPlanModal({
         // same save can be repeated for the rest.
         const report = summarizeSaveReport((saved as { saveReport?: CrossPromotionSaveReport } | undefined)?.saveReport);
         if (report.partial) {
-          problem = fail(report.moveLimit ? i18n?.t("telegramPosts.saveReport.moveLimit") ?? "This post has been moved too many times. Wait for the previous moves to settle." : `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`);
+          problem = fail(report.moveLimit ? i18n?.t(report.otherFailures ? "telegramPosts.saveReport.moveLimitMixed" : "telegramPosts.saveReport.moveLimit") ?? moveLimitMessage(report.otherFailures) : `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`);
           return false;
         }
       }
@@ -687,7 +687,7 @@ export function CrossPromotionPlanModal({
         channels={ownChannels}
         networks={ownNetworks}
         products={productsByChannelId}
-        productsReady={!placementChannelIds.length || productsQuery.isSuccess}
+        productsReady={!placementChannelIds.length || (productsQuery.isSuccess && !productsQuery.isPlaceholderData)}
         bot={{
           connected: Boolean(botQuery.data?.connected),
           importStatus: (target) => target === botFlowTarget ? botFlow.importStatus : "idle",

@@ -665,6 +665,7 @@ const common = {
   "telegramPosts.saveReport.partial":
     "Сохранено, но Telegram не подтвердил {failed} из {total} изменений по каналам. Эти слоты остались со старым временем или текстом; сохраните ещё раз, чтобы повторить.",
   "telegramPosts.saveReport.moveLimit": "Пост переносили слишком много раз. Дождитесь завершения предыдущих переносов.",
+  "telegramPosts.saveReport.moveLimitMixed": "Пост переносили слишком много раз; дождитесь завершения предыдущих переносов. Другие изменения по каналам Telegram не подтвердил.",
   "telegramPosts.errors.crossPromotionPlanBusy":
     "ВП сейчас занят другим сохранением. Повторите через минуту.",
   "telegramPosts.errors.crossPromotionNotSchedulable":

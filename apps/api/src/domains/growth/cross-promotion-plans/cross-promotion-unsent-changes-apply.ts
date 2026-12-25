@@ -64,7 +64,7 @@ export async function applyUnsentChanges(
         'code' in response && response.code === 'TELEGRAM_POST_INVALID_SCHEDULE' &&
         'params' in response && typeof response.params === 'object' && response.params !== null &&
         'reason' in response.params && response.params.reason === MOVE_TIMES_LIMIT;
-      if (limit) logger.warn(`Move refused: ${MOVE_TIMES_LIMIT}`);
+      if (limit) logger.warn(`Move refused: ${MOVE_TIMES_LIMIT} post=${slot.managedPostId} channel=${slot.telegramChannelId}`);
       report.failed.push({ ...slot, action, error: limit ? MOVE_TIMES_LIMIT : UNCONFIRMED[action] });
     }
   };
