@@ -23,7 +23,8 @@ import { useFinanceEditorSubmit } from "./use-finance-editor-submit";
 
 /** What was just saved, for the lists of the Finance page: they return to the page that shows it. */
 export type SavedFinanceRecord =
-  | { kind: "transaction" | "transfer" }
+  | { kind: "transaction" }
+  | { kind: "transfer" }
   | { kind: "category"; category: TransactionCategory; refreshed: TransactionCategory[] };
 
 /**
