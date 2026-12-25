@@ -8,6 +8,7 @@ import { type ChannelSort, channelFigures, sortChannels } from "./channel-figure
 import { type ChannelActions, ChannelMenuV2 } from "./channel-menu-v2";
 import { type ChannelView, ChannelWindowsV2 } from "./channel-windows-v2";
 import styles from "./channels-v2.module.css";
+import { useBrief } from "./use-brief";
 import { useChannelText } from "./use-channel-text";
 
 export function ChannelListV2({ channels, loading, failed, sort, ...actions }: {
@@ -17,7 +18,7 @@ export function ChannelListV2({ channels, loading, failed, sort, ...actions }: {
   sort: ChannelSort;
 } & ChannelActions) {
   const { t, num, subscribers, channels: count } = useChannelText();
-  const [brief, setBrief] = useState(false);
+  const [brief, toggleBrief] = useBrief("channels");
   const [opened, setOpened] = useState<{ id: string; view: ChannelView }>();
   const sorted = useMemo(() => sortChannels(channels, sort), [channels, sort]);
   const total = useMemo(() => {
@@ -34,7 +35,7 @@ export function ChannelListV2({ channels, loading, failed, sort, ...actions }: {
     <>
       <div className={styles.summary}>
         <h2>{total == null ? t("нет данных", "no data") : num(total)} <small>{subscribers(total ?? 0)}, {count(channels.length)}</small></h2>
-        <button type="button" className={styles.link} onClick={() => setBrief(!brief)}>{brief ? t("Подробно", "Detailed") : t("Кратко", "Brief")}</button>
+        <button type="button" className={styles.link} onClick={toggleBrief}>{brief ? t("Подробно", "Detailed") : t("Кратко", "Brief")}</button>
       </div>
       <div className={brief ? undefined : styles.cards}>
         {sorted.map((channel) => brief

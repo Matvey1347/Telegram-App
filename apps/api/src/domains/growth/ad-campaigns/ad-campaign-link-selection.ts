@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { normalizeSelectionIds } from './ad-campaign-advertising-sources';
+import { rememberLinkOwners } from './ad-campaign-effective-windows';
 
 export function selectedPromoIds(dto: {
   promoId?: string | null;
@@ -48,6 +49,13 @@ export async function replaceCampaignInviteLinks(
   campaignId: string,
   inviteLinkIds: string[],
 ) {
+  await rememberLinkOwners(tx, {
+    workspaceId,
+    OR: [
+      { adCampaignId: campaignId, id: { notIn: inviteLinkIds } },
+      { adCampaignId: { not: campaignId }, id: { in: inviteLinkIds } },
+    ],
+  });
   await tx.telegramInviteLink.updateMany({
     where: {
       workspaceId,

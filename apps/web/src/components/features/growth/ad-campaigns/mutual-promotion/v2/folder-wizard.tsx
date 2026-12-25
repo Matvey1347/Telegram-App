@@ -8,7 +8,7 @@ import { telegramChannelNetworksApi, type TelegramChannel } from "@/lib/api";
 import { networkKeys } from "@/lib/query-keys";
 import { DateInput } from "@/components/ui/date-inputs";
 import { TimeInput } from "@/components/ui/time-input";
-import { SegmentedControl } from "@/components/ui/v2/primitives";
+import { SegmentedControl, Select } from "@/components/ui/v2/primitives";
 import { StepWindow, type WindowStep } from "@/components/ui/v2/step-window";
 import { placementLinkName } from "../../placement-link-name";
 import { toPayload, type MutualPromotionFolderFormModal } from "../mutual-promotion-folder-form-modal";
@@ -70,7 +70,8 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
   const shareExpense = () => edit({ bulkExpense: { ...draft.bulkExpense, enabled: true, accountId: accountId || separate[0]?.accountId || accounts[0]?.id || "" } });
   /** Off means nothing is recorded, so expenses of single channels go away too. */
   const dropExpenses = () => edit({ bulkExpense: { ...draft.bulkExpense, enabled: false }, participants: participants.map((item) => ({ ...item, accountId: "", amount: "" })) });
-  const accountOptions = accounts.map((item) => ({ value: item.id, label: item.name }));
+  const accountOptions = [<option key="" value="" hidden>{say("Выбери счёт", "Choose an account")}</option>,
+    ...accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)];
   const linkTitle = (id: string) => placementLinkName({ date: draft.startsDate, partner: resolveFolderDraftTitle(draft) || channelOf(id)?.title || "" });
   const picked = channelOf(picking);
 
@@ -149,8 +150,7 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
           <LabelledInput label={`${say("Сумма", "Amount")}${account ? `, ${account.currency}` : ""}`} inputMode="decimal" placeholder={say("на всех", "for all")} value={totalAmount}
             onChange={(event) => edit({ bulkExpense: { ...draft.bulkExpense, totalAmount: event.target.value.replace(",", ".") } })} />
           <h4 className={styles.title}>{say("Счёт", "Account")}</h4>
-          <SegmentedControl value={accountId} ariaLabel={say("Счёт", "Account")} onChange={(next) => edit({ bulkExpense: { ...draft.bulkExpense, accountId: next } })}
-            options={accountOptions} />
+          <Select value={accountId} aria-label={say("Счёт", "Account")} onChange={(event) => edit({ bulkExpense: { ...draft.bulkExpense, accountId: event.target.value } })}>{accountOptions}</Select>
         </>}
         {separate.length > 0 && <>
           <p className={styles.hint}>{say("Расход записан отдельно по каналам.", "The expense is recorded per channel.")}</p>
@@ -159,8 +159,8 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
             return <div key={item.channelId} className={styles.group}>
               <LabelledInput label={[title, currency].filter(Boolean).join(", ")} inputMode="decimal" value={item.amount}
                 onChange={(event) => editEach({ amount: event.target.value.replace(",", ".") }, item.channelId)} />
-              <SegmentedControl value={item.accountId} ariaLabel={`${say("Счёт", "Account")}: ${title}`} options={accountOptions}
-                onChange={(next) => editEach({ accountId: next }, item.channelId)} />
+              <Select value={item.accountId} aria-label={`${say("Счёт", "Account")}: ${title}`}
+                onChange={(event) => editEach({ accountId: event.target.value }, item.channelId)}>{accountOptions}</Select>
             </div>;
           })}
           <button type="button" className={styles.wide} onClick={shareExpense}>{say("Одна сумма на все каналы", "One amount for all channels")}</button>

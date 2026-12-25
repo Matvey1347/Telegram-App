@@ -545,6 +545,7 @@ export function AdCampaignsTable({
                     joined={row.joined}
                     pending={row.pending}
                     attributed={row.attributed}
+                    narrowed={row.narrowed}
                     left={row.left}
                     moneySettings={moneySettings}
                     kpiStatus={row.kpiStatus}

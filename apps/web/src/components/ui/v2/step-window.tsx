@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isAxiosError } from "axios";
 import { apiErrorMessage } from "@/lib/http/api-client";
 import type { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
@@ -8,6 +8,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ModalDraftPicker } from "../modal-draft-picker";
 import { ExitDialog } from "./exit-dialog";
 import { Button, Modal } from "./primitives";
+import { StepRefusal } from "./step-parts";
 
 export type StepProblem = { stepId?: string; message: string };
 
@@ -88,6 +89,14 @@ function StepContent({ content, navigation }: { content: WindowStep["content"]; 
   return typeof content === "function" ? content(navigation) : content;
 }
 
+function Progress({ questions, index, onOpen }: { questions: string[]; index: number; onOpen: (position: number) => void }) {
+  const ru = useOptionalI18n()?.locale === "ru";
+  return <div role="group" aria-label={ru ? "Шаги" : "Steps"} className="nx-steps">
+    {questions.map((question, i) => <button type="button" key={i} data-on={i <= index || undefined} title={question}
+      aria-current={i === index ? "step" : undefined} aria-label={`${ru ? "Шаг" : "Step"} ${i + 1}`} onClick={() => onOpen(i)} />)}
+  </div>;
+}
+
 function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabled, reviewNote, reviewEnd, drafts, onSubmit, onSaveDraft, dirty,
   startAt, notice, loading, allowCloseWhileLoading, readOnlyReason, hidden }: Props<T>) {
   const ru = useOptionalI18n()?.locale === "ru";
@@ -107,10 +116,10 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   const heading = useRef<HTMLHeadingElement>(null);
   const index = id === null ? steps.length : Math.max(0, steps.findIndex(step => step.id === id));
   const step = steps[index];
-  const error = refused ? step?.validate?.() : failure;
+  const error = refused ? step?.validate?.() : failure, errorId = useId();
   const previousStep = useRef(step?.id);
   const edit = ru ? "Изменить" : "Edit", add = ru ? "Добавить" : "Add";
-  const question = step?.question ?? (ru ? "Всё верно?" : "Review");
+  const review = ru ? "Всё верно?" : "Review", question = step?.question ?? review;
 
   useLayoutEffect(() => {
     if (previousStep.current !== step?.id) {
@@ -173,6 +182,13 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
     go(editing ? undefined : steps.slice(index + 1).find(item => !item.skip));
   }
 
+  /** A progress bar opens any question, but never jumps over an earlier one that still lacks its answer. */
+  function jump(position: number) {
+    const missing = position > index ? steps.slice(0, position).find(item => item.validate?.()) : undefined;
+    go(missing ?? steps[position]);
+    setRefused(!!missing);
+  }
+
   const navigation: StepNavigation = { advance: forward, goTo: stepId => go(allSteps.find(item => item.id === stepId)) };
 
   async function saveDraft() {
@@ -198,7 +214,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       title={title} onClose={close}
       headerAction={<span className="nx-count">{index + 1} {ru ? "из" : "of"} {steps.length + 1}</span>}
       footer={<>
-      {error && <p role="alert" className="mb-2 rounded-xl bg-rose-950 px-3.5 py-2.5 text-sm text-rose-300">{error}</p>}
+      {error && <p id={errorId} role="alert" className="mb-2 rounded-xl bg-rose-950 px-3.5 py-2.5 text-sm text-rose-300">{error}</p>}
       <div className="flex gap-2.5">
         {(index > 0 || editing) && <Button variant="secondary" onClick={() => go(editing ? undefined : steps[index - 1])}>
           {ru ? "Назад" : "Back"}
@@ -211,16 +227,12 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
           {step ? editing ? (ru ? "Готово" : "Done") : step.nextLabel ?? (ru ? "Далее" : "Next") : submitLabel}
         </Button>
       </div></>}>
-      <div role="group" aria-label={ru ? "Шаги" : "Steps"} className="nx-steps">
-        {[...steps, null].map((item, i) => <button type="button" key={item ? "step-" + item.id : "review"}
-          data-on={i <= index || undefined} disabled={i >= index} aria-current={i === index ? "step" : undefined}
-          aria-label={`${ru ? "Шаг" : "Step"} ${i + 1}`} onClick={() => go(item ?? undefined)} />)}
-      </div>
+      <Progress questions={[...steps.map(item => item.question), review]} index={index} onOpen={jump} />
       <h3 ref={heading} tabIndex={-1} className="mb-3 mt-1 text-2xl font-[640] leading-tight tracking-[-.04em] outline-none">{question}</h3>
       {notice}
       {step ? <div key={step.id} onClickCapture={event => {
         if (isEcho()) event.stopPropagation();
-      }}><StepContent content={step.content} navigation={navigation} /></div> : <>
+      }}><StepRefusal value={refused && error ? errorId : null}><StepContent content={step.content} navigation={navigation} /></StepRefusal></div> : <>
         <StepContent content={reviewNote} navigation={{ ...navigation, goTo: stepId => go(allSteps.find(item => item.id === stepId), true) }} />
         {allSteps.map(item => {
           const waiting = item.later && !opened.includes(item.id), action = waiting ? add : edit;
