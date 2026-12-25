@@ -103,17 +103,21 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     return () => body.removeEventListener("scroll", keep);
   }, [root, screen]);
 
+  const payLeads = figures.owed && figures.leads ? overview.onPayLeads : undefined;
+  // Every way out of the deal that does not itself name what is lost goes through `exit`, which asks first.
+  const exits = { close: onClose, "pay-leads": payLeads ?? onClose };
   // Leaving the window drops what waits for «Save» or was typed into an unsent payment, post or time for all, so it is
   // asked first. «Back» keeps the payment and the changes of the deal, and asks about what only this screen holds.
-  const [asking, setAsking] = useState<"" | "close" | "back">("");
+  const [asking, setAsking] = useState<"" | "back" | keyof typeof exits>("");
   const [paymentTyped, setPaymentTyped] = useState(false), [postTypedAt, setPostTypedAt] = useState("");
   if (paymentTyped && !overview.paymentOpen) setPaymentTyped(false);
   if (postTypedAt && postTypedAt !== screen) setPostTypedAt("");
   const held = pending || Boolean(postTypedAt), unsaved = dirty || paymentTyped || held;
-  const leaving = asking === "back" ? held : asking === "close" && unsaved;
+  const leaving = asking === "back" ? held : Boolean(asking) && unsaved;
   if (asking && !leaving) setAsking("");
   useBackGuard(unsaved, () => setAsking("close"));
-  const close = () => unsaved ? setAsking("close") : onClose();
+  const exit = (by: keyof typeof exits) => unsaved ? setAsking(by) : exits[by]();
+  const close = () => exit("close");
   const typingPost = () => { if (sharedPost) setPostTypedAt(screen); };
 
   const back = () => held ? setAsking("back") : leave();
@@ -128,11 +132,10 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     setPayingFrom(view);
     onView("payment-new");
   };
-  const payLeads = figures.owed && figures.leads ? overview.onPayLeads : undefined;
   // One recorded payment closes a regular deal, whatever its currency: only leads are paid in parts.
   const canRecord = Boolean(overview.onCreatePayment) && sale.status !== "CANCELLED" && !overview.freeDeal && 
     (figures.leads || !(figures.received > 0 || figures.foreign.length));
-  const pay = figures.owed && (payLeads || canRecord) && <Button className="w-full" onClick={payLeads ?? newPayment}>
+  const pay = figures.owed && (payLeads || canRecord) && <Button className="w-full" onClick={payLeads ? () => exit("pay-leads") : newPayment}>
     {t(payLeads ? "dealCard.pay.leads" : "dealCard.pay.record")}
   </Button>;
   const save = <Button className="w-full" loading={saving} onClick={() => void overview.onSave()}>{t("dealCard.save")}</Button>;
@@ -167,7 +170,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
         <NewPaymentView overview={overview} onSubmit={overview.onCreatePayment} /></div>}
       <div ref={content} hidden={!root}><DealSummary {...overview} figures={figures} overlaps={overlaps} onView={access.edit ? open : undefined} /></div>
       {children && <NestedWindow>{children}</NestedWindow>}
-      <NestedWindow><ExitDialog open={leaving} drafts={false} onSave={() => undefined} onStay={() => setAsking("")} onDiscard={asking === "back" ? leave : onClose} /></NestedWindow>
+      <NestedWindow><ExitDialog open={leaving} drafts={false} onSave={() => undefined} onStay={() => setAsking("")} onDiscard={asking === "back" ? leave : exits[asking || "close"]} /></NestedWindow>
     </Modal>
   );
 }
