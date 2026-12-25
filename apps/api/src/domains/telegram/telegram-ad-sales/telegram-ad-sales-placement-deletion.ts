@@ -1,7 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TelegramAdPlacementStatus, TelegramSourceType } from '@prisma/client';
 import { completedAdvertisingPostUpdate } from '../telegram-channels/completed-advertising-managed-post';
-import { adDeletionReadyWhere } from '../../operations/scheduled-tasks/due-work-predicates';
+import { adDeletionReadyWhere, adRemovalDueWhere } from '../../operations/scheduled-tasks/due-work-predicates';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { RetryPlacementDeletionDto } from './dto';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
@@ -11,7 +11,7 @@ import {
   selectAdPlacementDeletionSource,
 } from './domain/deletion-source';
 import { withOwnPosts } from './telegram-ad-sales-own-posts';
-import { holdPostForRemoval } from './telegram-ad-sales-sold-post';
+import { holdPostForRemoval, releaseHeldPosts } from './telegram-ad-sales-sold-post';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function deletePublishedPlacement(
@@ -72,7 +72,7 @@ export async function deletePublishedPlacement(
   const wasMoved = async () =>
     dueAt !== undefined &&
     !(await operations.prisma.telegramAdSalePlacement.findFirst({
-      where: { id: placementId, workspaceId, ...adDeletionReadyWhere(dueAt) },
+      where: { id: placementId, workspaceId, ...adRemovalDueWhere(dueAt) },
       select: { id: true },
     }));
 
@@ -268,20 +268,38 @@ export async function processDueDeletionBatch(
       plannedDeleteAt: true,
       deleteAfterHoursSnapshot: true,
       isPermanentSnapshot: true,
+      lastDeletionAttemptAt: true,
+      lastDeletionError: true,
+      updatedAt: true,
     },
   });
   let processed = 0;
   let failed = 0;
   let deferred = 0;
   for (const item of items) {
+    // An ad that was cancelled or prolonged since it was read is not removed: its
+    // post may be sold again. The mark holds the post until the end.
+    const since = new Date();
+    const { count: marked } = await operations.prisma.telegramAdSalePlacement.updateMany({
+      where: { id: item.id, workspaceId: item.workspaceId, ...adDeletionReadyWhere(now) },
+      data: { lastDeletionAttemptAt: since, lastDeletionError: null },
+    });
+    if (!marked) {
+      deferred += 1;
+      continue;
+    }
+    const { lastDeletionAttemptAt, lastDeletionError, updatedAt } = item;
+    const release = () =>
+      releaseHeldPosts(operations.prisma, [
+        { placementId: item.id, since, before: { lastDeletionAttemptAt, lastDeletionError }, updatedAt },
+      ]);
+    const stillDue = {
+      id: item.id,
+      workspaceId: item.workspaceId,
+      lastDeletionAttemptAt: since,
+      ...adRemovalDueWhere(now),
+    };
     try {
-      // An ad that was cancelled or prolonged since it was read is not removed:
-      // its post may be sold again. The mark holds the post until the end.
-      const { count } = await operations.prisma.telegramAdSalePlacement.updateMany({
-        where: { id: item.id, ...adDeletionReadyWhere(now) },
-        data: { lastDeletionAttemptAt: new Date(), lastDeletionError: null },
-      });
-      if (!count) continue;
       const effectivePlannedDeleteAt = calculateAdPlacementDeleteAt({
         scheduledAt: item.scheduledAt,
         publishedAt: item.publishedAt,
@@ -289,14 +307,15 @@ export async function processDueDeletionBatch(
         isPermanentSnapshot: item.isPermanentSnapshot,
       });
       if (effectivePlannedDeleteAt && effectivePlannedDeleteAt > now) {
-        await operations.prisma.telegramAdSalePlacement.updateMany({
-          where: { id: item.id, workspaceId: item.workspaceId, ...adDeletionReadyWhere(now) },
+        const { count } = await operations.prisma.telegramAdSalePlacement.updateMany({
+          where: stillDue,
           data: {
             plannedDeleteAt: effectivePlannedDeleteAt,
             lastDeletionAttemptAt: null,
             lastDeletionError: null,
           },
         });
+        if (!count) await release();
         deferred += 1;
         continue;
       }
@@ -305,18 +324,24 @@ export async function processDueDeletionBatch(
         dueAt: now,
       });
       if (deleted) processed += 1;
-      else deferred += 1;
+      else {
+        await release();
+        deferred += 1;
+      }
     } catch (error) {
       // A term moved meanwhile leaves nothing to retry, so nothing failed.
       const { count } = await operations.prisma.telegramAdSalePlacement.updateMany({
-        where: { id: item.id, workspaceId: item.workspaceId, ...adDeletionReadyWhere(now) },
+        where: stillDue,
         data: {
           lastDeletionAttemptAt: new Date(),
           lastDeletionError: error instanceof Error ? error.message : 'Deletion failed',
         },
       });
       if (count) failed += 1;
-      else deferred += 1;
+      else {
+        await release();
+        deferred += 1;
+      }
     }
   }
   if (processed || failed || deferred) operations.notifyAdDeletionDueWorkChanged();
