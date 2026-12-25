@@ -11,7 +11,11 @@ import { Modal } from "./modal";
 
 type Option = ComponentProps<"option"> & Partial<Record<`data-${string}`, string>>;
 
-export function Select({ ref, ...props }: SelectProps & { ref?: React.Ref<HTMLButtonElement> }) {
+export function Select({ ref, trigger, ...props }: SelectProps & {
+  ref?: React.Ref<HTMLButtonElement>;
+  /** What the button shows instead of the chosen option, for a button that names an action. */
+  trigger?: React.ReactNode;
+}) {
   const locale = useOptionalI18n()?.locale, ui = uiCopy(props.uiLocale ?? locale);
   const options = Children.toArray(props.children).filter(isValidElement<Option>).map(({ props: p }, index) => {
     const label = Children.toArray(p.children).join("");
@@ -60,7 +64,7 @@ export function Select({ ref, ...props }: SelectProps & { ref?: React.Ref<HTMLBu
           e.preventDefault(); setEdge(e.key); open(e.currentTarget);
         }
       }}>
-      {selected?.icon}<span className="truncate">{selected?.label || current || ui.select}</span><ChevronDown size={18} />
+      {trigger ?? <>{selected?.icon}<span className="truncate">{selected?.label || current || ui.select}</span><ChevronDown size={18} /></>}
     </button>
     {props.name && <input type="hidden" name={props.name} value={current} disabled={props.disabled} />}
     {anchor && createPortal(<Modal open title={name} onClose={close} anchor={anchor}>

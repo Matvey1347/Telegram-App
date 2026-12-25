@@ -9,15 +9,16 @@ import {
 import { inviteLinkCreatorFallback } from "@/lib/features/telegram/telegram-invite-link-creator";
 import { TelegramInviteLinkCreatorAvatar } from "./telegram-invite-link-creator-avatar";
 import { TelegramInviteLinkOptionLabel } from "./telegram-invite-link-option-label";
+import { useWindowText } from "./use-window-text";
 
 /** Shared compact selector for every single invite-link choice. */
 export function TelegramInviteLinkSelect({
   value,
   links,
-  placeholder = "Select invite link",
+  placeholder,
   disabled,
   loading,
-  loadingLabel = "Loading invite links…",
+  loadingLabel,
   onOpen,
   onSearchChange,
   onChange,
@@ -34,6 +35,7 @@ export function TelegramInviteLinkSelect({
   onChange: (value: string) => void;
   onCreate?: (url: string) => void | Promise<void>;
 }) {
+  const { say } = useWindowText();
   return (
     <CustomSelect
       value={value}
@@ -41,10 +43,10 @@ export function TelegramInviteLinkSelect({
       disabled={disabled}
       onOpen={onOpen}
       loading={loading}
-      loadingLabel={loadingLabel}
-      placeholder={placeholder}
+      loadingLabel={loadingLabel ?? say("channelWindows.loadingInvites")}
+      placeholder={placeholder ?? say("channelWindows.selectInvite")}
       onSearchChange={onSearchChange}
-      searchPlaceholder="Search invite links"
+      searchPlaceholder={say("channelWindows.searchLinks")}
       options={links.map((link) => ({
         value: link.id,
         label: telegramInviteLinkOptionLabel(link),
@@ -66,7 +68,7 @@ export function TelegramInviteLinkSelect({
           : undefined
       }
       createOptionLabel={
-        onCreate ? () => "Verify and add this invite link" : undefined
+        onCreate ? () => say("channelWindows.verifyLink") : undefined
       }
       onCreateOption={onCreate}
     />
