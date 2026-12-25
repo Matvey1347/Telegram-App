@@ -22,6 +22,7 @@ import {
 import {
   claimContentPublicationSlot,
   claimProtectedPublicationSlot,
+  ScheduleRefusedError,
 } from './telegram-managed-post-publication-slot';
 
 export type AutopilotBotSchedule = {
@@ -67,17 +68,22 @@ export function managedPostScheduleAdmissionHttpError(
   error: unknown,
   preflight = false,
 ) {
+  // A post changed by someone else is a refusal: nothing marks it FAILED.
+  const changed = (message: string) =>
+    new ScheduleRefusedError({
+      code: 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
+      message,
+    });
   if (error instanceof ManagedPostScheduleAdmissionError)
-    return telegramPostsBadRequest(error.code, error.message);
+    return error.code === 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING'
+      ? changed(error.message)
+      : telegramPostsBadRequest(error.code, error.message);
   if (
     preflight &&
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2025'
   )
-    return telegramPostsBadRequest(
-      'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
-      changedScheduleMessage,
-    );
+    return changed(changedScheduleMessage);
   return null;
 }
 
@@ -458,6 +464,11 @@ export async function persistLocalManagedPostSchedule(
             updatedAt: autopilotBotSchedule.expectedUpdatedAt ?? post.updatedAt,
             deliveryClaimOwner: null,
           }),
+          // Placed from a preview: an edit since the read refuses the write.
+          ...(manualSchedule?.reviewedUpdatedAt && {
+            updatedAt: post.updatedAt,
+            status: TelegramManagedPostStatus.DRAFT,
+          }),
           id: post.id,
         },
         data: {
@@ -494,7 +505,7 @@ export async function persistLocalManagedPostSchedule(
       throw (
         managedPostScheduleAdmissionHttpError(
           error,
-          Boolean(autopilotBotSchedule),
+          Boolean(autopilotBotSchedule || manualSchedule?.reviewedUpdatedAt),
         ) ?? error
       );
     });
