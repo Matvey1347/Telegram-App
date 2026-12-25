@@ -142,9 +142,7 @@ it("keeps a hosted V2 promotion open after partial save and retries the same ent
   onSubmit.mockResolvedValueOnce({ saveReport: { failed: [{}], edited: [{}] } }).mockResolvedValue(undefined);
   await user.type(await screen.findByLabelText("Partner"), "@new_partner");
   await next(user);
-  await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
-  await next(user, "Next: 1 channel");
-  await screen.findByRole("radio", { name: "Promo a" });
+  await addPromo(user, "a");
   await next(user);
   await chooseMine(user, "a");
   await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
