@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import Link from "@/components/navigation/link";
 import {
   ArrowLeftRight,
   ChartNoAxesCombined,
@@ -17,14 +16,14 @@ import type {
   SupportProduct,
   TelegramBotRuntimeEnvironment,
 } from "@telegram-system/shared";
+import { CardActionsMenu, CardMenuLink } from "@/components/ui/card-actions-menu";
 import { Card, SegmentedControl, StatusPill } from "@/components/ui/v2/primitives";
 import type { TelegramBot } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { AccessBotSummary } from "../access-bot-summary";
-import { BotAudienceMetrics } from "../bot-audience-metrics";
 import { RuntimeDetails, RuntimeSetupState } from "../bot-card-shell";
 import { BotRuntimeAvatar } from "../bot-runtime-avatar";
 import type { useSystemBot } from "../use-system-bot";
+import { AccessFigures, AudienceFigures, FinanceFigures } from "./bot-figures";
 import { botAvatarUrl, botName, botPurpose, userName } from "./bot-presentation";
 import type { BotsV2Props } from "./bots-v2";
 
@@ -67,14 +66,15 @@ function SupportAction({ product, support, onSupport }: SupportProps & { product
   );
 }
 
-function CardHead({ avatar, title, caption }: { avatar: ReactNode; title: string; caption: string }) {
+function CardHead({ avatar, title, caption, menu }: { avatar: ReactNode; title: string; caption: string; menu?: ReactNode }) {
   return (
     <div className="flex items-center gap-3">
       {avatar}
-      <div className="min-w-0 wrap-anywhere">
+      <div className="min-w-0 flex-1 wrap-anywhere">
         <h1 className="text-[22px] font-[710]">{title}</h1>
         <p className="text-[13px] text-neutral-500">{caption}</p>
       </div>
+      {menu}
     </div>
   );
 }
@@ -120,6 +120,15 @@ export function ManagedBotCard({ bot, support, onSupport, checking, ...actions }
         avatar={<BotRuntimeAvatar type={bot.applicationType} avatarUrl={botAvatarUrl(bot, runtime)} />}
         title={botName(bot, runtime)}
         caption={[userName(runtime?.username), botPurpose(bot.applicationType, ru)].filter(Boolean).join(" · ")}
+        menu={finance ? (
+          <CardActionsMenu label={ru ? "Ещё" : "More"} triggerClassName="nx-more">
+            <CardMenuLink
+              href={`/telegram-bots/${bot.id}/finance?environment=${environment}`}
+              label={ru ? "Аналитика" : "Analytics"}
+              icon={<ChartNoAxesCombined size={16} />}
+            />
+          </CardActionsMenu>
+        ) : null}
       />
       <EnvironmentTabs
         value={environment}
@@ -128,34 +137,23 @@ export function ManagedBotCard({ bot, support, onSupport, checking, ...actions }
       />
       <Card>
         {runtime ? (
-          <RuntimeDetails runtime={runtime} appType={bot.applicationType} botId={bot.id} hideEnvironmentLabel={bot.runtimes.length === 1} />
+          <RuntimeDetails runtime={runtime} appType={bot.applicationType} botId={bot.id} hideEnvironmentLabel={bot.runtimes.length === 1} ru={ru} />
         ) : (
           <RuntimeSetupState environment={environment} onConfigure={() => actions.onConfigureRuntime(bot, environment)} />
         )}
         {runtime || finance ? (
           <div className="mt-3">
             {finance ? (
-              <BotAudienceMetrics
-                label="Finance business metrics"
-                registered={metrics?.registeredUsers}
-                active={metrics?.activeUsers}
-                paid={{ total: metrics?.paidUsers, active: metrics?.activePaidUsers }}
-              />
+              <FinanceFigures botId={bot.id} environment={environment} metrics={metrics} />
             ) : (
-              <AccessBotSummary summary={bot.channelAccessSummary} />
+              <AccessFigures summary={bot.channelAccessSummary} />
             )}
           </div>
         ) : null}
       </Card>
-      <Card>
+      {finance && !support ? null : <Card>
         {finance ? (
-          <>
-            <Link href={`/telegram-bots/${bot.id}/finance?environment=${environment}`} className={actionClass}>
-              <ChartNoAxesCombined size={18} aria-hidden />
-              {ru ? "Открыть Groshly" : "Open Groshly"}
-            </Link>
-            <SupportAction product="GROSHLY" support={support} onSupport={onSupport} />
-          </>
+          <SupportAction product="GROSHLY" support={support} onSupport={onSupport} />
         ) : (
           <>
             <Action
@@ -190,7 +188,7 @@ export function ManagedBotCard({ bot, support, onSupport, checking, ...actions }
             <Action icon={<Trash2 size={18} />} label={ru ? "Удалить бота" : "Delete bot"} danger onClick={() => actions.onRequestDelete(bot, environment)} />
           </>
         )}
-      </Card>
+      </Card>}
     </>
   );
 }
@@ -217,8 +215,7 @@ export function SystemBotCardV2({ system, support, onSupport }: SupportProps & {
           value={runtime?.configured ? (ru ? "подключён" : "connected") : ru ? "не подключён" : "not connected"}
         />
         <div className="mt-3">
-          <BotAudienceMetrics
-            label="System bot audience"
+          <AudienceFigures
             registered={systemBot?.analytics.registeredUsers}
             active={systemBot?.analytics.activeUsers}
           />

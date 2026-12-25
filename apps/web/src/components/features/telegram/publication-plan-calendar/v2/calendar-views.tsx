@@ -13,6 +13,7 @@ import { calendarWeek } from "./calendar-week";
 import { calendarCopy } from "./calendar-copy";
 import { isOpenSlot, offset, type Channel, type Day, type Event, type Period, type Slot } from "./calendar-data";
 import s from "./calendar-views.module.css";
+import { channelName } from "@/lib/channel-name";
 
 export type ViewProps = {
   withPosts?: boolean;
@@ -61,11 +62,6 @@ export function EventPill({ event, ru }: { event: Event; ru: boolean }) {
     event.payment ? PAYMENT[event.payment] : ["Реклама","Ad"];
   return <StatusPill value={ru?text:english} tone={isDue(event)?"waiting":event.kind==="VP"?"vp":event.kind==="AD" && event.payment!=="FREE"?"paid":"info"}/>;
 }
-export function formatAd(e: Event) {
-  const p = e.placement;
-  if (!p || p.topMinutes == null) return "";
-  return p.topMinutes / 60 + "/" + (p.permanent ? "∞" : p.feedHours ?? "–");
-}
 
 function entries(p: ViewProps, d: string) {
   const day = p.data.get(d);
@@ -78,7 +74,7 @@ function entries(p: ViewProps, d: string) {
 /** Regular posts come by the dozen every day, so they only fill cells and counters under the "Posts" filter. */
 const planned = (p: ViewProps, d: string) => entries(p,d).groups.filter(([e]) => p.kind || e.kind !== "CONTENT");
 
-export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
+export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWindow?: boolean }) {
   const [more,setMore] = useState(false);
   const { ru, channels } = p;
   const { groups, slots } = entries(p,d);
@@ -88,8 +84,8 @@ export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
       const posts = mine.filter(e => e.kind === "CONTENT");
       const items = [...mine,...slots.filter(slot => slot.channelId === c.id)].sort((a,b) => a.time.localeCompare(b.time));
       return <div key={c.id} className={s.channel}>
-        <Link aria-label={c.title} href={`/telegram-posts/${c.id}/calendar`}><Avatar channel={c}/></Link>
-        <div className="min-w-0"><b>{c.title}</b><div className={s.places}>
+        <Link aria-label={channelName(c.title)} href={`/telegram-posts/${c.id}/calendar`}><Avatar channel={c}/></Link>
+        <div className="min-w-0"><b>{channelName(c.title)}</b><div className={s.places}>
           {items.map(item => "state" in item ?
             <button key={item.slotId} data-warning={item.top} disabled={!isOpenSlot(item,p.now)}
               onClick={() => { if (isOpenSlot(item,Date.now())) p.add(d,item); }}>
@@ -103,7 +99,7 @@ export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
       </div>;
     })}
     {channels.length > 12 && <button className={s.more} onClick={() => setMore(!more)}>{more ? (ru?"Свернуть":"Less") : (ru?"Показать все":"Show all")}</button>}
-    {d >= p.today && <Button className="w-full" variant="secondary" onClick={() => p.add(d)}><Plus size={18}/>{ru?"Добавить на ":"Add on "}{dateLabel(d,ru)}</Button>}
+    {!inWindow && d >= p.today && <Button className="w-full" variant="secondary" onClick={() => p.add(d)}><Plus size={18}/>{ru?"Добавить на ":"Add on "}{dateLabel(d,ru)}</Button>}
   </>;
 }
 
@@ -190,7 +186,7 @@ export function CalendarViews(p: ViewProps) {
           <Mosaic channels={channels}/>
           <span className={s.info}><b>{title || (ru?"Без названия":"Untitled")}</b><small>
             {alert && <><strong>{alert}</strong> · </>}
-            {channels.length > 1 ? (ru?counted(channels.length,["канал","канала","каналов"]):channels.length+" channels") : channels[0]?.title}
+            {channels.length > 1 ? (ru?counted(channels.length,["канал","канала","каналов"]):channels.length+" channels") : channelName(channels[0]?.title)}
             {formats && " · " + formats}
           </small></span>
           {!regular && <EventPill event={first} ru={ru}/>}
@@ -224,9 +220,9 @@ export function CalendarViews(p: ViewProps) {
       <div key={m}><h2>{dateLabel(m,ru,{month:"long"})}</h2>{grid(days.filter(d=>d.slice(0,7)===m.slice(0,7)))}</div>)}</div> : <div key={days[0]} ref={focusDay} className={s.scroller}>{weeks.map(week)}</div>}
     {!!total && <p className="mb-3 text-sm text-neutral-500">{ru?"Реклама этого месяца: продано на ":"Ads sold this month: "}<DisplayMoneyAmounts amounts={total.amounts}/></p>}
     {compact && <ChannelDay p={p} d={day}/>}
-    {!!choices.length && <Modal open onClose={()=>setChoices([])} title={calendarCopy(ru).releases}>
+    {!!choices.length && <Modal open onClose={()=>setChoices([])} closeLabel={ru?"Закрыть":"Close"} title={calendarCopy(ru).releases}>
       {choices.map(({day,group})=><Button className="w-full mb-2" variant="secondary" key={group[0].id}
-        onClick={()=>{setChoices([]);p.open(group);}}>{dateLabel(day,ru)} · {group[0].time} · {p.channels.filter(c=>group.some(e=>e.channelId===c.id)).map(c=>c.title).join(", ")}</Button>)}
+        onClick={()=>{setChoices([]);p.open(group);}}>{dateLabel(day,ru)} · {group[0].time} · {p.channels.filter(c=>group.some(e=>e.channelId===c.id)).map(c=>channelName(c.title)).join(", ")}</Button>)}
     </Modal>}
   </>;
 }

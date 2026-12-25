@@ -21,6 +21,10 @@ import {
   TelegramCardMenuAction,
 } from "./telegram-card-actions-menu";
 import { TelegramCrmAccountCapabilitiesModal } from "./telegram-crm-account-capabilities";
+import { useWindowText } from "./use-window-text";
+
+/** What the server says about an account without a session; shown in the interface language. */
+const NOT_CONNECTED = "Account is not connected yet";
 
 function displayName(account: TelegramUserAccount) {
   const username = String(account.username || "").replace(/^@/, "");
@@ -53,7 +57,14 @@ export function TelegramMtprotoAccountCard({
   children?: ReactNode;
 }) {
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
+  const { say } = useWindowText();
+  const phone = say("channelWindows.accountPhone", {
+    phone: account.phoneMasked || "-",
+  });
   const sessionRefreshRequired = requiresTelegramSessionRefresh(account);
+  // A connected account needs no login, so the closed server is not its problem.
+  const loginClosed =
+    account.status !== "connected" && Boolean(account.loginClosedReason);
   const fullName = [account.firstName, account.lastName]
     .filter(Boolean)
     .join(" ")
@@ -65,7 +76,7 @@ export function TelegramMtprotoAccountCard({
         <ChannelPreview
           channel={{ title: displayName(account), photoUrl: account.photoUrl }}
           avatarKind="mtproto"
-          subtitle={fullName || `Phone: ${account.phoneMasked || "-"}`}
+          subtitle={fullName || phone}
           badges={<AccountCapabilityBadges account={account} />}
           rightAction={
             canManage ? (
@@ -112,48 +123,81 @@ export function TelegramMtprotoAccountCard({
 
         {account.status !== "connected" ? (
           <div className="mb-1 mt-3 flex items-center gap-2 text-xs uppercase tracking-wide text-amber-300">
-            Status: {account.status}
+            {say("channelWindows.accountStatus", {
+              status: say(`channelWindows.accountStatus.${account.status}`),
+            })}
           </div>
         ) : null}
         <div className="mt-3 space-y-1 text-sm">
-          <p>Phone: {account.phoneMasked || "-"}</p>
+          <p>{phone}</p>
           <p>
-            Last Check:{" "}
-            {account.lastCheckedAt
-              ? formatDateTime(account.lastCheckedAt)
-              : "-"}
+            {say("channelWindows.accountLastCheck", {
+              date: account.lastCheckedAt
+                ? formatDateTime(account.lastCheckedAt)
+                : "-",
+            })}
           </p>
           {account.lastErrorMessage ? (
-            <p className="text-rose-300">{account.lastErrorMessage}</p>
+            <p className="text-rose-300">
+              {account.lastErrorMessage === NOT_CONNECTED
+                ? say("channelWindows.accountNotConnected")
+                : account.lastErrorMessage}
+            </p>
+          ) : null}
+          {loginClosed ? (
+            <p role="alert" className="text-amber-300">
+              {say("channelWindows.accountLoginClosed")}
+            </p>
           ) : null}
         </div>
 
-        {canManage ? (
+        {canManage && !loginClosed ? (
           <div className="mt-3 flex flex-wrap gap-2">
             {account.status === "pending" ||
-            (account.status === "error" && !sessionRefreshRequired) ? (
-              <Button
-                variant="secondary"
-                disabled={isStartingLogin}
-                onClick={onStartLogin}
-              >
-                {isStartingLogin ? "Sending…" : "Start login"}
-              </Button>
+            (account.status === "error" && !sessionRefreshRequired) ||
+            // A stand's copy switches every account off.
+            (account.status === "disabled" && account.localStandLogin) ? (
+              <>
+                <Button onClick={onRefreshQr}>
+                  {say("channelWindows.accountLoginQr")}
+                </Button>
+                {account.codeLoginUnavailable ? (
+                  <p className="w-full text-xs text-neutral-400">
+                    {say("channelWindows.accountQrOnly")}
+                  </p>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    disabled={isStartingLogin}
+                    onClick={onStartLogin}
+                  >
+                    {say(
+                      isStartingLogin
+                        ? "channelWindows.accountSending"
+                        : "channelWindows.accountStartLogin",
+                    )}
+                  </Button>
+                )}
+              </>
             ) : null}
             {sessionRefreshRequired ? (
-              <Button onClick={onRefreshQr}>Reconnect via QR</Button>
+              <Button onClick={onRefreshQr}>
+                {say("channelWindows.accountReconnectQr")}
+              </Button>
             ) : null}
             {account.status === "needs_code" ? (
               <>
-                <Button onClick={onRefreshQr}>Login via QR</Button>
+                <Button onClick={onRefreshQr}>
+                  {say("channelWindows.accountLoginQr")}
+                </Button>
                 <Button variant="secondary" onClick={onEnterCode}>
-                  Use code instead
+                  {say("channelWindows.accountUseCode")}
                 </Button>
               </>
             ) : null}
             {account.status === "needs_password" ? (
               <Button variant="secondary" onClick={onPassword}>
-                2FA password
+                {say("channelWindows.accountPassword")}
               </Button>
             ) : null}
           </div>

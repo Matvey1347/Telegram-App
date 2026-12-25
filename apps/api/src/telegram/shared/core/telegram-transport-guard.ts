@@ -4,6 +4,7 @@ import {
   telegramTransportDisabled,
   type DeploymentEnvironment,
 } from '../../../config/deployment-config';
+import { localReadonlyMtprotoConfigured } from '../../../config/local-readonly-mtproto';
 
 export const TELEGRAM_TRANSPORT_DISABLED_CODE = 'TELEGRAM_TRANSPORT_DISABLED';
 
@@ -32,6 +33,8 @@ export function assertTelegramTransportEnabled(
     bot &&
     allowed &&
     bot.token === allowed &&
+    // A stand that reads real MTProto accounts holds real clients: it sends nothing at all, not even previews.
+    !localReadonlyMtprotoConfigured(environment) &&
     LOCAL_BOT_SEND_METHODS.has(bot.method) &&
     /^[1-9]\d{0,15}$/.test(String(bot.chatId ?? ''))
   )

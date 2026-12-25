@@ -21,6 +21,7 @@ import {
   createPlacementDraft,
   productPrice,
   resolveAdSaleCurrency,
+  placementKey,
 } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
@@ -35,9 +36,6 @@ import { useAdSalePlacementLoaders } from "./use-ad-sale-placement-loaders";
 import { renderAdSaleInviteLink } from "./ad-sale-invite-template";
 import { resolvePaymentTime } from "./payment-time";
 import { promoContainsInviteToken } from "../ad-campaigns/promo-invite-template";
-function channelKey(channelId: string, date: string) {
-  return `placement:${channelId}:${date}`;
-}
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
@@ -74,12 +72,12 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
-    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
+    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, sellerChosen, setSellerChosen,
     saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped,
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
-    placementDates, setPlacementDates,
+    placementDates, setPlacementDates, dayChosen, setDayChosen,
     submissionError, setSubmissionError,
     pendingDrafts, draftId, publishedPostsByPlacement,
     setPublishedPostsByPlacement, postsLoadingByPlacement, setPostsLoadingByPlacement,
@@ -94,6 +92,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     placements,
     setPlacements,
     networkPricing,
+    trackSellerChoice: clientByName,
   });
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
@@ -217,7 +216,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           : "";
       return effectiveChannelIds.flatMap((channelId) =>
         selectedPlacementDates.map((date) => {
-          const key = channelKey(channelId, date);
+          const key = placementKey(channelId, date);
           const existing = byPlacementKey.get(key);
           const channelProducts = productsByChannelId[channelId] ?? [];
           const defaultProduct =
@@ -367,7 +366,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         ...(leads ? { dealKind: "LEADS" as const } : {}),
         ...(leadFilled ? { leadUnitPrice: Number(leadPricing.price.replace(",", ".")), leadCount: leadSummary.quantity } : {}),
         origin: leads ? undefined : saleOrigin,
-        assignedMemberId: assignedMemberId || null,
+        assignedMemberId: assignedMemberId || (clientByName && !sellerChosen ? undefined : null),
         financeSkipped,
         accountId: financeSkipped ? undefined : accountId,
         paymentAmount: financeSkipped ? undefined : paymentAmount,
@@ -460,12 +459,12 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
-    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
+    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, sellerChosen, setSellerChosen,
     saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped,
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
-    placementDates, setPlacementDates,
+    placementDates, setPlacementDates, dayChosen, setDayChosen,
     postMode, setPostMode, placements, setPlacements, submissionError, pendingDrafts, draftId,
     publishedPostsByPlacement, postsLoadingByPlacement, paymentAmount, networkPricing,
     quotePreview,

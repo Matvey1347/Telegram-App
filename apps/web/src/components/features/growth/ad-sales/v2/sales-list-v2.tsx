@@ -2,14 +2,14 @@
 
 import { useEffect, useState, type ComponentProps } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
-import { Bot, Plus, Trash2 } from "lucide-react";
+import { Bot, Trash2 } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { CardActionsMenu, CardMenuAction } from "@/components/ui/card-actions-menu";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { NativeMoney } from "@/components/ui/native-money";
 import { Pagination } from "@/components/ui/pagination";
 import { ConfirmDeleteModal, EmptyState, ErrorState, TableLoadingState } from "@/components/ui/primitives";
+import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { Button, Card, Input, Row, StatusPill } from "@/components/ui/v2/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -20,6 +20,7 @@ import { adSaleClientLabel, advertiserAvatarUrl, type SalesTab } from "../ad-sal
 import { isUnpaidLeadsDeal } from "../pay-leads-model";
 import { PaymentStatus } from "./payment-status";
 import { activePlacements, groupDeals, hasRunningSpan, placementStateText, shownPlacement, type DealGroup } from "./sales-list-model";
+import { channelName } from "@/lib/channel-name";
 
 /** The deal's sum, as the prototype shows it; what has arrived is on the deal card. */
 function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
@@ -67,21 +68,18 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
     return () => window.clearInterval(timer);
   }, [props.sales]);
   const ru = i18n?.locale === "ru";
-  const channelTitles = new Map(props.channels.map((channel) => [channel.id, channel.title]));
+  const channelTitles = new Map(props.channels.map((channel) => [channel.id, channelName(channel.title)]));
   const headings = { today: ru ? "Сегодня" : "Today", upcoming: ru ? "Впереди" : "Upcoming", past: ru ? "Прошли" : "Past" };
   return (
     <div className="space-y-4">
-      {props.onCreateSale && <Button className="w-full" onClick={props.onCreateSale}>
-        <Plus size={20} aria-hidden="true" />{ru ? "Продал рекламу" : "Sold an ad"}
-      </Button>}
-      {!props.embedded && <div className="flex flex-wrap items-center gap-2">
+      {!props.embedded && <div className="flex flex-wrap items-center justify-end gap-2">
         <Input value={props.search} onChange={(event) => props.onSearchChange(event.target.value)}
-          placeholder="Search client" aria-label="Search deals" className="min-w-0 flex-1" />
+          placeholder={ru ? "Поиск по имени клиента" : "Search client"} aria-label={ru ? "Поиск сделок" : "Search deals"} className="min-w-0 flex-1" />
         {props.onPayLeads && <Button variant="secondary" onClick={props.onPayLeads}>{i18n?.t("adSale.payLeads") ?? "Leads paid"}</Button>}
       </div>}
       {props.loading && <TableLoadingState columns={3} rows={props.sales.length || props.pageSize} />}
-      {props.error ? <ErrorState text="Could not load ad sales." /> : null}
-      {!props.loading && !props.error && !props.sales.length && <EmptyState text="No deals found." />}
+      {props.error ? <ErrorState text={ru ? "Не удалось загрузить сделки." : "Could not load ad sales."} /> : null}
+      {!props.loading && !props.error && !props.sales.length && <EmptyState text={ru ? "Сделок нет." : "No deals found."} />}
       {!props.loading && !props.error && groupDeals(props.sales, now).map(([group, sales]) => (
         <section key={group}>
           <h3 className="mb-2 text-[15px] font-[640] text-neutral-500">{headings[group]}</h3>
@@ -96,18 +94,18 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
                     <Row
                       avatar={avatar
                         ? <IconAvatar icon={avatar} label={name} size="sm" />
-                        : <TelegramEntityAvatar imageUrl={advertiserAvatarUrl(sale)} kind="person" alt={name} size="sm" />}
-                      title={<button type="button" className="min-h-11 text-left" aria-label={`Open deal ${name}`}>{name}</button>}
+                        : <StepAvatar name={name} url={advertiserAvatarUrl(sale)} />}
+                      title={<button type="button" className="min-h-11 text-left" aria-label={`${ru ? "Открыть сделку" : "Open deal"} ${name}`}>{name}</button>}
                       caption={<DealFacts sale={sale} group={group} channelTitles={channelTitles} now={now} ru={ru} />}
                       amount={<Amount sale={sale} />}
                       status={<PaymentStatus sale={sale} ru={ru} />}
                     />
                   </div>
-                  {!props.embedded && <CardActionsMenu label={`Actions for ${name}`} onEdit={() => props.onOpenSale(sale.id)}
-                    editLabel="Edit deal">
-                    <CardMenuAction label="Send confirmation to bot" icon={<Bot size={16} />}
+                  {!props.embedded && <CardActionsMenu label={`${ru ? "Действия:" : "Actions for"} ${name}`} onEdit={() => props.onOpenSale(sale.id)}
+                    editLabel={ru ? "Изменить сделку" : "Edit deal"}>
+                    <CardMenuAction label={ru ? "Отправить подтверждение в бот" : "Send confirmation to bot"} icon={<Bot size={16} />}
                       disabled={botConfirmation.isPending} onClick={() => botConfirmation.mutate(sale.id)} />
-                    <CardMenuAction label="Delete deal" icon={<Trash2 size={16} />} danger onClick={() => setDeleteSale(sale)} />
+                    <CardMenuAction label={ru ? "Удалить сделку" : "Delete deal"} icon={<Trash2 size={16} />} danger onClick={() => setDeleteSale(sale)} />
                   </CardActionsMenu>}
                 </div>
               );
@@ -121,7 +119,9 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
         open={Boolean(deleteSale)}
         onClose={() => setDeleteSale(null)}
         entityName={deleteSale ? adSaleClientLabel(deleteSale) : "deal"}
-        description="The deal, its placements, finance transactions, and linked posts will be deleted from the system. Published posts will also be deleted from Telegram."
+        description={ru
+          ? "Сделка, её размещения, операции в «Деньгах» и связанные посты удалятся из системы. Вышедшие посты удалятся и из Telegram."
+          : "The deal, its placements, finance transactions, and linked posts will be deleted from the system. Published posts will also be deleted from Telegram."}
         onConfirm={async () => {
           if (!deleteSale) return;
           await props.onDeleteSale(deleteSale);

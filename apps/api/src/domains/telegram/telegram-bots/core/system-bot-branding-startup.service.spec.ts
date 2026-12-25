@@ -70,6 +70,49 @@ describe('SystemBotBrandingStartupService', () => {
     expect(botApi.setMyProfilePhoto).not.toHaveBeenCalled();
   });
 
+  it('sends the green System bot photo to Telegram, not the blue classic logo', async () => {
+    await service.onModuleInit();
+    const photo = botApi.setMyProfilePhoto.mock.calls[0][1];
+    const { data } = await sharp(photo).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    for (let index = 0; index < data.length; index += 3) {
+      red += data[index];
+      green += data[index + 1];
+      blue += data[index + 2];
+    }
+    expect(green).toBeGreaterThan(blue);
+    expect(green).toBeGreaterThan(red);
+  });
+
+  it.each(['LOCAL', 'PRODUCTION'] as const)(
+    'sends the calm brand green for %s, not a neon one',
+    async (environment) => {
+      const selected = values.TELEGRAM_SYSTEM_BOT_ENVIRONMENT;
+      values.TELEGRAM_SYSTEM_BOT_ENVIRONMENT = environment;
+      values[`TELEGRAM_SYSTEM_BOT_${environment}_USERNAME`] = 'selected_bot';
+      values[`TELEGRAM_SYSTEM_BOT_${environment}_TOKEN`] = 'selected-token';
+      try {
+        await service.onModuleInit();
+        const photo = botApi.setMyProfilePhoto.mock.calls[0][1];
+        const data = await sharp(photo).removeAlpha().raw().toBuffer();
+        let green = 0;
+        let neon = 0;
+        for (let index = 0; index < data.length; index += 3) {
+          const [r, g, b] = data.subarray(index, index + 3);
+          if (g - Math.max(r, b) <= 40) continue;
+          green += 1;
+          if (g > 245 && r < 60) neon += 1;
+        }
+        expect(green).toBeGreaterThan(0);
+        expect(neon / green).toBeLessThan(0.01);
+      } finally {
+        values.TELEGRAM_SYSTEM_BOT_ENVIRONMENT = selected;
+      }
+    },
+  );
+
   it('does not save a hash if Telegram rejects the photo', async () => {
     botApi.setMyProfilePhoto.mockRejectedValue(
       new Error('Telegram unavailable'),

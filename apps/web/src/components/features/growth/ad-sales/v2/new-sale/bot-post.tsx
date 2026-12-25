@@ -9,6 +9,7 @@ import type { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-b
 import { Button } from "@/components/ui/v2/primitives";
 import { StepChoice, StepHint, StepIcon } from "@/components/ui/v2/step-parts";
 import type { TelegramChannel } from "@/lib/api";
+import { channelName } from "@/lib/channel-name";
 import { useI18n } from "@/providers/i18n-provider";
 import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
@@ -73,7 +74,7 @@ export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChan
     <Button variant="secondary" onClick={onDetach}>{t("newSale.detachPost")}</Button>
   </div>;
   const received = hasPlacementPostContent(draft), waiting = flow.importStatus === "waiting" || flow.importStatus === "working";
-  const preview = { channelTitle: channel?.title ?? "", channelPhotoUrl: channel?.photoUrl };
+  const preview = { channelTitle: channelName(channel?.title), channelPhotoUrl: channel?.photoUrl };
   return <>
     {leads && <StepChoice label={t("newSale.postFrom")} value={way} onChange={setWay} options={[
       { value: "bot", title: t("newSale.postBot"), caption: t("newSale.postBotHint"), Icon: Send, tone: "sky" },

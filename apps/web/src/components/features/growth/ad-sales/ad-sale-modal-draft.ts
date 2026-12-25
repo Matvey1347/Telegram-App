@@ -13,6 +13,7 @@ export type AdSaleModalDraft = {
   advertiserContact: string;
   selectedAdvertiserId: string | null;
   assignedMemberId: string;
+  sellerChosen?: boolean;
   saleOrigin: TelegramAdSaleOrigin;
   financeSkipped?: boolean;
   accountId: string;
@@ -23,6 +24,8 @@ export type AdSaleModalDraft = {
   selectedChannelIds: string[];
   placementDateRange: { from: string; to: string };
   placementDates?: string[];
+  /** The day was chosen by hand or by the opened slot; otherwise the window suggested it and may move it. */
+  dayChosen?: boolean;
   postMode: "shared" | "individual" | "none";
   placements: SalePlacementDraft[];
   networkPricingMode: "total" | "per-placement";
@@ -70,6 +73,8 @@ export function normalizeAdSaleModalDraft(
           ),
       ),
     ].sort(),
+    // An older draft does not say it: its day stays.
+    dayChosen: draft.dayChosen ?? true,
     postMode: draft.postMode ?? "shared",
     placements,
     networkPricingMode: draft.networkPricingMode ?? "per-placement",
@@ -77,10 +82,13 @@ export function normalizeAdSaleModalDraft(
   };
 }
 
-/** A half-typed time comes back as the default one, and then nobody has chosen it. */
-function restoredTime({ time, autoTime }: SalePlacementDraft): Pick<SalePlacementDraft, "time" | "autoTime"> {
+/**
+ * A half-typed time comes back as the default one, and then nobody has chosen it. A draft older than the mark
+ * stays without it, see `isTimeUnconfirmed`: opening a draft must not rewrite it.
+ */
+function restoredTime({ time }: SalePlacementDraft): Partial<SalePlacementDraft> {
   const valid = normalizeDraftTime(time);
-  return valid ? { time: valid, ...(autoTime ? { autoTime } : {}) } : { time: "12:00", autoTime: { time: "12:00", free: false } };
+  return valid ? { time: valid } : { time: "12:00", autoTime: { time: "12:00", free: false } };
 }
 
 function normalizeDraftTime(value: string | null | undefined) {
@@ -99,6 +107,8 @@ export function hasMeaningfulAdSaleDraft(
   if (initialValue)
     return JSON.stringify(draft) !== JSON.stringify(initialValue);
   return Boolean(
+    // A seller picked by hand is an answer, even with nothing else filled in.
+    draft.sellerChosen ||
     draft.externalChannelOwner?.trim() || draft.externalAmount ||
     draft.advertiserContact.trim() ||
     draft.selectedNetworkId ||

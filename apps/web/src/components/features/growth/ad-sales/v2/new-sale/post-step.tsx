@@ -5,6 +5,7 @@ import { forgetOwnPostImports } from "@/hooks/telegram-post-import-poll-coordina
 import { StepAvatar, StepGroup, StepHint, StepRow, StepSwitch } from "@/components/ui/v2/step-parts";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import type { TelegramChannel } from "@/lib/api";
+import { channelName } from "@/lib/channel-name";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
 import { renderAdSaleBotPreview } from "../../ad-sale-invite-template";
@@ -64,7 +65,7 @@ export function PostStep({ sale, post, channels, bot, workspaceId, onCreative }:
       }} /></div>}
       {separate && placements.length > 1 && <div className="pt-3"><StepGroup title={t("newSale.postsByPlacement")}>
         {placements.map(item => {
-          const channel = channelOf(item), name = channel?.title ?? item.channelId;
+          const channel = channelOf(item), name = channelName(channel?.title) || item.channelId;
           const state = item.telegramPostId ? "newSale.postExisting" : hasPlacementPostContent(item.managedPostDraft) ? "newSale.postReady" : "newSale.postMissing";
           return <div key={item.key}>
             <StepRow avatar={<StepAvatar name={name} url={channel?.photoUrl} channel />} title={name}
@@ -85,7 +86,7 @@ function SeparatePost({ sale, placement, channel, bot, link }: { sale: NewSale; 
   const setDraft = (next: PlacementManagedPostDraft | null) => updatePlacement(sale, placement.key,
     item => ({ ...item, managedPostDraft: next, telegramPostId: null, inviteLinkUrl: "", writtenPost: undefined }));
   const flow = useTelegramSystemBotPostFlow({
-    mode: "single", recoveryKey: sale.draftId ? `${saleImportOwner(sale.draftId)}:${placement.key}` : undefined, ownImport: true, importContext: `Ad sale · ${channel?.title ?? "channel"}`,
+    mode: "single", recoveryKey: sale.draftId ? `${saleImportOwner(sale.draftId)}:${placement.key}` : undefined, ownImport: true, importContext: `Ad sale · ${channelName(channel?.title) || "channel"}`,
     workspaceId: bot.workspaceId, botUsername: bot.username, onImported: next => setDraft(next),
     previewDraft: draft ? renderAdSaleBotPreview(draft, placement.inviteLinkUrl) : null,
   });

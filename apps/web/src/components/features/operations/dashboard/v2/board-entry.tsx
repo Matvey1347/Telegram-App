@@ -1,0 +1,126 @@
+"use client";
+
+import Link from "@/components/navigation/link";
+import { Tooltip } from "@/components/ui/tooltip";
+import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
+import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
+import { chosenFormat, duration, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
+import { NameAvatar } from "./name-avatar";
+import styles from "./day-board.module.css";
+
+const sum = (values: (number | null | undefined)[]) => values.some((value) => value != null)
+  ? values.reduce<number>((total, value) => total + (value ?? 0), 0) : null;
+
+/** 8716 → "8.7к". */
+export function shortCount(value: number, ru: boolean) {
+  if (value < 1000) return String(Math.round(value));
+  const thousands = value / 1000;
+  return `${thousands < 10 ? Math.round(thousands * 10) / 10 : Math.round(thousands)}${ru ? "к" : "k"}`;
+}
+
+/** The whole deal's price in the channels shown here, or null when hidden, free or in mixed currencies. */
+export function entryMoney(items: DayItem[], ru: boolean) {
+  const priced = items.flatMap(({ ad }) => (ad?.price && ad.currency ? [{ price: Number(ad.price), currency: ad.currency }] : []));
+  const total = Math.round((sum(priced.map(({ price }) => price)) ?? 0) * 100) / 100;
+  if (!total || new Set(priced.map(({ currency }) => currency)).size !== 1) return null;
+  return new Intl.NumberFormat(ru ? "ru-RU" : "en-US", {
+    style: "currency", currency: priced[0].currency, currencyDisplay: "narrowSymbol",
+    minimumFractionDigits: Number.isInteger(total) ? 0 : 2, maximumFractionDigits: 2,
+  }).format(total);
+}
+
+/** One publication, or one deal or VP that takes the same time in several channels. */
+export function BoardEntry({ items, titles, timezone, ru, covers, showTime = false, onOpenSale }: {
+  items: DayItem[];
+  /** Channel names, in the order of `items`. */
+  titles: string[];
+  timezone: string; ru: boolean; covers?: boolean; showTime?: boolean;
+  onOpenSale: (saleId: string) => void;
+}) {
+  const t = (russian: string, english: string) => (ru ? russian : english);
+  const checks = items.map(({ ad }) => ad && formatCheck(ad, ru));
+  // A block is as good as its worst channel.
+  const worst = Math.max(0, checks.findIndex((check) => check?.state === "bad"));
+  const item = items[worst];
+  const { ad, kind } = item;
+  const check = checks[worst];
+  const bad = covers || check?.state === "bad";
+  const partner = items.find((row) => row.ad?.partner ?? row.promotion?.partner);
+  const who = partner?.ad?.partner ?? partner?.promotion?.partner ?? null;
+  const name = who?.name ?? item.title;
+  const time = channelLocalTime(item.at, timezone);
+  const kindName = { AD: t("Реклама", "Ad"), VP: t("ВП", "VP"), CONTENT: t("пост", "post") }[kind];
+  const paid = ad?.paid == null ? null : ad.paid ? t("оплачено", "paid") : t("ждёт оплату", "unpaid");
+  const money = entryMoney(items, ru);
+  const views = kind === "CONTENT" ? null : sum(items.map((row) => row.ad?.expectedViews ?? row.expectedViews));
+  const arrivals = item.promotion?.arrivals ?? null;
+  const format = ad && chosenFormat(ad, ru);
+  const next = check?.state === "bad" && ad?.reason === "TOP_SHORT" ? ad.coveredBy : undefined;
+  const nextTime = next && channelLocalTime(next.at, timezone);
+  const nextKind = next && { AD: t("другая реклама", "another ad"), VP: t("ВП", "a VP"), CONTENT: t("обычный пост", "an ordinary post") }[next.kind];
+  const nextOut = next?.status === "PUBLISHED";
+  // The reason in plain words: "on top 10 min: at 12:10 an ordinary post comes out".
+  const closes = next && t(`в ${nextTime} ${nextOut ? (next.kind === "CONTENT" ? "вышел" : "вышла") : "выйдет"} ${nextKind}`,
+    `at ${nextTime} ${nextKind} ${nextOut ? "came out" : "comes out"}`);
+  const onTop = ad?.actualTopMinutes ?? ad?.projectedTopMinutes;
+
+  const label = [
+    ...titles, time, [kindName, name].filter(Boolean).join(" "), format, [check?.text, closes].filter(Boolean).join(": "), paid, money,
+    views && `≈ ${shortCount(views, ru)} ${t("просм.", "views")}`, covers && t("перекрывает топ рекламы", "covers ad"),
+  ].filter(Boolean).join(", ");
+  const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
+  const small = kind === "CONTENT" || covers !== undefined;
+  const props = {
+    className: styles.entry, "data-tone": tone, "data-bad": bad, "data-tall": items.length > 1 || undefined,
+    "aria-label": label,
+  };
+  const content = small ? <>
+    {showTime && <small>{time}</small>}
+    <b>{kind === "AD" ? t("Рекл.", "Ad") : kindName}</b>
+    {ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
+  </> : <>
+    {who && <span className={styles.face}><NameAvatar name={who.name} photoUrl={who.photoUrl} channel /></span>}
+    <span className={styles.facts}>
+      {showTime && <small>{time}</small>}
+      <b>{kind === "VP" && !who ? kindName : name || kindName}</b>
+      {money && <small className={closes ? styles.roomy : undefined}>{money}</small>}
+      {views != null && <small className={styles.more}>≈ {shortCount(views, ru)}</small>}
+      {format && <small className={`${styles.more} ${closes ? styles.format : ""}`}>{format}</small>}
+      {arrivals != null && <small>+{shortCount(arrivals, ru)}</small>}
+      {closes ? <>
+        <small data-check="bad" className={styles.closes}>{t(`в ${nextTime}`, `at ${nextTime}`)} {{ AD: t("реклама", "ad"), VP: t("ВП", "VP"), CONTENT: t("пост", "post") }[next.kind]}</small>
+        <small data-check="bad" className={styles.closesFull}>{onTop != null && `${t("в топе", "on top")} ${duration(onTop, ru)}: `}{t(`в ${nextTime} ${nextKind}`, `at ${nextTime} ${nextKind}`)}</small>
+      </> : ad && check?.state === "bad" && <small data-check="bad">{shortFormat(ad, ru)[1]}</small>}
+    </span>
+  </>;
+
+  const href = item.managedPostId
+    ? buildTelegramPostsUrl({ channelId: item.channelId, postId: item.managedPostId, postView: "editor" }) : null;
+  const body = ad?.paid != null ? <button type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>
+    : href && !ad ? <Link href={href} prefetch={false} {...props}>{content}</Link>
+    : <span role="img" tabIndex={0} {...props}>{content}</span>;
+
+  const row = (title: string, value: React.ReactNode, wrong?: boolean) => value && (
+    <span className={styles.tipRow} data-bad={wrong || undefined}><span>{title}</span><b>{value}</b></span>
+  );
+  return (
+    <Tooltip className={styles.tipHost} content={
+      <span className={styles.tip}>
+        <span className={styles.tipHead}>
+          {who && <NameAvatar name={who.name} photoUrl={who.photoUrl} channel />}
+          <span><b>{name || kindName}</b>{who?.username && who.username !== who.name && <small>@{who.username}</small>}</span>
+        </span>
+        {row(kindName.replace(/^./, (letter) => letter.toUpperCase()), time)}
+        {row(items.length > 1 ? t("Каналы", "Channels") : t("Канал", "Channel"), items.length > 1 ? `${items.length}: ${titles.join(", ")}` : titles[0])}
+        {row(t("Сумма", "Price"), money && [money, paid].filter(Boolean).join(", "))}
+        {!money && row(t("Оплата", "Payment"), paid)}
+        {row(t("Просмотры", "Views"), views != null && `≈ ${shortCount(views, ru)}`)}
+        {row(t("Приход", "Arrivals"), arrivals != null && `+${arrivals}`)}
+        {row(t("Формат", "Format"), format)}
+        {ad && row(t("Топ", "Top"), [items.length > 1 && check?.state === "bad" && titles[worst], check?.text].filter(Boolean).join(": "), check?.state === "bad")}
+        {next && row(t("Перекроет", "Covered by"), [`${nextTime}, ${nextKind}`, next.title].filter(Boolean).join(": "), true)}
+        {covers && row(t("Внимание", "Attention"), t("перекрывает топ рекламы", "covers an ad on top"), true)}
+      </span>
+    }>{body}</Tooltip>
+  );
+}

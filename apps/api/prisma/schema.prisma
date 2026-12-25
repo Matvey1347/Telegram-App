@@ -1280,6 +1280,7 @@ model TelegramUserAccountIntegration {
 
   crmChatOperations TelegramCrmChatOperation[]
   crmDeletedMessages TelegramCrmDeletedMessage[]
+  crmBlockedChats    TelegramCrmBlockedChat[]
 
   @@unique([id, workspaceId])
   @@index([workspaceId, assignedMemberId])
@@ -1643,6 +1644,8 @@ model Investment {
   exchangeRateToPrimary      Decimal
   date                       DateTime
   notes                      String?
+  /// The server wrote the transaction description (no note was given); it stays recognized after renames.
+  descriptionGenerated       Boolean                @default(false)
   createdByUserId            String?
   assignedMemberId           String?
   origin                     InvestmentOrigin       @default(EXTERNAL)
@@ -1803,8 +1806,8 @@ model TelegramChannel {
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.
   archivedAt                   DateTime?
-  /// Keeps sandbox/test channels out of the production channel catalog without archiving them.
-  /// Retired: no code reads or writes this flag (task 165); kept until a later drop-column migration.
+  /// A sandbox channel nobody sells places in. Read only by the free-slot board of the v2 "Today"
+  /// (task 9821); every other screen shows the channel as usual (task 165). No screen writes it.
   isTest                       Boolean                        @default(false)
   /// Controls automatic analytics/background synchronization only. Manual operations remain available.
   autoSyncEnabled              Boolean                        @default(true)
@@ -2981,6 +2984,9 @@ model TelegramAdvertiser {
   salesStatusChangedAt               DateTime?
   ownerMemberId                      String?
   avatarIconId                       String?
+  /// Telegram photo kept for a client whose CRM peer has none: copied from a peer with the same username or loaded once from Telegram (task 9889).
+  telegramPhotoUrl                   String?
+  telegramPhotoCheckedAt             DateTime?
   createdByUserId                    String?
   lastContactAt                      DateTime?
   lastInboundAt                      DateTime?
@@ -3016,6 +3022,7 @@ model TelegramAdvertiser {
   crmConversations     TelegramCrmConversation[]
   crossPromotionPlans  CrossPromotionPlan[]
   discoveryCandidates TelegramLeadCandidate[]
+  promos               Promo[]
 
   @@unique([id, workspaceId])
   @@index([workspaceId, stage, updatedAt, id])
@@ -3260,6 +3267,8 @@ model TelegramCrmConversation {
   manualSalesStatus               TelegramCrmManualSalesStatus?
   salesStatusChangedAt            DateTime?
   historyDeletedThroughMessageId  Int?
+  /// A chat allowed again after removal never takes back messages sent before this moment.
+  messagesHiddenBefore            DateTime?
   historyCursorTelegramMessageId  Int?
   historyExhausted                Boolean                      @default(false)
   lastMessageAt                   DateTime?
@@ -3604,9 +3613,12 @@ model Promo {
   isClient            Boolean     @default(false)
   assignedMemberId    String?
   createdByUserId     String?
+  /// The CRM client a client promo is made for. Optional.
+  advertiserId        String?
 
   workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   telegramChannel   TelegramChannel?    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
+  advertiser        TelegramAdvertiser? @relation(fields: [advertiserId], references: [id], onDelete: SetNull)
   defaultInviteLink TelegramInviteLink? @relation("PromoDefaultInviteLink", fields: [defaultInviteLinkId], references: [id], onDelete: SetNull)
   icon              Icon?               @relation(fields: [iconId], references: [id], onDelete: SetNull)
   assignedMember    WorkspaceMember?    @relation("PromoAssignedMember", fields: [assignedMemberId], references: [id], onDelete: SetNull)
@@ -3623,6 +3635,7 @@ model Promo {
   @@index([workspaceId, isClient, archivedAt])
   @@index([defaultInviteLinkId])
   @@index([iconId])
+  @@index([advertiserId])
 }
 
 model AdCampaignPromo {
@@ -7512,6 +7525,26 @@ model TelegramCrmDeletedMessage {
   account TelegramUserAccountIntegration @relation(fields: [mtprotoAccountId], references: [id], onDelete: Cascade)
   @@id([mtprotoAccountId, telegramMessageId])
   @@index([workspaceId, mtprotoAccountId])
+}
+
+/// A chat removed from the CRM for good: nothing from this Telegram user is stored for this account again.
+model TelegramCrmBlockedChat {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  mtprotoAccountId String
+  telegramUserId   String
+  title            String
+  username         String?
+  /// The removed conversation, so a repeated delete request gets the same answer.
+  conversationId   String
+  createdByUserId  String?
+  createdAt        DateTime @default(now())
+  /// Set by "allow again": sync resumes, messages sent before this moment stay out.
+  allowedAt        DateTime?
+  account TelegramUserAccountIntegration @relation(fields: [mtprotoAccountId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "TelegramCrmBlockedChat_account_workspace_fkey")
+  @@unique([mtprotoAccountId, telegramUserId])
+  @@index([workspaceId, createdAt, id])
+  @@index([workspaceId, conversationId])
 }
 
 /// System-owned global sets, deliberately separate from workspace-imported packs.
