@@ -2212,7 +2212,7 @@ describe('TelegramAdSalesService', () => {
       id: 'format-48', name: '1/48', topDurationMinutes: 60, feedDurationHours: 48,
       deleteAfterHours: 48, isPermanent: false, defaultFixedPrice: decimal(999),
     });
-    prisma.$queryRaw.mockResolvedValue([{}]);
+    prisma.$queryRaw.mockResolvedValue([current]);
     prisma.$executeRaw.mockResolvedValue(1);
     prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
 
@@ -2237,6 +2237,40 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.$executeRaw.mock.calls[0]).toContain(48);
   });
 
+  it('says that the format is saved and the time is not when Telegram refuses the new time', async () => {
+    const { service, prisma, telegramChannelsService } = createService();
+    const current = makePlacement({
+      status: TelegramAdPlacementStatus.SCHEDULED,
+      managedPostId: 'managed-post-1',
+      scheduledAt: new Date('2099-08-25T12:00:00.000Z'),
+      telegramAdProductId: 'format-24',
+    });
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
+    prisma.$queryRaw.mockResolvedValue([current]);
+    prisma.$executeRaw.mockResolvedValue(1);
+    const refusal = new BadRequestException('Too many scheduled messages');
+    telegramChannelsService.scheduleManagedPost.mockRejectedValue(refusal);
+    const scheduledAt = '2099-08-26T12:00:00.000Z';
+
+    const error: unknown = await service
+      .updatePlacement('user-1', 'sale-1', 'placement-1', { telegramAdProductId: 'format-48', scheduledAt })
+      .catch((cause: unknown) => cause);
+    expect(error).toMatchObject({
+      status: 400,
+      response: { code: 'AD_FORMAT_SAVED_TIME_KEPT', params: { reason: 'Too many scheduled messages', placementId: 'placement-1' } },
+    });
+    // Only the format was written.
+    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramAdSalePlacement.update.mock.calls[0][0].data).not.toHaveProperty('scheduledAt');
+
+    // Without a change of the format the refusal stays as it is.
+    await expect(
+      service.updatePlacement('user-1', 'sale-1', 'placement-1', { scheduledAt }),
+    ).rejects.toBe(refusal);
+  });
+
   it('never moves the post in Telegram for a format-only edit, although the form sends the time', async () => {
     const { service, prisma, telegramChannelsService } = createService();
     const scheduledAt = new Date('2099-08-25T12:00:00.000Z');
@@ -2250,7 +2284,7 @@ describe('TelegramAdSalesService', () => {
     });
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
     prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
-    prisma.$queryRaw.mockResolvedValue([{}]);
+    prisma.$queryRaw.mockResolvedValue([current]);
     prisma.$executeRaw.mockResolvedValue(1);
     prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
 
@@ -2274,7 +2308,7 @@ describe('TelegramAdSalesService', () => {
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
     prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
     prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
-    prisma.$queryRaw.mockResolvedValue([{}]);
+    prisma.$queryRaw.mockResolvedValue([current]);
     const edit = () => service.updatePlacement('user-1', 'sale-1', 'placement-1', {
       telegramAdProductId: 'format-48',
       scheduledAt: '2099-08-26T12:00:00.000Z',
@@ -2313,13 +2347,40 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a replacement and a format', { managedPostId: 'post-b', telegramAdProductId: 'format-48' }],
+    ['a replacement and the hours on top', { managedPostId: 'post-b', topDurationMinutes: 120 }],
+    ['a replacement and a time', { managedPostId: 'post-b', scheduledAt: '2099-08-26T12:00:00.000Z' }],
+    ['a replacement, a format and a time', { managedPostId: 'post-b', telegramAdProductId: 'format-48', scheduledAt: '2099-08-26T12:00:00.000Z' }],
+    ['no post any more and a format', { managedPostId: null, telegramAdProductId: 'format-48' }],
+    ['a published post and a format', { telegramPostId: 'post-b', telegramAdProductId: 'format-48' }],
+  ])('never changes the old post of a placement that gets %s in one edit', async (_case, dto) => {
+    const { service, prisma, telegramChannelsService } = createService();
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement({
+      status: TelegramAdPlacementStatus.SCHEDULED,
+      managedPostId: 'post-a',
+      scheduledAt: new Date('2099-08-25T12:00:00.000Z'),
+      telegramAdProductId: 'format-24',
+    }));
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
+    for (const model of ['telegramManagedPost', 'telegramPost'])
+      (prisma as unknown as Record<string, { findFirst: jest.Mock }>)[model].findFirst.mockResolvedValue({ id: 'post-b' });
+
+    await expect(
+      service.updatePlacement('user-1', 'sale-1', 'placement-1', dto),
+    ).rejects.toThrow('Change the linked post separately');
+    expect(telegramChannelsService.scheduleManagedPost).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
+  });
+
   it('saves nothing when the publication started while the format was being changed', async () => {
     const { service, prisma } = createService();
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(
       makePlacement({ status: TelegramAdPlacementStatus.SCHEDULED, managedPostId: 'managed-post-1' }),
     );
     prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
-    prisma.$queryRaw.mockResolvedValue([{}]);
+    prisma.$queryRaw.mockResolvedValue([makePlacement()]);
     prisma.$executeRaw.mockResolvedValue(0);
 
     await expect(

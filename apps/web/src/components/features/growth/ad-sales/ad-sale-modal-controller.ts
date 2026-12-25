@@ -312,7 +312,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     (financeSkipped || quotePreview.errors.length === 0) &&
     (financeSkipped || quotePreview.hasResolvedQuote) &&
     (financeSkipped || !!accountId) &&
-    (financeSkipped || paymentAmount > 0) &&
+    (financeSkipped || (paymentAmount > 0 && !networkPricing.priceMissing)) &&
     effectiveChannelIds.length > 0 &&
     placements.length > 0 &&
     placements.every((placement) =>

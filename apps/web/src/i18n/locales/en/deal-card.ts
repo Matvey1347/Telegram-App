@@ -42,6 +42,7 @@ const dealCard = {
   "dealCard.error.sharedUnavailable": "Shared post editing is unavailable.",
   "dealCard.error.recreateUnavailable": "Bot recreation is unavailable.",
   "dealCard.error.publication": "Publication update failed.",
+  "dealCard.error.formatSavedTimeKept": "The new format is saved, but the publication time stays as it was. Telegram did not accept the new time: {reason}",
   "dealCard.error.notSaved": "The server did not save the requested publication date or format.",
   "dealCard.error.sharedMissing": "Every placement must have a configured post before the shared post can be updated.",
   "dealCard.publications.title": "Deleting publications",

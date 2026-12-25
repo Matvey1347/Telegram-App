@@ -117,6 +117,11 @@ type SaleDetailsModalProps = {
   workspaceTimezone?: string;
 };
 
+/** A save that stored the new format of a placement and nothing after it; the message says so. */
+export class SavedInPartError extends Error {
+  constructor(message: string, readonly placementId: string) { super(message); }
+}
+
 export function SaleDetailsModal(props: SaleDetailsModalProps) {
   const { t } = useDealText();
   const v2 = useIsV2();
@@ -156,6 +161,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     if (!v2) setPaymentOpen(false);
     setResets((count) => count + 1);
   };
+  /** Placement whose format a failed save has stored, and the drafts to keep over the fresh deal. */
+  const [savedInPart, setSavedInPart] = useState("");
+  const kept = useRef<{ placements: PlacementDraft[]; payments: PaymentDraft[] } | null>(null);
   /** After a finished action the classic card closes; the v2 one shows the fresh deal. */
   const finish = () => v2 ? reload() : props.onClose();
 
@@ -195,6 +203,25 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [paymentToDelete, setPaymentToDelete] = useState<string | null>(null);
 
   useEffect(() => {
+    const saved = props.sale.placements.find((item) => item.id === savedInPart);
+    const draft = placements.find((item) => item.id === savedInPart);
+    // Goes on from the fresh deal once it holds the stored format, so a retry sends only what is left.
+    if (!saved || !draft || !stale || placementFormatId(saved) !== draft.telegramAdProductId || saved.topDurationMinutesSnapshot !== draft.topDurationMinutes) return;
+    // What moved meanwhile was saved earlier by the same request or by somebody else: the fresh values win.
+    const unsaved = (id: string, now: { id: string; updatedAt?: string }[], before: { id: string; updatedAt?: string }[]) =>
+      now.some((item) => item.id === id && item.updatedAt === before.find((old) => old.id === id)?.updatedAt);
+    kept.current = {
+      placements: placements.filter(({ id }) => id === savedInPart || unsaved(id, props.sale.placements, sourceSale.placements)),
+      payments: payments.filter(({ id }) => unsaved(id, props.sale.payments ?? [], sourceSale.payments ?? [])),
+    };
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSavedInPart("");
+    setSourceSale(props.sale);
+  }, [savedInPart, props.sale, stale, placements, payments, sourceSale]);
+
+  useEffect(() => {
+    const drafts = kept.current;
+    kept.current = null;
     // Initialize the form after the selected deal has loaded.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOrigin(sourceSale.origin);
@@ -206,16 +233,19 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setPickedClient(null);
     setReturnType(sourceSale.returnType ?? "UNSPECIFIED");
     setReturnComment(sourceSale.returnComment ?? "");
-    setPriceDraft(pricingDraft(sourceSale));
-    setFreeDeal(false);
-    setSelectedId(null);
-    setSharedPostOpen(false);
-    setView("card");
-    setPaymentToDelete(null);
-    setExplicitAllocationIds(new Set());
-    setError("");
+    if (!drafts) {
+      setPriceDraft(pricingDraft(sourceSale));
+      setFreeDeal(false);
+      setSelectedId(null);
+      setSharedPostOpen(false);
+      setView("card");
+      setPaymentToDelete(null);
+      setExplicitAllocationIds(new Set());
+      setError("");
+      setSavedInPart("");
+    }
     setPlacements(
-      sourceSale.placements.map((p) => ({
+      sourceSale.placements.map((p) => drafts?.placements.find((item) => item.id === p.id) ?? ({
         id: p.id,
         date: channelLocalDateKey(p.scheduledAt, p.timezone),
         time: channelLocalTime(p.scheduledAt, p.timezone),
@@ -234,7 +264,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setPayments(
       (sourceSale.payments ?? [])
         .filter((p) => p.status !== "VOIDED")
-        .map((p) => ({
+        .map((p) => drafts?.payments.find((item) => item.id === p.id) ?? ({
           id: p.id,
           accountId: p.accountId,
           amount: p.amount,
@@ -482,6 +512,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           };
         }),
       }), { successMessage: t("dealCard.saved") });
+      // What was saved and what was not stays in the window after the alert is gone.
+      if (result.status === "error" && result.error instanceof SavedInPartError) { setError(result.error.message); setSavedInPart(result.error.placementId); }
       if (result.status !== "success") return false;
       finish();
       return true;

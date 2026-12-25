@@ -1,7 +1,11 @@
 import { Client } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
-import { createManagedPostFromPlacement } from './telegram-ad-sales-placement-editing';
+import { TelegramManagedPostIdentityService } from '../telegram-channels/telegram-managed-post-identity.service';
+import {
+  createManagedPostFromPlacement,
+  updatePlacement,
+} from './telegram-ad-sales-placement-editing';
 import { moveManagedPostToFormat } from './telegram-ad-sales-placement-format';
 
 /**
@@ -56,10 +60,34 @@ run('format of an unpublished placement (real Postgres)', () => {
   };
   const move = (
     placement: Parameters<typeof moveManagedPostToFormat>[1],
-    postId?: string,
+    terms: Parameters<typeof moveManagedPostToFormat>[2] = format,
   ) =>
-    prisma.$transaction((tx) =>
-      moveManagedPostToFormat(tx, placement, format, postId),
+    prisma.$transaction((tx) => moveManagedPostToFormat(tx, placement, terms));
+  /** The whole edit; `meanwhile` runs after the edit has read the placement. */
+  const edit = (
+    placementId: string,
+    dto: Parameters<typeof updatePlacement>[4],
+    meanwhile?: () => Promise<unknown>,
+  ) =>
+    updatePlacement(
+      {
+        workspace: () => Promise.resolve(workspaceId),
+        ensurePlacementBelongsToSale: async () => {
+          const read = await prisma.telegramAdSalePlacement.findUniqueOrThrow({
+            where: { id: placementId },
+            include: { managedPost: true },
+          });
+          await meanwhile?.();
+          return read;
+        },
+        prisma,
+        invalidateAvailabilityCache: () => undefined,
+        mapPlacement: (row: object) => row,
+      } as never,
+      'user',
+      telegramAdSaleId,
+      placementId,
+      dto,
     );
   const stored = (id: string) =>
     prisma.telegramManagedPost.findUnique({ where: { id } });
@@ -159,7 +187,133 @@ run('format of an unpublished placement (real Postgres)', () => {
     const { post, placement } = await scheduled(data);
     await expect(move(placement)).rejects.toThrow('before the ad is published');
     await expect(stored(post.id)).resolves.toEqual(post);
+    // The hours on top alone are the format too.
+    await expect(
+      edit(placement.id, { topDurationMinutes: 60 }),
+    ).rejects.toThrow('before the ad is published');
+    await expect(
+      prisma.telegramAdSalePlacement.findUnique({
+        where: { id: placement.id },
+      }),
+    ).resolves.toEqual(placement);
   });
+
+  it('keeps the removal time of the post when only the hours on top change', async () => {
+    const { post, placement } = await scheduled(
+      { deleteAfterHours: 72 },
+      { topDurationMinutesSnapshot: 120, deleteAfterHoursSnapshot: 72 },
+    );
+    await expect(
+      edit(placement.id, { topDurationMinutes: 60 }),
+    ).resolves.toMatchObject({
+      topDurationMinutesSnapshot: 60,
+      deleteAfterHoursSnapshot: 72,
+    });
+    await expect(stored(post.id)).resolves.toEqual(post);
+  });
+
+  it.each([
+    ['alone', {}],
+    ['together with the price', { agreedPrice: 150 }],
+  ])(
+    'refuses a late change of the hours on top %s after another format was saved',
+    async (_case, price) => {
+      const [a, b] = await Promise.all(
+        [24, 48].map((hours) =>
+          prisma.telegramAdProduct.create({
+            data: {
+              workspaceId,
+              telegramChannelId,
+              name: `${_case} ${hours}`,
+              topDurationMinutes: 60,
+              feedDurationHours: hours,
+              deleteAfterHours: hours,
+              defaultPricingMode: 'CPM',
+              currency: 'USD',
+            },
+          }),
+        ),
+      );
+      const { post, placement } = await scheduled(
+        {},
+        {
+          telegramAdProductId: a.id,
+          topDurationMinutesSnapshot: 60,
+          feedDurationHoursSnapshot: 24,
+          deleteAfterHoursSnapshot: 24,
+        },
+      );
+      await expect(
+        edit(placement.id, { topDurationMinutes: 120, ...price }, () =>
+          edit(placement.id, { telegramAdProductId: b.id }),
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        prisma.telegramAdSalePlacement.findUnique({
+          where: { id: placement.id },
+        }),
+      ).resolves.toMatchObject({
+        telegramAdProductId: b.id,
+        topDurationMinutesSnapshot: 60,
+        feedDurationHoursSnapshot: 48,
+        deleteAfterHoursSnapshot: 48,
+        agreedPrice: placement.agreedPrice,
+      });
+      await expect(stored(post.id)).resolves.toMatchObject({
+        deleteAfterHours: 48,
+      });
+    },
+  );
+
+  it.each([
+    ['48 hours', format, 48],
+    [
+      'no auto-delete',
+      { deleteAfterHoursSnapshot: null, isPermanentSnapshot: true },
+      null,
+    ],
+  ])(
+    'counts the deletion of a natively published post from the format saved during its check: %s',
+    async (name, terms, hours) => {
+      const { post, placement } = await scheduled({
+        text: `Reconciled ad ${name}`,
+        scheduleMode: 'TELEGRAM_NATIVE',
+        telegramRemoteStatus: 'SCHEDULED',
+        telegramScheduledMessageIds: ['5'],
+        scheduledAt: new Date(Date.now() - 60_000),
+      });
+      const messages = [
+        {
+          id: String(900 + (hours ?? 0)),
+          text: post.text!,
+          date: post.scheduledAt!.toISOString(),
+          hasMedia: false,
+          groupedId: null,
+        },
+      ];
+      const result = await new TelegramManagedPostIdentityService(
+        prisma as never,
+      ).reconcile({
+        workspaceId,
+        postId: post.id,
+        explicit: true,
+        loadRemote: async () => {
+          await move(placement, terms);
+          return { published: messages, recentPublished: messages } as never;
+        },
+        repairDependants: () => Promise.resolve(),
+      });
+      expect(result).toMatchObject({ verified: 1, skipped: 0 });
+      const saved = (await stored(post.id))!;
+      expect(saved).toMatchObject({
+        status: 'PUBLISHED',
+        deleteAfterHours: hours,
+      });
+      expect(saved.deleteAt).toEqual(
+        hours && new Date(saved.publishedAt!.getTime() + hours * 3_600_000),
+      );
+    },
+  );
 
   it('never changes the removal time of a post of another workspace or channel', async () => {
     const { placement } = await scheduled();
@@ -193,7 +347,12 @@ run('format of an unpublished placement (real Postgres)', () => {
             deleteAfterHours: 24,
           },
         });
-        await expect(move(placement, post.id)).rejects.toThrow(
+        // A link made before the check of the owner existed.
+        const linked = await prisma.telegramAdSalePlacement.update({
+          where: { id: placement.id },
+          data: { managedPostId: post.id },
+        });
+        await expect(move(linked)).rejects.toThrow(
           'before the ad is published',
         );
         await expect(stored(post.id)).resolves.toEqual(post);

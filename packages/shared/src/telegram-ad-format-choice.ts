@@ -9,6 +9,9 @@ export const AD_DEFAULT_TOP_MINUTES = 60;
 export const AD_MAX_TOP_MINUTES = 24 * 60;
 export const PERMANENT_AD_FORMAT_NAME = "No auto-delete";
 
+/** Error code of an edit that changed the format and time: Telegram refused the time, the format is saved. `params.reason` says why. */
+export const AD_FORMAT_SAVED_TIME_KEPT = "AD_FORMAT_SAVED_TIME_KEPT";
+
 export type AdFormatChoice = {
   /** Minutes on top; without it the format's own time (one hour). */
   topDurationMinutes?: number | null;

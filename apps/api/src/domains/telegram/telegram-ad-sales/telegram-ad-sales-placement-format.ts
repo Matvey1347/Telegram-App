@@ -1,11 +1,18 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  HttpException,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   type Prisma,
   type TelegramAdSalePlacement,
   TelegramAdPlacementStatus,
 } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import type { AdFormatChoice } from '@telegram-system/shared';
+import {
+  AD_FORMAT_SAVED_TIME_KEPT,
+  type AdFormatChoice,
+} from '@telegram-system/shared';
 import {
   currentAdSalesProduct,
   soldAdSalesTerms,
@@ -22,6 +29,19 @@ const published = () =>
   new ConflictException(
     'The format can only be changed before the ad is published. Reload the deal.',
   );
+
+/** The format is already saved when Telegram refuses the new time, and the person has to know both. */
+export function formatSavedTimeKept(error: unknown, placementId: string) {
+  const reason = error instanceof Error ? error.message : 'unknown error';
+  return new HttpException(
+    {
+      code: AD_FORMAT_SAVED_TIME_KEPT,
+      message: `The new format is saved, but the publication time stays as it was: ${reason}`,
+      params: { reason, placementId },
+    },
+    error instanceof HttpException ? error.getStatus() : 502,
+  );
+}
 
 /** Removal time of the managed post itself: it only supports 24, 48 and 72 hours. */
 export function managedPostDeleteAfterHours(terms: {
@@ -153,6 +173,14 @@ export async function assertOwnPosts(
     throw new NotFoundException('Telegram post not found');
 }
 
+const SOLD_TERMS = [
+  'telegramAdProductId',
+  'topDurationMinutesSnapshot',
+  'feedDurationHoursSnapshot',
+  'deleteAfterHoursSnapshot',
+  'isPermanentSnapshot',
+] as const;
+
 /**
  * Call inside the transaction that saves the new terms. The managed post has
  * its own removal time, so it changes together with the deal. Nothing here
@@ -162,34 +190,49 @@ export async function assertOwnPosts(
  */
 export async function moveManagedPostToFormat(
   tx: Prisma.TransactionClient,
+  /** The placement as the edit read it: `format` was worked out from these terms. */
   placement: Pick<
     TelegramAdSalePlacement,
-    'id' | 'managedPostId' | 'workspaceId' | 'telegramChannelId'
+    | 'id'
+    | 'managedPostId'
+    | 'workspaceId'
+    | 'telegramChannelId'
+    | 'updatedAt'
+    | (typeof SOLD_TERMS)[number]
   >,
   format: Pick<
     PlacementFormat,
     'deleteAfterHoursSnapshot' | 'isPermanentSnapshot'
   >,
-  /** The post the same edit links instead of the current one. */
-  managedPostId = placement.managedPostId,
 ) {
-  const free = await tx.$queryRaw<unknown[]>`
-    SELECT 1 FROM "TelegramAdSalePlacement"
+  const [current] = await tx.$queryRaw<(typeof placement)[]>`
+    SELECT "updatedAt", "telegramAdProductId", "topDurationMinutesSnapshot",
+      "feedDurationHoursSnapshot", "deleteAfterHoursSnapshot", "isPermanentSnapshot"
+    FROM "TelegramAdSalePlacement"
     WHERE "id" = ${placement.id}
       AND "managedPostId" IS NOT DISTINCT FROM ${placement.managedPostId}
       AND "status"::text = ANY(${UNPUBLISHED_STATUSES as string[]})
       AND "publishedAt" IS NULL AND "telegramPostId" IS NULL AND "deletedAt" IS NULL
     FOR NO KEY UPDATE SKIP LOCKED`;
-  if (!free.length) throw published();
-  if (!managedPostId || !('deleteAfterHoursSnapshot' in format)) return;
+  if (!current) throw published();
+  if (
+    current.updatedAt.getTime() !== placement.updatedAt.getTime() ||
+    SOLD_TERMS.some((term) => current[term] !== placement[term])
+  )
+    throw new ConflictException(
+      'Ad sale data changed since it was opened. Reload the deal and retry.',
+    );
+  if (!placement.managedPostId) return;
+  // A change of the top alone keeps the removal time, but is refused all the same once the post is on its way.
+  const movesRemoval = 'deleteAfterHoursSnapshot' in format;
   const hours = managedPostDeleteAfterHours({
     deleteAfterHours: format.deleteAfterHoursSnapshot ?? null,
     isPermanent: format.isPermanentSnapshot === true,
   });
-  const changed = await tx.$executeRaw`
+  const free = await tx.$executeRaw`
     WITH free AS (
       SELECT post."id" FROM "TelegramManagedPost" AS post
-      WHERE post."id" = ${managedPostId}
+      WHERE post."id" = ${placement.managedPostId}
         AND post."workspaceId" = ${placement.workspaceId}
         AND post."telegramChannelId" = ${placement.telegramChannelId}
         AND post."status" IN ('DRAFT', 'SCHEDULED', 'FAILED')
@@ -206,7 +249,8 @@ export async function moveManagedPostToFormat(
       FOR NO KEY UPDATE OF post SKIP LOCKED
     )
     UPDATE "TelegramManagedPost" AS post
-    SET "deleteAfterHours" = ${hours}::int
+    SET "deleteAfterHours" = CASE WHEN ${movesRemoval}::boolean
+      THEN ${hours}::int ELSE post."deleteAfterHours" END
     FROM free WHERE post."id" = free."id"`;
-  if (!changed) throw published();
+  if (!free) throw published();
 }

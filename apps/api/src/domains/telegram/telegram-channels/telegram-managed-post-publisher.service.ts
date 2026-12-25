@@ -653,6 +653,13 @@ export class TelegramManagedPostPublisherService {
           },
           include: managedPostPublisherInclude,
         });
+        // The format of the ad may have moved the removal time before this send started.
+        if (updated.deleteAt && updated.deleteAfterHours !== post.deleteAfterHours)
+          await tx.telegramManagedPost.update({
+            where: { id: updated.id },
+            data: { deleteAt: updated.deleteAfterHours && updated.publishedAt
+              ? new Date(+updated.publishedAt + updated.deleteAfterHours * 3_600_000) : null },
+          });
         if (admission.unreleased) await releaseManagedPostSchedule(tx, post.id);
         if (post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(

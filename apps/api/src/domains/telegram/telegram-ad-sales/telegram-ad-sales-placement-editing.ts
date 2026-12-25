@@ -34,6 +34,7 @@ import {
 import {
   assertOwnPosts,
   chosenPlacementFormat,
+  formatSavedTimeKept,
   managedPostDeleteAfterHours,
   moveManagedPostToFormat,
 } from './telegram-ad-sales-placement-format';
@@ -213,8 +214,17 @@ export async function updatePlacement(
       'Save placement price or currency separately before rescheduling a managed post',
     );
   }
+  const managedPostReplaced =
+    dto.managedPostId !== undefined && (dto.managedPostId || null) !== placement.managedPostId;
+  const postLinkChanged =
+    managedPostReplaced ||
+    (dto.telegramPostId !== undefined && (dto.telegramPostId || null) !== placement.telegramPostId);
+  // The format and the time belong to the linked post too: one edit would change the old post and link the new one.
+  if ((postLinkChanged && (format || reschedulesManagedPost)) || (managedPostReplaced && scheduleChanged)) {
+    throw new BadRequestException('Change the linked post separately from the format or publication time');
+  }
   const saveFormat = async (tx: Prisma.TransactionClient) => {
-    if (format && !reschedulesManagedPost) await moveManagedPostToFormat(tx, placement, format, dto.managedPostId === undefined ? undefined : dto.managedPostId || null);
+    if (format && !reschedulesManagedPost) await moveManagedPostToFormat(tx, placement, format);
   };
   if (reschedulesManagedPost && format) {
     // Telegram cannot be rolled back, so the format is saved first: an ad that is already
@@ -225,18 +235,17 @@ export async function updatePlacement(
     });
   }
   if (reschedulesManagedPost) {
-    await operations.telegramManagedPostPublicationService.scheduleManagedPost(
-      userId,
-      placement.telegramChannelId,
-      placement.managedPostId!,
-      { scheduledAt: nextScheduledAt.toISOString() },
-    );
+    try {
+      await operations.telegramManagedPostPublicationService.scheduleManagedPost(
+        userId,
+        placement.telegramChannelId,
+        placement.managedPostId!,
+        { scheduledAt: nextScheduledAt.toISOString() },
+      );
+    } catch (error) {
+      throw format ? formatSavedTimeKept(error, placementId) : error;
+    }
   }
-  const postLinkChanged =
-    (dto.managedPostId !== undefined &&
-      (dto.managedPostId || null) !== placement.managedPostId) ||
-    (dto.telegramPostId !== undefined &&
-      (dto.telegramPostId || null) !== placement.telegramPostId);
   const data: Prisma.TelegramAdSalePlacementUpdateInput = {
     ...(freshMissed ? { status: TelegramAdPlacementStatus.MISSED } : {}),
     ...(dto.scheduledAt === undefined

@@ -11,6 +11,7 @@ import {
 import { allocateTelegramAdSalesTotalPrice } from "@telegram-system/shared";
 import { FormField } from "@/components/ui/primitives";
 import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
+import { isPricelessFormat } from "./ad-format-choice";
 import type { SalePlacementDraft } from "./ad-sale-types";
 
 export type AdSalePriceAllocation = {
@@ -28,47 +29,41 @@ export function useAdSaleNetworkPricing({
   setPlacements: Dispatch<SetStateAction<SalePlacementDraft[]>>;
 }) {
   const [mode, setMode] = useState<"total" | "per-placement">("total");
-  const [totalPrice, setTotalPrice] = useState("");
+  const [typedTotal, setTypedTotal] = useState("");
   const [totalEdited, setTotalEdited] = useState(false);
+  // A placement without a list price is priced by hand, and so is every total it is part of.
   const recommendedTotal = useMemo(
     () =>
-      placements.reduce(
-        (sum, item) => sum + toNumber(item.recommendedPrice),
-        0,
-      ),
+      placements.some((item) => toNumber(item.recommendedPrice) <= 0)
+        ? 0
+        : placements.reduce(
+            (sum, item) => sum + toNumber(item.recommendedPrice),
+            0,
+          ),
     [placements],
   );
+  const listTotal = recommendedTotal > 0 ? String(Number(recommendedTotal.toFixed(2))) : "";
+  // Derived, never stored: the total of a format chosen before must not reach the allocation below.
+  const totalPrice =
+    placements.length === 1
+      ? placements[0].agreedPriceManuallyEdited ? placements[0].agreedPrice : listTotal
+      : totalEdited ? typedTotal : listTotal;
 
   useEffect(() => {
     if (!open) return;
     // Reset the form-owned pricing session whenever the parent modal opens.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setMode("total");
-    setTotalPrice("");
+    setTypedTotal("");
     setTotalEdited(false);
   }, [open]);
 
-  // Without a list price the total is only what was typed: the price of a format chosen before must not stay.
-  const typedPrice = placements.length === 1
-    ? placements[0].agreedPriceManuallyEdited ? placements[0].agreedPrice : ""
-    : totalEdited ? null : "";
+  // The price of a single placement is forgotten with the format it was typed for.
+  const typedPriceDropped = totalEdited && placements.length === 1 && !placements[0].agreedPriceManuallyEdited;
   useEffect(() => {
-    if (!open || mode !== "total" || recommendedTotal > 0 || typedPrice === null) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setTotalPrice(typedPrice);
-  }, [mode, open, recommendedTotal, typedPrice]);
-
-  useEffect(() => {
-    if (
-      mode !== "total" ||
-      recommendedTotal <= 0 ||
-      (totalEdited && placements.length > 1)
-    )
-      return;
-    // Keep the untouched total synchronized with asynchronously loaded quotes.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setTotalPrice(String(Number(recommendedTotal.toFixed(2))));
-  }, [mode, placements.length, recommendedTotal, totalEdited]);
+    if (typedPriceDropped) setTotalEdited(false);
+  }, [typedPriceDropped]);
 
   useEffect(() => {
     // A previous multi-placement allocation marks its shares as manually
@@ -103,6 +98,11 @@ export function useAdSaleNetworkPricing({
     // would mark the seed price as manually edited and prevent the async,
     // currency-converted quote from replacing it.
     if (mode !== "total" || total <= 0 || placements.length < 2) return;
+    const priced = placements.filter((item) => toNumber(item.recommendedPrice) > 0);
+    // Without a list price a placement weighs as much as an average one that has it.
+    const averageWeight = priced.length
+      ? priced.reduce((sum, item) => sum + toNumber(item.recommendedPrice), 0) / priced.length
+      : 1;
     try {
       const shares = new Map(
         allocateTelegramAdSalesTotalPrice(
@@ -112,7 +112,7 @@ export function useAdSaleNetworkPricing({
             // The quote already combines expected views with the channel/product
             // CPM (or its fixed-price equivalent), so it is the correct value
             // weight for a discounted network total.
-            weight: toNumber(placement.recommendedPrice),
+            weight: toNumber(placement.recommendedPrice) || averageWeight,
           })),
         ).map((share) => [share.key, share.amount] as const),
       );
@@ -126,7 +126,8 @@ export function useAdSaleNetworkPricing({
           return {
             ...placement,
             agreedPrice: String(amount),
-            agreedPriceManuallyEdited: true,
+            // Shares of a list total still follow the list.
+            agreedPriceManuallyEdited: totalEdited,
           };
         });
         return changed ? next : current;
@@ -134,7 +135,7 @@ export function useAdSaleNetworkPricing({
     } catch {
       // Validation is shown below and the server remains authoritative.
     }
-  }, [mode, placements, setPlacements, totalPrice]);
+  }, [mode, placements, setPlacements, totalEdited, totalPrice]);
 
   const allocatedTotal = placements.reduce(
     (sum, placement) => sum + toNumber(placement.agreedPrice),
@@ -142,12 +143,19 @@ export function useAdSaleNetworkPricing({
   );
   const total = toNumber(totalPrice);
   const allocation =
-    mode === "total" && total > 0
+    // The server splits by list prices alone, so a sale that mixes in a price typed by hand names every price itself.
+    mode === "total" && total > 0 && (recommendedTotal > 0 || placements.every((item) => toNumber(item.recommendedPrice) <= 0))
       ? ({ mode: "PROPORTIONAL_BY_AUDIENCE", totalAmount: total } as const)
       : undefined;
 
+  // A list price never stands for a placement that has none: its price, or the total, has to be typed.
+  const priceMissing =
+    (mode === "total" && total <= 0) ||
+    placements.some((item) => isPricelessFormat(item.productId) && toNumber(item.agreedPrice) <= 0);
+
   return {
     mode,
+    priceMissing,
     totalPrice,
     recommendedTotal,
     allocatedTotal,
@@ -155,7 +163,7 @@ export function useAdSaleNetworkPricing({
     setTotalPrice: (value: string) => {
       setTotalEdited(true);
       setMode("total");
-      setTotalPrice(value);
+      setTypedTotal(value);
       // For one channel, the total is the placement price. Previously this
       // field changed only the allocation target, leaving the actual placement
       // at its old quote; the mismatch correctly disabled Create sale but gave

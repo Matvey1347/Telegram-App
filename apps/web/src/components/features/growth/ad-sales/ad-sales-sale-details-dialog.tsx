@@ -6,6 +6,7 @@ import type {
   TelegramAdProduct,
   TelegramAdSale,
 } from "@telegram-system/shared";
+import { AD_FORMAT_SAVED_TIME_KEPT } from "@telegram-system/shared";
 import type { Account, TelegramChannel } from "@/lib/api";
 import {
   getAllTelegramChannelPosts,
@@ -23,7 +24,7 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAppToast } from "@/providers/toast-provider";
 import { useDealText } from "../use-deal-text";
 import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
-import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
+import { SaleDetailsModal, SavedInPartError } from "./ad-sales-sale-details-modal";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
 
@@ -236,6 +237,8 @@ export function AdSalesSaleDetailsDialog({
             sale.placements.map((item) => item.telegramChannelId),
             Boolean(draft.pricing) || draft.payments.length > 0,
           ).catch(() => undefined);
+          const refused = error as { code?: string; params?: { reason?: unknown; placementId?: unknown } } | null;
+          if (refused?.code === AD_FORMAT_SAVED_TIME_KEPT) throw new SavedInPartError(t("dealCard.error.formatSavedTimeKept", { reason: String(refused.params?.reason ?? "") }), String(refused.params?.placementId ?? ""));
           throw error;
         }
       }}

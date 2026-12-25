@@ -43,6 +43,7 @@ const dealCard = {
   "dealCard.error.sharedUnavailable": "Общий пост сейчас нельзя изменить.",
   "dealCard.error.recreateUnavailable": "Пересоздать посты через бота сейчас нельзя.",
   "dealCard.error.publication": "Не удалось обновить публикацию.",
+  "dealCard.error.formatSavedTimeKept": "Новый формат сохранён, а время публикации осталось прежним. Telegram не принял новое время: {reason}",
   "dealCard.error.notSaved": "Сервер не сохранил выбранную дату или формат публикации.",
   "dealCard.error.sharedMissing": "Общий пост можно изменить, когда пост есть у каждого размещения.",
   "dealCard.publications.title": "Удаляем публикации",
