@@ -130,7 +130,7 @@ export class TelegramMtprotoClient {
   }
 
   public async createClient(
-    { apiId, apiHash, session }: SessionParams,
+    { apiId, apiHash, session, localStandUse }: SessionParams,
     signal?: AbortSignal,
     singleRequestAttempt = false,
     handoff?: 'operator-withdrawal',
@@ -140,7 +140,7 @@ export class TelegramMtprotoClient {
       `Connecting MTProto client: apiId=${apiId} session=${session ? 'present' : 'empty'}`,
     );
     const client = await createTelegramMtprotoSession(
-      { apiId, apiHash, session },
+      { apiId, apiHash, session, localStandUse },
       signal,
       singleRequestAttempt,
       handoff,
