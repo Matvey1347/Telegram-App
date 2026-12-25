@@ -391,7 +391,7 @@ function useFinanceOverview(v2: boolean) {
     transactions, transactionPage, setTransactionPage, transactionFilters, setAccountFilterFocused, allAccounts,
     transfers, transferPage, setTransferPage, categories, currentCategories, pagedCategories, categoryPage,
     setCategoryPage, categoryType, setCategoryType, period, setPeriod, setEditor, setDeleting, timezone,
-    settings, editor, deleting, remove, transactionMembers, saving, submit,
+    settings, editor, deleting, remove, transactionMembers, saving, submit, displayCurrency,
   };
 }
 
