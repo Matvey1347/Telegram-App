@@ -24,6 +24,14 @@ export function boardRange(days: string[], timezone: string) {
   return { from: midnight(days[0]), to: midnight(end.toISOString().slice(0, 10)) };
 }
 
+/** "сегодня", "завтра" or "25 дек". `days` starts with today. */
+export function dayLabel(at: string, days: string[], timezone: string, ru: boolean) {
+  const key = channelLocalDateKey(at, timezone);
+  if (key === days[0]) return ru ? "сегодня" : "today";
+  if (key === days[1]) return ru ? "завтра" : "tomorrow";
+  return new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`)).replace(".", "");
+}
+
 /** Every publication once: a placement replaces its own publication row and stays when it has none. */
 export function calendarItems({ placements, publications }: Pick<TelegramDashboardCalendar, "placements" | "publications">): DayItem[] {
   const sold = new Set(placements.map((ad) => ad.id));

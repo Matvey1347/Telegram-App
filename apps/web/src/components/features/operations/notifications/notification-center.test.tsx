@@ -5,7 +5,9 @@ import type { OperationsNotificationItem } from "@telegram-system/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { operationsNotificationsApi } from "@/lib/features/operations/operations-notifications-api";
 import navigation from "@/i18n/locales/en/navigation";
+import navigationRu from "@/i18n/locales/ru/navigation";
 import { DEFAULT_APPEARANCE } from "@/lib/appearance";
+import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { NotificationCenter } from "./notification-center";
 
 const design = vi.hoisted(() => ({ value: "classic", locale: "en" }));
@@ -14,7 +16,7 @@ vi.mock("@/providers/appearance-provider", () => ({
 }));
 
 vi.mock("@/providers/i18n-provider", () => {
-  const i18n = { t: (key: keyof typeof navigation) => navigation[key] ?? key };
+  const i18n = { t: (key: keyof typeof navigation) => (design.locale === "ru" ? navigationRu : navigation)[key] ?? key };
   return { useI18n: () => i18n, useOptionalI18n: () => ({ ...i18n, locale: design.locale }) };
 });
 vi.mock("./use-notification-realtime", () => ({
@@ -56,7 +58,9 @@ function renderCenter(compact = false) {
   });
   render(
     <QueryClientProvider client={client}>
-      <NotificationCenter workspaceId="workspace-1" enabled compact={compact} />
+      <NewDesignNavigation active={design.value === "v2"}>
+        <NotificationCenter workspaceId="workspace-1" enabled compact={compact} />
+      </NewDesignNavigation>
     </QueryClientProvider>,
   );
   return client;
@@ -69,6 +73,7 @@ Object.assign(HTMLDialogElement.prototype, {
 });
 
 describe("NotificationCenter", () => {
+  afterEach(() => { design.value = "classic"; });
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(operationsNotificationsApi, "unreadCount").mockResolvedValue({
@@ -113,6 +118,7 @@ describe("NotificationCenter", () => {
       await userEvent.click(bell);
       expect(await screen.findByRole("button", { name: "Mark visible read" })).toBeInTheDocument();
       expect(document.querySelector("dialog")).toBeNull();
+      expect(screen.getByRole("link", { name: "Notification settings" })).toHaveAttribute("href", "/new/settings/notifications");
     } finally {
       design.value = "classic";
       window.innerWidth = width;
@@ -244,7 +250,8 @@ describe("NotificationCenter", () => {
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
-  it("renders a grouped CRM message with the client avatar and message count", async () => {
+  it.each(["classic", "v2"])("renders and marks a grouped CRM message with its avatar in %s", async (mode) => {
+    design.value = mode;
     vi.spyOn(operationsNotificationsApi, "list").mockResolvedValue({
       items: [
         {
@@ -277,7 +284,7 @@ describe("NotificationCenter", () => {
       "https://cdn.example/ada.jpg",
     );
     const groupedNotification = screen.getByRole("link", {
-      name: "Unread NORMAL notification",
+      name: mode === "v2" ? "Unread Ada Client" : "Unread NORMAL notification",
     });
     groupedNotification.addEventListener("click", (event) =>
       event.preventDefault(),
@@ -372,8 +379,11 @@ describe("bell window in Russian", () => {
     renderCenter();
     await userEvent.click(await screen.findByRole("button", { name: "Уведомления, непрочитанных: 1" }));
     expect(await screen.findByRole("dialog", { name: "Уведомления" })).toHaveTextContent(/Новых: 1.*Прочитать все.*Прочитать видимые/);
-    expect(await screen.findByText("Ошибка размещения")).toBeInTheDocument();
-    expect(screen.getByText("Важное")).toBeInTheDocument();
+    const row = await screen.findByRole("link", { name: "Новое HIGH notification" });
+    expect(row).toHaveTextContent("HIGH notificationOpen the CRM activity.");
+    expect(row.querySelector("time")).toBeNull();
+    expect(screen.queryByText(/Ошибка размещения|Важное/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Настройки уведомлений" })).toHaveAttribute("href", "/new/settings/notifications");
     expect(screen.queryByText(/unread|Mark|High priority|End of/i)).toBeNull();
   });
 

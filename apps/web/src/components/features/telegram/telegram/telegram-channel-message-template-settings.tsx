@@ -27,6 +27,7 @@ import { TelegramCustomEmojiPickerModal } from "./telegram-custom-emoji-picker-m
 import { TelegramCustomEmojiPacksModal } from "./telegram-custom-emoji-packs-modal";
 import { resolveTemplateInviteLink } from "./telegram-channel-message-template-format";
 import { customEmojiToken } from "./telegram-custom-emoji";
+import { useMessageTemplateText } from "./use-message-template-text";
 
 type Layout = ReturnType<typeof readTelegramChannelMessageTemplateLayout>;
 type SourceChannels = Awaited<
@@ -169,6 +170,7 @@ export function TelegramChannelMessageTemplateSettings({
   ) => void;
   onBundleOfferTemplateChange: (value: string) => void;
 }) {
+  const { say, v2 } = useMessageTemplateText();
   const [premiumEmojiPickerOpen, setPremiumEmojiPickerOpen] = useState(false);
   const [premiumEmojiRequested, setPremiumEmojiRequested] = useState(false);
   const [premiumEmojiPacksOpen, setPremiumEmojiPacksOpen] = useState(false);
@@ -190,33 +192,51 @@ export function TelegramChannelMessageTemplateSettings({
   if (section === "text") {
     return (
       <div className="space-y-4">
-        <FormField label="Text before the message">
+        <FormField label={say("messageTemplates.text.before")}>
           <TelegramTextEditor
             value={introText}
             onChange={onIntroTextChange}
-            placeholder="Optional opening text for the whole message. Use {{total_subscribers}} for the rounded channel total."
+            placeholder={
+              v2
+                ? say("messageTemplates.text.beforePlaceholder")
+                : "Optional opening text for the whole message. Use {{total_subscribers}} for the rounded channel total."
+            }
             rows={7}
             enableCustomEmoji
           />
           <p className="mt-1.5 text-xs text-neutral-400">
-            {"{{total_subscribers}}"} is the total number of readers across all
-            selected channels, rounded down to hundreds. This text touches the
-            channel list by default; add line breaks here when you want space
-            before the first channel.
+            {v2 ? (
+              say("messageTemplates.text.totalHint", {
+                total: "{{total_subscribers}}",
+              })
+            ) : (
+              <>
+                {"{{total_subscribers}}"} is the total number of readers across
+                all selected channels, rounded down to hundreds. This text
+                touches the channel list by default; add line breaks here when
+                you want space before the first channel.
+              </>
+            )}
           </p>
         </FormField>
-        <FormField label="Text after the message">
+        <FormField label={say("messageTemplates.text.after")}>
           <TelegramTextEditor
             value={outroText}
             onChange={onOutroTextChange}
-            placeholder="Optional closing text for the whole message"
+            placeholder={
+              v2
+                ? say("messageTemplates.text.afterPlaceholder")
+                : "Optional closing text for the whole message"
+            }
             rows={7}
             enableCustomEmoji
           />
-          <p className="mt-1.5 text-xs text-neutral-400">
-            Add line breaks here when you want space after the list or package
-            offer.
-          </p>
+          {v2 ? null : (
+            <p className="mt-1.5 text-xs text-neutral-400">
+              Add line breaks here when you want space after the list or package
+              offer.
+            </p>
+          )}
         </FormField>
       </div>
     );
@@ -233,7 +253,12 @@ export function TelegramChannelMessageTemplateSettings({
           onModeChange={onModeChange}
           onNetworkChange={onNetworkChange}
           onChannelsChange={onChannelsChange}
-          label="Generate for"
+          label={say("messageTemplates.channels.generateFor")}
+          modeAriaLabel={say("messageTemplates.channels.source")}
+          networkLabel={say("messageTemplates.channels.network")}
+          channelsLabel={say("messageTemplates.channels.channels")}
+          channelsPlaceholder={say("messageTemplates.channels.choose")}
+          networkPlaceholder={say("messageTemplates.channels.chooseNetwork")}
         />
         <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3">
           <input
@@ -249,11 +274,13 @@ export function TelegramChannelMessageTemplateSettings({
           />
           <span>
             <span className="block text-sm font-medium text-white">
-              Leave a blank line between channels
+              {say("messageTemplates.channels.blankLine")}
             </span>
-            <span className="block text-xs text-neutral-400">
-              Turn this off to render channel entries without an extra gap.
-            </span>
+            {v2 ? null : (
+              <span className="block text-xs text-neutral-400">
+                Turn this off to render channel entries without an extra gap.
+              </span>
+            )}
           </span>
         </label>
         {sourceChannels?.length ? (
@@ -278,12 +305,17 @@ export function TelegramChannelMessageTemplateSettings({
     return (
       <div className="space-y-4">
         <div>
-          <h3 className="text-sm font-medium text-white">
-            Information to include
+          <h3
+            className={`text-sm font-medium text-white ${v2 ? "mb-3" : ""}`}
+          >
+            {say("messageTemplates.info.include")}
           </h3>
-          <p className="mb-3 mt-0.5 text-xs text-neutral-400">
-            Build every channel heading with switches instead of template code.
-          </p>
+          {v2 ? null : (
+            <p className="mb-3 mt-0.5 text-xs text-neutral-400">
+              Build every channel heading with switches instead of template
+              code.
+            </p>
+          )}
           <TelegramChannelMessageTemplateLayoutOptions
             value={layout}
             onChange={onLayoutChange}
@@ -301,11 +333,13 @@ export function TelegramChannelMessageTemplateSettings({
             />
             <span>
               <span className="block text-sm font-medium text-white">
-                Choose a different invite link per channel
+                {say("messageTemplates.info.ownLinks")}
               </span>
-              <span className="block text-xs text-neutral-400">
-                By default, templates use each channel’s public invite link.
-              </span>
+              {v2 ? null : (
+                <span className="block text-xs text-neutral-400">
+                  By default, templates use each channel’s public invite link.
+                </span>
+              )}
             </span>
           </label>
           {overrideInviteLinks && sourceChannels?.length ? (
@@ -344,34 +378,42 @@ export function TelegramChannelMessageTemplateSettings({
           <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-800 bg-neutral-900 p-3">
             <input
               type="checkbox"
-              aria-label="Show total views"
+              aria-label={say("messageTemplates.views.showTotal")}
               className="mt-0.5 h-4 w-4 accent-blue-500"
               checked={showTotalViews}
               onChange={(event) => onShowTotalViewsChange(event.target.checked)}
             />
             <span>
               <span className="block text-sm font-medium text-white">
-                Total views
+                {say("messageTemplates.views.total")}
               </span>
-              <span className="block text-xs text-neutral-400">
-                Show estimated totals for each selected format below the channel
-                list.
-              </span>
+              {v2 ? null : (
+                <span className="block text-xs text-neutral-400">
+                  Show estimated totals for each selected format below the
+                  channel list.
+                </span>
+              )}
             </span>
           </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Views emoji">
+          <div
+            className={
+              v2
+                ? "grid grid-cols-[auto_minmax(0,1fr)] items-end gap-3"
+                : "grid gap-3 sm:grid-cols-2"
+            }
+          >
+            <FormField label={say("messageTemplates.views.emoji")}>
               <button
                 type="button"
-                aria-label="Choose views emoji"
-                title="Choose views emoji"
+                aria-label={say("messageTemplates.views.chooseEmoji")}
+                title={say("messageTemplates.views.chooseEmoji")}
                 onClick={() => setPremiumEmojiPickerOpen(true)}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-lg hover:border-blue-500 hover:bg-neutral-800"
               >
                 {displayEmoji(viewsEmoji || "👁")}
               </button>
             </FormField>
-            <FormField label="Round views">
+            <FormField label={say("messageTemplates.views.round")}>
               <CustomSelect
                 value={viewsRounding}
                 onChange={(value) =>
@@ -380,30 +422,32 @@ export function TelegramChannelMessageTemplateSettings({
                   )
                 }
                 options={[
-                  { value: "NONE", label: "Exact views" },
-                  { value: "NEAREST_10", label: "Round to nearest 10" },
-                  { value: "NEAREST_100", label: "Round to nearest 100" },
-                  { value: "NEAREST_1000", label: "Round to nearest 1,000" },
+                  { value: "NONE", label: say("messageTemplates.views.exact") },
+                  { value: "NEAREST_10", label: say("messageTemplates.views.round10") },
+                  { value: "NEAREST_100", label: say("messageTemplates.views.round100") },
+                  { value: "NEAREST_1000", label: say("messageTemplates.views.round1000") },
                 ]}
               />
             </FormField>
           </div>
-          <FormField label="Total views label">
+          <FormField label={say("messageTemplates.views.totalLabel")}>
             <Input
               value={totalViewsLabel}
               maxLength={80}
               onChange={(event) => onTotalViewsLabelChange(event.target.value)}
-              placeholder="Total views"
+              placeholder={say("messageTemplates.views.total")}
             />
           </FormField>
           <fieldset>
             <legend className="text-sm font-medium text-white">
-              Formats with views
+              {say("messageTemplates.views.formats")}
             </legend>
-            <p className="mt-0.5 text-xs text-neutral-400">
-              Select formats to show their estimated views independently from
-              prices.
-            </p>
+            {v2 ? null : (
+              <p className="mt-0.5 text-xs text-neutral-400">
+                Select formats to show their estimated views independently from
+                prices.
+              </p>
+            )}
             <div className="mt-3 space-y-2">
               {availableProductNames.map((name) => {
                 const checked = viewProductNames.includes(name);
@@ -430,9 +474,9 @@ export function TelegramChannelMessageTemplateSettings({
                       {name}
                     </label>
                     <Input
-                      aria-label={`Display name for ${name} views`}
+                      aria-label={say("messageTemplates.views.displayName", { name })}
                       value={productNameOverrides[name] || ""}
-                      placeholder={`Display as “${name}”`}
+                      placeholder={say("messageTemplates.views.displayAs", { name })}
                       onChange={(event) =>
                         updateProductNameOverride(name, event.target.value)
                       }
@@ -442,7 +486,7 @@ export function TelegramChannelMessageTemplateSettings({
               })}
               {!availableProductNames.length ? (
                 <span className="text-xs text-neutral-500">
-                  Select channels to load their formats.
+                  {say("messageTemplates.views.noFormats")}
                 </span>
               ) : null}
             </div>
@@ -465,7 +509,7 @@ export function TelegramChannelMessageTemplateSettings({
           premiumLoading={premiumEmojiPacks.isLoading}
           premiumError={premiumEmojiPacks.isError}
           onRetryPremium={() => void premiumEmojiPacks.refetch()}
-          standardTabLabel="Icons"
+          standardTabLabel={say("messageTemplates.views.icons")}
         />
         <TelegramCustomEmojiPacksModal
           open={premiumEmojiPacksOpen}
