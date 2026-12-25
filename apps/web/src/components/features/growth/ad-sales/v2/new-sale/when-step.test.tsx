@@ -25,7 +25,7 @@ function Steps({ date = day, saved }: { date?: string; saved?: string[] }) {
   const [items, setItems] = useState([placement("c1"), placement("c2")].map((item, i) => ({ ...item, date, ...(saved ? { time: saved[i], autoTime: undefined } : {}) })));
   const sale = { placements: items, setPlacements: setItems, dayChosen: true, setDayChosen: vi.fn(), placementDates: [date], effectiveChannelIds: ["c1", "c2"], commonFormats: products,
     productsByChannelId: { c1: products, c2: products }, networkPricing: { mode: "total" } } as unknown as NewSale;
-  const free = useFreeTimes({ channelIds: ["c1", "c2"], dates: [date], timezone: "UTC", enabled: true });
+  const free = useFreeTimes({ channelIds: ["c1", "c2"], dates: [date].filter(Boolean), timezone: "UTC", enabled: true });
   useSuggestedTime({ sale, times: free, enabled: true });
   return <>
     <output data-testid="times">{items.map(item => item.time).join()}</output>
