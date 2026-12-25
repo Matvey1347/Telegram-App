@@ -47,12 +47,13 @@ export class ManagedPostRemovalDeadline {
   guard(posts: RemovablePost[]) {
     const gone = new Set<number>();
     const idsOf = (post: RemovablePost) => post.telegramMessageIds.map(Number);
+    // A message of a moved post can be gone only because another post shared it.
     const started = (post: RemovablePost) =>
-      idsOf(post).some((id) => gone.has(id));
+      !this.moved.has(post.id) && idsOf(post).some((id) => gone.has(id));
     return {
       started,
       finished: (post: RemovablePost) =>
-        idsOf(post).every((id) => gone.has(id)),
+        started(post) && idsOf(post).every((id) => gone.has(id)),
       keep: async (messageIds: number[]) => {
         const wanted = new Set(messageIds);
         const asked = posts.filter((post) =>

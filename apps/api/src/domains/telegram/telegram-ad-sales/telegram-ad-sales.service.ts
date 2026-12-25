@@ -542,8 +542,8 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
       telegramChatId: string | null;
       username: string | null;
       telegramAccessHash: string | null;
-    }, sourceId: string, messageIds: string[]) {
-    return placementDeletion.deletePlacementMessagesWithMtproto(this.operations, workspaceId, channel, sourceId, messageIds);
+    }, sourceId: string, messageIds: string[], wasMoved?: () => Promise<boolean>) {
+    return placementDeletion.deletePlacementMessagesWithMtproto(this.operations, workspaceId, channel, sourceId, messageIds, wasMoved);
   }
   retryDeletion(userId: string, saleId: string, placementId: string, _dto: RetryPlacementDeletionDto) {
     return placementDeletion.retryDeletion(this.operations, userId, saleId, placementId, _dto);

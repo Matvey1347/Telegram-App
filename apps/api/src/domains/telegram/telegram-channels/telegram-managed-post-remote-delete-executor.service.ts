@@ -118,17 +118,21 @@ export class TelegramManagedPostRemoteDeleteExecutor {
       source.sourceId,
     );
     const { guard } = input;
-    const request = (ids: number[]) =>
-      this.mtproto.deletePublishedMessages({
+    // The transport can ask Telegram twice, so it asks the guard as well.
+    const request = async (ids: number[]) => {
+      const gone = await this.mtproto.deletePublishedMessages({
         ...this.access.accountCredentials(account),
         channel: this.access.mtprotoChannelReference(input.channel),
         messageIds: ids.map(String),
+        keep: async (asked) =>
+          (await guard.keep(asked.map(Number))).map(String),
       });
+      guard.removed(gone.map(Number));
+    };
     const batch = await guard.keep(messageIds);
     if (!batch.length) return new Map<number, string>();
     try {
       await request(batch);
-      guard.removed(batch);
       return new Map<number, string>();
     } catch (bulkError) {
       if (!isTelegramMessageAlreadyAbsent(bulkError, { singleMessage: true }))
@@ -147,8 +151,8 @@ export class TelegramManagedPostRemoteDeleteExecutor {
           );
           continue;
         }
+        guard.removed([messageId]);
       }
-      guard.removed([messageId]);
     }
     return failures;
   }

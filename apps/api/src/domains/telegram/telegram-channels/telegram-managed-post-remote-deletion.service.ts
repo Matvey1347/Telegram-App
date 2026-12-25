@@ -206,7 +206,7 @@ export class TelegramManagedPostRemoteDeletionService {
         post.telegramMessageIds.length === 0,
     );
     results.push(
-      ...withoutRemoteIds.map((post) => ({
+      ...(await deadline.stillDue(withoutRemoteIds)).map((post) => ({
         postId: post.id,
         success: false,
         error: 'Managed post has no published Telegram message IDs',
@@ -474,7 +474,6 @@ export class TelegramManagedPostRemoteDeletionService {
           });
           continue;
         }
-        post.telegramMessageIds = identityMatch.messageIds;
         await this.prisma.telegramManagedPost.update({
           where: { id: post.id },
           data: {
@@ -488,6 +487,8 @@ export class TelegramManagedPostRemoteDeletionService {
               'Native scheduled Telegram post was reconciled before automatic folder cleanup.',
           },
         });
+        // Only a saved identity is deleted later, with the published posts.
+        post.telegramMessageIds = identityMatch.messageIds;
       }
       return { deletedPostIds, results };
     } catch (error) {
@@ -553,6 +554,12 @@ export class TelegramManagedPostRemoteDeletionService {
             .map(Number)
             .map((messageId) => failures.get(messageId))
             .find(Boolean);
+          if (
+            error &&
+            !guard.started(post) &&
+            !(await deadline.stillDue([post])).length
+          )
+            continue;
           results.push({ postId: post.id, success: !error, error });
           if (!error) deletedPostIds.push(post.id);
         }

@@ -63,6 +63,23 @@ describe('TelegramMtprotoClient import resolution', () => {
     expect(fakeClient.invoke).toHaveBeenNthCalledWith(2, expect.objectContaining({ channel: refreshed, id: [11] }));
   });
 
+  it('asks again which messages may go before the retry with a refreshed peer', async () => {
+    const channel = { telegramChatId: '42', telegramAccessHash: '5' };
+    const peer = new Api.InputPeerChannel({ channelId: returnBigInt('42'), accessHash: returnBigInt('5') });
+    jest.spyOn(client as never, 'resolveStoredChannel' as never)
+      .mockResolvedValue({ peer, channel: { isCreator: true } } as never);
+    fakeClient.invoke.mockRejectedValueOnce(Object.assign(new Error('Invalid peer'), { errorMessage: 'CHANNEL_INVALID' }))
+      .mockResolvedValueOnce({});
+    const keep = jest.fn().mockResolvedValueOnce(['11', '12']).mockResolvedValueOnce(['12']);
+    const params = { apiId: '1', apiHash: 'test', session: 'test', channel, messageIds: ['11', '12'], keep };
+    await expect(client.deletePublishedMessages(params)).resolves.toEqual(['12']);
+    expect(fakeClient.invoke.mock.calls.map(([request]) => (request as { id: number[] }).id)).toEqual([[11, 12], [12]]);
+    fakeClient.invoke.mockClear();
+    keep.mockResolvedValueOnce([]);
+    await expect(client.deletePublishedMessages(params)).resolves.toEqual([]);
+    expect(fakeClient.invoke).not.toHaveBeenCalled();
+  });
+
   it('downloads the current account avatar through the authorized session', async () => {
     const me = new Api.User({
       id: returnBigInt('42'),

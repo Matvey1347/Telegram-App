@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { TelegramMtprotoPublicationTransport } from '@api/telegram/shared/mtproto/telegram-mtproto-publication-transport';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramManagedPostReconciliationService } from '../telegram-channels/telegram-managed-post-reconciliation.service';
 import { TelegramManagedPostRemoteDeleteExecutor } from '../telegram-channels/telegram-managed-post-remote-delete-executor.service';
 import { TelegramManagedPostRemoteDeletionService } from '../telegram-channels/telegram-managed-post-remote-deletion.service';
 import {
+  deletePlacementMessagesWithMtproto,
   deletePublishedPlacement,
   processDueDeletionBatch,
   retryDeletion,
@@ -79,6 +81,23 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
     permissions: { canDeleteMessages: true },
   });
   const nothing = () => Promise.resolve();
+  type Request = (ids: Array<string | number>) => Promise<unknown>;
+
+  /** The real transport over a client that hands every deletion to `request`. */
+  const transport = (request: Request) =>
+    new TelegramMtprotoPublicationTransport({
+      createClient: () =>
+        Promise.resolve({
+          invoke: ({ id }: { id: number[] }) => request(id),
+        }),
+      closeClient: nothing,
+      resolveStoredChannel: () =>
+        Promise.resolve({ peer: {}, channel: { isCreator: true } }),
+    } as never);
+  const refusedPeer = () =>
+    Object.assign(new Error('Invalid peer'), {
+      errorMessage: 'CHANNEL_INVALID',
+    });
 
   describe('managed posts', () => {
     async function posts(
@@ -136,7 +155,7 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
       const access = {
         connectedAccount: () => Promise.resolve({}),
         accountCredentials: () => ({}),
-        mtprotoChannelReference: () => ({}),
+        mtprotoChannelReference: () => ({ telegramAccessHash: '5' }),
         botTokenForSource: () => Promise.resolve('synthetic'),
         botChatId: () => '-1001',
       } as never;
@@ -149,8 +168,11 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
           }),
         deleteScheduledPost: (input: { messageIds: string[] }) =>
           request(input.messageIds),
-        deletePublishedMessages: (input: { messageIds: string[] }) =>
-          request(input.messageIds),
+        deletePublishedMessages: (
+          input: Parameters<
+            TelegramMtprotoPublicationTransport['deletePublishedMessages']
+          >[0],
+        ) => transport(request).deletePublishedMessages(input),
       } as never;
       const bot = {
         call: (
@@ -260,6 +282,56 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
       },
     );
 
+    it('keeps a post extended while the channel reference is refreshed', async () => {
+      const [first, moved] = await posts(2);
+      const { requests, run } = pass({
+        telegram: async (_ids, request) => {
+          if (request > 1) return;
+          await extend(moved);
+          throw refusedPeer();
+        },
+      });
+      expect(await run()).toMatchObject({ deleted: 1, failed: 0 });
+      expect(requests).toEqual([['777000', '777001'], ['777000']]);
+      expect([await isGone(first), await isGone(moved)]).toEqual([true, false]);
+    });
+
+    it('reports no failure for a post extended while its message is refused', async () => {
+      const [moved, due] = await posts(2);
+      const { run } = pass({
+        telegram: async (_ids, request) => {
+          if (request === 1) throw new Error('MESSAGE_ID_INVALID');
+          if (request > 2) return;
+          await extend(moved);
+          throw new Error('MESSAGE_DELETE_FORBIDDEN');
+        },
+      });
+      expect(await run()).toMatchObject({ deleted: 1, failed: 0 });
+      expect([await isGone(moved), await isGone(due)]).toEqual([false, true]);
+    });
+
+    it('does not finish an extended post because another one shared a message', async () => {
+      const shared = [['1'], ['1', '2'], ['3']];
+      const [due, moved, refused] = await posts(3, (index) => ({
+        telegramMessageIds: shared[index],
+      }));
+      const { requests, run } = pass({
+        sources: [source('BOT')],
+        telegram: async (ids, request) => {
+          if (request === 1) await extend(moved);
+          if (request === 1 || ids[0] === '3')
+            throw new Error('Too Many Requests');
+        },
+      });
+      expect(await run()).toMatchObject({ deleted: 1, failed: 1 });
+      expect(requests).toEqual([['1', '2', '3'], ['1'], ['3']]);
+      expect(await Promise.all([due, moved, refused].map(isGone))).toEqual([
+        true,
+        false,
+        false,
+      ]);
+    });
+
     it('reports a refused request only for the posts it was about', async () => {
       const [gone, refused, moved] = await posts(3, (index) => ({
         telegramMessageIds: album(1000 + index * 100, 100),
@@ -303,6 +375,20 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
         const { requests, run } = pass({ telegram: () => extend(moved) });
         expect(await run()).toMatchObject({ deleted: 1, failed: 0 });
         expect(requests).toEqual([['300']]);
+      });
+
+      it('reports no failure for an extended post without any message', async () => {
+        const [, moved] = await posts(2, (index) => ({
+          telegramMessageIds: [],
+          ...(index
+            ? {}
+            : {
+                scheduleMode: 'TELEGRAM_NATIVE',
+                telegramScheduledMessageIds: ['300'],
+              }),
+        }));
+        const { run } = pass({ telegram: () => extend(moved) });
+        expect(await run()).toMatchObject({ deleted: 1, failed: 0 });
       });
 
       it('counts each post once when Telegram refuses one of them', async () => {
@@ -385,15 +471,33 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
       lookup: () => Promise<unknown>,
       sources = [source('MTPROTO')],
       bot: () => Promise<unknown> = nothing,
+      account: () => Promise<unknown> = nothing,
     ) {
-      const deleteMessages = jest.fn(
-        (
-          _workspace: string,
-          _channel: unknown,
-          _source: string,
-          _ids: string[],
-        ) => Promise.resolve(),
-      );
+      const requests: string[][] = [];
+      const deleteMessages = (
+        ...args: Parameters<typeof deletePlacementMessagesWithMtproto> extends [
+          unknown,
+          ...infer Rest,
+        ]
+          ? Rest
+          : never
+      ) =>
+        deletePlacementMessagesWithMtproto(
+          {
+            encryptionService: { decrypt: () => 'synthetic' } as never,
+            mtprotoClient: transport((ids) => {
+              requests.push(ids.map(String));
+              return account();
+            }) as never,
+            prisma: {
+              telegramUserAccountIntegration: {
+                findFirst: () =>
+                  Promise.resolve({ apiId: '1', sessionEncrypted: 'x' }),
+              },
+            } as never,
+          },
+          ...args,
+        );
       const base = {
         prisma: db as PrismaService,
         getSaleDetails: () => Promise.resolve({}) as never,
@@ -429,7 +533,7 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
       return {
         base,
         remove,
-        asked: () => deleteMessages.mock.calls.flatMap(([, , , ids]) => ids),
+        asked: () => requests.flat(),
         run: () =>
           processDueDeletionBatch({
             ...base,
@@ -502,6 +606,29 @@ integration('Removal time moved during a due deletion (PostgreSQL)', () => {
         lastDeletionAttemptAt: null,
         lastDeletionError: null,
       });
+    });
+
+    it('keeps an ad extended while the channel reference is refreshed', async () => {
+      const { placements } = await sold(1);
+      const [moved] = placements;
+      await db.telegramChannel.updateMany({
+        where: { workspaceId: { in: workspaceIds } },
+        data: { telegramAccessHash: '5' },
+      });
+      const { asked, run } = lane(nothing, undefined, nothing, async () => {
+        await db.telegramAdSalePlacement.update({
+          where: { id: moved },
+          data: { deleteAfterHoursSnapshot: 72, plannedDeleteAt: ago(-47) },
+        });
+        throw refusedPeer();
+      });
+      expect(await run()).toEqual({ processed: 0, failed: 0 });
+      expect(asked()).toEqual(['888000']);
+      expect(
+        await db.telegramAdSalePlacement.findUniqueOrThrow({
+          where: { id: moved },
+        }),
+      ).toMatchObject({ deletedAt: null, lastDeletionError: null });
     });
 
     it('still deletes at once when a person asks', async () => {

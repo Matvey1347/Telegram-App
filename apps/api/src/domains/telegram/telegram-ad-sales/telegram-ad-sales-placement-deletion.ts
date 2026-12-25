@@ -67,7 +67,7 @@ export async function deletePublishedPlacement(
   // Asked right before Telegram is, until the first message is gone.
   const { dueAt } = options;
   const wasMoved = async () =>
-    !!dueAt &&
+    dueAt !== undefined &&
     !(await operations.prisma.telegramAdSalePlacement.findFirst({
       where: { id: placementId, workspaceId, ...adDeletionReadyWhere(dueAt) },
       select: { id: true },
@@ -75,12 +75,14 @@ export async function deletePublishedPlacement(
 
   if (selectedSource.sourceType === TelegramSourceType.MTPROTO) {
     if (await wasMoved()) return null;
-    await operations.deletePlacementMessagesWithMtproto(
+    const asked = await operations.deletePlacementMessagesWithMtproto(
       workspaceId,
       placement.telegramChannel,
       selectedSource.sourceId,
       messageIds,
+      wasMoved,
     );
+    if (asked === false) return null;
   } else {
     const token = await operations.telegramChannelAccessService.botTokenForSource(
       workspaceId,
@@ -111,12 +113,14 @@ export async function deletePublishedPlacement(
           );
         }
         if (!started && (await wasMoved())) return null;
-        await operations.deletePlacementMessagesWithMtproto(
+        const asked = await operations.deletePlacementMessagesWithMtproto(
           workspaceId,
           placement.telegramChannel,
           mtprotoFallback.sourceId,
           messageIds,
+          started ? undefined : wasMoved,
         );
+        if (asked === false) return null;
       }
     }
   }
@@ -152,6 +156,7 @@ export async function deletePublishedPlacement(
   return operations.getSaleDetails(workspaceId, placement.telegramAdSaleId);
 }
 
+/** False when `wasMoved` stopped the deletion before Telegram was asked. */
 export async function deletePlacementMessagesWithMtproto(
   operations: Pick<TelegramAdSalesOperations, 'encryptionService' | 'mtprotoClient' | 'prisma'>,
   workspaceId: string,
@@ -162,6 +167,7 @@ export async function deletePlacementMessagesWithMtproto(
   },
   sourceId: string,
   messageIds: string[],
+  wasMoved: () => Promise<boolean> = () => Promise.resolve(false),
 ) {
   const account = await operations.prisma.telegramUserAccountIntegration.findFirst({
     where: { id: sourceId, workspaceId, isActive: true },
@@ -180,15 +186,18 @@ export async function deletePlacementMessagesWithMtproto(
     authTag: account.sessionAuthTag ?? '',
   });
   try {
-    await operations.mtprotoClient.deletePublishedMessages({
+    const gone = await operations.mtprotoClient.deletePublishedMessages({
       apiId: account.apiId,
       apiHash,
       session,
       channel,
       messageIds,
+      keep: async (asked) => ((await wasMoved()) ? [] : asked),
     });
+    return gone.length > 0;
   } catch (error) {
     if (!isTelegramMessageAlreadyAbsent(error)) throw error;
+    return true;
   }
 }
 

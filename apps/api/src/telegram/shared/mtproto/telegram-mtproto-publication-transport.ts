@@ -396,6 +396,10 @@ export class TelegramMtprotoPublicationTransport {
     });
   }
 
+  /**
+   * `keep` is asked right before every deletion request, the retry included, and
+   * answers which messages may still go. Returns the messages that are gone.
+   */
   async deletePublishedMessages(params: {
     apiId: string;
     apiHash: string;
@@ -403,7 +407,8 @@ export class TelegramMtprotoPublicationTransport {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
-  }) {
+    keep?: (messageIds: string[]) => Promise<string[]>;
+  }): Promise<string[]> {
     const client = await this.context.createClient(params);
     try {
       const deleteFrom = async (channel?: StoredTelegramChannelReference) => {
@@ -412,19 +417,24 @@ export class TelegramMtprotoPublicationTransport {
           throw new BadRequestException('The selected Telegram account no longer has delete rights.');
         }
         const peer = resolved?.peer ?? await client.getInputEntity(params.channelRef as string);
+        const messageIds = params.keep
+          ? await params.keep(params.messageIds)
+          : params.messageIds;
+        if (!messageIds.length) return [];
         await client.invoke(new Api.channels.DeleteMessages({
           channel: peer,
-          id: params.messageIds.map(Number).filter(Number.isFinite),
+          id: messageIds.map(Number).filter(Number.isFinite),
         }));
+        return messageIds;
       };
       try {
-        await deleteFrom(params.channel);
+        return await deleteFrom(params.channel);
       } catch (error) {
         // The API explicitly rejected the peer. Resolve the same channel for
         // this account before a single retry with the exact same message IDs.
         if (!params.channel?.telegramAccessHash || (error as { errorMessage?: string })?.errorMessage !== 'CHANNEL_INVALID')
           throw error;
-        await deleteFrom({ ...params.channel, telegramAccessHash: null });
+        return await deleteFrom({ ...params.channel, telegramAccessHash: null });
       }
     } finally {
       await this.context.closeClient(client);
