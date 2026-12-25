@@ -43,6 +43,7 @@ import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
 import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
 import { claimPostForAd } from './telegram-ad-sales-sold-post';
+import { moveSoldRemovalToPost } from './telegram-ad-sales-sold-removal';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
 
@@ -672,6 +673,7 @@ export class TelegramAdSalesCheckoutService {
                 plannedDeleteAt,
               },
             });
+            if (input.telegramPostId) await moveSoldRemovalToPost(tx, placement);
             await tx.telegramAdSalePlacement.update({
               where: { id: placement.id },
               data: {
@@ -779,6 +781,7 @@ export class TelegramAdSalesCheckoutService {
     );
     if (postIds.length) {
       notifyScheduledTaskDueWorkChanged('telegram_ad_sales.due_deletions');
+      notifyScheduledTaskDueWorkChanged('telegram.managed_posts.reconcile_due');
     }
     const saved = (await this.salesService.getSale(
       userId,
