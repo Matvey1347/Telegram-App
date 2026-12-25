@@ -8,5 +8,5 @@ UPDATE "Investment" AS i
 SET "descriptionGenerated" = true
 FROM "Transaction" AS t
 WHERE t.id = i."transactionId"
-  AND i.notes IS NULL
+  AND COALESCE(i.notes, '') = ''
   AND t.description ~ '^(Investment from|Reinvestment withdrawn by) .+$';
