@@ -63,10 +63,11 @@ it("asks for the sum when the price list has no price for the format", () => {
 
 it("reads hryvnias in the Russian review as «грн», for a regular sale and for leads", () => {
   const sale = { paymentCurrency: "UAH", paymentAmount: 1050, leadPricing: { price: "12,5", count: "20" }, effectiveChannelIds: [], placements: [],
-    productsByChannelId: {}, advertiserContact: "", paymentDate: "2026-06-15", paymentTime: "10:00" } as unknown as NewSale;
+    productsByChannelId: {}, advertiserContact: "", externalChannelOwner: "", paymentDate: "2026-06-15", paymentTime: "10:00" } as unknown as NewSale;
   const i18n = { locale: "ru", t: (key: string) => key } as unknown as Parameters<typeof saleSummary>[0]["i18n"];
   const rows = saleSummary({ sale, i18n, accounts: [], channels: [], networks: [], timezone: "UTC", choice: "later" });
-  const values = [...rows.price, ...rows.lead].map(([, value]) => value.replace(/\s/g, " "));
+  renderWithI18n(<>{[...rows.price, ...rows.lead].map(([, value], index) => <div key={index} data-testid="value">{value}</div>)}</>);
+  const values = screen.getAllByTestId("value").map(row => row.textContent?.replace(/\s/g, " "));
   expect(values).toEqual(expect.arrayContaining(["1 050 грн", "12,50 грн", "250 грн"]));
   expect(values.join()).not.toContain("UAH");
 });

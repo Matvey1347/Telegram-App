@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Money } from "./v2/money";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCreateRequest } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
-import { refreshLinkedAdSaleTransaction } from "./linked-ad-sale-transaction";
 import {
   useMutation,
   useQuery,
@@ -16,9 +15,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import {
   accountKeys,
   currencyKeys,
-  telegramChannelKeys,
 } from "@/lib/query-keys";
-import { invalidateTelegramChannelCardSummaries } from "@/lib/features/telegram/telegram-query-invalidation";
 import { financeOverviewQuery, useFinanceTransactionPage } from "@/lib/features/finance/finance-overview-query";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import {
@@ -27,9 +24,6 @@ import {
   transactionCategoriesApi,
   transactionsApi,
   transfersApi,
-  workspaceMembersApi,
-  type Account,
-  type TransactionCategory,
   type TransactionType,
 } from "@/lib/api";
 import {
@@ -42,19 +36,12 @@ import {
   PageHeader,
 } from "@/components/ui/primitives";
 import { clientPage, FinancePagination } from "./finance-pagination";
-import { useFinanceEditorSubmit } from "./use-finance-editor-submit";
-import { patchFinanceAccountCache } from "@/lib/features/finance/account-cache";
+import { useFinanceEditors } from "./use-finance-editors";
 import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/finance-dashboard-cache";
 import { FinanceActionMenu } from "./finance-action-menu";
 import { FinanceAccountTotal } from "./finance-account-total";
 import { AccountPreview } from "./finance-format";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
-import type {
-  AccountFormValues,
-  CategoryFormValues,
-  TransferFormValues,
-} from "./finance-overview-modals";
-import type { InternalTransactionValues } from "./transaction-modal";
 import {
   AccountCardsSkeleton,
   CategoryCardsSkeleton,
@@ -150,9 +137,19 @@ function useFinanceOverview(v2: boolean) {
     placeholderData: (previous, query) =>
       query?.queryKey.at(-1) === displayCurrency ? previous : undefined,
   });
-  const categoryList = useQuery({
-    queryKey: ["transaction-categories-admin", "overview"],
-    queryFn: transactionCategoriesApi.listAll,
+  const { categoryList, allAccounts, transactionMembers, submit, saving } = useFinanceEditors(editor, setEditor, {
+    accountFilterFocused,
+    onSaved: (saved) => {
+      if (saved.kind === "transaction") setTransactionPage((value) => ({ ...value, page: 1 }));
+      else if (saved.kind === "transfer") setTransferPage((value) => ({ ...value, page: 1 }));
+      else {
+        setCategoryType(saved.category.type);
+        setCategoryPage((current) => ({
+          ...current,
+          page: financePageForItem(saved.refreshed.map((item) => item.id), saved.category.id, current.pageSize),
+        }));
+      }
+    },
   });
   const categories = categoryList.data;
   const currentCategories = {
@@ -167,164 +164,6 @@ function useFinanceOverview(v2: boolean) {
       (categoryPage.page - 1) * categoryPage.pageSize,
       categoryPage.page * categoryPage.pageSize,
     ) ?? [];
-  const allAccounts = useQuery({
-    queryKey: [...accountKeys.accounts(), "select"],
-    queryFn: accountsApi.list,
-    // The full catalog is only needed for filters and account-bearing editors.
-    // Avoid loading it as part of the initial Overview screen.
-    enabled:
-      accountFilterFocused ||
-      (editor?.kind === "transaction" && !editor.item?.adSalePayment) ||
-      editor?.kind === "transfer" || editor?.kind === "money",
-  });
-  const transactionMembers = useQuery({
-    queryKey: ["workspace-members", "select"],
-    queryFn: () => workspaceMembersApi.select(),
-    enabled: editor?.kind === "money" || (editor?.kind === "transaction" && !editor.item?.adSalePayment),
-  });
-
-  const save = useMutation<unknown, Error, { target: Exclude<FinanceEditor, null>; value: unknown }>({
-    mutationFn: ({ target, value }: { target: Exclude<FinanceEditor, null>; value: unknown }) => {
-      if (target.kind === "account")
-        return target.item
-          ? accountsApi.update(target.item.id, value as Record<string, unknown>)
-          : accountsApi.create({
-              ...(value as AccountFormValues),
-              isActive: true,
-            });
-      if (target.kind === "transaction")
-        return target.item
-          ? transactionsApi.update(
-              target.item.id,
-              value as InternalTransactionValues,
-            )
-          : transactionsApi.create(value as InternalTransactionValues);
-      if (target.kind === "category")
-        return target.item
-          ? transactionCategoriesApi.update(
-              target.item.id,
-              value as CategoryFormValues,
-            )
-          : transactionCategoriesApi.create(value as CategoryFormValues);
-      return target.item
-        ? transfersApi.update(target.item.id, value as TransferFormValues)
-        : transfersApi.create(value as TransferFormValues);
-    },
-    onSuccess: async (saved, variables) => {
-      if (variables.target.kind === "account") {
-        const updated = saved as Account;
-        const previous = variables.target.item;
-        const ownershipChanged =
-          previous && previous.assignedMemberId !== updated.assignedMemberId;
-        const currencyChanged = previous && previous.currency !== updated.currency;
-        const openingInvestmentAdded =
-          Number((variables.value as AccountFormValues).initialBalance) > 0;
-        if (
-          previous &&
-          !ownershipChanged &&
-          !currencyChanged &&
-          !openingInvestmentAdded
-        ) {
-          patchFinanceAccountCache(qc, updated);
-          await invalidateFinanceDashboardSummary(qc);
-          return;
-        }
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          invalidateFinanceDashboardSummary(qc),
-          ...(openingInvestmentAdded
-            ? [qc.invalidateQueries({ queryKey: accountKeys.transactions() }), qc.invalidateQueries({ queryKey: accountKeys.investments() })]
-            : []),
-        ]);
-        return;
-      }
-      if (variables.target.kind === "transaction" && variables.target.item?.adSalePayment) {
-        await refreshLinkedAdSaleTransaction(qc, variables.target.item.adSalePayment.saleId);
-        return;
-      }
-      if (variables.target.kind === "transaction") {
-        setTransactionPage((value) => ({ ...value, page: 1 }));
-        const nextChannelId = (variables.value as InternalTransactionValues)
-          .telegramChannelId;
-        const previousChannelIds = [
-          variables.target.item?.telegramChannel?.id,
-          variables.target.item?.purchasedTelegramChannel?.id,
-        ];
-        const affectedChannelIds = [
-          ...new Set([...previousChannelIds, nextChannelId].filter(Boolean)),
-        ] as string[];
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-          invalidateTelegramChannelCardSummaries(qc, affectedChannelIds),
-        ]);
-      }
-      if (variables.target.kind === "transfer")
-        setTransferPage((value) => ({ ...value, page: 1 }));
-      if (variables.target.kind === "transaction") {
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          qc.invalidateQueries({ queryKey: accountKeys.transactions() }),
-          qc.invalidateQueries({ queryKey: accountKeys.investments() }),
-          invalidateFinanceDashboardSummary(qc),
-        ]);
-      } else if (variables.target.kind === "transfer") {
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          qc.invalidateQueries({ queryKey: accountKeys.transfers() }),
-          invalidateFinanceDashboardSummary(qc),
-        ]);
-      } else {
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: ["transaction-categories-admin"] }),
-          qc.invalidateQueries({ queryKey: accountKeys.transactions() }),
-          invalidateFinanceDashboardSummary(qc),
-        ]);
-        const category = saved as TransactionCategory;
-        const categoryKey = ["transaction-categories-admin", category.type];
-        const refreshed = qc.getQueryData<TransactionCategory[]>(categoryKey);
-        if (refreshed) {
-          setCategoryType(category.type);
-          setCategoryPage((current) => ({
-            ...current,
-            page: financePageForItem(
-              refreshed.map((item) => item.id),
-              category.id,
-              current.pageSize,
-            ),
-          }));
-        }
-      }
-    },
-  });
-  const transferKey = useRef<string | null>(null);
-  // A different editor session is a different operation: never reuse the key.
-  useEffect(() => {
-    transferKey.current = null;
-  }, [editor]);
-  const { submit, pending: saving } = useFinanceEditorSubmit({
-    client: qc,
-    save: async (target, value) => {
-      // One key per new transfer: a resubmit after a lost response reuses it,
-      // so the server returns the first result instead of moving money twice.
-      if (target.kind !== "transfer" || target.item)
-        return save.mutateAsync({ target, value });
-      transferKey.current ??= crypto.randomUUID();
-      try {
-        const saved = await save.mutateAsync({
-          target,
-          value: { ...(value as object), idempotencyKey: transferKey.current },
-        });
-        transferKey.current = null;
-        return saved;
-      } catch (error) {
-        // A rejected request created nothing; the next attempt may differ.
-        const status = (error as { response?: { status?: number } }).response?.status;
-        if (status && status < 500) transferKey.current = null;
-        throw error;
-      }
-    },
-    setEditor,
-  });
   const remove = useMutation({
     mutationFn: (target: Exclude<FinanceEditor, null>) => {
       if (!target.item) return Promise.resolve();
