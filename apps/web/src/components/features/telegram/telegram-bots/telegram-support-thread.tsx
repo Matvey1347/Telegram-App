@@ -12,7 +12,7 @@ import { supportKeys, telegramSupportApi } from "@/lib/features/telegram/telegra
 import { renderTelegramPreviewInlineMarkup } from "../telegram/telegram-post-preview-markup";
 
 import { SupportParticipantAvatar } from "./support-participant-avatar";
-import { useSupportCopy, type SupportCopy } from "./support-copy";
+import { useSupportPresentation, type SupportCopy } from "./support-presentation";
 
 const deliveryStatus: Record<string, ChatMessage["status"]> = {
   SENT: "sent", SENDING: "sending", FAILED: "failed", UNKNOWN: "unknown",
@@ -63,7 +63,7 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
   onReopen: (id: string) => void;
 }) {
   const client = useQueryClient();
-  const copy = useSupportCopy();
+  const { copy } = useSupportPresentation();
   const [replyTarget, setReplyTarget] = useState<SupportMessage>();
   const [pending, setPending] = useState<SupportMessage>();
   const [action, setAction] = useState<{ kind: "edit" | "delete"; message: ChatMessage; text: string }>();

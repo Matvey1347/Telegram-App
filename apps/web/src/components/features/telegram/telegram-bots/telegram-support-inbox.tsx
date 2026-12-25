@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   useInfiniteQuery,
   useQuery,
@@ -13,8 +13,6 @@ import type {
   SupportTicket,
 } from "@telegram-system/shared";
 import { ErrorState, Button } from "@/components/ui/primitives";
-import { SegmentedControl } from "@/components/ui/v2/primitives";
-import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { WORKSPACE_CHANGE_EVENT } from "@/providers/notification-navigation-coordinator";
 import {
   supportKeys,
@@ -26,26 +24,12 @@ import { ChatShell } from "@/components/chat/chat-shell";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { SupportParticipantAvatar } from "./support-participant-avatar";
 import { SupportThread } from "./telegram-support-thread";
-import { useSupportCopy } from "./support-copy";
+import { supportNames, supportProductIcon, useSupportPresentation } from "./support-presentation";
 
-export const supportNames: Record<SupportProduct, string> = {
-  NEXELOQ: "Nexeloq",
-  GROSHLY: "Groshly",
-};
-
-const productIcons: Record<SupportProduct, string> = {
-  NEXELOQ: "/brand/nexeloq-pwa-192.png",
-  GROSHLY: "/brand/groshly-icon.png",
-};
-
-function productIcon(product: SupportProduct, v2: boolean) {
-  // The v2 design carries the current Nexeloq mark; the classic one is left as it was.
-  const url = v2 && product === "NEXELOQ" ? "/brand/v2/app-icon-192.png" : productIcons[product];
-  return { type: "image" as const, id: product, url, name: supportNames[product] };
-}
+export { supportNames };
 
 export function SupportProductBadge({ product, ticket }: { product: SupportProduct; ticket?: SupportTicket }) {
-  const icon = productIcon(product, useIsV2());
+  const icon = supportProductIcon(product, useSupportPresentation().icons);
   return (
     <span className="inline-flex w-fit items-center gap-2 rounded-full border border-neutral-700 bg-neutral-800/80 px-2.5 py-1 text-xs font-semibold text-neutral-100">
       {ticket
@@ -115,14 +99,19 @@ export function BotSupportPanel({ bot }: { bot?: SupportBotView }) {
 export function TelegramSupportInbox({
   product,
   onProduct,
+  renderFilter,
+  collapseEmpty = false,
 }: {
   product?: SupportProduct;
   onProduct: (product?: SupportProduct) => void;
+  /** Replaces the application filter; `select` applies the choice. */
+  renderFilter?: (select: (product?: SupportProduct) => void) => ReactNode;
+  /** With no tickets, show one line in place of the two panes. */
+  collapseEmpty?: boolean;
 }) {
   const [closed, setClosed] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
-  const v2 = useIsV2();
-  const text = useSupportCopy();
+  const text = useSupportPresentation().copy;
   const list = useInfiniteQuery({
     queryKey: supportKeys.list(closed, product),
     initialPageParam: undefined as string | undefined,
@@ -135,6 +124,10 @@ export function TelegramSupportInbox({
   const selected = tickets.find((ticket) => ticket.id === selectedId);
   const nothing = !list.isPending && !list.isError && tickets.length === 0;
   const emptyText = closed ? text.noClosed : text.noOpen;
+  const select = (next?: SupportProduct) => {
+    onProduct(next);
+    setSelectedId(undefined);
+  };
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
@@ -159,24 +152,7 @@ export function TelegramSupportInbox({
           <Archive aria-hidden="true" /> {text.closed}
         </Button>
       </div>
-      {v2 ? (
-        <SegmentedControl<SupportProduct | "ALL">
-          ariaLabel={text.application}
-          value={product ?? "ALL"}
-          onChange={(next) => {
-            onProduct(next === "ALL" ? undefined : next);
-            setSelectedId(undefined);
-          }}
-          options={[
-            { value: "ALL", label: text.allApplications, icon: <LayoutGrid size={16} aria-hidden /> },
-            ...(["NEXELOQ", "GROSHLY"] as const).map((value) => ({
-              value,
-              label: supportNames[value],
-              icon: <IconAvatar icon={productIcon(value, true)} decorative bordered={false} size="xs" />,
-            })),
-          ]}
-        />
-      ) : (
+      {renderFilter ? renderFilter(select) : (
         <div className="flex flex-wrap gap-2" role="group" aria-label={text.application}>
           {([undefined, "NEXELOQ", "GROSHLY"] as const).map((option) => (
             <button
@@ -184,17 +160,14 @@ export function TelegramSupportInbox({
               type="button"
               aria-pressed={product === option}
               className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-800 aria-pressed:border-amber-500/70 aria-pressed:bg-amber-400/10"
-              onClick={() => {
-                onProduct(option);
-                setSelectedId(undefined);
-              }}
+              onClick={() => select(option)}
             >
               {option ? <SupportProductBadge product={option} /> : <><LayoutGrid size={16} aria-hidden /> {text.allApplications}</>}
             </button>
           ))}
         </div>
       )}
-      {v2 && nothing ? <p role="status" className="text-sm text-neutral-400">{emptyText}</p> : (
+      {collapseEmpty && nothing ? <p role="status" className="text-sm text-neutral-400">{emptyText}</p> : (
       <div className="h-[max(30rem,calc(100dvh-17rem))] min-w-0">
         <ChatShell
           selected={Boolean(selected)}
