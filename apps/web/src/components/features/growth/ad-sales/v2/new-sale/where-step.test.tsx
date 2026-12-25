@@ -17,7 +17,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 const channel = (id: string, title: string, currentSubscribersCount: number) =>
-  ({ id, title, photoUrl: null, currentSubscribersCount });
+  ({ id, title, photoUrl: null, currentSubscribersCount }) as never;
 
 it("shows the Russian subscriber form that matches each channel's count", () => {
   const sale = {
