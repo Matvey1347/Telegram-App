@@ -70,7 +70,9 @@ export async function moveClientLinks(
     });
     // Live at either client means live after the merge.
     const revived = twin.archivedAt && !link.archivedAt;
-    const channelId = twin.advertiserChannelId ? null : link.advertiserChannelId;
+    const channelId = twin.advertiserChannelId
+      ? null
+      : link.advertiserChannelId;
     if (revived || channelId)
       await tx.telegramAdvertiserLink.update({
         where: { id: twin.id },
