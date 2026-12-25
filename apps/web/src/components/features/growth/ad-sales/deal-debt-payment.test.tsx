@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import type { TelegramAdSale, TelegramChannel } from "@telegram-system/shared";
-import type { Account } from "@/lib/api";
+import type { TelegramAdSale } from "@telegram-system/shared";
+import type { Account, TelegramChannel } from "@/lib/api";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
