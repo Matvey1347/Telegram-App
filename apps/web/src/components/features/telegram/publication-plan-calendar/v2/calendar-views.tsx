@@ -79,7 +79,7 @@ function entries(p: ViewProps, d: string) {
 /** Regular posts come by the dozen every day, so they only fill cells and counters under the "Posts" filter. */
 const planned = (p: ViewProps, d: string) => entries(p,d).groups.filter(([e]) => p.kind || e.kind !== "CONTENT");
 
-export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
+export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWindow?: boolean }) {
   const [more,setMore] = useState(false);
   const { ru, channels } = p;
   const { groups, slots } = entries(p,d);
@@ -104,7 +104,7 @@ export function ChannelDay({ p, d }: { p: ViewProps; d: string }) {
       </div>;
     })}
     {channels.length > 12 && <button className={s.more} onClick={() => setMore(!more)}>{more ? (ru?"Свернуть":"Less") : (ru?"Показать все":"Show all")}</button>}
-    {d >= p.today && <Button className="w-full" variant="secondary" onClick={() => p.add(d)}><Plus size={18}/>{ru?"Добавить на ":"Add on "}{dateLabel(d,ru)}</Button>}
+    {!inWindow && d >= p.today && <Button className="w-full" variant="secondary" onClick={() => p.add(d)}><Plus size={18}/>{ru?"Добавить на ":"Add on "}{dateLabel(d,ru)}</Button>}
   </>;
 }
 
@@ -225,7 +225,7 @@ export function CalendarViews(p: ViewProps) {
       <div key={m}><h2>{dateLabel(m,ru,{month:"long"})}</h2>{grid(days.filter(d=>d.slice(0,7)===m.slice(0,7)))}</div>)}</div> : <div key={days[0]} ref={focusDay} className={s.scroller}>{weeks.map(week)}</div>}
     {!!total && <p className="mb-3 text-sm text-neutral-500">{ru?"Реклама этого месяца: продано на ":"Ads sold this month: "}<DisplayMoneyAmounts amounts={total.amounts}/></p>}
     {compact && <ChannelDay p={p} d={day}/>}
-    {!!choices.length && <Modal open onClose={()=>setChoices([])} title={calendarCopy(ru).releases}>
+    {!!choices.length && <Modal open onClose={()=>setChoices([])} closeLabel={ru?"Закрыть":"Close"} title={calendarCopy(ru).releases}>
       {choices.map(({day,group})=><Button className="w-full mb-2" variant="secondary" key={group[0].id}
         onClick={()=>{setChoices([]);p.open(group);}}>{dateLabel(day,ru)} · {group[0].time} · {p.channels.filter(c=>group.some(e=>e.channelId===c.id)).map(c=>channelName(c.title)).join(", ")}</Button>)}
     </Modal>}

@@ -17,8 +17,9 @@ import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-cale
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
 import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
-import { SellAction } from "@/components/features/growth/ad-sales/v2/sell-action";
+import { SalesHeader } from "@/components/features/growth/ad-sales/v2/sales-header";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useCrmSalesCopy } from "@/components/features/growth/ad-sales/crm/crm-sales-copy";
 import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
 import { useAdSalesLifecycleRefresh } from "@/components/features/growth/ad-sales/use-ad-sales-publication-refresh";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
@@ -56,8 +57,11 @@ export function AdSalesPage() {
   return <AppShell><LegacyAdSalesPage /></AppShell>;
 }
 
+const SUBTITLE = "See every available and booked advertising slot across your Telegram channels.";
+
 function LegacyAdSalesPage() {
   const isV2 = useIsV2(), SalesView = isV2 ? SalesListV2 : SalesTab;
+  const t = useCrmSalesCopy();
   const displayCurrency = useFinanceValuationCurrency();
   const pathname = useAppPathname();
   const searchParams = useSearchParams();
@@ -468,7 +472,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       }).catch(() => undefined);
       if (
         (!workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId) &&
-        reserved.placements.length > 0 && seedSlot?.state === "PAST" &&
+        reserved.placements.length > 0 && seedSlot?.state === "PAST" && seedSlot.channelId &&
         !payload.placements.some((placement) => placement.telegramPostId)
       ) {
         const placement =
@@ -596,21 +600,22 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
   return (
     <>
       <PageTabHead title="Selling" emoji="💼" color="#0f766e" />
-      <PageHeader
-        title="Selling"
-        subtitle="See every available and booked advertising slot across your Telegram channels."
-        action={isV2 ? <SellAction onClick={openNewSale} /> : (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap"
-              onClick={openNewSale}
-            >
-              <Plus size={18} />
-              Sell ad
-            </Button>
-          </div>
-        )}
-      />
+      {isV2 ? (
+        <SalesHeader title="Selling" subtitle={SUBTITLE} onCreate={openNewSale} />
+      ) : (
+        <PageHeader
+          title="Selling"
+          subtitle={SUBTITLE}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap" onClick={openNewSale}>
+                <Plus size={18} />
+                {t("crmClients.sellAd")}
+              </Button>
+            </div>
+          }
+        />
+      )}
 
       <CrmNavigation />
       {tab === "calendar" ? (

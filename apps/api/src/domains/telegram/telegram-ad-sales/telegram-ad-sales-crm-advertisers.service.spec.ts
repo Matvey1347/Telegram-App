@@ -65,6 +65,7 @@ function makeCrmAdvertiser(overrides: Record<string, unknown> = {}) {
 }
 
 function createService(authorization?: any) {
+  const photos = { request: jest.fn() };
   const prisma: any = {
     telegramAdCrmWorkspaceSettings: { findUnique: jest.fn() },
     telegramAdvertiser: { findMany: jest.fn(), count: jest.fn() },
@@ -79,8 +80,10 @@ function createService(authorization?: any) {
     prisma,
     workspaceService as any,
     authorization,
+    undefined,
+    photos as never,
   );
-  return { service, prisma, workspaceService };
+  return { service, prisma, workspaceService, photos };
 }
 
 describe('TelegramAdSalesCrmAdvertisersService', () => {
@@ -124,7 +127,7 @@ describe('TelegramAdSalesCrmAdvertisersService', () => {
 
   it('lists compact CRM advertisers without heavy sale includes', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-08-08T12:00:00.000Z'));
-    const { service, prisma } = createService();
+    const { service, prisma, photos } = createService();
     prisma.telegramAdCrmWorkspaceSettings.findUnique.mockResolvedValue({
       highValueCustomerThreshold: decimal(1000),
     });
@@ -156,6 +159,8 @@ describe('TelegramAdSalesCrmAdvertisersService', () => {
         archivedAt: null,
       }),
     );
+    // The clients just shown are handed over for a background photo (task 9889).
+    expect(photos.request).toHaveBeenCalledWith('ws-1', result.items);
     expect(result.pagination.totalItems).toBe(1);
     expect(result.items[0]).toEqual(
       expect.objectContaining({

@@ -18,7 +18,8 @@ import { adTopWarning } from "../../telegram/ad-top-notice";
 import { calendarDateKey, calendarDisplayTime } from "../publication-calendar-index";
 import { calendarDays, combineCalendar, offset, requestRanges, type Event } from "./calendar-data";
 import { canMove, moveOne, targetTime } from "./calendar-move";
-import { dateLabel, type ViewProps } from "./calendar-views";
+import { dateLabel, Mosaic, type ViewProps } from "./calendar-views";
+import { zoneLabel } from "@/lib/zone-label";
 import s from "./calendar-views.module.css";
 import { channelName } from "@/lib/channel-name";
 
@@ -134,8 +135,9 @@ export function MoveDialog({ p, event, initial, zone, close, done }: Props) {
   };
   return <Modal open onClose={close} title={ru?"Перенести":"Reschedule"} loading={move.isPending}>
     <div className="grid gap-3">
-      <b>{event.title}</b>
-      <p>{ids.map(name).join(", ")} · {dateLabel(calendarDateKey(scheduledAt,zone),ru)}, {event.time}</p>
+      <div className="flex items-center gap-3"><Mosaic channels={(p.allChannels??p.channels).filter(c=>ids.includes(c.id))}/>
+        <div className="min-w-0 wrap-anywhere"><b>{event.title}</b>
+          <p className="text-sm text-neutral-500">{ids.map(name).join(", ")} · {ru?"сейчас ":"now "}{dateLabel(calendarDateKey(scheduledAt,zone),ru)}, {event.time}</p></div></div>
       {kind==="VP" && <p>{ru?"Перенесутся все каналы этого выхода ВП в указанное время.":"All channels of this VP publication at the original time will move."}</p>}
       <div className="flex items-center justify-between">
         <button className="p-3" disabled={days[0]<=p.today} aria-label={ru?"Раньше":"Earlier"} onClick={()=>changeWeek(-14)}><ChevronLeft/></button>
@@ -149,10 +151,13 @@ export function MoveDialog({ p, event, initial, zone, close, done }: Props) {
           <span className={s.dots}>{current.get(d)?.events.slice(0,3).map(e=><i key={e.id} data-kind={e.kind}/>)}</span>
         </button>)}</div>
       {!!near.length && <p className="text-sm">{ru?"Уже стоит: ":"Scheduled: "}{near.slice(0,5).map(e=>name(e.channelId)+" "+e.time+" "+e.title).join(", ")}</p>}
+      <b>{ru?"Время, ":"Time, "}{zoneLabel(zone,ru)}</b>
       <div className="nx-chips">{times.map(t=>
         <button key={t} aria-pressed={t===time} onClick={()=>setTime(t)}>{t}</button>)}</div>
       {(occupancy.some(q=>q.isError) || plan.isError) && <p role="alert">{ru?"Не удалось проверить свободное время":"Could not check availability"}</p>}
-      <label>{ru?"Своё время":"Custom time"} · {zone}<TimeInput value={time} onChange={e=>setTime(e.target.value)}/></label>
+      <label>{ru?"Своё время":"Custom time"}<TimeInput value={time} onChange={e=>setTime(e.target.value)}/></label>
+      <p className="text-sm text-neutral-500">{times.length ? (ru?"Показано свободное время. Своё можно поставить любое.":"Free time is shown. You can set any time of your own.") :
+        (ru?"Свободных мест в этот день нет. Поставь своё время или выбери другой день.":"No free places on this day. Set your own time or choose another day.")}</p>
       {adWarning && <p role="alert" className="text-amber-300">{adWarning}</p>}
       {busy.size>0 && <p role="alert" className="text-amber-300">{ru?"Пересечение с другим выходом":"Overlaps another publication"} · {[...busy].map(name).join(", ")}</p>}
       {stale && !sale.isLoading && <p role="alert">{ru?"Обнови данные сделки":"Refresh the deal before moving it"}</p>}
