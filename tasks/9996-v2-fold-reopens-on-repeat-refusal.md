@@ -3,7 +3,7 @@ id: 9996
 title: Продажа рекламы v2: свёрнутый блок с ошибкой открывается и при повторном отказе
 project: nexeloq
 stage: 2
-status: ready
+status: queued
 order: 10
 depends: []
 origin: agent
