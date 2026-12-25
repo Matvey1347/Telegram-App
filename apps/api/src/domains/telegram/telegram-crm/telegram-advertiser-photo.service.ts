@@ -11,7 +11,8 @@ const TELEGRAM_PASS_INTERVAL_MS = 2 * 60_000;
 const TELEGRAM_FAILURE_PAUSE_MS = 60 * 60_000;
 const SETTLED_MS = 6 * 60 * 60_000;
 const MEMORY_LIMIT = 5000;
-const UNKNOWN_USER = /USERNAME_NOT_OCCUPIED|USERNAME_INVALID|No user has|Cannot find any entity/i;
+const UNKNOWN_USER =
+  /USERNAME_NOT_OCCUPIED|USERNAME_INVALID|No user has|Cannot find any entity/i;
 
 export type AdvertiserPhotoClient = {
   id?: string | null;
@@ -58,13 +59,25 @@ export class TelegramAdvertiserPhotoService {
   ) {}
 
   /** Never awaited by the request and never fails it. */
-  request(workspaceId: string | null | undefined, clients: readonly AdvertiserPhotoClient[]) {
+  request(
+    workspaceId: string | null | undefined,
+    clients: readonly AdvertiserPhotoClient[],
+  ) {
     if (!workspaceId || this.running.has(workspaceId)) return;
     const now = Date.now();
-    const ids = [...new Set(clients.flatMap((client) =>
-      client.id && !client.photoUrl && !client.avatarPresentation &&
-      nick(client.telegramUsername) && (this.quietUntil.get(client.id) ?? 0) <= now
-        ? [client.id] : []))].slice(0, CLIENTS_PER_PASS);
+    const ids = [
+      ...new Set(
+        clients.flatMap((client) =>
+          client.id &&
+          !client.photoUrl &&
+          !client.avatarPresentation &&
+          nick(client.telegramUsername) &&
+          (this.quietUntil.get(client.id) ?? 0) <= now
+            ? [client.id]
+            : [],
+        ),
+      ),
+    ].slice(0, CLIENTS_PER_PASS);
     if (!ids.length) return;
     this.running.add(workspaceId);
     void this.fill(workspaceId, ids)
@@ -90,15 +103,25 @@ export class TelegramAdvertiserPhotoService {
         crmPeers: { select: { telegramUserId: true, photoUrl: true } },
       },
     });
-    const open = rows.filter((row) => nick(row.telegramUsername) && !advertiserPhotoUrl(row));
+    const open = rows.filter(
+      (row) => nick(row.telegramUsername) && !advertiserPhotoUrl(row),
+    );
     // A username identifies the person only while no Telegram id is known.
-    const nicks = [...new Set(open.flatMap((row) => row.crmPeers.length ? [] : [nick(row.telegramUsername)!]))];
+    const nicks = [
+      ...new Set(
+        open.flatMap((row) =>
+          row.crmPeers.length ? [] : [nick(row.telegramUsername)!],
+        ),
+      ),
+    ];
     const peers = nicks.length
       ? await this.prisma.telegramCrmPeer.findMany({
           where: {
             workspaceId,
             photoUrl: { not: null },
-            OR: nicks.map((equals) => ({ username: { equals, mode: 'insensitive' as const } })),
+            OR: nicks.map((equals) => ({
+              username: { equals, mode: 'insensitive' as const },
+            })),
           },
           orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
           select: { username: true, photoUrl: true },
@@ -107,13 +130,24 @@ export class TelegramAdvertiserPhotoService {
     const cutoff = new Date(now.getTime() - RETRY_MS);
     const due: typeof open = [];
     for (const row of open) {
-      const same = row.crmPeers.length ? [] : peers.filter((peer) => nick(peer.username) === nick(row.telegramUsername));
-      const photo = (same.find((peer) => peer.photoUrl?.startsWith('data:image/')) ?? same[0])?.photoUrl;
+      const same = row.crmPeers.length
+        ? []
+        : peers.filter(
+            (peer) => nick(peer.username) === nick(row.telegramUsername),
+          );
+      const photo = (
+        same.find((peer) => peer.photoUrl?.startsWith('data:image/')) ?? same[0]
+      )?.photoUrl;
       if (photo) await this.save(workspaceId, row.id, photo);
-      else if (!row.telegramPhotoCheckedAt || row.telegramPhotoCheckedAt < cutoff) due.push(row);
+      else if (
+        !row.telegramPhotoCheckedAt ||
+        row.telegramPhotoCheckedAt < cutoff
+      )
+        due.push(row);
     }
     if (!due.length) return;
-    const wait = (until: number) => due.forEach((row) => this.quietUntil.set(row.id, until));
+    const wait = (until: number) =>
+      due.forEach((row) => this.quietUntil.set(row.id, until));
     const after = this.telegramAfter.get(workspaceId) ?? 0;
     if (after > now.getTime()) return wait(after);
     const account = await this.prisma.telegramUserAccountIntegration.findFirst({
@@ -136,20 +170,35 @@ export class TelegramAdvertiserPhotoService {
           id: row.id,
           workspaceId,
           telegramPhotoUrl: null,
-          OR: [{ telegramPhotoCheckedAt: null }, { telegramPhotoCheckedAt: { lt: cutoff } }],
+          OR: [
+            { telegramPhotoCheckedAt: null },
+            { telegramPhotoCheckedAt: { lt: cutoff } },
+          ],
         },
         data: { telegramPhotoCheckedAt: now },
       });
       if (!claimed.count) continue;
       try {
-        const peer = await this.runtime.withAccountHandle(workspaceId, account.id, 'sync',
-          (handle) => handle.resolvePrivatePeerReference(nick(row.telegramUsername)!));
+        const peer = await this.runtime.withAccountHandle(
+          workspaceId,
+          account.id,
+          'sync',
+          (handle) =>
+            handle.resolvePrivatePeerReference(nick(row.telegramUsername)!),
+        );
         const known = row.crmPeers.map(({ telegramUserId }) => telegramUserId);
         // Only downloaded bytes count: the public userpic address exists even when there is no photo.
-        if (peer.photoUrl?.startsWith('data:image/') && (!known.length || known.includes(peer.telegramUserId)))
+        if (
+          peer.photoUrl?.startsWith('data:image/') &&
+          (!known.length || known.includes(peer.telegramUserId))
+        )
           await this.save(workspaceId, row.id, peer.photoUrl);
       } catch (error) {
-        if (error instanceof BadRequestException || UNKNOWN_USER.test(String((error as Error)?.message))) continue;
+        if (
+          error instanceof BadRequestException ||
+          UNKNOWN_USER.test(String((error as Error)?.message))
+        )
+          continue;
         await this.prisma.telegramAdvertiser.updateMany({
           where: { id: row.id, workspaceId },
           data: { telegramPhotoCheckedAt: row.telegramPhotoCheckedAt },

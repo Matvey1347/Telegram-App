@@ -101,7 +101,14 @@ export function mapAdvertiser(
   >,
   settings: any,
 ) {
-  const { stage, crmPeers, _count, telegramPhotoUrl, telegramPhotoCheckedAt: _checked, ...legacySettings } = settings;
+  const {
+    stage,
+    crmPeers,
+    _count,
+    telegramPhotoUrl,
+    telegramPhotoCheckedAt: _telegramPhotoCheckedAt,
+    ...legacySettings
+  } = settings;
   const hasActiveDeal = Number(_count?.sales ?? 0) > 0;
   return {
     ...legacySettings,

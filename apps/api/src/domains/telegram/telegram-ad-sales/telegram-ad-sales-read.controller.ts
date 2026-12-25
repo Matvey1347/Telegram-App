@@ -57,10 +57,13 @@ export class TelegramAdSalesReadController {
   ) {
     const page = await this.saleReadService.listSales(user.sub, query);
     // Shown clients without a photo get one in the background (task 9889).
-    this.photos?.request(page.items[0]?.workspaceId, page.items.map((sale) => ({
-      ...sale.advertiserSummary,
-      id: sale.advertiserId,
-    })));
+    this.photos?.request(
+      page.items[0]?.workspaceId,
+      page.items.map((sale) => ({
+        ...sale.advertiserSummary,
+        id: sale.advertiserId,
+      })),
+    );
     return page;
   }
 }

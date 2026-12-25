@@ -1,4 +1,7 @@
-import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
+import {
+  advertiserPhotoUrl,
+  TelegramAdvertiserPhotoService,
+} from '../telegram-crm/telegram-advertiser-photo.service';
 import type {
   TelegramAdCrmAdvertiserSortBy,
   TelegramAdCrmAdvertiserListItem,
@@ -49,6 +52,7 @@ export class TelegramAdSalesCrmAdvertisersService {
       workspaceService,
     ),
     private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(prisma),
+    private readonly photos?: TelegramAdvertiserPhotoService,
   ) {}
 
   private async workspace(userId: string) {
@@ -772,7 +776,7 @@ export class TelegramAdSalesCrmAdvertisersService {
       now,
       query.displayCurrency,
     );
-    return createPaginatedResponse(
+    const result = createPaginatedResponse(
       items.map((item) =>
         this.mapCrmAdvertiser(
           {
@@ -786,5 +790,8 @@ export class TelegramAdSalesCrmAdvertisersService {
       totalItems,
       pagination,
     );
+    // Clients shown without a photo get one in the background (task 9889).
+    this.photos?.request(workspaceId, result.items);
+    return result;
   }
 }

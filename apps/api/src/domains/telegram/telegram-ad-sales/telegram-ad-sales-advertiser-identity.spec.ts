@@ -12,7 +12,8 @@ describe('advertiser Telegram identity (task 9889)', () => {
       'client-1',
       'dima',
     );
-    expect(findFirst.mock.calls[0][0].where).toEqual({
+    const [[query]] = findFirst.mock.calls as Array<Array<{ where: unknown }>>;
+    expect(query.where).toEqual({
       workspaceId: 'workspace-1',
       username: { equals: 'dima', mode: 'insensitive' },
       contactId: null,
@@ -20,7 +21,7 @@ describe('advertiser Telegram identity (task 9889)', () => {
   });
 
   it('shows the linked peer photo, then the stored one, and keeps storage fields private', () => {
-    const operations = {} as never;
+    const operations = {} as Parameters<typeof mapAdvertiser>[0];
     const base = {
       stage: 'NEW',
       _count: { sales: 0 },
@@ -31,10 +32,22 @@ describe('advertiser Telegram identity (task 9889)', () => {
       telegramPhotoUrl: 'own',
       telegramPhotoCheckedAt: new Date(0),
     };
-    const stored = mapAdvertiser(operations, { ...base, crmPeers: [{ telegramUserId: '7', photoUrl: null }] });
+    const map = (settings: object) =>
+      (mapAdvertiser as (...args: unknown[]) => Record<string, unknown>)(
+        operations,
+        settings,
+      );
+    const stored = map({
+      ...base,
+      crmPeers: [{ telegramUserId: '7', photoUrl: null }],
+    });
     expect(stored).toMatchObject({ photoUrl: 'own', telegramUserId: '7' });
     expect(stored).not.toHaveProperty('telegramPhotoUrl');
     expect(stored).not.toHaveProperty('telegramPhotoCheckedAt');
-    expect(mapAdvertiser(operations, { ...base, crmPeers: [{ telegramUserId: '7', photoUrl: 'peer' }] }).photoUrl).toBe('peer');
+    const linked = map({
+      ...base,
+      crmPeers: [{ telegramUserId: '7', photoUrl: 'peer' }],
+    });
+    expect(linked.photoUrl).toBe('peer');
   });
 });

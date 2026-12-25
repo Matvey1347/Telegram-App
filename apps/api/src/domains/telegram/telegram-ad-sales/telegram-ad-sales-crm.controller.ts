@@ -52,7 +52,10 @@ export class TelegramAdSalesCrmController {
     @Query() query: TelegramAdvertisersQueryDto,
   ) {
     const page = await this.legacyCrmService.listAdvertisers(user.sub, query);
-    this.photos?.request(page.items[0]?.workspaceId, page.items);
+    this.photos?.request(
+      (page.items[0] as { workspaceId?: string } | undefined)?.workspaceId,
+      page.items,
+    );
     return page;
   }
 

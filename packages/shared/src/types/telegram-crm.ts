@@ -278,7 +278,7 @@ export type CrmContactDetail = CrmContact & {
 
 export type CrmChatContactContext = Pick<
   CrmContact,
-  "id" | "workspaceId" | "displayName" | "telegramUsername" | "ownerMemberId"
+  "id" | "workspaceId" | "displayName" | "telegramUsername" | "photoUrl" | "ownerMemberId"
 > & {
   peers: CrmPeerSummary[];
   conversationAccounts: CrmAccountSummary[];

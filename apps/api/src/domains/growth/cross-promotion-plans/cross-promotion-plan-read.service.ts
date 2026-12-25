@@ -426,9 +426,7 @@ export class CrossPromotionPlanReadService {
     const thumbnails = compactAvatars
       ? await promotionAvatarThumbnails([
           ...channels.map(({ photoUrl }) => photoUrl),
-          ...advertisers.map(
-            (advertiser) => advertiserPhotoUrl(advertiser),
-          ),
+          ...advertisers.map((advertiser) => advertiserPhotoUrl(advertiser)),
         ])
       : new Map<string, string | null>();
     const advertiserById = new Map(
