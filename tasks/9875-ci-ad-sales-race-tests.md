@@ -3,7 +3,7 @@ id: 9875
 title: CI запускает гонки рекламы на Postgres и падает, если их пропустили
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 12
 depends: []
 origin: agent
