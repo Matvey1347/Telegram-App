@@ -1,8 +1,10 @@
+type Lease = { lockKey: string; ownerId: string; expiresAt: Date };
+
 /** Rows `PublishingInviteReaders` reads: no work ahead unless `upcoming` finds a post. */
 export function publishingDb(
   upcoming: jest.Mock = jest.fn().mockResolvedValue(null),
 ) {
-  const stops = new Map<string, Date>();
+  const leases = new Map<string, Lease>();
   const none = { findFirst: jest.fn().mockResolvedValue(null) };
   // 'same-elsewhere' is the publisher's Telegram account in another workspace.
   const telegramUserId = (id: string) =>
@@ -26,15 +28,27 @@ export function publishingDb(
       findFirst: async ({
         where,
       }: {
-        where: { lockKey: string; expiresAt: { gt: Date } };
-      }) =>
-        (stops.get(where.lockKey) ?? new Date(0)) > where.expiresAt.gt
-          ? { id: 'stop' }
-          : null,
-      upsert: jest.fn(
-        async ({ create }: { create: { lockKey: string; expiresAt: Date } }) =>
-          stops.set(create.lockKey, create.expiresAt),
+        where: { lockKey: string; expiresAt?: { gt: Date } };
+      }) => {
+        const row = leases.get(where.lockKey);
+        return row && (!where.expiresAt || row.expiresAt > where.expiresAt.gt)
+          ? { ...row }
+          : null;
+      },
+      upsert: jest.fn(async ({ create }: { create: Lease }) =>
+        leases.set(create.lockKey, create),
       ),
+      createMany: async ({ data: [row] }: { data: [Lease] }) => {
+        if (leases.has(row.lockKey)) return { count: 0 };
+        leases.set(row.lockKey, row);
+        return { count: 1 };
+      },
+      updateMany: async ({ where, data }: { where: Lease; data: Lease }) => {
+        const row = leases.get(where.lockKey);
+        if (row?.ownerId !== where.ownerId) return { count: 0 };
+        leases.set(where.lockKey, { ...row, ...data });
+        return { count: 1 };
+      },
     },
   };
 }

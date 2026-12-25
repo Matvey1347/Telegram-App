@@ -17,7 +17,10 @@ import type {
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-tracked-promotions';
-import { PublishingInviteReaders } from '../telegram-channels/publishing-invite-readers';
+import {
+  PublishingInviteReaders,
+  publishingInviteReadsDisabled,
+} from '../telegram-channels/publishing-invite-readers';
 import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
 import { TelegramChannelSyncOrchestrator } from '../telegram-channels/telegram-channel-sync.orchestrator';
 
@@ -160,7 +163,9 @@ export class TelegramWorkspaceFullSyncService {
     let channelsWithErrors = 0;
     // Only the nightly sync may read links through accounts that also publish.
     const publishers =
-      input.actor.type === 'SCHEDULED_TASK' && input.actor.nightly
+      input.actor.type === 'SCHEDULED_TASK' &&
+      input.actor.nightly &&
+      !publishingInviteReadsDisabled()
         ? new PublishingInviteReaders(this.prisma)
         : undefined;
     const failures: TelegramWorkspaceFullSyncResult['failures'] = [];

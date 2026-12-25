@@ -31,7 +31,7 @@ type Retry = Prisma.TelegramManagedPostGetPayload<{
 
 /**
  * The post links to one that is not published yet. The publisher finds this out
- * from the database and stops before its first request to Telegram, so the
+ * from the database and stops before its first request through an account, so the
  * account is busy with such a post only if the link is fixed by its next attempt.
  */
 const stopsBeforeTelegram = (post: Retry) =>
@@ -46,7 +46,7 @@ const stopsBeforeTelegram = (post: Retry) =>
 export type PublicationWork = {
   /** What is due, for the log; null when nothing keeps the account busy. */
   due: string | null;
-  /** The nearest attempt of a post that so far stops before Telegram. */
+  /** The nearest attempt of a post that so far stops before using an account. */
   attempt: { postId: string; at: Date } | null;
 };
 

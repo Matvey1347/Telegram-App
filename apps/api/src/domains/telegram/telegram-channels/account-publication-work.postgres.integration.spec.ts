@@ -101,6 +101,9 @@ integration('publication work ahead of a link read (PostgreSQL)', () => {
     await db.telegramAdSale.deleteMany({ where: { workspaceId } });
     await db.mutualPromotionFolder.deleteMany({ where: { workspaceId } });
     await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
+    await db.scheduledTaskLease.deleteMany({
+      where: { lockKey: { endsWith: nonce } },
+    });
   });
 
   const blocked = () =>
@@ -401,18 +404,37 @@ integration('publication work ahead of a link read (PostgreSQL)', () => {
     await expect(blocked()).resolves.toBe('a publication is due soon');
   });
 
+  it('shares one nightly request limit between runs at the same moment', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 12 }, (_, run) =>
+        new PublishingInviteReaders(db, () => NOW).blockedBy(
+          places[run % 2 ? 'main' : 'other'].account,
+        ),
+      ),
+    );
+    const granted = results.filter((reason) => reason === null).length;
+    const row = await db.scheduledTaskLease.findFirstOrThrow({
+      where: { lockKey: { contains: 'requests', endsWith: `same-${nonce}` } },
+    });
+    expect(Number(row.ownerId)).toBe(granted * 100);
+    expect(granted).toBeLessThanOrEqual(8);
+  });
+
   it('stores a rate limit for later runs of the same night', async () => {
     const first = new PublishingInviteReaders(db, () => NOW);
-    first.observe(places.main.account, 'FLOOD_WAIT_45: refused');
-    await first.blockedBy(places.main.account);
-    await expect(blocked()).resolves.toContain('until the next nightly sync');
+    await first.observe(places.main.account, 'FLOOD_WAIT_45: refused');
+    // As another process would: nothing is remembered but the row.
+    const restarted = new PublishingInviteReaders(
+      Object.create(db) as PrismaClient,
+      () => NOW,
+    );
+    await expect(restarted.blockedBy(places.main.account)).resolves.toContain(
+      'until the next night',
+    );
     await expect(
       new PublishingInviteReaders(db, () => NOW + 86_400_000).blockedBy(
         places.main.account,
       ),
     ).resolves.toBeNull();
-    await db.scheduledTaskLease.deleteMany({
-      where: { lockKey: { endsWith: `same-${nonce}` } },
-    });
   });
 });

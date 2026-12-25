@@ -215,7 +215,7 @@ export class TelegramChannelSyncOrchestrator {
               ),
         );
       } catch (error) {
-        if (readerId) publishers?.observe(readerId, error);
+        if (readerId) await publishers?.observe(readerId, error);
         steps.push(
           this.telegramChannelsSupportService.syncStepFailure(
             step,

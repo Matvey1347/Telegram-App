@@ -8,7 +8,7 @@ import {
   notFound,
 } from '../../../common/http/structured-http-error';
 
-/** Thrown while a post is prepared, before any request to Telegram. */
+/** Thrown while a post is prepared, before any request through an account. */
 export const UNRESOLVED_POST_LINKS_MESSAGE =
   'Cannot publish post because some internal post links are unresolved';
 

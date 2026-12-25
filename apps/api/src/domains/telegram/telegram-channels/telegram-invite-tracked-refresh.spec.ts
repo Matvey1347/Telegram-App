@@ -36,7 +36,7 @@ function nightly(
       },
     },
   );
-  jest
+  const persist = jest
     .spyOn(service, 'persistInviteLinkFromRemote')
     .mockResolvedValue({ upserted: {} } as never);
   jest
@@ -56,9 +56,12 @@ function nightly(
       channelReference: {},
       remote,
       affectedCampaignIds: new Set(),
-      publishers: new PublishingInviteReaders(publishingDb(upcoming) as never),
+      publishers: new PublishingInviteReaders(
+        publishingDb(upcoming) as never,
+        () => Date.parse('2026-12-26T00:00:00Z'),
+      ),
     });
-  return { accounts, links, remote, run };
+  return { accounts, links, persist, remote, run };
 }
 
 describe('nightly refresh of tracked links through a publishing account', () => {
@@ -87,12 +90,15 @@ describe('nightly refresh of tracked links through a publishing account', () => 
 
   it('stops before the next link when a publication comes close', async () => {
     const read = jest.fn().mockResolvedValue(live);
-    const { run } = nightly(
+    const { run, persist } = nightly(
       read,
       jest.fn().mockResolvedValueOnce(null).mockResolvedValue({ id: 'post' }),
     );
     await run();
     expect(read).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenCalledWith(
+      expect.objectContaining({ keepCreatorPhoto: true }),
+    );
   });
 
   it('asks only non-publishing accounts to help with an unreadable link', async () => {
@@ -107,4 +113,53 @@ describe('nightly refresh of tracked links through a publishing account', () => 
       }),
     });
   });
+
+  it.each([
+    [true, undefined],
+    [undefined, null],
+  ])(
+    'keeps a stored creator photo when the reader skips photos (%s)',
+    async (keepCreatorPhoto, expected) => {
+      const upsert = jest.fn().mockResolvedValue({});
+      const service = Object.assign(
+        Object.create(
+          TelegramInviteSyncService.prototype,
+        ) as TelegramInviteSyncService,
+        {
+          prisma: {
+            telegramInviteLink: {
+              findUnique: async () => ({
+                id: 'l',
+                creatorTelegramUserId: '1',
+              }),
+            },
+          },
+          telegramInvitePersistenceService: {
+            upsertInviteLinkWithRequestedCountFallback: upsert,
+          },
+          telegramChannelsSupportService: {
+            notifyInviteLinksProgress: async () => undefined,
+          },
+        },
+      );
+      await service.persistInviteLinkFromRemote({
+        workspaceId: 'w',
+        channelId: 'c',
+        maps: { byTelegramUserId: new Map(), byUsername: new Map() } as never,
+        link: {
+          ...live,
+          url: 'https://t.me/+a',
+          telegramCreatorUserId: '1',
+          creatorFirstName: 'Name',
+          creatorPhotoUrl: null,
+        } as never,
+        processedCount: 1,
+        totalLinks: 1,
+        warnings: [],
+        progressStep: { current: 1, total: 1 },
+        keepCreatorPhoto,
+      });
+      expect(upsert.mock.calls[0][0].update.creatorPhotoUrl).toBe(expected);
+    },
+  );
 });

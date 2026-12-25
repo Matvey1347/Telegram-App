@@ -549,7 +549,11 @@ it('counts channels with a failed section and warns about each without its links
   warn.mockRestore();
 });
 
-it('gives no publishing account to a full sync a person started from the task list', async () => {
+it.each([
+  ['a person started from the task list', false, ''],
+  ['with these reads switched off', true, 'true'],
+])('gives no publishing account to a full sync %s', async (_name, nightly, disabled) => {
+  process.env.TELEGRAM_PUBLISHING_INVITE_READS_DISABLED = disabled;
   const syncNow = jest.fn().mockResolvedValue({ status: 'success', steps: [] });
   const service = new TelegramWorkspaceFullSyncService(
     {
@@ -560,6 +564,7 @@ it('gives no publishing account to a full sync a person started from the task li
     { registerRequestByContextId: jest.fn(), resolve: async () => ({ syncNow }) } as never,
     { recover: jest.fn() } as never,
   );
-  await service.syncWorkspace({ workspaceId: 'w', actor: { type: 'SCHEDULED_TASK', nightly: false } });
+  await service.syncWorkspace({ workspaceId: 'w', actor: { type: 'SCHEDULED_TASK', nightly } });
+  delete process.env.TELEGRAM_PUBLISHING_INVITE_READS_DISABLED;
   expect(syncNow).toHaveBeenCalledWith('actor', 'c', { saveSelection: false }, undefined, undefined);
 });

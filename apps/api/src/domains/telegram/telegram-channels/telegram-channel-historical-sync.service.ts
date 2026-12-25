@@ -204,9 +204,11 @@ export class TelegramChannelHistoricalSyncService {
           >(),
         }
       : null;
+    const careful = dto.syncInviteLinks ? publishers?.readOptions(account) : undefined;
+    const keepCreatorPhoto = Boolean(careful?.carefulRead);
     const historical = await this.mtprotoClient.getChannelHistorical({
       ...this.telegramChannelAccessService.accountCredentials(account),
-      ...(dto.syncInviteLinks && publishers?.readOptions(account)),
+      ...careful,
       channel: channelReference,
       syncPosts: dto.syncPosts === true,
       syncInviteLinks: dto.syncInviteLinks === true,
@@ -228,6 +230,7 @@ export class TelegramChannelHistoricalSyncService {
             if (trackedUrls.has(link.url)) { liveInviteLinkSync.updatedCount += 1; return; }
             const persisted =
               await this.telegramInviteSyncService.persistInviteLinkFromRemote({
+                keepCreatorPhoto,
                 workspaceId,
                 channelId,
                 link,
@@ -269,7 +272,7 @@ export class TelegramChannelHistoricalSyncService {
           }
         : undefined,
     });
-    publishers?.observe(account.id, ...(historical.inviteLinkWarnings ?? []));
+    await publishers?.observe(account.id, ...(historical.inviteLinkWarnings ?? []));
     await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
       onProgress,
       progressStep.current,
@@ -313,6 +316,7 @@ export class TelegramChannelHistoricalSyncService {
           if (trackedUrls.has(link.url)) { liveInviteLinkSync.updatedCount += 1; continue; }
           const persisted =
             await this.telegramInviteSyncService.persistInviteLinkFromRemote({
+              keepCreatorPhoto,
               workspaceId,
               channelId,
               link,
@@ -375,6 +379,9 @@ export class TelegramChannelHistoricalSyncService {
             onProgress,
             progressStep,
           });
+      } else if (keepCreatorPhoto) {
+        // The ordinary fallback would open a connection of its own.
+        throw new BadRequestException('Telegram returned no invite links');
       } else {
         inviteResult =
           await this.telegramInviteSyncService.syncChannelInviteLinks({

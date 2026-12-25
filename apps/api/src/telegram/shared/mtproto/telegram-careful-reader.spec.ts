@@ -49,7 +49,9 @@ function care() {
   let reason: Error | null = null;
   return {
     stoppedBy: () => reason,
-    stop: jest.fn((error: Error) => void (reason ??= error)),
+    pause: jest.fn(async () => undefined),
+    spend: jest.fn(),
+    stop: jest.fn(async (error: Error) => void (reason ??= error)),
   } satisfies TelegramCarefulRead;
 }
 
@@ -95,55 +97,87 @@ describe('careful reads on a connection shared with publishing', () => {
     expect(shared.stop).toHaveBeenCalledTimes(1);
   });
 
-  it('lets a publication through while the library waits out a short limit', async () => {
+  it('reports even a short limit at once and leaves publishing its own settings', async () => {
     const { client, sent, names } = connection();
     const shared = care();
     const read = carefulTelegramReader(client, shared).invoke(request('read'));
+    const failed = expect(read).rejects.toMatchObject({ seconds: 3 });
     await settle();
-    sent[0].reject(flood(10));
-    await settle();
-    const publication = client.invoke(request('publish'));
-    await settle();
-    expect(names()).toEqual(['read', 'publish']);
-    sent[1].resolve('published');
-    await expect(publication).resolves.toBe('published');
-    await jest.advanceTimersByTimeAsync(10_000);
-    sent[2].resolve('links');
-    await expect(read).resolves.toBe('links');
-    expect(shared.stop).not.toHaveBeenCalled();
-  });
-
-  it('does not repeat a request in the library after its timeout', async () => {
-    const { client, sent, names } = connection();
-    const shared = care();
-    const read = carefulTelegramReader(client, shared).invoke(request('read'));
-    const failed = expect(read).rejects.toThrow('timed out');
-    await jest.advanceTimersByTimeAsync(12_000);
-    sent[0].reject(flood(14));
-    await jest.advanceTimersByTimeAsync(60_000);
+    sent[0].reject(flood(3));
     await failed;
-    expect(names()).toEqual(['read']);
     expect(shared.stop).toHaveBeenCalledTimes(1);
-    // Publishing keeps the library's own settings.
     expect(client.floodSleepThreshold).toBe(60);
     const publication = client.invoke(request('publish'));
     await settle();
     sent[1].resolve('published');
     await expect(publication).resolves.toBe('published');
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(names()).toEqual(['read', 'publish']);
+  });
+
+  it.each([
+    ['a timeout', () => undefined],
+    [
+      'a server error',
+      (sent: Sent[]) =>
+        sent[0].reject(
+          RPCMessageToError(
+            { errorMessage: 'INTERDC_1_CALL_ERROR', errorCode: 500 } as never,
+            {} as never,
+          ),
+        ),
+    ],
+  ])(
+    'does not repeat a request in the library after %s',
+    async (_name, end) => {
+      const { client, sent, names } = connection();
+      const shared = care();
+      const read = carefulTelegramReader(client, shared).invoke(
+        request('read'),
+      );
+      const failed = expect(read).rejects.toThrow();
+      await settle();
+      end(sent);
+      await jest.advanceTimersByTimeAsync(60_000);
+      await failed;
+      expect(names()).toEqual(['read']);
+      expect(shared.spend).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('pauses before every request and sends nothing if stopped meanwhile', async () => {
+    const { client, sent, names } = connection();
+    const shared = care();
+    shared.pause.mockImplementation(
+      () => new Promise((resolve) => setTimeout(resolve, 500)),
+    );
+    const view = carefulTelegramReader(client, shared);
+    const first = view.invoke(request('one'));
+    await jest.advanceTimersByTimeAsync(499);
+    expect(names()).toEqual([]);
+    await jest.advanceTimersByTimeAsync(1);
+    sent[0].resolve('ok');
+    await expect(first).resolves.toBe('ok');
+    const second = expect(view.invoke(request('two'))).rejects.toThrow('late');
+    await jest.advanceTimersByTimeAsync(100);
+    void shared.stop(new Error('too late'));
+    await jest.advanceTimersByTimeAsync(400);
+    await second;
+    expect(names()).toEqual(['one']);
+    expect(shared.spend).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the connection for publishing when a link read runs out of time', async () => {
     const { client, sent, names } = connection();
     const closePhysical = jest.fn().mockResolvedValue(undefined);
     const pool = new TelegramMtprotoSessionPool<TelegramClient>(closePhysical);
-    const acquire = (signal?: AbortSignal) =>
-      pool.acquire('session', 'app', async () => client, signal);
-    const publisher = await acquire();
+    const publisher = await pool.acquire('session', 'app', async () => client);
     const read = withTelegramReadDeadline({
       timeoutMs: 5_000,
       label: 'Telegram channel history sync',
       // The same way `TelegramMtprotoClient.createClient` opens a careful read.
-      create: async () => carefulTelegramReader(await acquire(), care()),
+      create: async () =>
+        carefulTelegramReader(pool.join('session', 'app')!, care()),
       close: async (view) => {
         await pool.close(releaseCarefulReader(view));
       },
@@ -163,6 +197,41 @@ describe('careful reads on a connection shared with publishing', () => {
     await jest.advanceTimersByTimeAsync(60_000);
     expect(names()).toEqual(['page 1', 'publish']);
     expect(closePhysical).not.toHaveBeenCalled();
+  });
+
+  it('lets nothing continue before the stop is stored', async () => {
+    const { client, sent, names } = connection();
+    const shared = care();
+    let store!: () => void;
+    shared.stop.mockReturnValue(
+      new Promise<undefined>((resolve) => (store = () => resolve(undefined))),
+    );
+    const view = carefulTelegramReader(client, shared);
+    const done = jest.fn();
+    const read = view.invoke(request('read')).catch(done);
+    void view.invoke(request('next')).catch(() => undefined);
+    await settle();
+    sent[0].reject(flood(3));
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(done).not.toHaveBeenCalled();
+    expect(names()).toEqual(['read']);
+    store();
+    await read;
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('downloads no photos, which would go past the request limit', async () => {
+    const { client, sent } = connection();
+    const download = jest.spyOn(
+      TelegramClient.prototype,
+      'downloadProfilePhoto',
+    );
+    const view = carefulTelegramReader(client, care());
+    await expect(
+      view.downloadProfilePhoto(new Api.InputPeerSelf()),
+    ).resolves.toBeUndefined();
+    expect(download).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
   });
 
   it('does not turn to importer counters after a refused link lookup', async () => {

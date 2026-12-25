@@ -7,7 +7,12 @@ import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 /** Shared by all reads of one account, so a refusal also ends its later reads. */
 export type TelegramCarefulRead = {
   stoppedBy(): Error | null;
-  stop(error: Error): void;
+  /** Waits until the account may send its next request. */
+  pause(): Promise<void>;
+  /** Counts one request, right before it is sent. */
+  spend(): void;
+  /** Resolves when the stop is stored; nothing continues before that. */
+  stop(error: Error): Promise<void>;
 };
 
 export const isReadCutShort = (signal: unknown) =>
@@ -15,8 +20,6 @@ export const isReadCutShort = (signal: unknown) =>
   /timed out/i.test(signal instanceof Error ? signal.message : String(signal));
 
 const REQUEST_TIMEOUT_MS = 20_000;
-/** A longer wait would only end in the timeout, so it is reported at once. */
-const LONGEST_LIBRARY_WAIT_SECONDS = 15;
 
 /** Library helpers that send requests through the client they are called on. */
 const HELPERS = new Set<PropertyKey>([
@@ -24,7 +27,6 @@ const HELPERS = new Set<PropertyKey>([
   'getEntity',
   'getInputEntity',
   'getDialogs',
-  'downloadProfilePhoto',
 ]);
 type Call = (...args: unknown[]) => unknown;
 
@@ -35,9 +37,9 @@ const views = new WeakMap<
 
 /**
  * A view of a connection that publishing also uses. It sends one request at a
- * time, and after the first rate limit or timeout it sends nothing more,
- * library retries included. The connection itself keeps its settings, and a
- * wait inside the library delays only the request that was refused.
+ * time with a pause between them, and after the first rate limit or timeout it
+ * sends nothing more. The library neither repeats these requests nor waits a
+ * rate limit out itself; the connection keeps its settings for publishing.
  */
 export function carefulTelegramReader(
   client: TelegramClient,
@@ -47,19 +49,28 @@ export function carefulTelegramReader(
   const halted = () => closed ?? care.stoppedBy();
   let noted: unknown;
   // The same refusal passes here once per queued call and once per request.
-  const note = (error: unknown): never => {
+  const note = async (error: unknown): Promise<never> => {
     const known = error === noted || error === care.stoppedBy();
     noted = error;
     if (!closed && !known && isReadCutShort(error))
-      care.stop(error instanceof Error ? error : new Error(String(error)));
+      await care.stop(
+        error instanceof Error ? error : new Error(String(error)),
+      );
     throw error;
   };
   const real = client instanceof TelegramClient;
   // A local stand replaces `invoke` with its own read-only one.
   const replaced = Object.prototype.hasOwnProperty.call(client, 'invoke');
+  const admit = async () => {
+    for (const wait of [true, false]) {
+      const reason = halted();
+      if (reason) throw reason;
+      if (wait) await care.pause();
+    }
+    care.spend();
+  };
   const send = async (request: Api.AnyRequest, dcId?: number) => {
-    const reason = halted();
-    if (reason) throw reason;
+    await admit();
     return waitTelegramOperationWithTimeout<unknown>(
       real && !replaced
         ? invoke(direct, request, dcId)
@@ -73,6 +84,8 @@ export function carefulTelegramReader(
   const property = (target: TelegramClient, name: PropertyKey): unknown => {
     if (name === 'invoke') return send;
     if (real && name === 'api') return api;
+    // A download goes past `send` and its limits: stored photos are kept instead.
+    if (name === 'downloadProfilePhoto') return async () => undefined;
     if (real && HELPERS.has(name))
       return (...args: unknown[]) =>
         (Reflect.get(TelegramClient.prototype, name) as Call).apply(
@@ -80,9 +93,8 @@ export function carefulTelegramReader(
           args,
         );
     const value: unknown = Reflect.get(target, name, target);
-    if (name === '_requestRetries') return halted() ? 0 : value;
-    if (name === 'floodSleepThreshold')
-      return Math.min(Number(value), LONGEST_LIBRARY_WAIT_SECONDS);
+    if (name === '_requestRetries') return 1;
+    if (name === 'floodSleepThreshold') return 0;
     return typeof value === 'function'
       ? (...args: unknown[]) => (value as Call).apply(target, args)
       : value;
@@ -100,7 +112,7 @@ export function carefulTelegramReader(
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
         const result = tail
-          .then(() => {
+          .then(async () => {
             const reason = halted();
             if (reason) throw reason;
             return (value as Call)(...args);

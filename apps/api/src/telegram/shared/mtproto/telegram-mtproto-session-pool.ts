@@ -16,6 +16,8 @@ type PoolEntry<T> = {
   identity: string;
   controller: AbortController;
   ready: Promise<T>;
+  /** Set once `ready` has succeeded. */
+  client?: T;
   references: number;
   closing: boolean;
   closePromise?: Promise<boolean>;
@@ -28,6 +30,8 @@ type PoolEntry<T> = {
 type Borrower<T> = {
   entry: PoolEntry<T>;
   closed: boolean;
+  /** Joined a live transport; never keeps it open and never closes it. */
+  guest?: true;
   signal?: AbortSignal;
   invalidationHandlers: Set<InvalidationHandler>;
   removeAbort: () => void;
@@ -189,6 +193,10 @@ export class TelegramMtprotoSessionPool<T extends object> {
       };
       this.entries.set(entryKey, entry);
       const created = entry;
+      void created.ready.then(
+        (client) => (created.client = client),
+        () => undefined,
+      );
       // A failed connect may be retried only after open confirmed cleanup.
       void created.ready.catch((error: unknown) => {
         if (error instanceof TelegramSessionCloseError) {
@@ -217,45 +225,7 @@ export class TelegramMtprotoSessionPool<T extends object> {
       invalidationHandlers: new Set(),
       removeAbort: () => undefined,
     };
-    const methods = new Map<PropertyKey, unknown>();
-    const proxy = new Proxy(client, {
-      get: (target, property) => {
-        if (property === 'destroy' || property === 'disconnect')
-          return () => this.close(proxy);
-        const value: unknown = Reflect.get(target, property, target);
-        if (typeof value !== 'function' || property === 'onError') return value;
-        if (!methods.has(property))
-          methods.set(property, (...args: unknown[]) => {
-            if (
-              (borrower.closed || borrowedEntry.closing) &&
-              property !== 'removeEventHandler'
-            )
-              throw new Error('Telegram session borrower is closed');
-            const result: unknown = Reflect.apply(value, target, args);
-            if (
-              borrowedEntry.handoffParticipants.size &&
-              result instanceof Promise
-            ) {
-              borrowedEntry.pendingCalls += 1;
-              const finish = () => {
-                borrowedEntry.pendingCalls -= 1;
-              };
-              void result.then(finish, finish);
-            }
-            return result;
-          });
-        return methods.get(property);
-      },
-      set: (target, property, value: unknown) => {
-        if (
-          (borrower.closed || borrowedEntry.closing) &&
-          property !== 'onError'
-        )
-          throw new Error('Telegram session borrower is closed');
-        return Reflect.set(target, property, value, target);
-      },
-    });
-    this.borrowers.set(proxy, borrower);
+    const proxy = this.view(client, borrower);
     const onAbort = () => {
       // A deadline cancels actual transport work, including requests already
       // issued by this view. Every sibling view is invalidated together.
@@ -276,10 +246,77 @@ export class TelegramMtprotoSessionPool<T extends object> {
     return proxy;
   }
 
+  /**
+   * Joins a transport that others already hold live, or returns undefined at
+   * once. A guest is not counted: it never opens the transport, never delays its
+   * closing and never closes it, so nobody waits because of a guest.
+   */
+  join(key: string, identity: string): T | undefined {
+    const entry = this.entries.get(key);
+    if (!entry?.client || entry.closing) return undefined;
+    if (entry.identity !== identity) return undefined;
+    return this.view(entry.client, {
+      entry,
+      closed: false,
+      guest: true,
+      invalidationHandlers: new Set(),
+      removeAbort: () => undefined,
+    });
+  }
+
+  private view(client: T, borrower: Borrower<T>): T {
+    const { entry } = borrower;
+    const methods = new Map<PropertyKey, unknown>();
+    const proxy = new Proxy(client, {
+      get: (target, property) => {
+        if (property === 'destroy' || property === 'disconnect')
+          return () => this.close(proxy);
+        const value: unknown = Reflect.get(target, property, target);
+        if (typeof value !== 'function' || property === 'onError') return value;
+        if (!methods.has(property))
+          methods.set(property, (...args: unknown[]) => {
+            if (
+              (borrower.closed || entry.closing) &&
+              property !== 'removeEventHandler'
+            )
+              throw new Error('Telegram session borrower is closed');
+            const result: unknown = Reflect.apply(value, target, args);
+            if (
+              !borrower.guest &&
+              entry.handoffParticipants.size &&
+              result instanceof Promise
+            ) {
+              entry.pendingCalls += 1;
+              const finish = () => {
+                entry.pendingCalls -= 1;
+              };
+              void result.then(finish, finish);
+            }
+            return result;
+          });
+        return methods.get(property);
+      },
+      set: (target, property, value: unknown) => {
+        if (
+          (borrower.closed || entry.closing) &&
+          property !== 'onError'
+        )
+          throw new Error('Telegram session borrower is closed');
+        return Reflect.set(target, property, value, target);
+      },
+    });
+    this.borrowers.set(proxy, borrower);
+    return proxy;
+  }
+
   /** Returns false for external clients so the factory can close them directly. */
   async close(client: T): Promise<boolean> {
     const borrower = this.borrowers.get(client);
     if (!borrower) return false;
+    if (borrower.guest) {
+      borrower.closed = true;
+      return true;
+    }
     if (!borrower.closed) {
       // Deadline wrappers may close synchronously in an earlier abort listener.
       // Observe the signal before removing ours, or a shared live transport

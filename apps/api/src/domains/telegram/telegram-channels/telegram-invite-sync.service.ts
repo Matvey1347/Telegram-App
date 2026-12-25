@@ -64,6 +64,8 @@ export class TelegramInviteSyncService {
     warnings: string[];
     onProgress?: BulkProgressCallback;
     progressStep: { current: number; total: number };
+    /** The reader did not ask for photos, so a missing one means nothing. */
+    keepCreatorPhoto?: boolean;
   }) {
     const existing = await this.prisma.telegramInviteLink.findUnique({
       where: {
@@ -99,6 +101,7 @@ export class TelegramInviteSyncService {
           },
           update: {
             ...payload,
+            ...(params.keepCreatorPhoto ? { creatorPhotoUrl: undefined } : {}),
             ...(preserveCreator ? {
               creatorUsername: undefined, creatorFirstName: undefined,
               creatorLastName: undefined, creatorPhotoUrl: undefined,
@@ -337,7 +340,7 @@ export class TelegramInviteSyncService {
             ...this.telegramChannelAccessService.accountCredentials(account),
             ...params.publishers?.readOptions(account),
             channel: params.channelReference, inviteLink: url, preferLivePending: true,
-            knownInvite, onReadError: (error) => params.publishers?.observe(account.id, error),
+            knownInvite, onReadError: (error) => void params.publishers?.observe(account.id, error),
           });
           detail = {
             ...result,
@@ -348,7 +351,7 @@ export class TelegramInviteSyncService {
           };
           return detail.usageObserved !== false && detail.requestedObserved !== false;
         } catch (error) {
-          params.publishers?.observe(account.id, error);
+          await params.publishers?.observe(account.id, error);
           return false;
         }
       };
@@ -379,6 +382,7 @@ export class TelegramInviteSyncService {
           workspaceId: params.workspaceId, channelId: params.channelId, maps,
           link: detail,
           processedCount: 1, totalLinks: 1, warnings: [], progressStep: params.progressStep,
+          keepCreatorPhoto: Boolean(params.publishers?.readOptions(params.account).carefulRead),
         });
         await this.recordSingleInviteObservation(params.workspaceId, params.channelId, observation);
         if (observation.upserted.adCampaignId) params.affectedCampaignIds.add(observation.upserted.adCampaignId);

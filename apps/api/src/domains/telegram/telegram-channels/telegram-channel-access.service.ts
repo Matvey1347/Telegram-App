@@ -634,7 +634,7 @@ export class TelegramChannelAccessService {
         return account;
       } catch (error) {
         // A failed lookup does not prove access was revoked.
-        publishers?.observe(id, error);
+        await publishers?.observe(id, error);
         readerBusy ||= isReadCutShort(error) &&
           known.some((source) => source.sourceId === id && source.permissions.canManageInviteLinks);
       }
@@ -644,7 +644,7 @@ export class TelegramChannelAccessService {
     if (discoverInvites && publishers && !readerBusy) {
       const publishing = ranked.filter((source) =>
         source.mtprotoPublishingEnabled !== false && source.permissions.canManageInviteLinks);
-      for (const { sourceId } of publishing.slice(0, 2)) {
+      for (const { sourceId } of publishing) {
         const blocked = await publishers.blockedBy(sourceId);
         if (blocked) { skipped.add(blocked); continue; }
         try {
