@@ -53,6 +53,8 @@ export type CodexOutcome = {
   started: boolean;
   usage: unknown;
   text: string | null;
+  /** Web searches the run completed. */
+  searches: number;
   picture: Buffer | null;
 };
 
@@ -247,6 +249,7 @@ export function readCodexEvents(stdout: string, stderr = '') {
   let completed = false;
   let usage: unknown = null;
   let text: string | null = null;
+  let searches = 0;
   const errors: string[] = [];
   for (const line of stdout.split('\n')) {
     let event: Record<string, unknown>;
@@ -259,6 +262,8 @@ export function readCodexEvents(stdout: string, stderr = '') {
     if (event.type === 'item.started' || event.type === 'item.completed') started = true;
     if (event.type === 'item.completed' && item.type === 'agent_message' && typeof item.text === 'string')
       text = item.text;
+    if (event.type === 'item.completed' && item.type === 'web_search' && aiRecord(item.action).type === 'search')
+      searches++;
     if (event.type === 'turn.completed') {
       completed = started = true;
       usage = event.usage;
@@ -275,7 +280,7 @@ export function readCodexEvents(stdout: string, stderr = '') {
       : /log ?out and sign in|sign(?:ing)? in again|not logged in|unauthorized|refresh token/i.test(problem)
         ? 'AUTH'
         : 'FAILED';
-  return { started, usage, text, failure };
+  return { started, usage, text, searches, failure };
 }
 
 async function readPicture(home: string): Promise<Buffer | null> {

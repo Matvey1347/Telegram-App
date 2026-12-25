@@ -50,7 +50,7 @@ class AccountChanged {
   constructor(readonly account: string) {}
 }
 export type SubscriptionTurn =
-  | { ready: true; auth: string; loginId: string; connectionId: string }
+  | { ready: true; auth: string; loginId: string; connectionId: string; accountKey: string | null }
   | { ready: false; reason: SubscriptionReason };
 export type SubscriptionReason =
   | 'SUBSCRIPTION_LIMIT' | 'SUBSCRIPTION_AUTH' | 'SUBSCRIPTION_BUSY'
@@ -139,9 +139,12 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
       let reason = await this.lease(route, token, until, signal, leaseKeys(route.account));
       let turn = reason ? { ready: false as const, reason } : await this.login(route);
       if (!(turn instanceof AccountChanged) && turn.ready && loginRefreshDue(turn.auth)) {
-        // Only the first slot may renew the login; it is read again once that slot is free.
+        // A renewal holds every slot, so no other run shares the refresh token. Renewals line up at
+        // the first slot, so two of them cannot each hold a half.
         await this.prisma.aiSubscriptionLease.deleteMany({ where: { token } });
-        reason = await this.lease(route, token, until, signal, [route.account]);
+        reason = null;
+        for (const key of leaseKeys(route.account))
+          reason ??= await this.lease(route, token, until, signal, [key]);
         turn = reason ? { ready: false as const, reason } : await this.login(route);
       }
       return turn instanceof AccountChanged ? turn : await work(turn);
@@ -203,7 +206,7 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
       providerModel: config.modelId,
       providerRequestId: null,
       // Priced like the API's search, so the API equivalent of the run includes it.
-      ...(search ? { webSearchCalls: run.started ? 1 : 0 } : {}),
+      ...(search ? { webSearchCalls: run.searches } : {}),
     };
     if (run.failure)
       return {
@@ -215,7 +218,8 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
     const result = image
       ? await postingImage(run.picture, size)
       : search
-        ? readSearchAnswer(run.text, search.domain)
+        // Without a search the addresses can only be invented.
+        ? run.searches ? readSearchAnswer(run.text, search.domain) : undefined
         : this.answer(run.text, config, flags);
     return result === undefined
       ? { ...outcome, errorCategory: 'SUBSCRIPTION_OUTPUT_INVALID' }
@@ -282,6 +286,7 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
         ready: true,
         connectionId: id,
         loginId: row.secretIv,
+        accountKey: row.accountKey,
         auth: this.encryption.decrypt({
           encrypted: row.secretEncrypted,
           iv: row.secretIv,
@@ -302,13 +307,18 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
     const secret = run.refreshedAuth ? this.encryption.encrypt(run.refreshedAuth) : null;
     const now = new Date();
     if (!secret && run.failure && run.failure !== 'LIMIT' && run.failure !== 'AUTH') return;
+    // The limit belongs to the account: a login renewed by a parallel run must not lose the pause.
+    if (run.failure === 'LIMIT')
+      await this.prisma.aiProviderConnection.updateMany({
+        where: { id: turn.connectionId, accountKey: turn.accountKey },
+        data: { limitedUntil: new Date(now.getTime() + LIMIT_PAUSE_MS) },
+      });
     await this.prisma.aiProviderConnection.updateMany({
       where: { id: turn.connectionId, secretIv: turn.loginId },
       data: {
         ...(secret
           ? { secretEncrypted: secret.encrypted, secretIv: secret.iv, secretAuthTag: secret.authTag }
           : {}),
-        ...(run.failure === 'LIMIT' ? { limitedUntil: new Date(now.getTime() + LIMIT_PAUSE_MS) } : {}),
         ...(run.failure === 'AUTH' ? { lastError: 'LOGIN_EXPIRED' } : {}),
         // A parallel success must not lift the pause another run has just set; it ends by itself.
         ...(run.failure ? {} : { lastCheckedAt: now }),

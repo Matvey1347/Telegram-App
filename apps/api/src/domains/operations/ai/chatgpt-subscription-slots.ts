@@ -17,8 +17,9 @@ export function loginRefreshDue(auth: string, now = Date.now()) {
     const expires = typeof token === 'string'
       ? aiRecord(JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as unknown).exp
       : undefined;
-    if (typeof expires === 'number' && expires * 1000 - now < 30 * 60_000) return true;
-    return typeof login.last_refresh === 'string' && now - Date.parse(login.last_refresh) > 7 * 86_400_000;
+    if (typeof expires === 'number' && expires * 1000 - now < 10 * 60_000) return true;
+    // The CLI renews after 8 days. Due only just before that, so runs are not queued one by one for long.
+    return typeof login.last_refresh === 'string' && now - Date.parse(login.last_refresh) > 8 * 86_400_000 - 3_600_000;
   } catch {
     return false;
   }
