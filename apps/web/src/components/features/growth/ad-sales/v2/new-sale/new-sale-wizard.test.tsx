@@ -440,7 +440,7 @@ it("shows loading while searching buyers and hides results for an earlier search
   const search = vi.fn((query: string) => query === "alice"
     ? Promise.resolve([buyer("alice-other", "Alice Other", null)])
     : new Promise<never>(() => {}));
-  renderSale({ onSearchAdvertisers: search });
+  renderSale({ onSearchAdvertisers: search as never });
   await screen.findByRole("region", { name: "Recent buyers" });
   const field = screen.getByRole("textbox", { name: /Client/ });
   fireEvent.change(field, { target: { value: "alice" } });
