@@ -8,7 +8,9 @@ import styles from "./channels-v2.module.css";
 import type { ChannelText } from "./use-channel-text";
 
 /** «Spent» and what it went on: hover with a mouse, tap or Enter otherwise. */
-function Spend({ figures, text }: { figures: ChannelFigures; text: ChannelText }) {
+type MoneyFigures = Pick<ChannelFigures, "payback" | "currency" | "purchase" | "adSpend">;
+
+function Spend({ figures, text }: { figures: MoneyFigures; text: ChannelText }) {
   const { say, money } = text;
   const { payback, currency, purchase, adSpend } = figures;
   const [open, setOpen] = useState(false);
@@ -50,8 +52,8 @@ function adsLeftSay({ state, percent, adsLeft }: Payback, { say, num, plural }: 
   return `${num(adsLeft)} ${say(plural(adsLeft, ["channelsV2.adOne", "channelsV2.adFew", "channelsV2.adMany"], ["channelsV2.adOne", "channelsV2.adMany"]) as "channelsV2.adOne")}`;
 }
 
-/** The money of a channel: what was spent, then payback, earned and the ads left as three tiles. */
-export function ChannelMoneyV2({ figures, text }: { figures: ChannelFigures; text: ChannelText }) {
+/** The money of a channel or a network: what was spent, then payback, earned and the ads left as three tiles. */
+export function ChannelMoneyV2({ figures, text }: { figures: MoneyFigures; text: ChannelText }) {
   const { say, money, num } = text;
   const { payback, currency } = figures;
   const known = payback.state === "percent";
