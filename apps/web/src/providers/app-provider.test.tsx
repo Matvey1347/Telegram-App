@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const tabIdentitySuspension = vi.hoisted(() => ({
-  promise: null as Promise<void> | null,
+const providerMocks = vi.hoisted(() => ({
+  tabIdentity: vi.fn(({ children }: { children: ReactNode }) => children),
+  notificationNavigation: vi.fn(({ children }: { children: ReactNode }) => children),
 }));
 
 vi.mock("./appearance-provider", () => ({ AppearanceProvider: passthrough }));
@@ -19,15 +20,10 @@ vi.mock("./workspace-jobs-provider", () => ({ WorkspaceJobsProvider: passthrough
 vi.mock("./background-modal-provider", () => ({ BackgroundModalProvider: passthrough }));
 vi.mock("./client-error-reporter", () => ({ ClientErrorReporter: passthrough }));
 vi.mock("@/components/features/identity/auth/protected-route", () => ({ ProtectedRoute: passthrough }));
-vi.mock("./notification-navigation-coordinator", () => ({ NotificationNavigationCoordinator: passthrough }));
+vi.mock("./notification-navigation-coordinator", () => ({ NotificationNavigationCoordinator: providerMocks.notificationNavigation }));
+vi.mock("@/hooks/use-app-pathname", () => ({ useAppPathname: () => "/login" }));
 vi.mock("./tab-identity-provider", async () => {
-  const React = await import("react");
-  return {
-    TabIdentityProvider: ({ children }: { children: ReactNode }) => {
-      if (tabIdentitySuspension.promise) throw tabIdentitySuspension.promise;
-      return React.createElement(React.Fragment, null, children);
-    },
-  };
+  return { TabIdentityProvider: providerMocks.tabIdentity };
 });
 
 import { AppProvider } from "./app-provider";
@@ -52,29 +48,23 @@ function LoginProbe() {
 
 describe("AppProvider Suspense boundary", () => {
   beforeEach(() => {
-    tabIdentitySuspension.promise = null;
+    vi.clearAllMocks();
   });
 
-  it("keeps the login input mounted after tab identity resolves", async () => {
-    let resolveTabIdentity!: () => void;
-    tabIdentitySuspension.promise = new Promise<void>((resolve) => {
-      resolveTabIdentity = resolve;
-    });
-    render(
+  it("keeps auth forms outside search-param provider boundaries", () => {
+    const { container } = render(
       <AppProvider>
         <LoginProbe />
       </AppProvider>,
     );
 
-    expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
-    await act(async () => {
-      tabIdentitySuspension.promise = null;
-      resolveTabIdentity();
-    });
     const email = screen.getByLabelText("Email");
     fireEvent.change(email, { target: { value: "person@example.test" } });
 
     expect(screen.getByLabelText("Email")).toBe(email);
     expect(email).toHaveValue("person@example.test");
+    expect(container.querySelector("main.nx-auth")).toBeInTheDocument();
+    expect(providerMocks.tabIdentity).not.toHaveBeenCalled();
+    expect(providerMocks.notificationNavigation).not.toHaveBeenCalled();
   });
 });
