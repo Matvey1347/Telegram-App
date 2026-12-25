@@ -3,6 +3,9 @@ import type {
   TelegramAdCrmAdvertiserListItem,
   TelegramAdvertiser,
   TelegramAdvertiserLeadPrice,
+  TelegramAdvertiserChannel,
+  TelegramAdvertiserChannelCheck,
+  TelegramAdvertiserChannelInput,
   TelegramAdvertiserLink,
   TelegramAdvertiserLinkInput,
   TelegramAdvertiserActivity,
@@ -135,6 +138,22 @@ export function createTelegramAdCrmApi(
           `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}/restore`,
         )
       ).data,
+    listAdvertiserChannels: async (id: string, archived = false) =>
+      (
+        await api.get<TelegramAdvertiserChannel[]>(advertiserChannels(id), {
+          params: archived ? { archived } : undefined,
+        })
+      ).data,
+    createAdvertiserChannel: async (id: string, payload: TelegramAdvertiserChannelInput) =>
+      (await api.post<TelegramAdvertiserChannel>(advertiserChannels(id), payload)).data,
+    renameAdvertiserChannel: async (id: string, channelId: string, title: string) =>
+      (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}`, { title })).data,
+    checkAdvertiserChannel: async (id: string, channelId: string) =>
+      (await api.post<TelegramAdvertiserChannelCheck>(`${advertiserChannels(id)}/${channelId}/check`)).data,
+    archiveAdvertiserChannel: async (id: string, channelId: string) =>
+      (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/archive`)).data,
+    restoreAdvertiserChannel: async (id: string, channelId: string) =>
+      (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/restore`)).data,
     addAdvertiserContact: async (
       id: string,
       payload: Record<string, unknown>,

@@ -184,6 +184,11 @@ export class TelegramAdvertiserChannelsService {
   ): Promise<TelegramAdvertiserChannelCheck> {
     const client = await this.client(userId, advertiserId);
     const channel = await this.one(this.prisma, client, id);
+    if (await this.foundInOurList(client, id))
+      return {
+        channel: await this.one(this.prisma, client, id),
+        problem: null,
+      };
     const { count } = await this.prisma.telegramAdvertiserChannel.updateMany({
       where: {
         id,
@@ -223,6 +228,28 @@ export class TelegramAdvertiserChannelsService {
       channel: await this.one(this.prisma, client, id),
       problem: found.problem ?? null,
     };
+  }
+
+  /** Just added to Nexeloq: seen at once, however recently Telegram was asked. */
+  private async foundInOurList(
+    client: { workspaceId: string; advertiserId: string },
+    id: string,
+  ) {
+    const row = await this.prisma.telegramAdvertiserChannel.findFirst({
+      where: { id, ...client, telegramChannelId: null },
+      select: { telegramChatId: true },
+    });
+    if (!row?.telegramChatId) return false;
+    const own = await this.lookup.ownByChat(
+      client.workspaceId,
+      row.telegramChatId,
+    );
+    if (!own) return false;
+    await this.prisma.telegramAdvertiserChannel.updateMany({
+      where: { id, ...client },
+      data: { telegramChannelId: own.telegramChannelId },
+    });
+    return true;
   }
 
   async rename(userId: string, advertiserId: string, id: string, name: string) {

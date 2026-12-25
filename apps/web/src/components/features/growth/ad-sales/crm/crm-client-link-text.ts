@@ -1,0 +1,64 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CLIENT_CHANNEL_NAME_REQUIRED } from "@telegram-system/shared";
+import en from "@/i18n/locales/en/crm-clients";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+
+export type LinkTextKey = Extract<
+  keyof typeof en,
+  `crmClients.${"links" | "channels"}.${string}`
+>;
+
+export function useLinkText() {
+  const i18n = useOptionalI18n();
+  const t = (key: LinkTextKey, values: Record<string, string> = {}) =>
+    i18n
+      ? i18n.t(key, values)
+      : en[key].replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? "");
+  // A calendar day (`YYYY-MM-DD`) is read as UTC midnight, so it is shown in UTC.
+  const day = (value: string) => {
+    const date = new Date(value);
+    const calendar = value.length === 10;
+    const sameYear = (calendar ? date.getUTCFullYear() : date.getFullYear()) === new Date().getFullYear();
+    return new Intl.DateTimeFormat(i18n?.locale === "ru" ? "ru-RU" : "en-GB", {
+      day: "numeric",
+      month: "short",
+      ...(calendar ? { timeZone: "UTC" } : {}),
+      ...(sameYear ? {} : { year: "numeric" }),
+    })
+      .format(date)
+      .replace(/\.(?=\s|$)/g, "");
+  };
+  return { t, day };
+}
+
+export const clientLinksKey = (advertiserId: string) => ["telegram-advertiser-links", advertiserId];
+export const clientChannelsKey = (advertiserId: string) => ["telegram-advertiser-channels", advertiserId];
+
+type Failure = { response?: { status?: number; data?: { code?: string; problem?: string; message?: string } } };
+
+export const failureOf = (error: unknown) => (error as Failure | null)?.response;
+export const nameNeeded = (error: unknown) => failureOf(error)?.data?.code === CLIENT_CHANNEL_NAME_REQUIRED;
+
+/** One change of the client's channels or links; both lists are read again after it. */
+export function useClientChange(advertiserId: string) {
+  const queryClient = useQueryClient();
+  const change = useMutation({
+    mutationFn: (run: () => Promise<unknown>) => run(),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: clientLinksKey(advertiserId) }),
+        queryClient.invalidateQueries({ queryKey: clientChannelsKey(advertiserId) }),
+      ]),
+  });
+  const failure = failureOf(change.error);
+  const errorKey: LinkTextKey | null = !change.isError || nameNeeded(change.error)
+    ? null
+    : failure?.status === 409
+      ? "crmClients.links.duplicate"
+      : failure?.status !== 400
+        ? "crmClients.links.failed"
+        : failure.data?.message === "Rename the channel itself"
+          ? "crmClients.links.inChannel"
+          : "crmClients.links.invalid";
+  return { ...change, errorKey };
+}

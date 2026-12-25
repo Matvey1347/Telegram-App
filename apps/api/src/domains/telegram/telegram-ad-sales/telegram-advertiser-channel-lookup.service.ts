@@ -74,6 +74,13 @@ export class TelegramAdvertiserChannelLookupService {
     return this.ask(workspaceId, reference);
   }
 
+  /** The channel in our own list by its chat; asks Telegram nothing. */
+  ownByChat(workspaceId: string, telegramChatId: string) {
+    return this.own(workspaceId, {
+      telegramChatId: { in: [telegramChatId, `-100${telegramChatId}`] },
+    });
+  }
+
   private async ask(
     workspaceId: string,
     reference: TelegramChannelReference,
@@ -126,10 +133,7 @@ export class TelegramAdvertiserChannelLookupService {
         telegramChatId: telegramChatId ?? found?.telegramChatId ?? null,
       };
       const own =
-        telegramChatId &&
-        (await this.own(workspaceId, {
-          telegramChatId: { in: [telegramChatId, `-100${telegramChatId}`] },
-        }));
+        telegramChatId && (await this.ownByChat(workspaceId, telegramChatId));
       if (own) found = { ...found, ...own };
       if (seen.admin || own)
         return {
