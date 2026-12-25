@@ -146,7 +146,8 @@ test("a first retry stays on Codex with a stronger tier and a rewritten brief; t
 test("finish brief tells executors to take the next slice instead of stopping", () => {
   const text = brief("finish", { id: 7, title: "t", body: "b" }, "abc");
   assert.match(text, /следующий непокрытый срез/);
-  assert.match(text, /слоты UTC :10/);
+  assert.match(text, /node tools\/agents\/merge-window\.mjs/);
+  assert.doesNotMatch(text, /слоты UTC/); // a hand-written slot list goes stale (9977)
 });
 
 test("critical comes from the title only; trivial tasks use the quick tier", () => {
