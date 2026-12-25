@@ -241,6 +241,35 @@ integration('A failed post waiting for its retry keeps its slot', () => {
       },
     );
 
+    it.each([
+      ['advertising', 'organic', false, 'SCHEDULED'],
+      ['advertising', 'advertising', false, 'DRAFT'],
+      ['organic', 'organic', false, 'DRAFT'],
+      // An organic post already scheduled there refuses an ad, as before.
+      ['advertising', 'organic', true, 'DRAFT'],
+    ] as const)(
+      'in a content slot schedules an %s post against a waiting %s one (another scheduled: %s): %s',
+      async (kind, waitingKind, scheduledToo, expected) => {
+        await db.telegramPublicationScheduleSlot.update({
+          where: { id: slotId },
+          data: { kind: 'CONTENT' },
+        });
+        const group = await advertiseGroup();
+        const groupId = (of: string) => (of === 'advertising' ? group : null);
+        await create('waiting', { ...waiting, groupId: groupId(waitingKind) });
+        if (scheduledToo)
+          await create('scheduled', { status: 'SCHEDULED', scheduledAt });
+        const other = await create('other', { groupId: groupId(kind) });
+
+        const attempt = services(sourceType).schedule(other.id);
+        if (expected === 'DRAFT')
+          await expect(attempt).rejects.toThrow('already used');
+        else await attempt;
+
+        expect(await status(other.id)).toBe(expected);
+      },
+    );
+
     it('lets the waiting post itself be scheduled again', async () => {
       const failed = await create('waiting', waiting);
       await services(sourceType).schedule(failed.id);
