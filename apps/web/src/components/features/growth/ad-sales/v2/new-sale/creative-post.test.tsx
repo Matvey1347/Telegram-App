@@ -1,6 +1,6 @@
 import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/render-with-i18n";
@@ -98,6 +98,7 @@ it("copies no creative before the client's link is read", async () => {
   api.links.mockReturnValue(new Promise(() => {}));
   renderWithI18n(<Picker />);
   await waitFor(() => expect(api.list).toHaveBeenCalled());
+  await act(() => new Promise(resolve => setTimeout(resolve, 30)));
   expect(screen.getByRole("button", { name: "Saved creative" })).toBeDisabled();
 });
 

@@ -10,6 +10,7 @@ export function renderAdSaleInviteLink(
 ): PlacementManagedPostDraft {
   const post = { ...draft, ...renderPromoInviteLink(draft, inviteLinkUrl) };
   delete post.promoId;
+  delete post.creativeFor;
   return post;
 }
 

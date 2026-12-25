@@ -20,6 +20,8 @@ export type PlacementManagedPostDraft = {
   buttonRows: TelegramPostButtonRows;
   /** The «Заливы» creative this post was copied from; never sent as part of the post. */
   promoId?: string;
+  /** The buyer and link the creative was copied for; never sent. */
+  creativeFor?: string;
 };
 
 export function PlacementPostComposer({

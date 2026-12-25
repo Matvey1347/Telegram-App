@@ -6,12 +6,10 @@ import { Button, Select } from "@/components/ui/v2/primitives";
 import { StepField, StepHint } from "@/components/ui/v2/step-parts";
 import { promosApi, telegramAdSalesApi, type Promo } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";
+import { creativeKey, type CreativeClient } from "../../ad-sale-client-link";
 import { postFromPromo } from "../../../ad-campaigns/promo-form-model";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 import { postLinks, sameLink, withPostLink } from "./post-link";
-
-/** Who buys, and the link they gave: `mixed` is a shared post for placements with different links. */
-export type CreativeClient = { advertiserId: string | null; linkId?: string; mixed?: boolean };
 
 const address = (url: string) => url.startsWith("@") ? `https://t.me/${url.slice(1)}` : /^https?:\/\//i.test(url) ? url : `https://${url}`;
 
@@ -24,7 +22,13 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
   const advertiserId = client.advertiserId ?? "";
   const promos = useQuery({
     queryKey: ["promos", "sale", workspaceId, advertiserId],
-    queryFn: async () => (await promosApi.listPage({ isLeads: true, forAdvertiserId: advertiserId, archived: false, page: 1, pageSize: 100 })).items,
+    // Every page: the creative pinned to this client may be anywhere in the list.
+    queryFn: async () => {
+      const read = (page: number) => promosApi.listPage({ isLeads: true, forAdvertiserId: advertiserId, archived: false, page, pageSize: 100 });
+      const first = await read(1);
+      const rest = await Promise.all(Array.from({ length: Math.max(0, (first.pagination?.totalPages ?? 1) - 1) }, (_, index) => read(index + 2)));
+      return [first, ...rest].flatMap(page => page.items);
+    },
   });
   // The same read as the choice of the link on the price step.
   const links = useQuery({
@@ -34,18 +38,22 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
   });
   const chosenLink = links.data?.find(link => link.id === client.linkId);
   const clientUrl = chosenLink && !client.mixed ? address(chosenLink.url) : null;
+  // Without the chosen link a copy would go out with the creative's own address.
+  const waiting = Boolean(client.linkId) && !client.mixed && !chosenLink;
+  const linkLost = waiting && (links.isError || Boolean(links.data));
 
   const usable = (promos.data ?? []).filter(item => postFromPromo(item).text.trim() || postFromPromo(item).mediaItems?.length);
   const types = [...new Set(usable.filter(item => !item.advertiserId).flatMap(item => item.leadTypes ?? []))];
   const shown = [...usable.filter(item => item.advertiserId),
     ...usable.filter(item => !item.advertiserId && (!type || item.leadTypes?.includes(type)))];
   const chosen = usable.find(item => item.id === draft?.promoId);
-  const found_ = draft && chosen ? postLinks(draft) : [];
+  const stale = Boolean(chosen) && draft?.creativeFor !== creativeKey(client);
+  const found_ = draft && chosen && !stale ? postLinks(draft) : [];
   // What is still to be replaced: nothing once the client's link is in the post.
   const replaceable = clientUrl && !found_.some(link => sameLink(link, clientUrl)) ? found_ : [];
 
   const choose = (item: Promo) => {
-    const next = { title: item.title, ...postFromPromo(item), promoId: item.id } as PlacementManagedPostDraft;
+    const next = { title: item.title, ...postFromPromo(item), promoId: item.id, creativeFor: creativeKey(client) } as PlacementManagedPostDraft;
     const found = postLinks(next);
     onChoose(clientUrl && found.length === 1 ? withPostLink(next, found[0], clientUrl) : next);
   };
@@ -56,8 +64,9 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
         onClick={() => setType(type === item ? "" : item)}>{item}</Button>)}
     </div>}
     <StepField label={t("newSale.postCreative")} plain hint={promos.isError ? <span role="alert" className="text-rose-300">{t("newSale.creativesFailed")}</span>
-      : promos.isLoading ? t("common.loading") : !shown.length ? t("newSale.noCreatives") : draft?.promoId && !chosen ? t("newSale.creativeForeign") : undefined}>
-      <Select aria-label={t("newSale.postCreative")} value={chosen ? chosen.id : ""} disabled={!shown.length} onChange={event => {
+      : linkLost ? <span role="alert" className="text-rose-300">{t("newSale.creativeLinkFailed")}</span>
+      : promos.isLoading || waiting ? t("common.loading") : stale ? <span role="alert" className="text-amber-300">{t("newSale.creativeStale")}</span> : !shown.length ? t("newSale.noCreatives") : draft?.promoId && !chosen ? t("newSale.creativeForeign") : undefined}>
+      <Select aria-label={t("newSale.postCreative")} value={chosen && !stale ? chosen.id : ""} disabled={!shown.length || waiting} onChange={event => {
         const item = shown.find(candidate => candidate.id === event.target.value);
         if (item) choose(item);
       }}>

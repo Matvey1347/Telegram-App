@@ -114,6 +114,8 @@ const newSale = {
   "newSale.noCreatives": "There are no leads creatives yet.",
   "newSale.creativesFailed": "Could not load the creatives. Open this step again.",
   "newSale.creativeTypes": "Types of creatives",
+  "newSale.creativeStale": "This creative was filled in for another client or link: choose the creative again.",
+  "newSale.creativeLinkFailed": "The client's link could not be loaded, so a creative cannot be copied. Try again.",
   "newSale.creativeForeign": "This creative is not for this client: choose another one.",
   "newSale.creativeMixedLinks": "The placements have different links, so the shared post keeps the link of the creative. Make separate posts to put each one in.",
   "newSale.creativeWhichLink": "Which link to replace with “{name}”?",

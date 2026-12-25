@@ -24,7 +24,7 @@ import {
 } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
-import { placementLinkId } from "./ad-sale-client-link";
+import { hasStaleCreative, placementLinkId } from "./ad-sale-client-link";
 import {
   defaultAdSaleAccountId,
   useAdSaleModalSession,
@@ -327,6 +327,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         !promoContainsInviteToken(placement.managedPostDraft) ||
         Boolean(placement.inviteLinkUrl?.trim()),
     ) &&
+    !hasStaleCreative({ leads, postMode, clientLink, selectedAdvertiserId, placements }) &&
     (Boolean(selectedAdvertiserId) ||
       !advertiserContact.trim() ||
       isValidTelegramUsernameInput(advertiserContact) ||

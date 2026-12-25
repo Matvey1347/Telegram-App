@@ -12,9 +12,8 @@ import type { SalePlacementDraft } from "../../ad-sale-types";
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { saleImportOwner, type useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
-import { placementLinkId } from "../../ad-sale-client-link";
+import { creativeClient, type CreativeClient } from "../../ad-sale-client-link";
 import { PostPanel, type SaleBot } from "./bot-post";
-import type { CreativeClient } from "./creative-post";
 import { heldPost, restorePosts } from "./kept-posts";
 import { updatePlacement } from "./placement-settings";
 import { dayLabel, type NewSale } from "./shared";
@@ -35,12 +34,8 @@ export function PostStep({ sale, post, channels, bot, workspaceId, onCreative }:
     `${channelLocalDateKey(new Date(), item.timezone)} ${channelLocalTime(new Date(), item.timezone)}`) &&
     !attached && !placements.some(item => hasPlacementPostContent(item.managedPostDraft));
   const channelOf = (placement?: SalePlacementDraft) => channels.find(channel => channel.id === placement?.channelId);
-  // The client's link of these placements; a shared post can carry one only when they agree.
-  const clientOf = (items: SalePlacementDraft[]): CreativeClient => {
-    const ids = new Set(items.map(item => placementLinkId(sale.clientLink, sale.selectedAdvertiserId, item.key)));
-    const [linkId] = ids;
-    return { advertiserId: sale.selectedAdvertiserId ?? null, linkId: ids.size === 1 ? linkId : undefined, mixed: ids.size > 1 };
-  };
+  const clientOf = (items: SalePlacementDraft[]) =>
+    creativeClient(sale.clientLink, sale.selectedAdvertiserId ?? null, items.map(item => item.key), placements.length);
   const link = {
     workspaceId, onCreative, leads: sale.leads, linkName: [sale.advertiserContact.trim(), placements[0]?.date].filter(Boolean).join(" ") || t("newSale.leadLinkName"),
     linkChannels: channels.filter(channel => !sale.effectiveChannelIds.includes(channel.id)),

@@ -14,7 +14,8 @@ import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-tem
 import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { systemBotConnectUrl } from "../../use-ad-sale-shared-post";
-import { CreativePost, type CreativeClient } from "./creative-post";
+import type { CreativeClient } from "../../ad-sale-client-link";
+import { CreativePost } from "./creative-post";
 import { PostLinkField } from "./post-link-field";
 
 type Flow = Pick<ReturnType<typeof useTelegramSystemBotPostFlow>, "importStatus" | "error" | "startImport" | "dropImport">;
@@ -84,7 +85,7 @@ export function PostPanel({ draft, flow, bot, channel, attached, leads, linkChan
     {way === "bot" && (!received || waiting || editing || leads || flow.error) && <BotPost flow={flow} bot={bot} received={received} />}
     {draft && (received || editing) && <div ref={top} className="pt-3">
       {received && <p role="status" className="mb-2 flex items-center gap-2 text-[15px] font-[600] text-blue-300"><Check size={18} aria-hidden />{t("newSale.postReady")}</p>}
-      {editing ? <TelegramPostDraftEditor stacked titleField="hidden" draft={draft} {...preview} textPlaceholder={t("newSale.postText")} onChange={next => changeByHand({ ...next, promoId: draft.promoId })} />
+      {editing ? <TelegramPostDraftEditor stacked titleField="hidden" draft={draft} {...preview} textPlaceholder={t("newSale.postText")} onChange={next => changeByHand({ ...next, promoId: draft.promoId, creativeFor: draft.creativeFor })} />
         : <TelegramPostPreview {...preview} text={draft.text} plainText={draft.plainText} formattedHtml={draft.formattedHtml} imageUrls={draft.imageUrls}
           mediaItems={draft.mediaItems} buttonRows={draft.buttonRows} captionLengthMax={4_096} messageLengthMax={4_096} />}
       <Button variant="secondary" className="mt-3 w-full" onClick={edit}>{t(editing ? "newSale.editDone" : "newSale.editPost")}</Button>

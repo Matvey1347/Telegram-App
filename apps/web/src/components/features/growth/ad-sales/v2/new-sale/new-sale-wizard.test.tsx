@@ -885,3 +885,36 @@ it("says in the review where the post came from: the last one chosen", async () 
   expect(screen.queryByText("From the bot")).toBeNull();
   expect(screen.getByText("Post added")).toBeVisible();
 });
+
+it("does not send a creative's post after the client was changed", async () => {
+  const user = userEvent.setup();
+  const onSearchAdvertisers = vi.fn(async () => [buyer("latest", "Latest", "2026-06-10"), buyer("older", "Older", "2026-05-01")]);
+  const { props } = renderSale({ initialChannelId: "channel-1", onSearchAdvertisers: onSearchAdvertisers as never });
+  const client = () => screen.getByRole("textbox", { name: /Client/ });
+  fireEvent.change(client(), { target: { value: "@latest" } });
+  await waitFor(() => expect(client()).toHaveValue("Latest"));
+  await user.click(button("Leads"));
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  await next();
+  await question("How much per lead?");
+  fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "5" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "20" } });
+  await next();
+  await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Saved creative/ }));
+  await waitFor(() => expect(button("Saved creative")).toBeEnabled());
+  await user.click(button("Saved creative"));
+  await user.click(await screen.findByRole("option", { name: "Best one" }));
+  for (let step = 0; step < 6 && !screen.queryByRole("textbox", { name: /Client/ }); step++) await next("Back");
+  fireEvent.change(client(), { target: { value: "@older" } });
+  await waitFor(() => expect(client()).toHaveValue("Older"));
+  await next(); await next(); await next(); await next();
+  await question("Where is the post?");
+  // The window does not let the post step pass.
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("choose the creative again");
+  await question("Where is the post?");
+  expect(props.onSubmit).not.toHaveBeenCalled();
+});
