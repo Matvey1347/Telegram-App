@@ -22,8 +22,8 @@ integration('Reroll of a planned day in PostgreSQL', () => {
   // Every change of a schedule in order, as Telegram would see it.
   let log: string[];
   let hooks: {
-    schedule?: (title: string) => unknown;
-    withdraw?: (title: string) => unknown;
+    schedule?: (id: string) => unknown;
+    withdraw?: (id: string) => unknown;
   };
 
   beforeAll(() => {
@@ -145,7 +145,7 @@ integration('Reroll of a planned day in PostgreSQL', () => {
         where: { id },
       });
       try {
-        await hooks.schedule?.(title);
+        await hooks.schedule?.(id);
       } catch (error) {
         // The real publisher keeps the refusal on the draft.
         await db.telegramManagedPost.update({
@@ -200,7 +200,7 @@ integration('Reroll of a planned day in PostgreSQL', () => {
           const { title } = await db.telegramManagedPost.findUniqueOrThrow({
             where: { id },
           });
-          await hooks.withdraw?.(title);
+          await hooks.withdraw?.(id);
           const { scheduledAt } =
             await db.telegramManagedPost.findUniqueOrThrow({ where: { id } });
           if (expectedScheduledAt && +expectedScheduledAt !== +scheduledAt!)
@@ -259,10 +259,11 @@ integration('Reroll of a planned day in PostgreSQL', () => {
   });
 
   it('takes the new post back when the old one cannot leave', async () => {
-    for (const time of times) await planned(time);
+    const first = await planned('09:10');
+    for (const time of times.slice(1)) await planned(time);
     await draft('new');
-    hooks.withdraw = (title) => {
-      if (title.startsWith('old')) throw new Error('Telegram refused');
+    hooks.withdraw = (id) => {
+      if (id === first.id) throw new Error('Telegram refused');
     };
     const result = await reroll();
     expect(log).toEqual(['+new', '-new']);
@@ -271,6 +272,22 @@ integration('Reroll of a planned day in PostgreSQL', () => {
       success: false,
       error: 'Telegram refused',
     });
+  });
+
+  it('keeps the new post where a person put it when the old one cannot leave', async () => {
+    const first = await planned('09:10');
+    const replacement = await draft('new');
+    hooks.withdraw = async (id) => {
+      if (id !== first.id) return;
+      await db.telegramManagedPost.update({
+        where: { id: replacement.id },
+        data: { scheduledAt: at('13:10') },
+      });
+      throw new Error('Telegram refused');
+    };
+    const result = await reroll({ limit: 1 });
+    expect(await day()).toEqual(['09:10 old 09:10', '13:10 new']);
+    expect(result.schedule.results[0]).toMatchObject({ success: false });
   });
 
   it('leaves a post alone that a person moved while the reroll was working', async () => {
@@ -306,8 +323,8 @@ integration('Reroll of a planned day in PostgreSQL', () => {
   it('leaves a post alone that a person moved in the last moment before it leaves', async () => {
     const first = await planned('09:10');
     await draft('new');
-    hooks.withdraw = async (title) => {
-      if (title.startsWith('old'))
+    hooks.withdraw = async (id) => {
+      if (id === first.id)
         await db.telegramManagedPost.update({
           where: { id: first.id },
           data: { scheduledAt: at('13:10') },

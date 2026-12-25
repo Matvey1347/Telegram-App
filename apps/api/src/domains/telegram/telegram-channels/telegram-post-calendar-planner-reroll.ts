@@ -158,11 +158,21 @@ export async function replacePlannedPosts(input: {
     }
     if (stands)
       await publication
-        .returnManagedPostToDraft(userId, channelId, draft.id)
-        .catch(() => {
-          // Nothing lost its time, but a person has to pick one of the two.
+        .returnManagedPostToDraft(
+          userId,
+          channelId,
+          draft.id,
+          false,
+          post.scheduledAt,
+        )
+        .catch((reason: unknown) => {
+          // Nothing lost its time, but a person has to look at both posts.
           error = new Error(
-            `The old post and "${draft.title}" are both scheduled for this time`,
+            `The old post kept its time and "${draft.title}" stays scheduled: ${
+              reason instanceof Error
+                ? reason.message
+                : 'could not be withdrawn'
+            }`,
           );
         });
     failed.push({
