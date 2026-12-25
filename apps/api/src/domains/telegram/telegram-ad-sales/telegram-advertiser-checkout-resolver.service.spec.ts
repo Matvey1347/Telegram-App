@@ -25,7 +25,7 @@ describe('TelegramAdvertiserCheckoutResolverService', () => {
     return { service, tx };
   };
 
-  it.each(['same_client', '@same_client'])(
+  it.each(['same_client', '@same_client', 'Same_Client', '@SAME_client'])(
     'reuses the same client for normalized handle %s',
     async (contact) => {
       const { service, tx } = setup();

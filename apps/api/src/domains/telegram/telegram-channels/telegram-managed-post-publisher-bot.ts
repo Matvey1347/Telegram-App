@@ -21,6 +21,7 @@ import {
   type TelegramBotDeliveryOperation,
 } from './telegram-managed-post-bot-delivery';
 import { sendBotPhotoWithEmoji } from './telegram-managed-post-bot-photo-emoji';
+import { sendBotPhotoWithUpload } from './telegram-managed-post-bot-photo-upload';
 import {
   assertManagedPostDeliveryActive,
   managedPostDeliveryContext,
@@ -43,7 +44,10 @@ interface PublisherBotInput {
     TelegramChannelAccessService,
     'botTokenForSource' | 'botChatId'
   >;
-  botApi: Pick<TelegramBotApiClient, 'call' | 'editMessageReplyMarkup'>;
+  botApi: Pick<
+    TelegramBotApiClient,
+    'call' | 'editMessageReplyMarkup' | 'sendPhotoFile'
+  >;
   presentation: Pick<
     TelegramManagedPostPresentationService,
     'toBotMessageEntity'
@@ -100,6 +104,15 @@ export async function publishManagedPostViaBot({
       chat_id: chatId,
       ...body,
     });
+  const sendPhoto = (body: Record<string, unknown>, signal?: AbortSignal) => {
+    const fields = { chat_id: chatId, ...body };
+    return sendBotPhotoWithUpload<{ message_id: number }>(
+      fields,
+      () => botApi.call(token, 'sendPhoto', fields, 'POST', signal),
+      (rest, bytes) => botApi.sendPhotoFile(token, rest, bytes),
+      () => assertManagedPostDeliveryActive(prisma, post.id),
+    );
+  };
   const toBotFormattedText = (html: string) => {
     const [text, entities] = parseTelegramHtml(telegramHtmlToMtprotoHtml(html));
     return {
@@ -207,8 +220,9 @@ export async function publishManagedPostViaBot({
           body: { chat_id: chatId, ...operation.body },
         },
         async () => {
-          if (!trackPhotoEmoji || operation.method !== 'sendPhoto')
+          if (operation.method !== 'sendPhoto')
             return call(operation.method, operation.body);
+          if (!trackPhotoEmoji) return sendPhoto(operation.body);
 
           const caption = toBotFormattedText(repairCaptionHtml);
           const signal = managedPostDeliveryContext.getStore()?.signal;
@@ -219,14 +233,7 @@ export async function publishManagedPostViaBot({
               caption: caption.text,
               caption_entities: caption.entities,
             },
-            (body) =>
-              botApi.call(
-                token,
-                'sendPhoto',
-                { chat_id: chatId, ...body },
-                'POST',
-                signal,
-              ),
+            (body) => sendPhoto(body, signal),
             () => assertManagedPostDeliveryActive(prisma, post.id),
           );
           needsEmojiRepair = result.needsEmojiRepair;

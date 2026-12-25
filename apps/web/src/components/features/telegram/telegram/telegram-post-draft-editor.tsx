@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramCustomEmojiPackSummary } from "@telegram-system/shared";
 import {
@@ -63,6 +63,7 @@ export function TelegramPostDraftEditor({
   mediaFooter,
   titleField = "visible",
   textPlaceholder = "Write or edit the Telegram post…",
+  copy,
   previewDraft,
   onPreviewTextChange,
   onChange,
@@ -79,6 +80,13 @@ export function TelegramPostDraftEditor({
   mediaFooter?: ReactNode;
   titleField?: "visible" | "hidden";
   textPlaceholder?: string;
+  /** Field names in the caller's language; English without it. */
+  copy?: {
+    title: string;
+    text: string;
+    media: Pick<ComponentProps<typeof TelegramPostMediaUpload>, "label" | "dropAreaLabel" | "dropPrompt" | "browseLabel"
+      | "sizeHint" | "removeLabel" | "uploadingLabel" | "urlPlaceholder" | "addLabel" | "limitHint">;
+  };
   previewDraft?: TelegramSystemBotPostDraft;
   onPreviewTextChange?: (text: string) => void;
   onChange: (draft: TelegramSystemBotPostDraft) => void;
@@ -183,7 +191,7 @@ export function TelegramPostDraftEditor({
       editor={
         <>
           {titleField === "visible" ? (
-            <FormField label="Post title" required>
+            <FormField label={copy?.title ?? "Post title"} required>
               <Input
                 value={draft.title}
                 maxLength={160}
@@ -192,7 +200,7 @@ export function TelegramPostDraftEditor({
               />
             </FormField>
           ) : null}
-          <FormField label="Post text">
+          <FormField label={copy?.text ?? "Post text"}>
             <TelegramTextEditor
               value={draft.text}
               disabled={disabled}
@@ -213,6 +221,7 @@ export function TelegramPostDraftEditor({
             />
           </FormField>
           <TelegramPostMediaUpload
+            {...copy?.media}
             value={mediaItems}
             disabled={disabled}
             onChange={(nextMedia) =>

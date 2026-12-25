@@ -2,6 +2,8 @@ import { act, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
+import { AppearanceProvider } from "@/providers/appearance-provider";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import { SalesTab } from "./ad-sales-sales-tab";
 import { PlacementCountdown } from "./placement-countdown";
@@ -115,5 +117,23 @@ describe("placement countdown ticker", () => {
     );
     act(() => vi.advanceTimersByTime(1));
     expect(screen.getByText("Automatic deletion pending")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["v2", /^Удалится через/, "Ждёт удаления"],
+    ["classic", /^Auto-delete in/, "Automatic deletion pending"],
+  ] as const)("speaks the language of the %s design when the interface is Russian", (design, running, over) => {
+    render(
+      <AppearanceProvider initialAppearance={{ design, theme: "light" }}>
+        <I18nProvider initialLocale="ru">
+          <PlacementCountdown placement={placement as never} />
+        </I18nProvider>
+      </AppearanceProvider>,
+    );
+    expect(screen.getByText(running)).toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(6_000));
+
+    expect(screen.getByText(over)).toBeInTheDocument();
   });
 });

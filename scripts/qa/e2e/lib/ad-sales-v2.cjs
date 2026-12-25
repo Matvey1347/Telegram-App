@@ -31,6 +31,8 @@ async function sellAdV2(ctx, { advertiser, channelTitles, dates, paidDay, total 
     const part = (options) => at.toLocaleString('en-GB', { ...options, timeZone: 'UTC' });
     await day.getByRole('button', { name: part({ weekday: 'short' }) + ' ' + part({ day: 'numeric' }), exact: true }).click();
   }
+  // The channels of the scenario have no advertising slots, so the window does not choose a time by itself.
+  await window.getByLabel('Own time', { exact: true }).fill('12:00');
   await next('Next');
   await question('How much is it?');
   await window.getByLabel('Amount', { exact: true }).fill(String(total));
