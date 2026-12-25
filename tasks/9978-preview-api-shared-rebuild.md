@@ -3,7 +3,7 @@ id: 9978
 title: Превью перезапускает API после изменений packages/shared и проверяет сборку
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 10
 origin: agent
 links: issue #2338; docs/local-ai-posting.md; scripts/dev/dev-api-build-status.mjs
