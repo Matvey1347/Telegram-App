@@ -19,8 +19,6 @@ import { WorkspaceMembersSection } from "@/components/features/workspace/workspa
 
 import { WorkspaceSelectorSettings } from "@/components/features/workspace/workspace-selector-settings";
 import { useI18n } from "@/providers/i18n-provider";
-import { useIsV2 } from "@/components/layout/v2/section-tabs";
-import { SettingRows, type SettingRow } from "@/components/ui/v2/setting-rows";
 
 const IconPicker = dynamic(() =>
   import("@/components/icons/icon-picker").then((module) => module.IconPicker),
@@ -32,7 +30,6 @@ export function WorkspaceSettingsPage() {
 
 function WorkspaceSettings() {
   const { t } = useI18n();
-  const isV2 = useIsV2();
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: authApi.me });
   const workspaceAccess = me.data?.workspace.access;
@@ -167,14 +164,6 @@ function WorkspaceSettings() {
       </div> : null}
     </>
   );
-  const members = <WorkspaceMembersSection embedded />;
-  const rows: SettingRow[] = [
-    { id: "workspace", title: "Workspace", caption: me.data?.workspace.name, content: <div className="space-y-4">{workspaceFields}</div> },
-    ...(canViewMembers ? [{ id: "members", title: "Team and roles", caption: "Members, roles and access", content: members }] : []),
-    { id: "notifications", title: "Notifications", caption: "Telegram delivery and recipients", href: "/settings/notifications" },
-    { id: "profile", title: "Profile", caption: "Name, password and appearance", href: "/account" },
-  ];
-
   return (
     <>
       <PageHeader
@@ -182,7 +171,7 @@ function WorkspaceSettings() {
         subtitle="People, access, automation and workspace settings in one place."
       />
       {me.isLoading ? <LoadingState /> : null}
-      {isV2 ? <SettingRows rows={rows} /> : <div className="space-y-4">
+      <div className="space-y-4">
         <Card>
           <div className="space-y-4">
             {workspaceFields}
@@ -190,10 +179,10 @@ function WorkspaceSettings() {
         </Card>
         {canViewMembers ? (
           <section>
-            {members}
+            <WorkspaceMembersSection embedded />
           </section>
         ) : null}
-      </div>}
+      </div>
       <ConfirmDeleteModal
         open={workspaceDeleteOpen}
         onClose={() => setWorkspaceDeleteOpen(false)}
