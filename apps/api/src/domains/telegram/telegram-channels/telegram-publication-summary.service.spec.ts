@@ -1,6 +1,11 @@
 import { TelegramPublicationSummaryService } from './telegram-publication-summary.service';
 
-const channel = (id: string) => ({ id, title: id, canPostMessages: true, isTest: false });
+const channel = (id: string) => ({
+  id,
+  title: id,
+  canPostMessages: true,
+  isTest: false,
+});
 
 function setup(
   permissionKeys: string[],
@@ -40,11 +45,16 @@ describe('TelegramPublicationSummaryService', () => {
   });
 
   it('identifies test channels so they do not affect the Today ordering', async () => {
-    const { service } = setup([], [
-      { ...channel('a'), isTest: false },
-      { ...channel('test'), isTest: true },
-    ]);
-    expect((await service.read('user')).channels.map(({ isTest }) => isTest)).toEqual([false, true]);
+    const { service } = setup(
+      [],
+      [
+        { ...channel('a'), isTest: false },
+        { ...channel('test'), isTest: true },
+      ],
+    );
+    expect(
+      (await service.read('user')).channels.map(({ isTest }) => isTest),
+    ).toEqual([false, true]);
   });
 
   it('makes two reads for any number of channels and keeps a missing price apart from zero', async () => {
