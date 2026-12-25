@@ -1,3 +1,4 @@
+import { ownLinkCount } from "../../ad-sale-client-link";
 import type { TelegramAdvertiser } from "@telegram-system/shared";
 import type { Account, TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
@@ -34,7 +35,8 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
     adProductLabel(sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? "", i18n.locale === "ru"),
   ].filter(Boolean).join(" · ")))];
   const lead = payLeadsSummary(sale.leadPricing.price, { lead: sale.leadPricing.count });
-  const link = sale.clientLink && sale.clientLink.advertiserId === sale.selectedAdvertiserId && (sale.clientLink.linkId || Object.keys(sale.clientLink.own).length) ? sale.clientLink : null;
+  const link = sale.clientLink && sale.clientLink.advertiserId === sale.selectedAdvertiserId ? sale.clientLink : null;
+  const ownLinks = link ? ownLinkCount(link, sale.placements.map(item => item.key)) : 0;
   const account = accounts.find(item => item.id === sale.accountId);
   const ready = sale.placements.filter(item => item.telegramPostId || hasPlacementPostContent(item.managedPostDraft)).length;
   const posts = choice === "later" || !ready ? t("newSale.postLater")
@@ -46,7 +48,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
       ...(member ? [[t("newSale.seller"), member] as const] : [])],
     lead: [[t("adSale.pricePerLead"), sale.leadPricing.price ? money(Number(sale.leadPricing.price.replace(",", "."))) : "—"],
       [t("adSale.leadCount"), sale.leadPricing.count || "—"], ...(lead.invalid ? [] : [[t("newSale.total"), money(Number(lead.total))] as const]),
-      ...(link ? [[t("newSale.link.title"), [link.label || t("newSale.link.none"), Object.keys(link.own).length ? t("newSale.link.ownCount", { count: Object.keys(link.own).length }) : ""].filter(Boolean).join(" · ")] as const] : [])],
+      ...(link && (link.linkId || ownLinks) ? [[t("newSale.link.title"), [link.label || t("newSale.link.none"), ownLinks ? t("newSale.link.ownCount", { count: ownLinks }) : ""].filter(Boolean).join(" · ")] as const] : [])],
     owner: [[t("newSale.owner"), sale.externalChannelOwner]],
     where: [[t("newSale.channelsLabel"), where]],
     when: [[t("newSale.outings"), outings.length > 4 ? counted(i18n, "placements", sale.placements.length) : outings.join(", ")]],
