@@ -204,11 +204,14 @@ test("stage 2 builds use free slots when few stage 1 builds are ready, and wait 
 });
 
 test("a draft PR with the number of an accepting task does not hold its verification", () => {
-  const lanes = (status, pr) => plan({ tasks: [t(9803, status)], threads: [], prs: [{ head: "r9803-ai-posting-bot-preview", ...pr }], load: 1 }).launch.map((l) => l.lane);
-  assert.deepEqual(lanes("accepting", { draft: true }), ["verify"]);
-  // A ready PR is unmerged work of the task, and a draft still belongs to unfinished work.
-  assert.deepEqual(lanes("accepting", { draft: false }), ["finish"]);
-  assert.deepEqual(lanes("queued", { draft: true }), ["finish"]);
+  for (const [id, pr] of [[7, { head: "r7-other-work" }], [12, { head: "t3/other-work", title: "R12 · Other work" }]]) {
+    const lanes = (status, draft) => plan({ tasks: [t(id, status)], threads: [], prs: [{ ...pr, draft }], load: 1 }).launch.map((l) => l.lane);
+    assert.deepEqual(lanes("accepting", true), ["verify"]);
+    // A ready PR is unmerged work of the task, and a draft still belongs to unfinished work.
+    assert.deepEqual(lanes("accepting", false), ["finish"]);
+    assert.deepEqual(lanes("queued", true), ["finish"]);
+    assert.deepEqual(lanes("in_progress", true), ["finish"]);
+  }
 });
 
 test("build and finish attempts do not park a task that reached accepting", () => {
