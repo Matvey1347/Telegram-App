@@ -207,6 +207,36 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
         [at(1.5).toISOString(), at(2).toISOString()],
         [at(2).toISOString(), at(2).toISOString()],
       ]);
+      // A post sent to several channels at once is an ordinary post here.
+      const shared = await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: busy,
+          title: 'Batch',
+          assignedMemberId: member.id,
+          status: 'SCHEDULED',
+          scheduledAt: at(5),
+        },
+      });
+      const batch = await db.telegramPostBatch.create({
+        data: { workspaceId, createdByMemberId: member.id, title: 'QA' },
+      });
+      const batchPost = await db.telegramPostBatchPost.create({
+        data: { workspaceId, batchId: batch.id, position: 0, title: 'QA' },
+      });
+      await db.telegramPostBatchDelivery.create({
+        data: {
+          workspaceId,
+          batchId: batch.id,
+          batchPostId: batchPost.id,
+          telegramChannelId: busy,
+          managedPostId: shared.id,
+          action: 'SCHEDULE',
+          scheduledAt: at(5),
+        },
+      });
+      expect(await under([4.5, 60])).toHaveLength(1);
+      await db.telegramPostBatch.delete({ where: { id: batch.id } });
       // A promise longer than a month counts too.
       expect(await under([-1000, 100_000])).toHaveLength(1);
       expect(

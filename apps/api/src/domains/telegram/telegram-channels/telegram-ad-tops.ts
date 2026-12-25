@@ -83,6 +83,8 @@ export async function readPostsUnderTops(
   const posts = await db.telegramManagedPost.findMany({
     where: {
       ...organicManagedPostWhere({ workspaceId, telegramChannelId: '' }),
+      // One post sent to several channels pushes an ad down like any other.
+      postBatchDelivery: undefined,
       telegramChannelId: { in: [...new Set(ads.map((ad) => ad.channelId))] },
       status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
       AND: [
