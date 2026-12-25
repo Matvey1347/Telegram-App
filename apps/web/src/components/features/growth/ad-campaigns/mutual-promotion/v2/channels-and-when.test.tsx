@@ -121,3 +121,12 @@ it("speaks Russian: the zone in words, short days and the seeded format", async 
   expect(screen.queryByText("No auto-delete")).toBeNull();
   expect(dayLabel("2030-01-25", "ru", "2030-01-10")).toBe("Пт 25 янв.");
 });
+
+it("shows the avatar of every channel in the per-channel settings", async () => {
+  const user = userEvent.setup();
+  renderWhen();
+  await user.click(screen.getByText("Different per channel"));
+  const headers = screen.getAllByText(/^Channel [ab]$/).map((title) => title.closest("header")).filter(Boolean);
+  expect(headers).toHaveLength(2);
+  for (const header of headers) expect(header!.querySelector("[aria-hidden]")).toHaveTextContent(/^C[AB]$/);
+});

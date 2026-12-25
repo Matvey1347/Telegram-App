@@ -12,7 +12,7 @@ import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { zoneLabel } from "@/lib/zone-label";
 import { chosenFormat, commonFormats, exitDate, exitSlots, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
 import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
-import { Fold, useCopy, Warning } from "./wizard-parts";
+import { Avatar, Fold, useCopy, Warning } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
 
 const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
@@ -122,9 +122,9 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
 
     {exits.publisherIds.length > 1 && exits.date && <Fold title={say("Разное по каналам", "Different per channel")}>
       {exits.publisherIds.map((id) => {
-        const title = channels.find((channel) => channel.id === id)?.title ?? "—", settings = exits.publisherSettings;
+        const channel = channels.find((item) => item.id === id), title = channel?.title ?? "—", settings = exits.publisherSettings;
         return <div key={id} className={styles.exit}>
-          <header><b>{title}</b></header>
+          <header><Avatar channel small name={title} photoUrl={channel?.photoUrl} /><b>{title}</b></header>
           <div className={styles.fields}>
             <DateInput value={settings.dates?.[id] || exits.date} aria-label={`${say("Дата", "Date")}: ${title}`}
               onChange={(event) => override(id, "dates", event.target.value)} />
