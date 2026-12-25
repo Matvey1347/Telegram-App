@@ -266,7 +266,7 @@ function deploysCard(deploys) {
 
 export function publicationNote(publication, now) {
   if (!publication) return "";
-  const { publishedAt, pending, unpublished } = publication;
+  const { publishedAt, pending, unpublished, checkoutError } = publication;
   const hours = Math.max(0, Math.floor((now - new Date(publishedAt)) / 3_600_000));
   const email = unpublished !== undefined; // the site page (progress-local) keeps the plain wording
   const latest = !email ? (publishedAt ? `Снимок на сайте от ${fmtDate(publishedAt)} · возраст ${hours} ч.` : "Дата последнего опубликованного снимка неизвестна.")
@@ -277,7 +277,8 @@ export function publicationNote(publication, now) {
     pending: "Ожидает публикации",
     "deploy-failed": "Ошибка публикации на progress.nexeloq.com",
   };
-  return `${latest}${pending ? ` ${reasons[pending.reason]}. Локальный снимок от ${fmtDate(pending.at)} ожидает публикации.` : ""}`;
+  const checkout = checkoutError ? ` Код публикации не обновлён: ${checkoutError.reason} (${fmtDate(checkoutError.at)}).` : "";
+  return `${latest}${pending ? ` ${reasons[pending.reason]}. Локальный снимок от ${fmtDate(pending.at)} ожидает публикации.` : ""}${checkout}`;
 }
 
 export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, notes = "", now = new Date(), logos = LOGOS, publication, mainCommit, snapshotAt }) {
