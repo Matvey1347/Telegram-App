@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { TelegramChannelSelectOption } from "@/lib/api-types/telegram/telegram-channels";
 import { telegramPreviewPlainText } from "../telegram-post-preview-markup";
 import { TelegramPostPreview } from "../telegram-post-preview";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useQuery } from "@tanstack/react-query";
 import { Button, EmptyState, LoadingState } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";

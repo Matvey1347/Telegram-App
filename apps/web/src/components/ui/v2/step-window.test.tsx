@@ -224,11 +224,11 @@ it("keeps an optional step out of the way until it is added on the review", asyn
   expect(screen.getByText("2 of 3")).toBeVisible();
   await advance(user, "Next: 2 channels");
   expect(screen.getByText("18:00")).toBeVisible();
-  await user.click(button("Add Post?"));
+  await user.click(button("Add Partner post"));
   expect(screen.getByText("Composer")).toBeVisible();
   expect(screen.getByText("3 of 4")).toBeVisible();
   await advance(user, "Done");
-  expect(button("Edit Post?")).toBeVisible();
+  expect(button("Edit Partner post")).toBeVisible();
   await user.click(button("Step 1"));
   expect(screen.getByRole("heading", { name: "Who?" })).toBeVisible();
 });
@@ -298,4 +298,23 @@ it("hides the draft choice together with the window", () => {
     continueDraft: vi.fn(), deleteDraft: vi.fn(), createNewDraft: vi.fn(), clearCurrentDraft: vi.fn() };
   render(<Steps drafts={drafts} hidden />);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("opens any question from its progress bar, but stops at the first one without an answer", async () => {
+  const user = userEvent.setup();
+  render(<Sale extraStep submit={vi.fn()} />);
+  await user.click(button("Step 3"));
+  expect(screen.getByRole("heading", { name: "Who?" })).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a client");
+  await user.type(client(), "Ann");
+  expect(screen.queryByRole("alert")).toBeNull();
+  button("Step 3").focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("heading", { name: "When?" })).toBeVisible();
+  await user.click(button("Step 4"));
+  expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+  await user.click(button("Step 2"));
+  expect(screen.getByRole("heading", { name: "Where?" })).toBeVisible();
+  expect(button("Step 2")).toHaveAttribute("aria-current", "step");
+  expect(button("Step 2")).toHaveAccessibleDescription("Where?");
 });

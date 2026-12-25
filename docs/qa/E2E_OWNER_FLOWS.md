@@ -63,10 +63,14 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 | `deal-transaction` | Deal receipt shown in Finance; amount edited from the linked deal, ledger follows |
 | `v2-sale-multi-channel`, `v2-sale-deal` | The two scenarios above with the sale made in the step window of the v2 design; the stored sale, placements, receipt and ledger are checked by the same assertions |
 | `calendar-import-narrow` | Russian UI: at 1440px the Import and Calendar header buttons share a row; at 390px the calendar import modal has no horizontal overflow before and after a two-post plan loads |
+| `v2-new-address` | With the old design saved, `/new/<page>` opens the new one: menu links, settings shortcuts, AI tab query parameters, reload, Back, server redirects, a page with an id, a plain in-app address, sign-in and its return path all keep `/new`; `/old/<page>` and plain addresses show the old design. |
+| `v2-shell` | New design at 390 and 1440 px: theme inside the currency and language popover changes the page and is kept after reload; notifications open as the big sheet on a phone and as the side panel on desktop; the account is in the bar and in the menu; AI under Operations, its four tabs and Analytics; the menu collapses and stays collapsed. |
+| `v2-channel-card` | At 390px the setup and "⋮" buttons of a channel card are at least 44px each and do not overlap. A member without `channels.editAny` finds no settings on the card, in its menu, or on the channel page opened from the menu and by its address. |
 | `campaign-link` | Create an ad campaign on a channel with an existing invite link, then edit its amount; the link stays attached and no second campaign appears. Registering a new link needs Telegram (MTProto), so the link row is seeded. |
 | `groshly-partial-refund` | Partial reimbursement against a shared purchase preserves the original amount, creates one repayment, and credits the account after a cold-cache reload |
 | `groshly-debt` | Lend money in Groshly with the cash movement recorded, then settle the whole debt; debt is settled, ledger has two entries and the account returns to its opening balance |
 | `groshly-recurring-payment` | Existing payment moved to another account and marked required; database and reopened editor agree after a cold-cache reload |
+| `crm-delete-for-good` | CRM inbox (Russian): Delete conversation warns that the chat leaves Nexeloq and stays in Telegram, offers no "for the other person" choice; after confirmation the conversation and its messages are gone, the ad client and its sale stay, the chat stays away after a reload. CRM settings → Deleted conversations lists it; Allow again empties the list and marks the block as allowed. |
 
 The Groshly scenarios use a dormant bot and a one-time browser transfer to
 establish the real session without Telegram. The refund scenario uses the

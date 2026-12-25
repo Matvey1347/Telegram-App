@@ -91,7 +91,7 @@ export function DashboardTheories({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="space-y-1">
             <h3 className="font-medium text-neutral-100">
-              {tab === "active" ? (ru ? "ВП только в Листівках" : "Cross-promotion only in Listivky") : selected.title}
+              {tab === "active" && (isVp || !query.data?.vpTestId) ? (ru ? "ВП только в Листівках" : "Cross-promotion only in Listivky") : selected.title}
             </h3>
             <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
               {selected.outcome === "SUCCESS" ? (

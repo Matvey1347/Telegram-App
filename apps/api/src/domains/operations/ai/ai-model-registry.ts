@@ -18,7 +18,19 @@ import { AI_SALES_OUTPUT_SCHEMA } from './ai-sales-output-schema';
 const VERSION = 'openai-standard-2026-10-31';
 /** Cheap tier for classification and yes/no judgements over text. */
 export const AI_SIMPLE_MODEL = 'gpt-6-luna';
+/** Vision model that looks for generation defects in pictures; also the prompt version of that review. */
+export const AI_IMAGE_DEFECT_MODEL = 'gpt-6.1-terra';
+export const AI_IMAGE_DEFECT_PROMPT_VERSION = 'telegram-posting-image-defects-v1';
 const PRICES: AiPrice[] = [
+  {
+    modelId: AI_IMAGE_DEFECT_MODEL,
+    inputPerMillion: '1',
+    cachedInputPerMillion: '0.05',
+    cacheWritePerMillion: '1.25',
+    outputPerMillion: '5',
+    sourceUrl: 'https://developers.openai.com/api/docs/models/gpt-6.1-terra',
+    verifiedAt: '2026-12-24T00:00:00.000Z',
+  },
   {
     modelId: 'gpt-6-luna',
     inputPerMillion: '0.10',
@@ -44,12 +56,12 @@ const PRICES: AiPrice[] = [
     sourceUrl: 'https://developers.openai.com/api/docs/guides/image-generation',
   },
 ].map((p) => ({
+  verifiedAt: '2026-10-31T00:00:00.000Z',
   ...p,
   provider: 'openai',
   currency: 'USD',
   version: VERSION,
   effectiveAt: '2026-10-31T00:00:00.000Z',
-  verifiedAt: '2026-10-31T00:00:00.000Z',
 }));
 const REVISION_DRAFT_SCHEMA = {
   type: 'object', additionalProperties: false,

@@ -198,7 +198,7 @@ export function ManagedPostsImportWorkspace({
       {selectedRowDetails}
 
       <div className="grid gap-3 xl:grid-cols-[minmax(270px,0.72fr)_minmax(420px,1.25fr)_minmax(260px,0.7fr)]">
-        <div className="min-h-[360px] overflow-hidden rounded-lg border border-neutral-800 bg-[#0e1b26]">
+        <div className="min-w-0">
           <TelegramPostPreview
             channelTitle={
               channelTitle || t("telegram.posts.import.previewChannel")

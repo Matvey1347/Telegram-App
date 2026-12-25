@@ -13,6 +13,7 @@ import {
   telegramCrmKeys,
 } from "@/lib/features/growth/telegram-crm-query";
 import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "./crm-tag-presentation";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useCrmTagCreation } from "./crm-tag-creation";
 import { CrmTagMultiSelect } from "./crm-tag-multi-select";
 
@@ -32,6 +33,7 @@ export function CrmContactTagsEditor({
   /** Inbox dialog whose cached tags mirror this contact's edits while the request is in flight. */
   inboxConversationId?: string;
 }) {
+  const t = useCrmSalesCopy();
   const queryClient = useQueryClient();
   const create = useCrmTagCreation();
   const tags = useQuery({
@@ -77,9 +79,9 @@ export function CrmContactTagsEditor({
   const disabled = !canEdit || save.isPending;
   return (
     <div className="space-y-2">
-      {inline && <p className="text-sm font-medium text-neutral-200">{conversationId ? "Теги чата" : "Теги клиента"}</p>}
-      {inline && tags.isPending && !options.length && <p role="status" className="text-sm text-neutral-400">Загружаем теги…</p>}
-      {inline && tags.isSuccess && !options.length && <p className="text-sm text-neutral-400">Нет доступных тегов.</p>}
+      {inline && <p className="text-sm font-medium text-neutral-200">{conversationId ? t("crmClients.tags.chat") : t("crmClients.tags.client")}</p>}
+      {inline && tags.isPending && !options.length && <p role="status" className="text-sm text-neutral-400">{t("crmClients.tags.loading")}</p>}
+      {inline && tags.isSuccess && !options.length && <p className="text-sm text-neutral-400">{t("crmClients.tags.empty")}</p>}
       {inline ? options.map((tag) => <label key={tag.id} className="flex min-h-9 items-center gap-2 text-sm text-neutral-200">
         <Checkbox checked={value.includes(tag.id)} disabled={disabled}
           onChange={(event) => save.mutate(event.target.checked ? [...value, tag.id] : value.filter((id) => id !== tag.id))} />
@@ -90,12 +92,12 @@ export function CrmContactTagsEditor({
         onChange={(ids) => save.mutate(ids)}
         disabled={disabled}
         tags={options}
-        createOptionLabel={() => "Добавить тег"}
+        createOptionLabel={() => t("crmClients.tags.add")}
         onCreateOption={canEdit && create ? createAndAssign : undefined}
       />}
-      {canEdit && inline && create && <Button onClick={() => createAndAssign()}>Добавить тег</Button>}
-      {tags.isError && <ErrorState text="Не удалось загрузить теги" onRetry={() => void tags.refetch()} />}
-      {save.isError && <ErrorState text="Не удалось изменить теги" onRetry={() => save.mutate(save.variables!)} />}
+      {canEdit && inline && create && <Button onClick={() => createAndAssign()}>{t("crmClients.tags.add")}</Button>}
+      {tags.isError && <ErrorState text={t("crmClients.tags.loadFailed")} onRetry={() => void tags.refetch()} />}
+      {save.isError && <ErrorState text={t("crmClients.tags.saveFailed")} onRetry={() => save.mutate(save.variables!)} />}
     </div>
   );
 }

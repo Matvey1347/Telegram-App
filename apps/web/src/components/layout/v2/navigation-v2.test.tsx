@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import navigation from "@/i18n/locales/en/navigation";
 import type { NavigationAccess } from "../navigation-model";
@@ -33,6 +33,32 @@ describe("NavigationV2", () => {
     expect(subPages("CRM")).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("puts analytics next to the dashboard and marks only the page on screen", () => {
+    show("/analytics");
+    const names = screen.getAllByRole("link").map((item) => item.textContent);
+    expect(names.slice(0, 2)).toEqual([navigation["navigation.overview"], "Analytics"]);
+    expect(link("Analytics")).toHaveAttribute("aria-current", "page");
+    expect(link(navigation["navigation.overview"])).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps only AI under Operations and hides the empty group without AI access", () => {
+    const { unmount } = show("/ai/agents");
+    const operations = within(screen.getByRole("region", { name: "Operations" }));
+    expect(operations.getAllByRole("link")).toEqual([link("AI")]);
+    expect(link("AI")).toHaveAttribute("href", "/ai");
+    expect(link("AI")).toHaveAttribute("aria-current", "page");
+    for (const name of ["Agents", "Scheduled tasks", "Trash"]) expect(screen.queryByRole("link", { name })).toBeNull();
+    unmount();
+    show("/", { canViewAdmin: false, effectiveFeatureIds: ["operations"], effectivePermissionKeys: [] });
+    expect(screen.queryByRole("region", { name: "Operations" })).toBeNull();
+  });
+
+  it("keeps Posts active without a submenu on a direct calendar link", () => {
+    show("/telegram-posts/c1/calendar");
+    expect(link("Posts")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: /^Posts:/ })).toBeNull();
+  });
+
   it("remembers sections folded by hand after the page mounts a new shell", () => {
     const first = show("/ad-campaigns");
     fireEvent.click(subPages("ADS"));
@@ -58,7 +84,19 @@ describe("NavigationV2", () => {
     expect(activeSubPage("/ad-sales", "/ad-sales/clients/1", none, "campaigns")).toBe("contacts");
     expect(activeSubPage("/ad-sales", "/ad-sales/inbox", none, "campaigns")).toBe("inbox");
     expect(activeSubPage("/ad-campaigns", "/ad-campaigns", none, "own-promotion")).toBe("mutual-promotion");
-    expect(activeSubPage("/telegram-posts", "/telegram-posts/c1/calendar", none, "campaigns")).toBe("calendar");
-    expect(activeSubPage("/telegram-channels", "/telegram-channels", new URLSearchParams("tab=networks"), "campaigns")).toBe("networks");
+  });
+
+  it("opens resources without sub-pages and keeps the item lit on every old tab link", () => {
+    for (const search of ["", "tab=channels", "tab=networks", "tab=accounts", "tab=channels&lifecycle=archive"]) {
+      route.search = search;
+      const view = show("/telegram-channels");
+      expect(link("Resources")).toHaveAttribute("href", "/telegram-channels?tab=channels");
+      expect(link("Resources")).toHaveAttribute("aria-current", "page");
+      expect(screen.queryByRole("button", { name: /^Resources/ })).toBeNull();
+      for (const name of ["Channels", "Networks", "Telegram accounts"]) expect(screen.queryByRole("link", { name })).toBeNull();
+      view.unmount();
+    }
+    show("/", { canViewAdmin: false, effectiveFeatureIds: ["dashboard", "posts"] });
+    expect(screen.queryByRole("link", { name: "Resources" })).toBeNull();
   });
 });

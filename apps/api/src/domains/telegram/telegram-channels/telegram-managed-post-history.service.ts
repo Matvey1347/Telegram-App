@@ -1,7 +1,4 @@
-import {
-  normalizeTelegramPostMediaItems,
-  type TelegramUnifiedImportEditorial,
-} from '@telegram-system/shared';
+import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { resolveImportedEditorial } from './telegram-unified-import-editorial';
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -43,6 +40,10 @@ import {
   reserveOrganicQueuedPhotoEdit,
 } from './telegram-managed-post-schedule-admission';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
+import {
+  managedDraftEditWhere,
+  type ManagedDraftEditOptions,
+} from './managed-draft-edit-where';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
@@ -260,13 +261,7 @@ export class TelegramManagedPostHistoryService {
     channelId: string,
     postId: string,
     dto: UpdateTelegramManagedPostDto,
-    options?: {
-      draftOnly: true;
-      editorial?: TelegramUnifiedImportEditorial;
-      expectedRevision?: Date;
-      placementId?: string;
-      saleId?: string;
-    },
+    options?: ManagedDraftEditOptions,
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -284,6 +279,7 @@ export class TelegramManagedPostHistoryService {
     if (
       explicitConversion &&
       (options ||
+        dto.draftPrecondition ||
         Object.entries(dto).some(
           ([key, value]) =>
             value !== undefined && !conversionFields.includes(key),
@@ -298,70 +294,10 @@ export class TelegramManagedPostHistoryService {
     const conversionWhere = explicitConversion
       ? botApiConversionWhere(workspaceId, channelId)
       : undefined;
-    const editableDraft = options?.draftOnly
-      ? {
-          OR: [
-            { status: TelegramManagedPostStatus.DRAFT, scheduledAt: null },
-            ...(options.placementId
-              ? [
-                  {
-                    status: TelegramManagedPostStatus.SCHEDULED,
-                    scheduleMode: 'LOCAL',
-                  },
-                ]
-              : []),
-          ],
-          publishedAt: null,
-          telegramScheduledMessageIds: { isEmpty: true as const },
-          telegramMessageIds: { isEmpty: true as const },
-          telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
-          deliveryClaimOwner: null,
-          postBatchDelivery: { is: null },
-          origin: 'SYSTEM' as const,
-          ...(options.editorial
-            ? {
-                AND: [
-                  {
-                    OR: [
-                      { groupId: null },
-                      { group: { is: { isSystem: false, systemKey: null } } },
-                    ],
-                  },
-                ],
-              }
-            : {}),
-          remoteImportKey: null,
-          sendOperations: { none: {} },
-          ...(options.expectedRevision
-            ? { updatedAt: options.expectedRevision }
-            : {}),
-          adSalePlacements: options.placementId
-            ? {
-                every: { id: options.placementId },
-                some: {
-                  id: options.placementId,
-                  telegramAdSaleId: options.saleId,
-                  status: {
-                    in: ['DRAFT', 'RESERVED', 'SCHEDULED'] as (
-                      | 'DRAFT'
-                      | 'RESERVED'
-                      | 'SCHEDULED'
-                    )[],
-                  },
-                },
-              }
-            : { none: {} },
-          mutualPromotionDelivery: { is: null },
-        }
-      : undefined;
+    const postWhere = { id: postId, workspaceId, telegramChannelId: channelId };
+    const editableDraft = managedDraftEditWhere(options, dto.draftPrecondition);
     const post = await this.prisma.telegramManagedPost.findFirst({
-      where: {
-        id: postId,
-        workspaceId,
-        telegramChannelId: channelId,
-        ...editableDraft,
-        ...conversionWhere,
-      },
+      where: { ...postWhere, ...editableDraft, ...conversionWhere },
     });
     if (!post) {
       if (recoversConversion)
@@ -373,6 +309,17 @@ export class TelegramManagedPostHistoryService {
           'TELEGRAM_POST_NOT_EDITABLE',
           'Only organic posts with a confirmed native Telegram schedule and no pending move can be converted.',
         );
+      if (
+        dto.draftPrecondition &&
+        (await this.prisma.telegramManagedPost.findUnique({
+          where: postWhere,
+          select: { id: true },
+        }))
+      ) {
+        throw new ConflictException(
+          'Post is no longer an editable draft at the supplied revision.',
+        );
+      }
       throw managedPostNotFound();
     }
     const recovery = recoversConversion
@@ -684,22 +631,17 @@ export class TelegramManagedPostHistoryService {
         : undefined;
       const saved = await tx.telegramManagedPost.update({
         where: {
-          id: postId,
-          workspaceId,
-          telegramChannelId: channelId,
           status: post.status,
           deliveryClaimOwner: cancellation ?? null,
           scheduledAt: post.scheduledAt,
-          ...(cancellation ? {} : { updatedAt: post.updatedAt }),
           ...((protectRichJournal || reserved) && {
             sendOperations: { none: {} },
           }),
-          ...(editableDraft && {
-            ...editableDraft,
-            workspaceId,
-            telegramChannelId: channelId,
-            updatedAt: post.updatedAt,
-          }),
+          ...editableDraft,
+          ...postWhere,
+          ...(!cancellation || editableDraft
+            ? { updatedAt: post.updatedAt }
+            : {}),
         },
         data: {
           ...editorial,

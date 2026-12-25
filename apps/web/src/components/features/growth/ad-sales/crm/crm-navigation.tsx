@@ -1,10 +1,10 @@
 "use client";
 
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { InboxBarSpace, SectionTabs, useIsV2, type SectionTab } from "@/components/layout/v2/section-tabs";
 import { CrmAiUsage } from "@/components/features/operations/ai/crm-ai-usage";
-import { usePathname } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import {
   CircleDollarSign,
   Users,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { CrmSaleReturnLink } from "./crm-sale-return-link";
 import { crmText } from "./crm-copy";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useQuery } from "@tanstack/react-query";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
@@ -50,12 +51,13 @@ export function CrmNavigation({
   threadOpen?: boolean;
 }) {
   const i18n = useOptionalI18n();
+  const t = useCrmSalesCopy();
   const ru = i18n?.locale === "ru";
   const navRu = {
     "nav.contacts": "Клиенты",
     "nav.deals": "Сделки",
   } as const;
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const { workspace: authWorkspace } = useAuth();
   // Every CRM page records its tab; the sidebar CRM link restores it.
   useRememberedTab({
@@ -107,12 +109,12 @@ export function CrmNavigation({
       })),
       ...(canViewSettings ? [{ id: "settings", label: settings, href: "/ad-sales/settings", active: pathname === "/ad-sales/settings" }] : []),
     ];
-    if (!inboxLayout) return <><SectionTabs label="CRM navigation" tabs={tabs} /><div className={styles.extras}><CrmSaleReturnLink /><CrmAiUsage /></div></>;
-    return <>{!threadOpen && <div className={styles.inboxTabs}><SectionTabs label="CRM navigation" tabs={tabs} /></div>}<InboxBarSpace chatOpen={threadOpen} /></>;
+    if (!inboxLayout) return <><SectionTabs label={t("crmClients.navigation")} tabs={tabs} /><div className={styles.extras}><CrmSaleReturnLink /><CrmAiUsage /></div></>;
+    return <>{!threadOpen && <div className={styles.inboxTabs}><SectionTabs label={t("crmClients.navigation")} tabs={tabs} /></div>}<InboxBarSpace chatOpen={threadOpen} /></>;
   }
   return (
     <nav
-      aria-label="CRM navigation"
+      aria-label={t("crmClients.navigation")}
       data-crm-inbox-navigation={inboxLayout || undefined} className={inboxLayout ? styles.inboxNavigation : "mb-5 overflow-hidden rounded-[18px] border border-neutral-800 bg-[#111111]"}
       data-thread-open={threadOpen}
     >

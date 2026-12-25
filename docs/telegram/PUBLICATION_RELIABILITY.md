@@ -683,6 +683,18 @@ neither the scheduled IDs nor possible matching content. The transition retains
 the accepted time and scheduled IDs for diagnosis. Partial reads, uncertain
 deliveries, active claims and pending moves stay eligible for reconciliation.
 Explicit managed-post sync leaves scheduled LOCAL posts alone.
+The channel is read through its best account, and each account sees only its own
+scheduled queue. For ordinary native posts past the 15 minutes the pass therefore
+first reads the queue of each account that scheduled one (accounts in parallel,
+one request per account, channel and pass), and only then the history: a post
+published between the two reads is still found in the history. A post of another
+account is settled only if that queue was read and holds neither its IDs nor
+matching content (task 9580). Before any settlement the pass also reads the
+channel since the post was created (once per channel and pass): a post moved in
+Telegram itself can go out far from its slot. A partial read, or matching content
+that identifies no other post, settles nothing. A connection cannot be signed in
+as a different Telegram user while posts it scheduled wait in Telegram: the new
+user would not see that queue.
 
 After stored-peer resolution, MTProto operations use the peer from the entity
 returned for the connected session. A stored access hash can resolve the
@@ -692,40 +704,32 @@ The existing R89 task reports the new cause through its normal 24-hour horizon
 and deduplication. Reconciliation reuses its bounded reads and wakes the report
 task once per pass that settles any missed slots. At 100 channels, each proven
 miss adds one conditional post update and ends that post's recurring identity
-checks. Idle scheduling, Telegram requests, retention and process count are
+checks. The sender queues and the read since creation are extra Telegram reads only
+while an overdue native post is unresolved. Idle scheduling, retention and process count are
 unchanged.
+
+## Failover between a bot and an MTProto account (task 9579)
+
+The two transports render different requests, so their payload hashes never
+match. A definite non-send (`SENDER_REFUSED`, `READY`, 408, or a 429 under the
+rules below) of the only operation of a post, ordinal 0, may move to the other
+transport under the claim; the journal then stores the new payload. A post with
+any further operation stays on its transport, because MTProto sends the whole
+post as one operation and would repeat the delivered parts. The next claim
+starts with the transport that delivered a part, even if a crash left the post
+without message IDs. A new payload from a sender of the same transport is
+refused. An operation starts only for the sender, transport and payload it holds
+at that moment. `STARTED`,
+`UNKNOWN`, `BLOCKED` and `ACKED` operations never move. An account without
+posting rights (`CHAT_WRITE_FORBIDDEN` in `errorMessage`) is a sender refusal.
+Regression: `telegram-managed-post-sender-failover.postgres.integration.spec.ts`,
+"change of transport".
 
 ## Reserve bot after a confirmed 429 (task 9163)
 
-Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal). A confirmed Bot API 429 is `REJECTED` with `retryAt`; the post waits for it unless it is an ad or VP post and, within the same claim, the pause is at least 10 seconds, the same token also got a 429 in another channel in the last minute, and the channel's one-message-per-second slot is free. Then, once per claim, only the `REJECTED`/429 operations move to the next bot; `ACKED`, `STARTED` and `UNKNOWN` operations never do, and the paused token stays paused. Regressions: dispatcher spec (switch once, waits for ordinary post / unclear scope / busy slot / short pause), `telegram-managed-post-sender-failover.postgres.integration.spec.ts` (hand-over under claim, no hand-over of `STARTED`/`UNKNOWN`, deferral instead of an ambiguous error while the pause lasts).
+Plan 5.5 in code (`telegram-rate-limit-failover.ts`, dispatcher and send journal). A confirmed Bot API 429 is `REJECTED` with `retryAt`; the post waits for it unless it is an ad or VP post and, within the same claim, the pause is at least 10 seconds, the same token also got a 429 in another channel in the last minute, and the channel's one-message-per-second slot is free. Then, once per claim, only the `REJECTED`/429 operations move to the next bot; `ACKED`, `STARTED` and `UNKNOWN` operations never do, and the paused token stays paused. If the claim ends before the reserve sends anything, the operation returns to the paused bot with the same `retryAt` and time of the 429, and the next claim comes after the ordinary backoff and may choose the reserve again (task 9578); after any other hand-over it becomes `REJECTED`/408, which any sender may take. A process that dies between the hand-over and the start of the send leaves `READY`: the next claim may then ask the paused bot once, early, and gets another 429. Regressions: dispatcher spec (switch once, waits for ordinary post / unclear scope / busy slot / short pause), `telegram-managed-post-sender-failover.postgres.integration.spec.ts` (hand-over under claim, no hand-over of `STARTED`/`UNKNOWN`, deferral instead of an ambiguous error while the pause lasts).
 
 The publisher records `FAILED` for every refused sender, while `assertManagedPostDeliveryActive` accepts only `PUBLISHING`. Before the next sender the dispatcher therefore puts the post back to `PUBLISHING`, only while its own claim is live and the post was not withdrawn (#1825).
-
-## Organic Bot API publication notifications
-
-Set `organicBotPublicationNotificationsEnabled` with
-`PATCH /telegram-channels/:id`. It defaults to false. The System Bot uses
-the workspace's existing notification group. Reports show the accepted slot
-(if scheduled), the first message's Telegram timestamp, and the Bot API
-senders whose acknowledged message IDs match the finished publication.
-
-The publication projection saves the report deadline and accepted slot in its
-existing write. A maintenance task picks up the deadline after commit and
-after a restart. Its indexed lookup checks one next deadline and disarms when
-empty. Each batch reads at most 20 checkpoints. The worker claims a report by
-consuming its deadline before contacting Telegram. An explicit 429 or a
-connection failure known to precede the request can retry up to twice. An
-uncertain send keeps the claim to avoid a duplicate. At 100 eligible
-publications, the task claims 100 checkpoints and makes at most 100 group
-sends on the initial attempt, in batches of up to 20. The checkpoint and evidence
-live with the post.
-
-On a local test instance with a linked group, enable the option and deliver a
-scheduled Bot API post and an immediate Bot API post. Verify one group
-message per post and check the recorded slot, Telegram timestamp and sender.
-Disable the setting and verify that the next publication is silent. Confirm
-that advertising and both kinds of VP only produce their existing messages.
-
 
 ## Rollback after Rich photo scheduling
 

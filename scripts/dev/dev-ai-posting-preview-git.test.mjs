@@ -11,6 +11,7 @@ import {
   fetchTarget,
   mergeRef,
   parseTarget,
+  readState,
   refreshPreview,
   withLock,
 } from "./dev-ai-posting-preview-git.mjs";
@@ -46,9 +47,10 @@ test("targets: PR number, URL and branch names, never options or main", () => {
   for (const bad of ["--force", "a b", "x..y", "main", "local-preview", ""]) assert.throws(() => parseTarget(bad), bad || "empty");
 });
 
-test("only dependency and schema changes need more than hot reload", () => {
-  assert.deepEqual(classifyChanges(["apps/web/src/x.tsx"]), { install: false, prisma: false });
-  assert.deepEqual(classifyChanges(["pnpm-lock.yaml", "apps/api/prisma/migrations/1/migration.sql"]), { install: true, prisma: true });
+test("only dependency, schema and shared contract changes need more than hot reload", () => {
+  assert.deepEqual(classifyChanges(["apps/web/src/x.tsx", "packages/shared/AGENTS.md"]), { install: false, prisma: false, shared: false });
+  assert.deepEqual(classifyChanges(["pnpm-lock.yaml", "apps/api/prisma/migrations/1/migration.sql"]), { install: true, prisma: true, shared: false });
+  assert.deepEqual(classifyChanges(["packages/shared/src/index.ts"]), { install: false, prisma: false, shared: true });
 });
 
 test("a clean merge lands in the preview, a repeat is up to date", () => {
@@ -88,7 +90,7 @@ test("unpushed commits of a local branch win over its older pushed tip; unknown 
   assert.equal(fetchTarget(preview, { kind: "branch", name: "nope" }), null);
 });
 
-test("refresh follows main and tracked branches, drops deleted and conflicting ones", () => {
+test("refresh follows main and tracked branches, drops deleted ones", () => {
   const { agent, preview, branch } = fixture();
   branch("feat-a", "a.txt", "from a\n");
   branch("feat-gone", "b.txt", "gone\n");
@@ -154,4 +156,69 @@ test("sync state follows the preview worktree, elsewhere it stays in the working
   assert.equal(syncStateDirectory(join(home, "worktree"), environment), home);
   assert.equal(syncStateDirectory(tmpdir(), environment), ".");
   assert.equal(syncStateDirectory(tmpdir(), { ...environment, NEXELOQ_LOCAL_STATE_DIR: "/x" }), "/x");
+});
+
+/** Commits `text` to `file` on main and pushes it. */
+function pushMain(agent, file, text, message = "main") {
+  run(agent, "fetch", "origin"); run(agent, "checkout", "-B", "work", "origin/main");
+  writeFileSync(join(agent, file), text);
+  run(agent, "add", "."); run(agent, "commit", "-m", message); run(agent, "push", "origin", "HEAD:main");
+}
+
+test("a conflicting branch stays tracked with a marker, is retried and returns by itself", () => {
+  const { agent, preview, branch } = fixture();
+  branch("feat-a", "a.txt", "from a\n");
+  pushMain(agent, "a.txt", "from main\n");
+  const target = { kind: "branch", name: "feat-a" };
+  const first = refreshPreview(preview, { refs: [target] }, { now: new Date("2026-12-24T10:00:00Z") });
+  const marked = { ...target, conflict: { files: ["a.txt"], since: "2026-12-24T10:00:00.000Z" } };
+  assert.deepEqual(first.state.refs, [marked]);
+  assert.match(first.notes.join("\n"), /feat-a: конфликт \(a\.txt\)/u);
+  // Still conflicting later: the time of the first conflict is kept and the log is not repeated.
+  const second = refreshPreview(preview, first.state, { now: new Date("2026-12-24T11:00:00Z") });
+  assert.deepEqual([second.state.refs, second.notes, second.files], [[marked], [], []]);
+  // The agent merges main into the branch and resolves the conflict.
+  run(agent, "checkout", "feat-a"); run(agent, "merge", "-X", "ours", "--no-edit", "origin/main"); run(agent, "push", "origin", "feat-a");
+  const third = refreshPreview(preview, second.state);
+  assert.deepEqual(third.state.refs, [target]);
+  assert.match(third.notes.join("\n"), /снова в превью/u);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "from a\n");
+});
+
+test("a rewritten branch does not conflict forever with its own old version in the preview", () => {
+  const { agent, preview, branch } = fixture();
+  branch("feat-a", "a.txt", "v1\n");
+  const target = { kind: "branch", name: "feat-a" };
+  mergeRef(preview, fetchTarget(preview, target), "feat-a");
+  run(agent, "checkout", "feat-a"); writeFileSync(join(agent, "a.txt"), "v2\n");
+  run(agent, "commit", "-a", "--amend", "-m", "v2"); run(agent, "push", "-f", "origin", "feat-a");
+  const result = refreshPreview(preview, { refs: [target] });
+  assert.deepEqual(result.state.refs, [target]);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "v2\n");
+});
+
+test("a conflicting branch or PR leaves the list only when it is gone or already in main", () => {
+  const { agent, preview, branch } = fixture();
+  const conflict = { files: ["a.txt"], since: "2026-12-24T10:00:00.000Z" };
+  const names = ["merged", "squashed", "gone", "open"];
+  for (const name of names) branch(name, name === "squashed" ? "b.txt" : "a.txt", `${name}\n`);
+  run(agent, "push", "origin", "merged:refs/pull/7/head", "open:refs/pull/8/head");
+  run(agent, "push", "origin", "merged:main");
+  pushMain(agent, "b.txt", "squashed\n", "squash");
+  // PR 9 is squash-merged; later main changes make its never-deleted head conflict.
+  branch("pr-9", "a.txt", "nine\n"); run(agent, "push", "origin", "pr-9:refs/pull/9/head");
+  pushMain(agent, "a.txt", "nine\n", "Nine (#9)"); pushMain(agent, "a.txt", "later\n");
+  run(agent, "push", "origin", "--delete", "gone");
+  const refs = [...names.map((name) => ({ kind: "branch", name, conflict })), ...[7, 8, 9].map((number) => ({ kind: "pr", number, conflict }))];
+  const result = refreshPreview(preview, { refs });
+  assert.deepEqual(result.state.refs, [{ kind: "branch", name: "open", conflict }, { kind: "pr", number: 8, conflict }]);
+  assert.match(result.notes.join("\n"), /gone: ветки больше нет/u);
+  assert.match(result.notes.join("\n"), /PR #9: уже в main/u);
+});
+
+test("a state file written before the conflict marker still loads", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "preview-state-")), "state.json");
+  const old = { refs: [{ kind: "branch", name: "feat-a" }, { kind: "pr", number: 5 }], pending: { install: true, restart: true } };
+  writeFileSync(file, JSON.stringify(old));
+  assert.deepEqual(readState(file), old);
 });

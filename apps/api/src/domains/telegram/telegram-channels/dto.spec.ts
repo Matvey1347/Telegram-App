@@ -68,6 +68,37 @@ describe('managed post button DTOs', () => {
   );
 });
 
+describe('guarded managed post PATCH DTO', () => {
+  const updatedAt = '2026-12-21T11:30:57.128Z';
+
+  it('accepts a DRAFT precondition with the exact serialized revision', () => {
+    const dto = plainToInstance(UpdateTelegramManagedPostDto, {
+      text: 'Updated caption',
+      draftPrecondition: { status: 'DRAFT', updatedAt },
+    });
+    expect(
+      validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }),
+    ).toEqual([]);
+  });
+
+  it.each([
+    null,
+    [],
+    { status: 'DRAFT' },
+    { updatedAt },
+    { status: 'SCHEDULED', updatedAt },
+    { status: 'DRAFT', updatedAt: '2026-12-21' },
+    { status: 'DRAFT', updatedAt: '2026-02-31T11:30:57.128Z' },
+  ])('rejects an invalid precondition %p', (draftPrecondition) => {
+    const dto = plainToInstance(UpdateTelegramManagedPostDto, {
+      draftPrecondition,
+    });
+    expect(
+      validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }),
+    ).not.toEqual([]);
+  });
+});
+
 describe('TelegramChannelListQueryDto', () => {
   it('preserves false query flags instead of coercing their strings to true', () => {
     const dto = plainToInstance(TelegramChannelListQueryDto, {

@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useState, type ComponentProps } from "react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Row, StatusPill } from "@/components/ui/v2/primitives";
@@ -50,7 +50,9 @@ export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete
         const sources = (campaign.advertisingChannels || []).map((source) => source.title || ("name" in source ? source.name : "")).filter(Boolean);
         const progress = inviteLinkRefreshProgress?.campaignId === campaign.id ? inviteLinkRefreshProgress : null;
         const caption = [channel?.title, date && new Date(date).toLocaleDateString(i18n?.locale), ...sources.slice(0, 2),
-          campaign.excludeFromAnalytics && t("Excluded"), progress && `${progress.current}/${progress.total}`];
+          campaign.excludeFromAnalytics && t("Excluded"),
+          numbers.narrowed && [numbers.narrowed.since && `${t("Counted since")} ${new Date(numbers.narrowed.since).toLocaleDateString(i18n?.locale)}`,
+            `${t("total on links")} ${numbers.narrowed.linkTotal.toLocaleString(i18n?.locale)}`].filter(Boolean).join(", "), progress && `${progress.current}/${progress.total}`];
         const pill = KPI_PILL[numbers.kpiStatus ?? "unknown"];
         return (
           <div key={campaign.id} id={`campaign-${campaign.id}`} className="flex items-center gap-2 border-b border-neutral-800">
