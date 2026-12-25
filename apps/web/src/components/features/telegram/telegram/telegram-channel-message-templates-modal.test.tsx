@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TelegramChannelMessageTemplatesModal } from "./telegram-channel-message-templates-modal";
@@ -10,6 +10,7 @@ import {
 } from "./telegram-channel-message-template-draft";
 import { writeWorkspaceModalDraft } from "@/lib/workspace-modal-drafts";
 import { renderWithI18n } from "@/test/render-with-i18n";
+import { I18nProvider } from "@/providers/i18n-provider";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -17,6 +18,11 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   sendPostPreview: vi.fn(),
   pushToast: vi.fn(),
+  design: "classic",
+}));
+
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance: { design: mocks.design, theme: "light" } }),
 }));
 
 vi.mock(
@@ -70,22 +76,27 @@ const savedTemplate = {
 function renderModal({
   channels = [],
   networks = [],
+  russian = false,
 }: {
   channels?: TelegramChannel[];
   networks?: TelegramChannelNetwork[];
+  russian?: boolean;
 } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return renderWithI18n(
+  const modal = (
     <QueryClientProvider client={client}>
       <TelegramChannelMessageTemplatesModal
         channels={channels}
         networks={networks}
         onClose={vi.fn()}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  return russian
+    ? render(<I18nProvider initialLocale="ru">{modal}</I18nProvider>)
+    : renderWithI18n(modal);
 }
 
 async function openAllChannelsActions(user: ReturnType<typeof userEvent.setup>) {
@@ -98,7 +109,10 @@ async function openAllChannelsActions(user: ReturnType<typeof userEvent.setup>) 
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("selected-workspace-id", "workspace-1");
-  Object.values(mocks).forEach((mock) => mock.mockReset());
+  Object.values(mocks).forEach((mock) => {
+    if (typeof mock !== "string") mock.mockReset();
+  });
+  mocks.design = "classic";
   mocks.list.mockResolvedValue([savedTemplate]);
   mocks.source.mockResolvedValue({
     template: savedTemplate,
@@ -297,5 +311,100 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(await screen.findByText(savedTemplate.title ?? "")).toBeVisible();
     expect(screen.getByRole("button", { name: "Show 1 template channels" })).toBeVisible();
     expect(screen.queryByText(/updated/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the editor's Send and Save buttons in the window footer", async () => {
+    mocks.design = "v2";
+    const user = userEvent.setup();
+    renderModal({
+      channels: [{ id: "channel-1", title: "Channel One" } as TelegramChannel],
+    });
+
+    await user.click(await screen.findByText("All Channels"));
+
+    const footer = screen.getByRole("dialog").querySelector("footer");
+    expect(footer).not.toBeNull();
+    const buttons = within(footer as HTMLElement);
+    expect(buttons.getByRole("button", { name: "Save template" })).toBeVisible();
+    expect(buttons.getByRole("button", { name: "Send to System Bot" })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Save template" })).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "Back to templates" }));
+    expect(screen.getByRole("dialog").querySelector("footer")).toBeNull();
+  });
+  it("speaks Russian in the list and its menu", async () => {
+    mocks.design = "v2";
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([
+      { ...savedTemplate, channelIds: ["channel-1", "channel-2", "channel-3"] },
+    ]);
+    renderModal({
+      russian: true,
+      channels: ["channel-1", "channel-2", "channel-3"].map(
+        (id) => ({ id, title: id }) as TelegramChannel,
+      ),
+    });
+
+    expect(await screen.findByText("3 канала")).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Показать каналы шаблона: 3" }),
+    );
+    expect(screen.getByRole("menu")).toHaveTextContent("channel-2");
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Сохранённые сообщения" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Новый шаблон" })).toBeVisible();
+    expect(screen.getByText("Сохранённые шаблоны")).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Действия с шаблоном «All Channels»" }),
+    );
+    expect(screen.getByRole("menu")).toHaveTextContent(
+      "Отправить в бот Изменить Создать копию Удалить",
+    );
+  });
+
+  it("shows a template as one line: plain emoji, name, scope and a vertical menu", async () => {
+    mocks.design = "v2";
+    renderModal();
+
+    const emoji = await screen.findByText("🧾");
+    expect(emoji.className).not.toMatch(/bg-neutral|border/);
+    const row = emoji.closest("[data-template-row]");
+    expect(row).toHaveTextContent("🧾All Channels0 channels");
+    expect(
+      screen
+        .getByRole("button", { name: "Template actions for All Channels" })
+        .querySelector("svg.lucide-ellipsis-vertical"),
+    ).not.toBeNull();
+    expect(screen.queryByText(/Create reusable Telegram channel lists/)).toBeNull();
+  });
+
+  it("lets a long network name shrink instead of the template name", async () => {
+    mocks.design = "v2";
+    mocks.list.mockResolvedValue([
+      { ...savedTemplate, scopeMode: "NETWORK", networkId: "network-1" },
+    ]);
+    renderModal({
+      networks: [
+        { id: "network-1", name: "A very long network name", channels: [] } as unknown as TelegramChannelNetwork,
+      ],
+    });
+
+    const scope = (await screen.findByText("A very long network name network"))
+      .closest("[data-template-scope]");
+    expect(scope).toHaveClass("min-w-0", "max-w-[45%]");
+    expect(scope).not.toHaveClass("shrink-0");
+  });
+
+  it("leaves the classic window as it was, in English, in a Russian interface", async () => {
+    const user = userEvent.setup();
+    renderModal({ russian: true });
+
+    expect(await screen.findByText(/Create reusable Telegram channel lists/)).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Autogenerated messages" })).toBeVisible();
+    const trigger = await screen.findByRole("button", { name: "Template actions for All Channels" });
+    expect(trigger.querySelector("svg.lucide-ellipsis-vertical")).toBeNull();
+    await user.click(screen.getByText("All Channels"));
+    expect(screen.getByRole("dialog").querySelector("footer")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save template" })).toBeVisible();
   });
 });

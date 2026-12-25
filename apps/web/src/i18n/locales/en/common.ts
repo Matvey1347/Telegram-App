@@ -2,6 +2,7 @@ import workspaceSettings from "./workspace-settings";
 import type { TranslationCatalog } from "@/i18n/types";
 import moneyForms from "./money-forms";
 import crmClients from "./crm-clients";
+import messageTemplates from "./message-templates";
 import actions from "./common-actions";
 import channelWindows from "./channel-windows";
 import channelsV2 from "./channels-v2";
@@ -202,6 +203,7 @@ const common = {
   "aiSection.agents": "Agents",
   ...moneyForms,
   ...crmClients,
+  ...messageTemplates,
   "crmSales.status.needsReply": "Needs reply",
   "crmSales.status.waiting": "Waiting for client",
   "crmSales.status.followUpDue": "Follow-up due",
