@@ -36,11 +36,14 @@ export function usePersistedRouteTab<T extends string>({
   storageKey,
   allowedValues,
   defaultValue,
+  impliedValue = null,
 }: {
   param: string;
   storageKey: string;
   allowedValues: readonly T[];
   defaultValue: T;
+  /** The tab that the rest of the address asks for when it names none; it wins over the remembered one. */
+  impliedValue?: T | null;
 }) {
   const { replace } = useRouter();
   const pathname = useAppPathname();
@@ -49,7 +52,7 @@ export function usePersistedRouteTab<T extends string>({
   const routeValue = searchParams.get(param);
   const routeTab = allowedValues.includes(routeValue as T)
     ? (routeValue as T)
-    : null;
+    : impliedValue;
   const storedTab = useSyncExternalStore(
     subscribeToRouteTabStorage,
     () => {

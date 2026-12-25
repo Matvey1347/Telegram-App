@@ -2984,6 +2984,9 @@ model TelegramAdvertiser {
   salesStatusChangedAt               DateTime?
   ownerMemberId                      String?
   avatarIconId                       String?
+  /// Telegram photo kept for a client whose CRM peer has none: copied from a peer with the same username or loaded once from Telegram (task 9889).
+  telegramPhotoUrl                   String?
+  telegramPhotoCheckedAt             DateTime?
   createdByUserId                    String?
   lastContactAt                      DateTime?
   lastInboundAt                      DateTime?

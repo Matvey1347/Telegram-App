@@ -23,6 +23,8 @@ import {
 } from './chatgpt-subscription.models';
 import { codexHost, runCodex, type CodexOutcome } from './codex-cli';
 import { FairQueue } from './fair-queue';
+import { readSearchAnswer, SEARCH_SCHEMA, searchInstructions } from './chatgpt-subscription-search';
+import { leaseKeys, loginRefreshDue, SUBSCRIPTION_PARALLEL } from './chatgpt-subscription-slots';
 
 /** Longer than any run, so only a dead process loses its lease. */
 const LEASE_MS = 240_000;
@@ -48,14 +50,14 @@ class AccountChanged {
   constructor(readonly account: string) {}
 }
 export type SubscriptionTurn =
-  | { ready: true; auth: string; loginId: string; connectionId: string }
+  | { ready: true; auth: string; loginId: string; connectionId: string; accountKey: string | null }
   | { ready: false; reason: SubscriptionReason };
 export type SubscriptionReason =
   | 'SUBSCRIPTION_LIMIT' | 'SUBSCRIPTION_AUTH' | 'SUBSCRIPTION_BUSY'
   | 'SUBSCRIPTION_NOT_ISOLATED' | 'ABORTED'
   | 'SUBSCRIPTION_UNAVAILABLE' | 'SUBSCRIPTION_FAILED' | 'SUBSCRIPTION_OUTPUT_INVALID';
 
-/** Runs posting requests on the workspace's ChatGPT subscription, one at a time per account. */
+/** Runs posting requests on the workspace's ChatGPT subscription, a few at a time per account. */
 @Injectable()
 export class ChatgptSubscriptionService implements OnModuleDestroy {
   private readonly queues = new Map<string, FairQueue>();
@@ -121,7 +123,7 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
     signal: AbortSignal,
     work: (turn: SubscriptionTurn) => Promise<T>,
   ): Promise<T | AccountChanged> {
-    const queue = this.queues.get(route.account) ?? new FairQueue();
+    const queue = this.queues.get(route.account) ?? new FairQueue(SUBSCRIPTION_PARALLEL);
     this.queues.set(route.account, queue);
     const release = await queue.acquire(
       request.aiPosting?.testRunId ?? request.aiPosting?.autopilotRunId ?? request.operationId,
@@ -134,8 +136,17 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
     }
     const token = randomUUID();
     try {
-      const reason = await this.lease(route, token, until, signal);
-      const turn = reason ? { ready: false as const, reason } : await this.login(route);
+      let reason = await this.lease(route, token, until, signal, leaseKeys(route.account));
+      let turn = reason ? { ready: false as const, reason } : await this.login(route);
+      if (!(turn instanceof AccountChanged) && turn.ready && loginRefreshDue(turn.auth)) {
+        // A renewal holds every slot, so no other run shares the refresh token. Renewals line up at
+        // the first slot, so two of them cannot each hold a half.
+        await this.prisma.aiSubscriptionLease.deleteMany({ where: { token } });
+        reason = null;
+        for (const key of leaseKeys(route.account))
+          reason ??= await this.lease(route, token, until, signal, [key]);
+        turn = reason ? { ready: false as const, reason } : await this.login(route);
+      }
       return turn instanceof AccountChanged ? turn : await work(turn);
     } finally {
       await this.prisma.aiSubscriptionLease.deleteMany({ where: { token } }).catch(() => undefined);
@@ -152,6 +163,7 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
   ): Promise<AiProviderOutcome> {
     if (!turn.ready) return notSent(turn.reason);
     const image = isSubscriptionImage(request);
+    const search = request.postingImageSearch;
     const flags = [
       Boolean(request.image),
       Boolean(request.revisionDraft),
@@ -173,8 +185,11 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
         prompt: image ? `Picture size: ${size}.\n\n${request.input}` : request.input,
         instructions: image
           ? IMAGE_INSTRUCTIONS
-          : [BASE_INSTRUCTIONS, request.instructions].filter(Boolean).join('\n\n'),
-        ...(image ? {} : { jsonSchema: this.registry.schema(config.category, ...flags).jsonSchema }),
+          : search
+            ? searchInstructions(search.domain)
+            : [BASE_INSTRUCTIONS, request.instructions].filter(Boolean).join('\n\n'),
+        ...(image ? {} : { jsonSchema: search ? SEARCH_SCHEMA : this.registry.schema(config.category, ...flags).jsonSchema }),
+        webSearch: Boolean(search),
         image: request.image?.data,
         timeoutMs: subscriptionAdmission(request).timeoutMs,
         signal,
@@ -190,6 +205,8 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
       errorCategory: null,
       providerModel: config.modelId,
       providerRequestId: null,
+      // Priced like the API's search, so the API equivalent of the run includes it.
+      ...(search ? { webSearchCalls: run.searches } : {}),
     };
     if (run.failure)
       return {
@@ -200,7 +217,10 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
       };
     const result = image
       ? await postingImage(run.picture, size)
-      : this.answer(run.text, config, flags);
+      : search
+        // Without a search the addresses can only be invented.
+        ? run.searches ? readSearchAnswer(run.text, search.domain) : undefined
+        : this.answer(run.text, config, flags);
     return result === undefined
       ? { ...outcome, errorCategory: 'SUBSCRIPTION_OUTPUT_INVALID' }
       : { ...outcome, result };
@@ -232,21 +252,29 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
   /** Null once the account is held. The lease belongs to the account, not to the connection, so it
    * covers other workspaces, a second API process and a sign-in replaced during the run. */
   private async lease(
-    { connectionId, account }: SubscriptionRoute,
+    { connectionId }: SubscriptionRoute,
     token: string,
     until: number,
     signal: AbortSignal,
+    keys: string[],
   ): Promise<SubscriptionReason | null> {
     for (;;) {
       const reason = await this.unusable(connectionId);
       if (reason) return reason;
       const now = new Date();
-      const taken = await this.prisma.$executeRaw`
-        INSERT INTO "AiSubscriptionLease" ("account", "token", "until")
-        VALUES (${account}, ${token}, ${new Date(now.getTime() + LEASE_MS)})
-        ON CONFLICT ("account") DO UPDATE SET "token" = EXCLUDED."token", "until" = EXCLUDED."until"
-        WHERE "AiSubscriptionLease"."until" <= ${now}`;
-      if (taken) return null;
+      // Slots already held by this turn stay held while the next one is awaited.
+      await this.prisma.aiSubscriptionLease.updateMany({
+        where: { token },
+        data: { until: new Date(now.getTime() + LEASE_MS) },
+      });
+      for (const key of keys) {
+        const taken = await this.prisma.$executeRaw`
+          INSERT INTO "AiSubscriptionLease" ("account", "token", "until")
+          VALUES (${key}, ${token}, ${new Date(now.getTime() + LEASE_MS)})
+          ON CONFLICT ("account") DO UPDATE SET "token" = EXCLUDED."token", "until" = EXCLUDED."until"
+          WHERE "AiSubscriptionLease"."until" <= ${now}`;
+        if (taken) return null;
+      }
       if (Date.now() > until || signal.aborted) return 'SUBSCRIPTION_BUSY';
       await sleep(LEASE_RETRY_MS);
     }
@@ -263,6 +291,7 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
         ready: true,
         connectionId: id,
         loginId: row.secretIv,
+        accountKey: row.accountKey,
         auth: this.encryption.decrypt({
           encrypted: row.secretEncrypted,
           iv: row.secretIv,
@@ -283,15 +312,21 @@ export class ChatgptSubscriptionService implements OnModuleDestroy {
     const secret = run.refreshedAuth ? this.encryption.encrypt(run.refreshedAuth) : null;
     const now = new Date();
     if (!secret && run.failure && run.failure !== 'LIMIT' && run.failure !== 'AUTH') return;
+    // The limit belongs to the account: a login renewed by a parallel run must not lose the pause.
+    if (run.failure === 'LIMIT')
+      await this.prisma.aiProviderConnection.updateMany({
+        where: { id: turn.connectionId, accountKey: turn.accountKey },
+        data: { limitedUntil: new Date(now.getTime() + LIMIT_PAUSE_MS) },
+      });
     await this.prisma.aiProviderConnection.updateMany({
       where: { id: turn.connectionId, secretIv: turn.loginId },
       data: {
         ...(secret
           ? { secretEncrypted: secret.encrypted, secretIv: secret.iv, secretAuthTag: secret.authTag }
           : {}),
-        ...(run.failure === 'LIMIT' ? { limitedUntil: new Date(now.getTime() + LIMIT_PAUSE_MS) } : {}),
         ...(run.failure === 'AUTH' ? { lastError: 'LOGIN_EXPIRED' } : {}),
-        ...(run.failure ? {} : { limitedUntil: null, lastCheckedAt: now }),
+        // A parallel success must not lift the pause another run has just set; it ends by itself.
+        ...(run.failure ? {} : { lastCheckedAt: now }),
       },
     });
   }

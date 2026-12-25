@@ -76,7 +76,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
-    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
+    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller,
     saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped,
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
@@ -89,7 +89,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     currentDraft,
     restoreDraft,
     setCheckoutKey,
-    continueDraft, deleteDraft, createNewDraft,
+    continueDraft, continueSavedDraft, keepDraftAs, deleteDraft, createNewDraft,
     showDraftPicker,
   } = useAdSaleModalSession(options, {
     postMode,
@@ -463,7 +463,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
-    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
+    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller,
     saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped,
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
@@ -474,7 +474,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,
     productsByChannelId,
-    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, deleteDraft,
+    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, continueSavedDraft, keepDraftAs, deleteDraft,
     createNewDraft, showDraftPicker, currentDraft, setCheckoutKey, restoreDraft, clearCurrentDraft,
   };
 }

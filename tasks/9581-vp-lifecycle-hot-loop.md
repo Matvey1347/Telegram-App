@@ -3,7 +3,7 @@ id: 9581
 title: ВП на несколько дней не крутит lifecycle без паузы и сразу присылает отчёт о публикации
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 1
 depends: []
 links: аудит публикации 24.12.2026; задача 9525 (другой цикл того же lifecycle)
@@ -31,3 +31,10 @@ Lifecycle пишет план, только если его `revision` и ста
 `cross-promotion-plan-lifecycle.service.spec.ts`: «sleeps until the second publication day …» и «returns for the
 confirmation when a deletion falls on the slot of the next post». Гонка и удаление до подтверждения: «keeps the plan as it is when it was …» и
 «wakes for a deletion that comes before …». Правка перед первой записью: «still confirms and deletes when an edit lands …».
+
+## Для проверяющего (PR #2097, на проде с 24.12.2026)
+
+После выхода у ВП с публикациями в разные дни, SELECT: `CrossPromotionPlan.revision` не растёт каждые несколько секунд,
+`nextDueAt` равен слоту следующей публикации, отчёт о последней приходит примерно в течение минуты. Ближайший ВП: 25.12
+08:10 UTC, но у него и у активных ВП может быть один день публикаций; тогда нужен ВП на два дня в workspace `Test`.
+После деплоя 24.12 лишних записей в планах нет.

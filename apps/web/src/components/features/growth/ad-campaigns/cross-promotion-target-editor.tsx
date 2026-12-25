@@ -34,7 +34,8 @@ export function CrossPromotionTargetEditor({
 }: {
   channel: TelegramChannel;
   value: CrossPromotionTargetInput;
-  onChange: (value: CrossPromotionTargetInput) => void;
+  /** `automatic` marks a value the editor filled in by itself. */
+  onChange: (value: CrossPromotionTargetInput, automatic?: boolean) => void;
   onResolved?: (value: {
     promo?: Promo;
     inviteLink?: TelegramInviteLinkOption;
@@ -98,7 +99,7 @@ export function CrossPromotionTargetEditor({
   }, [onResolved, resolvedInvite, resolvedPromo]);
   useEffect(() => {
     if (value.inviteLinkId || !linkOptions.initialLink) return;
-    onChange({ ...value, inviteLinkId: linkOptions.initialLink.id });
+    onChange({ ...value, inviteLinkId: linkOptions.initialLink.id }, true);
   }, [linkOptions.initialLink, onChange, value]);
 
   return (

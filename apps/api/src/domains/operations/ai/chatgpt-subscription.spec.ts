@@ -18,6 +18,7 @@ import { AiLocalConcurrency } from './ai-local-concurrency';
 import { AiModelRegistry } from './ai-model-registry';
 import { ChatgptLoginService, ChatgptLoginSessions, chatgptAccountHint, chatgptAccountKey, readDeviceCode } from './chatgpt-login.service';
 import { ChatgptSubscriptionService } from './chatgpt-subscription.service';
+import { leaseKeys, loginRefreshDue } from './chatgpt-subscription-slots';
 import { codexHost, withCodexHome } from './codex-cli';
 import * as codexCli from './codex-cli';
 import { FairQueue } from './fair-queue';
@@ -44,6 +45,7 @@ jest.mock('node:child_process', () => {
 function database(row: Row | null) {
   const matches = (where: any) =>
     row &&
+    (where.accountKey === undefined || row.accountKey === where.accountKey) &&
     (where.secretIv === undefined || row.secretIv === where.secretIv);
   /** Accounts held right now, and every account ever taken. */
   const held = new Map<string, string>();
@@ -59,6 +61,7 @@ function database(row: Row | null) {
       return Promise.resolve(1);
     }),
     aiSubscriptionLease: {
+      updateMany: jest.fn((_args: any) => Promise.resolve({ count: 0 })),
       deleteMany: jest.fn(({ where }: any) => {
         for (const [account, token] of held) if (token === where.token) held.delete(account);
         return Promise.resolve({});
@@ -350,12 +353,14 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     expect(spawned).toHaveBeenCalledTimes(1);
   });
 
-  it('serializes one ChatGPT account across workspaces and leaves the queue when the run is stopped', async () => {
+  it('shares the slots of one ChatGPT account across workspaces and leaves the queue when the run is stopped', async () => {
     const prisma = database(connection({ accountKey: 'account' }));
     const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
     const route = { connectionId: 'connection', account: 'account', fallbackToApi: true };
     let finish!: () => void;
-    const first = service.withTurn(route, request(), () => new Promise<void>((resolve) => { finish = resolve; }));
+    const done = new Promise<void>((resolve) => { finish = resolve; });
+    let running = 0;
+    const first = Promise.all(Array.from({ length: 6 }, () => service.withTurn(route, request(), () => { running++; return done; })));
     await new Promise((resolve) => setTimeout(resolve, 20));
     jest.useFakeTimers();
     const heartbeat = jest.fn().mockRejectedValue(new Error('stopped'));
@@ -364,6 +369,9 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     await jest.advanceTimersByTimeAsync(60_000);
     await second;
     expect(work).not.toHaveBeenCalled();
+    expect(running).toBe(6);
+    expect(new Set(prisma.taken).size).toBe(6);
+    expect(prisma.taken.every((key) => key.length <= 64)).toBe(true);
     jest.useRealTimers();
     finish();
     await first;
@@ -372,7 +380,7 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
 
   it('stops a request that waits for an account held by another process, and says so on shutdown', async () => {
     const prisma = database(connection());
-    prisma.held.set('account', 'other-process');
+    for (const key of leaseKeys('account')) prisma.held.set(key, 'other-process');
     const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
     const route = (await service.route(request()))!;
     jest.useFakeTimers();
@@ -389,6 +397,84 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     jest.useRealTimers();
   });
 
+  it('lets a login that is about to be renewed run only in the first slot', async () => {
+    const jwt = `a.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60 })).toString('base64url')}.c`;
+    const auth = JSON.stringify({ tokens: { account_id: 'account-1', access_token: jwt } });
+    expect(loginRefreshDue(auth)).toBe(true);
+    expect(loginRefreshDue(AUTH)).toBe(false);
+    const secret = encryption.encrypt(auth);
+    const prisma = database(connection({ secretEncrypted: secret.encrypted, secretIv: secret.iv, secretAuthTag: secret.authTag }));
+    const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
+    const route = (await service.route(request()))!;
+    const open: Array<() => void> = [];
+    const runs = Array.from({ length: 3 }, () => service.withTurn(route, request(), () =>
+      new Promise<void>((resolve) => { open.push(resolve); })));
+    for (let done = 0; done < 3; done++) {
+      while (open.length <= done) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(open).toHaveLength(done + 1);
+      expect([...prisma.held.keys()]).toContain('account');
+      open[done]();
+    }
+    await Promise.all(runs);
+    expect(prisma.held.size).toBe(0);
+  }, 20_000);
+
+  it('searches pictures on the web through the subscription and keeps only usable addresses', async () => {
+    cli(`say({ type: 'item.completed', item: { type: 'web_search', action: { type: 'search' } } });
+    say({ type: 'item.completed', item: { type: 'web_search', action: { type: 'search' } } });
+    done(JSON.stringify({ images: [
+      { pageUrl: 'https://example.com/a', imageUrl: 'https://cdn.example.com/a.jpg' },
+      { pageUrl: 'http://example.com/b', imageUrl: 'https://cdn.example.com/b.jpg' },
+    ] }));`);
+    const { outcome } = await run(connection(), request({ category: 'TELEGRAM_POSTING_REVIEW', postingImageSearch: {} }));
+    expect(outcome).toMatchObject({
+      errorCategory: null, webSearchCalls: 2,
+      result: { images: [{ url: 'https://cdn.example.com/a.jpg', sourceId: 'example.com', sourceType: 'image-search' }] },
+    });
+    expect(seen().args).toContain('web_search="live"');
+  });
+
+  it('refuses picture addresses given without a search', async () => {
+    cli(`done(JSON.stringify({ images: [{ pageUrl: 'https://example.com/a', imageUrl: 'https://cdn.example.com/a.jpg' }] }));`);
+    const { outcome } = await run(connection(), request({ category: 'TELEGRAM_POSTING_REVIEW', postingImageSearch: {} }));
+    expect(outcome).toMatchObject({ errorCategory: 'SUBSCRIPTION_OUTPUT_INVALID', webSearchCalls: 0 });
+    expect(outcome.result).toBeUndefined();
+  });
+
+  it('renews a login only when no other run of the account is working', async () => {
+    const jwt = `a.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60 })).toString('base64url')}.c`;
+    const secret = encryption.encrypt(JSON.stringify({ tokens: { account_id: 'account-1', access_token: jwt } }));
+    const prisma = database(connection({ secretEncrypted: secret.encrypted, secretIv: secret.iv, secretAuthTag: secret.authTag }));
+    prisma.held.set(leaseKeys('account')[3], 'run-started-before');
+    const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
+    const route = (await service.route(request()))!;
+    const work = jest.fn(() => Promise.resolve());
+    const renewal = service.withTurn(route, request(), work);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(work).not.toHaveBeenCalled();
+    prisma.held.delete(leaseKeys('account')[3]);
+    await renewal;
+    // Slots taken before the wait were prolonged, so a long wait cannot lose them.
+    const [{ where, data }] = prisma.aiSubscriptionLease.updateMany.mock.calls.at(-1) as any;
+    expect(where.token).toEqual(expect.any(String));
+    expect(data.until.getTime()).toBeGreaterThan(Date.now() + 200_000);
+    expect(work).toHaveBeenCalledTimes(1);
+    expect(prisma.held.size).toBe(0);
+  }, 20_000);
+
+  it('keeps the limit pause when a parallel run has renewed the login', async () => {
+    cli(`say({ type: 'error', message: 'You have reached your usage limit' }); process.exit(1);`);
+    const prisma = database(connection());
+    const service = new ChatgptSubscriptionService(prisma as never, encryption, deployment, registry);
+    const route = (await service.route(request()))!;
+    const config = { ...registry.category('TELEGRAM_POSTING_TEXT'), modelId: 'model' };
+    await service.withTurn(route, request(), (turn) => {
+      prisma.set({ secretIv: 'renewed-meanwhile' });
+      return service.execute(turn, request(), config);
+    });
+    expect(prisma.row().limitedUntil).toBeInstanceOf(Date);
+  });
+
   it('takes only the posting work it is allowed to', async () => {
     const route = (row: Row | null, extra: Partial<AiExecutionRequest> = {}) =>
       new ChatgptSubscriptionService(database(row) as never, encryption, deployment, registry).route(request(extra));
@@ -397,7 +483,7 @@ fs.writeFileSync(path.join(dir, 'exec-1.png'), Buffer.from('${png.toString('base
     await expect(route(connection({ useForText: false }))).resolves.toBeNull();
     await expect(route(connection({ useForText: false }), { category: 'TELEGRAM_POSTING_IMAGE' })).resolves.not.toBeNull();
     await expect(route(connection(), { category: 'LEAD_QUALIFICATION' })).resolves.toBeNull();
-    await expect(route(connection(), { category: 'TELEGRAM_POSTING_REVIEW', postingImageSearch: {} })).resolves.toBeNull();
+    await expect(route(connection(), { category: 'TELEGRAM_POSTING_REVIEW', postingImageSearch: {} })).resolves.not.toBeNull();
   });
 
   describe('when the subscription cannot do the work', () => {

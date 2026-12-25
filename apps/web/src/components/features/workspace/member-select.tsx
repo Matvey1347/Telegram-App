@@ -10,6 +10,7 @@ import { useAuth } from '@/hooks/use-auth';
 export function MemberSelect({
   value,
   onChange,
+  onDefault,
   includeAll = false,
   defaultToCurrent = false,
   allowAssignOthers,
@@ -20,6 +21,8 @@ export function MemberSelect({
 }: {
   value?: string | null;
   onChange: (value: string) => void;
+  /** Takes the current member chosen by `defaultToCurrent`, for a form that must tell it from a choice by hand. */
+  onDefault?: (value: string) => void;
   includeAll?: boolean;
   defaultToCurrent?: boolean;
   allowAssignOthers?: boolean;
@@ -39,8 +42,8 @@ export function MemberSelect({
     (workspace?.role === 'owner' || workspace?.role === 'admin');
 
   useEffect(() => {
-    if (defaultToCurrent && !value && current?.id) onChange(current.id);
-  }, [current?.id, defaultToCurrent, onChange, value]);
+    if (defaultToCurrent && !value && current?.id) (onDefault ?? onChange)(current.id);
+  }, [current?.id, defaultToCurrent, onChange, onDefault, value]);
 
   return (
     <Control

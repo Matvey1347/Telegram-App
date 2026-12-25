@@ -23,6 +23,7 @@ import { formatDateTime } from "@/lib/date-format";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useWindowText, type WindowText } from "./use-window-text";
 
 const unverifiedConnection: TelegramChannelSystemBotConnection = {
   connected: false,
@@ -90,32 +91,32 @@ export function ChannelStatusBadges({
   );
 }
 
-function connectionCopy(connection: TelegramChannelSystemBotConnection) {
+function connectionCopy(connection: TelegramChannelSystemBotConnection, { say }: WindowText) {
   if (connection.connected) {
     return {
-      title: "Connection confirmed",
+      title: say("channelWindows.botConfirmed"),
       description:
-        "Nexeloq Bot is an administrator and can publish messages in this channel.",
+        say("channelWindows.botConfirmedHint"),
     };
   }
   if (connection.status === "MISSING_POST_PERMISSION") {
     return {
-      title: "Post Messages is disabled",
+      title: say("channelWindows.botNoPost"),
       description:
-        "The bot is in the channel, but Telegram has not granted the permission required for publishing.",
+        say("channelWindows.botNoPostHint"),
     };
   }
   if (connection.status === "NOT_CONFIGURED") {
     return {
-      title: "Bot is unavailable",
+      title: say("channelWindows.botUnavailable"),
       description:
-        "The workspace System Bot is not configured for this environment.",
+        say("channelWindows.botUnavailableHint"),
     };
   }
   return {
-    title: "Connection not confirmed",
+    title: say("channelWindows.botUnconfirmed"),
     description:
-      "Add Nexeloq Bot as a channel administrator, then verify the connection here.",
+      say("channelWindows.botUnconfirmedHint"),
   };
 }
 
@@ -133,6 +134,8 @@ export function ChannelSystemBotAccessModal({
   /** Embedded mode: the parent Modal footer slot that receives the actions. */
   footerContainer?: HTMLElement | null;
 }) {
+  const text = useWindowText();
+  const { say, locale } = text;
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const [verifiedConnection, setVerifiedConnection] =
@@ -141,7 +144,7 @@ export function ChannelSystemBotAccessModal({
     verifiedConnection ??
     channel.preview?.systemBotConnection ??
     unverifiedConnection;
-  const copy = connectionCopy(connection);
+  const copy = connectionCopy(connection, text);
   const botUsername = connection.botUsername?.replace(/^@/, "") || null;
   const verify = useMutation({
     mutationFn: () => telegramChannelsApi.checkSystemBotAccess(channel.id),
@@ -155,7 +158,7 @@ export function ChannelSystemBotAccessModal({
       });
     },
     onError: () =>
-      pushToast("Telegram could not be reached. Please try the check again.", "error"),
+      pushToast(say("channelWindows.botUnreachable"), "error"),
   });
 
   const checking = verify.isPending;
@@ -174,7 +177,7 @@ export function ChannelSystemBotAccessModal({
           className="inline-flex items-center justify-center gap-2 rounded-lg bg-neutral-700 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-600"
         >
           <ExternalLink size={16} aria-hidden="true" />
-          Add in Telegram
+          {say("channelWindows.addInTelegram")}
         </a>
       ) : null}
       <Button
@@ -187,7 +190,7 @@ export function ChannelSystemBotAccessModal({
           className={verify.isPending ? "animate-spin" : ""}
           aria-hidden="true"
         />
-        {verify.isPending ? "Checking…" : "Check connection"}
+        {verify.isPending ? say("channelWindows.checking") : say("channelWindows.checkConnection")}
       </Button>
     </div>
   );
@@ -201,7 +204,7 @@ export function ChannelSystemBotAccessModal({
         <div className="min-w-0">
           <p className="font-semibold text-white">Nexeloq Bot</p>
           <p className="truncate text-sm text-neutral-400">
-            {botUsername ? `@${botUsername}` : "Workspace publishing bot"}
+            {botUsername ? `@${botUsername}` : say("channelWindows.publishingBot")}
           </p>
         </div>
       </div>
@@ -226,7 +229,7 @@ export function ChannelSystemBotAccessModal({
             </p>
             {connection.lastCheckedAt ? (
               <p className="mt-2 text-xs text-neutral-500">
-                Last checked {formatDateTime(connection.lastCheckedAt)}
+                {say("channelWindows.lastChecked", { date: formatDateTime(connection.lastCheckedAt, locale) })}
               </p>
             ) : null}
           </div>
@@ -235,35 +238,33 @@ export function ChannelSystemBotAccessModal({
 
       {!connection.connected && connection.status !== "NOT_CONFIGURED" ? (
         <div className="rounded-xl border border-neutral-800 p-4">
-          <p className="font-medium text-white">How to connect</p>
+          <p className="font-medium text-white">{say("channelWindows.howToConnect")}</p>
           <ol className="mt-3 space-y-3 text-sm text-neutral-300">
             <li className="flex gap-3">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-xs font-semibold">
                 1
               </span>
-              Open the channel in Telegram and go to Administrators.
+              {say("channelWindows.connectStep1")}
             </li>
             <li className="flex gap-3">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-xs font-semibold">
                 2
               </span>
-              Add {botUsername ? `@${botUsername}` : "Nexeloq Bot"} as an
-              administrator.
+              {say("channelWindows.connectStep2", { bot: botUsername ? `@${botUsername}` : "Nexeloq Bot" })}
             </li>
             <li className="flex gap-3">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-950 text-xs font-semibold text-blue-300">
                 3
               </span>
               <span>
-                Enable only{" "}
-                <strong className="text-white">Post Messages</strong>. All other
-                administrator permissions may stay disabled.
+                {say("channelWindows.connectStep3")}{" "}
+                <strong className="text-white">Post Messages</strong>{say("channelWindows.connectStep3Rest")}
               </span>
             </li>
           </ol>
           <div className="mt-4 flex items-center gap-2 rounded-lg border border-blue-900/70 bg-blue-950/30 px-3 py-2 text-sm text-blue-200">
             <Check size={16} className="shrink-0" aria-hidden="true" />
-            Nexeloq never needs permission to add admins or subscribers.
+            {say("channelWindows.neverNeeds")}
           </div>
         </div>
       ) : null}
@@ -278,7 +279,7 @@ export function ChannelSystemBotAccessModal({
     <Modal
       open
       onClose={onClose}
-      title="Channel bot connection"
+      title={say("channelWindows.botConnection")}
       size="sm"
       loading={verify.isPending}
       footer={footer}

@@ -3,7 +3,7 @@ id: 9730
 title: "Новый дизайн: адрес /new на всём сайте"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 9
 depends: [9702]
 links: "#2023"
