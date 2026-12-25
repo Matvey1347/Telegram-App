@@ -37,6 +37,7 @@ export const telegramCrmKeys = {
   conversationNotifications: (id: string) => ["telegram-crm", "conversation-notifications", id] as const,
   inboxFacets: () => ["telegram-crm", "inbox-facets"] as const,
   inboxFolders: () => ["telegram-crm", "inbox-folders"] as const,
+  blockedChats: () => ["telegram-crm", "blocked-chats"] as const,
   inboxConversationsList: (params: CrmInboxConversationParams) =>
     ["telegram-crm", "inbox-conversations", params] as const,
   inboxList: (params: CrmInboxParams) =>
