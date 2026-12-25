@@ -62,21 +62,12 @@ export class TelegramCrmChatController {
   ) {
     return this.operations.capabilities(user.sub, id);
   }
-  @Post('delete-history') deleteHistory(
+  @Post('remove') removeConversation(
     @CurrentUser() user: JwtUser,
     @Param('conversationId') id: string,
     @Body() input: CrmDeleteConversationDto,
   ) {
     return this.conversationDeletion.execute(user.sub, id, input);
-  }
-  @Get('delete-history/:operationId')
-  @Header('Cache-Control', 'private, no-store')
-  deletionStatus(
-    @CurrentUser() user: JwtUser,
-    @Param('conversationId') id: string,
-    @Param('operationId') operationId: string,
-  ) {
-    return this.conversationDeletion.status(user.sub, id, operationId);
   }
   @Post('message-actions') action(
     @CurrentUser() user: JwtUser,
@@ -137,5 +128,22 @@ export class TelegramCrmChatController {
     );
     response.setHeader('Content-Length', file.data.length);
     response.end(file.data);
+  }
+}
+
+@UseGuards(JwtAuthGuard)
+@Controller('telegram-crm/blocked-chats')
+export class TelegramCrmBlockedChatsController {
+  constructor(private readonly deletion: TelegramCrmConversationDeletion) {}
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  list(@CurrentUser() user: JwtUser) {
+    return this.deletion.blocked(user.sub);
+  }
+  @Post(':id/allow') allow(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+  ) {
+    return this.deletion.allow(user.sub, id);
   }
 }
