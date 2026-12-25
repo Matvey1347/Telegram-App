@@ -446,10 +446,20 @@ it("shows loading while searching buyers and hides results for an earlier search
   fireEvent.change(field, { target: { value: "alice" } });
   expect(screen.getByText("Loading…")).toBeVisible();
   expect(await screen.findByText("Alice Other")).toBeVisible();
+  expect(screen.queryByText("Loading…")).toBeNull();
   fireEvent.change(field, { target: { value: "bob" } });
   expect(screen.queryByText("Alice Other")).toBeNull();
   expect(screen.getByText("Loading…")).toBeVisible();
   await waitFor(() => expect(search).toHaveBeenCalledWith("bob"));
+});
+
+it("stops showing buyer search loading when the search fails", async () => {
+  renderSale({ onSearchAdvertisers: vi.fn().mockRejectedValue(new Error("offline")) });
+  await screen.findByRole("region", { name: "Recent buyers" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "alice" } });
+  expect(screen.getByText("Loading…")).toBeVisible();
+  expect(await screen.findByText(/Could not search clients/)).toBeVisible();
+  expect(screen.queryByText("Loading…")).toBeNull();
 });
 
 it("counts the origin again for another client, but never over a choice made for this one", async () => {
