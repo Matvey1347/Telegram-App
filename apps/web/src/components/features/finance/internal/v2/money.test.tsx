@@ -298,6 +298,7 @@ it("opens all operations for an account after another category was selected", as
   fireEvent.click(within(filters).getByRole("button", { name: "Close" }));
   fireEvent.click(screen.getByRole("button", { name: "Accounts" }));
   fireEvent.click(await screen.findByText("Bank"));
+  fireEvent.click(screen.getByRole("button", { name: /^Account operations/ }));
   await waitFor(() => {
     const params = vi.mocked(transactionsApi.listPage).mock.lastCall?.[0];
     expect(params).toEqual(expect.objectContaining({ accountId: "bank" }));
