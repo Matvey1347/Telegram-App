@@ -49,9 +49,9 @@ const terms = (topDurationMinutesSnapshot: number) => ({
 
 describe('chosenPlacementFormat', () => {
   it('switches between 1/48 and 2/48 without leaving the channel format', async () => {
-    await expect(
-      setup().choose({ topDurationMinutes: 120 }),
-    ).resolves.toEqual(terms(120));
+    await expect(setup().choose({ topDurationMinutes: 120 })).resolves.toEqual(
+      terms(120),
+    );
     await expect(
       setup({ topDurationMinutesSnapshot: 120 }).choose({
         telegramAdProductId: 'format-48',
@@ -74,6 +74,7 @@ describe('chosenPlacementFormat', () => {
     [{ telegramAdProductId: 'format-48' }],
     [{ topDurationMinutes: 60 }],
     [{ telegramAdProductId: 'format-48', topDurationMinutes: null }],
+    [{ feedDurationHours: 24, isPermanent: true }],
   ])('is not an edit when nothing differs: %j', async (dto) => {
     const { choose, findFirst } = setup({ status: 'PUBLISHED' });
     await expect(choose(dto)).resolves.toBeUndefined();
@@ -95,16 +96,80 @@ describe('chosenPlacementFormat', () => {
     ]);
   });
 
-  it('refuses two hours for another format or for no format', async () => {
+  it.each([120, 180, 45])(
+    'takes %s minutes on top for any format',
+    async (top) => {
+      await expect(
+        setup({}, { ...product48, name: '1/72' }).choose({
+          topDurationMinutes: top,
+        }),
+      ).resolves.toEqual(terms(top));
+    },
+  );
+
+  it('takes a feed the channel has no format for, and one hour on top', async () => {
+    const { choose, findFirst } = setup();
     await expect(
-      setup({}, { ...product48, name: '1/72' }).choose({
-        topDurationMinutes: 120,
+      choose({ telegramAdProductId: null, feedDurationHours: 72 }),
+    ).resolves.toEqual({
+      telegramAdProductId: null,
+      topDurationMinutesSnapshot: 60,
+      feedDurationHoursSnapshot: 72,
+      deleteAfterHoursSnapshot: 72,
+      isPermanentSnapshot: false,
+    });
+    expect(findFirst).not.toHaveBeenCalled();
+    await expect(
+      setup().choose({
+        telegramAdProductId: null,
+        isPermanent: true,
+        topDurationMinutes: 180,
       }),
-    ).rejects.toThrow('not sold with that time');
-    await expect(
-      setup().choose({ telegramAdProductId: null, topDurationMinutes: 120 }),
-    ).rejects.toThrow('not sold with that time');
+    ).resolves.toMatchObject({
+      topDurationMinutesSnapshot: 180,
+      feedDurationHoursSnapshot: null,
+      isPermanentSnapshot: true,
+    });
   });
+
+  it.each([
+    [{ feedDurationHours: 72 }, { feedDurationHoursSnapshot: 72 }],
+    [{ topDurationMinutes: 120 }, { feedDurationHoursSnapshot: 48 }],
+    [
+      { isPermanent: true },
+      { feedDurationHoursSnapshot: null, isPermanentSnapshot: true },
+    ],
+  ])(
+    'changes a deal that has no format of the channel: %j',
+    async (dto, expected) => {
+      await expect(
+        setup({
+          telegramAdProductId: null,
+          feedDurationHoursSnapshot: 48,
+          deleteAfterHoursSnapshot: 48,
+          isPermanentSnapshot: false,
+        }).choose(dto),
+      ).resolves.toMatchObject(expected);
+    },
+  );
+
+  it.each([
+    [{ feedDurationHours: 48 }],
+    [{ feedDurationHours: 48, topDurationMinutes: 60, isPermanent: false }],
+  ])(
+    'is not an edit when a deal without a format keeps its terms: %j',
+    async (dto) => {
+      await expect(
+        setup({
+          telegramAdProductId: null,
+          feedDurationHoursSnapshot: 48,
+          deleteAfterHoursSnapshot: 48,
+          isPermanentSnapshot: false,
+          status: 'PUBLISHED',
+        }).choose(dto),
+      ).resolves.toBeUndefined();
+    },
+  );
 
   it.each<[string, Partial<TelegramAdSalePlacement>]>([
     ['published', { publishedAt: new Date() }],
@@ -112,9 +177,9 @@ describe('chosenPlacementFormat', () => {
     ['completed', { status: 'COMPLETED' }],
     ['cancelled', { status: 'CANCELLED' }],
   ])('refuses an ad that is %s', async (_case, data) => {
-    await expect(setup(data).choose({ topDurationMinutes: 120 })).rejects.toThrow(
-      'before the ad is published',
-    );
+    await expect(
+      setup(data).choose({ topDurationMinutes: 120 }),
+    ).rejects.toThrow('before the ad is published');
   });
 });
 

@@ -2858,6 +2858,7 @@ describe('TelegramAdSalesService', () => {
   it.each([
     [undefined, 60],
     [120, 120],
+    [180, 180],
   ])('adds a 1/48 placement asked for with %s minutes on top as %s', async (topDurationMinutes, stored) => {
     const { service, prisma } = createService();
     prisma.telegramAdSale.findFirst.mockResolvedValue(makeSale({ placements: [] }));

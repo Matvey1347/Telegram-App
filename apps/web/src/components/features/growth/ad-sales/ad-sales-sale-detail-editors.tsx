@@ -41,6 +41,8 @@ export type PlacementDraft = {
   minimumPrice: string;
   manualPriceReason: string;
   telegramAdProductId: string;
+  /** Minutes on top; null while the deal has no format. */
+  topDurationMinutes: number | null;
   managedPostId: string;
   telegramPostId: string;
 };

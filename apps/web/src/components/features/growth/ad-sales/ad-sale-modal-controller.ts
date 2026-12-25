@@ -12,7 +12,7 @@ import {
   isValidZonedDateTimeInput,
   sumMoneyAmounts,
 } from "@/lib/features/growth/telegram-ad-sales";
-import { withLongTopFormats } from "./ad-format-choice";
+import { withEveryFeed } from "./ad-format-choice";
 import { payLeadsSummary } from "./pay-leads-model";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 // prettier-ignore
@@ -122,11 +122,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     staleTime: 60_000,
   });
   const productsByChannelId = useMemo(
-    () => withLongTopFormats({
+    () => withEveryFeed({
       ...providedProductsByChannelId,
       ...(modalProductsQuery.data ?? {}),
-    }),
-    [modalProductsQuery.data, providedProductsByChannelId],
+    }, (channelId) => channels.find((channel) => channel.id === channelId)?.adBaseCurrency ?? defaultCurrency),
+    [channels, defaultCurrency, modalProductsQuery.data, providedProductsByChannelId],
   );
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === accountId),
@@ -376,6 +376,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         placements: (externalSale ? [] : placements).map((placement) => ({
           channelId: placement.channelId,
           productId: placement.productId || undefined,
+          topMinutes: placement.topMinutes,
           inventoryOpportunityKey:
             placement.inventoryOpportunityKey ?? undefined,
           scheduledAt: zonedDateTimeToUtc(

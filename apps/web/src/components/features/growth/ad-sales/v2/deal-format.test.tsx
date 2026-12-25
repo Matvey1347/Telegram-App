@@ -31,35 +31,59 @@ function open(...placements: object[]) {
   return { onSave, saved: () => (onSave.mock.lastCall as unknown as [unknown, { placements: object[] }])[1].placements };
 }
 
-it("changes 1/48 to 2/48 and leaves time and price", async () => {
+it("keeps one hour on top until another time is chosen, and leaves time and price", async () => {
   const { saved } = open({});
   expect(chosen()).toEqual(["1/48"]);
-  fireEvent.click(button("2/48"));
-  expect(chosen()).toEqual(["2/48"]);
+  expect(screen.getByText("On top: 1 h")).toBeInTheDocument();
+  fireEvent.click(button("Edit"));
+  fireEvent.click(button("2 h"));
+  expect(chosen()).toEqual(["2/48", "2 h"]);
   fireEvent.click(button("Save changes"));
   await waitFor(() => expect(saved()).toEqual([expect.objectContaining({ id: "news", telegramAdProductId: "f48", topDurationMinutes: 120,
     scheduledAt: "2030-03-01T10:00:00.000Z", agreedPrice: 10 })]));
 });
 
-it("shows a deal sold as 2/48 and changes it to 1/48", async () => {
+it("shows a deal sold as 2/48 and takes it back to one hour", async () => {
   const { saved } = open({ topDurationMinutesSnapshot: 120 });
   expect(chosen()).toEqual(["2/48"]);
-  fireEvent.click(button("1/48"));
-  expect(chosen()).toEqual(["1/48"]);
+  expect(screen.getByText("On top: 2 h")).toBeInTheDocument();
+  fireEvent.click(button("Edit"));
+  fireEvent.click(button("1 h"));
+  expect(chosen()).toEqual(["1/48", "1 h"]);
   fireEvent.click(button("Save changes"));
   await waitFor(() => expect(saved()).toEqual([expect.objectContaining({ telegramAdProductId: "f48", topDurationMinutes: 60 })]));
 });
 
-it("does not offer another format once the ad is published", () => {
+it("takes any number of hours on top", async () => {
+  const { saved } = open({});
+  fireEvent.click(button("Edit"));
+  fireEvent.click(button("Other"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Own number of hours on top" }), { target: { value: "5" } });
+  expect(chosen()).toEqual(["5/48", "Other"]);
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(saved()).toEqual([expect.objectContaining({ telegramAdProductId: "f48", topDurationMinutes: 300 })]));
+});
+
+it("changes the feed to one the channel has no format for, at the same price", async () => {
+  const { saved } = open({});
+  fireEvent.click(button("1/72"));
+  expect(chosen()).toEqual(["1/72"]);
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(saved()).toEqual([expect.objectContaining({ telegramAdProductId: null, feedDurationHours: 72, topDurationMinutes: 60, agreedPrice: 10 })]));
+});
+
+it("does not offer another format or time on top once the ad is published", () => {
   open({ status: "PUBLISHED", publishedAt: "2026-03-01T10:00:00.000Z" });
-  expect(screen.queryByRole("button", { name: "2/48" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "1/72" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   expect(screen.getByText("The format cannot be changed after the ad is published.")).toBeInTheDocument();
 });
 
-it("gives 2/48 to every placement still ahead", async () => {
+it("gives three hours on top to every placement still ahead", async () => {
   const { saved } = open({}, {}, { status: "PUBLISHED", publishedAt: "2026-03-01T10:00:00.000Z" });
   fireEvent.click(button("Date, time or format for all"));
-  fireEvent.click(button("2/48"));
+  fireEvent.click(button("3 h"));
   fireEvent.click(button("Apply to all"));
-  await waitFor(() => expect(saved()).toEqual([expect.objectContaining({ id: "news", topDurationMinutes: 120 }), expect.objectContaining({ id: "city", topDurationMinutes: 120 })]));
+  await waitFor(() => expect(saved()).toEqual([expect.objectContaining({ id: "news", telegramAdProductId: "f48", topDurationMinutes: 180 }),
+    expect.objectContaining({ id: "city", telegramAdProductId: "f48", topDurationMinutes: 180 })]));
 });

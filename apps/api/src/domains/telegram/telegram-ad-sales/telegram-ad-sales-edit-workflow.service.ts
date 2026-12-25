@@ -242,6 +242,8 @@ export class TelegramAdSalesEditWorkflowService {
           manualPriceReason: item.manualPriceReason,
           telegramAdProductId: item.telegramAdProductId,
           topDurationMinutes: item.topDurationMinutes,
+          feedDurationHours: item.feedDurationHours,
+          isPermanent: item.isPermanent,
         },
       );
       report('UPDATE_PLACEMENT', 'Placement price and schedule saved', item.id);

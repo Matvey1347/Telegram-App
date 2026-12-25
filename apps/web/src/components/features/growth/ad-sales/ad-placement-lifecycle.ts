@@ -3,7 +3,6 @@ import type {
   TelegramAdSalePlacement,
 } from "@telegram-system/shared";
 import { formatDateTime } from "@/lib/date-format";
-import { soldWithLongTop } from "./ad-format-choice";
 import { classicDealText, type DealText } from "../use-deal-text";
 
 type LifecyclePlacement = TelegramAdSalePlacement | TelegramAdSaleListPlacement;
@@ -108,8 +107,8 @@ export function placementFormatLabel(placement: LifecyclePlacement, t: DealText 
 }
 
 /**
- * A format in a picker of an existing deal. A deal sold as "3/72" is linked to
- * today's "1/72", so the renamed formats show the hours it was sold with; every
+ * A format in a picker of an existing deal. A deal sold as "2/48" is linked to
+ * today's "1/48", so these two formats show the hours it was sold with; every
  * other format keeps its own name.
  */
 export function placementProductLabel(
@@ -118,8 +117,6 @@ export function placementProductLabel(
 ) {
   if (
     product.id !== placement.telegramAdProductId ||
-    // 2/48 has an option of its own next to 1/48.
-    soldWithLongTop(placement) ||
     !["1/48", "1/72"].includes(product.name.trim())
   )
     return product.name;

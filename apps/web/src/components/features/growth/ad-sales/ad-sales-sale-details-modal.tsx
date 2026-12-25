@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TelegramAdProduct, TelegramAdSale, TelegramAdvertiser } from "@telegram-system/shared";
 import { useDealText } from "../use-deal-text";
 import { canonicalTelegramUsername } from "../crm/crm-client-field";
-import { adFormatRequest, pickFormat, placementFormatId, withLongTopFormats } from "./ad-format-choice";
+import { adFormatRequest, pickFormat, placementFormatId, withEveryFeed } from "./ad-format-choice";
 import { type SaleActionKey } from "./sale-status-actions";
 import { Modal, ModalBackButton } from "@/components/ui/primitives";
 import type { Account, TelegramChannel } from "@/lib/api";
@@ -160,7 +160,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   // Payments whose allocations the user edited by hand; their allocations no longer follow the amount.
   const [explicitAllocationIds, setExplicitAllocationIds] = useState<ReadonlySet<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const productsByChannelId = useMemo(() => withLongTopFormats(props.productsByChannelId), [props.productsByChannelId]);
+  const productsByChannelId = useMemo(() => withEveryFeed(props.productsByChannelId, () => props.sale?.settlementCurrency ?? "",
+    props.sale?.placements.map((placement) => placement.telegramChannelId)), [props.productsByChannelId, props.sale]);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [origin, setOrigin] = useState<TelegramAdSale["origin"]>("DIRECT");
   const [sellerMemberId, setSellerMemberId] = useState("");
@@ -220,6 +221,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         minimumPrice: p.minimumPrice,
         manualPriceReason: p.manualPriceReason ?? "",
         telegramAdProductId: placementFormatId(p),
+        topDurationMinutes: p.topDurationMinutesSnapshot,
         managedPostId: p.managedPostId ?? "",
         telegramPostId: p.telegramPostId ?? "",
       })),
@@ -311,6 +313,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           // What is already out keeps the format it was sold in.
           ...(product && placement && canCancelPlacement(placement)
             ? { telegramAdProductId: pickFormat(placement, product.id, productsByChannelId[placement.telegramChannelId] ?? []) } : {}),
+          ...(changes.topMinutes && placement && canCancelPlacement(placement) ? { topDurationMinutes: changes.topMinutes } : {}),
         };
       });
       setPlacements(nextPlacements);
@@ -333,6 +336,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         placementDraft.date !== channelLocalDateKey(original.scheduledAt, original.timezone) ||
         placementDraft.time !== channelLocalTime(original.scheduledAt, original.timezone) ||
         placementDraft.telegramAdProductId !== placementFormatId(original) ||
+        placementDraft.topDurationMinutes !== original.topDurationMinutesSnapshot ||
         toNumber(placementDraft.agreedPrice) !== toNumber(original.agreedPrice);
   };
   const paymentChanged = (payment: PaymentDraft) => {
@@ -450,7 +454,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             minimumPrice: toNumber(p.minimumPrice),
             currency: original?.currency ?? sale.settlementCurrency,
             manualPriceReason: p.manualPriceReason.trim() || null,
-            ...(original && p.telegramAdProductId !== placementFormatId(original) ? adFormatRequest(p.telegramAdProductId, original) : {}),
+            ...(original && (p.telegramAdProductId !== placementFormatId(original) || p.topDurationMinutes !== original.topDurationMinutesSnapshot)
+              ? adFormatRequest(p.telegramAdProductId, p.topDurationMinutes) : {}),
             ...(managedPostDraft && receivesPost(p.id) ? { managedPostDraft } : {}),
             ...(postAttachment && receivesPost(p.id) ? { postAttachment } : {}),
           };

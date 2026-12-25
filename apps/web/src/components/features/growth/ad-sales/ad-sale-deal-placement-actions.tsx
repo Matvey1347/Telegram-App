@@ -13,6 +13,8 @@ import type { PlacementDraft } from "./ad-sales-sale-detail-editors";
 
 export type AdSaleApplyAllChanges = {
   formatName?: string;
+  /** Minutes on top for every placement still ahead. */
+  topMinutes?: number;
   date?: string;
   time?: string;
   /** Only these placements; every placement without it. */

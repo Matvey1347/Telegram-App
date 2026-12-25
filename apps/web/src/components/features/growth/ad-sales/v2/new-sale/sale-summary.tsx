@@ -7,6 +7,7 @@ import { formatCompactMoney } from "@/lib/features/finance/money";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import type { useI18n } from "@/providers/i18n-provider";
+import { formatLabel } from "../../ad-format-choice";
 import { adSaleOriginOptions } from "../../ad-sale-origin";
 import { payLeadsSummary } from "../../pay-leads-model";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
@@ -45,7 +46,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
       : titles.length > 3 ? t("newSale.andMore", { names: titles.slice(0, 2).join(", "), count: titles.length - 2 }) : titles.join(", ");
   const outings = [...new Set(sale.placements.map(item => [
     `${dayLabel(i18n, item.date, today)} ${item.time}`,
-    adProductLabel(sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? "", i18n.locale === "ru"),
+    adProductLabel(formatLabel(sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? "", item.topMinutes), i18n.locale === "ru"),
   ].filter(Boolean).join(" · ")))];
   const lead = payLeadsSummary(sale.leadPricing.price, { lead: sale.leadPricing.count });
   const account = accounts.find(item => item.id === sale.accountId);

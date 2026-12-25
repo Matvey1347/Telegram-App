@@ -7,6 +7,8 @@ export type SalePlacementDraft = {
   time: string;
   timezone: string;
   productId: string;
+  /** Minutes on top chosen for this sale; without it the format's own (one hour). */
+  topMinutes?: number;
   expectedViews: number | null;
   targetCpm: string;
   recommendedPrice: string;

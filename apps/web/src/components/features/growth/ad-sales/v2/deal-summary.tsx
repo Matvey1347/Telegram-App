@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { workspaceMembersApi } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { memberKeys } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
@@ -24,7 +23,7 @@ import { originIcon } from "./new-sale/sale-summary";
 import { counted, dayLabel } from "./new-sale/shared";
 import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryIcon, SummaryValue } from "./new-sale/summary-value";
 import { PaymentStatus } from "./payment-status";
-import { draftProduct, withDraftTime } from "./placement-draft";
+import { withDraftFormat, withDraftTime } from "./placement-draft";
 import { useMinuteClock } from "./placement-rows";
 import { OverlapWarning } from "./placement-view";
 import { placementStage } from "./placement-stage";
@@ -78,8 +77,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   const states = shown.map((placement) => d(`dealCard.placements.${placementStage(placement)}`));
   const formatOf = (placement: typeof shown[number]) => {
     const draft = drafts.find((item) => item.id === placement.id);
-    const product = draftProduct(placement, draft, props.productsByChannelId);
-    return product ? adProductLabel(product.name, ru) : product === null ? null : placementFormatLabel(placement, d);
+    return placementFormatLabel(withDraftFormat(placement, draft, props.productsByChannelId), d);
   };
   const outings = [...new Set(shown.map((placement) => {
     const day = (at: string | Date) => channelLocalDateKey(at, placement.timezone), at = placement.publishedAt ?? placement.scheduledAt;

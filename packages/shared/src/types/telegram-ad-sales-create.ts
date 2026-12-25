@@ -3,13 +3,12 @@ import type {
   TelegramAdSale,
   TelegramAdSaleReturnType,
 } from "./telegram-ad-sales";
+import type { AdFormatChoice } from "../telegram-ad-format-choice";
 
-export type TelegramAdSaleCheckoutPlacement = {
+export type TelegramAdSaleCheckoutPlacement = AdFormatChoice & {
   telegramChannelId: string;
   telegramChannelNetworkId?: string | null;
   telegramAdProductId?: string | null;
-  /** 120 sells 1/48 as 2/48 (LONG_TOP_AD_FORMAT); without it the format's own time on top. */
-  topDurationMinutes?: number | null;
   inventoryOpportunityKey?: string | null;
   scheduledAt: string;
   timezone: string;
@@ -111,7 +110,8 @@ export type TelegramAdSaleCheckoutWorkflowResponse = {
   failures: TelegramAdSaleCheckoutWorkflowFailure[];
 };
 
-export type TelegramAdSaleEditWorkflowPlacement = {
+/** The format fields are the same choice as at the sale; sent only when the format changes. */
+export type TelegramAdSaleEditWorkflowPlacement = AdFormatChoice & {
   id: string;
   scheduledAt: string;
   timezone: string;
@@ -121,8 +121,6 @@ export type TelegramAdSaleEditWorkflowPlacement = {
   currency: string;
   manualPriceReason?: string | null;
   telegramAdProductId?: string | null;
-  /** The same choice as at the sale; both fields together name the format. */
-  topDurationMinutes?: number | null;
   managedPostId?: string | null;
   managedPostDraft?: TelegramAdSaleCheckoutPlacement["managedPostDraft"];
   postAttachment?: { telegramPostId?: string; telegramPostUrl?: string };

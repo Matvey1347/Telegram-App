@@ -5,9 +5,10 @@ import {
   TelegramAdPlacementStatus,
 } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import type { AdFormatChoice } from '@telegram-system/shared';
 import {
   currentAdSalesProduct,
-  soldAdSalesProduct,
+  soldAdSalesTerms,
 } from './telegram-ad-sales-format-aliases';
 
 const UNPUBLISHED_STATUSES: TelegramAdPlacementStatus[] = [
@@ -42,21 +43,32 @@ export function managedPostDeleteAfterHours(terms: {
 export async function chosenPlacementFormat(
   prisma: Pick<PrismaService, 'telegramAdProduct'>,
   placement: TelegramAdSalePlacement,
-  dto: {
-    telegramAdProductId?: string | null;
-    topDurationMinutes?: number | null;
-  },
+  dto: { telegramAdProductId?: string | null } & AdFormatChoice,
 ) {
   const productId =
     dto.telegramAdProductId === undefined
       ? placement.telegramAdProductId
       : dto.telegramAdProductId || null;
-  if (
-    productId === placement.telegramAdProductId &&
-    (dto.topDurationMinutes == null ||
-      dto.topDurationMinutes === placement.topDurationMinutesSnapshot)
-  )
-    return undefined;
+  const sameFormat = productId === placement.telegramAdProductId;
+  const sameTop =
+    dto.topDurationMinutes == null ||
+    dto.topDurationMinutes === placement.topDurationMinutesSnapshot;
+  // A deal without a format of the channel carries its own feed: an edit that
+  // names none keeps it.
+  const choice: AdFormatChoice =
+    productId || !sameFormat
+      ? dto
+      : {
+          topDurationMinutes:
+            dto.topDurationMinutes ?? placement.topDurationMinutesSnapshot,
+          isPermanent: dto.isPermanent ?? placement.isPermanentSnapshot,
+          feedDurationHours:
+            dto.feedDurationHours ??
+            (dto.isPermanent == null
+              ? placement.feedDurationHoursSnapshot
+              : null),
+        };
+  if (sameFormat && sameTop && productId) return undefined;
   const stored = productId
     ? await prisma.telegramAdProduct.findFirst({
         where: {
@@ -64,18 +76,23 @@ export async function chosenPlacementFormat(
           workspaceId: placement.workspaceId,
           telegramChannelId: placement.telegramChannelId,
           // A format that is off sale can still be the deal's own one.
-          ...(productId === placement.telegramAdProductId
-            ? {}
-            : { isActive: true }),
+          ...(sameFormat ? {} : { isActive: true }),
         },
       })
     : null;
   if (productId && !stored)
     throw new NotFoundException('Telegram ad product not found');
-  const product = soldAdSalesProduct(
+  const terms = soldAdSalesTerms(
     stored && currentAdSalesProduct(stored),
-    dto.topDurationMinutes,
+    choice,
   );
+  if (
+    sameFormat &&
+    terms.topDurationMinutesSnapshot === placement.topDurationMinutesSnapshot &&
+    terms.feedDurationHoursSnapshot === placement.feedDurationHoursSnapshot &&
+    terms.isPermanentSnapshot === placement.isPermanentSnapshot
+  )
+    return undefined;
   if (
     placement.publishedAt ||
     placement.telegramPostId ||
@@ -83,13 +100,7 @@ export async function chosenPlacementFormat(
     !UNPUBLISHED_STATUSES.includes(placement.status)
   )
     throw published();
-  return {
-    telegramAdProductId: product?.id ?? null,
-    topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
-    feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
-    deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
-    isPermanentSnapshot: product?.isPermanent ?? false,
-  };
+  return { telegramAdProductId: stored?.id ?? null, ...terms };
 }
 
 /**
@@ -102,7 +113,10 @@ export async function chosenPlacementFormat(
 export async function moveManagedPostToFormat(
   tx: Prisma.TransactionClient,
   placement: Pick<TelegramAdSalePlacement, 'id' | 'managedPostId'>,
-  format: { deleteAfterHoursSnapshot: number | null; isPermanentSnapshot: boolean },
+  format: {
+    deleteAfterHoursSnapshot: number | null;
+    isPermanentSnapshot: boolean;
+  },
 ) {
   const free = await tx.$queryRaw<unknown[]>`
     SELECT 1 FROM "TelegramAdSalePlacement"

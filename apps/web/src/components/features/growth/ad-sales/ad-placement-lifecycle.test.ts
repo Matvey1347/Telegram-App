@@ -175,10 +175,7 @@ describe("placementProductLabel", () => {
   } as never;
 
   it("shows the hours a deal was sold with instead of the renamed format", () => {
-    const day3 = { ...(sold as object), telegramAdProductId: "format-72", topDurationMinutesSnapshot: 180, feedDurationHoursSnapshot: 72 } as never;
-    expect(placementProductLabel(day3, { id: "format-72", name: "1/72" })).toBe("3/72");
-    // 2/48 is an option of its own, so 1/48 keeps its name next to it.
-    expect(placementProductLabel(sold, { id: "format-48", name: "1/48" })).toBe("1/48");
+    expect(placementProductLabel(sold, { id: "format-48", name: "1/48" })).toBe("2/48");
   });
 
   it("keeps other formats and custom names as they are", () => {

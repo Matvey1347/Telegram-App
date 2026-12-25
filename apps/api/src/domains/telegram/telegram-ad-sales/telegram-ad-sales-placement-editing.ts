@@ -29,7 +29,7 @@ import {
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
 import {
   currentAdSalesProduct,
-  soldAdSalesProduct,
+  soldAdSalesTerms,
 } from './telegram-ad-sales-format-aliases';
 import {
   chosenPlacementFormat,
@@ -74,10 +74,7 @@ export async function addPlacement(
   if (dto.telegramAdProductId && !storedProduct) {
     throw new NotFoundException('Telegram ad product not found');
   }
-  const product = soldAdSalesProduct(
-    storedProduct && currentAdSalesProduct(storedProduct),
-    dto.topDurationMinutes,
-  );
+  const product = storedProduct && currentAdSalesProduct(storedProduct);
   const snapshot = dto.pricingSnapshotId
     ? await operations.prisma.telegramAdPriceSnapshot.findFirst({
         where: {
@@ -125,10 +122,7 @@ export async function addPlacement(
           decimalOrNull(product?.defaultFixedPrice) ??
           decimal(0),
         currency,
-        topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
-        feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
-        deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
-        isPermanentSnapshot: product?.isPermanent ?? false,
+        ...soldAdSalesTerms(product, dto),
         manualPriceReason: dto.manualPriceReason?.trim() || null,
       },
     }));

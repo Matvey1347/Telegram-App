@@ -84,7 +84,7 @@ export function CrmAdSaleLauncher({
             priceAllocation: payload.priceAllocation,
             placements: payload.placements.map((placement) => ({
               telegramChannelId: placement.channelId,
-              ...adFormatRequest(placement.productId),
+              ...adFormatRequest(placement.productId, placement.topMinutes),
               inventoryOpportunityKey: placement.inventoryOpportunityKey,
               scheduledAt: placement.scheduledAt,
               timezone: placement.timezone,

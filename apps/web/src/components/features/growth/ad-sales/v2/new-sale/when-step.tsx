@@ -4,6 +4,7 @@ import { CalendarDays, Clock } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { Chip, StepField, StepFold, StepGroup, StepHint, StepSwitch } from "@/components/ui/v2/step-parts";
+import { AD_DEFAULT_TOP_MINUTES } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date-builder";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
@@ -11,6 +12,8 @@ import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { zoneLabel } from "@/lib/zone-label";
 import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
+import { formatLabel } from "../../ad-format-choice";
+import { TopChoice } from "../top-choice";
 import { PlacementSettings } from "./placement-settings";
 import { dayLabel, shiftDay, type NewSale } from "./shared";
 import { useFreeTimes } from "./use-free-times";
@@ -35,7 +38,11 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onTimePendi
   const dates = [...new Set(sale.placementDates.filter(Boolean))].sort();
   const on = (date?: string) => date ? placements.filter(item => item.date === date) : placements;
   const timeOf = (date?: string) => shared(on(date).map(item => item.time));
-  const formatOf = (date?: string) => shared(on(date).map(item => productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? ""));
+  const productOf = (item: typeof placements[number]) => productsByChannelId[item.channelId]?.find(product => product.id === item.productId);
+  const formatOf = (date?: string) => shared(on(date).map(item => productOf(item)?.name ?? ""));
+  // One hour unless the sale says otherwise; placements that differ show no time until one is chosen for all.
+  const topOf = (date?: string) => Number(shared(on(date).map(item => String(item.topMinutes ?? productOf(item)?.topDurationMinutes ?? AD_DEFAULT_TOP_MINUTES)))) || undefined;
+  const setTop = (topMinutes: number, date?: string) => { onEdit(); sale.setPlacements(current => current.map(item => !date || item.date === date ? { ...item, topMinutes } : item)); };
   const [timesByDay, setTimesByDay] = useState(() => dates.length > 1 && !timeOf());
   const [formatsByDay, setFormatsByDay] = useState(() => dates.length > 1 && !formatOf() && placements.some(item => item.productId));
   const today = channelLocalDateKey(new Date(), timezone);
@@ -83,10 +90,12 @@ export function WhenStep({ sale, channels, timezone, timeTouchedRef, onTimePendi
     return top && feed ? t("newSale.formatHint", { top, feed }) : undefined;
   };
   const formats = (date?: string) => <StepGroup key={`format-${date}`} title={date ? `${t("newSale.format")} · ${dayLabel(i18n, date, today)}` : t("newSale.format")}
-    hint={sale.commonFormats.length ? formatHint(formatOf(date)) : t("newSale.noCommonFormat")}>
+    hint={sale.commonFormats.length ? formatHint(formatLabel(formatOf(date), topOf(date))) : t("newSale.noCommonFormat")}>
     <div className="nx-chips">
-      {sale.commonFormats.map(product => <Chip key={product.id} on={formatOf(date) === product.name} onClick={() => setFormat(product.name, date)}>{adProductLabel(product.name, ru)}</Chip>)}
+      {sale.commonFormats.map(product => <Chip key={product.id} on={formatOf(date) === product.name} onClick={() => setFormat(product.name, date)}>
+        {adProductLabel(formatOf(date) === product.name ? formatLabel(product.name, topOf(date)) : product.name, ru)}</Chip>)}
     </div>
+    {sale.commonFormats.length > 0 && <TopChoice minutes={topOf(date)} onChange={minutes => setTop(minutes, date)} />}
   </StepGroup>;
   const many = dates.length > 1;
   return <>
