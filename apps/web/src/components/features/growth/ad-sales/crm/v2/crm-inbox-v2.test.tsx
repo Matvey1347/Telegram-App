@@ -81,6 +81,13 @@ describe("CrmInbox in the v2 design", () => {
     expect(screen.getByRole("button", { name: "Сохранённые сообщения" })).toBeInTheDocument();
   });
 
+  it("has no Preview in the menu of a chat", async () => {
+    mount();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /Anna/ }));
+    expect(await screen.findByRole("menuitem", { name: "Отметить прочитанным" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Предпросмотр" })).toBeNull();
+  });
+
   it("switches the list with a folder and searches across every status", async () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "VIP 15" }));

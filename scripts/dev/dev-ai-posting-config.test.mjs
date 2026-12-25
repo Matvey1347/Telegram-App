@@ -16,6 +16,7 @@ import {
   persistedLocalSecrets,
   resolveAiPostingPorts,
   scheduledSyncHours,
+  shownSystemBotEnvironment,
 } from "./dev-ai-posting-config.mjs";
 
 test("ports default to a unique pair and honour overrides", () => {
@@ -227,4 +228,34 @@ test("only the owner's stand passes the read-only MTProto accounts on, and the t
   assert.equal(open.CRM_RUNTIME_ENABLED, "true");
   assert.equal(open.TELEGRAM_TRANSPORT_DISABLED, "true");
   assert.equal(open.TELEGRAM_BOT_RUNTIME_ENVIRONMENT, "LOCAL");
+});
+
+test("only the owner's stand shows the production system bot, and never gets its token", () => {
+  const file = {
+    TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID: " workspace-1 ",
+    TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME: " system_bot ",
+    TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:fixture",
+  };
+  const preview = { NEXELOQ_LOCAL_PREVIEW: "1" };
+  const shownSystemBot = shownSystemBotEnvironment(file, preview);
+  assert.deepEqual(shownSystemBot, {
+    TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID: "workspace-1", TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME: "system_bot",
+  });
+  for (const [contents, environment] of [
+    [{ ...file, TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID: "" }, preview],
+    [{ ...file, TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME: "" }, preview],
+    [file, {}],
+    [file, { ...preview, NODE_ENV: "production" }],
+    [file, { ...preview, RAILWAY_ENVIRONMENT: "production" }],
+  ]) assert.deepEqual(shownSystemBotEnvironment(contents, environment), {});
+
+  const common = { ports: { api: 4310, web: 3310 }, databaseUrl: "postgresql://u:p@localhost:5433/x", envFileContents: file, secrets: { jwt: "j", botEncryption: "e" } };
+  assert.equal(aiPostingEnvironment(common).api.TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID, "");
+  const { api, web } = aiPostingEnvironment({ ...common, shownSystemBot });
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID, "workspace-1");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME, "system_bot");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN, "");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_ENVIRONMENT, "");
+  assert.equal(api.TELEGRAM_TRANSPORT_DISABLED, "true");
+  assert.ok(!JSON.stringify([api, web]).includes("123456:fixture"));
 });
