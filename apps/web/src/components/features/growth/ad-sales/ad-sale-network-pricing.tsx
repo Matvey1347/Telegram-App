@@ -203,7 +203,7 @@ export function AdSaleNetworkPricing({
           {!placementCount
             ? tx("Select placements to set the sale total.")
             : quotesReady
-              ? tx("Recommended price (placements: {count}): {total} {currency}", { count: placementCount, total: recommendedTotal.toFixed(2), currency })
+              ? tx(placementCount === 1 ? "Recommended price for {count} placement: {total} {currency}" : "Recommended price for {count} placements: {total} {currency}", { count: placementCount, total: recommendedTotal.toFixed(2), currency })
               : tx("Calculating recommended price…")}
         </p>
       </FormField>

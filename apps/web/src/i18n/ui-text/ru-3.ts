@@ -1,5 +1,4 @@
 const ru: Record<string, string> = {
-  "Edit {name}": "Изменить: {name}",
   "View {count} orders for {name}": "Заказы ({count}): {name}",
   "View paid orders for {name}": "Оплаченные заказы: {name}",
   "View channels purchased by {name}": "Купленные каналы: {name}",
@@ -78,6 +77,8 @@ const ru: Record<string, string> = {
   "Filter by status": "Фильтр по статусу",
   "Turn on to create a post from scratch. Turn off to select an existing published post.": "Включите, чтобы создать пост с нуля. Выключите, чтобы выбрать уже опубликованный пост.",
   "Write your Telegram post…": "Напишите пост для Telegram…",
+  "Recommended price for {count} placement: {total} {currency}": "Рекомендуемая цена (размещений: {count}): {total} {currency}",
+  "Recommended price for {count} placements: {total} {currency}": "Рекомендуемая цена (размещений: {count}): {total} {currency}",
 };
 
 export default ru;

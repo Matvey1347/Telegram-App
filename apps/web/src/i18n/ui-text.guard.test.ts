@@ -49,6 +49,17 @@ function rendered(node: ts.Node) {
   return !ts.isJsxAttribute(parent.parent) || visibleAttribute.test(parent.parent.name.getText());
 }
 
+/** The sentence of a `tx()` call, also when `?:` picks between two. */
+function translated(node: ts.Node) {
+  let child = node;
+  let parent = node.parent;
+  while (ts.isParenthesizedExpression(parent) || (ts.isConditionalExpression(parent) && parent.condition !== child)) {
+    child = parent;
+    parent = parent.parent;
+  }
+  return ts.isCallExpression(parent) && parent.expression.getText() === "tx" && parent.arguments[0] === child;
+}
+
 function scan() {
   const bare: string[] = [];
   const untranslated: string[] = [];
@@ -67,7 +78,7 @@ function scan() {
         const text = node.text;
         const parent = node.parent;
         const isText = (english.test(text) || cyrillic.test(text)) && !notAText.test(text);
-        if (ts.isCallExpression(parent) && parent.expression.getText() === "tx" && parent.arguments[0] === node) {
+        if (translated(node)) {
           if (!ru[text]) untranslated.push(at(node, text));
         } else if (isText && rendered(node) && !chosenByLanguage(node)) {
           bare.push(at(node, text));

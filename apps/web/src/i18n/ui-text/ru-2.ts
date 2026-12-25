@@ -591,7 +591,6 @@ const ru: Record<string, string> = {
   "Completed: {conversations} conversations, {messages} messages.": "Готово: переписок {conversations}, сообщений {messages}.",
   "Scanned {dialogs} dialogs · imported {conversations} conversations and {messages} messages.": "Проверено диалогов: {dialogs} · импортировано переписок {conversations} и сообщений {messages}.",
   "Amount received ({currency})": "Получено ({currency})",
-  "Recommended price (placements: {count}): {total} {currency}": "Рекомендуемая цена (размещений: {count}): {total} {currency}",
   "Actions for {name}": "Действия: {name}",
   "Remove {date}": "Убрать {date}",
   "Time {date}": "Время {date}",
@@ -599,6 +598,7 @@ const ru: Record<string, string> = {
   "Analytics supports up to {count} channels. Open Inventory and reduce the selection.": "Аналитика поддерживает до {count} каналов. Откройте инвентарь и уберите лишние.",
   "Explain {label}": "Пояснение: {label}",
   "{deal} · placements: {count} · {revenue}": "{deal} · размещений: {count} · {revenue}",
+  "Edit {name}": "Изменить: {name}",
 };
 
 export default ru;
