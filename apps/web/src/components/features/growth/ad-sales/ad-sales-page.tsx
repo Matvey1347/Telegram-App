@@ -17,6 +17,7 @@ import { CalendarTab } from "@/components/features/growth/ad-sales/ad-sales-cale
 import { PayLeadsModal } from "@/components/features/growth/ad-sales/pay-leads-modal";
 import { SalesTab } from "@/components/features/growth/ad-sales/ad-sales-sales-tab";
 import { SalesListV2 } from "@/components/features/growth/ad-sales/v2/sales-list-v2";
+import { SellAction } from "@/components/features/growth/ad-sales/v2/sell-action";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { AdSalesKindStats } from "@/components/features/growth/ad-sales/ad-sales-kind-stats";
 import { useAdSalesLifecycleRefresh } from "@/components/features/growth/ad-sales/use-ad-sales-publication-refresh";
@@ -56,7 +57,7 @@ export function AdSalesPage() {
 }
 
 function LegacyAdSalesPage() {
-  const SalesView = useIsV2() ? SalesListV2 : SalesTab;
+  const isV2 = useIsV2(), SalesView = isV2 ? SalesListV2 : SalesTab;
   const displayCurrency = useFinanceValuationCurrency();
   const pathname = useAppPathname();
   const searchParams = useSearchParams();
@@ -588,26 +589,27 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     selectedSaleQuery.data?.id === selectedSaleId
       ? selectedSaleQuery.data
       : null;
+  const openNewSale = () => {
+    setAdSaleSeedSlot(null);
+    setAdSaleModalOpen(true);
+  };
   return (
     <>
       <PageTabHead title="Selling" emoji="💼" color="#0f766e" />
       <PageHeader
         title="Selling"
         subtitle="See every available and booked advertising slot across your Telegram channels."
-        action={
+        action={isV2 ? <SellAction onClick={openNewSale} /> : (
           <div className="flex flex-wrap items-center gap-2">
             <Button
               className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap"
-              onClick={() => {
-                setAdSaleSeedSlot(null);
-                setAdSaleModalOpen(true);
-              }}
+              onClick={openNewSale}
             >
               <Plus size={18} />
               Sell ad
             </Button>
           </div>
-        }
+        )}
       />
 
       <CrmNavigation />
@@ -672,10 +674,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           rates={rates}
           onOpenSale={setSelectedSaleId}
           onPayLeads={() => setPayLeadsOpen(true)}
-          onCreateSale={() => {
-            setAdSaleSeedSlot(null);
-            setAdSaleModalOpen(true);
-          }}
+          onCreateSale={openNewSale}
           onDeleteSale={async (sale) => {
             // One compact alert; the confirmation modal keeps its own loader and stays open on failure.
             await saleAction.run(
