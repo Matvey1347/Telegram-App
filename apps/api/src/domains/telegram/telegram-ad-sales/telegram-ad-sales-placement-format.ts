@@ -27,16 +27,20 @@ const UNPUBLISHED_STATUSES: TelegramAdPlacementStatus[] = [
 
 const published = () =>
   new ConflictException(
-    'The format can only be changed before the ad is published. Reload the deal.',
+    'This can only be changed before the ad is published. Reload the deal.',
   );
 
-/** The format is already saved when Telegram refuses the new time, and the person has to know both. */
-export function formatSavedTimeKept(error: unknown, placementId: string) {
+/** The format, or the new post, is already saved when Telegram refuses the new time, and the person has to know both. */
+export function savedTimeKept(
+  error: unknown,
+  placementId: string,
+  formatSaved: boolean,
+) {
   const reason = error instanceof Error ? error.message : 'unknown error';
   return new HttpException(
     {
-      code: AD_FORMAT_SAVED_TIME_KEPT,
-      message: `The new format is saved, but the publication time stays as it was: ${reason}`,
+      ...(formatSaved ? { code: AD_FORMAT_SAVED_TIME_KEPT } : {}),
+      message: `${formatSaved ? 'The new format is saved' : 'The new post is linked'}, but the publication time stays as it was: ${reason}`,
       params: { reason, placementId },
     },
     error instanceof HttpException ? error.getStatus() : 502,
@@ -142,7 +146,7 @@ export async function chosenPlacementFormat(
   return format;
 }
 
-/** Posts an edit links must be posts of the placement's own channel. */
+/** Posts an edit links must be posts of the placement's own channel. Returns the managed post that replaces the current one. */
 export async function assertOwnPosts(
   prisma: Pick<PrismaService, 'telegramManagedPost' | 'telegramPost'>,
   placement: Pick<
@@ -157,20 +161,26 @@ export async function assertOwnPosts(
       workspaceId: placement.workspaceId,
       telegramChannelId: placement.telegramChannelId,
     },
-    select: { id: true },
   });
-  if (
-    dto.managedPostId &&
-    dto.managedPostId !== placement.managedPostId &&
-    !(await prisma.telegramManagedPost.findFirst(own(dto.managedPostId)))
-  )
+  const replacement =
+    dto.managedPostId && dto.managedPostId !== placement.managedPostId
+      ? await prisma.telegramManagedPost.findFirst({
+          ...own(dto.managedPostId),
+          select: { id: true, status: true, scheduledAt: true },
+        })
+      : undefined;
+  if (replacement === null)
     throw new NotFoundException('Managed post not found');
   if (
     dto.telegramPostId &&
     dto.telegramPostId !== placement.telegramPostId &&
-    !(await prisma.telegramPost.findFirst(own(dto.telegramPostId)))
+    !(await prisma.telegramPost.findFirst({
+      ...own(dto.telegramPostId),
+      select: { id: true },
+    }))
   )
     throw new NotFoundException('Telegram post not found');
+  return replacement;
 }
 
 const SOLD_TERMS = [
@@ -182,8 +192,10 @@ const SOLD_TERMS = [
 ] as const;
 
 /**
- * Call inside the transaction that saves the new terms. The managed post has
- * its own removal time, so it changes together with the deal. Nothing here
+ * Call inside the transaction that saves the new terms or another post: what
+ * the edit was worked out from is checked under the same locks it is saved
+ * under. The managed post has its own removal time, so it changes together with
+ * the deal; a post that is replaced only has to be free. Nothing here
  * waits for a publication or holds it: a row that is being written, or a post
  * that is being sent, refuses the edit instead. "updatedAt" of the post stays,
  * because schedules and sends use it to detect that the post itself changed.
@@ -203,7 +215,9 @@ export async function moveManagedPostToFormat(
   format: Pick<
     PlacementFormat,
     'deleteAfterHoursSnapshot' | 'isPermanentSnapshot'
-  >,
+  > = {},
+  /** The post the placement has after the edit. */
+  managedPostId: string | null = placement.managedPostId,
 ) {
   const [current] = await tx.$queryRaw<(typeof placement)[]>`
     SELECT "updatedAt", "telegramAdProductId", "topDurationMinutesSnapshot",
@@ -222,7 +236,10 @@ export async function moveManagedPostToFormat(
     throw new ConflictException(
       'Ad sale data changed since it was opened. Reload the deal and retry.',
     );
-  if (!placement.managedPostId) return;
+  const postIds = [...new Set([placement.managedPostId, managedPostId])].filter(
+    (id) => id !== null,
+  );
+  if (!postIds.length) return;
   // A change of the top alone keeps the removal time, but is refused all the same once the post is on its way.
   const movesRemoval = 'deleteAfterHoursSnapshot' in format;
   const hours = managedPostDeleteAfterHours({
@@ -232,7 +249,7 @@ export async function moveManagedPostToFormat(
   const free = await tx.$executeRaw`
     WITH free AS (
       SELECT post."id" FROM "TelegramManagedPost" AS post
-      WHERE post."id" = ${placement.managedPostId}
+      WHERE post."id" = ANY(${postIds})
         AND post."workspaceId" = ${placement.workspaceId}
         AND post."telegramChannelId" = ${placement.telegramChannelId}
         AND post."status" IN ('DRAFT', 'SCHEDULED', 'FAILED')
@@ -249,8 +266,9 @@ export async function moveManagedPostToFormat(
       FOR NO KEY UPDATE OF post SKIP LOCKED
     )
     UPDATE "TelegramManagedPost" AS post
-    SET "deleteAfterHours" = CASE WHEN ${movesRemoval}::boolean
+    SET "deleteAfterHours" = CASE WHEN ${movesRemoval}::boolean AND post."id" = ${managedPostId}
       THEN ${hours}::int ELSE post."deleteAfterHours" END
     FROM free WHERE post."id" = free."id"`;
-  if (!free) throw published();
+  // Rolls the whole edit back when any of the posts is on its way.
+  if (free !== postIds.length) throw published();
 }

@@ -68,6 +68,7 @@ run('format of an unpublished placement (real Postgres)', () => {
     placementId: string,
     dto: Parameters<typeof updatePlacement>[4],
     meanwhile?: () => Promise<unknown>,
+    scheduleManagedPost: jest.Mock = jest.fn().mockResolvedValue(undefined),
   ) =>
     updatePlacement(
       {
@@ -81,6 +82,7 @@ run('format of an unpublished placement (real Postgres)', () => {
           return read;
         },
         prisma,
+        telegramManagedPostPublicationService: { scheduleManagedPost },
         invalidateAvailabilityCache: () => undefined,
         mapPlacement: (row: object) => row,
       } as never,
@@ -314,6 +316,107 @@ run('format of an unpublished placement (real Postgres)', () => {
       );
     },
   );
+
+  const later = new Date(Date.now() + 7_200_000);
+  const nextTime = { scheduledAt: later.toISOString() };
+  const nextFormat = { telegramAdProductId: null, feedDurationHours: 48 };
+  const linked = (id: string) =>
+    prisma.telegramAdSalePlacement.findUniqueOrThrow({ where: { id } });
+
+  it.each([
+    ['a time', nextTime, 24],
+    ['a format and a time', { ...nextFormat, ...nextTime }, 48],
+    ['a format', nextFormat, 48],
+  ])(
+    'gives %s to the post that replaces the old one and leaves the old one alone',
+    async (_case, dto, hours) => {
+      const { post: old, placement } = await scheduled();
+      const { post } = await scheduled({ scheduledAt: later });
+      if ('scheduledAt' in dto)
+        await prisma.telegramManagedPost.update({
+          where: { id: post.id },
+          data: { scheduledAt: new Date() },
+        });
+      const schedule = jest.fn().mockResolvedValue(undefined);
+      await edit(
+        placement.id,
+        { managedPostId: post.id, ...dto },
+        undefined,
+        schedule,
+      );
+      expect(schedule.mock.calls).toEqual(
+        'scheduledAt' in dto
+          ? [['user', telegramChannelId, post.id, nextTime]]
+          : [],
+      );
+      await expect(stored(old.id)).resolves.toEqual(old);
+      await expect(stored(post.id)).resolves.toMatchObject({
+        deleteAfterHours: hours,
+      });
+      await expect(linked(placement.id)).resolves.toMatchObject({
+        managedPostId: post.id,
+        scheduledAt: 'scheduledAt' in dto ? later : placement.scheduledAt,
+      });
+    },
+  );
+
+  it.each([
+    ['the old post', 'old'],
+    ['the new post', 'new'],
+  ])(
+    'neither links nor moves another post while %s is being sent',
+    async (_case, busy) => {
+      const claim = {
+        deliveryClaimOwner: 'x',
+        deliveryClaimExpiresAt: new Date(Date.now() + 60_000),
+      };
+      const { post: old, placement } = await scheduled(
+        busy === 'old' ? claim : {},
+      );
+      const { post } = await scheduled(busy === 'new' ? claim : {});
+      const schedule = jest.fn();
+      for (const dto of [nextTime, nextFormat, { ...nextFormat, ...nextTime }])
+        await expect(
+          edit(
+            placement.id,
+            { managedPostId: post.id, ...dto },
+            undefined,
+            schedule,
+          ),
+        ).rejects.toThrow('before the ad is published');
+      expect(schedule).not.toHaveBeenCalled();
+      await expect(stored(old.id)).resolves.toEqual(old);
+      await expect(stored(post.id)).resolves.toEqual(post);
+      await expect(linked(placement.id)).resolves.toEqual(placement);
+    },
+  );
+
+  it('says that the new post is linked and the time is not when Telegram refuses the time', async () => {
+    const { placement } = await scheduled();
+    const { post } = await scheduled();
+    await expect(
+      edit(
+        placement.id,
+        { managedPostId: post.id, ...nextTime },
+        undefined,
+        jest.fn().mockRejectedValue(new Error('Too many')),
+      ),
+    ).rejects.toThrow('The new post is linked, but the publication time stays');
+    await expect(linked(placement.id)).resolves.toMatchObject({
+      managedPostId: post.id,
+      scheduledAt: placement.scheduledAt,
+    });
+  });
+
+  it('removes the post without touching it when a format and no post are sent', async () => {
+    const { post, placement } = await scheduled();
+    await edit(placement.id, { managedPostId: null, ...nextFormat });
+    await expect(stored(post.id)).resolves.toEqual(post);
+    await expect(linked(placement.id)).resolves.toMatchObject({
+      managedPostId: null,
+      deleteAfterHoursSnapshot: 48,
+    });
+  });
 
   it('never changes the removal time of a post of another workspace or channel', async () => {
     const { placement } = await scheduled();

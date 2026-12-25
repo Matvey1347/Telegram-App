@@ -34,9 +34,9 @@ import {
 import {
   assertOwnPosts,
   chosenPlacementFormat,
-  formatSavedTimeKept,
   managedPostDeleteAfterHours,
   moveManagedPostToFormat,
+  savedTimeKept,
 } from './telegram-ad-sales-placement-format';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
@@ -188,7 +188,7 @@ export async function updatePlacement(
   // Validate before any Telegram reschedule. Recheck in the write transaction
   // to reject allocations added concurrently with this financial edit.
   await guardFinance(operations.prisma);
-  await assertOwnPosts(operations.prisma, placement, dto);
+  const replacement = await assertOwnPosts(operations.prisma, placement, dto);
   const format = await chosenPlacementFormat(operations.prisma, placement, dto);
   const freshMissed =
     dto.status === TelegramAdPlacementStatus.MISSED && placement.status !== TelegramAdPlacementStatus.MISSED;
@@ -197,41 +197,51 @@ export async function updatePlacement(
   }
   const nextScheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
   const scheduleChanged = nextScheduledAt.getTime() !== placement.scheduledAt.getTime();
+  const managedPostReplaced =
+    dto.managedPostId !== undefined && (dto.managedPostId || null) !== placement.managedPostId;
+  const telegramPostReplaced =
+    dto.telegramPostId !== undefined && (dto.telegramPostId || null) !== placement.telegramPostId;
+  // The format and the time go to the post the placement has after this edit; a post it loses is left alone.
+  const managedPostId = managedPostReplaced ? dto.managedPostId || null : placement.managedPostId;
+  const managedPost = managedPostReplaced ? replacement : placement.managedPost;
   const managedPostScheduleIsOutOfSync =
-    placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED &&
-    placement.managedPost.scheduledAt?.getTime() !== nextScheduledAt.getTime();
+    managedPost?.status === TelegramManagedPostStatus.SCHEDULED &&
+    managedPost.scheduledAt?.getTime() !== nextScheduledAt.getTime();
   const reschedulesManagedPost =
     !placement.publishedAt &&
-    placement.managedPost?.status !== TelegramManagedPostStatus.PUBLISHED &&
+    managedPost?.status !== TelegramManagedPostStatus.PUBLISHED &&
     dto.scheduledAt !== undefined &&
     // Forms always send the time. A change of the format alone never moves the post in Telegram.
-    (scheduleChanged || (managedPostScheduleIsOutOfSync && !format)) &&
+    (scheduleChanged || (managedPostScheduleIsOutOfSync && (managedPostReplaced || !format))) &&
     (placement.status === TelegramAdPlacementStatus.SCHEDULED ||
-      placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED) &&
-    Boolean(placement.managedPostId);
+      managedPost?.status === TelegramManagedPostStatus.SCHEDULED) &&
+    Boolean(managedPostId);
   if (reschedulesManagedPost && financialChanged) {
     throw new BadRequestException(
       'Save placement price or currency separately before rescheduling a managed post',
     );
   }
-  const managedPostReplaced =
-    dto.managedPostId !== undefined && (dto.managedPostId || null) !== placement.managedPostId;
-  const postLinkChanged =
-    managedPostReplaced ||
-    (dto.telegramPostId !== undefined && (dto.telegramPostId || null) !== placement.telegramPostId);
-  // The format and the time belong to the linked post too: one edit would change the old post and link the new one.
-  if ((postLinkChanged && (format || reschedulesManagedPost)) || (managedPostReplaced && scheduleChanged)) {
-    throw new BadRequestException('Change the linked post separately from the format or publication time');
+  if (telegramPostReplaced && (format || reschedulesManagedPost)) {
+    throw new BadRequestException('Link the published post separately from a new format or publication time');
   }
-  const saveFormat = async (tx: Prisma.TransactionClient) => {
-    if (format && !reschedulesManagedPost) await moveManagedPostToFormat(tx, placement, format);
+  const postLinkChanged = managedPostReplaced || telegramPostReplaced;
+  const link = {
+    ...(postLinkChanged ? clearPlacementCreative : {}),
+    ...(dto.managedPostId === undefined ? {} : { managedPostId }),
+    ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
   };
-  if (reschedulesManagedPost && format) {
-    // Telegram cannot be rolled back, so the format is saved first: an ad that is already
-    // being published refuses the edit here, before its post moves.
+  const checksPosts = Boolean(format) ||
+    (managedPostReplaced && !placement.publishedAt && (scheduleChanged || reschedulesManagedPost));
+  // Telegram cannot be rolled back, so the format and the link are saved first: an ad that is already
+  // being published refuses the edit here, before any post moves.
+  const savedFirst = reschedulesManagedPost && checksPosts;
+  const saveFormat = async (tx: Prisma.TransactionClient) => {
+    if (checksPosts && !savedFirst) await moveManagedPostToFormat(tx, placement, format, managedPostId);
+  };
+  if (savedFirst) {
     await operations.prisma.$transaction(async (tx) => {
-      await moveManagedPostToFormat(tx, placement, format);
-      await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data: format });
+      await moveManagedPostToFormat(tx, placement, format, managedPostId);
+      await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data: { ...format, ...link } });
     });
   }
   if (reschedulesManagedPost) {
@@ -239,11 +249,11 @@ export async function updatePlacement(
       await operations.telegramManagedPostPublicationService.scheduleManagedPost(
         userId,
         placement.telegramChannelId,
-        placement.managedPostId!,
+        managedPostId!,
         { scheduledAt: nextScheduledAt.toISOString() },
       );
     } catch (error) {
-      throw format ? formatSavedTimeKept(error, placementId) : error;
+      throw savedFirst ? savedTimeKept(error, placementId, Boolean(format)) : error;
     }
   }
   const data: Prisma.TelegramAdSalePlacementUpdateInput = {
@@ -254,7 +264,7 @@ export async function updatePlacement(
           scheduledAt: new Date(dto.scheduledAt),
         }),
     ...(reschedulesManagedPost ? { scheduledManagedAt: nextScheduledAt } : {}),
-    ...(reschedulesManagedPost ? {} : format),
+    ...(savedFirst ? {} : { ...format, ...link }),
     ...(scheduleChanged && placement.publishedAt && !placement.deletedAt
       ? {
           plannedDeleteAt: calculateAdPlacementDeleteAt({
@@ -280,9 +290,6 @@ export async function updatePlacement(
     ...(dto.manualPriceReason === undefined
       ? {}
       : { manualPriceReason: dto.manualPriceReason?.trim() || null }),
-    ...(postLinkChanged ? clearPlacementCreative : {}),
-    ...(dto.managedPostId === undefined ? {} : { managedPostId: dto.managedPostId || null }),
-    ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
   };
   let notificationIds: string[] = [];
   const updated = freshMissed

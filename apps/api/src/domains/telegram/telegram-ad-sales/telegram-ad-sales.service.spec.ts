@@ -2342,35 +2342,20 @@ describe('TelegramAdSalesService', () => {
     ).rejects.toThrow(message);
     expect(findFirst).toHaveBeenCalledWith({
       where: { id: 'foreign', workspaceId: 'ws-1', telegramChannelId: 'channel-1' },
-      select: { id: true },
+      select: expect.objectContaining({ id: true }),
     });
     expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['a replacement and a format', { managedPostId: 'post-b', telegramAdProductId: 'format-48' }],
-    ['a replacement and the hours on top', { managedPostId: 'post-b', topDurationMinutes: 120 }],
-    ['a replacement and a time', { managedPostId: 'post-b', scheduledAt: '2099-08-26T12:00:00.000Z' }],
-    ['a replacement, a format and a time', { managedPostId: 'post-b', telegramAdProductId: 'format-48', scheduledAt: '2099-08-26T12:00:00.000Z' }],
-    ['no post any more and a format', { managedPostId: null, telegramAdProductId: 'format-48' }],
-    ['a published post and a format', { telegramPostId: 'post-b', telegramAdProductId: 'format-48' }],
-  ])('never changes the old post of a placement that gets %s in one edit', async (_case, dto) => {
-    const { service, prisma, telegramChannelsService } = createService();
-    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement({
-      status: TelegramAdPlacementStatus.SCHEDULED,
-      managedPostId: 'post-a',
-      scheduledAt: new Date('2099-08-25T12:00:00.000Z'),
-      telegramAdProductId: 'format-24',
-    }));
+  it('refuses a published post and a new format in one edit', async () => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement({ telegramAdProductId: 'format-24' }));
     prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
-    for (const model of ['telegramManagedPost', 'telegramPost'])
-      (prisma as unknown as Record<string, { findFirst: jest.Mock }>)[model].findFirst.mockResolvedValue({ id: 'post-b' });
+    (prisma as unknown as Record<string, { findFirst: jest.Mock }>).telegramPost.findFirst.mockResolvedValue({ id: 'post-b' });
 
     await expect(
-      service.updatePlacement('user-1', 'sale-1', 'placement-1', dto),
-    ).rejects.toThrow('Change the linked post separately');
-    expect(telegramChannelsService.scheduleManagedPost).not.toHaveBeenCalled();
-    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+      service.updatePlacement('user-1', 'sale-1', 'placement-1', { telegramPostId: 'post-b', telegramAdProductId: 'format-48' }),
+    ).rejects.toThrow('Link the published post separately');
     expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
   });
 
