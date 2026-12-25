@@ -98,15 +98,16 @@ rail slides the full menu out. The bar above the page has currency, language and
 `LanguageSwitcher` with `ThemeChoice` inside), refresh, calendar, search, notifications and the
 account.
 
-**Order of the menu** (`sections-v2.ts`): Analytics is its own item right after Overview, and AI is a
-group (Spending, Limits, Agents, AI settings). The classic menu does not change. `/ai/limits` is a
-page only in v2; in classic it leads to `/ai/usage`, which shows the limit itself.
+**Order of the menu** (`sections-v2.ts`): Analytics is its own item right after Overview. AI is
+one item under Operations with no sub-pages: `/ai` has the tabs Spending, Limits, Agents and Settings.
+Scheduled tasks and Trash open from the workspace settings. The classic menu does not change.
+`/ai/limits` is a page only in v2; in classic it leads to `/ai/usage`, which shows the limit itself.
 
 **Notifications:** wide screens keep our side panel at the bell; phones open the big sheet
 (`notifications/v2/notification-sheet.tsx`). Both show the same `NotificationList`.
 
 **Sub-pages:** groups and sections fold; the open section shows its sub-pages in the menu
-(Advertising: campaigns, hypotheses, promo, mutual promotion; also Resources, Posts, CRM).
+(Advertising: campaigns, hypotheses, promo, mutual promotion; also CRM).
 What the user folded by hand is remembered on the device.
 
 **Section tabs** (`section-tabs.tsx`): the same sub-pages above the content as underlined text

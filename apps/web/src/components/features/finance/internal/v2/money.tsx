@@ -63,6 +63,7 @@ export function Money({ model, saleWindow }: { model: FinanceOverview } & Intern
   const openAccount = (account: Account) => {
     model.transactionFilters.setSearch("");
     model.transactionFilters.setType("all");
+    model.transactionFilters.setCategoryId("");
     model.transactionFilters.setAccountId(account.id);
     switchTo("transactions");
   };

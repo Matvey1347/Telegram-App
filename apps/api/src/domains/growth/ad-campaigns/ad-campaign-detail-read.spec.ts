@@ -14,14 +14,15 @@ it.each([false, true])('values detail amounts on the placement date (invite wind
   const prepareHistoricalRateSources = jest.fn().mockResolvedValue(new Map([
     [placementDate.toISOString(), { getRate: () => 41 }],
   ]));
-  const queryRaw = jest.fn().mockResolvedValue([{
+  // With a window the only raw query asks which windows count; without one it reads the history peaks.
+  const queryRaw = jest.fn().mockResolvedValue(windowed ? [{ id: 'window' }] : [{
     adCampaignId: 'campaign', peakJoinedCount: 12, peakRequestedCount: 0, peakTotalAttributed: 12,
   }]);
   const service = new AdCampaignDetailRead(
     {
       adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findFirst },
       adCampaignInviteLinkWindow: {
-        findMany: async () => windowed ? [{ inviteLinkId: 'invite', joinedCount: 6, pendingCount: 0 }] : [],
+        findMany: async () => windowed ? [{ id: 'window', inviteLinkId: 'invite', joinedCount: 6, pendingCount: 0 }] : [],
       },
       telegramInviteLinkMember: { findMany: async () => [] },
       $queryRaw: queryRaw,
@@ -45,5 +46,5 @@ it.each([false, true])('values detail amounts on the placement date (invite wind
   expect(detail.price).toBe(18);
   expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'campaign', workspaceId: 'workspace' } }));
   expect(prepareHistoricalRateSources).toHaveBeenCalledWith('workspace', [placementDate]);
-  expect(queryRaw).toHaveBeenCalledTimes(windowed ? 0 : 1);
+  expect(queryRaw).toHaveBeenCalledTimes(1);
 });

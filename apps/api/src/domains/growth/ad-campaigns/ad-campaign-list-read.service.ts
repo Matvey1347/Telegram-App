@@ -4,6 +4,7 @@ import { applyCreativeBenchmarks, evaluateCreativePerformance } from '../creativ
 import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
+import { loadEffectiveWindowIds } from './ad-campaign-effective-windows';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import {
   createPaginatedResponse,
@@ -110,7 +111,7 @@ const CAMPAIGN_LIST_SELECT = {
       creatorPhotoUrl: true,
     },
   },
-  inviteLinkWindows: { select: { inviteLinkId: true, fromDate: true, currentRequests: true, peakPendingCount: true, timezone: true, joinedCount: true, pendingCount: true, computedAt: true, lastAttemptAt: true, lastAttemptStatus: true, lastAttemptReason: true } },
+  inviteLinkWindows: { select: { id: true, inviteLinkId: true, fromDate: true, currentRequests: true, peakPendingCount: true, timezone: true, joinedCount: true, pendingCount: true, computedAt: true, lastAttemptAt: true, lastAttemptStatus: true, lastAttemptReason: true } },
   advertisingTelegramChannels: {
     select: {
       telegramChannel: {
@@ -227,6 +228,11 @@ export class AdCampaignListReadService {
         this.prisma.adCampaign.count({ where }),
       ]);
     }
+    const effective = await loadEffectiveWindowIds(
+      this.prisma,
+      rows.filter((row) => row.inviteLinkWindows.length).map((row) => row.id),
+    );
+    rows = rows.map((row) => ({ ...row, inviteLinkWindows: row.inviteLinkWindows.filter((window) => effective.has(window.id)) }));
     const [legacyChannels, historySummaries, botShares] = await Promise.all([
       this.resolveLegacyChannels(workspaceId, rows),
       loadCampaignListHistorySummaries(this.prisma, workspaceId, rows),

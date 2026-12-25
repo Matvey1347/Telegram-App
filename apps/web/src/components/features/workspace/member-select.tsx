@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, type ComponentProps, type ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Select } from '@/components/ui/primitives';
 import { workspaceMembersApi } from '@/lib/api';
@@ -15,6 +15,8 @@ export function MemberSelect({
   allowAssignOthers,
   disabled,
   unassignedLabel = "Unassigned",
+  control: Control = Select,
+  ...labels
 }: {
   value?: string | null;
   onChange: (value: string) => void;
@@ -23,6 +25,9 @@ export function MemberSelect({
   allowAssignOthers?: boolean;
   disabled?: boolean;
   unassignedLabel?: string;
+  /** The select of the surrounding design. */
+  control?: ComponentType<Omit<ComponentProps<typeof Select>, 'ref'>>;
+  'aria-label'?: string;
 }) {
   const { workspace } = useAuth();
   const members = useQuery({
@@ -38,7 +43,8 @@ export function MemberSelect({
   }, [current?.id, defaultToCurrent, onChange, value]);
 
   return (
-    <Select
+    <Control
+      {...labels}
       value={value ?? ''}
       onChange={(event) => onChange(event.target.value)}
       disabled={disabled || members.isLoading || !canAssignOthers}
@@ -56,6 +62,6 @@ export function MemberSelect({
           {member.user.name}
         </option>
       ))}
-    </Select>
+    </Control>
   );
 }

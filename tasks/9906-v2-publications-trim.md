@@ -3,7 +3,7 @@ id: 9906
 title: "Новый дизайн: «Публикации Telegram» без лишних кнопок и подписей"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9906
 depends: []
 origin: owner
@@ -24,3 +24,5 @@ estimate: 1
 Приёмка: на `/new` открыть «Публикации» → AI Posting и увидеть список выше; на старом дизайне всё на
 месте. Тесты: `ai-posting-review-v2.test.tsx`, `telegram-posts-header-workflows.test.tsx`.
 В бота из проверки ничего не отправлять.
+
+Реализация влита в PR #2223; проверка сценария на развёрнутом приложении передана проверяющему.

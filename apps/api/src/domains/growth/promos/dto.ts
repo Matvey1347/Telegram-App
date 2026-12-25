@@ -19,6 +19,8 @@ import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-format
 export class CreatePromoDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() telegramChannelId?: string | null;
+  /** CRM client a client promo is made for; null clears it. */
+  @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsString() @MaxLength(160) title!: string;
   @IsOptional() @IsString() @MaxLength(20_000) text?: string;
@@ -44,6 +46,8 @@ export class CreatePromoDto {
 export class UpdatePromoDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() telegramChannelId?: string | null;
+  /** CRM client a client promo is made for; null clears it. */
+  @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsOptional() @IsString() @MaxLength(160) title?: string;
   @IsOptional() @IsString() @MaxLength(20_000) text?: string;
