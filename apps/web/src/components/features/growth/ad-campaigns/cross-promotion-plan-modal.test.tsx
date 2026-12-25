@@ -417,12 +417,15 @@ it.each([["hosted", true], ["direct", false]])(
       .mockResolvedValue(undefined);
     renderDraftPlan(onSubmit, hosted);
     await act(async () => {});
+    const fieldValues = () => Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")).map((field) => field.value);
+    const valuesBefore = fieldValues();
     await waitFor(() => {
       fireEvent.click(submitButton());
       expect(onSubmit).toHaveBeenCalledTimes(1);
     });
     await act(async () => {});
     expect(screen.getByRole("dialog")).toBeVisible();
+    expect(fieldValues()).toEqual(valuesBefore);
     expect(screen.getByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
     expect(submitButton()).toBeEnabled();
     fireEvent.click(submitButton());
