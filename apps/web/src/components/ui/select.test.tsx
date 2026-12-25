@@ -4,9 +4,16 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Select } from "./select";
 describe("shared Select contract", () => {
-  it("shows a whole emoji as the icon of an option", () => {
-    render(<Select aria-label="Plan" defaultValue="main"><option value="main" data-icon-fallback="🗓️">Main</option></Select>);
-    expect(screen.getByRole("button", { name: "Plan" }).textContent).toMatch(/^🗓/u);
+  it.each([
+    ["\u{1F5D3}\uFE0F", "\u{1F5D3}\uFE0F"],
+    ["\u{1F1FA}\u{1F1E6} News", "\u{1F1FA}\u{1F1E6}"],
+    ["\u{1F469}\u200D\u{1F4BB} Alice", "\u{1F469}\u200D\u{1F4BB}"],
+    [" cash", "C"],
+    ["", ""],
+    [" ", ""],
+  ])("shows the whole first character of %j as the icon of an option", (fallback, icon) => {
+    render(<Select aria-label="Plan" defaultValue="main"><option value="main" data-icon-fallback={fallback}>Main</option></Select>);
+    expect(screen.getByRole("button", { name: "Plan" }).textContent).toBe(icon + "Main");
   });
   it("submits the selected value by name, preserves external form ownership and skips disabled controls", async () => {
     const { container } = render(

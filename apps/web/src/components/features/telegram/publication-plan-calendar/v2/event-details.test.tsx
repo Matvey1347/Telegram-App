@@ -51,10 +51,10 @@ it("says the post is ready once every channel has it", () => {
 });
 
 it("hides a zero price and names the broken format", () => {
-  open([{ ...ad("a",true,"0"), payment:"FREE", placement:{ ...placement("a",true), violation:true, reason:"TOP_SHORT" } }]);
+  open([{ ...ad("a",true,"0"), payment:"FREE", placement:{ ...placement("a",true), violation:true, reason:"TOP_SHORT", projectedTopMinutes:20 } }]);
   expect(screen.queryByText("Цена")).toBeNull();
   expect(screen.getByText("бесплатно")).toBeVisible();
-  expect(screen.getByText("топ короче вместо 1 ч")).toBeVisible();
+  expect(screen.getByText("будет в топе 20 мин вместо 1 ч")).toBeVisible();
   expect(screen.getByRole("button",{name:"Перенести"})).toBeVisible();
 });
 
