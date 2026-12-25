@@ -2,6 +2,8 @@ import type { TelegramAdSaleOrigin } from "@telegram-system/shared";
 import { expandAdSaleDateRange } from "@/lib/features/growth/ad-sales-bulk-date-builder";
 import type { SalePlacementDraft } from "./ad-sale-types";
 export type AdSaleModalDraft = {
+  /** The key the sale goes out under; a draft saved on the server carries it to other devices. */
+  checkoutKey?: string;
   leads?: boolean;
   leadPrice?: string;
   leadCount?: string;

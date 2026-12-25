@@ -17,8 +17,8 @@ import type { AdSaleModalProps } from "../../ad-sale-modal-controller";
 export const saleHref = (saleId: string) => `/ad-sales/sales?saleId=${encodeURIComponent(saleId)}`;
 
 /** A deal that is there. Of this form: recorded with other answers, or without its post. Or of an earlier one. */
-export type RecordedDeal = { kind: "changed" | "noPost" | "earlier" | "earlierNoPost"; saleId: string | null; attempt: AdSaleAttempt };
-type SentForm = { draftIds: string[]; savedDraftId?: string; contact: string };
+export type RecordedDeal = { kind: "changed" | "noPost" | "earlier" | "earlierNoPost" | "earlierChanged"; saleId: string | null; attempt: AdSaleAttempt };
+type SentForm = { draftIds: string[]; savedDraftId?: string; draftKey?: string; contact: string };
 
 /** What the seller answered. The price list figures may be counted anew between two presses, and the shares of a total with them. */
 const answers = ({ placements, ...sale }: Parameters<AdSaleModalProps["onSubmit"]>[0]) => ({ ...sale, placements: placements.map(item =>
@@ -33,21 +33,30 @@ const lacksPost = (posts: string[], found: TelegramAdSaleCheckoutAttempt) =>
  */
 export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalProps, "open" | "onSubmit">) {
   const { t } = useI18n(), router = useRouter(), background = useOptionalBackgroundModal(), { pushToast } = useAppToast();
-  const [recorded, setRecorded] = useState<RecordedDeal>();
+  const [recorded, setRecorded] = useState<RecordedDeal[]>([]);
+  const addRecorded = (deal: RecordedDeal) => setRecorded(list => [...list.filter(item => item.attempt.key !== deal.attempt.key), deal]);
   /** The form on the screen; the window keeps it up to date. */
   const formRef = useRef<SentForm>({ draftIds: [], contact: "" });
   const hidden = useRef(false);
   useEffect(() => { hidden.current = Boolean(background && !background.visible); });
 
-  const attemptNow = (workspaceId: string) => adSaleAttemptOf(formRef.current.draftIds, formRef.current.savedDraftId, workspaceId);
+  const attemptNow = (workspaceId: string) =>
+    adSaleAttemptOf(formRef.current.draftIds, formRef.current.savedDraftId, workspaceId, formRef.current.draftKey);
+  /** For a form that was not sent from here: another device or tab may have, and a silent server does not stop the sale. */
+  const look = (key: string, workspaceId: string) => telegramAdSalesApi.findCheckoutAttempt(key, workspaceId).catch(() => undefined);
   const ask = (key: string, workspaceId: string) =>
     telegramAdSalesApi.findCheckoutAttempt(key, workspaceId).catch(() => { throw new Error(t("newSale.noAnswer")); });
 
   const submit: AdSaleModalProps["onSubmit"] = async (payload, workspaceId) => {
     const workspace = workspaceId ?? getAdSaleCheckoutWorkspace();
-    const before = attemptNow(workspace), sent = fingerprint(answers(payload));
+    const sent = fingerprint(answers(payload));
+    const { key, sent: had } = attemptNow(workspace);
+    const earlier = had !== undefined ? await ask(key, workspace) : await look(key, workspace);
+    // Read after the answer: another tab may have sent the sale while the server was answering.
+    const before = attemptNow(workspace);
     const posts = payload.placements.filter(item => item.managedPostDraft).map(item => postTarget(item.channelId, item.scheduledAt));
-    const attempt: AdSaleAttempt = { ...before, sent, posts, contact: formRef.current.contact, told: false, at: Date.now() };
+    const known = before.sent !== undefined, mixed = before.mixed || (known && before.sent !== sent);
+    const attempt: AdSaleAttempt = { ...before, sent, mixed, posts, contact: formRef.current.contact, told: false, at: Date.now() };
     const done = () => {
       saveAdSaleAttempt({ ...attempt, told: true }, workspace);
       clearAdSaleCheckoutAttempt(attempt.key, workspace);
@@ -61,20 +70,22 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
     };
     /** The deal is there with other answers. Its key stays with the form, so no press makes a second one by itself. */
     const changed = (saleId: string | null) => {
-      saveAdSaleAttempt({ ...before, sent: before.sent === sent ? UNKNOWN : before.sent ?? UNKNOWN, told: true }, workspace);
-      setRecorded({ kind: "changed", saleId, attempt });
+      saveAdSaleAttempt({ ...before, mixed, sent: before.sent === sent ? UNKNOWN : before.sent ?? UNKNOWN, told: true }, workspace);
+      addRecorded({ kind: "changed", saleId, attempt });
       return new Error(t("newSale.recordedBefore"));
     };
-    if (before.sent) {
-      const found = await ask(before.key, workspace);
-      if (found.recorded && (before.sent !== sent || !found.placements)) throw changed(found.saleId);
-      if (found.recorded && !lacksPost(posts, found)) return show(found.saleId);
-      // Not recorded, or without its post: the same request records it or finishes the post, never a second deal.
+    if (earlier?.recorded) {
+      if (!earlier.placements || before.mixed || (known && before.sent !== sent)) throw changed(earlier.saleId);
+      if (known && !lacksPost(posts, earlier)) return show(earlier.saleId);
     }
+    // Not recorded, without its post, or sent from elsewhere: the same request records it, finishes the post or is
+    // compared with the deal by the server. It never makes a second one.
+    const foreign = !known && Boolean(earlier?.recorded);
     saveAdSaleAttempt(attempt, workspace);
     setAdSaleCheckoutAttempt(attempt.key, workspace);
     try {
-      const result = await send(before.sent === sent ? payload : { ...payload, rejectReplay: true }, workspaceId);
+      // A first sending, or one with other answers, asks the server to refuse a key that already has a deal.
+      const result = await send(mixed || (!known && !foreign) ? { ...payload, rejectReplay: true } : payload, workspaceId);
       done();
       return result;
     } catch (error) {
@@ -90,16 +101,18 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
         nothingSent();
         throw error;
       }
-      if (code === AD_SALE_CHECKOUT_KEY_USED || !found.placements) throw changed(found.saleId);
+      // Without the server's word on this very request, the deal may hold other answers than the form.
+      const unsure = !(error instanceof AdSalePostFailure) && (mixed || (foreign && !refused));
+      if (code === AD_SALE_CHECKOUT_KEY_USED || !found.placements || unsure) throw changed(found.saleId);
       if (!lacksPost(posts, found)) return show(found.saleId);
-      setRecorded({ kind: "noPost", saleId: found.saleId, attempt });
+      addRecorded({ kind: "noPost", saleId: found.saleId, attempt });
       const reason = error instanceof AdSalePostFailure ? error.reason : refused && error instanceof Error ? error.message : "";
-      throw new Error(t("newSale.postMissing", { reason: reason && ` (${reason})` }));
+      throw new Error(t("newSale.recordedWithoutPost", { reason: reason && ` (${reason})` }));
     }
   };
 
   const onSubmit: AdSaleModalProps["onSubmit"] = async (payload, workspaceId) => {
-    setRecorded(current => current?.kind.startsWith("earlier") ? current : undefined);
+    setRecorded(list => list.filter(item => item.kind.startsWith("earlier")));
     try {
       return await submit(payload, workspaceId);
     } catch (error) {
@@ -120,14 +133,20 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
         if (left || !isAdSaleCheckoutWorkspace(workspace)) return;
         if (!found?.recorded) continue;
         saveAdSaleAttempt({ ...attempt, told: true }, workspace);
-        setRecorded({ kind: lacksPost(attempt.posts ?? [], found) ? "earlierNoPost" : "earlier", saleId: found.saleId, attempt });
+        // Which answers got through is not known when several went out: the draft then stays.
+        const kind = attempt.mixed ? "earlierChanged" : lacksPost(attempt.posts ?? [], found) ? "earlierNoPost" : "earlier";
+        addRecorded({ kind, saleId: found.saleId, attempt });
       }
     })();
     return () => { left = true; };
   }, [open]);
 
   return {
-    onSubmit, formRef, recorded, forget: () => setRecorded(undefined),
+    onSubmit, formRef, recorded, forget: () => setRecorded([]),
+    /** The key a draft goes out under. */
+    keyOf: (draftIds: string[], savedDraftId: string | undefined, draftKey: string | undefined, workspaceId = getAdSaleCheckoutWorkspace()) =>
+      adSaleAttemptOf(draftIds, savedDraftId, workspaceId, draftKey).key,
+    dealExists: async (key: string, workspaceId = getAdSaleCheckoutWorkspace()) => Boolean((await look(key, workspaceId))?.recorded),
     /** The client of the form that was already sent from this draft; undefined when it was not. */
     sentContact: (draftIds: string[], workspaceId = getAdSaleCheckoutWorkspace()) => {
       const attempt = findAdSaleAttempt(draftIds, workspaceId);
@@ -136,16 +155,20 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
     /** Whether an earlier press of this form was recorded. Fails when the server is silent. */
     isRecorded: async (workspaceId = getAdSaleCheckoutWorkspace()) => {
       const attempt = attemptNow(workspaceId);
-      return Boolean(attempt.sent) && (await ask(attempt.key, workspaceId)).recorded;
+      return Boolean((attempt.sent ? await ask(attempt.key, workspaceId) : await look(attempt.key, workspaceId))?.recorded);
     },
     /** Nothing was recorded and the form has to change: its suggested time may move again. The key stays. */
-    release: (workspaceId = getAdSaleCheckoutWorkspace()) => saveAdSaleAttempt({ ...attemptNow(workspaceId), sent: undefined }, workspaceId),
+    release: (workspaceId = getAdSaleCheckoutWorkspace()) => {
+      const attempt = attemptNow(workspaceId);
+      saveAdSaleAttempt({ ...attempt, mixed: attempt.mixed || attempt.sent !== undefined, sent: undefined }, workspaceId);
+    },
     /** The seller says that this is another sale: from now on the form has a key of its own. */
     startAnother: (workspaceId = getAdSaleCheckoutWorkspace()) => {
-      const { key } = attemptNow(workspaceId);
+      const { key } = attemptNow(workspaceId), next = crypto.randomUUID();
       clearAdSaleCheckoutAttempt(key, workspaceId);
-      saveAdSaleAttempt({ key: crypto.randomUUID(), draftIds: formRef.current.draftIds, at: Date.now() }, workspaceId);
-      setRecorded(undefined);
+      saveAdSaleAttempt({ key: next, draftIds: formRef.current.draftIds, at: Date.now() }, workspaceId);
+      setRecorded([]);
+      return next;
     },
   };
 }

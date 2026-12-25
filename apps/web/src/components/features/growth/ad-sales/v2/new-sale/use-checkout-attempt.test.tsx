@@ -43,7 +43,7 @@ beforeEach(() => {
 
 it("opens the deal that was recorded although its answer was lost, and another sale gets a key of its own", async () => {
   const send = sending(lost), result = mount(send);
-  findCheckoutAttempt.mockResolvedValue(found());
+  findCheckoutAttempt.mockResolvedValueOnce(none).mockResolvedValue(found());
   await press(result);
   expect(findCheckoutAttempt).toHaveBeenCalledWith(keys[0], "workspace-1");
   expect(push).toHaveBeenCalledWith("/ad-sales/sales?saleId=sale-1");
@@ -91,9 +91,9 @@ it("sends nothing while the server cannot say what became of the first try", asy
 it.each([["its reason", () => { throw new AdSalePostFailure("1 failed", "The bot is not an admin"); }, "(The bot is not an admin)"], ["a lost answer", lost, "its post is not scheduled. Press"]])(
   "says that the post is missing with %s, and the next press sends the same sale to finish it", async (_, outcome, reason) => {
     const send = sending(outcome), result = mount(send);
-    findCheckoutAttempt.mockResolvedValue(found(false));
+    findCheckoutAttempt.mockResolvedValueOnce(none).mockResolvedValue(found(false));
     await refused(result, reason, withPost);
-    expect(result.current.recorded).toMatchObject({ kind: "noPost", saleId: "sale-1" });
+    expect(result.current.recorded).toMatchObject([{ kind: "noPost", saleId: "sale-1" }]);
     expect(pushToast).not.toHaveBeenCalled();
     await refused(result, reason, withPost);
     expect(send.mock.calls[1][0].rejectReplay).toBeUndefined();
@@ -108,9 +108,9 @@ it("keeps the key after the server refused other answers, until the seller says 
   await waitFor(() => expect(untoldAdSaleAttempts("workspace-1")).toEqual([]));
   for (let count = 0; count < 3; count++) await refused(result, "already recorded with the earlier answers");
   expect(new Set(keys)).toEqual(new Set(["draft-saved-1"]));
-  expect(result.current.recorded).toMatchObject({ kind: "changed", saleId: "sale-1" });
+  expect(result.current.recorded).toMatchObject([{ kind: "changed", saleId: "sale-1" }]);
   act(() => result.current.startAnother());
-  expect(result.current.recorded).toBeUndefined();
+  expect(result.current.recorded).toEqual([]);
   findCheckoutAttempt.mockResolvedValue(none);
   await refused(result, "Refused");
   expect(keys.at(-1)).not.toBe("draft-saved-1");
@@ -118,7 +118,7 @@ it("keeps the key after the server refused other answers, until the seller says 
 
 it("does not name a deal that the member may not open", async () => {
   const result = mount(sending(lost));
-  findCheckoutAttempt.mockResolvedValue({ ...found(), saleId: null });
+  findCheckoutAttempt.mockResolvedValueOnce(none).mockResolvedValue({ ...found(), saleId: null });
   await press(result);
   expect(push).not.toHaveBeenCalled();
   expect(pushToast).toHaveBeenCalledWith("The deal is recorded.", "success");
@@ -129,7 +129,7 @@ it.each([[true, "earlier"], [false, "earlierNoPost"]])("tells once about an earl
   saveAdSaleAttempt(earlier, "workspace-1");
   findCheckoutAttempt.mockResolvedValue(found(ready));
   const result = mount(sending(lost));
-  await waitFor(() => expect(result.current.recorded).toMatchObject({ kind, saleId: "sale-1" }));
+  await waitFor(() => expect(result.current.recorded).toMatchObject([{ kind, saleId: "sale-1" }]));
   expect(untoldAdSaleAttempts("workspace-1")).toEqual([]);
   expect(push).not.toHaveBeenCalled();
 });
@@ -141,7 +141,7 @@ it.each(["closed", "in another workspace"])("drops the answer about an earlier a
   const result = mount(sending(lost));
   if (how === "closed") result.unmount(); else localStorage.setItem("selected-workspace-id", "workspace-2");
   await act(async () => { answer(found()); await Promise.resolve(); });
-  expect(result.current.recorded).toBeUndefined();
+  expect(result.current.recorded).toEqual([]);
   expect(untoldAdSaleAttempts("workspace-1")).toHaveLength(1);
 });
 

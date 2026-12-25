@@ -13,6 +13,8 @@ export type AdSaleAttempt = {
   contact?: string;
   /** Placements that were sent with a post, as `postTarget` names them. */
   posts?: string[];
+  /** A request with other answers may have gone out under the key too: a deal found by it may hold those. */
+  mixed?: boolean;
   /** The seller already knows what became of it. */
   told?: boolean;
   at: number;
@@ -65,11 +67,15 @@ function classicAttempt(workspaceId: string): AdSaleAttempt | undefined {
 export const findAdSaleAttempt = (draftIds: string[], workspaceId: string) =>
   read(workspaceId).findLast(item => item.draftIds.some(id => draftIds.includes(id)));
 
-/** The attempt this form goes out as. A draft saved on the server has the same key on every device. */
-export function adSaleAttemptOf(draftIds: string[], savedDraftId: string | undefined, workspaceId: string): AdSaleAttempt {
+/**
+ * The attempt this form goes out as. Without a stored one the key comes from the draft itself, so two tabs, a later day
+ * and, through the key a saved draft carries (`draftKey`), another device all send the sale under the same key.
+ */
+export function adSaleAttemptOf(draftIds: string[], savedDraftId: string | undefined, workspaceId: string, draftKey?: string): AdSaleAttempt {
   const known = findAdSaleAttempt(draftIds, workspaceId) ?? classicAttempt(workspaceId);
+  const own = savedDraftId ?? draftIds[0];
   return known ? { ...known, draftIds: [...new Set([...known.draftIds, ...draftIds])] }
-    : { key: savedDraftId ? `draft-${savedDraftId}` : crypto.randomUUID(), draftIds, at: Date.now() };
+    : { key: draftKey ?? (own ? `draft-${own}` : crypto.randomUUID()), draftIds, at: Date.now() };
 }
 
 /** Attempts whose outcome the seller has not been told. */

@@ -108,7 +108,7 @@ export type TelegramAdSaleCheckoutAttempt = {
   recorded: boolean;
   /** Null when nothing was recorded or the member may not open the deal. */
   saleId: string | null;
-  /** Only of a deal the member made or may open. */
+  /** Only of a deal the member made and may still open. */
   placements?: { channelId: string; scheduledAt: string; postReady: boolean }[];
 };
 
