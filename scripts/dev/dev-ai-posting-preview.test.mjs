@@ -97,12 +97,14 @@ async function previewFixture() {
 }
 
 test("--status lists conflicting branches apart from the merged ones and exits 2", { concurrency: true }, async () => {
-  const { preview, push, state } = await previewFixture();
+  const { worktree, preview, push, state } = await previewFixture();
   push("feat-ok", "b.txt", "b\n");
   push("feat-bad", "a.txt", "mine\n");
   assert.equal(preview("feat-ok").status, 0);
   assert.equal(preview("feat-bad").status, 0);
   assert.equal(preview("--status").status, 0);
+  // feat-bad is tracked but not on the stand, so a refresh may go on without it.
+  run(worktree, "reset", "--hard", "HEAD~1");
   push("main", "a.txt", "main\n");
   const refresh = preview("--refresh");
   assert.equal(refresh.status, 0, refresh.stderr);
@@ -112,6 +114,24 @@ test("--status lists conflicting branches apart from the merged ones and exits 2
   assert.equal(status.status, 2);
   assert.match(status.stdout, /влито: feat-ok;/u);
   assert.match(status.stdout, /!!! {3}feat-bad: с 20\S+, файлы: a\.txt/u);
+});
+
+test("a kept preview is reported once by --refresh, always by --status, and cleared by --reset", { concurrency: true }, async () => {
+  const { worktree, preview, push, state } = await previewFixture();
+  push("feat-bad", "a.txt", "mine\n");
+  assert.equal(preview("feat-bad").status, 0);
+  const head = run(worktree, "rev-parse", "HEAD");
+  push("main", "a.txt", "main\n");
+  const kept = /!!! ПРЕВЬЮ ОСТАВЛЕНО ПРЕЖНИМ[^]*feat-bad: конфликт с origin\/main \(a\.txt\)/u;
+  assert.match(preview("--refresh").stdout, kept);
+  assert.doesNotMatch(preview("--refresh").stdout, /!!!/u);
+  assert.equal(run(worktree, "rev-parse", "HEAD"), head);
+  const status = preview("--status");
+  assert.equal(status.status, 2);
+  assert.match(status.stdout, kept);
+  assert.equal(preview("--reset").status, 0);
+  assert.equal(state().held, undefined);
+  assert.equal(preview("--status").status, 0);
 });
 
 test("a shared change is rebuilt before success; a failed build stays pending and does not block the next merge", { concurrency: true }, async () => {

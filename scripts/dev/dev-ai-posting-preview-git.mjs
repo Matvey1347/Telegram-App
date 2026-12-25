@@ -72,28 +72,43 @@ export function ensureClean(cwd) {
   if (dirty) throw new Error(`В worktree превью есть незакоммиченные изменения, ничего не тронуто:\n${dirty.split("\n").slice(0, 5).join("\n")}`);
 }
 
-/** Merges `ref` into the preview; a conflict is rolled back and reported, never left half-applied. */
+const isAncestor = (cwd, ref, commit) => git(cwd, ["merge-base", "--is-ancestor", ref, commit], { allowFail: true }).ok;
+const changedFiles = (cwd, from, to) => git(cwd, ["diff", "--name-only", from, to]).out.split("\n").filter(Boolean);
+
+/** Merges `ref` on top of `base` in the object database only: no worktree, index or branch is touched. */
+function planMerge(cwd, base, ref, label) {
+  if (isAncestor(cwd, ref, base)) return { status: "up-to-date", commit: base };
+  const merged = git(cwd, ["merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", base, ref], { allowFail: true });
+  const [tree, ...conflicts] = merged.out.split("\0").filter(Boolean);
+  if (!merged.ok) return { status: "conflict", commit: base, conflicts };
+  const identity = ["-c", "user.name=local-preview", "-c", "user.email=local-preview@localhost"];
+  return { status: "merged", commit: git(cwd, [...identity, "commit-tree", tree, "-p", base, "-p", ref, "-m", `local-preview: ${label}`]).out };
+}
+
+/**
+ * Moves the preview worktree to a finished commit in one step; the hot-reload
+ * stack never sees conflict markers or a half-built preview. `--keep` refuses
+ * to overwrite a file with uncommitted edits and leaves the others alone.
+ */
+function switchTo(cwd, commit) {
+  // A touched but unchanged file (touchApiEntry) must not look edited.
+  git(cwd, ["update-index", "-q", "--refresh"], { allowFail: true });
+  git(cwd, ["reset", "--keep", commit]);
+}
+
+/** Merges `ref` into the preview; on a conflict the preview is not touched and the files are reported. */
 export function mergeRef(cwd, ref, label) {
-  if (git(cwd, ["merge-base", "--is-ancestor", ref, "HEAD"], { allowFail: true }).ok) return { status: "up-to-date", files: [] };
   const before = git(cwd, ["rev-parse", "HEAD"]).out;
-  const merged = git(
-    cwd,
-    ["-c", "user.name=local-preview", "-c", "user.email=local-preview@localhost", "merge", "--no-ff", "--no-edit", "--no-verify", "-m", `local-preview: ${label}`, ref],
-    { allowFail: true },
-  );
-  if (!merged.ok) {
-    const conflicts = git(cwd, ["diff", "--name-only", "--diff-filter=U"], { allowFail: true }).out.split("\n").filter(Boolean);
-    git(cwd, ["merge", "--abort"], { allowFail: true });
-    git(cwd, ["reset", "--hard", before], { allowFail: true });
-    return { status: "conflict", files: [], conflicts };
-  }
-  return { status: "merged", files: git(cwd, ["diff", "--name-only", before, "HEAD"]).out.split("\n").filter(Boolean) };
+  const { status, commit, conflicts } = planMerge(cwd, before, ref, label);
+  if (status === "conflict") return { status, files: [], conflicts };
+  if (status === "merged") switchTo(cwd, commit);
+  return { status, files: changedFiles(cwd, before, commit) };
 }
 
 export function readState(file) {
   try {
     const state = JSON.parse(readFileSync(file, "utf8"));
-    return { refs: Array.isArray(state.refs) ? state.refs : [], ...(state.pending ? { pending: state.pending } : {}) };
+    return { refs: Array.isArray(state.refs) ? state.refs : [], ...(state.pending ? { pending: state.pending } : {}), ...(state.held ? { held: state.held } : {}) };
   } catch {
     return { refs: [] };
   }
@@ -115,12 +130,44 @@ function alreadyInMain(cwd, target, ref) {
   return git(cwd, ["log", "--first-parent", "--format=%s", `${ref}..${MAIN}`]).out.split("\n").some((line) => subject.test(line));
 }
 
+/** Tips merged under this label into `head` since main, newest first. */
+function mergedTips(cwd, head, target) {
+  return git(cwd, ["log", "--first-parent", "--merges", "--format=%P%x09%s", `${MAIN}..${head}`]).out.split("\n")
+    .map((line) => line.split("\t"))
+    .filter(([, subject]) => subject === `local-preview: ${targetLabel(target)}`)
+    .map(([parents]) => parents.split(" ")[1]);
+}
+
 /** The preview holds a version of the branch that was since rewritten (rebase, amend): it can conflict with itself forever. */
-function holdsRewrittenVersion(cwd, { target, ref }) {
-  const merges = git(cwd, ["log", "--first-parent", "--merges", "--format=%P%x09%s", `${MAIN}..HEAD`]).out.split("\n");
-  const last = merges.find((line) => line.split("\t")[1] === `local-preview: ${targetLabel(target)}`);
-  const oldTip = last?.split("\t")[0].split(" ")[1];
-  return Boolean(oldTip) && !git(cwd, ["merge-base", "--is-ancestor", oldTip, ref], { allowFail: true }).ok;
+function holdsRewrittenVersion(cwd, head, { target, ref }) {
+  const [oldTip] = mergedTips(cwd, head, target);
+  return Boolean(oldTip) && !isAncestor(cwd, oldTip, ref);
+}
+
+/** Some version of the branch is visible in `head`, by its own merge or through a branch built on it. */
+const isInPreview = (cwd, head, { target, ref }) => mergedTips(cwd, head, target).length > 0 || Boolean(ref && isAncestor(cwd, ref, head));
+
+/** What a branch lost by a rebuild has to be reconciled with: origin/main first, else the branches merged before it. */
+function blockedBy(cwd, entry, entries) {
+  const label = targetLabel(entry.target);
+  if (!entry.result) return { label, with: [], files: [] };
+  const conflictsWith = (ref) => planMerge(cwd, ref, entry.ref, label).status === "conflict";
+  const others = () => entries.slice(0, entries.indexOf(entry))
+    .filter((other) => other.result && other.result.status !== "conflict" && conflictsWith(other.ref))
+    .map((other) => targetLabel(other.target));
+  return { label, with: conflictsWith(MAIN) ? ["origin/main"] : others(), files: entry.result.conflicts };
+}
+
+/** Loud lines about a preview kept on its previous commit because a rebuild would drop branches from it. */
+export function heldLines({ held }) {
+  if (!held) return [];
+  return [
+    `!!! ПРЕВЬЮ ОСТАВЛЕНО ПРЕЖНИМ с ${held.since}: новый main НЕ подтянут, иначе со стенда пропали бы ветки: ${held.blocked.map((entry) => entry.label).join(", ")}`,
+    ...held.blocked.map((entry) => entry.files.length || entry.with.length
+      ? `!!!   ${entry.label}: конфликт с ${entry.with.join(", ") || "сочетанием origin/main и других веток превью"} (${entry.files.join(", ") || "файлы не определены"})`
+      : `!!!   ${entry.label}: ветку не удалось получить с origin`),
+    "!!! Сведи названные ветки (влей в ветку то, с чем она конфликтует, и разреши конфликт). После этого превью обновится само",
+  ];
 }
 
 /** The target with its conflict marker set (the time of the first conflict is kept) or cleared. */
@@ -136,17 +183,15 @@ export function markConflict({ conflict: previous, ...target }, files, now = new
  * is rebuilt from origin/main plus the tracked branches when main cannot be
  * merged on top of what it holds (typically a squash-merged branch whose later
  * changes differ) or when it holds a rewritten version of a conflicting branch.
+ * A rebuild that would drop a branch from the stand is discarded: the preview
+ * stays on its previous commit (`state.held`) until the branch is reconciled.
+ * Everything is built aside; the worktree only ever moves to the final result.
  */
-export function refreshPreview(cwd, state, { now = new Date() } = {}) {
+export function refreshPreview(cwd, { held, ...state }, { now = new Date() } = {}) {
   git(cwd, ["fetch", "origin", "main"]);
   const notes = [];
   const before = git(cwd, ["rev-parse", "HEAD"]).out;
-  const rebuild = (reason) => {
-    git(cwd, ["reset", "--hard", MAIN]);
-    notes.push(`превью пересобрано с нуля из origin/main (${reason})`);
-  };
-  const mainConflicts = mergeRef(cwd, MAIN, "origin/main").status === "conflict";
-  if (mainConflicts) rebuild("старые слияния конфликтовали с main");
+  const main = git(cwd, ["rev-parse", MAIN]).out;
   const tracked = [];
   for (const target of state.refs) {
     let ref;
@@ -161,14 +206,38 @@ export function refreshPreview(cwd, state, { now = new Date() } = {}) {
     else if (alreadyInMain(cwd, target, ref)) notes.push(`${targetLabel(target)}: уже в main, убрана из списка превью`);
     else tracked.push({ target, ref });
   }
-  const mergeTracked = () => tracked.map((entry) => ({ ...entry, result: entry.ref && mergeRef(cwd, entry.ref, targetLabel(entry.target)) }));
-  let merged = mergeTracked();
-  const rewritten = merged.some((entry) => entry.result?.status === "conflict" && holdsRewrittenVersion(cwd, entry));
-  if (rewritten && !mainConflicts && tracked.every((entry) => entry.ref)) {
-    rebuild("в превью была старая версия переписанной ветки");
-    merged = mergeTracked();
+  const mergeTracked = (base) => {
+    let head = base;
+    const entries = tracked.map((entry) => {
+      const result = entry.ref && planMerge(cwd, head, entry.ref, targetLabel(entry.target));
+      if (result) head = result.commit;
+      return { ...entry, result };
+    });
+    return { head, entries };
+  };
+  const onTop = planMerge(cwd, before, MAIN, "origin/main");
+  let rebuilt = onTop.status === "conflict" ? "старые слияния конфликтовали с main" : null;
+  let plan = mergeTracked(rebuilt ? main : onTop.commit);
+  if (!rebuilt && tracked.every((entry) => entry.ref) &&
+    plan.entries.some((entry) => entry.result.status === "conflict" && holdsRewrittenVersion(cwd, plan.head, entry))) {
+    rebuilt = "в превью была старая версия переписанной ветки";
+    plan = mergeTracked(main);
   }
-  const refs = merged.map(({ target, result }) => {
+  const lost = rebuilt
+    ? plan.entries.filter((entry) => (!entry.result || entry.result.status === "conflict") && isInPreview(cwd, before, entry))
+    : [];
+  if (lost.length) {
+    const blocked = lost.map((entry) => blockedBy(cwd, entry, plan.entries));
+    const next = { ...state, refs: tracked.map(({ target }) => target), held: { since: held?.since ?? now.toISOString(), blocked } };
+    // Reported once per conflict: the same branches against the same counterparts stay silent.
+    const key = (value) => JSON.stringify(value?.blocked.map((entry) => [entry.label, entry.with]));
+    if (key(held) !== key(next.held)) notes.push(...heldLines(next));
+    return { state: next, files: [], notes };
+  }
+  switchTo(cwd, plan.head);
+  if (rebuilt) notes.push(`превью пересобрано с нуля из origin/main (${rebuilt})`);
+  if (held) notes.push("ветки сведены, превью снова обновляется с origin/main");
+  const refs = plan.entries.map(({ target, result }) => {
     if (!result) return target;
     if (result.status === "conflict") {
       if (!target.conflict) notes.push(`${targetLabel(target)}: конфликт (${result.conflicts.join(", ")}), осталась в списке и повторится при каждом обновлении`);
@@ -177,8 +246,7 @@ export function refreshPreview(cwd, state, { now = new Date() } = {}) {
     if (target.conflict) notes.push(`${targetLabel(target)}: конфликт ушёл, ветка снова в превью`);
     return markConflict(target, null);
   });
-  const files = git(cwd, ["diff", "--name-only", before, "HEAD"]).out.split("\n").filter(Boolean);
-  return { state: { ...state, refs }, files, notes };
+  return { state: { ...state, refs }, files: changedFiles(cwd, before, plan.head), notes };
 }
 
 /** Serializes preview commands (an agent's merge and the launcher's periodic refresh). */
