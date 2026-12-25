@@ -37,7 +37,7 @@ const open = async (use: 'login' | 'crm-read', self = OWNER) => {
   await restrictTelegramMtprotoToLocalStand(
     telegram as never,
     telegramMtprotoLocalStandAccess(use, stand)!,
-  );
+  )();
   return telegram;
 };
 
@@ -158,7 +158,7 @@ describe('MTProto on a local stand', () => {
       restrictTelegramMtprotoToLocalStand(
         telegram as never,
         telegramMtprotoLocalStandAccess('crm-read', stand)!,
-      ),
+      )(),
     ).rejects.toThrow(CLOSED);
     expect(telegram.sent).toEqual(['users.GetUsers']);
     await expect(
