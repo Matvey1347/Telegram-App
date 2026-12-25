@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/primitives";
 import { telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { invalidateTelegramNetworkReads } from "@/lib/features/telegram/telegram-channel-cache";
 import { useAppToast } from "@/providers/toast-provider";
 import { NativeMoney } from "@/components/ui/native-money";
 import { TelegramNetworkEconomicsPanel } from "@/components/features/telegram/telegram/telegram-network-economics-panel";
@@ -72,10 +73,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
     }) => telegramChannelNetworksApi.update(id, payload),
     onSuccess: (updated) => {
       queryClient.setQueryData(networkKeys.detail(id), updated);
-      void queryClient.invalidateQueries({
-        queryKey: networkKeys.detail(id), predicate: (query) => query.queryKey.length > 2,
-      });
-      queryClient.invalidateQueries({ queryKey: networkKeys.list() });
+      invalidateTelegramNetworkReads(queryClient, id);
       setFormOpen(false);
       pushToast("Network updated.", "success");
     },
