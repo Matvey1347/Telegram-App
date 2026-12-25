@@ -450,7 +450,8 @@ export class PromosService {
                 imageData:
                   dto.imageData !== undefined
                     ? dto.imageData
-                    : dto.mediaItems !== undefined || dto.imageUrls !== undefined
+                    : dto.mediaItems !== undefined ||
+                        dto.imageUrls !== undefined
                       ? null
                       : existing.imageData,
               })
