@@ -3027,6 +3027,7 @@ model TelegramAdvertiser {
   crossPromotionPlans  CrossPromotionPlan[]
   discoveryCandidates TelegramLeadCandidate[]
   links                TelegramAdvertiserLink[]
+  promos               Promo[]
 
   @@unique([id, workspaceId])
   @@index([workspaceId, stage, updatedAt, id])
@@ -3640,9 +3641,12 @@ model Promo {
   isClient            Boolean     @default(false)
   assignedMemberId    String?
   createdByUserId     String?
+  /// The CRM client a client promo is made for. Optional.
+  advertiserId        String?
 
   workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   telegramChannel   TelegramChannel?    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
+  advertiser        TelegramAdvertiser? @relation(fields: [advertiserId], references: [id], onDelete: SetNull)
   defaultInviteLink TelegramInviteLink? @relation("PromoDefaultInviteLink", fields: [defaultInviteLinkId], references: [id], onDelete: SetNull)
   icon              Icon?               @relation(fields: [iconId], references: [id], onDelete: SetNull)
   assignedMember    WorkspaceMember?    @relation("PromoAssignedMember", fields: [assignedMemberId], references: [id], onDelete: SetNull)
@@ -3659,6 +3663,7 @@ model Promo {
   @@index([workspaceId, isClient, archivedAt])
   @@index([defaultInviteLinkId])
   @@index([iconId])
+  @@index([advertiserId])
 }
 
 model AdCampaignPromo {

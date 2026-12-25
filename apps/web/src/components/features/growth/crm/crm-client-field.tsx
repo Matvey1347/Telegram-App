@@ -63,9 +63,21 @@ export function CrmClientField(props: {
   onSearchAdvertisers: (query: string) => Promise<TelegramAdvertiser[]>;
   resolveExistingOnNewContact?: boolean;
   allowOtherContactMethods?: boolean;
+  /**
+   * Only pick one of the saved clients, and the choice may stay empty: no
+   * "new client" input and no own caption. `label` is the name of the empty
+   * option, the other texts replace the English defaults.
+   */
+  existingOnly?: {
+    emptyLabel: string;
+    searchPlaceholder?: string;
+    hint?: string;
+    searchingLabel?: string;
+  };
 }) {
+  const existingOnly = props.existingOnly;
   const [mode, setMode] = useState<"new" | "existing">(
-    props.selectedAdvertiserId ? "existing" : "new",
+    props.selectedAdvertiserId || existingOnly ? "existing" : "new",
   );
   const [previousSelectedId, setPreviousSelectedId] = useState(
     props.selectedAdvertiserId,
@@ -76,7 +88,7 @@ export function CrmClientField(props: {
 
   if (props.selectedAdvertiserId !== previousSelectedId) {
     setPreviousSelectedId(props.selectedAdvertiserId);
-    setMode(props.selectedAdvertiserId ? "existing" : "new");
+    setMode(props.selectedAdvertiserId || existingOnly ? "existing" : "new");
   }
 
   const {
@@ -186,12 +198,15 @@ export function CrmClientField(props: {
       ? props.selectedClient
       : null;
   const clientOptions = [
+    ...(existingOnly ? [{ value: "", label: existingOnly.emptyLabel }] : []),
     ...(selectedClient
       ? [
           {
             value: selectedClient.id,
             label: selectedClient.displayName,
-            meta: selectedClient.telegramUsername ?? "Existing client",
+            meta:
+              selectedClient.telegramUsername ??
+              (existingOnly ? undefined : "Existing client"),
             icon: (
               <TelegramEntityAvatar
                 imageUrl={selectedClient.photoUrl}
@@ -221,7 +236,9 @@ export function CrmClientField(props: {
 
   return (
     <div className="min-w-0 space-y-1 text-sm">
-      <div className="flex h-7 items-center gap-2">
+      <div
+        className={existingOnly ? "hidden" : "flex h-7 items-center gap-2"}
+      >
         <span className="text-sm text-neutral-300">Client</span>
         <SegmentedControl
           value={mode}
@@ -256,18 +273,26 @@ export function CrmClientField(props: {
           <CustomSelect
             value={props.selectedAdvertiserId ?? ""}
             placeholder={
-              isSearchingClients
-                ? "Loading clients..."
-                : search.trim().length < 2
-                  ? "Type at least 2 characters"
-                  : "Select client"
+              existingOnly
+                ? existingOnly.emptyLabel
+                : isSearchingClients
+                  ? "Loading clients..."
+                  : search.trim().length < 2
+                    ? "Type at least 2 characters"
+                    : "Select client"
             }
             options={clientOptions}
             loading={isSearchingClients}
-            loadingLabel="Searching clients…"
+            loadingLabel={existingOnly?.searchingLabel ?? "Searching clients…"}
             onSearchChange={setSearch}
-            searchPlaceholder="Search all clients"
+            searchPlaceholder={
+              existingOnly?.searchPlaceholder ?? "Search all clients"
+            }
             onChange={(id) => {
+              if (!id) {
+                props.onSelect(null);
+                return;
+              }
               if (id === selectedClient?.id) {
                 props.onSelect({
                   id: selectedClient.id,
@@ -288,6 +313,9 @@ export function CrmClientField(props: {
           />
         )}
       </div>
+      {existingOnly?.hint ? (
+        <p className="text-xs text-neutral-500">{existingOnly.hint}</p>
+      ) : null}
       {invalidUsername ? (
         <p className="text-xs text-red-400">
           Telegram username must contain 5–32 letters, numbers, or underscores
