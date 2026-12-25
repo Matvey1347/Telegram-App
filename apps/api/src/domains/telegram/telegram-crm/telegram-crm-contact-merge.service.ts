@@ -193,6 +193,13 @@ export class TelegramCrmContactMergeService {
           data: { advertiserId: targetContactId },
         }),
       );
+      await move(
+        'promos',
+        tx.promo.updateMany({
+          where: { workspaceId, advertiserId: sourceContactId },
+          data: { advertiserId: targetContactId },
+        }),
+      );
       if (tx.crossPromotionPlan)
         await move(
           'crossPromotionPlans',

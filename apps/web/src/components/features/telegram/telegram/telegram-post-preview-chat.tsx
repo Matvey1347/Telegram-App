@@ -10,11 +10,14 @@ export function TelegramPreviewChat({
   channelTitle,
   channelPhotoUrl,
   compact = false,
+  header,
   children,
 }: {
   channelTitle: string;
   channelPhotoUrl?: string | null;
   compact?: boolean;
+  /** Replaces the channel pill, e.g. with a card's own title row. */
+  header?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -22,20 +25,22 @@ export function TelegramPreviewChat({
     <div
       className={`telegram-preview-wallpaper overflow-hidden rounded-xl ${compact ? "p-2.5" : "min-h-[460px] p-3"}`}
     >
-      <div className="telegram-preview-header mx-auto flex w-fit max-w-full items-center gap-2 rounded-full py-1 pl-1 pr-4">
-        <TelegramEntityAvatar
-          imageUrl={channelPhotoUrl}
-          kind="channel"
-          alt={channelTitle}
-          size="sm"
-        />
-        <div className="min-w-0 leading-tight">
-          <p className="truncate text-sm font-semibold">{channelTitle}</p>
-          <small className="block text-xs">
-            {t("telegram.posts.editorComponents.preview.channel")}
-          </small>
+      {header ?? (
+        <div className="telegram-preview-header mx-auto flex w-fit max-w-full items-center gap-2 rounded-full py-1 pl-1 pr-4">
+          <TelegramEntityAvatar
+            imageUrl={channelPhotoUrl}
+            kind="channel"
+            alt={channelTitle}
+            size="sm"
+          />
+          <div className="min-w-0 leading-tight">
+            <p className="truncate text-sm font-semibold">{channelTitle}</p>
+            <small className="block text-xs">
+              {t("telegram.posts.editorComponents.preview.channel")}
+            </small>
+          </div>
         </div>
-      </div>
+      )}
       <div className={compact ? "pt-2.5" : "pt-4"}>{children}</div>
     </div>
   );

@@ -262,10 +262,6 @@ describe("PromoFormModal", () => {
       </QueryClientProvider>,
     );
     expect(screen.queryByText("Invite link")).not.toBeInTheDocument();
-    await userEvent.click(
-      screen.getByRole("button", { name: "No channel" }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "C Channel" }));
     await userEvent.type(
       screen.getByPlaceholderText("Promo title"),
       "Client creative",
@@ -297,8 +293,16 @@ describe("PromoFormModal", () => {
         />
       </QueryClientProvider>,
     );
-    expect(screen.getByText("Channel")).toBeVisible();
-    expect(screen.getByText("Channel").parentElement).not.toHaveTextContent("*");
+    // A client promo is for the client's channels: ours is not asked for,
+    // and the client itself is optional.
+    expect(screen.queryByText("Channel")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "No channel" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No client" })).toBeVisible();
+    expect(
+      screen.getAllByText("Client")[0].parentElement,
+    ).not.toHaveTextContent("*");
     expect(screen.getByText("Internal title").parentElement).toHaveTextContent(
       "*",
     );
@@ -312,13 +316,14 @@ describe("PromoFormModal", () => {
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
         telegramChannelId: null,
+        advertiserId: null,
         isClient: true,
         title: "Client without channel",
       }),
     );
   });
 
-  it("clears the channel of an existing promo through the No channel option", async () => {
+  it("keeps the channel of a client promo saved with one before the field was removed", async () => {
     const onSubmit = vi.fn();
     render(
       <QueryClientProvider
@@ -345,11 +350,15 @@ describe("PromoFormModal", () => {
         />
       </QueryClientProvider>,
     );
-    await userEvent.click(screen.getByRole("button", { name: /Channel/ }));
-    await userEvent.click(screen.getByRole("button", { name: "No channel" }));
+    expect(
+      screen.queryByRole("button", { name: /Channel/ }),
+    ).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save promo" }));
     expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ telegramChannelId: null }),
+      expect.objectContaining({
+        telegramChannelId: "channel-1",
+        advertiserId: null,
+      }),
     );
   });
 

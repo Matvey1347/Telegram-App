@@ -6,8 +6,16 @@ import {
 import type { Promo } from "@/lib/api";
 import type { ReusablePromoPost } from "./promo-invite-template";
 
+/** The client of a client promo, as much of it as the form has to show. */
+export type PromoClient = {
+  id: string;
+  displayName: string;
+  photoUrl?: string | null;
+};
+
 export type PromoFormPayload = {
   telegramChannelId?: string | null;
+  advertiserId?: string | null;
   assignedMemberId?: string | null;
   iconId?: string | null;
   title: string;
@@ -25,6 +33,7 @@ export type PromoModalDraft = {
   iconId: string | null;
   assignedMemberId: string | null;
   channelId: string;
+  client?: PromoClient | null;
   isClient: boolean;
   title: string;
   post: ReusablePromoPost;
@@ -41,6 +50,7 @@ export const emptyPromoModalDraft = (isClient = false): PromoModalDraft => ({
   iconId: null,
   assignedMemberId: null,
   channelId: "",
+  client: null,
   isClient,
   title: "",
   post: emptyPromoPost(),
@@ -52,8 +62,29 @@ export function isMeaningfulPromoModalDraft(draft: PromoModalDraft) {
     draft.iconId ||
     draft.assignedMemberId ||
     draft.channelId ||
+    draft.client ||
     hasPromoPostContent(draft.post),
   );
+}
+
+/**
+ * A client promo is made for the client's channels, so it gets none of ours.
+ * One saved as a client promo with a channel before that rule keeps it.
+ */
+export function promoPayloadOwner(input: {
+  isClient: boolean;
+  channelId: string;
+  client: PromoClient | null;
+  initial?: Pick<Promo, "isClient" | "telegramChannelId">;
+}) {
+  if (!input.isClient)
+    return { telegramChannelId: input.channelId || null, advertiserId: null };
+  return {
+    telegramChannelId: input.initial?.isClient
+      ? (input.initial.telegramChannelId ?? null)
+      : null,
+    advertiserId: input.client?.id ?? null,
+  };
 }
 
 export function postFromPromo(promo?: Promo): ReusablePromoPost {
@@ -96,6 +127,7 @@ export function normalizePromoModalDraft(
     iconId: draft.iconId ?? null,
     assignedMemberId: draft.assignedMemberId ?? null,
     channelId: draft.channelId ?? "",
+    client: draft.client?.id ? draft.client : null,
     isClient: draft.isClient === true,
     title: draft.title,
     post: {
