@@ -127,7 +127,7 @@ integration('A ready draft takes the time of a scheduled post', () => {
     const queue = [{ id: '812', date: at.toISOString(), text: 'Text of old' }];
     const history: Array<{ id: string; text: string; date: string }> = [];
     const mtproto = {
-      getScheduledHistory: () => Promise.resolve([...queue]),
+      getScheduledHistory: jest.fn(() => Promise.resolve([...queue])),
       getManagedPostMessages: () =>
         Promise.resolve({
           recentPublishedComplete: true,
@@ -205,6 +205,7 @@ integration('A ready draft takes the time of a scheduled post', () => {
     return {
       queue,
       history,
+      readQueue: mtproto.getScheduledHistory,
       botApi,
       /** The ordinary publication pass at this moment, until `done`. */
       pass: async (now: Date, done: () => Promise<boolean>) => {
@@ -236,9 +237,47 @@ integration('A ready draft takes the time of a scheduled post', () => {
       'telegram.managed_posts.publish_due',
     );
 
+  /** An imported channel message that a paid placement is linked to. */
+  async function placementWithMessage(telegramMessageId: string) {
+    const post = await db.telegramPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        telegramMessageId,
+        postDate: at,
+      },
+    });
+    const sale = await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserName: 'Fixture',
+        settlementCurrency: 'USD',
+      },
+    });
+    await db.telegramAdSalePlacement.create({
+      data: {
+        workspaceId,
+        telegramAdSaleId: sale.id,
+        telegramChannelId: channelId,
+        telegramPostId: post.id,
+        scheduledAt: at,
+        timezone: 'UTC',
+        pricingMode: 'MANUAL',
+        expectedViews: 1,
+        recommendedPrice: 1,
+        minimumPrice: 1,
+        agreedPrice: 1,
+        currency: 'USD',
+      },
+    });
+  }
+
   /** The API process dies at Telegram's delete: nothing after it ever runs. */
-  async function crashed(deletedInTelegram: boolean) {
-    const old = await create('old', native);
+  async function crashed(deletedInTelegram: boolean, when = at) {
+    const old = await create('old', {
+      ...native,
+      scheduledAt: when,
+    });
     const draft = await create('draft');
     let died = () => {};
     const death = new Promise<void>((resolve) => (died = resolve));
@@ -247,7 +286,8 @@ integration('A ready draft takes the time of a scheduled post', () => {
       died();
       return new Promise(() => undefined);
     });
-    void run.replace(old, draft);
+    run.queue[0].date = when.toISOString();
+    void run.replace(old, draft, when);
     await death;
     const lease = (await read(old.id)).deliveryNextAttemptAt!;
     // The next process knows when to look, without a person.
@@ -499,6 +539,128 @@ integration('A ready draft takes the time of a scheduled post', () => {
       expect((await read(draft.id)).status).toBe('DRAFT');
     },
   );
+
+  it('takes a part of an album for neither the post nor its absence', async () => {
+    const { old, pass, lease, queue, botApi } = await crashed(true);
+    await db.telegramManagedPost.update({
+      where: { id: old.id },
+      data: { telegramScheduledMessageIds: ['812', '813'] },
+    });
+    queue.push({ id: '813', date: at.toISOString(), text: '' });
+    await pass(lease, async () => Boolean((await read(old.id)).lastError));
+    expect(await read(old.id)).toMatchObject({
+      status: 'SCHEDULED',
+      scheduleMode: 'TELEGRAM_NATIVE',
+      deliveryClaimOwner: expect.stringContaining('native-cancel') as string,
+      lastError: expect.stringContaining('REPLACEMENT_UNCONFIRMED') as string,
+    });
+    expect(botApi).not.toHaveBeenCalled();
+  });
+
+  it.each(['a paid placement', 'a send of another post'])(
+    'does not take the same text of %s for this post',
+    async (owner) => {
+      const { old, pass, lease, history, botApi } = await crashed(true);
+      history.push({ id: '900', text: 'Text of old', date: at.toISOString() });
+      if (owner === 'a paid placement') await placementWithMessage('900');
+      else {
+        const another = await create('another');
+        await db.telegramManagedPostSendOperation.create({
+          data: {
+            postId: another.id,
+            workspaceId,
+            channelId,
+            sourceType: 'BOT',
+            sourceId: 'bot',
+            ordinal: 0,
+            payloadHash: 'fixture',
+            status: 'ACKED',
+            messageIds: ['900'],
+          },
+        });
+      }
+      await pass(lease, async () => Boolean((await read(old.id)).lastError));
+      expect(await read(old.id)).toMatchObject({
+        status: 'SCHEDULED',
+        deliveryClaimOwner: expect.stringContaining('native-cancel') as string,
+        lastError: expect.stringContaining('REPLACEMENT_UNCONFIRMED') as string,
+      });
+      expect(botApi).not.toHaveBeenCalled();
+    },
+  );
+
+  const day = () => new Date(Math.floor(Date.now() / 1000) * 1000 + 86_400_000);
+  const looked = (id: string, before: Date) => async () =>
+    +((await read(id)).deliveryNextAttemptAt ?? 0) !== +before;
+
+  it('reads Telegram about a hundred times, not thousands, for a post a day ahead', async () => {
+    const when = day();
+    const { old, pass, queue, readQueue } = await crashed(true, when);
+    queue.push({ id: '900', text: 'Text of old, longer', date: '' });
+    readQueue.mockClear();
+    let row = await read(old.id);
+    const looks: number[] = [];
+    while (row.status === 'SCHEDULED') {
+      const next = row.deliveryNextAttemptAt!;
+      looks.push(+next);
+      // The attempt first takes its own lease, then saves the next look.
+      await pass(next, async () => {
+        const seen = await read(old.id);
+        return (
+          seen.status !== 'SCHEDULED' ||
+          (Boolean(seen.lastError) &&
+            (await looked(old.id, next)()) &&
+            +seen.deliveryNextAttemptAt! !== +next + 90_000)
+        );
+      });
+      row = await read(old.id);
+      expect(looks.length).toBeLessThan(200);
+    }
+    expect(readQueue).toHaveBeenCalledTimes(looks.length);
+    expect(looks.length).toBeGreaterThan(100);
+    expect(looks.length).toBeLessThan(150);
+    // Near its time the post is looked at often again.
+    const near = looks.filter((look) => look >= +when - 10 * 60_000);
+    expect(near[1] - near[0]).toBe(30_000);
+    expect(looks.at(-1)).toBeGreaterThanOrEqual(+when + 10 * 60_000);
+  }, 60_000);
+
+  it('does not read with an account until its flood wait ends', async () => {
+    const when = day();
+    const { old, pass, lease, readQueue } = await crashed(true, when);
+    const copy: Partial<Row> = await read(old.id);
+    delete copy.id;
+    delete copy.createdAt;
+    delete copy.updatedAt;
+    // Another interrupted post of the same account, due at the same look.
+    const second = await create('second', {
+      ...(copy as Schedule),
+      title: 'second',
+      telegramScheduledMessageIds: ['850'],
+    });
+    readQueue.mockClear();
+    readQueue.mockRejectedValueOnce(
+      Object.assign(new Error('FLOOD_WAIT_3600'), { seconds: 3600 }),
+    );
+    const settled = async () => {
+      const rows = [await read(old.id), await read(second.id)];
+      return rows.every(({ lastError }) => lastError);
+    };
+    await pass(lease, settled);
+    expect(readQueue).toHaveBeenCalledTimes(1);
+    const until = +lease + 3_600_000;
+    for (const { id } of [old, second])
+      expect(+(await read(id)).deliveryNextAttemptAt!).toBeGreaterThanOrEqual(
+        until,
+      );
+    await pass(new Date(until - 1_000), () => tick().then(() => false));
+    expect(readQueue).toHaveBeenCalledTimes(1);
+    await pass(
+      new Date(until + 5_000),
+      async () => (await read(old.id)).scheduleMode === 'LOCAL',
+    );
+    expect((await read(old.id)).scheduleMode).toBe('LOCAL');
+  });
 
   it.each([1_000, 61_000, 5 * 60_000])(
     'leaves an unconfirmed post to a person %i ms after its time',

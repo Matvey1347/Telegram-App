@@ -113,13 +113,19 @@ itself in the queue, or the same content published or queued for the same second
 under another ID, stays Telegram's, and the claim is released. The draft stays a
 draft.
 
-Anything else proves nothing: a merely similar message, an unreadable account or
-history, or absence read from 15 seconds before the time on (a message may have
-left the queue and not be in the history yet; nothing we know excludes it). The
-claim then stays, nothing is sent, the post shows `REPLACEMENT_UNCONFIRMED`, and
-Telegram is read again every 30 seconds. Ten minutes after the time the post
-becomes an ordinary `NATIVE_SCHEDULE_MISSING` failure: the overdue report goes
-out, and a person restores it (the restore checks Telegram first) or deletes it.
+Anything else proves nothing: a merely similar message, the same text already
+recorded for a placement or for a send of another post, a part of an album, an
+unreadable account or history, or absence read from 15 seconds before the time on
+(a message may have left the queue and not be in the history yet; nothing we know
+excludes it). The claim then stays, nothing is sent and the post shows
+`REPLACEMENT_UNCONFIRMED`. Telegram is read again every 30 seconds for the first
+5 minutes, then every 15 minutes, and every 30 seconds again from 10 minutes
+before the time: about 140 reads for a post a day ahead. After a flood wait the
+account reads nothing for these posts until the wait ends. Ten minutes after the
+time the post becomes an ordinary `NATIVE_SCHEDULE_MISSING` failure: the overdue
+report goes out, and a person restores it (the restore checks Telegram first) or
+deletes it. A message with the same text that is recorded nowhere is taken for
+this post.
 The recovery reads run beside the
 publication pass and never hold it. The same crash in a plain return to drafts
 or a bot conversion is still finished by a person.

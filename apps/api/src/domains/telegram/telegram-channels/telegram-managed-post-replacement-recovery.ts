@@ -2,6 +2,7 @@ import type { Logger } from '@nestjs/common';
 import { Prisma, type TelegramManagedPost } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+import { telegramFloodWaitMs } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
 import { telegramReadFailureClass } from '@api/telegram/shared/mtproto/telegram-read-failure-class';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import type { PrismaService } from '../../../prisma/prisma.service';
@@ -21,7 +22,11 @@ import {
  * meets a delete that is still running.
  */
 const LEASE_MS = 90_000;
+/** An unclear post is read often right after the interruption and near its time. */
 const RETRY_MS = 30_000;
+const FAST_RETRY_MS = 5 * 60_000;
+const SLOW_RETRY_MS = 15 * 60_000;
+const NEAR_TIME_MS = 10 * 60_000;
 /**
  * Read this close to the time or later, an absent message may be going out: it
  * can have left the queue and not be in the history yet.
@@ -106,27 +111,66 @@ export async function recoverInterruptedReplacements(deps: Dependencies) {
     orderBy: { scheduledAt: 'asc' },
     take: 25,
   });
+  // One account reads for one post at a time, so its flood wait stops the rest.
+  const bySender = new Map<string | null, Interrupted[]>();
+  for (const post of posts)
+    bySender.set(post.sourceId, [...(bySender.get(post.sourceId) ?? []), post]);
   await Promise.all(
-    posts.map((post) =>
-      recover(deps, post).catch((error) =>
-        // The class only: the exception text can carry session material.
-        deps.logger.warn(
-          `Interrupted replacement of post ${post.id} is not resolved yet: class=${telegramReadFailureClass(error)}`,
-        ),
-      ),
-    ),
+    [...bySender.values()].map(async (sent) => {
+      for (const post of sent)
+        await recover(deps, post).catch((error) =>
+          // The class only: the exception text can carry session material.
+          deps.logger.warn(
+            `Interrupted replacement of post ${post.id} is not resolved yet: class=${telegramReadFailureClass(error)}`,
+          ),
+        );
+    }),
   );
   if (posts.length)
     notifyScheduledTaskDueWorkChanged('telegram.managed_posts.publish_due');
 }
 
+type Intent = {
+  sourceId: string;
+  startedAt: string;
+  /** Telegram asked the original account to wait until then. */
+  floodUntil?: string;
+};
+
+/** The latest flood wait saved on any interrupted post of this account. */
+async function senderFloodUntil(prisma: PrismaService, post: Interrupted) {
+  const held = await prisma.telegramManagedPost.findMany({
+    where: { ...interruptedReplacementWhere, sourceId: post.sourceId },
+    select: { botApiConversionIntent: true },
+  });
+  return Math.max(
+    ...held.map(({ botApiConversionIntent }) =>
+      Date.parse((botApiConversionIntent as Intent).floodUntil ?? '1970'),
+    ),
+    0,
+  );
+}
+
+function nextLookAt(startedAt: number, scheduledAt: number, floodUntil = 0) {
+  const now = Date.now();
+  const near = scheduledAt - NEAR_TIME_MS;
+  const next =
+    now < startedAt + FAST_RETRY_MS || now >= near
+      ? now + RETRY_MS
+      : Math.min(now + SLOW_RETRY_MS, near);
+  // A long wait still lets the post be handed over at its last moment.
+  return new Date(
+    Math.min(
+      Math.max(next, floodUntil),
+      Math.max(scheduledAt + GIVE_UP_MS, now + RETRY_MS),
+    ),
+  );
+}
+
 async function recover(deps: Dependencies, post: Interrupted) {
   const { prisma } = deps;
   const { scheduledAt } = post;
-  const intent = post.botApiConversionIntent as {
-    sourceId: string;
-    startedAt: string;
-  };
+  const intent = post.botApiConversionIntent as Intent;
   if (!scheduledAt) return;
   const owned = {
     id: post.id,
@@ -135,8 +179,8 @@ async function recover(deps: Dependencies, post: Interrupted) {
     scheduledAt,
     deliveryClaimOwner: post.deliveryClaimOwner,
   } satisfies Prisma.TelegramManagedPostWhereInput;
-  const nextAttemptAt = new Date(Date.now() + RETRY_MS);
-  // One process per attempt; a failed read is repeated at this time.
+  // One process per attempt; a process that dies here is followed by another.
+  const nextAttemptAt = new Date(Date.now() + LEASE_MS);
   const attempt = await prisma.telegramManagedPost.updateMany({
     where: { ...owned, deliveryNextAttemptAt: post.deliveryNextAttemptAt },
     data: { deliveryNextAttemptAt: nextAttemptAt },
@@ -148,26 +192,46 @@ async function recover(deps: Dependencies, post: Interrupted) {
       data,
     });
 
-  const state = post.deliveryClaimOwner?.startsWith('native-cancel-acked:')
-    ? 'CANCELLED'
-    : await nativeCopyState(
-        deps,
-        post,
-        scheduledAt,
-        new Date(intent.startedAt),
-      ).catch((error) => {
+  const acknowledged = post.deliveryClaimOwner?.startsWith(
+    'native-cancel-acked:',
+  );
+  let floodUntil = acknowledged ? 0 : await senderFloodUntil(prisma, post);
+  const look = () =>
+    nativeCopyState(deps, post, scheduledAt, new Date(intent.startedAt)).catch(
+      (error) => {
+        const wait = telegramFloodWaitMs(error);
+        if (wait) floodUntil = Date.now() + wait;
         // The class only: the exception text can carry session material.
         deps.logger.warn(
           `Interrupted replacement of post ${post.id} could not be checked: class=${telegramReadFailureClass(error)}`,
         );
         return 'UNCLEAR' as const;
-      });
+      },
+    );
+  const state = acknowledged
+    ? 'CANCELLED'
+    : floodUntil > Date.now()
+      ? 'UNCLEAR'
+      : await look();
   if (state === 'CANCELLED') await finish(keptByBotData(intent.sourceId));
   // Telegram still has it or has sent it: the native schedule stays the truth.
   else if (state === 'IN_TELEGRAM')
     await finish({ ...released, lastError: null });
   else if (Date.now() < +scheduledAt + GIVE_UP_MS)
-    await finish({ lastError: REPLACEMENT_UNCONFIRMED });
+    await finish({
+      lastError: REPLACEMENT_UNCONFIRMED,
+      deliveryNextAttemptAt: nextLookAt(
+        Date.parse(intent.startedAt),
+        +scheduledAt,
+        floodUntil,
+      ),
+      ...(floodUntil > Date.now() && {
+        botApiConversionIntent: {
+          ...intent,
+          floodUntil: new Date(floodUntil).toISOString(),
+        },
+      }),
+    });
   // A held post is never reported as overdue and cannot be rescheduled: hand it
   // over as an ordinary missing native schedule, whose restore checks Telegram.
   else
@@ -213,8 +277,13 @@ async function nativeCopyState(
   };
   const queue = await mtproto.getScheduledHistory(remote);
   const queueReadAt = Date.now();
-  const ids = new Set(post.telegramScheduledMessageIds);
-  if (queue.some(({ id }) => ids.has(id))) return 'IN_TELEGRAM';
+  const ids = new Set(queue.map(({ id }) => id));
+  const left = post.telegramScheduledMessageIds.filter((id) => ids.has(id));
+  if (left.length)
+    // A part of an album is neither the post nor its absence.
+    return left.length === post.telegramScheduledMessageIds.length
+      ? 'IN_TELEGRAM'
+      : 'UNCLEAR';
   const history = await mtproto.getManagedPostMessages({
     ...remote,
     publishedMessageIds: [],
@@ -249,8 +318,13 @@ async function nativeCopyState(
   );
   const second = (date: Date | string | null) =>
     date ? Math.floor(+new Date(date) / 1_000) : null;
+  const attributed = await attributedElsewhere(
+    prisma,
+    post,
+    published.filter(same).map(({ id }) => id),
+  );
   if (
-    published.some(same) ||
+    published.some((message) => same(message) && !attributed.has(message.id)) ||
     queued.some(
       (message) =>
         same(message) && second(message.date) === second(scheduledAt),
@@ -285,4 +359,45 @@ async function unowned<T extends { id: string }>(
   });
   const known = new Set(owners.flatMap((owner) => owner[field]));
   return messages.filter(({ id }) => !known.has(id));
+}
+
+/**
+ * Published messages already recorded for something else: a send of another post
+ * that has not saved its IDs yet, or an imported message linked to a placement
+ * or to another post. The same text does not make them this post.
+ */
+async function attributedElsewhere(
+  prisma: PrismaService,
+  post: Pick<TelegramManagedPost, 'id' | 'workspaceId' | 'telegramChannelId'>,
+  ids: string[],
+) {
+  if (!ids.length) return new Set<string>();
+  const { workspaceId, telegramChannelId } = post;
+  const [sends, imported] = await Promise.all([
+    prisma.telegramManagedPostSendOperation.findMany({
+      where: {
+        workspaceId,
+        channelId: telegramChannelId,
+        postId: { not: post.id },
+        messageIds: { hasSome: ids },
+      },
+      select: { messageIds: true },
+    }),
+    prisma.telegramPost.findMany({
+      where: {
+        workspaceId,
+        telegramChannelId,
+        telegramMessageId: { in: ids },
+        OR: [
+          { adSalePlacements: { some: {} } },
+          { managedPosts: { some: { id: { not: post.id } } } },
+        ],
+      },
+      select: { telegramMessageId: true },
+    }),
+  ]);
+  return new Set([
+    ...sends.flatMap(({ messageIds }) => messageIds),
+    ...imported.map(({ telegramMessageId }) => telegramMessageId),
+  ]);
 }
