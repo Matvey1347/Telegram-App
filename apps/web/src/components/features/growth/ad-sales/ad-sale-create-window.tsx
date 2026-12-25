@@ -13,7 +13,7 @@ export function AdSaleCreateWindow({ slot, onClose }: { slot: CreateSlot | null;
   // The slot is an instant; its day and time are read in the workspace timezone, so the window waits for it.
   const seedSlot = useMemo(() => slot && me ? adSaleSeedFromSlot(slot, workspaceTimezone) : null, [slot, me, workspaceTimezone]);
   const productChannelIds = useMemo(
-    () => [...new Set([...saleableChannelIds, ...(seedSlot ? [seedSlot.channelId] : [])])],
+    () => [...new Set([...saleableChannelIds, ...(seedSlot?.channelId ? [seedSlot.channelId] : [])])],
     [saleableChannelIds, seedSlot],
   );
   const productsByChannelId = useAdSaleProducts(productChannelIds, true);
