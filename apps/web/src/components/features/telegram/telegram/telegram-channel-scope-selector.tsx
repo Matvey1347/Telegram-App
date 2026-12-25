@@ -86,6 +86,7 @@ export function TelegramChannelScopeSelector({
   networkLabel = "Network",
   channelsLabel = "Channels",
   networkPlaceholder = "Choose network",
+  modeAriaLabel,
   disabled = false,
 }: {
   mode: TelegramChannelScopeMode;
@@ -102,6 +103,7 @@ export function TelegramChannelScopeSelector({
   networkLabel?: string;
   channelsLabel?: string;
   networkPlaceholder?: string;
+  modeAriaLabel?: string;
   disabled?: boolean;
 }) {
   return (
@@ -111,6 +113,7 @@ export function TelegramChannelScopeSelector({
         <TelegramChannelScopeModeToggle
           mode={mode}
           onChange={onModeChange}
+          ariaLabel={modeAriaLabel}
           networkLabel={networkLabel}
           channelsLabel={channelsLabel}
           disabled={disabled}

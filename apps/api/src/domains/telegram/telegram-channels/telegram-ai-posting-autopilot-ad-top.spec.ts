@@ -63,6 +63,7 @@ describe('AI Posting Autopilot next to a sold ad', () => {
       .map(([, , , dto]) => dto as { scheduledAt: string; publicationSlotId: string });
     return {
       summary,
+      times: slots.map(({ scheduledAt }) => scheduledAt).sort(),
       day: slots.filter(({ scheduledAt }) => scheduledAt.startsWith('2026-12-25')).map((slot) => slot.publicationSlotId),
       others: slots.filter(({ scheduledAt }) => scheduledAt.startsWith('2026-12-24')).map((slot) => slot.publicationSlotId),
     };
@@ -107,6 +108,14 @@ describe('AI Posting Autopilot next to a sold ad', () => {
   it('compares instants, not clock times', async () => {
     // In Warsaw the 12:10 slot is 11:10 UTC, after the ad's hour.
     expect((await run([top(60)], 'Europe/Warsaw')).day).toEqual(plan);
+  });
+
+  it('fills the days after the refill window when ads hold every free slot in it', async () => {
+    const until = new Date(+now + 10 * 86_400_000);
+    const { times, summary } = await run([[{ at: now, until }]]);
+    expect(times.length).toBeGreaterThan(30);
+    expect(times.every((at) => Date.parse(at) >= +until)).toBe(true);
+    expect(summary.errors).toEqual([]);
   });
 
   it('sees an ad sold while the run was already working', async () => {

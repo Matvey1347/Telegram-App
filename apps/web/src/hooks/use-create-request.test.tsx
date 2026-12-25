@@ -31,7 +31,15 @@ describe("useCreateRequest", () => {
     expect(state.replace).toHaveBeenCalledExactlyOnceWith("/finance?tab=all", { scroll: false });
   });
 
-  it.each(["create-channel=city", "create-at=2026-12-22", "create-channel=city&create-at=soon"])("ignores half a slot: %s", (slot) => {
+  it("passes a day without a channel or time and drops it from the address", () => {
+    state.search = "tab=all&create-new=income&create-day=2026-12-26";
+    const open = vi.fn();
+    renderHook(() => useCreateRequest(["income"], open));
+    expect(open).toHaveBeenCalledExactlyOnceWith("income", { channelId: null, day: "2026-12-26" });
+    expect(state.replace).toHaveBeenCalledExactlyOnceWith("/finance?tab=all", { scroll: false });
+  });
+
+  it.each(["create-channel=city", "create-at=2026-12-22", "create-channel=city&create-at=soon", "create-day=", "create-day=soon", "create-day=2026-02-30"])("ignores half a slot: %s", (slot) => {
     state.search = `create-new=income&${slot}`;
     const open = vi.fn();
     renderHook(() => useCreateRequest(["income"], open));
