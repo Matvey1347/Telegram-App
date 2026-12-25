@@ -227,25 +227,24 @@ export function BotCardShell({
 export function RuntimeSetupState({
   environment,
   onConfigure,
+  ru = false,
 }: {
   environment: TelegramBotRuntimeEnvironment;
   onConfigure: () => void;
+  /** Russian v2 copy; classic keeps its English labels. */
+  ru?: boolean;
 }) {
-  const local = environment === "LOCAL";
+  const copy = (ru ? RU_SETUP : EN_SETUP)[environment];
   return (
     <div className="mt-2 rounded-lg border border-dashed border-neutral-700 bg-neutral-900/60 p-2.5">
       <p className="text-sm font-medium text-neutral-100">
-        {local
-          ? "Local bot is not configured"
-          : "Production bot is not configured"}
+        {copy.title}
       </p>
       <p className="mt-1 text-xs text-neutral-400">
-        {local
-          ? "Connect a separate BotFather test token for this machine. It is kept separate from production."
-          : "Connect the production BotFather token to make this runtime available."}
+        {copy.hint}
       </p>
       <Button className="mt-2" onClick={onConfigure}>
-        {local ? "Connect local test bot" : "Connect production bot"}
+        {copy.action}
       </Button>
     </div>
   );
@@ -281,7 +280,7 @@ export function RuntimeDetails({
           </StatusBadge>
         </Tooltip>
         <StatusBadge tone={appType === "NONE" ? "muted" : "info"}>
-          {runtimeAppPresentation(appType).emoji} {applicationLabel(appType)}
+          {runtimeAppPresentation(appType).emoji} {applicationLabel(appType, ru)}
         </StatusBadge>
         {appType === "FINANCE" ? (
           <span className="ml-auto text-xs text-neutral-500">
@@ -451,6 +450,31 @@ function runtimeStatusTooltip(runtime: TelegramBotRuntimeSummary, ru: boolean) {
   if (label === "ERROR") return "Runtime stopped because of an error.";
   return "Runtime or its webhook is stopped.";
 }
-function applicationLabel(type: TelegramBotApplicationType) {
-  return type === "FINANCE" ? "Finance" : "Access";
+const EN_SETUP: Record<TelegramBotRuntimeEnvironment, { title: string; hint: string; action: string }> = {
+  LOCAL: {
+    title: "Local bot is not configured",
+    hint: "Connect a separate BotFather test token for this machine. It is kept separate from production.",
+    action: "Connect local test bot",
+  },
+  PRODUCTION: {
+    title: "Production bot is not configured",
+    hint: "Connect the production BotFather token to make this runtime available.",
+    action: "Connect production bot",
+  },
+};
+const RU_SETUP: typeof EN_SETUP = {
+  LOCAL: {
+    title: "Локальный бот не настроен",
+    hint: "Подключите для этого компьютера отдельный тестовый токен BotFather. Он хранится отдельно от рабочего.",
+    action: "Подключить локального бота",
+  },
+  PRODUCTION: {
+    title: "Рабочий бот не настроен",
+    hint: "Подключите рабочий токен BotFather, чтобы бот заработал.",
+    action: "Подключить рабочего бота",
+  },
+};
+function applicationLabel(type: TelegramBotApplicationType, ru: boolean) {
+  if (type === "FINANCE") return "Finance";
+  return ru ? "Доступ" : "Access";
 }
