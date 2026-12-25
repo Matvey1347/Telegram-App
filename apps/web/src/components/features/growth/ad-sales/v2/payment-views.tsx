@@ -4,6 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button } from "@/components/ui/v2/primitives";
 import { StepFold, StepGroup, StepHint, StepRow } from "@/components/ui/v2/step-parts";
+import { channelName } from "@/lib/channel-name";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { sumMoneyAmounts, toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
@@ -99,7 +100,7 @@ export function PaymentView({ overview, payment, dirty }: { overview: DealOvervi
       {payment.currency !== currency && <p className="mb-2.5 text-[13px] text-amber-300">{t("dealCard.finance.historical")}</p>}
       <PaymentFields payment={payment} accounts={change.editorAccounts} timezone={paymentTimezone} onChange={(patch) => change.patchPayment(payment.id, patch)} />
       <StepHint>{t(overview.onChangeCurrency ? "dealCard.finance.currencyHint" : "dealCard.finance.sameCurrencyHint", { currency })}</StepHint>
-      <div className="mt-3"><PaymentAllocationEditor payment={payment} sale={sale} channelTitles={new Map([...channels].map(([id, item]) => [id, item.title]))}
+      <div className="mt-3"><PaymentAllocationEditor payment={payment} sale={sale} channelTitles={new Map([...channels].map(([id, item]) => [id, channelName(item.title)]))}
         onChange={(allocations) => overview.onPayment(payment.id, { allocations })} /></div>
     </StepFold>
     {onDeletePayment && <Button variant="danger" className="my-4 w-full" onClick={() => onDeletePayment(payment.id)}>{t("dealCard.finance.delete")}</Button>}

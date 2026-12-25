@@ -25,13 +25,17 @@ const list = {
 };
 
 describe("v2 deals in Russian", () => {
-  it("names the page and has one main button: the list's own", () => {
-    const { rerender } = render(<DealsHeader />);
-    expect(screen.getByRole("heading", { level: 1, name: "Сделки" })).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
+  it("names the page and has one main button: in the row of the title, not in the list", () => {
     const onCreate = vi.fn();
-    rerender(<DealsHeader onCreate={onCreate} />);
-    fireEvent.click(screen.getByRole("button", { name: "Продал рекламу" }));
+    wrap(<><DealsHeader onCreate={onCreate} /><SalesListV2 {...list} onCreateSale={onCreate} sales={[sale]} /></>);
+    const heading = screen.getByRole("heading", { level: 1, name: "Сделки" });
+    const button = screen.getByRole("button", { name: "Продал рекламу" });
+    expect(button.parentElement).toBe(heading.parentElement);
+    // A column would drop the button under the title on a phone.
+    expect(button.parentElement).toHaveClass("flex", "flex-wrap");
+    expect(button.parentElement).not.toHaveClass("flex-col");
+    expect(button).toHaveClass("nx-add");
+    fireEvent.click(button);
     expect(onCreate).toHaveBeenCalledOnce();
   });
 

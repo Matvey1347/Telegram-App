@@ -11,6 +11,8 @@ import { workspaceMembersApi } from "@/lib/api";
 import { isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { memberKeys } from "@/lib/query-keys";
+import { useAuth } from "@/hooks/use-auth";
+import { SELF_MEMBER } from "@/components/features/workspace/member-select";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
@@ -46,7 +48,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const [edited, setEdited] = useState(false);
   const [sending, setSending] = useState(false);
   const onEdit = () => setEdited(true);
-  const originTouchedRef = useRef(false), sellerTouchedRef = useRef(false), creating = useRef(false);
+  const originTouchedRef = useRef(false), creating = useRef(false);
   const post = useAdSaleSharedPost({
     placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername,
     enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
@@ -55,7 +57,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
 
   useEffect(() => {
     if (!open) return;
-    originTouchedRef.current = sellerTouchedRef.current = false;
+    originTouchedRef.current = false;
     // A new opening starts from the first question.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
@@ -65,12 +67,19 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const suggests = open && !sale.externalSale && !sale.pendingDrafts.length;
   const times = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates: saleDays(sale), timezone, enabled: suggests });
   useSuggestedTime({ sale, times, enabled: suggests });
-  // The seller is the current user until another one, or nobody, is chosen by hand.
-  const { assignedMemberId, setAssignedMemberId } = sale;
+  // The seller is the current user until another one, or nobody, is chosen by hand. While a draft is being picked
+  // nothing is filled in: the late default would replace the seller of the draft that is restored in the same moment.
+  const pickingDraft = sale.pendingDrafts.length > 0;
+  const { assignedMemberId, setAssignedMemberId, sellerChosen, setSellerChosen } = sale;
   const currentMemberId = members.data?.find(member => member.isCurrentUser)?.id;
   useEffect(() => {
-    if (open && currentMemberId && !assignedMemberId && !sellerTouchedRef.current) setAssignedMemberId(currentMemberId);
-  }, [open, currentMemberId, assignedMemberId, setAssignedMemberId]);
+    if (open && !pickingDraft && currentMemberId && !assignedMemberId && !sellerChosen) setAssignedMemberId(currentMemberId);
+  }, [open, pickingDraft, currentMemberId, assignedMemberId, sellerChosen, setAssignedMemberId]);
+  // Only an owner or an admin may leave a sale without a seller; an older draft of anyone else means themselves.
+  const role = useAuth().workspace?.role, sellsAlone = Boolean(role) && role !== "owner" && role !== "admin";
+  useEffect(() => {
+    if (open && !pickingDraft && sellsAlone && !assignedMemberId && sellerChosen) setSellerChosen(false);
+  }, [open, pickingDraft, sellsAlone, assignedMemberId, sellerChosen, setSellerChosen]);
 
   const { accountManuallySelectedRef, setAccountId } = sale;
   const chooseAccount = (id: string) => { onEdit(); accountManuallySelectedRef.current = true; setAccountId(id); };
@@ -80,8 +89,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     return form ? [{ id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt, schemaVersion: 1, form }] : [];
   });
   const resume = (form: AdSaleModalDraft) => {
-    // A draft keeps every answer it has, "nobody" as the seller too.
-    originTouchedRef.current = sellerTouchedRef.current = true;
+    originTouchedRef.current = true;
     setChoice(null);
     setEdited(true);
     setViewingSaved(false);
@@ -89,7 +97,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
   const restart = () => { setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft();
-    originTouchedRef.current = sellerTouchedRef.current = false;
+    originTouchedRef.current = false;
     setAssignedMemberId(currentMemberId ?? "");
   };
   // The form's own preview and the title kept in the workspace are English and shared with the classic window.
@@ -111,7 +119,14 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     deleteDraft: draft => stored.some(item => item.id === draft.id) ? void props.onDeleteSavedDraft?.(draft.id) : sale.deleteDraft(draft),
   };
 
+  // The seller's id goes out with the sale: without a name in the list the reason is said, never left out.
+  const seller = members.data?.find(item => item.id === assignedMemberId);
+  const sellerState = !assignedMemberId || seller ? null : members.isPending || members.isFetching ? "loading" : members.data ? "gone" : "unknown";
+  // Left alone and not filled in yet, the seller is the current user: the server puts them there.
+  const sellerNote = !assignedMemberId && !sellerChosen ? t("newSale.sellerYou") : sellerState && t(sellerState === "loading" ? "common.loading" : sellerState === "gone" ? "newSale.sellerGone" : "newSale.sellerUnknown");
+
   const problem = (id: SaleStepId) => {
+    if (id === "who" && sellerState === "gone") return t("newSale.problem.seller");
     const key = saleProblem(sale, id);
     if (key === "newSale.problem.quote") return quoteProblem(i18n, sale);
     if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: currencyLabel(sale.leadPricing.currency, i18n.locale), to: currencyLabel(sale.paymentCurrency, i18n.locale) });
@@ -150,9 +165,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const busy = background ? background.pending : props.busy;
   const uncertain = isAdSaleCheckoutUncertain();
   const postChoice = choice ?? postChoiceOf(sale);
-  const member = members.data?.find(item => item.id === sale.assignedMemberId);
   const summary = saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice: postChoice,
-    initialAdvertiser: props.initialAdvertiser, member });
+    initialAdvertiser: props.initialAdvertiser, member: seller, sellerNote });
   const step = (id: SaleStepId, content: WindowStep["content"], more: Partial<WindowStep> = {}): WindowStep => ({
     id, content, question: t(`newSale.question.${id}`), review: [{ title: t(`newSale.card.${id}`), rows: summary[id] }], validate: () => problem(id), ...more,
   });
@@ -161,7 +175,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       {stored.length > 0 && !savedDraftId && <StepRow avatar={<StepIcon Icon={FileClock} />} title={t("newSale.savedDrafts", { count: stored.length })}
         onClick={() => { setViewingSaved(true); sale.showDraftPicker(); }} />}
       <WhoStep sale={sale} search={search} originTouchedRef={originTouchedRef} onEdit={onEdit}
-        onSeller={id => { sellerTouchedRef.current = true; onEdit(); sale.setAssignedMemberId(id); }} />
+        onSeller={id => { const self = id === SELF_MEMBER; setSellerChosen(!self); onEdit(); setAssignedMemberId(self ? "" : id); }} />
     </>),
     ...(sale.externalSale ? [step("owner", <StepField label={t("newSale.owner")} invalid={!sale.externalChannelOwner.trim()}>
       <input value={sale.externalChannelOwner} maxLength={160} placeholder={t("newSale.ownerPlaceholder")} onChange={event => sale.setExternalChannelOwner(event.target.value)} />
@@ -183,7 +197,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
 
   return <StepWindow<AdSaleModalDraft> open={open} hidden={background ? !background.visible : false} title={t("newSale.title")} steps={steps} drafts={drafts}
     dirty={dirty} onClose={close} startAt={startAt} onSubmit={submit} submitLabel={t(sale.submissionError && !uncertain ? "newSale.retry" : "newSale.submit")}
-    submitDisabled={uncertain || !sale.financeSkipped && !sale.externalSale && !sale.quotePreview.hasResolvedQuote && !sale.quotePreview.errors.length}
+    submitDisabled={uncertain || sellerState === "loading" || !sale.financeSkipped && !sale.externalSale && !sale.quotePreview.hasResolvedQuote && !sale.quotePreview.errors.length}
     loading={busy} allowCloseWhileLoading={Boolean(background?.pending)}
     readOnlyReason={background?.workspaceId && selectedWorkspace() !== background.workspaceId ? t("newSale.otherWorkspace") : undefined}
     onSaveDraft={props.onSaveDraft && (async () => { await props.onSaveDraft?.(sale.currentDraft, savedDraftId); })}

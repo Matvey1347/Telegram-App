@@ -19,6 +19,7 @@ import { PlacementSettings } from "./placement-settings";
 import { isTimeWrong } from "./sale-problems";
 import { dayLabel, shiftDay, type NewSale } from "./shared";
 import { DAYS_AHEAD, saleDays, type FreeTimes } from "./use-free-times";
+import { channelName } from "@/lib/channel-name";
 
 const shared = (values: string[]) => values.length && values.every(value => value === values[0]) ? values[0] : "";
 
@@ -141,6 +142,6 @@ export function WhenStep({ sale, channels, timezone, times: freeTimes, onEdit }:
     {(sale.leads || !sale.commonFormats.length) && <PlacementSettings sale={sale} channels={channels} prices={false} onEdit={onEdit} />}
     <PostsUnderTopsNotice placements={placements} productsByChannelId={productsByChannelId} channels={channels} />
     {placements.filter(item => item.conflict).map(item => <StepHint key={item.key}>
-      <span role="alert" className="text-rose-300">{channels.find(channel => channel.id === item.channelId)?.title}: {item.conflict}</span></StepHint>)}
+      <span role="alert" className="text-rose-300">{channelName(channels.find(channel => channel.id === item.channelId)?.title)}: {item.conflict}</span></StepHint>)}
   </>;
 }

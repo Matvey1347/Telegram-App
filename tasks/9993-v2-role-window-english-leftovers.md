@@ -3,7 +3,7 @@ id: 9993
 title: "Роли v2: «N results» в выборе значка и английские уведомления (повтор задачи 9913)"
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 9993
 depends: []
 origin: agent

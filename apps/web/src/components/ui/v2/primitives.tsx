@@ -1,6 +1,6 @@
 "use client";
 
-import { LoaderCircle, X } from "lucide-react";
+import { LoaderCircle, Plus, X } from "lucide-react";
 import { useEffect, useEffectEvent, type ComponentProps, type ReactNode } from "react";
 import { CardActionsMenu } from "../card-actions-menu";
 import { Input as TextInput } from "../text-fields";
@@ -14,6 +14,13 @@ export function Button({ loading, variant = "primary", className = "", children,
     disabled={loading || props.disabled} aria-busy={loading || undefined}>
     {loading && <LoaderCircle size={18} aria-hidden className="animate-spin" />}{children}
   </button>;
+}
+
+/** The one "add" action of a page: small, at the end of the title or tabs row, never as wide as the page. */
+export function AddButton({ label, className = "", ...props }: Omit<ComponentProps<typeof Button>, "children" | "variant"> & { label: string }) {
+  return <Button {...props} className={`nx-add ${className}`} aria-label={label} title={label}>
+    <Plus size={18} aria-hidden /><span>{label}</span>
+  </Button>;
 }
 
 export function Input({ className = "", ...props }: ComponentProps<typeof TextInput>) {
