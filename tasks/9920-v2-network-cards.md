@@ -3,7 +3,7 @@ id: 9920
 title: "v2: «Кратко» и полные карточки во вкладке «Сети»"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9920
 depends: [9901]
 origin: owner
