@@ -388,6 +388,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           pricingMode: placement.pricingMode,
           currency: payload.paymentCurrency,
           manualPriceReason: placement.manualPriceReason,
+          advertiserLinkId: placement.advertiserLinkId,
           telegramPostId: placement.telegramPostId,
           managedPostDraft: placement.managedPostDraft,
         })),

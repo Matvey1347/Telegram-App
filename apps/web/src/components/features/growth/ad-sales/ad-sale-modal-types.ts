@@ -69,6 +69,8 @@ export type AdSaleModalProps = {
       pricingMode: "CPM" | "FIXED" | "MANUAL";
       manualPriceReason?: string;
       telegramPostId?: string | null;
+      /** The buying client's link a leads deal advertises. */
+      advertiserLinkId?: string;
       managedPostDraft?: PlacementManagedPostDraft | null;
       inviteLinkUrl?: string;
     }>;
