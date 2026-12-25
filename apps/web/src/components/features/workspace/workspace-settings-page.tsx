@@ -22,6 +22,8 @@ import { useI18n } from "@/providers/i18n-provider";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { SettingRows, type SettingRow } from "@/components/ui/v2/setting-rows";
 
+import { OperationLinks } from "./operation-links";
+
 const IconPicker = dynamic(() =>
   import("@/components/icons/icon-picker").then((module) => module.IconPicker),
 );
@@ -182,6 +184,13 @@ function WorkspaceSettings() {
         subtitle="People, access, automation and workspace settings in one place."
       />
       {me.isLoading ? <LoadingState /> : null}
+      {isV2 && me.data ? (
+        <OperationLinks access={{
+          canViewAdmin: legacyAdmin,
+          effectiveFeatureIds: workspaceAccess?.featureIds,
+          effectivePermissionKeys: workspaceAccess?.permissionKeys,
+        }} />
+      ) : null}
       {isV2 ? <SettingRows rows={rows} /> : <div className="space-y-4">
         <Card>
           <div className="space-y-4">
