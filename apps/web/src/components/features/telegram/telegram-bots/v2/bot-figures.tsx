@@ -7,16 +7,16 @@ import { botBillingApi } from "@/lib/features/finance/bot-billing-api";
 import { botBillingKeys } from "@/lib/query-keys";
 import { useBotText } from "./use-bot-text";
 
-export type Figure = { label: string; value?: number | string };
+export type Figure = { label: string; value?: number | string; alert?: boolean };
 
 /** The main numbers of a bot, visible without opening it. */
-export function Figures({ label, items }: { label: string; items: Figure[] }) {
+export function Figures({ label, items, wide }: { label: string; items: Figure[]; wide?: boolean }) {
   return (
-    <dl aria-label={label} className="grid grid-cols-2 gap-2">
+    <dl aria-label={label} className={`grid grid-cols-2 gap-2 ${wide ? "lg:grid-cols-4" : ""}`}>
       {items.map((item) => (
         <div key={item.label} className="min-w-0 rounded-xl border border-neutral-800 px-3 py-2">
           <dt className="text-[13px] text-neutral-500">{item.label}</dt>
-          <dd className="text-[22px] font-[710] tabular-nums wrap-anywhere">
+          <dd className={`text-[22px] font-[710] tabular-nums wrap-anywhere ${item.alert ? "text-amber-300" : ""}`}>
             {typeof item.value === "number" ? item.value.toLocaleString() : item.value ?? "—"}
           </dd>
         </div>
