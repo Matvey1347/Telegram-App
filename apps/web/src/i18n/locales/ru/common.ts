@@ -7,12 +7,14 @@ import messageTemplates from "./message-templates";
 import en from "@/i18n/locales/en/common";
 import money from "./money";
 import agents from "./agents";
+import dealCard from "./deal-card";
 import newSale from "./new-sale";
 import moneyForms from "./money-forms";
 
 const common = {
   ...agents,
   ...newSale,
+  ...dealCard,
   ...workspaceSettings,
   ...workspaceRoles,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",

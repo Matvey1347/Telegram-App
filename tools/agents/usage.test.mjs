@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -510,4 +510,31 @@ test("codex sessions keep the first real user prompt so executor t3-* threads ar
   const [s] = codexSessions(home, 0).spend;
   assert.match(s.prompt, /^Ты исполнитель/);
   assert.deepEqual(classifyCwd(s.cwd, { prompt: s.prompt }), { task: 5, role: "impl" });
+});
+
+// 9981: the dispatcher reads all transcripts once per pass; each launch only refreshes limits.
+test("collect with a base reuses its spend and still sees limits reported after it", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-base-"));
+  const day = join(home, ".codex", "sessions", "2026", "12", "11");
+  mkdirSync(day, { recursive: true });
+  const session = (name, id, at, used, tokens) => {
+    const lines = [
+      { type: "session_meta", timestamp: at, payload: { creator_account_id: id, cwd: "/w/.t3/worktrees/Telegram-App/r1-x-0123456789abcdef", timestamp: at } },
+      { type: "event_msg", timestamp: at, payload: { type: "token_count", info: { total_token_usage: { input_tokens: tokens, cached_input_tokens: 0, output_tokens: 0 } }, rate_limits: { plan_type: "pro", primary: { used_percent: used, window_minutes: 10080, resets_at: 4102444800 } } } },
+    ];
+    writeFileSync(join(day, name), lines.map((l) => JSON.stringify(l)).join("\n"));
+    utimesSync(join(day, name), new Date(at), new Date(at));
+  };
+  const tasks = [{ id: 1, links: "" }];
+  const at = (iso) => Date.parse(iso);
+  const pct = (state, id) => state.accounts.find((a) => a.id === id).weeklyPct;
+  session("rollout-a.jsonl", OWNER, "2026-12-11T09:00:00Z", 12, 1000);
+  session("rollout-b.jsonl", DIMA, "2026-12-11T09:00:00Z", 30, 500);
+  const base = JSON.parse(JSON.stringify(collect({ home, config, tasks, now: at("2026-12-11T10:00:00Z") })));
+  session("rollout-c.jsonl", OWNER, "2026-12-11T10:05:00Z", 97, 7000);
+  const next = collect({ home, config, base, now: at("2026-12-11T10:06:00Z") });
+  assert.equal(pct(next, OWNER), 97, "a limit reached during the pass is seen");
+  assert.equal(pct(next, DIMA), 30, "older readings come from the base");
+  assert.deepEqual(next.perTask, base.perTask);
+  assert.deepEqual(next.accounts, collect({ home, config, tasks, now: at("2026-12-11T10:06:00Z") }).accounts, "same limits as a full read");
 });

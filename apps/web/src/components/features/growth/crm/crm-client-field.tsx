@@ -4,7 +4,17 @@ import { useEffect, useState } from "react";
 import type { TelegramAdvertiser } from "@telegram-system/shared";
 import { CustomSelect, Input } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { StepAvatar } from "@/components/ui/v2/step-parts";
+import { useDealText } from "../use-deal-text";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+
+/** A client without a photo: initials in v2, the shared person placeholder in the classic design. */
+function ClientAvatar({ name, url }: { name: string; url?: string | null }) {
+  return useIsV2()
+    ? <StepAvatar name={name} url={url} size="sm" />
+    : <TelegramEntityAvatar imageUrl={url} kind="person" size="xs" alt="" />;
+}
 
 export function canonicalTelegramUsername(value: string) {
   const username = value.trim().replace(/^@+/, "");
@@ -75,6 +85,7 @@ export function CrmClientField(props: {
     searchingLabel?: string;
   };
 }) {
+  const { t } = useDealText();
   const existingOnly = props.existingOnly;
   const [mode, setMode] = useState<"new" | "existing">(
     props.selectedAdvertiserId || existingOnly ? "existing" : "new",
@@ -206,14 +217,9 @@ export function CrmClientField(props: {
             label: selectedClient.displayName,
             meta:
               selectedClient.telegramUsername ??
-              (existingOnly ? undefined : "Existing client"),
+              (existingOnly ? undefined : t("dealCard.client.existing")),
             icon: (
-              <TelegramEntityAvatar
-                imageUrl={selectedClient.photoUrl}
-                kind="person"
-                size="xs"
-                alt=""
-              />
+              <ClientAvatar name={selectedClient.displayName} url={selectedClient.photoUrl} />
             ),
           },
         ]
@@ -227,10 +233,9 @@ export function CrmClientField(props: {
           advertiser.telegramUsername ||
           advertiser.email ||
           advertiser.phone ||
-          `${advertiser.totalSalesCount} sales`,
-        // CRM search results deliberately do not carry Telegram photo URLs;
-        // render the shared person placeholder instead of a letter avatar.
-        icon: <TelegramEntityAvatar kind="person" size="xs" alt="" />,
+          t("dealCard.client.sales", { count: advertiser.totalSalesCount }),
+        // CRM search results deliberately do not carry Telegram photo URLs.
+        icon: <ClientAvatar name={advertiser.displayName} />,
       })),
   ];
 
@@ -239,13 +244,13 @@ export function CrmClientField(props: {
       <div
         className={existingOnly ? "hidden" : "flex h-7 items-center gap-2"}
       >
-        <span className="text-sm text-neutral-300">Client</span>
+        <span className="text-sm text-neutral-300">{t("dealCard.client.title")}</span>
         <SegmentedControl
           value={mode}
-          ariaLabel="Client source"
+          ariaLabel={t("dealCard.client.source")}
           options={[
-            { value: "new", label: "New client" },
-            { value: "existing", label: "Existing client" },
+            { value: "new", label: t("dealCard.client.new") },
+            { value: "existing", label: t("dealCard.client.existing") },
           ]}
           onChange={(next) => {
             setMode(next);
@@ -259,7 +264,7 @@ export function CrmClientField(props: {
         {mode === "new" ? (
           <Input
             className="h-[42px]"
-            aria-label={props.allowOtherContactMethods ? "Client contact" : "Telegram username"}
+            aria-label={props.allowOtherContactMethods ? t("dealCard.client.contact") : t("dealCard.client.username")}
             value={props.contact}
             onChange={(event) => {
               const value = event.target.value;
@@ -267,7 +272,7 @@ export function CrmClientField(props: {
               props.onTelegramChange(canonicalTelegramUsername(value));
               props.onSelect(null);
             }}
-            placeholder={props.allowOtherContactMethods ? "@username, email or phone" : "@username or username"}
+            placeholder={props.allowOtherContactMethods ? t("dealCard.client.contactPlaceholder") : t("dealCard.client.usernamePlaceholder")}
           />
         ) : (
           <CustomSelect
@@ -276,17 +281,17 @@ export function CrmClientField(props: {
               existingOnly
                 ? existingOnly.emptyLabel
                 : isSearchingClients
-                  ? "Loading clients..."
+                  ? t("dealCard.client.loading")
                   : search.trim().length < 2
-                    ? "Type at least 2 characters"
-                    : "Select client"
+                    ? t("dealCard.client.typeMore")
+                    : t("dealCard.client.select")
             }
             options={clientOptions}
             loading={isSearchingClients}
-            loadingLabel={existingOnly?.searchingLabel ?? "Searching clients…"}
+            loadingLabel={existingOnly?.searchingLabel ?? t("dealCard.client.searching")}
             onSearchChange={setSearch}
             searchPlaceholder={
-              existingOnly?.searchPlaceholder ?? "Search all clients"
+              existingOnly?.searchPlaceholder ?? t("dealCard.client.search")
             }
             onChange={(id) => {
               if (!id) {
@@ -318,7 +323,7 @@ export function CrmClientField(props: {
       ) : null}
       {invalidUsername ? (
         <p className="text-xs text-red-400">
-          Telegram username must contain 5–32 letters, numbers, or underscores
+          {t("dealCard.client.invalid")}
         </p>
       ) : null}
     </div>

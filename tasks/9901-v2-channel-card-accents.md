@@ -3,7 +3,7 @@ id: 9901
 title: "v2: акценты в карточке канала и короткое меню «⋮»"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 9901
 depends: []
 origin: owner
