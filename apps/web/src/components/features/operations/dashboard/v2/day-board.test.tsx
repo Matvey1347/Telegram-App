@@ -5,6 +5,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreateWindowHost } from "@/components/layout/v2/create-window-host";
 import { DayBoard } from "./day-board";
+import { buildBoard } from "./day-board-model";
 import { calendarItems, shortFormat } from "./day-calendar-model";
 import type { DayCalendar } from "./use-day-calendar";
 
@@ -573,18 +574,23 @@ it("shows a VP that came out late in the week at its planned time, like the day 
   expect(week.getAllByRole("rowheader").map((node) => node.textContent)).toEqual(["10:10"]);
 });
 
-it("keeps a late VP at its planned time when it came out in the minute of another ad slot", async () => {
-  // The server marks both slots with the post: the planned one and the one it came out in.
-  const slots = { city: [{ ...slot("10:10", "OCCUPIED"), postId: "swap" }, { ...slot("10:12", "OCCUPIED"), postId: "swap" }] };
-  const swap: DashboardPublication = { ...post("swap", "10:12", "VP"), status: "PUBLISHED", scheduledAt: at("10:10") };
+it.each([
+  ["came out late, in the minute of another ad slot", { at: at("10:12"), scheduledAt: at("10:10") }, ["10:10", "10:12"], "10:10"],
+  ["has no known plan and a slot of another minute", { at: at("10:12") }, ["10:10"], "10:12"],
+] as const)("puts a VP that %s in the same column of the day and row of the week", async (_, times, marked, expected) => {
+  // The server marks every slot the post took: the planned one and the one it came out in.
+  const slots = { city: marked.map((time) => ({ ...slot(time, "OCCUPIED"), postId: "swap" })) };
+  const swap: DashboardPublication = { ...post("swap", "10:12", "VP"), status: "PUBLISHED", ...times };
   reads.dashboardCalendar.mockResolvedValue({ placements: [], publications: [swap], adSlotsByChannel: slots });
   reads.occurrences.mockResolvedValue([]);
   show({ slots }, [], [swap]);
+  const board = buildBoard({ mode: "ads", day: "2026-12-22", timezone: "UTC", now: new Date(at("11:20")), channelIds: ["city"], items: [swap], slots });
+  expect(board.labels.filter((_label, index) => board.rows[0].cells[index].items.length)).toEqual([expected]);
   fireEvent.click(screen.getByRole("button", { name: "Full week" }));
   const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
   await week.findByLabelText(/10:12, VP swap/);
-  expect(within(week.getByRole("row", { name: /10:10/ })).getByLabelText(/10:12, VP swap/)).toBeVisible();
-  expect(within(week.getByRole("row", { name: /^10:12/ })).queryByLabelText(/VP swap/)).toBeNull();
+  const rows = week.getAllByRole("row").filter((row) => within(row).queryByLabelText(/10:12, VP swap/));
+  expect(rows.map((row) => within(row).getByRole("rowheader").textContent)).toEqual([expected]);
 });
 
 it("shows a channel without a photo by one initial, like the rest of the board", () => {
