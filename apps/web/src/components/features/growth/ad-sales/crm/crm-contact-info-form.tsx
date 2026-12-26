@@ -6,6 +6,8 @@ import type { CrmContactDetail } from "@telegram-system/shared";
 import type { UpdateCrmContactPayload } from "@/lib/features/growth/telegram-crm-api";
 import { Button, FormField, Input, Textarea } from "@/components/ui/primitives";
 
+import { useContactInfoText } from "./crm-contact-info-text";
+
 type ContactInfoValues = {
   displayName: string;
   telegramUsername: string;
@@ -41,6 +43,7 @@ export function CrmContactInfoForm({
   onSave: (payload: UpdateCrmContactPayload) => void;
   onSyncTelegram: (reference: string) => void;
 }) {
+  const t = useContactInfoText();
   const [values, setValues] = useState(() => valuesFromContact(contact));
   const field = (key: keyof ContactInfoValues) => ({
     value: values[key],
@@ -63,31 +66,31 @@ export function CrmContactInfoForm({
   return (
     <form className="space-y-4" onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="Name" required>
-          <Input {...field("displayName")} aria-label="Name" required />
+        <FormField label={t("crmClients.info.name")} required>
+          <Input {...field("displayName")} aria-label={t("crmClients.info.name")} required />
         </FormField>
-        <FormField label="Telegram username">
+        <FormField label={t("crmClients.info.username")}>
           <div className="flex gap-2">
-            <Input {...field("telegramUsername")} aria-label="Telegram username" placeholder="username" />
-            <Button type="button" variant="secondary" disabled={!canEdit || pending || (!values.telegramUsername.trim() && !values.phone.trim())} onClick={() => onSyncTelegram(values.telegramUsername.trim() || values.phone.trim())} title="Sync profile from Telegram">
-              <RefreshCw size={15} /> Sync
+            <Input className="min-w-0" {...field("telegramUsername")} aria-label={t("crmClients.info.username")} placeholder={t("crmClients.info.usernamePlaceholder")} />
+            <Button type="button" variant="secondary" className="!whitespace-normal" disabled={!canEdit || pending || (!values.telegramUsername.trim() && !values.phone.trim())} onClick={() => onSyncTelegram(values.telegramUsername.trim() || values.phone.trim())} title={t("crmClients.info.syncTitle")}>
+              <RefreshCw size={15} /> {t("crmClients.info.sync")}
             </Button>
           </div>
         </FormField>
-        <FormField label="Phone">
-          <Input {...field("phone")} aria-label="Phone" />
+        <FormField label={t("crmClients.info.phone")}>
+          <Input {...field("phone")} aria-label={t("crmClients.info.phone")} />
         </FormField>
-        <FormField label="Email">
-          <Input {...field("email")} aria-label="Email" type="email" />
+        <FormField label={t("crmClients.info.email")}>
+          <Input {...field("email")} aria-label={t("crmClients.info.email")} type="email" />
         </FormField>
-        <FormField label="Website">
-          <Input {...field("website")} aria-label="Website" />
+        <FormField label={t("crmClients.info.website")}>
+          <Input {...field("website")} aria-label={t("crmClients.info.website")} />
         </FormField>
         <div className="sm:col-span-2">
-          <FormField label="Description">
+          <FormField label={t("crmClients.info.description")}>
             <Textarea
               {...field("description")}
-              aria-label="Description"
+              aria-label={t("crmClients.info.description")}
               rows={3}
             />
           </FormField>
@@ -95,18 +98,18 @@ export function CrmContactInfoForm({
       </div>
       {error ? (
         <p className="text-sm text-rose-300">
-          Contact changes could not be saved.
+          {t("crmClients.info.saveError")}
         </p>
       ) : null}
       {canEdit ? (
         <div className="flex justify-end">
           <Button type="submit" loading={pending}>
-            Save changes
+            {t("crmClients.info.save")}
           </Button>
         </div>
       ) : (
         <p className="text-sm text-neutral-500">
-          You do not have permission to edit this contact.
+          {t("crmClients.info.noPermission")}
         </p>
       )}
     </form>

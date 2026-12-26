@@ -1,0 +1,8 @@
+import en from "@/i18n/locales/en/crm-clients";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+
+type Key = Extract<keyof typeof en, `crmClients.info.${string}`>;
+export function useContactInfoText() {
+  const i18n = useOptionalI18n();
+  return (key: Key) => i18n ? i18n.t(key) : en[key];
+}
