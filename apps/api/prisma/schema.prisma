@@ -3388,6 +3388,8 @@ model TelegramCrmConversation {
   state                           TelegramCrmConversationState @default(ACTIVE)
   manualSalesStatus               TelegramCrmManualSalesStatus?
   salesStatusChangedAt            DateTime?
+  /// NULL: never assessed; true: in the leads folder; false: subsequently left it.
+  leadsFolderProcessed            Boolean?
   historyDeletedThroughMessageId  Int?
   /// A chat allowed again after removal never takes back messages sent before this moment.
   messagesHiddenBefore            DateTime?

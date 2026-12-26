@@ -1,4 +1,7 @@
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
+jest.mock('./telegram-crm-folder-leads-sync', () => ({
+  reconcileLeadsFolderStatus: jest.fn().mockResolvedValue(false),
+}));
 
 // The block list is proven on PostgreSQL in telegram-crm-conversation-deletion.postgres.spec.ts.
 jest.mock('./telegram-crm-blocked-chats', () => ({

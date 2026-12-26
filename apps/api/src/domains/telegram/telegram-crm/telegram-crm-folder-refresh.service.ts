@@ -1,10 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramCrmMtprotoHandle } from '../../../telegram/shared/mtproto/telegram-crm-mtproto.types';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
 import { syncCrmDialogFolders } from './telegram-crm-folder-sync';
 import { syncCrmFolderPeerPhotos } from './telegram-crm-folder-peer-photos';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
+import { reconcileLeadsFolderStatus } from './telegram-crm-folder-leads-sync';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 
 /** Event-triggered, bounded metadata reconciliation using the already owned transport. */
 @Injectable()
@@ -128,6 +130,7 @@ export class TelegramCrmFolderRefreshService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly events: TelegramCrmEventHub,
+    @Optional() private readonly responseCache?: ResponseCacheService,
   ) {}
 
   request(
@@ -333,6 +336,18 @@ export class TelegramCrmFolderRefreshService {
         );
         if (!isCurrent()) throw new Error('CRM_FOLDER_REFRESH_SUPERSEDED');
       });
+      const changed = await reconcileLeadsFolderStatus(
+        this.prisma,
+        { workspaceId: account.workspaceId, mtprotoAccountId: account.id },
+        conversations.map((row) => row.id),
+        page.folders !== undefined,
+        isCurrent,
+      );
+      if (changed)
+        this.responseCache?.clearWorkspacePath(
+          account.workspaceId,
+          '/telegram-crm/contacts',
+        );
     }
     if (isCurrent())
       this.events.emit({
@@ -385,6 +400,18 @@ export class TelegramCrmFolderRefreshService {
         await syncCrmFolderPeerPhotos(tx, account, page.dialogs);
         if (!isCurrent()) throw new Error('CRM_FOLDER_REFRESH_SUPERSEDED');
       });
+      const changed = await reconcileLeadsFolderStatus(
+        this.prisma,
+        { workspaceId: account.workspaceId, mtprotoAccountId: account.id },
+        conversations.map((row) => row.id),
+        page.folders !== undefined,
+        isCurrent,
+      );
+      if (changed)
+        this.responseCache?.clearWorkspacePath(
+          account.workspaceId,
+          '/telegram-crm/contacts',
+        );
       if (page.exhausted) {
         complete = true;
         break;
