@@ -57,7 +57,9 @@ describe('TelegramManagedPostRemoteDeletionService', () => {
     jest.clearAllMocks();
     prisma.telegramManagedPost.updateMany.mockResolvedValue({ count: 2 });
     botApi.call.mockResolvedValue(true);
-    mtproto.deletePublishedMessages.mockResolvedValue(undefined);
+    mtproto.deletePublishedMessages.mockImplementation(
+      ({ messageIds }: { messageIds: string[] }) => Promise.resolve(messageIds),
+    );
     mtproto.deleteScheduledPost.mockResolvedValue(undefined);
     identity.findPublishedIdentity.mockReset();
   });
@@ -235,8 +237,7 @@ describe('TelegramManagedPostRemoteDeletionService', () => {
     ]);
     mtproto.deletePublishedMessages
       .mockRejectedValueOnce(new Error('MSG_ID_INVALID'))
-      .mockRejectedValueOnce(new Error('MSG_ID_INVALID'))
-      .mockResolvedValueOnce(undefined);
+      .mockRejectedValueOnce(new Error('MSG_ID_INVALID'));
 
     const result = await service.deletePublishedManagedPosts({
       workspaceId: 'workspace-1',
@@ -282,8 +283,7 @@ describe('TelegramManagedPostRemoteDeletionService', () => {
     ]);
     mtproto.deletePublishedMessages
       .mockRejectedValueOnce(new Error('MSG_ID_INVALID'))
-      .mockRejectedValueOnce(new Error('MESSAGE_DELETE_FORBIDDEN'))
-      .mockResolvedValueOnce(undefined);
+      .mockRejectedValueOnce(new Error('MESSAGE_DELETE_FORBIDDEN'));
 
     const result = await service.deletePublishedManagedPosts({
       workspaceId: 'workspace-1',
@@ -436,6 +436,32 @@ describe('TelegramManagedPostRemoteDeletionService', () => {
       expect.objectContaining({ messageIds: ['401'] }),
     );
     expect(result).toMatchObject({ deleted: 1, failed: 0 });
+  });
+
+  it('deletes nothing when the found identity could not be saved', async () => {
+    prisma.telegramManagedPost.findMany.mockResolvedValue([
+      nativeScheduledPost('native-1'),
+    ]);
+    sourceAccess.sourcesForChannel.mockResolvedValue([
+      source('account-1', TelegramSourceType.MTPROTO),
+    ]);
+    mtproto.getManagedPostMessages.mockResolvedValue({
+      published: [],
+      recentPublished: [],
+      scheduled: [],
+    });
+    identity.findPublishedIdentity.mockReturnValue({ messageIds: ['401'] });
+    prisma.telegramManagedPost.update.mockRejectedValueOnce(
+      new Error('Database unavailable'),
+    );
+
+    const result = await service.deletePublishedManagedPosts({
+      workspaceId: 'workspace-1',
+      managedPostIds: ['native-1'],
+    });
+
+    expect(mtproto.deletePublishedMessages).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ deleted: 0, failed: 1 });
   });
 });
 

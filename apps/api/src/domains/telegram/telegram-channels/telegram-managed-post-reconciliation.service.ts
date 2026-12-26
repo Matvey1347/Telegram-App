@@ -177,6 +177,7 @@ export class TelegramManagedPostReconciliationService {
             {
               workspaceId,
               managedPostIds,
+              dueAt: now,
             },
           );
         deleted += result.deleted;
