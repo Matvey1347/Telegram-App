@@ -11,6 +11,7 @@ import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import { adSaleCheckoutPayment } from "./ad-sale-checkout-payment";
 import { adFormatRequest } from "./ad-format-choice";
 import type { AdSaleModal } from "./ad-sale-modal";
+import { accountsLoader } from "./deal-expected-account";
 import type { AdSaleSeedSlot } from "./ad-sale-seed-slot";
 import { useAdSalesChannels } from "./use-ad-sales-channels";
 import { useCheckoutRefusal } from "./use-checkout-refusal";
@@ -46,7 +47,7 @@ export function useAdSaleWindowData(open: boolean, page: { channels?: boolean; n
     queryFn: telegramChannelNetworksApi.list,
     enabled: open || Boolean(page.networks),
   });
-  const { data: accounts = [] } = useQuery({
+  const accountsQuery = useQuery({
     queryKey: ["accounts"],
     queryFn: accountsApi.list,
     enabled: open || Boolean(page.details),
@@ -70,7 +71,7 @@ export function useAdSaleWindowData(open: boolean, page: { channels?: boolean; n
     settings, me, workspaceTimezone: me?.workspace.timezone || "Europe/Warsaw",
     channelsQuery, channels, saleableChannels, saleableChannelIds,
     networksQuery, saleableNetworks,
-    accounts: accounts as Account[], systemBot,
+    accounts: (accountsQuery.data ?? []) as Account[], loadAccounts: accountsLoader(accountsQuery), systemBot,
   };
 }
 

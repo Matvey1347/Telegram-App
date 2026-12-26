@@ -2454,3 +2454,87 @@ it("lets a member who sees no accounts record a sale paid later, also from a dra
   expect(sent).toMatchObject({ paymentLater: true, financeSkipped: false });
   expect(sent.accountId).toBeUndefined();
 });
+
+// #9888: the list of accounts comes after the window and may lose an account; neither is an answer of the seller.
+const cash = (currency: string) => ({ id: "account-2", name: "Cash", currency, isActive: true });
+const accountsWith = (currency: string) => [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }, cash(currency)] as never;
+/** A sale paid later to «Cash» is recorded, its answer is lost, and the draft is saved. */
+async function lostLater(currency: string) {
+  const user = userEvent.setup(), server = saleServer(), store = draftStore();
+  const view = renderSale({ initialChannelId: "channel-1", accounts: accountsWith(currency), onSubmit: server.onSubmit, onSaveDraft: store.onSaveDraft });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next(); await timesKnown(); await next();
+  await question("How much is it?");
+  await waitFor(() => expect(amount()).toBeEnabled());
+  fireEvent.click(paySwitch("Paid later"));
+  await user.click(expected());
+  await user.click(await screen.findByRole("option", { name: /Cash/ }));
+  fireEvent.change(amount(), { target: { value: "120" } });
+  await next(); await next();
+  server.link = "silent";
+  await next("Record the sale");
+  await alertSays("The server did not answer");
+  await saveOnExit();
+  await waitFor(() => expect(view.props.onClose).toHaveBeenCalled());
+  server.link = "ok";
+  return { user, server, store, view };
+}
+const laterToReview = async () => {
+  await next(); await question("How much is it?");
+  await waitFor(() => expect(amount()).toBeEnabled());
+  await next(); await next(); await question("Review");
+};
+
+it.each([["UAH", "before the accounts load"], ["USD", "before the accounts load"], ["UAH", "after its account was closed"], ["USD", "after its account was closed"]])(
+  "finds the recorded sale paid later to an account in %s when it is sent again %s", async (currency, when) => {
+    const { server, store, view } = await lostLater(currency);
+    let load: (list: never) => void = () => undefined;
+    const coming = new Promise<never>(resolve => { load = resolve; });
+    const early = when.startsWith("before"), closed = [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }] as never;
+    const again = await openAgain("after a reload", view, { savedDrafts: store.rows(),
+      ...(early ? { accounts: [], onLoadAccounts: () => coming } : { accounts: closed, onLoadAccounts: async () => closed }) });
+    await laterToReview();
+    await next("Record the sale");
+    if (early) await act(async () => load(accountsWith(currency)));
+    await waitFor(() => expect(again.props.onClose).toHaveBeenCalled());
+    expect(screen.queryByText(/other answers/)).toBeNull();
+    expect(server.deals.size).toBe(1);
+    const [first, second] = server.onSubmit.mock.calls.map(([sent]) => sent);
+    expect(second).toEqual({ ...first, rejectReplay: undefined, accountId: early ? "account-2" : undefined });
+    expect(second.paymentCurrency).toBe(currency);
+  });
+
+it("still takes another account of a sale paid later for a changed answer", async () => {
+  const { user, server, store, view } = await lostLater("UAH");
+  await openAgain("after a reload", view, { savedDrafts: store.rows() });
+  await next(); await question("How much is it?");
+  await user.click(expected());
+  await user.click(await screen.findByRole("option", { name: /Main/ }));
+  await next(); await next(); await next("Record the sale");
+  await screen.findByRole("link", { name: "Open the deal" });
+  expect(server.onSubmit).toHaveBeenCalledOnce();
+});
+
+it.each([["comes", "account-2"], ["is refused", undefined]])("waits with the first sending of a sale paid later until the list of accounts %s", async (how, accountId) => {
+  let load: (list: never) => void = () => undefined;
+  const onLoadAccounts = vi.fn(() => new Promise<never>(resolve => { load = resolve; }));
+  const { props } = renderSale({ accounts: [], onLoadAccounts, savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24")], paymentLater: true, accountId: "account-2", accountCurrency: "UAH" }) });
+  await openSaved(); await laterToReview();
+  await next("Record the sale");
+  await waitFor(() => expect(onLoadAccounts).toHaveBeenCalledOnce());
+  expect(props.onSubmit).not.toHaveBeenCalled();
+  await act(async () => load((how === "comes" ? accountsWith("UAH") : []) as never));
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentLater: true, paymentCurrency: "UAH" });
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].accountId).toBe(accountId);
+});
+
+// Attempts that wait in the browsers were written by an earlier version: the same sale must still be known by them.
+it.each([["paid", "866:1cn44s2ibnp"], ["free", "706:23b1t4goc84"]])("knows a %s sale that was sent before the expected account appeared", async (kind, sent) => {
+  await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit: vi.fn().mockRejectedValue(new Error("Failed to fetch")) });
+  await priced("400");
+  if (kind === "free") fireEvent.click(paySwitch("Free"));
+  await next(); await next(); await next("Record the sale");
+  await alertSays("the server has no deal yet");
+  expect(JSON.parse(localStorage.getItem("telegram-ad-sale:sent-attempts:workspace-1")!)[0].sent).toBe(sent);
+});

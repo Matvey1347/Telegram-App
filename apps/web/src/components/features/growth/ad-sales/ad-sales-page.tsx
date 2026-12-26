@@ -532,6 +532,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         adSaleModalOpen={adSaleModalOpen}
         setAdSaleModalOpen={setAdSaleModalOpen}
         accounts={accounts}
+        onLoadAccounts={saleWindow.loadAccounts}
         channels={saleableChannels}
         networks={saleableNetworks}
         productsByChannelId={productsByChannelId}

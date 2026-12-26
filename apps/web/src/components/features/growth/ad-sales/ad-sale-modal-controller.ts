@@ -81,7 +81,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
     saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped, paymentLater: laterChosen, setPaymentLater,
-    accountId: chosenAccountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
+    accountId: chosenAccountId, accountCurrency, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
@@ -106,6 +106,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   // Every window keeps it, also one without the switch: a shared draft must not turn into money that never came.
   const paymentLater = !externalSale && !financeSkipped && laterChosen;
   // The expected account is only a hint: one that is closed, or that this member may not see, is neither shown nor sent.
+  // What the seller chose stays in the draft and names the sale when it is sent again.
   const accountId = paymentLater && !accounts.some((account) => account.id === chosenAccountId && account.isActive) ? "" : chosenAccountId;
   /** Nothing is written to Finance now: a free deal, or one whose money comes later. */
   const unpaid = financeSkipped || paymentLater;
@@ -148,7 +149,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   );
   const paymentCurrency = useMemo(
     () =>
-      (financeSkipped ? undefined : selectedAccount?.currency.toUpperCase()) ??
+      (financeSkipped ? undefined : paymentLater ? accountCurrency : selectedAccount?.currency.toUpperCase()) ??
       resolveAdSaleCurrency({
         channelIds: effectiveChannelIds,
         channels,
@@ -163,6 +164,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
       placements,
       productsByChannelId,
       selectedAccount,
+      accountCurrency,
+      paymentLater,
       financeSkipped,
     ],
   );
@@ -362,9 +365,15 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     if (background) return background.run({ title: advertiserContact.trim() || "Ad sale", type: "ad-sale" }, () => performSubmit(workspaceId));
     return performSubmit(workspaceId);
   }
+  /** The expected account to send. One that is not in the list yet is waited for: the draft must not lose it without a word. */
+  async function awaitedAccount(load: NonNullable<AdSaleModalProps["onLoadAccounts"]>) {
+    const loaded = await load();
+    return loaded.some((account) => account.id === chosenAccountId && account.isActive && account.currency.toUpperCase() === paymentCurrency) ? chosenAccountId : "";
+  }
   async function performSubmit(workspaceId: string) {
     setSubmissionError("");
     try {
+      const sentAccountId = paymentLater && !accountId && chosenAccountId && options.onLoadAccounts ? await awaitedAccount(options.onLoadAccounts) : accountId;
       const normalizedContact = advertiserContact.trim();
       const hasAdvertiserDetails = Boolean(
         normalizedContact || selectedAdvertiserId,
@@ -386,8 +395,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         origin: leads ? undefined : saleOrigin,
         assignedMemberId: assignedMemberId || (clientByName && !sellerChosen ? undefined : null),
         financeSkipped,
-        ...(paymentLater ? { paymentLater } : {}),
-        accountId: financeSkipped ? undefined : accountId || undefined,
+        ...(paymentLater ? { paymentLater, chosenAccountId: chosenAccountId || undefined } : {}),
+        accountId: financeSkipped ? undefined : sentAccountId || undefined,
         paymentAmount: financeSkipped ? undefined : paymentAmount,
         paymentPaidAt: paymentInstant?.toISOString(),
         paymentCurrency,

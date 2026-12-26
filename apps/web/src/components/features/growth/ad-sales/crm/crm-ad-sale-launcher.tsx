@@ -24,6 +24,7 @@ import { adFormatRequest } from "../ad-format-choice";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
 import { adSaleCheckoutPayment } from "../ad-sale-checkout-payment";
+import { accountsLoader } from "../deal-expected-account";
 import { useCheckoutRefusal } from "../use-checkout-refusal";
 import type { AdSaleModal } from "../ad-sale-modal";
 
@@ -143,6 +144,7 @@ export function CrmAdSaleLauncher({
         onClose();
       }}
       accounts={accountsQuery.data ?? []}
+      onLoadAccounts={accountsLoader(accountsQuery)}
       channels={channels}
       networks={networksQuery.data ?? []}
       productsByChannelId={{}}

@@ -248,16 +248,17 @@ it("asks about every earlier attempt, not only the latest ones", async () => {
 
 // #9888: what is not in the fingerprint would go out changed as if it were the same sale.
 it("sends a sale paid later again under the same key, and tells a changed account or kind of payment apart", async () => {
-  const later = (more: object = {}) => sale({ financeSkipped: false, paymentLater: true, accountId: "account-1", paymentAmount: 400, ...more });
+  const later = (more: object = {}) => sale({ financeSkipped: false, paymentLater: true, accountId: "account-1", chosenAccountId: "account-1", paymentAmount: 400, ...more });
   const send = sending(lost), result = mount(send);
   await refused(result, "the server has no deal yet", later());
-  await refused(result, "the server has no deal yet", later());
-  expect(send.mock.calls.map(([payload]) => payload.rejectReplay)).toEqual([true, undefined]);
+  // The chosen account could not be sent this time: the answer is still the same.
   await refused(result, "the server has no deal yet", later({ accountId: undefined }));
+  expect(send.mock.calls.map(([payload]) => payload.rejectReplay)).toEqual([true, undefined]);
+  await refused(result, "the server has no deal yet", later({ accountId: undefined, chosenAccountId: undefined }));
   expect(send.mock.calls[2][0].rejectReplay).toBe(true);
   expect(new Set(keys).size).toBe(1);
   result.unmount();
-  for (const changed of [later({ accountId: "account-2" }), later({ paymentLater: undefined }), later({ paymentLater: undefined, financeSkipped: true })]) {
+  for (const changed of [later({ accountId: "account-2", chosenAccountId: "account-2" }), later({ paymentLater: undefined, chosenAccountId: undefined }), later({ paymentLater: undefined, chosenAccountId: undefined, financeSkipped: true })]) {
     const other = mount(send, [`draft-${keys.length}`]);
     await refused(other, "the server has no deal yet", later());
     await refused(other, "the server has no deal yet", changed);
