@@ -4,7 +4,7 @@ import { FinanceProposalService } from '@consumer-finance/api/chat-flows/finance
 
 jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
   ...jest.requireActual('@consumer-finance/api/portability/finance-portability-settlements'),
-  lockFinanceSettlementAgainstImport: jest.fn().mockResolvedValue(undefined),
+  lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
 }));
 
 describe('FinanceProposalService confirmation atomicity', () => {

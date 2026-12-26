@@ -73,6 +73,9 @@ export async function preservedFinanceCategoryIds(
     });
   };
   for (const id of ids) {
+    // A snapshot may have captured an already-dangling preference. Restore it
+    // exactly; there is no category in that snapshot to match or recreate.
+    if (saved && !incoming.has(id)) continue;
     const previous = saved
       ? incoming.get(id) ?? current.get(id)
       : current.get(id) ?? incoming.get(id);
@@ -88,6 +91,7 @@ export async function preservedFinanceCategoryIds(
     if (!matches.length) {
       const previousPath = path(id, current);
       if (!previousPath) return reject();
+      if (existing.filter((row) => path(row.id, current) === previousPath).length !== 1) return reject();
       matches = incomingRows.filter((row) => !row.key && path(row.id, incoming) === previousPath);
     }
     if (matches.length !== 1 || resolved.has(matches[0].id)) return reject();

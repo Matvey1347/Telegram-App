@@ -226,6 +226,11 @@ export async function writeFinanceImport(input: {
       })),
   });
   if (restoredCategoryPreferences) {
+    const snapshotCategoryRefs = new Set((document.data.categories ?? []).map((row) => row.ref));
+    if ([restoredCategoryPreferences.defaultExpenseCategoryId, restoredCategoryPreferences.defaultIncomeCategoryId,
+      ...restoredCategoryPreferences.mappings.map((row) => row.categoryId)].some((id) => id && !snapshotCategoryRefs.has(id))) {
+      warnings.push('The restored snapshot contains category preferences that were already broken.');
+    }
     await tx.financeMerchantMapping.deleteMany({ where: { profileId } });
     await tx.financeMerchantMapping.createMany({
       data: restoredCategoryPreferences.mappings.map((row) => ({ ...row, profileId })),

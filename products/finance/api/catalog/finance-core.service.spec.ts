@@ -8,8 +8,8 @@ import { FinanceCoreService } from "@consumer-finance/api/catalog/finance-core.s
 import { Prisma } from "@prisma/client";
 
 function withSettingsTransaction<T extends object>(prisma: T) {
-  return { ...prisma, $transaction: (fn: (tx: T & { $executeRaw: jest.Mock }) => unknown) =>
-    fn({ ...prisma, $executeRaw: jest.fn().mockResolvedValue(1) }) };
+  return { ...prisma, $transaction: (fn: (tx: T & { $queryRaw: jest.Mock }) => unknown) =>
+    fn({ ...prisma, $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]) }) };
 }
 
 describe("FinanceCoreService consumer read models", () => {
@@ -497,7 +497,7 @@ describe("FinanceCoreService consumer read models", () => {
       archivedAt: new Date("2026-10-11T00:00:00.000Z"),
     };
     const tx = {
-      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
       financeRecurringPayment: { count: jest.fn().mockResolvedValue(0) },
       financeProfile: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       financeCategory: {
@@ -560,7 +560,7 @@ describe("FinanceCoreService consumer read models", () => {
     };
 
     await expect(
-      new FinanceCoreService(prisma).restoreCategory("profile", "category"),
+      new FinanceCoreService(withSettingsTransaction(prisma) as never).restoreCategory("profile", "category"),
     ).resolves.toMatchObject({ id: "category", archivedAt: null });
     expect(prisma.financeCategory.findFirst).toHaveBeenCalledWith({
       where: {
@@ -584,13 +584,13 @@ describe("FinanceCoreService consumer read models", () => {
     };
 
     await expect(
-      new FinanceCoreService(prisma).restoreCategory("profile", "category"),
+      new FinanceCoreService(withSettingsTransaction(prisma) as never).restoreCategory("profile", "category"),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it("applies an expense category necessity to its existing ordinary expenses", async () => {
     const tx = {
-      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
       financeCategory: {
         findFirst: jest.fn().mockResolvedValue({ id: "category", name: "Dining", key: null, type: "EXPENSE", parentId: null }),
         update: jest.fn().mockResolvedValue({

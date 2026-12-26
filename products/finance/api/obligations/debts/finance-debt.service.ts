@@ -37,7 +37,7 @@ import {
   financeDebtView,
 } from '@consumer-finance/api/obligations/finance-obligation-view';
 import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
-import { FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS, lockFinanceImport, lockFinanceSettlementAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
+import { lockFinanceImport, lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 import {
   removeFinanceGrowthExpense,
   removeFinanceDebtAndAllocations,
@@ -250,7 +250,7 @@ export class FinanceDebtService {
 
     const result = await this.prisma.$transaction(async (tx) => {
       if (transactionId || debtIds.length || receipts.length) await lockFinanceImport(tx, profileId);
-      else await lockFinanceSettlementAgainstImport(tx, profileId);
+      else await lockFinancePreferencesAgainstImport(tx, profileId);
       const previous = transactionId ? await tx.financeTransaction.findFirst({
         where: {
           id: transactionId, profileId, deletedAt: null, type: 'EXPENSE', purpose: 'ORDINARY',
@@ -428,7 +428,7 @@ export class FinanceDebtService {
         debts,
         scheduledAt,
       };
-    }, { timeout: FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS });
+    });
     const nextSchedule = result.scheduledAt.sort(
       (left, right) => left.getTime() - right.getTime(),
     )[0];

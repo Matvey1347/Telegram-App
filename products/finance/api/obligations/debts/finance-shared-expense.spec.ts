@@ -3,6 +3,11 @@ import { splitConsumerFinanceSharedExpense } from '@telegram-system/shared';
 import { FinanceDebtService } from '@consumer-finance/api/obligations/debts/finance-debt.service';
 import { FinanceTransactionRateSource } from '@consumer-finance/api/ledger/finance-transaction-valuation';
 
+jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
+  ...jest.requireActual('@consumer-finance/api/portability/finance-portability-settlements'),
+  lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
+}));
+
 const account = { id: 'account-1', name: 'Card', currency: 'EUR', type: 'CARD' as const, emoji: null };
 const profile = { id: 'profile-1', defaultCurrency: 'EUR', timezone: 'UTC', workspaceId: 'workspace-1' };
 

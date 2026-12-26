@@ -9,7 +9,7 @@ import { FinanceLedgerService } from '@consumer-finance/api/ledger/finance-ledge
 
 jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
   ...jest.requireActual('@consumer-finance/api/portability/finance-portability-settlements'),
-  lockFinanceSettlementAgainstImport: jest.fn().mockResolvedValue(undefined),
+  lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
 }));
 
 describe('FinanceLedgerService tenant and money rules', () => {

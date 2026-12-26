@@ -16,7 +16,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
 (connection ? describe : describe.skip)(
   "Finance export and rollback on isolated PostgreSQL",
   () => {
-    it.each(['exact', 'legacy', 'legacy-raw', 'v1', 'keyless', 'broken', 'snapshot-type', 'archived', 'ambiguous', 'missing', 'concurrent', 'concurrent-slow', 'concurrent-merchant', 'concurrent-rollback-merchant', 'concurrent-archive', 'concurrent-update'])("preserves category preferences and recurring history: %s", async (caseName) => {
+    it.each(['exact', 'legacy', 'legacy-raw', 'v1', 'keyless', 'broken', 'snapshot-type', 'archived', 'ambiguous', 'duplicate-current', 'missing', 'settings-archive', 'concurrent', 'concurrent-merchant', 'concurrent-rollback-merchant', 'concurrent-archive', 'concurrent-update', 'concurrent-create', 'concurrent-restore'])("preserves category preferences and recurring history: %s", async (caseName) => {
       const url = new URL(connection!);
       const scratchDatabase = /^\/finance_debt_qa_[a-zA-Z0-9_]+$/.test(
         url.pathname,
@@ -64,8 +64,11 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
         const incomeCategory = await db.financeCategory.create({
           data: { profileId: profile.id, name: "Income", type: "INCOME" },
         });
+        const duplicateCurrent = caseName === 'duplicate-current' ? await db.financeCategory.create({
+          data: { profileId: profile.id, name: 'Groceries', type: 'EXPENSE' },
+        }) : null;
         const otherCategory = caseName.startsWith('concurrent') ? await db.financeCategory.create({
-          data: { profileId: profile.id, name: 'Other', type: 'EXPENSE' },
+          data: { profileId: profile.id, name: 'Other', type: 'EXPENSE', ...(caseName === 'concurrent-restore' ? { archivedAt: new Date('2026-01-03T00:00:00Z') } : {}) },
         }) : null;
         await db.financeProfile.update({
           where: { id: profile.id },
@@ -160,6 +163,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
           },
         });
         const exported = await exportFinanceData(db as never, profile.id);
+        if (duplicateCurrent) exported.data.categories = exported.data.categories?.filter((row) => row.ref !== duplicateCurrent.id);
         if (caseName !== 'exact' && caseName !== 'broken') {
           exported.data.categories = exported.data.categories?.map((row, index) => ({
             ...row, ref: `legacy-category-${index}`,
@@ -213,6 +217,35 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
           new TelegramBotDeliveryWriterService(runtime),
           new FinanceObligationTelegramPresenter(),
         );
+        if (caseName === 'settings-archive') {
+          let resume!: () => void;
+          let reached!: () => void;
+          const paused = new Promise<void>((resolve) => { reached = resolve; });
+          const proceed = new Promise<void>((resolve) => { resume = resolve; });
+          const wrapped = new Proxy(db, { get(target, prop) {
+            if (prop === '$transaction') return (fn: (tx: unknown) => unknown, options: unknown) => target.$transaction(async (tx) => {
+              const profileModel = new Proxy(tx.financeProfile, { get(model, name) {
+                if (name === 'update') return async (...args: Parameters<typeof model.update>) => {
+                  reached(); await proceed; return model.update(...args);
+                };
+                return Reflect.get(model, name);
+              } });
+              return fn(new Proxy(tx, { get(client, name) { return name === 'financeProfile' ? profileModel : Reflect.get(client, name); } }));
+            }, options as never);
+            return Reflect.get(target, prop);
+          } });
+          const settings = new FinanceCoreService(wrapped as never).updateSettings(profile.id, {
+            defaultCurrency: 'USD', timezone: 'UTC', defaultExpenseCategoryId: category.id,
+          });
+          await paused;
+          const archiving = new FinanceCoreService(db as never).archiveCategory(profile.id, category.id);
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          resume();
+          await Promise.all([settings, archiving]);
+          expect((await db.financeCategory.findUniqueOrThrow({ where: { id: category.id } })).archivedAt).not.toBeNull();
+          expect((await db.financeProfile.findUniqueOrThrow({ where: { id: profile.id } })).defaultExpenseCategoryId).toBeNull();
+          return;
+        }
         if (caseName.startsWith('concurrent')) {
           let resume!: () => void;
           let reached!: () => void;
@@ -244,54 +277,41 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
           const importing = previous ? racingImporter.rollback(profile.id, previous.importId)
             : racingImporter.import(profile.id, { ...exported, mode: 'REPLACE' }, () => undefined, new AbortController().signal);
           await paused;
-          const settings = (caseName === 'concurrent' || caseName === 'concurrent-slow') ? new FinanceCoreService(db as never).updateSettings(profile.id, {
+          const settings = caseName === 'concurrent' ? new FinanceCoreService(db as never).updateSettings(profile.id, {
             defaultCurrency: 'USD', timezone: 'UTC', defaultExpenseCategoryId: otherCategory!.id,
           }) : caseName === 'concurrent-archive' ? new FinanceCoreService(db as never).archiveCategory(profile.id, category.id)
+            : caseName === 'concurrent-create' ? new FinanceCoreService(db as never).createCategory(profile.id, { name: 'New category', type: 'EXPENSE' })
+            : caseName === 'concurrent-restore' ? new FinanceCoreService(db as never).restoreCategory(profile.id, otherCategory!.id)
             : caseName === 'concurrent-update' ? new FinanceCoreService(db as never).updateCategory(profile.id, category.id, { name: 'Updated', type: 'EXPENSE' }) : new FinanceLedgerService(db as never).createTransaction(
             { id: profile.id, workspaceId: workspace.id, defaultCurrency: 'USD', timezone: 'UTC' },
             { accountId: accountForWrite.id, categoryId: categoryForWrite.id, type: 'EXPENSE', amount: '1', occurredAt: occurredAt.toISOString(), merchantDisplay: 'racing merchant' },
           );
           const outcome = settings.then(() => null, (error: unknown) => error);
-          let waiting = false;
+          let writeError: unknown;
+          let timeout: ReturnType<typeof setTimeout> | undefined;
           try {
-            for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
-              const rows = await db.$queryRaw<Array<{ waiting: boolean }>>`
-                SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted) AS waiting
-              `;
-              waiting = rows[0].waiting;
-              if (!waiting) await new Promise((resolve) => setTimeout(resolve, 25));
-            }
-            expect(waiting).toBe(true);
-            if (caseName === 'concurrent-slow') await new Promise((resolve) => setTimeout(resolve, 5_500));
+            writeError = await Promise.race([outcome, new Promise((resolve) => { timeout = setTimeout(() => resolve('timed out'), 2_000); })]);
+            expect(writeError).toMatchObject({ status: 409, response: { code: 'FINANCE_IMPORT_IN_PROGRESS' } });
           } finally {
+            if (timeout) clearTimeout(timeout);
             resume();
           }
           await importing;
-          const writeError = await outcome;
-          if (caseName === 'concurrent-merchant' || caseName === 'concurrent-rollback-merchant') expect(writeError).toMatchObject({ status: 404 });
-          if (caseName === 'concurrent' || caseName === 'concurrent-slow') expect(writeError).toMatchObject({ status: 400 });
           const current = await db.financeProfile.findUniqueOrThrow({ where: { id: profile.id } });
-          if (caseName === 'concurrent-archive') {
-            expect(writeError).toBeNull();
-            expect((await db.financeCategory.findUniqueOrThrow({ where: { id: category.id } })).archivedAt).not.toBeNull();
-            expect(current.defaultExpenseCategoryId).toBeNull();
-          } else {
-            expect(await db.financeCategory.count({ where: { id: current.defaultExpenseCategoryId!, profileId: profile.id } })).toBe(1);
-          }
+          expect(await db.financeCategory.count({ where: { id: current.defaultExpenseCategoryId!, profileId: profile.id } })).toBe(1);
           if (caseName === 'concurrent-update') {
-            expect(writeError).toBeNull();
-            expect((await db.financeCategory.findUniqueOrThrow({ where: { id: category.id } })).name).toBe('Updated');
+            expect((await db.financeCategory.findUniqueOrThrow({ where: { id: category.id } })).name).toBe('Groceries');
           }
           const mapping = await db.financeMerchantMapping.findFirst({ where: { profileId: profile.id, merchantNormalized: 'racing merchant' } });
           if (mapping) expect(await db.financeCategory.count({ where: { id: mapping.categoryId, profileId: profile.id } })).toBe(1);
           return;
         }
-        if (caseName === 'ambiguous' || caseName === 'missing' || caseName === 'archived') {
+        if (caseName === 'ambiguous' || caseName === 'duplicate-current' || caseName === 'missing' || caseName === 'archived') {
           await expect(importer.import(
             profile.id, { ...exported, mode: 'REPLACE' }, () => undefined, new AbortController().signal,
           )).rejects.toMatchObject({ status: 409 });
           expect(await db.financeMerchantMapping.count({ where: { profileId: profile.id, categoryId: category.id } })).toBe(1);
-          expect(await db.financeCategory.count({ where: { profileId: profile.id } })).toBe(2);
+          expect(await db.financeCategory.count({ where: { profileId: profile.id } })).toBe(caseName === 'duplicate-current' ? 3 : 2);
           const unchanged = await db.financeProfile.findUniqueOrThrow({ where: { id: profile.id } });
           expect(unchanged.defaultExpenseCategoryId).toBe(category.id);
           expect(unchanged.defaultIncomeCategoryId).toBe(incomeCategory.id);
@@ -329,8 +349,11 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
         expect(await history()).toEqual([["Old", "New", "5"]]);
         expect(await categoryPreferences()).toEqual({ mappingIsValid: true, defaultIsValid: true, incomeDefaultIsValid: true });
         if (caseName === 'broken') {
-          await expect(importer.rollback(profile.id, applied.importId)).rejects.toMatchObject({ status: 409 });
-          expect(await categoryPreferences()).toEqual({ mappingIsValid: true, defaultIsValid: true, incomeDefaultIsValid: true });
+          const restored = await importer.rollback(profile.id, applied.importId);
+          expect(restored.warnings).toContain('The restored snapshot contains category preferences that were already broken.');
+          expect((await db.financeProfile.findUniqueOrThrow({ where: { id: profile.id } })).defaultExpenseCategoryId).toBe(category.id);
+          expect(await db.financeMerchantMapping.count({ where: { profileId: profile.id, categoryId: category.id } })).toBe(1);
+          expect(await db.financeCategory.count({ where: { id: category.id } })).toBe(0);
           return;
         }
         if (caseName === 'legacy' || caseName === 'legacy-raw') {

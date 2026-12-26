@@ -26,11 +26,15 @@ import {
 } from "@consumer-finance/api/catalog/finance-entity-emoji";
 import { exportFinanceData } from "@consumer-finance/api/catalog/finance-portability";
 import { financeAccountAllocationLockKey } from "@consumer-finance/api/assets/finance-asset-locks";
-import { FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS, lockFinanceSettlementAgainstImport } from "@consumer-finance/api/portability/finance-portability-settlements";
+import { lockFinancePreferencesAgainstImport } from "@consumer-finance/api/portability/finance-portability-settlements";
 import {
   archiveFinanceAccount,
   assertFinanceCategoryArchivable,
 } from "@consumer-finance/api/catalog/finance-obligation-archive-guards";
+
+async function lockProfileCategoryPreferences(tx: Prisma.TransactionClient, profileId: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "FinanceProfile" WHERE id = ${profileId} FOR UPDATE`);
+}
 
 function categoryView<
   T extends { emoji: string | null; name: string; key: string | null },
@@ -174,7 +178,8 @@ export class FinanceCoreService {
       throw new BadRequestException("Unknown timezone");
     }
     await this.prisma.$transaction(async (tx) => {
-      await lockFinanceSettlementAgainstImport(tx, profileId);
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      await lockProfileCategoryPreferences(tx, profileId);
       const defaultCategoryIds = [
         ...(Object.prototype.hasOwnProperty.call(
           dto,
@@ -240,7 +245,7 @@ export class FinanceCoreService {
           onboardingCompletedAt: new Date(),
         },
       });
-    }, { timeout: FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS });
+    });
     return this.profile(profileId);
   }
 
@@ -396,41 +401,44 @@ export class FinanceCoreService {
     dto: CreateFinanceCategoryDto,
     id?: string,
   ) {
-    if (dto.parentId) {
-      const parent = await this.prisma.financeCategory.findFirst({
-        where: {
-          id: dto.parentId,
-          profileId,
-          type: dto.type,
-          archivedAt: null,
-        },
-      });
-      if (!parent) throw new NotFoundException("Parent category not found");
-    }
-    return this.prisma.financeCategory
-      .create({
-        data: {
-          ...(id ? { id } : {}),
-          profileId,
-          name: dto.name.trim(),
-          emoji: dto.emoji || null,
-          type: dto.type,
-          parentId: dto.parentId || null,
-          key: null,
-          necessity: dto.necessity ?? "UNSPECIFIED",
-        },
-        select: {
-          id: true,
-          parentId: true,
-          name: true,
-          emoji: true,
-          key: true,
-          type: true,
-          necessity: true,
-          archivedAt: true,
-        },
-      })
-      .then(categoryView);
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      if (dto.parentId) {
+        const parent = await tx.financeCategory.findFirst({
+          where: {
+            id: dto.parentId,
+            profileId,
+            type: dto.type,
+            archivedAt: null,
+          },
+        });
+        if (!parent) throw new NotFoundException("Parent category not found");
+      }
+      return tx.financeCategory
+        .create({
+          data: {
+            ...(id ? { id } : {}),
+            profileId,
+            name: dto.name.trim(),
+            emoji: dto.emoji || null,
+            type: dto.type,
+            parentId: dto.parentId || null,
+            key: null,
+            necessity: dto.necessity ?? "UNSPECIFIED",
+          },
+          select: {
+            id: true,
+            parentId: true,
+            name: true,
+            emoji: true,
+            key: true,
+            type: true,
+            necessity: true,
+            archivedAt: true,
+          },
+        })
+        .then(categoryView);
+    });
   }
   async updateCategory(
     profileId: string,
@@ -438,7 +446,8 @@ export class FinanceCoreService {
     dto: UpdateFinanceCategoryDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      await lockFinanceSettlementAgainstImport(tx, profileId);
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      await lockProfileCategoryPreferences(tx, profileId);
       const existing = await tx.financeCategory.findFirst({
         where: { id, profileId },
         select: { id: true, parentId: true, name: true, key: true, type: true },
@@ -548,11 +557,12 @@ export class FinanceCoreService {
         });
       }
       return categoryView(updated);
-    }, { timeout: FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS });
+    });
   }
   async archiveCategory(profileId: string, id: string) {
     const archived = await this.prisma.$transaction(async (tx) => {
-      await lockFinanceSettlementAgainstImport(tx, profileId);
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      await lockProfileCategoryPreferences(tx, profileId);
       const category = await tx.financeCategory.findFirst({
         where: { id, profileId, archivedAt: null },
         select: { id: true, type: true },
@@ -596,32 +606,35 @@ export class FinanceCoreService {
           archivedAt: true,
         },
       });
-    }, { timeout: FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS });
+    });
     return categoryView(archived);
   }
 
   async restoreCategory(profileId: string, id: string) {
-    const category = await this.prisma.financeCategory.findFirst({
-      where: { id, profileId, archivedAt: { not: null } },
-      select: { id: true },
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      const category = await tx.financeCategory.findFirst({
+        where: { id, profileId, archivedAt: { not: null } },
+        select: { id: true },
+      });
+      if (!category) throw new NotFoundException("Finance category not found");
+      return tx.financeCategory
+        .update({
+          where: { id: category.id },
+          data: { archivedAt: null },
+          select: {
+            id: true,
+            parentId: true,
+            name: true,
+            emoji: true,
+            key: true,
+            type: true,
+            necessity: true,
+            archivedAt: true,
+          },
+        })
+        .then(categoryView);
     });
-    if (!category) throw new NotFoundException("Finance category not found");
-    return this.prisma.financeCategory
-      .update({
-        where: { id: category.id },
-        data: { archivedAt: null },
-        select: {
-          id: true,
-          parentId: true,
-          name: true,
-          emoji: true,
-          key: true,
-          type: true,
-          necessity: true,
-          archivedAt: true,
-        },
-      })
-      .then(categoryView);
   }
 
   async upsertLimit(profileId: string, dto: UpsertFinanceLimitDto) {

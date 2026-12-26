@@ -19,7 +19,7 @@ import {
   financeOccurredAtFilter,
 } from '@consumer-finance/api/ledger/finance-history-date-range';
 import { FinanceAnalyticsService } from '@consumer-finance/api/analytics/finance-analytics.service';
-import { FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS, lockFinanceSettlementAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
+import { lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 import {
   financeTransactionSearchFilter,
   financeTransactionSelect,
@@ -235,9 +235,9 @@ export class FinanceLedgerService {
     id?: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      await lockFinanceSettlementAgainstImport(tx, profile.id);
+      await lockFinancePreferencesAgainstImport(tx, profile.id);
       return this.createTransactionInTransaction(tx, profile, dto, source, id);
-    }, { timeout: FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS });
+    });
   }
 
   async createTransactionInTransaction(
@@ -386,7 +386,7 @@ export class FinanceLedgerService {
     dto: UpdateFinanceTransactionDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      await lockFinanceSettlementAgainstImport(tx, profile.id);
+      await lockFinancePreferencesAgainstImport(tx, profile.id);
       const existing = await tx.financeTransaction.findFirst({
         where: { id, profileId: profile.id, deletedAt: null },
         select: {
@@ -441,7 +441,7 @@ export class FinanceLedgerService {
       );
       await syncLinkedInvestmentEdit(tx, current, updated);
       return updated;
-    }, { timeout: FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS });
+    });
   }
 
   async syncDebtOriginInTransaction(
