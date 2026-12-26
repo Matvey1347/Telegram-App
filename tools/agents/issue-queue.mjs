@@ -37,9 +37,11 @@ export const inQueue = (issue) => !issue.pull_request && issue.author_associatio
 export const withLabel = (issue, kind, value) => [...names(issue).filter((n) => !n.startsWith(`${kind}:`)), ...(value ? [`${kind}:${value}`] : [])];
 
 // An Issue made from a tasks/ file keeps that task id (branches, PR titles and
-// spend already use it); a new Issue uses its own number.
+// spend already use it). A new Issue gets ISSUE_ID_BASE + its number: the numbers of
+// the Issues repository start at 1 and would repeat the ids of old tasks.
+export const ISSUE_ID_BASE = 20_000;
 const field = (body, key) => new RegExp(`^<!-- ${key}: *(.*?) *-->`, "m").exec(body ?? "")?.[1] ?? null;
-export const taskIdOf = (issue) => Number(field(issue.body, "task")) || issue.number;
+export const taskIdOf = (issue) => Number(field(issue.body, "task")) || ISSUE_ID_BASE + issue.number;
 
 const TASK_STATUS = { new: "queued", "in-progress": "in_progress", "needs-owner": "blocked", merged: "accepting", "on-localhost": "accepting", "on-prod": "accepting" };
 export function issueToTask(issue) {
@@ -48,7 +50,7 @@ export function issueToTask(issue) {
   const ids = (field(issue.body, "depends") ?? "").match(/\d+/g) ?? [];
   const body = (issue.body ?? "").trim();
   return {
-    id: taskIdOf(issue), issue: issue.number, title: issue.title, area, body,
+    id: taskIdOf(issue), issue: issue.number, issueRef: `${/github\.com\/([^/]+\/[^/]+)\/issues/.exec(issue.html_url ?? "")?.[1] ?? ""}#${issue.number}`, title: issue.title, area, body,
     project: area === "groshly" ? "groshly" : "nexeloq", stage: 1,
     order: { high: 0, normal: 1, low: 2 }[labelValue(issue, "priority")] ?? 1,
     status: issue.state === "closed" ? "done" : TASK_STATUS[status] ?? "blocked",

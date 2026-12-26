@@ -1,10 +1,12 @@
 ---
 name: Bug
 about: Одна ошибка = один issue = одна ветка от main = один PR
-labels: bug, queue, status:new, priority:normal
+labels: bug
 ---
 
-<!-- depends: -->
+## Задача
+
+<!-- Номер задачи из tasks/*.md, например «1. Перенос времени ВП». -->
 
 ## Что происходит
 

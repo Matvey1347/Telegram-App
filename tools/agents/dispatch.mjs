@@ -126,7 +126,7 @@ const RETRY_PREFACE = "ПОВТОРНЫЙ ЗАПУСК: прошлая попы�
 // A task from a GitHub Issue keeps its status there, not in tasks/.
 const issueNote = (lane, task) => `
 
-ИСТОЧНИК: Issue #${task.issue} (docs/agents/ISSUES_WORKFLOW.md). Это отменяет всё, что выше сказано про status в tasks/: файл задачи не создавай и не меняй.${task.area ? ` Сначала прочитай правила области: docs/agents/areas/${task.area}.md.` : ""} Ветка r${task.id}-…, PR «R${task.id} · …», в описании PR пиши «Refs #${task.issue}», не «Closes». ${lane === "verify"
+ИСТОЧНИК: Issue ${task.issueRef} (docs/agents/ISSUES_WORKFLOW.md). Это отменяет всё, что выше сказано про status в tasks/: файл задачи не создавай и не меняй.${task.area ? ` Сначала прочитай правила области: docs/agents/areas/${task.area}.md.` : ""} Ветка r${task.id}-…, PR «R${task.id} · …», в описании PR пиши «Refs ${task.issueRef}», не «Closes». ${lane === "verify"
     ? `Проверка прошла: \`node tools/agents/issues.mjs close ${task.issue}\`. Не прошла: опиши причину комментарием в Issue и выполни \`node tools/agents/issues.mjs status ${task.issue} in-progress\`.`
     : `Когда все PR влиты: \`node tools/agents/issues.mjs status ${task.issue} merged\`; localhost и прод дальше отметит скрипт. Нужен ответ владельца: задай один вопрос комментарием в Issue и поставь status needs-owner.`}
 `;

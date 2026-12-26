@@ -8,10 +8,10 @@ import { classifyCwd, withIssueIds } from "./usage-collect.mjs";
 
 const issue = (number, status, extra = {}) => ({ number, title: `edit ${number}`, author_association: "OWNER", body: "", state: "open", labels: ["queue", `status:${status}`, "area:crm"], ...extra });
 
-test("an Issue made from a task file keeps the task id, a new one uses its number", () => {
+test("an Issue made from a task file keeps the task id, a new one never repeats an old id", () => {
   assert.equal(issueToTask(issue(2700, "new", { body: "<!-- task: 10060 -->\ntext" })).id, 10060);
-  const own = issueToTask(issue(2701, "new", { body: "<!-- depends: 10060, 2700 -->" }));
-  assert.deepEqual([own.id, own.status, own.depends], [2701, "queued", [10060, 2700]]);
+  const own = issueToTask(issue(7, "new", { html_url: "https://github.com/o/tasks/issues/7", body: "<!-- depends: 10060, 2700 -->" }));
+  assert.deepEqual([own.id, own.issueRef, own.status, own.depends], [20007, "o/tasks#7", "queued", [10060, 2700]]);
 });
 
 test("open task files without an Issue are reported, not launched and not lost", () => {

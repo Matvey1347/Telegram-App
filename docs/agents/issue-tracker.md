@@ -3,7 +3,7 @@
 Read by `/to-spec`, `/to-tickets`, `/code-review` and executors.
 
 > With `"issueQueue": true` in `~/.config/nexeloq-agents/config.json` the queue is
-> GitHub Issues with the label `queue` and status lives in their labels:
+> the Issues of `Matvey1347/nexeloq-tasks` with the label `queue` and status lives in their labels:
 > `docs/agents/ISSUES_WORKFLOW.md`. The rules below apply to `tasks/` until then.
 
 - **Work items live in `tasks/<id>-<slug>.md`** (front matter: `id`, `title`,

@@ -1,14 +1,10 @@
 ---
 name: Task
-about: Одна правка владельца = один Issue
-labels: queue, status:new, priority:normal
+about: Задача из tasks/
+labels: enhancement
 ---
 
-<!-- depends: -->
-
 ## Задача
-
-<!-- Что изменить и где на экране, словами владельца. -->
 
 ## Цель
 
