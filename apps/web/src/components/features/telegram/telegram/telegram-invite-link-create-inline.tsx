@@ -31,6 +31,8 @@ const timeLimitPresets = [
   { label: null, milliseconds: null },
 ] as const;
 const userLimitPresets = [1, 10, 50, 100, null] as const;
+type UnknownCreation = { outcomeId?: string; url?: string };
+const outcomeId = (value: UnknownCreation) => value.outcomeId ?? "legacy";
 const unknownKey = (channelId: string) => ["invite-creation-unknown", channelId] as const;
 const storageKey = (channelId: string) => `invite-creation-unknown:${channelId}`;
 function ambiguous(error: unknown) {
@@ -139,7 +141,7 @@ export function TelegramInviteLinkCreateInline({
   const [title, setTitle] = useState(initialTitle);
   const [requestNeeded, setRequestNeeded] = useState(true);
   const [monthlyFeeEnabled, setMonthlyFeeEnabled] = useState(false);
-  const unknownQuery = useQuery<{ url?: string } | null>({
+  const unknownQuery = useQuery<UnknownCreation | null>({
     queryKey: unknownKey(channelId), enabled: false, gcTime: Infinity,
     queryFn: async () => null,
     initialData: () => {
@@ -147,10 +149,10 @@ export function TelegramInviteLinkCreateInline({
     },
   });
   const unknownCreation = unknownQuery.data;
-  const [review, setReview] = useState<{ channelId: string; links: TelegramInviteLinkOption[] } | null>(null);
-  const reviewed = review?.channelId === channelId;
-  const reviewLinks = reviewed ? review.links : null;
-  const setUnknownCreation = (id: string, value: { url?: string } | null) => {
+  const [review, setReview] = useState<{ channelId: string; outcomeId: string; links: TelegramInviteLinkOption[] } | null>(null);
+  const reviewed = Boolean(unknownCreation && review?.channelId === channelId && review.outcomeId === outcomeId(unknownCreation));
+  const reviewLinks = reviewed ? review?.links ?? null : null;
+  const setUnknownCreation = (id: string, value: UnknownCreation | null) => {
     queryClient.setQueryData(unknownKey(id), value);
     try { if (value) sessionStorage.setItem(storageKey(id), JSON.stringify(value)); else sessionStorage.removeItem(storageKey(id)); } catch { /* cache still protects this session */ }
   };
@@ -190,7 +192,7 @@ export function TelegramInviteLinkCreateInline({
       if (!ambiguous(error)) return;
       const url = axios.isAxiosError(error) ? error.response?.data?.details?.url : undefined;
       setReview(null);
-      setUnknownCreation(submission.channelId, { ...(typeof url === "string" && /^https:\/\/t\.me\/\+[a-zA-Z0-9_-]+$/.test(url) ? { url } : {}) });
+      setUnknownCreation(submission.channelId, { outcomeId: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, ...(typeof url === "string" && /^https:\/\/t\.me\/\+[a-zA-Z0-9_-]+$/.test(url) ? { url } : {}) });
     },
     onSuccess: (link, submission) => {
       // During rolling upgrades the create endpoint can omit presentation.
@@ -423,10 +425,18 @@ export function TelegramInviteLinkCreateInline({
           <Button type="button" variant="secondary" onClick={() => {
             setReview(null);
             const requestedChannel = channelId;
-            void withFreshApiReads(() => getAllTelegramChannelInviteLinks(channelId)).then((links) => setReview({ channelId: requestedChannel, links })).catch(() => setReview(null));
+            const requestedOutcome = outcomeId(unknownCreation);
+            void withFreshApiReads(() => getAllTelegramChannelInviteLinks(channelId)).then((links) => {
+              const current = queryClient.getQueryData<UnknownCreation | null>(unknownKey(requestedChannel));
+              if (current && outcomeId(current) === requestedOutcome) setReview({ channelId: requestedChannel, outcomeId: requestedOutcome, links });
+            }).catch(() => setReview(null));
           }}>{say("channelWindows.newLink.reviewLinks")}</Button>
           {reviewLinks && <ul>{reviewLinks.map((link) => <li key={link.id} className="break-all">{link.name || link.url}: {link.url}</li>)}</ul>}
-          {reviewed && <Button type="button" variant="secondary" onClick={() => { setUnknownCreation(channelId, null); setReview(null); }}>{say("channelWindows.newLink.retryConfirmed")}</Button>}
+          {reviewed && <Button type="button" variant="secondary" onClick={() => {
+            const current = queryClient.getQueryData<UnknownCreation | null>(unknownKey(channelId));
+            if (current && review && outcomeId(current) === review.outcomeId) setUnknownCreation(channelId, null);
+            setReview(null);
+          }}>{say("channelWindows.newLink.retryConfirmed")}</Button>}
         </div>
       ) : null}
       {create.isError && !unknownCreation ? (

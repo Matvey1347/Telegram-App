@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { telegramChannelKeys } from "@/lib/query-keys";
@@ -36,6 +36,31 @@ beforeAll(() => {
 beforeEach(() => { sessionStorage.clear(); vi.clearAllMocks(); });
 
 describe("TelegramInviteLinkCreateInline", () => {
+  it("requires a fresh review after a second unknown outcome in another form", async () => {
+    mocks.sources.mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", canCreate: true }]);
+    const networkError = () => Object.assign(new Error("network"), { isAxiosError: true });
+    mocks.createInviteLink.mockRejectedValueOnce(networkError()).mockRejectedValueOnce(networkError());
+    mocks.listLinks.mockResolvedValue([]);
+    render(<QueryClientProvider client={new QueryClient()}>
+      <section data-testid="form-a"><TelegramInviteLinkCreateInline channelId="shared-channel" open onCreated={vi.fn()} /></section>
+      <section data-testid="form-b"><TelegramInviteLinkCreateInline channelId="shared-channel" open onCreated={vi.fn()} /></section>
+    </QueryClientProvider>);
+    const a = within(screen.getByTestId("form-a")), b = within(screen.getByTestId("form-b"));
+    for (const form of [a, b]) fireEvent.change(form.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "Link" } });
+    await waitFor(() => expect(a.getByRole("button", { name: "Create and select" })).toBeEnabled());
+    fireEvent.click(a.getByRole("button", { name: "Create and select" }));
+    await a.findByText(/The link may have been created/);
+    fireEvent.click(a.getByRole("button", { name: "Refresh and review links" }));
+    await a.findByRole("button", { name: "I checked, create again" });
+    fireEvent.click(b.getByRole("button", { name: "Refresh and review links" }));
+    fireEvent.click(await b.findByRole("button", { name: "I checked, create again" }));
+    await waitFor(() => expect(b.getByRole("button", { name: "Create and select" })).toBeEnabled());
+    fireEvent.click(b.getByRole("button", { name: "Create and select" }));
+    await waitFor(() => expect(mocks.createInviteLink).toHaveBeenCalledTimes(2));
+    await b.findByText(/The link may have been created/);
+    expect(a.queryByRole("button", { name: "I checked, create again" })).toBeNull();
+    expect(a.getByRole("button", { name: "Create and select" })).toBeDisabled();
+  });
   it("limits an account title even when it was entered while Nexeloq was selected", async () => {
     mocks.sources.mockResolvedValue([
       { sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", canCreate: true },
