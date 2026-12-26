@@ -54,21 +54,6 @@ export class TelegramCrmConversationAttachService {
       },
       select: { contactId: true },
     });
-    if (existing?.contactId !== contactId) {
-      // Record the intent before linking: even an interrupted attach must not
-      // later be mistaken for an automatic identity match.
-      await this.prisma.telegramAdvertiserActivity.create({
-        data: {
-          workspaceId: access.workspaceId,
-          advertiserId: contactId,
-          actorUserId: userId,
-          type: 'CONTACT_ADDED',
-          title: 'Manual Telegram connection requested',
-          occurredAt: new Date(),
-          metadata: { origin: 'MANUAL_TELEGRAM_ATTACH', telegramUserId: resolved.telegramUserId },
-        },
-      });
-    }
     if (existing?.contactId && existing.contactId !== contactId) {
       await this.merges.merge(userId, contactId, existing.contactId);
     }
@@ -79,7 +64,7 @@ export class TelegramCrmConversationAttachService {
       lastName: resolved.lastName,
       photoUrl: resolved.photoUrl,
       contactId,
-    });
+    }, { manualAttach: true });
     await this.ensureTelegramContact(
       access.workspaceId,
       contactId,

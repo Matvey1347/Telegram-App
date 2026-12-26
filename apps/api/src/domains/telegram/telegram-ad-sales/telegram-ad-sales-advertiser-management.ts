@@ -189,6 +189,7 @@ export async function createAdvertiser(
       phone: operations.normalizePhone(dto.phone),
       email: operations.normalizeEmail(dto.email),
       displayName: dto.displayName,
+      telegramUserId: dto.telegramUserId?.trim() || null,
     });
     if (existing) {
       return tx.telegramAdvertiser.findUniqueOrThrow({
