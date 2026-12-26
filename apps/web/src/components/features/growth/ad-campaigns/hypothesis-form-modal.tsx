@@ -32,6 +32,7 @@ import {
 } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { AdFormSkeleton } from "./ad-form-skeleton";
+import { useI18n } from "@/providers/i18n-provider";
 
 export type HypothesisDraftValues = {
   iconId: string | null;
@@ -82,6 +83,7 @@ export function HypothesisFormModal({
     onToggle: () => void,
   ) => ReactNode;
 }) {
+  const { t } = useI18n();
   const [iconId, setIconId] = useState<string | null>(null);
   const [draftIconPresentation, setDraftIconPresentation] =
     useState<ResolvedEmoji | null>(null);
@@ -302,9 +304,9 @@ export function HypothesisFormModal({
           </FormField>
           <div>
             <div className="mb-2 flex items-center justify-between gap-3">
-              <p className="text-sm font-medium text-slate-200">Campaigns</p>
+              <p className="text-sm font-medium text-slate-200">{t("ads.workspace.campaignsLabel")}</p>
               <span className="text-xs text-slate-400">
-                {selectedIds.length} selected
+                {t("ads.workspace.selectedCampaignsCount", { count: selectedIds.length })}
               </span>
             </div>
             <Input
@@ -313,17 +315,17 @@ export function HypothesisFormModal({
                 setCampaignSearch(event.target.value);
                 campaignPagination.resetPage();
               }}
-              placeholder="Search campaigns"
+              placeholder={t("ads.workspace.searchCampaigns")}
               disabled={!telegramChannelId}
               className="mb-2"
             />
             <div className="max-h-72 space-y-2 overflow-auto rounded-lg border border-slate-800 p-2">
               {campaignsQuery.isLoading && telegramChannelId ? (
-                <p className="p-2 text-sm text-slate-400">Loading campaigns…</p>
+                <p className="p-2 text-sm text-slate-400">{t("ads.workspace.loadingCampaigns")}</p>
               ) : null}
               {!telegramChannelId ? (
                 <p className="p-2 text-sm text-slate-400">
-                  Select a channel to load campaigns.
+                  {t("ads.workspace.selectChannelForCampaigns")}
                 </p>
               ) : null}
               {visibleCampaigns.map((campaign) => (
@@ -337,7 +339,7 @@ export function HypothesisFormModal({
               !campaignsQuery.isLoading &&
               !visibleCampaigns.length ? (
                 <p className="p-2 text-sm text-slate-400">
-                  No campaigns available for this channel.
+                  {t("ads.workspace.noCampaignsForChannel")}
                 </p>
               ) : null}
             </div>

@@ -335,7 +335,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
 
       {showCampaignsInitialLoading ? <CampaignsTableSkeleton /> : null}
       {viewMode === "campaigns" && error ? (
-        <ErrorState text="Failed to load campaigns." />
+        <ErrorState text={t("ads.workspace.campaignsLoadError")} />
       ) : null}
       {viewMode === "campaigns" &&
       !showCampaignsInitialLoading &&
@@ -395,7 +395,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       !showCampaignsInitialLoading &&
       !error &&
       !visibleCampaigns.length ? (
-        <EmptyState text="No campaigns" />
+        <EmptyState text={t("ads.workspace.noCampaigns")} />
       ) : null}
       {viewMode === "campaigns" && data ? (
         <Pagination

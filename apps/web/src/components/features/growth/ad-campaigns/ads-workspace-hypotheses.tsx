@@ -21,6 +21,7 @@ import { NativeMoney } from "@/components/ui/native-money";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { adHypothesisKeys } from "@/lib/query-keys";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
+import { useI18n } from "@/providers/i18n-provider";
 import {
   formatMetric,
   campaignPendingCount,
@@ -361,6 +362,7 @@ export function HypothesisCampaignsModal({
   rates: ExchangeRate[] | undefined;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const displayCurrency = useFinanceValuationCurrency();
   const detailQuery = useQuery({
     queryKey: adHypothesisKeys.detail(hypothesis?.id, displayCurrency),
@@ -372,14 +374,12 @@ export function HypothesisCampaignsModal({
     <Modal
       open={Boolean(hypothesis)}
       onClose={onClose}
-      title={
-        hypothesis ? `${hypothesis.name} campaigns` : "Hypothesis campaigns"
-      }
+      title={hypothesis ? `${hypothesis.name} ${t("ads.workspace.campaignsLabel")}` : t("ads.workspace.hypothesisCampaignsTitle")}
       size="xl"
     >
       {detailQuery.isLoading ? <LoadingState /> : null}
       {detailQuery.error ? (
-        <ErrorState text="Failed to load hypothesis campaigns." onRetry={() => void detailQuery.refetch()} />
+        <ErrorState text={t("ads.workspace.hypothesisCampaignsLoadError")} onRetry={() => void detailQuery.refetch()} />
       ) : null}
       {detailQuery.data?.campaigns?.length ? (
         <AdCampaignsTable
@@ -393,7 +393,7 @@ export function HypothesisCampaignsModal({
       {!detailQuery.isLoading &&
       !detailQuery.error &&
       !detailQuery.data?.campaigns?.length ? (
-        <EmptyState text="No campaigns in this hypothesis." />
+        <EmptyState text={t("ads.workspace.noCampaignsInHypothesis")} />
       ) : null}
     </Modal>
   );

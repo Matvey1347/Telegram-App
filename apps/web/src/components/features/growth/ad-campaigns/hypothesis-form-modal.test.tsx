@@ -11,6 +11,18 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceValuationCurrency: () => ({ displayCurrency: "USD" }),
 }));
+vi.mock("@/providers/i18n-provider", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/providers/i18n-provider")>();
+  return {
+    ...actual,
+    useI18n: () => ({
+      t: (key: string) =>
+        key === "ads.workspace.noCampaignsForChannel"
+          ? "Для этого канала кампаний нет."
+          : key,
+    }),
+  };
+});
 vi.mock("@/components/icons/icon-picker", () => ({ IconPicker: () => null }));
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => null }));
 
@@ -43,6 +55,11 @@ function renderModal(props: { isSubmitting?: boolean; onSubmit?: () => void | Pr
 
 describe("HypothesisFormModal save feedback", () => {
   beforeEach(() => window.localStorage.clear());
+
+  it("shows translated copy when the selected channel has no campaigns", async () => {
+    renderModal();
+    expect(await screen.findByText("Для этого канала кампаний нет.")).toBeTruthy();
+  });
 
   it("blocks the window with a body loader and disables the footer while saving", async () => {
     renderModal({ isSubmitting: true });
