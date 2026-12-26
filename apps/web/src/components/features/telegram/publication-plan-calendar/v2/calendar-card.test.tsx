@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { CalendarViews, type ViewProps } from "./calendar-views";
-import type { Event, Slot } from "./calendar-data";
+import { combineCalendar, type Event, type Slot } from "./calendar-data";
 
 const day = "2030-01-02", next = "2030-01-03";
 const channels = ["a","b","c"].map(id=>({id,title:"Channel "+id,photoUrl:"/"+id+".jpg"}));
@@ -27,6 +27,18 @@ it("shows a VP in each of its days with the day number and the result of the who
   expect(cards[0]).toHaveTextContent(/12:00Partner.*ВП 1\/2.*29,2 тыс\..*22 заявки.*5 подп\./);
   expect(cards[1]).toHaveTextContent(/ВП 2\/2.*29,2 тыс\..*22 заявки.*5 подп\./);
   expect(pictures(cards[0])).toEqual(["/partner.jpg","/a.jpg"]);
+});
+
+it("groups releases by VP on each workspace date, even across a UTC day boundary", () => {
+  const first = { ...vp(day, 1, 2), scheduledAt: day + "T21:00:00Z", observedSubscribers: 0 };
+  const second = { ...vp(day, 1, 2), id: "another-release", publicationId: "another-release",
+    scheduledAt: day + "T21:30:00Z", channelId: "b", observedSubscribers: 0 };
+  const last = { ...vp(next, 2, 2), scheduledAt: day + "T22:30:00Z", observedSubscribers: 0 };
+  show([], { data: combineCalendar([first, second, last], [], "Europe/Kyiv") });
+  const cards = screen.getAllByRole("button", { name: /Partner/ });
+  expect(cards).toHaveLength(2);
+  expect(cards[0]).toHaveTextContent(/23:00 · 23:30.*ВП 1\/2.*0 подп\./);
+  expect(cards[1]).toHaveTextContent(/00:30.*ВП 2\/2.*0 подп\./);
 });
 
 it("writes nothing for a result that has not been observed and no day number for a single day",()=>{

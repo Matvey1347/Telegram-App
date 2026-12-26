@@ -1,5 +1,5 @@
 .week,.date,.grid,.channel { --gray:var(--color-neutral-500); --accent:var(--color-blue-500); }
-.week [data-kind=AD],.grid [data-kind=AD],.places [data-kind=AD] { --tone:var(--color-blue-500); }
+.week [data-kind=AD],.grid [data-kind=AD],.places [data-kind=AD] { --tone:var(--color-emerald-500); }
 .week [data-kind=VP],.grid [data-kind=VP],.places [data-kind=VP] { --tone:var(--color-violet-500); }
 .week [data-kind=CONTENT],.grid [data-kind=CONTENT],.places [data-kind=CONTENT] { --tone:var(--color-sky-500); }
 .scroller { overflow-x:auto; margin-bottom:16px; border:1px solid var(--nx-line); border-radius:14px; }
@@ -15,8 +15,13 @@
 .more { min-height:44px; width:100%; text-align:left; }
 .event { width:100%; min-width:0; padding:5px 7px; font-size:12px; line-height:1.35; text-align:left; font-variant-numeric:tabular-nums;
   border-radius:8px; border:1px solid color-mix(in srgb,var(--tone) 45%,var(--surface)); background:color-mix(in srgb,var(--tone) 9%,var(--surface)); }
+.event[data-due=true] { border-style:dashed; border-color:var(--color-amber-500); }
 .event[data-alert=true] { border-color:var(--color-rose-500); }
-.event[data-past=true] { background:var(--surface); }
+.event[data-past=true][data-kind=CONTENT] { background:var(--surface); }
+.event[data-kind=VP],.event[data-kind=AD] {
+  --fill:17%; background:color-mix(in srgb,var(--tone) var(--fill),var(--surface)); color:var(--nx-ink);
+}
+.event[data-past=true] { --fill:12%; }
 .places button:disabled { opacity:.64; cursor:default; }
 @media(pointer:coarse) { .event { min-height:44px; } }
 /* A channel is a circle; only the small tiles of a group stay square. */

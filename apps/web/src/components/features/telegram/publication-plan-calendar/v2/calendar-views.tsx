@@ -59,7 +59,21 @@ function entries(p: ViewProps, d: string) {
 }
 
 /** The calendar is about ads and VP. Regular posts appear only under the "Posts" filter. */
-const planned = (p: ViewProps, d: string) => entries(p,d).groups.filter(([e]) => p.kind || e.kind !== "CONTENT");
+function planned(p: ViewProps, d: string) {
+  const cards = new Map<string, Event[][]>();
+  for (const group of entries(p, d).groups) {
+    const [event] = group;
+    if (!p.kind && event.kind === "CONTENT") continue;
+    const vpKey = (event.crossPromotionDay?.count ?? 1) > 1
+      ? event.crossPromotionPlanId : event.publicationId;
+    const key = event.kind === "VP" && event.crossPromotionPlanId && vpKey
+      ? JSON.stringify(["vp", event.crossPromotionPlanId, vpKey]) : `event:${event.id}`;
+    const releases = cards.get(key) ?? [];
+    releases.push(group);
+    cards.set(key, releases);
+  }
+  return [...cards.values()];
+}
 
 export function ChannelDay({ p, d, inWindow }: { p: ViewProps; d: string; inWindow?: boolean }) {
   const [more,setMore] = useState(false);
@@ -112,10 +126,10 @@ export function CalendarViews(p: ViewProps) {
       setOver(""); setDrag(undefined);
     },
   });
-  const card = (d: string, releases: Event[][]) => {
+  const card = (releases: Event[][]) => {
     const group = releases.flat(), first = group[0];
     const movable = releases.length===1 && (group.length===1 || first.kind==="VP") && group.every(p.canMove);
-    return <button key={first.id} className={s.event} data-kind={tone(first)} title={first.title}
+    return <button key={first.id} className={s.event} data-kind={first.kind} data-due={isDue(first)} title={first.title}
       data-alert={group.some(e=>e.conflict)} data-past={group.every(e=>Date.parse(e.scheduledAt)<=p.now)} draggable={movable}
       onDragStart={e => { if (movable) { e.dataTransfer.setData("text/plain",first.id); setDrag(first); } }}
       onDragEnd={() => { setDrag(undefined); setOver(""); }} onClick={() => releases.length>1 ? setChoices(releases) : p.open(group)}>
@@ -126,15 +140,11 @@ export function CalendarViews(p: ViewProps) {
     {dates.map((d,i)=>{
       const copy = calendarCopy(ru), { slots } = entries(p,d);
       const free = slots.filter(slot=>isOpenSlot(slot,p.now) && !slot.top).length;
-      const empty = p.withPosts && !p.partial && d>=today && p.kind==="CONTENT" && !planned(p,d).length;
-      // One VP publication is one card a day, even when its channels go out at different minutes.
-      const cards = new Map<string,Event[][]>(), times = new Map<string,Slot[]>();
-      for (const group of planned(p,d)) {
-        const [e] = group, key = e.kind==="VP" && e.publicationId ? e.crossPromotionPlanId+":"+e.publicationId : e.id;
-        cards.set(key,[...cards.get(key)??[],group]);
-      }
+      const cards = planned(p, d);
+      const empty = p.withPosts && !p.partial && d>=today && p.kind==="CONTENT" && !cards.length;
+      const times = new Map<string, Slot[]>();
       for (const slot of slots) times.set(slot.scheduledAt,[...times.get(slot.scheduledAt)??[],slot]);
-      const rows = [...[...cards.values()].map(releases=>({ time:releases[0][0].time, node:card(d,releases) })),
+      const rows = [...cards.map(releases=>({ time:releases[0][0].time, node:card(releases) })),
         ...[...times.values()].map(row=>({ time:row[0].time,
           node:<SlotLine key={row[0].scheduledAt} slots={row} now={p.now} ru={ru} onClick={()=>p.showDay(d)}/> }))];
       return <section key={d} {...drop(d)} data-over={over===d} style={i ? undefined : {gridColumnStart:(new Date(d).getUTCDay()+6)%7+1}}
@@ -157,7 +167,7 @@ export function CalendarViews(p: ViewProps) {
         style={!i ? {gridColumnStart:(new Date(d).getUTCDay()+6)%7+1}:undefined}
         aria-current={day===d?"date":undefined} aria-label={dateLabel(d,ru)+": "+groups.length} onClick={()=>p.select(d)}>
         {strip && <small>{dateLabel(d,ru,{weekday:"short"})}</small>}<b>{+d.slice(-2)}</b>
-        <span className={s.dots}>{groups.slice(0,strip?3:4).map(([e])=><i key={e.id} data-kind={tone(e)}/>)}</span>
+        <span className={s.dots}>{groups.slice(0,strip?3:4).map(([[e]])=><i key={e.id} data-kind={tone(e)}/>)}</span>
       </button>;
     })}
   </div>;

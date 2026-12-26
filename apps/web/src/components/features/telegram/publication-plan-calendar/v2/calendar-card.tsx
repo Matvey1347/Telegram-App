@@ -24,12 +24,12 @@ function price(group: Event[]) {
 }
 
 /** Where it goes out, small: the network's own picture when the set is exactly that network. */
-function Places({ channels, networks }: { channels: Channel[]; networks: TelegramChannelNetworkOption[] }) {
+function Places({ channels, networks, vp }: { channels: Channel[]; networks: TelegramChannelNetworkOption[]; vp: boolean }) {
   const network = channels.length > 1 && networks.find(n => n.channels.length === channels.length
     && n.channels.every(({ id }) => channels.some(c => c.id === id)));
   const extra = channels.length > 4 ? channels.length - 3 : 0;
-  return <span className={s.places} title={network ? network.name : channels.map(c => channelName(c.title)).join(", ")}>
-    {network ? <IconAvatar icon={network.iconPresentation} label={network.name} size="xs" plain bordered={false}/> : <>
+  return <span className={s.places} data-vp-network={Boolean(vp && network)} title={network ? network.name : channels.map(c => channelName(c.title)).join(", ")}>
+    {network ? <IconAvatar icon={network.iconPresentation} label={network.name} size={vp ? "sm" : "xs"} plain bordered={false}/> : <>
       {channels.slice(0, extra ? 3 : 4).map(c => <Avatar key={c.id} channel={c}/>)}{extra > 0 && "+" + extra}</>}
   </span>;
 }
@@ -46,7 +46,7 @@ export function CardContent({ group, channels, networks, ru }: {
     <span className={s.line}><b>{[...new Set(group.map(e => e.time))].join(" · ")}</b>
       <span className={s.name}>{first.title || copy.untitled}</span>
       {alert && <span role="img" aria-label={alert} title={alert} className={s.alert}><TriangleAlert size={13}/></span>}</span>
-    <span className={s.facts}>
+    <span className={s.facts} data-kind={kind}>
       {kind !== "CONTENT" && (!first.avatarUrl && first.avatarPresentation
         ? <span className={s.who}><IconAvatar icon={first.avatarPresentation} size="xs" plain bordered={false} decorative/></span>
         : <span className={s.who}><Avatar kind="person" channel={{ id: first.id, title: first.title, photoUrl: first.avatarUrl }}/></span>)}
@@ -57,13 +57,13 @@ export function CardContent({ group, channels, networks, ru }: {
         {(first.payment === "UNPAID" || first.payment === "LEADS" || first.payment === "PARTIALLY_PAID") &&
           <span className="sr-only">{copy.due}</span>}
       </>}
-      {kind === "VP" && <>
+      {kind === "VP" && <span className={s.metrics}>
         <span>{copy.vp}{span && span.count > 1 && " " + span.index + "/" + span.count}</span>
         {observedViews != null && <span title={copy.views}><Eye size={12} aria-label={copy.views}/> {views(observedViews, ru)}</span>}
         {observedRequests != null && <b>{counted(observedRequests, copy.requests, ru)}</b>}
         {observedSubscribers != null && <span title={copy.subscribers}>{observedSubscribers.toLocaleString(ru ? "ru" : "en-GB")} {copy.joined}</span>}
-      </>}
-      <Places channels={channels} networks={networks}/>
+      </span>}
+      <Places channels={channels} networks={networks} vp={kind === "VP"}/>
     </span>
   </>;
 }
