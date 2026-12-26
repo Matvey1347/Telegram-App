@@ -7,6 +7,11 @@ import {
 import { FinanceCoreService } from "@consumer-finance/api/catalog/finance-core.service";
 import { Prisma } from "@prisma/client";
 
+function withSettingsTransaction<T extends object>(prisma: T) {
+  return { ...prisma, $transaction: (fn: (tx: T & { $executeRaw: jest.Mock }) => unknown) =>
+    fn({ ...prisma, $executeRaw: jest.fn().mockResolvedValue(1) }) };
+}
+
 describe("FinanceCoreService consumer read models", () => {
   it("changes the currency of an account without financial movements", async () => {
     const update = jest.fn();
@@ -165,7 +170,7 @@ describe("FinanceCoreService consumer read models", () => {
         findUnique: jest.fn().mockResolvedValue(profile),
       },
     };
-    const result = await new FinanceCoreService(prisma).updateSettings("p", {
+    const result = await new FinanceCoreService(withSettingsTransaction(prisma) as never).updateSettings("p", {
       defaultCurrency: "USD",
       timezone: "UTC",
     });
@@ -208,7 +213,7 @@ describe("FinanceCoreService consumer read models", () => {
       },
     };
 
-    const result = await new FinanceCoreService(prisma).updateSettings("p", {
+    const result = await new FinanceCoreService(withSettingsTransaction(prisma) as never).updateSettings("p", {
       defaultCurrency: "USD",
       timezone: "UTC",
       classifyExpenses: true,
@@ -251,7 +256,7 @@ describe("FinanceCoreService consumer read models", () => {
     };
 
     await expect(
-      new FinanceCoreService(prisma).updateSettings("p", {
+      new FinanceCoreService(withSettingsTransaction(prisma) as never).updateSettings("p", {
         defaultCurrency: "USD",
         timezone: "UTC",
         defaultExpenseCategoryId: "income-category",
@@ -285,7 +290,7 @@ describe("FinanceCoreService consumer read models", () => {
       },
     };
 
-    const result = await new FinanceCoreService(prisma as never).updateSettings(
+    const result = await new FinanceCoreService(withSettingsTransaction(prisma) as never).updateSettings(
       "p",
       {
         defaultCurrency: "USD",

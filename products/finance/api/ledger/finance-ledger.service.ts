@@ -19,6 +19,7 @@ import {
   financeOccurredAtFilter,
 } from '@consumer-finance/api/ledger/finance-history-date-range';
 import { FinanceAnalyticsService } from '@consumer-finance/api/analytics/finance-analytics.service';
+import { lockFinanceSettlementAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 import {
   financeTransactionSearchFilter,
   financeTransactionSelect,
@@ -233,9 +234,10 @@ export class FinanceLedgerService {
     source: FinanceTransactionSource = 'MINI_APP',
     id?: string,
   ) {
-    return this.prisma.$transaction((tx) =>
-      this.createTransactionInTransaction(tx, profile, dto, source, id),
-    );
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinanceSettlementAgainstImport(tx, profile.id);
+      return this.createTransactionInTransaction(tx, profile, dto, source, id);
+    });
   }
 
   async createTransactionInTransaction(
@@ -384,6 +386,7 @@ export class FinanceLedgerService {
     dto: UpdateFinanceTransactionDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
+      await lockFinanceSettlementAgainstImport(tx, profile.id);
       const existing = await tx.financeTransaction.findFirst({
         where: { id, profileId: profile.id, deletedAt: null },
         select: {

@@ -164,7 +164,10 @@ export function FinanceImportModal({
         return;
       }
       const err = reason as ImportError;
-      pushToast(`${copy.importError}: ${err.path ? `${err.path}: ` : ""}${err.message}`, "error");
+      const message = err.code === "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED"
+        ? copy.importCategoryPreferencesError
+        : `${err.path ? `${err.path}: ` : ""}${err.message}`;
+      pushToast(`${copy.importError}: ${message}`, "error");
     } finally {
       abortRef.current = null;
       setImporting(false);

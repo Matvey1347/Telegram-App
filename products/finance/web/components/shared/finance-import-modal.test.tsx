@@ -217,6 +217,19 @@ describe("FinanceImportModal", () => {
     );
   });
 
+  it("explains category preference conflicts in the user's language", async () => {
+    portability.importData.mockRejectedValue(Object.assign(new Error("unmatched categories"), {
+      code: "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED",
+    }));
+    const { container } = renderModal("ru");
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [importFile()] } });
+    await screen.findByText("finance.json");
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Начать импорт" }));
+    expect(await screen.findByText(/категорий по умолчанию и привязок продавцов/i)).toBeVisible();
+  });
+
   it.each(["ADD", "REPLACE", "READ_ONLY"])(
     "uploads a v2 %s backup using the confirmed mode",
     async (documentMode) => {

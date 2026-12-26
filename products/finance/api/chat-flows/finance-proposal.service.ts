@@ -11,6 +11,7 @@ import {
   FINANCE_PROPOSAL_TTL_MS,
 } from '@consumer-finance/api/catalog/finance-defaults';
 import { FinanceLedgerService } from '@consumer-finance/api/ledger/finance-ledger.service';
+import { lockFinanceSettlementAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 
 type ProposalPayload = {
   type: 'INCOME' | 'EXPENSE';
@@ -120,6 +121,7 @@ export class FinanceProposalService {
       this.operations(candidate.payload as StoredProposal),
     );
     return this.prisma.$transaction(async (tx) => {
+      await lockFinanceSettlementAgainstImport(tx, input.profile.id);
       const proposal = await tx.financePendingProposal.findUnique({
         where: { tokenHash },
       });

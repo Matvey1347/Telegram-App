@@ -7,6 +7,7 @@ import { TelegramBotRuntimeEnvironmentService } from "@api/domains/telegram/tele
 import { TelegramBotRuntimeExecutionContext } from "@api/domains/telegram/telegram-bots/core/telegram-bot-runtime-execution-context";
 import { exportFinanceData } from "@consumer-finance/api/catalog/finance-portability";
 import { FinanceCoreService } from "@consumer-finance/api/catalog/finance-core.service";
+import { FinanceLedgerService } from "@consumer-finance/api/ledger/finance-ledger.service";
 import { FinanceImportService } from "@consumer-finance/api/portability/finance-import.service";
 import { decodeFinanceRollbackSnapshot, encodeFinanceRollbackSnapshot, financeRollbackContents } from "@consumer-finance/api/portability/finance-portability-history";
 import { FinanceObligationTelegramPresenter } from "@consumer-finance/bot/finance-obligation-telegram.presenter";
@@ -15,7 +16,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
 (connection ? describe : describe.skip)(
   "Finance export and rollback on isolated PostgreSQL",
   () => {
-    it.each(['exact', 'legacy', 'ambiguous', 'missing', 'concurrent'])("preserves category preferences and recurring history: %s", async (caseName) => {
+    it.each(['exact', 'legacy', 'ambiguous', 'missing', 'concurrent', 'concurrent-merchant'])("preserves category preferences and recurring history: %s", async (caseName) => {
       const url = new URL(connection!);
       const scratchDatabase = /^\/finance_debt_qa_[a-zA-Z0-9_]+$/.test(
         url.pathname,
@@ -63,7 +64,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
         const incomeCategory = await db.financeCategory.create({
           data: { profileId: profile.id, name: "Income", type: "INCOME" },
         });
-        const otherCategory = caseName === 'concurrent' ? await db.financeCategory.create({
+        const otherCategory = caseName.startsWith('concurrent') ? await db.financeCategory.create({
           data: { profileId: profile.id, name: 'Other', type: 'EXPENSE' },
         }) : null;
         await db.financeProfile.update({
@@ -200,7 +201,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
           new TelegramBotDeliveryWriterService(runtime),
           new FinanceObligationTelegramPresenter(),
         );
-        if (caseName === 'concurrent') {
+        if (caseName.startsWith('concurrent')) {
           let resume!: () => void;
           let reached!: () => void;
           const paused = new Promise<void>((resolve) => { reached = resolve; });
@@ -225,16 +226,22 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
             new TelegramBotDeliveryWriterService(runtime), new FinanceObligationTelegramPresenter());
           const importing = racingImporter.import(profile.id, { ...exported, mode: 'REPLACE' }, () => undefined, new AbortController().signal);
           await paused;
-          const settings = new FinanceCoreService(db as never).updateSettings(profile.id, {
+          const settings = caseName === 'concurrent' ? new FinanceCoreService(db as never).updateSettings(profile.id, {
             defaultCurrency: 'USD', timezone: 'UTC', defaultExpenseCategoryId: otherCategory!.id,
-          });
-          const outcome = settings.then(() => 'updated', () => 'rejected');
+          }) : new FinanceLedgerService(db as never).createTransaction(
+            { id: profile.id, workspaceId: workspace.id, defaultCurrency: 'USD', timezone: 'UTC' },
+            { accountId: oldAccount.id, categoryId: otherCategory!.id, type: 'EXPENSE', amount: '1', occurredAt: occurredAt.toISOString(), merchantDisplay: 'racing merchant' },
+          );
+          const outcome = settings.then(() => null, (error: unknown) => error);
           await new Promise((resolve) => setTimeout(resolve, 100));
           resume();
           await importing;
-          await outcome;
+          const writeError = await outcome;
+          if (caseName === 'concurrent-merchant') expect(writeError).toMatchObject({ status: 404 });
           const current = await db.financeProfile.findUniqueOrThrow({ where: { id: profile.id } });
           expect(await db.financeCategory.count({ where: { id: current.defaultExpenseCategoryId!, profileId: profile.id } })).toBe(1);
+          const mapping = await db.financeMerchantMapping.findFirst({ where: { profileId: profile.id, merchantNormalized: 'racing merchant' } });
+          if (mapping) expect(await db.financeCategory.count({ where: { id: mapping.categoryId, profileId: profile.id } })).toBe(1);
           return;
         }
         if (caseName === 'ambiguous' || caseName === 'missing') {
