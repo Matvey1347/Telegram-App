@@ -136,7 +136,7 @@ describe('readIntakeTest', () => {
       telegramChannelId: 'a',
       joinedAt: { gte: DEFAULT_INTAKE_SINCE },
       OR: [
-        { inviteLinkId: null },
+        { inviteLinkId: null, joinSource: { in: ['request', 'link'] } },
         { inviteLink: { OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }] } },
       ],
     });

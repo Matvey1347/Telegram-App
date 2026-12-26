@@ -28,12 +28,23 @@ integration('intake with an unattributed admission in PostgreSQL', () => {
           workspaceId: workspace.id,
           telegramChannelId: channel.id,
           inviteLinkId: null,
+          joinSource: 'request',
           telegramUserId: '10122',
           joinEventId: 10122n,
           joinedAt: new Date('2026-12-26T01:00:00Z'),
           leftAt: new Date('2026-12-26T02:00:00Z'),
         },
       });
+      await db.telegramInviteLinkMember.create({ data: {
+        workspaceId: workspace.id, telegramChannelId: channel.id, inviteLinkId: null,
+        joinSource: 'link', telegramUserId: '10123', joinEventId: 10123n,
+        joinedAt: new Date('2026-12-26T01:00:00Z'), leftAt: null,
+      } });
+      await db.telegramInviteLinkMember.create({ data: {
+        workspaceId: workspace.id, telegramChannelId: channel.id, inviteLinkId: null,
+        joinSource: 'public', telegramUserId: '10124', joinEventId: 10124n,
+        joinedAt: new Date('2026-12-26T01:00:00Z'), leftAt: null,
+      } });
       const result = await readIntakeTest(
         db as never,
         workspace.id,
@@ -42,11 +53,11 @@ integration('intake with an unattributed admission in PostgreSQL', () => {
         new Date('2026-12-28T00:00:00Z'),
         new Date('2026-12-26T00:00:00Z'),
       );
-      expect(result.channels[0].admitted).toBe(1);
+      expect(result.channels[0].admitted).toBe(2);
       expect(result.channels[0].day1).toMatchObject({
-        accepted: 1,
+        accepted: 2,
         left: 1,
-        remaining: 0,
+        remaining: 1,
       });
     } finally {
       await db.telegramInviteLinkMember.deleteMany({

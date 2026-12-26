@@ -62,8 +62,15 @@ function fakePrisma() {
           }, {}),
         ),
     },
-    $executeRaw: async (_sql: TemplateStringsArray, ids: string[], eventIds: bigint[], ats: Date[], workspaceId: string) => {
+    $executeRaw: async (_sql: TemplateStringsArray, ids: string[], eventIds: bigint[] | string[], ats: Date[] | string, workspaceId: string) => {
       calls.queries += 1;
+      if (typeof ats === 'string') {
+        ids.forEach((id, i) => {
+          const row = rows.find((r) => r.id === id && r.workspaceId === ats && r.inviteLinkId === null);
+          if (row) row.inviteLinkId = eventIds[i] as string;
+        });
+        return;
+      }
       ids.forEach((id, i) => {
         const row = rows.find((r) => r.id === id && r.workspaceId === workspaceId && !r.leftAt);
         if (row) Object.assign(row, { leftEventId: eventIds[i], leftAt: ats[i] });
@@ -177,6 +184,17 @@ describe('TelegramInviteMembershipService', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ inviteLinkId: null, leftEventId: 2n });
     expect(replay.saved).toBe(0);
+  });
+
+  it('attributes a replay only after the full link becomes known', async () => {
+    const { prisma, rows, links } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    const events = [join(1, '10', 'https://t.me/+LATER')];
+    await service.record('ws', 'ch', events);
+    links.push({ id: 'later', url: 'https://t.me/+LATER' });
+    await service.record('ws', 'ch', events);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].inviteLinkId).toBe('later');
   });
 
   it('stores the source of each admission independently of link attribution', async () => {

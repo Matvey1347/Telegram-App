@@ -184,6 +184,21 @@ integration('Invite-link discovery with real PostgreSQL', () => {
     expect(rows.map((row) => [row.inviteLinkId, row.leftEventId])).toEqual([[null, 102n], [null, null]]);
   });
 
+  it('updates an unknown full link on replay and removes members when their channel is deleted', async () => {
+    const ledger = new TelegramInviteMembershipService(db as never);
+    const at = new Date('2026-12-26T16:30:00Z');
+    const events = [
+      { kind: 'join' as const, eventId: '200', userId: '200', at, link: 'https://t.me/+later', source: 'link' as const },
+      { kind: 'join' as const, eventId: '201', userId: '201', at, link: null, source: 'request' as const },
+    ];
+    await ledger.record(workspaceId, channelId, events);
+    const link = await db.telegramInviteLink.create({ data: { workspaceId, telegramChannelId: channelId, name: 'Later', url: 'https://t.me/+later' } });
+    await ledger.record(workspaceId, channelId, events);
+    expect(await db.telegramInviteLinkMember.findFirst({ where: { workspaceId, joinEventId: 200n } })).toMatchObject({ inviteLinkId: link.id });
+    await db.telegramChannel.delete({ where: { id: channelId } });
+    expect(await db.telegramInviteLinkMember.count({ where: { workspaceId } })).toBe(0);
+  });
+
   afterAll(async () => {
     process.env.INVITE_LINKS_DISCOVERY_ENABLED = flag;
     if (flag === undefined) delete process.env.INVITE_LINKS_DISCOVERY_ENABLED;

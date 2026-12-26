@@ -63,6 +63,7 @@ export class TelegramInviteMembershipService {
     const idByUrl = new Map<string, string>();
     const shortMatches = new Map<string, string[]>();
     const known = new Set<string>();
+    const unattributed = new Map<string, string>();
     if (joins.length) {
       const prefixes = [...new Set(joins.flatMap(({ link }) => link && shortPrefix(link) && hasHashPrefix(shortPrefix(link)!) ? [shortPrefix(link)!] : []))];
       const links = await this.prisma.telegramInviteLink.findMany({
@@ -86,9 +87,12 @@ export class TelegramInviteMembershipService {
           telegramChannelId: channelId,
           joinEventId: { in: joins.map(({ eventId }) => BigInt(eventId)) },
         },
-        select: { joinEventId: true },
+        select: { id: true, joinEventId: true, inviteLinkId: true },
       });
-      for (const { joinEventId } of stored) known.add(String(joinEventId));
+      for (const row of stored) {
+        known.add(String(row.joinEventId));
+        if (row.inviteLinkId === null) unattributed.set(String(row.joinEventId), row.id);
+      }
     }
 
     // Open memberships per user: stored ones, then joins of this batch.
@@ -126,6 +130,7 @@ export class TelegramInviteMembershipService {
       member: OpenMember;
     }> = [];
     const closedStored: OpenMember[] = [];
+    const reattributed: Array<{ id: string; linkId: string }> = [];
     for (const event of ordered) {
       const eventId = BigInt(event.eventId);
       if (event.kind === 'join') {
@@ -135,7 +140,12 @@ export class TelegramInviteMembershipService {
         if (!event.link) counts.withoutLink += 1;
         else if (prefix) counts.shortened += 1;
         if (event.link && !inviteLinkId) counts.unknown += 1;
-        if (known.has(event.eventId)) continue;
+        if (known.has(event.eventId)) {
+          const id = unattributed.get(event.eventId);
+          if (id && inviteLinkId && !prefix) reattributed.push({ id, linkId: inviteLinkId });
+          continue;
+        }
+        known.add(event.eventId);
         const member: OpenMember = { id: null, eventId, userId: event.userId };
         created.push({
           member,
@@ -177,6 +187,14 @@ export class TelegramInviteMembershipService {
         skipDuplicates: true,
       });
       counts.saved = result.count;
+    }
+    if (reattributed.length) {
+      await this.prisma.$executeRaw`
+        UPDATE "TelegramInviteLinkMember" AS m SET "inviteLinkId" = v.link_id
+        FROM unnest(${reattributed.map(({ id }) => id)}::text[],
+                    ${reattributed.map(({ linkId }) => linkId)}::text[]) AS v(id, link_id)
+        WHERE m."id" = v.id AND m."workspaceId" = ${workspaceId}
+          AND m."telegramChannelId" = ${channelId} AND m."inviteLinkId" IS NULL`;
     }
     if (closedStored.length) {
       await this.prisma.$executeRaw`
