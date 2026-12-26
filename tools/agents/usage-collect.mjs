@@ -661,7 +661,8 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
     }
   }
   const dailySpend = [...retained.values()];
-  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), dailySpend, dailyTimeZone: timeZone, reconciliation: t3Period?.timeZone === timeZone ? reconcileDaily(dailySpend, t3Period) : null, perTask, coordination, otherProjects, unassignedDev, recent };
+  const reconciliationError = !t3Period ? "Нет сводки T3 за 90 дней" : t3Period.timeZone !== timeZone ? "Часовой пояс сводки T3 отличается от сохранённой истории" : null;
+  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), dailySpend, dailyTimeZone: timeZone, reconciliationError, reconciliation: reconciliationError ? null : reconcileDaily(dailySpend, t3Period), perTask, coordination, otherProjects, unassignedDev, recent };
 }
 
 // A fresh read is opt-in per exact profile. A failed read is retained as an

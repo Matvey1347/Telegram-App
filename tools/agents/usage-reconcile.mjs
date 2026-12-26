@@ -22,7 +22,7 @@ export function readT3Period(home) {
 
 export function reconcileDaily(rows, t3) {
   if (!t3) return null;
-  const models = {};
+  const models = Object.create(null);
   const get = (model) => (models[model] ??= { localUsd: 0, t3Usd: null, tokens: 0, missingUsd: 0, excessUsd: 0 });
   for (const bucket of t3.buckets) {
     const row = get(normalizeModel(bucket.model));
@@ -33,7 +33,7 @@ export function reconcileDaily(rows, t3) {
     if (bucket.unpricedRecords > 0) row.priceStatus = "unknown";
   }
   const result = { sinceDay: t3.sinceDay, untilDay: t3.untilDay, timeZone: t3.timeZone, readAt: t3.readAt,
-    tasksUsd: 0, coordinationUsd: 0, unassignedUsd: 0, otherUsd: 0, missingUsd: 0, excessUsd: 0, totalUsd: 0, byTask: {}, models };
+    tasksUsd: 0, coordinationUsd: 0, unassignedUsd: 0, otherUsd: 0, missingUsd: 0, excessUsd: 0, totalUsd: 0, byTask: Object.create(null), models };
   for (const entry of rows) {
     if (entry.day < t3.sinceDay || entry.day > t3.untilDay) continue;
     const row = get(entry.model);
@@ -43,7 +43,7 @@ export function reconcileDaily(rows, t3) {
     const bucket = entry.task != null ? "tasksUsd" : entry.role === "other" ? "otherUsd" : entry.role === "unassigned-dev" ? "unassignedUsd" : "coordinationUsd";
     result[bucket] += entry.usd ?? 0;
     if (entry.task != null) {
-      const task = (result.byTask[entry.task] ??= { usd: 0, tokens: 0, models: {} });
+      const task = (result.byTask[entry.task] ??= { usd: 0, tokens: 0, models: Object.create(null) });
       task.usd += entry.usd ?? 0;
       task.tokens += entry.tokens ?? 0;
       const taskModel = (task.models[entry.model] ??= { usd: 0, tokens: 0 });

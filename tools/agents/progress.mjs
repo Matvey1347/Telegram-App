@@ -317,6 +317,7 @@ export function siteSignature({ tasks, spend, merges = [] }) {
     totals(spend.coordination),
     totals(spend.unassignedDev),
     totals(spend.otherProjects),
+    spend.reconciliationError ?? null,
     spend.reconciliation && [spend.reconciliation.sinceDay, spend.reconciliation.untilDay,
       ...["tasksUsd", "coordinationUsd", "unassignedUsd", "otherUsd", "missingUsd", "excessUsd"].map((key) => cents(spend.reconciliation[key])),
       Object.entries(spend.reconciliation.models ?? {}).sort().map(([model, row]) => [model, cents(row.localUsd), row.t3Usd == null ? null : cents(row.t3Usd), row.tokens, row.unpricedTokens, row.priceStatus]),
