@@ -161,5 +161,87 @@ if (database) {
         ).manualSalesStatus,
       ).toBe('LEADS');
     });
+
+    it('does not deadlock or overwrite a concurrent manual change', async () => {
+      await db.telegramAdvertiser.update({
+        where: { id: contacts.new },
+        data: { manualSalesStatus: null, salesStatusChangedAt: null },
+      });
+      await db.telegramCrmConversation.update({
+        where: { id: conversations.new },
+        data: { leadsFolderProcessed: null },
+      });
+      let unlock!: () => void;
+      let locked!: () => void;
+      const contactLocked = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const continueManual = new Promise<void>((resolve) => {
+        unlock = resolve;
+      });
+      const manual = db.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "TelegramAdvertiser" WHERE id = ${contacts.new} FOR UPDATE`;
+          locked();
+          await continueManual;
+          await tx.telegramCrmConversation.update({
+            where: { id: conversations.new },
+            data: { salesStatusChangedAt: new Date() },
+          });
+          await tx.telegramAdvertiser.update({
+            where: { id: contacts.new },
+            data: { manualSalesStatus: 'VP', salesStatusChangedAt: new Date() },
+          });
+        },
+        { timeout: 10000 },
+      );
+      await contactLocked;
+      let reportPid!: (pid: number) => void;
+      const pidReady = new Promise<number>((resolve) => {
+        reportPid = resolve;
+      });
+      const sync = db.$transaction(
+        async (tx) => {
+          const [backend] = await tx.$queryRaw<
+            Array<{ pid: number }>
+          >`SELECT pg_backend_pid() AS pid`;
+          reportPid(backend.pid);
+          await syncCrmDialogFolders(
+            tx,
+            {
+              workspaceId,
+              accountId,
+              dialogs: [
+                { peer: { telegramUserId: 'ZZ-20185-new' }, folderIds: [1] },
+              ] as never,
+            },
+            new Map([['ZZ-20185-new', conversations.new]]),
+          );
+        },
+        { timeout: 10000 },
+      );
+      try {
+        const pid = await pidReady;
+        let blocked = false;
+        for (let attempt = 0; attempt < 100 && !blocked; attempt += 1) {
+          const [row] = await db.$queryRaw<
+            Array<{ blocked: boolean }>
+          >`SELECT cardinality(pg_blocking_pids(${pid})) > 0 AS blocked`;
+          blocked = row.blocked;
+          if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        expect(blocked).toBe(true);
+      } finally {
+        unlock();
+      }
+      await Promise.all([manual, sync]);
+      expect(
+        (
+          await db.telegramAdvertiser.findUniqueOrThrow({
+            where: { id: contacts.new },
+          })
+        ).manualSalesStatus,
+      ).toBe('VP');
+    });
   },
 );
