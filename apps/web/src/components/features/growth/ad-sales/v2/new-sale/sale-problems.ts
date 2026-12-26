@@ -6,6 +6,7 @@ import { isAdSaleClientName } from "../../ad-sale-client-name";
 import { isValidTelegramUsernameInput } from "../../../crm/crm-client-field";
 import { isTimeUnanswered } from "../../ad-sale-placement-time";
 import type { SalePlacementDraft } from "../../ad-sale-types";
+import { unknownAccountText } from "../../deal-expected-account";
 import { openPostLink } from "./post-link";
 import type { NewSale } from "./shared";
 
@@ -48,6 +49,8 @@ export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | n
       if (!(sale.paymentAmount > 0) || (!sale.externalSale && networkPricing.priceMissing)) return "newSale.problem.amount";
       if (networkPricing.allocation && !sale.externalSale && Math.round(sale.paymentAmount * 100) !== Math.round(networkPricing.allocation.totalAmount * 100))
         return "newSale.problem.split";
+      // The money of a sale paid later has not come: no account is needed and there is no time of payment.
+      if (sale.paymentLater) return sale.unknownAccount ? unknownAccountText(sale.unknownAccount) : null;
       if (!sale.accountId) return "newSale.problem.account";
       return isValidZonedDateTimeInput(sale.paymentDate, sale.paymentTime) ? null : "newSale.problem.paidAt";
     case "post":

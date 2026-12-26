@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Ban, Banknote, Bot, CalendarCheck, CalendarClock, FileClock, FileText, Gift, Megaphone, Tag, UserPlus, UserRound, Users, Wallet } from "lucide-react";
+import { Ban, Banknote, Bot, CalendarCheck, CalendarClock, Clock, FileClock, FileText, Gift, Megaphone, Tag, UserPlus, UserRound, Users, Wallet } from "lucide-react";
 import type { TelegramAdvertiser } from "@telegram-system/shared";
 import type { Account, ResolvedEmoji, TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
@@ -36,7 +36,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
   timezone: string; member?: Member; sellerNote?: string | null; initialAdvertiser?: TelegramAdvertiser | null;
 }): Record<SaleStepId, Rows> {
   const { t } = i18n, today = channelLocalDateKey(new Date(), timezone);
-  const money = (value: number) => moneyLabel(value, sale.paymentCurrency, i18n.locale);
+  const money = (value: number) => moneyLabel(value, sale.unknownAccount ? "" : sale.paymentCurrency, i18n.locale);
   const client = [sale.selectedAdvertiser, initialAdvertiser].find(item => item && item.id === sale.selectedAdvertiserId);
   const type = sale.leads ? "adSale.leads" : sale.externalSale ? "newSale.externalChannels" : "newSale.ownChannels";
   const chosen = channels.filter(channel => sale.effectiveChannelIds.includes(channel.id));
@@ -93,7 +93,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
       : [[t("newSale.total"), named(<SummaryIcon Icon={Banknote} />, money(sale.paymentAmount))],
         [t("newSale.account"), account ? named(account.iconPresentation ? <SummaryEmoji icon={account.iconPresentation} name={account.name} />
           : <SummaryIcon Icon={Wallet} />, accountDisplayName(account)) : "—"],
-        [t("newSale.paidAt"), named(<SummaryIcon Icon={CalendarCheck} />, `${dayLabel(i18n, sale.paymentDate, today)} ${sale.paymentTime}`)]],
+        sale.paymentLater ? [t("newSale.payment"), named(<SummaryIcon Icon={Clock} />, t("newSale.later"))] : [t("newSale.paidAt"), named(<SummaryIcon Icon={CalendarCheck} />, `${dayLabel(i18n, sale.paymentDate, today)} ${sale.paymentTime}`)]],
     post: [[t("newSale.post"), <div key="post" className="grid gap-1.5">{posts.map(({ text, Icon }) =>
       <SummaryValue key={text} icon={<SummaryIcon Icon={Icon} />}>{text}</SummaryValue>)}</div>]],
   };

@@ -17,6 +17,7 @@ import {
 
 import { useDealText } from "../use-deal-text";
 import { PaymentAllocationEditor } from "./payment-allocation-editor";
+import { usableExpectedAccount, type ExpectedAccount } from "./deal-expected-account";
 import { useDealCurrencyChange, type DealCurrencyChange } from "./use-deal-currency-change";
 
 export type { DealCurrencyChange };
@@ -44,6 +45,7 @@ export function DealFinanceTransaction({
   freeDeal = false,
   refundsPaidDeal = false,
   onFreeDeal,
+  expectedAccount,
 }: {
   sale: TelegramAdSale;
   payments: PaymentDraft[];
@@ -64,6 +66,8 @@ export function DealFinanceTransaction({
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
+  /** Where the money of this unpaid deal is expected: a new payment starts with it. */
+  expectedAccount?: ExpectedAccount;
 }) {
   const { t } = useDealText();
   const dealCurrency = sale.settlementCurrency;
@@ -179,6 +183,7 @@ export function DealFinanceTransaction({
             sale={sale}
             accounts={accounts}
             defaultCurrency={sale.settlementCurrency}
+            preferredAccountId={usableExpectedAccount(sale, accounts, expectedAccount?.value)?.id}
             paymentTimezone={paymentTimezone}
             onCancel={toggle}
             onSubmit={createPayment}

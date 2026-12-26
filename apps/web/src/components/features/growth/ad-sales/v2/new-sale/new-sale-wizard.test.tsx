@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, configure, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { clearAdSaleCheckoutAttempt, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { saveAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { ApiStreamError } from "@/lib/http/api-progress";
 import { AppearanceProvider } from "@/providers/appearance-provider";
@@ -2302,4 +2302,312 @@ it.each([["typed", "200", true, [80, 120]], ["of the price list", "250", false, 
   expect(sent.paymentAmount).toBe(Number(networkTotalPrice));
   expect(sent.placements.map(item => [item.scheduledAt, item.productId, item.agreedPrice, item.managedPostDraft])).toEqual([
     ["2026-06-16T15:10:00.000Z", "a-24", prices[0], null], ["2026-06-17T19:20:00.000Z", "a-48", prices[1], null]]);
+});
+
+// #9888: «Бесплатно» and «Оплата будет позже».
+const paySwitch = (name: "Free" | "Paid later") => screen.getByRole("switch", { name });
+const expected = () => screen.getByRole("button", { name: "Account the money will come to" });
+
+it("shows «Free» and «Paid later» with their icons, and never both switched on", async () => {
+  await toPrice({ "a-24": "100", "b-24": "300" });
+  for (const name of ["Free", "Paid later"] as const) expect(paySwitch(name).querySelector("svg")).not.toBeNull();
+  fireEvent.click(paySwitch("Paid later"));
+  expect(paySwitch("Paid later")).toBeChecked();
+  fireEvent.click(paySwitch("Free"));
+  expect(paySwitch("Free")).toBeChecked();
+  expect(paySwitch("Paid later")).not.toBeChecked();
+  fireEvent.click(paySwitch("Paid later"));
+  expect(paySwitch("Free")).not.toBeChecked();
+  expect(amount()).toBeVisible();
+});
+
+it("records a sale paid later at its price, with no payment time and no account", async () => {
+  const user = userEvent.setup(), { props } = await toPrice({ "a-24": "100", "b-24": "300" });
+  await waitFor(() => expect(amount()).toHaveValue("400"));
+  expect(screen.getByText(/^Paid:/)).toBeInTheDocument();
+  fireEvent.click(paySwitch("Paid later"));
+  // The money has not come yet: there is nothing to say about when it did.
+  expect(screen.queryByText(/^Paid:/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Account" })).toBeNull();
+  await user.click(expected());
+  await user.click(await screen.findByRole("option", { name: "Not chosen" }));
+  // It is not a free deal: the amount is still asked for.
+  fireEvent.change(amount(), { target: { value: "" } });
+  await next();
+  expect(screen.getByRole("alert")).toBeVisible();
+  fireEvent.change(amount(), { target: { value: "380" } });
+  await next(); await next();
+  await question("Review");
+  expect(screen.getByText("Payment", { selector: "div > span" }).parentElement).toHaveTextContent("Paymentlater");
+  expect(screen.queryByText("Paid")).toBeNull();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const sent = vi.mocked(props.onSubmit).mock.calls[0][0];
+  expect(sent).toMatchObject({ financeSkipped: false, paymentLater: true, paymentAmount: 380, paymentCurrency: "UAH",
+    priceAllocation: { totalAmount: 380 }, placements: [{ agreedPrice: 95 }, { agreedPrice: 285 }] });
+  expect(sent.accountId).toBeUndefined();
+  expect(sent.paymentPaidAt).toBeUndefined();
+});
+
+it("sends the account the money is expected on, and shows it in the review", async () => {
+  const user = userEvent.setup(), { props } = await toPrice({ "a-24": "100", "b-24": "300" });
+  await waitFor(() => expect(amount()).toHaveValue("400"));
+  fireEvent.click(paySwitch("Paid later"));
+  await user.click(expected());
+  await user.click(await screen.findByRole("option", { name: /Cash/ }));
+  await next(); await next();
+  await question("Review");
+  expect(screen.getByText("Account").parentElement).toHaveTextContent("Cash");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentLater: true, accountId: "account-2", paymentAmount: 400 });
+});
+
+it("keeps both switches and an empty account in a draft, and opens an older draft as a paid sale", async () => {
+  const placements = [savedPlacement("channel-1", "a-24")], onSaveDraft = vi.fn().mockResolvedValue("draft-2");
+  const later = renderSale({ onSaveDraft, savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements, paymentLater: true, accountId: "" }) });
+  await openSaved();
+  await next();
+  await waitFor(() => expect(amount()).toBeEnabled());
+  expect(paySwitch("Paid later")).toBeChecked();
+  expect(paySwitch("Free")).not.toBeChecked();
+  expect(expected()).toHaveTextContent("Not chosen");
+  fireEvent.click(button("Cancel"));
+  fireEvent.click(await screen.findByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
+  expect(onSaveDraft.mock.calls[0][0]).toMatchObject({ paymentLater: true, financeSkipped: false, accountId: "" });
+  later.unmount();
+  localStorage.removeItem("telegram-ad-sales:draft:workspace-1");
+
+  renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements }) });
+  await openSaved();
+  await next();
+  await waitFor(() => expect(amount()).toBeEnabled());
+  expect(paySwitch("Paid later")).not.toBeChecked();
+  expect(paySwitch("Free")).not.toBeChecked();
+  expect(button("Account")).toHaveTextContent("Main");
+  expect(screen.getByText(/^Paid:/)).toBeInTheDocument();
+});
+
+it("does not let the classic window send a sale as paid later", async () => {
+  api.availability.mockResolvedValue({ slots: [] });
+  schedule.occurrencesByChannels.mockResolvedValue({});
+  localStorage.setItem("telegram-ad-sales:draft:workspace-1", JSON.stringify({ version: 1, drafts: [] }));
+  const classic = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" }, "classic");
+  expect(screen.queryByRole("switch", { name: "Paid later" })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Telegram username"), { target: { value: "@newclient" } });
+  await waitFor(() => expect(button("Create sale")).toBeEnabled());
+  fireEvent.click(button("Create sale"));
+  await waitFor(() => expect(classic.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(classic.props.onSubmit).mock.calls[0][0]).toMatchObject({ financeSkipped: false, accountId: "account-1" });
+  expect(vi.mocked(classic.props.onSubmit).mock.calls[0][0].paymentLater).toBeFalsy();
+});
+
+it("keeps a draft that is paid later unpaid in the classic window, until the seller says the money came", async () => {
+  api.availability.mockResolvedValue({ slots: [] });
+  schedule.occurrencesByChannels.mockResolvedValue({});
+  const classic = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24")], paymentLater: true, accountId: "account-2" }) }, "classic");
+  fireEvent.click(await screen.findByRole("button", { name: /draft|Back/i }));
+  fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
+  expect(await screen.findByRole("switch", { name: "Financial transaction" })).not.toBeChecked();
+  expect(screen.queryByLabelText("Payment date")).toBeNull();
+  expect(screen.getByText(/Paid later: no payment is recorded now/)).toBeVisible();
+  await waitFor(() => expect(button("Create sale")).toBeEnabled());
+  fireEvent.click(button("Create sale"));
+  await waitFor(() => expect(classic.props.onSubmit).toHaveBeenCalledOnce());
+  const sent = vi.mocked(classic.props.onSubmit).mock.calls[0][0];
+  expect(sent).toMatchObject({ financeSkipped: false, paymentLater: true, accountId: "account-2" });
+  expect(sent.paymentPaidAt).toBeUndefined();
+});
+
+it("sends a sale paid later again exactly as it was after its answer was lost", async () => {
+  const keys: string[] = [];
+  const onSubmit = vi.fn().mockImplementation(async () => { keys.push(getAdSaleCheckoutAttempt()); throw new Error("Failed to fetch"); });
+  await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit });
+  await priced("400");
+  fireEvent.click(paySwitch("Paid later"));
+  await next(); await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  await next(/Try again|Retry|Record the sale/);
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+  const [first, second] = onSubmit.mock.calls.map(([sent]) => ({ ...sent, rejectReplay: undefined }));
+  expect(second).toEqual(first);
+  expect(first).toMatchObject({ paymentLater: true, accountId: "account-1" });
+  expect(new Set(keys).size).toBe(1);
+});
+
+it("lets a member who sees no accounts record a sale paid later, also from a draft that names a hidden one", async () => {
+  const placements = [savedPlacement("channel-1", "a-24")];
+  const { props } = renderSale({ accounts: [], savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements, paymentLater: true, accountId: "hidden", accountCurrency: "UAH" }) });
+  await openSaved();
+  await next();
+  await waitFor(() => expect(amount()).toBeEnabled());
+  expect(expected()).toHaveTextContent("Not chosen");
+  await next(); await next();
+  await question("Review");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const sent = vi.mocked(props.onSubmit).mock.calls[0][0];
+  expect(sent).toMatchObject({ paymentLater: true, financeSkipped: false });
+  expect(sent.accountId).toBeUndefined();
+});
+
+// #9888: the list of accounts comes after the window and may lose an account; neither is an answer of the seller.
+const cash = (currency: string) => ({ id: "account-2", name: "Cash", currency, isActive: true });
+const accountsWith = (currency: string) => [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }, cash(currency)] as never;
+/** A sale paid later to «Cash» is recorded, its answer is lost, and the draft is saved. */
+async function lostLater(currency: string) {
+  const user = userEvent.setup(), server = saleServer(), store = draftStore();
+  const view = renderSale({ initialChannelId: "channel-1", accounts: accountsWith(currency), onSubmit: server.onSubmit, onSaveDraft: store.onSaveDraft });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next(); await timesKnown(); await next();
+  await question("How much is it?");
+  await waitFor(() => expect(amount()).toBeEnabled());
+  fireEvent.click(paySwitch("Paid later"));
+  await user.click(expected());
+  await user.click(await screen.findByRole("option", { name: /Cash/ }));
+  fireEvent.change(amount(), { target: { value: "120" } });
+  await next(); await next();
+  server.link = "silent";
+  await next("Record the sale");
+  await alertSays("The server did not answer");
+  await saveOnExit();
+  await waitFor(() => expect(view.props.onClose).toHaveBeenCalled());
+  server.link = "ok";
+  return { user, server, store, view };
+}
+const laterToReview = async () => {
+  await next(); await question("How much is it?");
+  await waitFor(() => expect(amount()).toBeEnabled());
+  await next(); await next(); await question("Review");
+};
+
+it.each([["UAH", "before the accounts load"], ["USD", "before the accounts load"], ["UAH", "after its account was closed"], ["USD", "after its account was closed"]])(
+  "finds the recorded sale paid later to an account in %s when it is sent again %s", async (currency, when) => {
+    const { server, store, view } = await lostLater(currency);
+    let load: (list: never) => void = () => undefined;
+    const coming = new Promise<never>(resolve => { load = resolve; });
+    const early = when.startsWith("before"), closed = [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }] as never;
+    const again = await openAgain("after a reload", view, { savedDrafts: store.rows(),
+      ...(early ? { accounts: [], onLoadAccounts: () => coming } : { accounts: closed, onLoadAccounts: async () => closed }) });
+    await laterToReview();
+    await next("Record the sale");
+    if (early) await act(async () => load(accountsWith(currency)));
+    await waitFor(() => expect(again.props.onClose).toHaveBeenCalled());
+    expect(screen.queryByText(/other answers/)).toBeNull();
+    expect(server.deals.size).toBe(1);
+    const [first, second] = server.onSubmit.mock.calls.map(([sent]) => sent);
+    expect(second).toEqual({ ...first, rejectReplay: undefined, accountId: early ? "account-2" : undefined });
+    expect(second.paymentCurrency).toBe(currency);
+  });
+
+it("still takes another account of a sale paid later for a changed answer", async () => {
+  const { user, server, store, view } = await lostLater("UAH");
+  await openAgain("after a reload", view, { savedDrafts: store.rows() });
+  await next(); await question("How much is it?");
+  await user.click(expected());
+  await user.click(await screen.findByRole("option", { name: /Main/ }));
+  await next(); await next(); await next("Record the sale");
+  await screen.findByRole("link", { name: "Open the deal" });
+  expect(server.onSubmit).toHaveBeenCalledOnce();
+});
+
+it.each([["comes", "account-2"], ["is refused", undefined]])("waits with the first sending of a sale paid later until the list of accounts %s", async (how, accountId) => {
+  let load: (list: never) => void = () => undefined;
+  const onLoadAccounts = vi.fn(() => new Promise<never>(resolve => { load = resolve; }));
+  const { props } = renderSale({ accounts: [], onLoadAccounts, savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24")], paymentLater: true, accountId: "account-2", accountCurrency: "UAH" }) });
+  await openSaved(); await laterToReview();
+  await next("Record the sale");
+  await waitFor(() => expect(onLoadAccounts).toHaveBeenCalledOnce());
+  expect(props.onSubmit).not.toHaveBeenCalled();
+  await act(async () => load((how === "comes" ? accountsWith("UAH") : []) as never));
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentLater: true, paymentCurrency: "UAH" });
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].accountId).toBe(accountId);
+});
+
+// Attempts that wait in the browsers were written by an earlier version: the same sale must still be known by them.
+it.each([["paid", "866:1cn44s2ibnp"], ["free", "706:23b1t4goc84"]])("knows a %s sale that was sent before the expected account appeared", async (kind, sent) => {
+  await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit: vi.fn().mockRejectedValue(new Error("Failed to fetch")) });
+  await priced("400");
+  if (kind === "free") fireEvent.click(paySwitch("Free"));
+  await next(); await next(); await next("Record the sale");
+  await alertSays("the server has no deal yet");
+  expect(JSON.parse(localStorage.getItem("telegram-ad-sale:sent-attempts:workspace-1")!)[0].sent).toBe(sent);
+});
+
+// #9888: an older draft does not say in which currency its account is. Its sum must not become the currency of the channels.
+const dollars = [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }, cash("USD")] as never;
+const olderLater = (more: Partial<Props> = {}) => renderSale({ accounts: [], savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24")],
+  networkPricingMode: "total", networkTotalPrice: "100", priceTyped: true, paymentLater: true, accountId: "account-2" }), ...more });
+const unit = () => amount().parentElement!.textContent;
+
+it("does not record an older draft of a sale paid later until the accounts have told its currency", async () => {
+  const view = olderLater({ onLoadAccounts: () => new Promise(() => undefined) });
+  await openSaved(); await next(); await question("How much is it?");
+  await waitFor(() => expect(amount()).toBeEnabled());
+  expect(expected()).toHaveTextContent("Account from the draft");
+  expect(screen.getByText(/accounts are still loading/)).toBeVisible();
+  expect(unit()).toBe("");
+  await next();
+  await alertSays("accounts are still loading");
+  expect(view.props.onSubmit).not.toHaveBeenCalled();
+  view.change({ accounts: dollars });
+  await waitFor(() => expect(expected()).toHaveTextContent("Cash"));
+  await waitFor(() => expect(amount()).toBeEnabled());
+  expect(unit()).toBe("USD");
+  expect(amount()).toHaveValue("100");
+  await next(); await next(); await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(view.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(view.props.onSubmit).mock.calls[0][0]).toMatchObject({ accountId: "account-2", paymentCurrency: "USD", paymentAmount: 100 });
+});
+
+it.each([["are refused", [], "Not chosen"], ["have lost it", [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }], /Main/]])(
+  "lets the seller take the account out of an older draft or choose another one when the accounts %s", async (_, list, choice) => {
+    const user = userEvent.setup(), { props } = olderLater({ accounts: list as never, onLoadAccounts: async () => list as never });
+    await openSaved(); await next(); await question("How much is it?");
+    await waitFor(() => expect(amount()).toBeEnabled());
+    expect(await screen.findByText(/account of the draft is not available/)).toBeVisible();
+    expect(unit()).toBe("");
+    await next();
+    await alertSays("account of the draft is not available");
+    await user.click(expected());
+    await user.click(await screen.findByRole("option", { name: choice }));
+    expect(unit()).toBe("UAH");
+    expect(amount()).toHaveValue("100");
+    await next(); await next(); await question("Review");
+    expect(screen.getByText("100 UAH")).toBeVisible();
+    await next("Record the sale");
+    await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+    expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentLater: true, paymentCurrency: "UAH", paymentAmount: 100 });
+    expect(vi.mocked(props.onSubmit).mock.calls[0][0].accountId).toBe(list.length ? "account-1" : undefined);
+  });
+
+it("holds such a draft in the classic window too, and says why", async () => {
+  api.availability.mockResolvedValue({ slots: [] });
+  schedule.occurrencesByChannels.mockResolvedValue({});
+  let refuse = () => undefined as void;
+  const user = userEvent.setup(), classic = renderSale({ accounts: [], onLoadAccounts: () => new Promise(resolve => { refuse = () => resolve([]); }),
+    savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24")], paymentLater: true, accountId: "account-2" }) }, "classic");
+  fireEvent.click(await screen.findByRole("button", { name: /draft|Back/i }));
+  fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
+  expect(await screen.findByText(/accounts are still loading/)).toBeVisible();
+  const total = () => screen.getByRole("textbox", { name: "Sale total" });
+  await waitFor(() => expect(total()).toBeEnabled());
+  expect(total().parentElement).toHaveTextContent(/^$/);
+  expect(button("Create sale")).toBeDisabled();
+  await act(async () => refuse());
+  expect(await screen.findByText(/account of the draft is not available/)).toBeVisible();
+  expect(button("Create sale")).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /Account from the draft/ }));
+  await user.click(await screen.findByRole("button", { name: "Not chosen" }));
+  expect(total().parentElement).toHaveTextContent("UAH");
+  await waitFor(() => expect(button("Create sale")).toBeEnabled());
+  fireEvent.click(button("Create sale"));
+  await waitFor(() => expect(classic.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(classic.props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentLater: true, paymentCurrency: "UAH" });
 });

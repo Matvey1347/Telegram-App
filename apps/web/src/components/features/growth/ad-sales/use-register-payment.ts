@@ -11,18 +11,21 @@ import { resolvePaymentTime } from "./payment-time";
 import { forgetPendingReceipt, isRecorded, keepPendingReceipt, pendingAfterFailure, readPendingReceipt, wasRecorded } from "./pending-receipt";
 import type { RegisterPaymentPayload } from "./register-payment-form";
 
-/** The draft of a new payment: what is left of the deal, now, on the first active account of its currency. */
-export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTimezone, busy = false, onSubmit }: {
+/** The draft of a new payment: what is left of the deal, now, on the expected account or the first active one of its currency. */
+export function useRegisterPayment({ sale, accounts, defaultCurrency, preferredAccountId, paymentTimezone, busy = false, onSubmit }: {
   sale: TelegramAdSale;
   accounts: Account[];
   defaultCurrency: string;
+  /** The account the money was expected on. */
+  preferredAccountId?: string;
   paymentTimezone: string;
   busy?: boolean;
   onSubmit: (payload: RegisterPaymentPayload) => Promise<void>;
 }) {
   const { t } = useDealText();
   const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
-  const preferredAccount = matchingAccounts.find((account) => account.isActive);
+  const preferredAccount = matchingAccounts.find((account) => account.isActive && account.id === preferredAccountId) ??
+    matchingAccounts.find((account) => account.isActive);
   // After money in another currency the server's remainder mixes the two, so nothing is suggested.
   const mixed = (sale.payments ?? []).some((item) => item.status !== "VOIDED" && item.currency !== sale.settlementCurrency);
   const initialAmount = mixed ? 0 : toNumber(
@@ -46,13 +49,20 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
   const [draft, setDraft] = useState(() => draftOf(unconfirmed));
   // Until a sum is typed, the suggested one follows the deal.
   const [amountTyped, setAmountTyped] = useState(unconfirmed !== null);
-  const payment = unconfirmed ? draftOf(unconfirmed) : amountTyped ? draft : { ...draft, amount: initialAmount ? String(initialAmount) : "" };
+  // The same for the account: the expected one may change while the form waits behind another screen.
+  const [accountChosen, setAccountChosen] = useState(unconfirmed !== null);
+  const payment = unconfirmed ? draftOf(unconfirmed) : {
+    ...draft,
+    ...(amountTyped ? {} : { amount: initialAmount ? String(initialAmount) : "" }),
+    ...(accountChosen ? {} : { accountId: preferredAccount?.id ?? "", currency: preferredAccount?.currency ?? defaultCurrency }),
+  };
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   // What is typed here is already paid.
   const startAnew = () => {
     setDraft(draftOf(null));
     setAmountTyped(false);
+    setAccountChosen(false);
   };
   // The deal was read again and lists that payment.
   if (unconfirmed && isRecorded(sale, unconfirmed)) {
@@ -141,6 +151,7 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
     change: (patch: Partial<PaymentDraft>) => {
       if (unconfirmed) return;
       if (patch.amount !== undefined) setAmountTyped(true);
+      if (patch.accountId !== undefined) setAccountChosen(true);
       setDraft((current) => ({ ...current, ...patch }));
     },
   };

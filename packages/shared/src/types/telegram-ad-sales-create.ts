@@ -171,6 +171,8 @@ export type TelegramAdSaleEditWorkflowRequest = {
     advertiserContact?: string | null;
     advertiserTelegram?: string | null;
     settlementCurrency?: string;
+    /** Where the money of the unpaid deal is expected; null clears it. */
+    expectedAccountId?: string | null;
   };
   placements: TelegramAdSaleEditWorkflowPlacement[];
   payments: TelegramAdSaleEditWorkflowPayment[];

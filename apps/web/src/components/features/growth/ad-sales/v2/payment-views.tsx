@@ -13,6 +13,7 @@ import type { PaymentDraft } from "../ad-sales-sale-detail-editors";
 import { PaymentAllocationEditor } from "../payment-allocation-editor";
 import { resolvePaymentTime } from "../payment-time";
 import type { RegisterPaymentPayload } from "../register-payment-form";
+import { usableExpectedAccount } from "../deal-expected-account";
 import { useDealCurrencyChange } from "../use-deal-currency-change";
 import { useRegisterPayment } from "../use-register-payment";
 import { outstandingAmount, placementMoney, receivedMoney } from "./deal-figures";
@@ -114,7 +115,8 @@ export function NewPaymentView({ overview, onSubmit }: { overview: DealOverviewP
   const format = useDealMoney();
   const { sale, paymentTimezone = "UTC" } = overview;
   const currency = sale.settlementCurrency;
-  const form = useRegisterPayment({ sale, accounts: overview.accounts, defaultCurrency: currency, paymentTimezone, onSubmit });
+  const form = useRegisterPayment({ sale, accounts: overview.accounts, defaultCurrency: currency, paymentTimezone, onSubmit,
+    preferredAccountId: usableExpectedAccount(sale, overview.accounts, overview.expectedAccount?.value)?.id });
   const leads = sale.dealKind === "LEADS";
   const { received, foreign } = receivedMoney((sale.payments ?? []).filter((payment) => payment.status !== "VOIDED"), currency);
   const left = (paid: number) => outstandingAmount({ leads, total: toNumber(sale.totalAgreedAmount), received: paid, foreign });

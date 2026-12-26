@@ -1,5 +1,6 @@
 "use client";
 
+import { Clock, Gift } from "lucide-react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { Select } from "@/components/ui/v2/primitives";
@@ -10,14 +11,18 @@ import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
 import { useAdSaleLeadFields } from "../../ad-sale-lead-fields";
+import { unknownAccountText, type UnknownAccount } from "../../deal-expected-account";
 import { PlacementSettings } from "./placement-settings";
 import { saleProblem } from "./sale-problems";
 import { dayLabel, isDate, quoteProblem, type NewSale } from "./shared";
 
-export function AccountField({ accounts, value, invalid, onChange }: { accounts: Account[]; value: string; invalid?: boolean; onChange: (id: string) => void }) {
-  const { t, locale } = useI18n();
-  return <StepField label={t("newSale.account")} plain invalid={invalid}>
-    <Select aria-label={t("newSale.account")} value={value} onChange={event => onChange(event.target.value)}>
+/** `expected`: the money has not come yet, so the account may stay unchosen. `unknown`: the one of the draft, which can be taken out also from an empty list. */
+export function AccountField({ accounts, value, invalid, expected, unknown, onChange }: { accounts: Account[]; value: string; invalid?: boolean; expected?: boolean; unknown?: UnknownAccount | null; onChange: (id: string) => void }) {
+  const { t, locale } = useI18n(), label = t(expected ? "newSale.expectedAccount" : "newSale.account");
+  return <StepField label={label} plain invalid={invalid} hint={unknown && t(unknownAccountText(unknown))}>
+    <Select aria-label={label} value={unknown?.id ?? value} onChange={event => onChange(event.target.value)}>
+      {expected && <option value="">{t("newSale.noAccount")}</option>}
+      {unknown && <option value={unknown.id}>{t("newSale.draftAccount")}</option>}
       {accounts.filter(account => account.isActive).map(account => <option key={account.id} value={account.id}
         data-icon-url={account.iconPresentation?.type === "image" ? account.iconPresentation.url : undefined}
         data-icon-emoji={account.iconPresentation?.type === "unicode" ? account.iconPresentation.value : undefined}
@@ -42,10 +47,12 @@ export function PaidAtFields({ date, time, timezone, invalid, onDate, onTime }:
 export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdit }:
   { sale: NewSale; accounts: Account[]; channels: TelegramChannel[]; timezone: string; onAccount: (id: string) => void; onEdit: () => void }) {
   const i18n = useI18n(), { t } = i18n;
-  const { externalSale, financeSkipped, networkPricing, quotePreview, paymentCurrency: currency } = sale;
+  const { externalSale, financeSkipped, paymentLater, networkPricing, quotePreview, unknownAccount } = sale;
+  // No currency is better than a wrong one.
+  const currency = unknownAccount ? "" : sale.paymentCurrency;
   const ready = quotePreview.hasResolvedQuote;
   const total = networkPricing.mode === "per-placement" ? networkPricing.allocatedTotal.toFixed(2) : networkPricing.totalPrice;
-  const problem = saleProblem(sale, "price"), wrongAccount = problem === "newSale.problem.account", wrongPaidAt = problem === "newSale.problem.paidAt";
+  const problem = saleProblem(sale, "price"), wrongAccount = problem === "newSale.problem.account" || problem === "newSale.problem.accountsLoading" || problem === "newSale.problem.accountUnknown", wrongPaidAt = problem === "newSale.problem.paidAt";
   const wrongTotal = Boolean(problem) && problem !== "newSale.quoting" && !wrongAccount && !wrongPaidAt;
   const amount = externalSale
     ? <StepField label={t("newSale.received")} big invalid={wrongTotal}>
@@ -58,13 +65,16 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
         onChange={event => { onEdit(); networkPricing.setTotalPrice(event.target.value); }} />
     </StepField>;
   const paid = <>
-    <AccountField accounts={accounts} value={sale.accountId} invalid={wrongAccount} onChange={onAccount} />
-    <PaidAtFields date={sale.paymentDate} time={sale.paymentTime} timezone={timezone} invalid={wrongPaidAt}
-      onDate={value => { onEdit(); sale.setPaymentDate(value); }} onTime={value => { onEdit(); sale.setPaymentTime(value); }} />
+    <AccountField accounts={accounts} value={sale.accountId} invalid={wrongAccount} expected={paymentLater} unknown={unknownAccount} onChange={onAccount} />
+    {!paymentLater && <PaidAtFields date={sale.paymentDate} time={sale.paymentTime} timezone={timezone} invalid={wrongPaidAt}
+      onDate={value => { onEdit(); sale.setPaymentDate(value); }} onTime={value => { onEdit(); sale.setPaymentTime(value); }} />}
   </>;
   if (externalSale) return <>{amount}{paid}</>;
   return <>
-    <div className="mb-3"><StepSwitch label={t("newSale.free")} checked={financeSkipped} onChange={free => { onEdit(); sale.setFinanceSkipped(free); }} /></div>
+    <div className="mb-3">
+      <StepSwitch Icon={Gift} label={t("newSale.free")} checked={financeSkipped} onChange={on => { onEdit(); sale.choosePayment("free", on); }} />
+      <StepSwitch Icon={Clock} label={t("newSale.payLater")} checked={paymentLater} onChange={on => { onEdit(); sale.choosePayment("later", on); }} />
+    </div>
     {!financeSkipped && <>
       {amount}
       {quotePreview.errors[0] && <p role="alert" className="mb-3 text-sm text-rose-300">{quoteProblem(i18n, sale)}</p>}

@@ -6,9 +6,11 @@ import { StepGroup, StepIcon, StepRow, StepSwitch } from "@/components/ui/v2/ste
 import { useDealText } from "../../use-deal-text";
 import { sharesOnePost } from "../ad-sale-deal-placement-actions";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
+import { paymentAccounts, usableExpectedAccount } from "../deal-expected-account";
 import { placementsAhead } from "./apply-all-view";
 import { placementsWithoutPost, type DealBot } from "./deal-bot-post-view";
 import type { DealPart, DealView } from "./deal-view";
+import { AccountField } from "./new-sale/price-step";
 import { PaymentRows } from "./payment-views";
 import { PlacementRows } from "./placement-rows";
 import { ViewFooter } from "./view-footer";
@@ -38,12 +40,16 @@ export function MoneyStep({ overview, canPay, dirty, onView, onNewPayment }: {
 }) {
   const { t } = useDealText();
   const { sale, saving } = overview;
+  const { expectedAccount } = overview, expectedOn = paymentAccounts(sale, overview.accounts);
   const received = Number(sale.totalPaidAmount || 0) > 0;
   return <>
     {overview.leadFields && <StepGroup><fieldset className="contents" disabled={!canPay}>{overview.leadFields}</fieldset></StepGroup>}
     <PaymentRows overview={overview} onView={canPay ? onView : undefined} />
     {canPay && onNewPayment && <div className="mb-5"><StepRow avatar={<StepIcon Icon={Plus} tone="green" />}
       title={t(received ? "dealCard.pay.another" : "dealCard.pay.record")} onClick={onNewPayment} /></div>}
+    {/* Without accounts to choose from, also for a member who may not see them, there is nothing to ask. */}
+    {expectedAccount && expectedOn.length > 0 && <StepGroup><AccountField expected accounts={expectedOn}
+      value={usableExpectedAccount(sale, expectedOn, expectedAccount.value)?.id ?? ""} onChange={(id) => expectedAccount.onChange(id || null)} /></StepGroup>}
     {sale.placements.length > 0 && <StepGroup title={t("dealCard.summary.prices")}>
       <PlacementRows sale={sale} drafts={overview.drafts} freeDeal={overview.freeDeal} channels={overview.channels}
         productsByChannelId={overview.productsByChannelId} onPlacement={overview.onPlacement} />

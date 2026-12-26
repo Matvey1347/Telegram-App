@@ -34,6 +34,7 @@ import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date
 import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt, getAdSaleCheckoutWorkspace, isAdSaleCheckoutUncertain, setAdSaleCheckoutAttempt, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { findAdSaleAttempt, shareAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { useI18n } from "@/providers/i18n-provider";
+import { unknownAccountText } from "./deal-expected-account";
 import { Handshake, Plus, Radio, Save, Users } from "lucide-react";
 import {
   useAdSaleModalController,
@@ -101,8 +102,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     fillSeller,
     saleOrigin,
     setSaleOrigin,
-    financeSkipped,
-    setFinanceSkipped,
+    financeSkipped, paymentLater, unpaid, choosePayment,
     accountId,
     setAccountId,
     accountManuallySelectedRef,
@@ -128,7 +128,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     networkPricing,
     quotePreview,
     paymentAmount,
-    paymentCurrency,
+    paymentCurrency, unknownAccount,
     commonTime,
     effectiveChannelIds,
     commonFormats,
@@ -172,6 +172,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
   const pickerDrafts = viewingSavedDrafts ? saleDraftRows(pendingDrafts, storedDrafts) : pendingDrafts;
   const isLocalDraft = (id: string) => pendingDrafts.some((draft) => draft.id === id);
   const uncertain = isAdSaleCheckoutUncertain();
+  const shownCurrency = unknownAccount ? "" : paymentCurrency;
   const creatingSale = useRef(false);
   const sentDraft = useRef<string | null>(null);
   const createSale = async () => {
@@ -545,7 +546,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                               placement={placement}
                               channel={channel}
                               products={products}
-                              currency={paymentCurrency}
+                              currency={shownCurrency}
                               priceLocked={!financeSkipped && networkPricing.mode === "total"}
                               showPricing={!financeSkipped}
                               sharedPostActive={sharedPostActive}
@@ -577,20 +578,21 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 {!leads && <section className="order-4 min-w-0 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
                   <div className="flex flex-col gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
                     <SectionHeading number="3" title="Payment and financial tracking" />
-                    {!externalSale && <InlineSwitch label="Payment" ariaLabel="Financial transaction" checked={!financeSkipped} onChange={(checked) => setFinanceSkipped(!checked)} />}
+                    {!externalSale && <InlineSwitch label="Payment" ariaLabel="Financial transaction" checked={!unpaid} onChange={(checked) => choosePayment("free", !checked)} />}
                   </div>
                   <div className="mt-4 space-y-3">
+                    {paymentLater && <p className="text-xs text-neutral-400">Paid later: no payment is recorded now. Switch «Payment» on if the money has come.</p>}
                     {!financeSkipped ? (
                     <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2 lg:items-start [&>*]:min-w-0 [&_button]:max-w-full [&_button]:min-w-0">
-                        <FormField label="Financial account" required>
+                        <FormField label={paymentLater ? "Expected account" : "Financial account"} required={!paymentLater}>
                           <CustomSelect
-                            value={accountId}
+                            value={unknownAccount?.id ?? accountId}
                             onChange={(nextAccountId) => {
                               accountManuallySelectedRef.current = true;
                               setAccountId(nextAccountId);
                             }}
                             placeholder="Select account"
-                            options={accounts
+                            options={[...(unknownAccount ? [{ value: "", label: t("newSale.noAccount") }, { value: unknownAccount.id, label: t("newSale.draftAccount") }] : []), ...accounts
                               .filter((account) => account.isActive)
                               .map((account) => ({
                                 value: account.id,
@@ -604,8 +606,9 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                                     ? account.iconPresentation.value
                                     : undefined,
                                 iconFallback: account.name,
-                              }))}
+                              }))]}
                           />
+                          {unknownAccount && <p role="status" className="mt-1 text-xs text-amber-300">{t(unknownAccountText(unknownAccount))}</p>}
                         </FormField>
                         {externalSale ? (
                           <FormField label={`Amount received (${paymentCurrency})`} required>
@@ -617,14 +620,16 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                           totalPrice={networkPricing.totalPrice}
                           recommendedTotal={networkPricing.recommendedTotal}
                           allocatedTotal={networkPricing.allocatedTotal}
-                          currency={paymentCurrency}
+                          currency={shownCurrency}
                           placementCount={placements.length}
                           quotesReady={quotePreview.hasResolvedQuote}
                           onTotalPriceChange={networkPricing.setTotalPrice}
                         />}
-                        <FormField label="Payment date" required><DateInput aria-label="Payment date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></FormField>
-                        <FormField label="Payment time" required><TimeInput aria-label="Payment time" value={paymentTime} onChange={(event) => setPaymentTime(event.target.value)} /></FormField>
-                        <p className="text-xs text-neutral-400 lg:col-span-2">Actual receipt time ({props.workspaceTimezone}), independent of advertising placement dates.</p>
+                        {!paymentLater && <>
+                          <FormField label="Payment date" required><DateInput aria-label="Payment date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></FormField>
+                          <FormField label="Payment time" required><TimeInput aria-label="Payment time" value={paymentTime} onChange={(event) => setPaymentTime(event.target.value)} /></FormField>
+                          <p className="text-xs text-neutral-400 lg:col-span-2">Actual receipt time ({props.workspaceTimezone}), independent of advertising placement dates.</p>
+                        </>}
                       </div>
                     ) : null}
                   </div>
@@ -688,7 +693,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 financeSkipped={financeSkipped}
                 leadsLabel={leads ? t("adSale.leads") : undefined}
                 amount={paymentAmount}
-                currency={paymentCurrency}
+                currency={shownCurrency}
                 submissionError={submissionError}
               />
             </div>
