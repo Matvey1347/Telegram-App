@@ -218,8 +218,11 @@ export async function updateSale(
       ...(dto.returnComment === undefined ? {} : { returnComment: dto.returnComment?.trim() || null }),
       ...(dto.externalAgreedAmount === 0 && existing.externalAgreedAmount != null ? { externalAgreedAmount: 0 } : {}),
       ...(dto.origin === undefined ? {} : { origin: dto.origin }),
+      // The account is a hint in the deal currency: a new currency drops it instead of being refused.
       ...(dto.expectedAccountId === undefined
-        ? {}
+        ? currencyChanged && existing.expectedAccountId
+          ? { expectedAccountId: null }
+          : {}
         : {
             expectedAccountId: await expectedPaymentAccount(
               operations.prisma,

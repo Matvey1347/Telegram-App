@@ -150,9 +150,14 @@ integration('«Оплата будет позже» in PostgreSQL (#9888)', () =
       send: (request = later()) => checkout.create(user.id, request),
       read: (id: string) =>
         sales.getSale(user.id, id) as Promise<TelegramAdSale>,
-      update: (id: string, expectedAccountId: string | null) =>
+      update: (
+        id: string,
+        expectedAccountId: string | null | undefined,
+        settlementCurrency?: string,
+      ) =>
         sales.updateSale(user.id, id, {
           expectedAccountId,
+          settlementCurrency,
         }) as Promise<TelegramAdSale>,
       pay: (
         saleId: string,
@@ -311,6 +316,30 @@ integration('«Оплата будет позже» in PostgreSQL (#9888)', () =
     expect((await f.update(sale.id, null)).expectedAccountId).toBeNull();
     expect(await f.written()).toEqual([1, 0, 0, 0]);
   });
+
+  it('drops the account of the old currency when the currency changes, and takes a new one with it', async () => {
+    const f = await fixture();
+    const sale = await f.send();
+    const { card, dollars } = f.accounts;
+    expect((await f.update(sale.id, undefined, 'UAH')).expectedAccountId).toBe(
+      card.id,
+    );
+    expect(await f.update(sale.id, undefined, 'USD')).toMatchObject({
+      settlementCurrency: 'USD',
+      expectedAccountId: null,
+    });
+    await f.update(sale.id, card.id, 'UAH');
+    expect(await f.update(sale.id, dollars.id, 'USD')).toMatchObject({
+      settlementCurrency: 'USD',
+      expectedAccountId: dollars.id,
+    });
+    const refused = await Promise.allSettled([
+      f.update(sale.id, dollars.id, 'UAH'),
+    ]);
+    expect(codes(refused)).toEqual([400]);
+    expect((await f.read(sale.id)).settlementCurrency).toBe('USD');
+  });
+
   it('refuses a deal paid later whose placements are in another currency, and writes nothing', async () => {
     const f = await fixture();
     const [placement] = f.later().placements;

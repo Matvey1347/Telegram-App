@@ -865,6 +865,40 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.telegramAdSale.update).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['drops the expected account', undefined, null],
+    ['takes the new expected account', 'account-eur', 'account-eur'],
+  ])(
+    'a new currency of an unpaid deal %s (#9888)',
+    async (_case, expectedAccountId, saved) => {
+      const { service, prisma } = createFinancialReviewService();
+      prisma.telegramAdSale.findFirst.mockResolvedValue(
+        makeSale({
+          payments: [],
+          settlementCurrency: 'USD',
+          expectedAccountId: 'account-usd',
+        }),
+      );
+      prisma.account.findFirst.mockResolvedValue({
+        id: 'account-eur',
+        currency: 'EUR',
+      });
+      prisma.telegramAdSale.update.mockResolvedValue(makeSale());
+      await service.updateSale('user-1', 'sale-1', {
+        settlementCurrency: 'EUR',
+        expectedAccountId,
+      });
+      expect(prisma.telegramAdSale.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            settlementCurrency: 'EUR',
+            expectedAccountId: saved,
+          }),
+        }),
+      );
+    },
+  );
+
   it('rejects settlement currency change on a paid deal', async () => {
     const { service, prisma } = createFinancialReviewService();
     prisma.telegramAdSale.findFirst.mockResolvedValue(
