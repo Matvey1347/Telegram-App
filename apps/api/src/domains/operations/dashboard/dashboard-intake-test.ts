@@ -85,7 +85,7 @@ async function windowFor(
     _count: { _all: true },
     _sum: { viewsCount: true, reactionsCount: true },
   });
-  // Leaves among everyone who joined through the channel's recorded links, not only the cohort.
+  // Leaves among link-based joins, including links not in the catalog.
   const totalLeft = await prisma.telegramInviteLinkMember.count({
     where: {
       workspaceId,
