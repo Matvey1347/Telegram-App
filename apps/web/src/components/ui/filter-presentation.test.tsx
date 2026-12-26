@@ -1,3 +1,4 @@
+import "./v2/dialog-test";
 import { useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -12,14 +13,15 @@ vi.mock("@/providers/i18n-provider", async () => {
   };
 });
 
-function Harness({ mobile }: { mobile: boolean }) {
+function Harness({ mobile, design }: { mobile: boolean; design?: "v2" }) {
   const [open, setOpen] = useState(false);
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const presentation = { isMobile: mobile, open, setOpen };
+  const presentation = { isMobile: mobile, open, setOpen, design };
   return <>
     <FilterButton presentation={presentation} desktopOpen={desktopOpen} toggleDesktop={() => setDesktopOpen(!desktopOpen)} />
     <FilterSurface presentation={presentation} desktopOpen={desktopOpen}>
+      <button onClick={() => setSearch("")}>Clear</button>
       <input aria-label="Поиск" value={search} onChange={(event) => setSearch(event.target.value)} />
     </FilterSurface>
   </>;
@@ -38,6 +40,26 @@ describe("filter presentation", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.click(button);
     expect(screen.getByRole("textbox")).toHaveValue("канал");
+  });
+
+  it.each([390, 1440])("uses the CRM dialog at %i px, keeps values and restores focus", (width) => {
+    render(<Harness mobile={width === 390} design="v2" />);
+    const trigger = screen.getByRole("button", { name: "Фильтры" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Фильтры" });
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "канал" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Готово" }));
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(trigger);
+    expect(screen.getByRole("textbox")).toHaveValue("канал");
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole("textbox")).toHaveValue("");
   });
 
   it("keeps desktop filters inline", () => {
