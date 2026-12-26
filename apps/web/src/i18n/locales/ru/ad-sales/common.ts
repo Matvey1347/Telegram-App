@@ -161,6 +161,7 @@ const messages = {
   "ads.workspace.hypothesisSaveFailed": "Не удалось сохранить гипотезу. Черновик остался доступен.",
   "ads.workspace.hypothesisTrendLoadError": "Не удалось загрузить динамику гипотезы.",
   "ads.workspace.hypothesisTrendTitle": "Динамика гипотезы",
+  "ads.workspace.hypothesisTrendTitleForName": "Динамика гипотезы «{name}»",
   "ads.workspace.hypothesisUpdated": "Гипотеза обновлена.",
   "ads.workspace.inviteLinksBreakdown": "Пригласительные ссылки",
   "ads.workspace.joinedCount": "Подписались: {count}",

@@ -159,6 +159,7 @@ const messages = {
   "ads.workspace.hypothesisSaveFailed": "Could not save the hypothesis. Your draft is still available.",
   "ads.workspace.hypothesisTrendLoadError": "Failed to load hypothesis trend.",
   "ads.workspace.hypothesisTrendTitle": "Hypothesis trend",
+  "ads.workspace.hypothesisTrendTitleForName": "{name} trend",
   "ads.workspace.hypothesisUpdated": "Hypothesis updated.",
   "ads.workspace.inviteLinksBreakdown": "Invite links breakdown",
   "ads.workspace.joinedCount": "Joined {count}",

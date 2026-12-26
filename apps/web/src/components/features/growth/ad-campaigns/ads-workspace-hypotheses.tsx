@@ -233,7 +233,7 @@ export function HypothesesSection({
                                 onClick={() => onOpenCampaigns(hypothesis)}
                                 className="inline-flex items-center rounded-full border border-blue-700 px-2 py-0.5 text-xs text-blue-200 transition-colors hover:border-blue-500 hover:text-white"
                               >
-                                Campaigns{" "}
+                                {t("ads.workspace.campaignsLabel")} {" "}
                                 {formatMetric(
                                   hypothesis.summary?.campaignsCount ??
                                     hypothesis.campaignsCount,
@@ -262,7 +262,7 @@ export function HypothesesSection({
                       <div className="grid grid-cols-[minmax(90px,1fr)_minmax(80px,0.75fr)_minmax(80px,0.85fr)] gap-3">
                         <div>
                           <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">
-                            Spend
+                            {t("ads.spend")}
                           </p>
                           {hypothesis.summary?.displaySpendByCurrency
                             ? hypothesis.summary.displaySpendByCurrency.map((money) => (
@@ -285,7 +285,7 @@ export function HypothesesSection({
                         </div>
                         <div>
                           <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">
-                            Attributed
+                            {t("ads.attributed")}
                           </p>
                           <p
                             className={`font-semibold leading-snug ${kpiMetricTextClass(hypothesis.summary?.kpiStatus)}`}
@@ -296,7 +296,7 @@ export function HypothesesSection({
                           </p>
                           <div className="mt-1 space-y-0.5 text-xs leading-snug text-slate-500">
                             <p>
-                              Joined{" "}
+                              {t("ads.joined")}{" "}
                               {formatMetric(
                                 hypothesis.summary?.totalJoinedSubscribers,
                               )}
@@ -305,7 +305,7 @@ export function HypothesesSection({
                               hypothesis.summary?.totalPendingSubscribers ?? 0,
                             ) > 0 ? (
                               <p>
-                                Pending{" "}
+                                {t("ads.pending")}{" "}
                                 {formatMetric(
                                   hypothesis.summary?.totalPendingSubscribers,
                                 )}
@@ -430,7 +430,7 @@ export function HypothesisInviteLinkHistoryModal({
     <Modal
       open={Boolean(hypothesis)}
       onClose={onClose}
-      title={hypothesis ? `${hypothesis.name} ${t("ads.workspace.trendSuffix")}` : t("ads.workspace.hypothesisTrendTitle")}
+      title={hypothesis ? t("ads.workspace.hypothesisTrendTitleForName", { name: hypothesis.name }) : t("ads.workspace.hypothesisTrendTitle")}
       size="xl"
     >
       {historyQuery.isLoading ? <LoadingState /> : null}
