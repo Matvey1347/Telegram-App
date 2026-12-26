@@ -34,6 +34,7 @@ import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date
 import { getAdSaleCheckoutAttempt, getAdSaleCheckoutWorkspace, isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { findAdSaleAttempt, shareAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { useI18n } from "@/providers/i18n-provider";
+import { unknownAccountText } from "./deal-expected-account";
 import { Handshake, Plus, Radio, Save, Users } from "lucide-react";
 import {
   useAdSaleModalController,
@@ -127,7 +128,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     networkPricing,
     quotePreview,
     paymentAmount,
-    paymentCurrency,
+    paymentCurrency, unknownAccount,
     commonTime,
     effectiveChannelIds,
     commonFormats,
@@ -171,6 +172,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
   const pickerDrafts = viewingSavedDrafts ? saleDraftRows(pendingDrafts, storedDrafts) : pendingDrafts;
   const isLocalDraft = (id: string) => pendingDrafts.some((draft) => draft.id === id);
   const uncertain = isAdSaleCheckoutUncertain();
+  const shownCurrency = unknownAccount ? "" : paymentCurrency;
   const creatingSale = useRef(false);
   const createSale = async () => {
     if (creatingSale.current || isAdSaleCheckoutUncertain()) return;
@@ -536,7 +538,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                               placement={placement}
                               channel={channel}
                               products={products}
-                              currency={paymentCurrency}
+                              currency={shownCurrency}
                               priceLocked={!financeSkipped && networkPricing.mode === "total"}
                               showPricing={!financeSkipped}
                               sharedPostActive={sharedPostActive}
@@ -576,13 +578,13 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                     <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2 lg:items-start [&>*]:min-w-0 [&_button]:max-w-full [&_button]:min-w-0">
                         <FormField label={paymentLater ? "Expected account" : "Financial account"} required={!paymentLater}>
                           <CustomSelect
-                            value={accountId}
+                            value={unknownAccount?.id ?? accountId}
                             onChange={(nextAccountId) => {
                               accountManuallySelectedRef.current = true;
                               setAccountId(nextAccountId);
                             }}
                             placeholder="Select account"
-                            options={accounts
+                            options={[...(unknownAccount ? [{ value: "", label: t("newSale.noAccount") }, { value: unknownAccount.id, label: t("newSale.draftAccount") }] : []), ...accounts
                               .filter((account) => account.isActive)
                               .map((account) => ({
                                 value: account.id,
@@ -596,8 +598,9 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                                     ? account.iconPresentation.value
                                     : undefined,
                                 iconFallback: account.name,
-                              }))}
+                              }))]}
                           />
+                          {unknownAccount && <p role="status" className="mt-1 text-xs text-amber-300">{t(unknownAccountText(unknownAccount))}</p>}
                         </FormField>
                         {externalSale ? (
                           <FormField label={`Amount received (${paymentCurrency})`} required>
@@ -609,7 +612,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                           totalPrice={networkPricing.totalPrice}
                           recommendedTotal={networkPricing.recommendedTotal}
                           allocatedTotal={networkPricing.allocatedTotal}
-                          currency={paymentCurrency}
+                          currency={shownCurrency}
                           placementCount={placements.length}
                           quotesReady={quotePreview.hasResolvedQuote}
                           onTotalPriceChange={networkPricing.setTotalPrice}
@@ -682,7 +685,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 financeSkipped={financeSkipped}
                 leadsLabel={leads ? t("adSale.leads") : undefined}
                 amount={paymentAmount}
-                currency={paymentCurrency}
+                currency={shownCurrency}
                 submissionError={submissionError}
               />
             </div>

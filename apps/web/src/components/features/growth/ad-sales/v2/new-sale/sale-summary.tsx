@@ -36,7 +36,7 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
   timezone: string; member?: Member; sellerNote?: string | null; initialAdvertiser?: TelegramAdvertiser | null;
 }): Record<SaleStepId, Rows> {
   const { t } = i18n, today = channelLocalDateKey(new Date(), timezone);
-  const money = (value: number) => moneyLabel(value, sale.paymentCurrency, i18n.locale);
+  const money = (value: number) => moneyLabel(value, sale.unknownAccount ? "" : sale.paymentCurrency, i18n.locale);
   const client = [sale.selectedAdvertiser, initialAdvertiser].find(item => item && item.id === sale.selectedAdvertiserId);
   const type = sale.leads ? "adSale.leads" : sale.externalSale ? "newSale.externalChannels" : "newSale.ownChannels";
   const chosen = channels.filter(channel => sale.effectiveChannelIds.includes(channel.id));

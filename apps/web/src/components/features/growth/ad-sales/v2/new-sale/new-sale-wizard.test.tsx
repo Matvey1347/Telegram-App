@@ -2440,7 +2440,7 @@ it("sends a sale paid later again exactly as it was after its answer was lost", 
 
 it("lets a member who sees no accounts record a sale paid later, also from a draft that names a hidden one", async () => {
   const placements = [savedPlacement("channel-1", "a-24")];
-  const { props } = renderSale({ accounts: [], savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements, paymentLater: true, accountId: "hidden" }) });
+  const { props } = renderSale({ accounts: [], savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements, paymentLater: true, accountId: "hidden", accountCurrency: "UAH" }) });
   await openSaved();
   await next();
   await waitFor(() => expect(amount()).toBeEnabled());
@@ -2537,4 +2537,77 @@ it.each([["paid", "866:1cn44s2ibnp"], ["free", "706:23b1t4goc84"]])("knows a %s 
   await next(); await next(); await next("Record the sale");
   await alertSays("the server has no deal yet");
   expect(JSON.parse(localStorage.getItem("telegram-ad-sale:sent-attempts:workspace-1")!)[0].sent).toBe(sent);
+});
+
+// #9888: an older draft does not say in which currency its account is. Its sum must not become the currency of the channels.
+const dollars = [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }, cash("USD")] as never;
+const olderLater = (more: Partial<Props> = {}) => renderSale({ accounts: [], savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24")],
+  networkPricingMode: "total", networkTotalPrice: "100", priceTyped: true, paymentLater: true, accountId: "account-2" }), ...more });
+const unit = () => amount().parentElement!.textContent;
+
+it("does not record an older draft of a sale paid later until the accounts have told its currency", async () => {
+  const view = olderLater({ onLoadAccounts: () => new Promise(() => undefined) });
+  await openSaved(); await next(); await question("How much is it?");
+  await waitFor(() => expect(amount()).toBeEnabled());
+  expect(expected()).toHaveTextContent("Account from the draft");
+  expect(screen.getByText(/accounts are still loading/)).toBeVisible();
+  expect(unit()).toBe("");
+  await next();
+  await alertSays("accounts are still loading");
+  expect(view.props.onSubmit).not.toHaveBeenCalled();
+  view.change({ accounts: dollars });
+  await waitFor(() => expect(expected()).toHaveTextContent("Cash"));
+  await waitFor(() => expect(amount()).toBeEnabled());
+  expect(unit()).toBe("USD");
+  expect(amount()).toHaveValue("100");
+  await next(); await next(); await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(view.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(view.props.onSubmit).mock.calls[0][0]).toMatchObject({ accountId: "account-2", paymentCurrency: "USD", paymentAmount: 100 });
+});
+
+it.each([["are refused", [], "Not chosen"], ["have lost it", [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }], /Main/]])(
+  "lets the seller take the account out of an older draft or choose another one when the accounts %s", async (_, list, choice) => {
+    const user = userEvent.setup(), { props } = olderLater({ accounts: list as never, onLoadAccounts: async () => list as never });
+    await openSaved(); await next(); await question("How much is it?");
+    await waitFor(() => expect(amount()).toBeEnabled());
+    expect(await screen.findByText(/account of the draft is not available/)).toBeVisible();
+    expect(unit()).toBe("");
+    await next();
+    await alertSays("account of the draft is not available");
+    await user.click(expected());
+    await user.click(await screen.findByRole("option", { name: choice }));
+    expect(unit()).toBe("UAH");
+    expect(amount()).toHaveValue("100");
+    await next(); await next(); await question("Review");
+    expect(screen.getByText("100 UAH")).toBeVisible();
+    await next("Record the sale");
+    await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+    expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentLater: true, paymentCurrency: "UAH", paymentAmount: 100 });
+    expect(vi.mocked(props.onSubmit).mock.calls[0][0].accountId).toBe(list.length ? "account-1" : undefined);
+  });
+
+it("holds such a draft in the classic window too, and says why", async () => {
+  api.availability.mockResolvedValue({ slots: [] });
+  schedule.occurrencesByChannels.mockResolvedValue({});
+  let refuse = () => undefined as void;
+  const user = userEvent.setup(), classic = renderSale({ accounts: [], onLoadAccounts: () => new Promise(resolve => { refuse = () => resolve([]); }),
+    savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24")], paymentLater: true, accountId: "account-2" }) }, "classic");
+  fireEvent.click(await screen.findByRole("button", { name: /draft|Back/i }));
+  fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
+  expect(await screen.findByText(/accounts are still loading/)).toBeVisible();
+  const total = () => screen.getByRole("textbox", { name: "Sale total" });
+  await waitFor(() => expect(total()).toBeEnabled());
+  expect(total().parentElement).toHaveTextContent(/^$/);
+  expect(button("Create sale")).toBeDisabled();
+  await act(async () => refuse());
+  expect(await screen.findByText(/account of the draft is not available/)).toBeVisible();
+  expect(button("Create sale")).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /Account from the draft/ }));
+  await user.click(await screen.findByRole("button", { name: "Not chosen" }));
+  expect(total().parentElement).toHaveTextContent("UAH");
+  await waitFor(() => expect(button("Create sale")).toBeEnabled());
+  fireEvent.click(button("Create sale"));
+  await waitFor(() => expect(classic.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(classic.props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentLater: true, paymentCurrency: "UAH" });
 });

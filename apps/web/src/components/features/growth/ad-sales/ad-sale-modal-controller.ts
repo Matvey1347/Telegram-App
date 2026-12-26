@@ -40,6 +40,7 @@ import { promoContainsInviteToken } from "../ad-campaigns/promo-invite-template"
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
+import { useUnknownAccount } from "./deal-expected-account";
 /**
  * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
  * `everyFeed`: also feeds the channel has no format for.
@@ -108,6 +109,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   // The expected account is only a hint: one that is closed, or that this member may not see, is neither shown nor sent.
   // What the seller chose stays in the draft and names the sale when it is sent again.
   const accountId = paymentLater && !accounts.some((account) => account.id === chosenAccountId && account.isActive) ? "" : chosenAccountId;
+  // Without its currency the sum of the draft would be recorded in the one of the channels.
+  const unknownAccount = useUnknownAccount(open && paymentLater && !accountCurrency ? chosenAccountId : "", options.onLoadAccounts);
   /** Nothing is written to Finance now: a free deal, or one whose money comes later. */
   const unpaid = financeSkipped || paymentLater;
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
@@ -325,7 +328,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   const leadFilled = leads && (leadPricing.price.trim() !== "" || leadPricing.count.trim() !== "");
   const leadSummary = payLeadsSummary(leadPricing.price, { lead: leadPricing.count });
   const leadPricingInvalid = leadFilled && leadSummary.invalid;
-  const canSubmit = validPaymentDate && !leadPricingInvalid && (externalSale ? Boolean(
+  const canSubmit = !unknownAccount && validPaymentDate && !leadPricingInvalid && (externalSale ? Boolean(
     externalChannelOwner.trim() && selectedAccount?.isActive &&
     /^\d+(?:[.,]\d{1,2})?$/.test(externalAmount.trim()) && Number.isFinite(paymentAmount) && paymentAmount > 0 &&
     (selectedAdvertiserId || isExternalAdSaleClientContact(advertiserContact))
@@ -491,7 +494,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
-    saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped, paymentLater, unpaid,
+    saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped, paymentLater, unknownAccount, unpaid,
     // One answer about the money at a time: a free deal is not one paid later.
     choosePayment: (kind: "free" | "later", on: boolean) => { setFinanceSkipped(kind === "free" && on); setPaymentLater(kind === "later" && on); },
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
