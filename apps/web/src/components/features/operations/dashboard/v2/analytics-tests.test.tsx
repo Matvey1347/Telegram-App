@@ -43,6 +43,7 @@ beforeEach(() => {
 it("shows both running tests and says there is nothing to count before the first post", async () => {
   show();
   expect(await screen.findByText("Test: admit 100 requests")).toBeVisible();
+  expect(getDashboardIntakeTest).toHaveBeenCalledWith({ since: "2026-12-26T16:29:00.000Z" });
   expect(screen.getByText("no one accepted yet")).toBeVisible();
   expect(await screen.findByText("Dec 12 – today, running")).toBeVisible();
   expect(await screen.findByText(/Nothing to count yet/)).toBeVisible();
@@ -59,7 +60,7 @@ it("says the data is incomplete instead of showing the recorded number as accept
 
 it("folds a channel to what stayed of the accepted and opens the 24/48/72 hours", async () => {
   const data = intake("2026-12-26T16:40:00.000Z");
-  const win = (n: number) => ({ complete: n < 3, posts: 1, views: 100 * n, reactions: n, left: n, accepted: 99, remaining: 99 - n, totalLeft: n });
+  const win = (n: number) => ({ complete: n < 3, posts: 1, views: 100 * n, reactions: n, left: n, accepted: 99, remaining: 99 - n, totalLeft: n + 10 });
   vi.mocked(getDashboardIntakeTest).mockResolvedValue({ ...data, channels: [{ ...data.channels[0], admitted: 99, day1: win(1), day2: win(2), day3: win(3) }] });
   show();
   expect(await screen.findByText("96 of 99 stayed")).toBeVisible();
@@ -70,6 +71,7 @@ it("folds a channel to what stayed of the accepted and opens the 24/48/72 hours"
   expect(screen.getByRole("columnheader", { name: "24 h" })).toBeVisible();
   expect(screen.getByRole("columnheader", { name: "72 h (running)" })).toBeVisible();
   expect(screen.getByRole("row", { name: /Accepted 99 99 99/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /Left from tracked joins 11 12 13/ })).toBeVisible();
   expect(screen.getByRole("row", { name: /Remaining 98 97 96/ })).toBeVisible();
   expect(screen.getByRole("row", { name: /Views 100 200 300/ })).toBeVisible();
 });

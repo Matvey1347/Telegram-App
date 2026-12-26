@@ -22,7 +22,7 @@ export function PromotionCreateWindow({ slot, onClose, first = "DIRECT_MUTUAL" }
   const [step, setStep] = useState<Step>({ at: "plan", kind: first });
   const openKind = (next: PromotionKind) => setStep(next === "FOLDER" ? { at: "folder" } : { at: "plan", kind: next });
   const planKind = step.at === "plan" ? step.kind : first;
-  const { channelsQuery, networksQuery, runPlanAction, saveMutation, saveDraftMutation } =
+  const { channelsQuery, networksQuery, networksLoading, runPlanAction, saveMutation, saveDraftMutation } =
     usePromotionPlanWindow({ open: step.at === "plan", modalKind: planKind, onSaved: onClose });
   const toKind = () => setStep({ at: "kind" });
   return (
@@ -46,7 +46,8 @@ export function PromotionCreateWindow({ slot, onClose, first = "DIRECT_MUTUAL" }
           mode="create"
           channels={channelsQuery.data ?? []}
           networks={networksQuery.data ?? []}
-          loading={channelsQuery.isLoading || networksQuery.isLoading}
+          networkOptionsState={networksLoading ? "refreshing" : networksQuery.isError ? "unavailable" : undefined}
+          loading={channelsQuery.isLoading}
           saving={saveMutation.isPending}
           onClose={onClose}
           onSubmit={(payload, workspaceId) => runPlanAction(() => saveMutation.mutateAsync({ payload, workspaceId, plan: null }))}

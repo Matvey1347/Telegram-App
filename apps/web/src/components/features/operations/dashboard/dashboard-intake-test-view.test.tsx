@@ -18,7 +18,7 @@ const win = (views: number, reactions: number, left: number) => ({
   left,
   accepted: 100,
   remaining: 100 - left,
-  totalLeft: left,
+  totalLeft: left + 10,
 });
 const ch = (
   id: string,
@@ -63,6 +63,8 @@ describe("IntakeTest", () => {
     expect(screen.getByText("Первые 48 часов после первого впуска")).toBeTruthy();
     expect(screen.getByText("Первые 72 часа после первого впуска")).toBeTruthy();
     expect(screen.getByText(/Отсчёт с 2026-12-26 16:29 UTC/)).toBeTruthy();
+    expect(getDashboardIntakeTest).toHaveBeenCalledWith({ since: "2026-12-26T16:29:00.000Z" });
+    expect(screen.getAllByRole("cell", { name: "11" })).toHaveLength(3);
   });
 
   it("shows windows for channels with admissions even before the sample is full", async () => {

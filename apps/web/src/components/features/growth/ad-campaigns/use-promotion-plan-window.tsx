@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan, CrossPromotionPlanKind } from "@telegram-system/shared";
 import { Modal } from "@/components/ui/primitives";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
 import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
+import { withFreshApiReads } from "@/lib/http/api-client";
 import { networkKeys, telegramChannelKeys, telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
@@ -55,10 +57,18 @@ export function usePromotionPlanWindow({ open, modalKind, alsoChannels = false, 
   });
   const networksQuery = useQuery({
     queryKey: networkKeys.options(),
-    queryFn: telegramChannelNetworksApi.listOptions,
+    queryFn: () => withFreshApiReads(telegramChannelNetworksApi.listOptions),
     enabled: open,
-    staleTime: 24 * 60 * 60_000,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
   });
+  // Wait for the first options read in this opening. A later invalidation must
+  // not restart the draft session or discard the person's current selection.
+  const [networkSeedReady, setNetworkSeedReady] = useState(false);
+  if (!open && networkSeedReady) setNetworkSeedReady(false);
+  if (open && !networksQuery.isFetching && !networkSeedReady) setNetworkSeedReady(true);
+  const networksLoading = !networkSeedReady && networksQuery.isFetching;
+
   const runPlanAction = async <T,>(action: () => Promise<T>) => {
     const result = await planAction.run(action, { rethrow: true });
     return (result as { status: "success"; value: T }).value;
@@ -124,5 +134,5 @@ export function usePromotionPlanWindow({ open, modalKind, alsoChannels = false, 
       onSaved();
     },
   });
-  return { channelsQuery, networksQuery, runPlanAction, saveMutation, saveDraftMutation };
+  return { channelsQuery, networksQuery, networksLoading, runPlanAction, saveMutation, saveDraftMutation };
 }
