@@ -45,6 +45,17 @@ describe('sanitizeStoredFailureReason', () => {
     'FLOOD_WAIT {"access_token":"private"}',
     'FLOOD_WAIT {"session":"private value cut off',
     'FLOOD_WAIT session=private',
+    'FLOOD_WAIT password="two private words"',
+    'FLOOD_WAIT session=password="two private words"',
+    "FLOOD_WAIT password: 'two private words'",
+    'FLOOD_WAIT access_token = "two private words"',
+    'FLOOD_WAIT password="cut off private',
+    'FLOOD_WAIT {"session":"a\\"b private"}',
+    'FLOOD_WAIT {"password":"a\\"b private"}',
+    'FLOOD_WAIT {"session":"a\\\\\\"b private"}',
+    'FLOOD_WAIT {\\"session\\":\\"a\\\\\\"b private\\"}',
+    'FLOOD_WAIT {"session":{"dc":{"id":2},"key":"private"}}',
+    'FLOOD_WAIT {"session":["a]","private"]}',
     'FLOOD_WAIT sessionString: "private value"',
     'FLOOD_WAIT https://t.me/+private',
     'FLOOD_WAIT t.me/joinchat/private',
@@ -55,6 +66,19 @@ describe('sanitizeStoredFailureReason', () => {
     'FLOOD_WAIT tg:join?invite=private',
     'FLOOD_WAIT joinchat/private',
   ])('keeps the cause and drops the private part of %s', (reason) => {
+    const value = sanitizeStoredFailureReason(reason);
+    expect(value).toContain('FLOOD_WAIT');
+    expect(value).not.toContain('private');
+    expect(sanitizeStoredFailureReason(value)).toBe(value);
+  });
+
+  it.each([
+    '{"session":"a\\"b private","code":"FLOOD_WAIT"}',
+    '{"session":"private\\\\","code":"FLOOD_WAIT"}',
+    '{\\"session\\":\\"a\\\\\\"b private\\",\\"code\\":\\"FLOOD_WAIT\\"}',
+    'password="private words" then FLOOD_WAIT',
+    'session=private, then FLOOD_WAIT',
+  ])('keeps the cause written after the secret: %s', (reason) => {
     const value = sanitizeStoredFailureReason(reason);
     expect(value).toContain('FLOOD_WAIT');
     expect(value).not.toContain('private');
@@ -79,6 +103,7 @@ describe('sanitizeStoredFailureReason', () => {
   it.each([
     'CHANNEL_PRIVATE (caused by channels.GetFullChannel)',
     'SESSION_REVOKED: reconnect the account',
+    'PASSWORD_HASH_INVALID: check the account',
     'connect ECONNREFUSED 149.154.167.50:443',
     'invite_links: No connected Telegram account',
   ])('leaves an ordinary cause readable: %s', (reason) => {

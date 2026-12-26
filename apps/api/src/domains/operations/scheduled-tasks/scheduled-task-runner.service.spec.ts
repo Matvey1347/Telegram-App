@@ -119,7 +119,7 @@ describe('ScheduledTaskRunnerService', () => {
       summary: `Synced ${successful}/2 channels.`, successful, channelsWithErrors: 2,
       failures: [
         { channelId: 'channel-a', channelTitle: 'A', reason: 'FLOOD_WAIT_300 token=secret session=hidden https://t.me/+sensitive' },
-        { channelId: 'channel-b', channelTitle: 'B', reason: 'CHANNEL_PRIVATE {"session":"hidden value"} example.travel/sensitive' },
+        { channelId: 'channel-b', channelTitle: 'B', reason: 'CHANNEL_PRIVATE {"session":"a\\"b hidden value"} password="one hidden value" example.travel/sensitive' },
       ],
     }) };
     const executor = new ScheduledTaskExecutorService({
