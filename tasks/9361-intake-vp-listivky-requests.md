@@ -3,7 +3,7 @@ id: 9361
 title: Тест впуска: заявки и отдача с ВП «Листівки»
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 9361
 depends: [9360]
 links: issue #2658, слова владельца 2026-12-26

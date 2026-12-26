@@ -64,8 +64,17 @@ export async function readVpPeriodViews(
   });
   const posts = new Map<
     string,
-    { publishedAt: Date; end: Date; deleted: boolean }
+    { publishedAt: Date; end: Date; deleted: boolean; missing?: boolean }
   >();
+  // A published post without a Telegram post is one more post with no data:
+  // it goes into the total, never into the counted sum.
+  const unavailable = (key: string) =>
+    posts.set(`missing:${key}`, {
+      publishedAt: from,
+      end: to,
+      deleted: false,
+      missing: true,
+    });
   for (const delivery of deliveries) {
     if (
       !delivery.folderPost.folder.participants.some(
@@ -75,8 +84,10 @@ export async function readVpPeriodViews(
       )
     )
       continue;
-    if (!delivery.managedPost?.telegramPost || !delivery.publishedAt)
-      return missing('missing_post');
+    if (!delivery.managedPost?.telegramPost || !delivery.publishedAt) {
+      unavailable(`d${posts.size}`);
+      continue;
+    }
     const id = delivery.managedPost.telegramPost.id;
     const end =
       delivery.deletedAt && delivery.deletedAt < to ? delivery.deletedAt : to;
@@ -96,8 +107,10 @@ export async function readVpPeriodViews(
     from,
     to,
   )) {
-    if (!managed.telegramPost || !managed.publishedAt)
-      return missing('missing_post');
+    if (!managed.telegramPost || !managed.publishedAt) {
+      unavailable(`m${posts.size}`);
+      continue;
+    }
     // Only an actual removal ends the post; a planned or failed one does not.
     const removedAt =
       managed.telegramRemoteStatus === 'AUTO_DELETED' ? managed.deleteAt : null;
@@ -128,7 +141,9 @@ export async function readVpPeriodViews(
   }));
   const snapshots = await prisma.telegramPostMetricSnapshot.findMany({
     where: {
-      telegramPostId: { in: [...posts.keys()] },
+      telegramPostId: {
+        in: [...posts.keys()].filter((id) => !posts.get(id)?.missing),
+      },
       telegramPost: { workspaceId },
       viewsCount: { not: null },
       OR: windows,
@@ -181,6 +196,7 @@ export async function readVpPeriodViews(
     reason = next;
   };
   for (const [id, post] of posts) {
+    if (post.missing) continue;
     const rows = byPost.get(id) ?? [];
     const lastValid = post.deleted ? post.end : now;
     const opening =

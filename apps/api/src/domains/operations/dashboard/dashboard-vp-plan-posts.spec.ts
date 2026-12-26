@@ -296,12 +296,17 @@ describe('VP period views from cross-promotion plans', () => {
     });
   });
 
-  it('says the post is unavailable when a published plan post has no Telegram post', async () => {
+  it('counts a plan post without a Telegram post in the total only', async () => {
     const t = build(
       [plan('postcard', [['mp', 'partner']])],
       [managed('mp', at(13), null)],
       [],
     );
-    await expect(t.run()).resolves.toMatchObject({ reason: 'missing_post' });
+    await expect(t.run()).resolves.toMatchObject({
+      views: null,
+      reason: 'missing_snapshots',
+      postsCounted: 0,
+      postsTotal: 1,
+    });
   });
 });

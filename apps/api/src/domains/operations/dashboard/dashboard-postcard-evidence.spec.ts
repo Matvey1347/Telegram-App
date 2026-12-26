@@ -8,7 +8,7 @@ describe('postcard theory observations', () => {
       subscriberChangeForPeriod: jest.fn().mockResolvedValue([]),
     };
     const result = await readPostcardEvidence(
-      { mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([]) }, mutualPromotionFolderParticipant: { findMany: jest.fn().mockResolvedValue([]) } } as never,
+      { crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([]) }, mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([]) }, mutualPromotionFolderParticipant: { findMany: jest.fn().mockResolvedValue([]) } } as never,
       traffic as never,
       insights as never,
       'workspace',
@@ -47,18 +47,29 @@ describe('postcard theory observations', () => {
     const prisma = {
       telegramChannelAudienceSnapshot: { aggregate: jest.fn() },
       mutualPromotionFolderParticipant: { findMany: jest.fn().mockResolvedValue([]) },
+      crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([]) },
       mutualPromotionPostDelivery: {
         findMany: jest.fn().mockResolvedValue([
           {
+            publishedAt: new Date('2026-11-05'),
+            deletedAt: null,
             telegramChannelId: 'other',
-            managedPost: { telegramPost: { viewsCount: 400 } },
+            managedPost: { telegramPost: { id: 'p-other' } },
             folderPost: { folder: { participants: [{ telegramChannelId: 'control' }, { telegramChannelId: 'other' }] } },
           },
           {
+            publishedAt: new Date('2026-11-06'),
+            deletedAt: null,
             telegramChannelId: 'control',
-            managedPost: { telegramPost: { viewsCount: 999 } },
+            managedPost: { telegramPost: { id: 'p-own' } },
             folderPost: { folder: { participants: [{ telegramChannelId: 'control' }] } },
           },
+        ]),
+      },
+      telegramPostMetricSnapshot: {
+        findMany: jest.fn().mockResolvedValue([
+          { telegramPostId: 'p-other', collectedAt: new Date('2026-11-30T20:00:00Z'), viewsCount: 400 },
+          { telegramPostId: 'p-own', collectedAt: new Date('2026-11-30T20:00:00Z'), viewsCount: 999 },
         ]),
       },
     };
@@ -160,6 +171,7 @@ describe('postcard theory observations', () => {
 
   it('takes VP requests from VP plan counters when link activity is unobserved', async () => {
     const prisma = {
+      crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([]) },
       mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([]) },
       mutualPromotionFolderParticipant: {
         findMany: jest.fn().mockResolvedValue([

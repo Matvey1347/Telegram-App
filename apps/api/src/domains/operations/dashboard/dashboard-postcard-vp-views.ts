@@ -1,9 +1,12 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { readVpPeriodViews } from './dashboard-vp-period-views';
 
 /**
- * Views of published mutual-promotion (VP) posts that carried each channel's
- * link: posts delivered to OTHER channels of the same folder in the period.
- * A channel without any measured view stays null (not zero).
+ * Views of the VP posts that advertised each channel in the period, per
+ * channel. It is the same computation as the test's period total (old folders
+ * plus direct mutual plans, boundary snapshots, partial sums), so a channel's
+ * number is made of the same posts as the total. A channel without any
+ * measurable post stays out of the map (null, not zero).
  */
 export async function readVpViews(
   prisma: PrismaService,
@@ -13,44 +16,17 @@ export async function readVpViews(
   to: Date,
 ): Promise<Map<string, number>> {
   const views = new Map<string, number>();
-  if (!channelIds.length) return views;
-  const deliveries = await prisma.mutualPromotionPostDelivery.findMany({
-    where: {
+  const now = new Date();
+  for (const id of channelIds) {
+    const report = await readVpPeriodViews(
+      prisma,
       workspaceId,
-      status: 'PUBLISHED',
-      publishedAt: { gte: from, lte: to },
-      folderPost: {
-        folder: {
-          participants: { some: { telegramChannelId: { in: channelIds } } },
-        },
-      },
-    },
-    select: {
-      telegramChannelId: true,
-      managedPost: {
-        select: { telegramPost: { select: { viewsCount: true } } },
-      },
-      folderPost: {
-        select: {
-          folder: {
-            select: { participants: { select: { telegramChannelId: true } } },
-          },
-        },
-      },
-    },
-  });
-  for (const delivery of deliveries) {
-    const count = delivery.managedPost?.telegramPost?.viewsCount;
-    if (count == null) continue;
-    for (const { telegramChannelId } of delivery.folderPost.folder
-      .participants) {
-      if (
-        telegramChannelId === delivery.telegramChannelId ||
-        !channelIds.includes(telegramChannelId)
-      )
-        continue;
-      views.set(telegramChannelId, (views.get(telegramChannelId) ?? 0) + count);
-    }
+      [id],
+      from,
+      to,
+      now,
+    );
+    if (report.views != null) views.set(id, report.views);
   }
   return views;
 }
