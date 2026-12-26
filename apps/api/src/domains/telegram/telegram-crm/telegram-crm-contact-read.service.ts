@@ -259,7 +259,7 @@ export class TelegramCrmContactReadService {
       select: crmContactDetailSelect,
     });
     if (!row) throw new NotFoundException('CRM Contact not found');
-    const [paymentSummary, dealCount, unread, scheduledCount] = await Promise.all([
+    const [paymentSummary, dealCount, unread, scheduled] = await Promise.all([
       loadCrmContactPaymentSummary(this.prisma, access.workspaceId, contactId),
       this.prisma.telegramAdSale.count({
         where: { workspaceId: access.workspaceId, advertiserId: contactId },
@@ -285,7 +285,7 @@ export class TelegramCrmContactReadService {
       paymentSummary,
       dealCount,
       unread._sum.unreadCount ?? 0,
-      scheduledCount > 0,
+      scheduled > 0,
     );
   }
 
