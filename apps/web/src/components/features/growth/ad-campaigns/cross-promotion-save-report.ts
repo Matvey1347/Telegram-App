@@ -8,7 +8,15 @@ export function summarizeSaveReport(report: CrossPromotionSaveReport | undefined
   const failed = report?.failed.length ?? 0;
   const done = (report?.removed?.length ?? 0) + (report?.moved?.length ?? 0) + (report?.edited?.length ?? 0);
   const limited = report?.failed.filter((item) => item.reason === "move-limit").length ?? 0;
-  return { failed, total: failed + done, partial: failed > 0, moveLimit: limited > 0, onlyMoveLimit: failed > 0 && limited === failed };
+  return {
+    failed,
+    total: failed + done,
+    partial: failed > 0,
+    /** Failures a repeated save can still help: every failure except a refused move at its limit. */
+    retryable: failed - limited,
+    moveLimit: limited > 0,
+    onlyMoveLimit: failed > 0 && limited === failed,
+  };
 }
 
 type SaveTranslate = (
@@ -17,16 +25,16 @@ type SaveTranslate = (
 ) => string;
 
 /**
- * The problem a partial save reports. A refused move names its limit; the
- * save-again advice stays only where a retry can still help.
+ * The problem a partial save reports. The save-again advice covers only the
+ * retryable failures; a refused move at its limit is described without advice.
  */
 export function savePartialProblem(report: ReturnType<typeof summarizeSaveReport>, translate?: SaveTranslate) {
-  const partial =
-    translate?.("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
-    `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`;
-  if (!report.moveLimit) return partial;
   const limit = translate?.("telegramPosts.saveReport.moveLimit") ?? MOVE_LIMIT_FALLBACK;
-  return report.onlyMoveLimit ? limit : `${partial} ${limit}`;
+  if (report.onlyMoveLimit) return limit;
+  const partial =
+    translate?.("telegramPosts.saveReport.partial", { failed: report.retryable, total: report.total }) ??
+    `Telegram did not confirm ${report.retryable} of ${report.total} channel changes; save again to retry those.`;
+  return report.moveLimit ? `${partial} ${limit}` : partial;
 }
 
 /** English fallbacks, used only when no interface language is loaded. */
