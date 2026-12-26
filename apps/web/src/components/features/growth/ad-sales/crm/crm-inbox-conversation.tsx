@@ -45,7 +45,7 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
       : undefined,
   [account, peerTelegramUserId]);
   const doNotContact = workflow.data?.outreachBlockedReason === "DO_NOT_CONTACT";
-  const canSend = Boolean(!doNotContact && !workflow.isLoading && !workflow.error && canSendManual && account?.status === "connected" && account.isActive && account.crmSendEnabled);
+  const canSend = Boolean(!doNotContact && !workflow.isLoading && !workflow.error && canSendManual && account?.status === "connected" && account.isActive && (account.crmSendEnabled || account.localCrmManualSend));
   const disabledReason = doNotContact ? t("crmSales.dnc") : workflow.isLoading ? t("crmSales.loading") : workflow.error ? t("crmSales.loadError") : !canSendManual ? "You do not have permission to send manual CRM messages."
     : accounts.error ? "Telegram account status could not be loaded. Sending is unavailable."
     : accounts.isLoading ? "Loading Telegram account…" : "The Telegram account is disconnected, inactive or CRM Send is off.";
@@ -66,7 +66,7 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
   const avatar = (!cachedPhoto && selected.peer.avatarPresentation) || (selectedPhoto ? {
     type: "image" as const, id: selected.peer.id, url: selectedPhoto, name,
   } : null);
-  return <CrmMessageThread conversation={selected} canSendManual={canSend} sendDisabledReason={disabledReason} detailsOpen={detailsOpen}
+  return <CrmMessageThread conversation={selected} canSendManual={canSend} localManualSend={Boolean(account?.localCrmManualSend)} sendDisabledReason={disabledReason} detailsOpen={detailsOpen}
     accountAvatar={accountAvatar}
     header={<div className="flex min-w-0 items-center gap-2">
       {back}

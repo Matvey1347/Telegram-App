@@ -5,9 +5,11 @@ import { Logger, LogLevel } from 'telegram/extensions/Logger';
 import { returnBigInt } from 'telegram/Helpers';
 import { MTProtoSender, SenderSlot } from 'telegram/network';
 import { StringSession } from 'telegram/sessions';
+import { TelegramMtprotoSessionPool } from './telegram-mtproto-session-pool';
 import {
   restrictTelegramMtprotoToLocalStand,
   telegramMtprotoLocalStandAccess,
+  withLocalCrmManualSend,
 } from './telegram-mtproto-local-readonly';
 
 const OWNER = '7700000001';
@@ -67,6 +69,113 @@ const message = () =>
 
 describe('MTProto transport of a local stand, with the real teleproto', () => {
   afterEach(() => jest.restoreAllMocks());
+
+  it('admits a manual request through a pooled client lease, once', async () => {
+    const client = realClient();
+    const sender = realSender(client);
+    jest
+      .spyOn(client, 'invoke')
+      .mockImplementation((request) =>
+        request instanceof Api.users.GetUsers
+          ? Promise.resolve([{ id: returnBigInt(OWNER) }] as never)
+          : (Promise.resolve(sender.send(request)) as never),
+      );
+    await restrictTelegramMtprotoToLocalStand(
+      client,
+      telegramMtprotoLocalStandAccess('crm-read', stand)!,
+    )();
+    const pool = new TelegramMtprotoSessionPool<TelegramClient>(() =>
+      Promise.resolve(),
+    );
+    const lease = await pool.acquire('session', 'identity', () =>
+      Promise.resolve(client),
+    );
+    const request = new Api.messages.SendMessage({
+      peer: new Api.InputPeerUser({
+        userId: returnBigInt(42),
+        accessHash: returnBigInt(43),
+      }),
+      message: 'hello',
+      randomId: returnBigInt(44),
+    });
+    const pending = withLocalCrmManualSend(
+      lease,
+      request,
+      () => lease.invoke(request),
+      {
+        ...stand,
+        TELEGRAM_LOCAL_CRM_MANUAL_SEND: 'true',
+      },
+    );
+    void pending.catch(() => undefined);
+    expect(queued(sender)).toHaveLength(1);
+    await expect(sender.send(request)).rejects.toThrow(CLOSED);
+    await pool.close(lease);
+  });
+
+  it('admits only one explicitly authorized private message to the sender queue', async () => {
+    const { client, media } = await standClient();
+    const request = new Api.messages.SendMessage({
+      peer: new Api.InputPeerUser({
+        userId: returnBigInt(42),
+        accessHash: returnBigInt(43),
+      }),
+      message: 'hello',
+      randomId: returnBigInt(44),
+    });
+    const pending = withLocalCrmManualSend(
+      client,
+      request,
+      () => Promise.resolve(media.send(request)),
+      {
+        ...stand,
+        TELEGRAM_LOCAL_CRM_MANUAL_SEND: 'true',
+      },
+    );
+    expect(queued(media)).toHaveLength(1);
+    await expect(media.send(request)).rejects.toThrow(CLOSED);
+    void pending.catch(() => undefined);
+  });
+
+  it('refuses disabled, scheduled, channel and unapproved queue sends before Telegram', async () => {
+    const { client, media } = await standClient();
+    const privatePeer = new Api.InputPeerUser({
+      userId: returnBigInt(42),
+      accessHash: returnBigInt(43),
+    });
+    const request = (peer: Api.TypeInputPeer, scheduleDate?: number) =>
+      new Api.messages.SendMessage({
+        peer,
+        message: 'text',
+        randomId: returnBigInt(44),
+        ...(scheduleDate ? { scheduleDate } : {}),
+      });
+    const allowed = { ...stand, TELEGRAM_LOCAL_CRM_MANUAL_SEND: 'true' };
+    for (const [outbound, environment] of [
+      [request(privatePeer), stand],
+      [request(privatePeer, 1900000000), allowed],
+      [
+        request(
+          new Api.InputPeerChannel({
+            channelId: returnBigInt(1),
+            accessHash: returnBigInt(2),
+          }),
+        ),
+        allowed,
+      ],
+    ] as const) {
+      await expect(
+        withLocalCrmManualSend(
+          client,
+          outbound,
+          () => Promise.resolve(media.send(outbound)),
+          environment,
+        ),
+      ).rejects.toThrow(CLOSED);
+    }
+    await expect(media.send(request(privatePeer))).rejects.toThrow(CLOSED);
+    expect(queued(media)).toEqual([]);
+  });
 
   it('refuses a file upload before a single part is queued', async () => {
     const { client, media } = await standClient();

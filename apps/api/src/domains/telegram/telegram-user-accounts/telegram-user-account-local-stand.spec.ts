@@ -63,6 +63,42 @@ const broken = () => {
 describe('signing a Telegram account in on a local stand', () => {
   afterEach(() => environment(original));
 
+  it('exposes local manual send only for a listed account with the separate flag enabled', () => {
+    const previous = process.env.TELEGRAM_LOCAL_CRM_MANUAL_SEND;
+    const connected = {
+      ...account,
+      status: 'connected',
+      isActive: true,
+      crmSyncEnabled: true,
+    };
+    try {
+      environment(stand);
+      delete process.env.TELEGRAM_LOCAL_CRM_MANUAL_SEND;
+      expect(safeTelegramUserAccount(connected)).not.toHaveProperty(
+        'localCrmManualSend',
+      );
+      process.env.TELEGRAM_LOCAL_CRM_MANUAL_SEND = 'true';
+      expect(safeTelegramUserAccount(connected)).toHaveProperty(
+        'localCrmManualSend',
+        true,
+      );
+      expect(
+        safeTelegramUserAccount({ ...connected, crmSyncEnabled: false }),
+      ).not.toHaveProperty('localCrmManualSend');
+      expect(
+        safeTelegramUserAccount({ ...connected, telegramUserId: '7700000009' }),
+      ).not.toHaveProperty('localCrmManualSend');
+      environment({ ...stand, ...server });
+      expect(safeTelegramUserAccount(connected)).not.toHaveProperty(
+        'localCrmManualSend',
+      );
+    } finally {
+      if (previous === undefined)
+        delete process.env.TELEGRAM_LOCAL_CRM_MANUAL_SEND;
+      else process.env.TELEGRAM_LOCAL_CRM_MANUAL_SEND = previous;
+    }
+  });
+
   it('says why a login is closed only where the transport is closed', () => {
     expect(telegramLoginClosedReason(account, server)).toBeNull();
     expect(telegramLoginClosedReason(account, {})).toBeNull();

@@ -7,6 +7,7 @@ import {
   createTelegramMtprotoSession,
 } from '@api/telegram/shared/mtproto/telegram-mtproto-session.factory';
 import { TelegramCrmMtprotoAdapter } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.adapter';
+import * as localStand from './telegram-mtproto-local-readonly';
 
 jest.mock(
   '@api/telegram/shared/mtproto/telegram-mtproto-session.factory',
@@ -18,6 +19,39 @@ jest.mock(
 
 describe('TelegramCrmMtprotoAdapter', () => {
   beforeEach(() => jest.clearAllMocks());
+
+  it('passes a local manual text through the one-request transport gate', async () => {
+    const invoke = jest
+      .fn()
+      .mockResolvedValue(
+        new Api.UpdateShortSentMessage({ id: 6, pts: 1, ptsCount: 1, date: 2 }),
+      );
+    const client = { invoke };
+    jest
+      .mocked(createTelegramMtprotoSession)
+      .mockResolvedValue(client as never);
+    const gate = jest
+      .spyOn(localStand, 'withLocalCrmManualSend')
+      .mockImplementation(async (_client, _request, send) => send());
+    try {
+      const handle = await new TelegramCrmMtprotoAdapter().open({
+        apiId: '1',
+        apiHash: 'hash',
+        session: 'session',
+      });
+      await handle.sendText({
+        telegramUserId: '42',
+        telegramAccessHash: '99',
+        text: 'hello',
+        randomId: 123n,
+        localManual: true,
+      });
+      expect(gate).toHaveBeenCalledTimes(1);
+      expect(invoke).toHaveBeenCalledTimes(1);
+    } finally {
+      gate.mockRestore();
+    }
+  });
 
   it.each([
     { bot: true, self: false, expected: 'BOT' },

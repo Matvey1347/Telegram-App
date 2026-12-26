@@ -3,6 +3,10 @@ import { ConflictException } from '@nestjs/common';
 import type { Prisma, TelegramUserAccountIntegration } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
+  localCrmManualSendEnabled,
+  localReadonlyMtproto,
+} from '../../../config/local-readonly-mtproto';
+import {
   telegramCodeLoginUnavailable,
   telegramLoginClosedReason,
   telegramLocalStandLogin,
@@ -62,6 +66,13 @@ export function safeTelegramUserAccount<T extends Record<string, unknown>>(
     }),
     ...(telegramCodeLoginUnavailable(row) && { codeLoginUnavailable: true }),
     ...(telegramLocalStandLogin(row) && { localStandLogin: true }),
+    ...(localCrmManualSendEnabled() &&
+      row.status === 'connected' &&
+      row.isActive === true &&
+      row.crmSyncEnabled === true &&
+      localReadonlyMtproto()?.allows(row.telegramUserId) && {
+        localCrmManualSend: true,
+      }),
   };
 }
 

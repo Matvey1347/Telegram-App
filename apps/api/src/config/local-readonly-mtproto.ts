@@ -77,3 +77,13 @@ export function localReadonlyMtprotoConfigured(
     environment.TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS?.trim(),
   );
 }
+
+/** A separately opted-in capability, restricted to the same isolated stand as local CRM reads. */
+export function localCrmManualSendEnabled(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return (
+    environment.TELEGRAM_LOCAL_CRM_MANUAL_SEND === 'true' &&
+    Boolean(localReadonlyMtproto(environment))
+  );
+}

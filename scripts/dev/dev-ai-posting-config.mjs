@@ -262,6 +262,7 @@ export function localReadonlyMtprotoEnvironment(envFileContents, environment = p
     TELEGRAM_API_ID: value("TELEGRAM_API_ID"),
     TELEGRAM_API_HASH: value("TELEGRAM_API_HASH"),
     CRM_RUNTIME_ENABLED: "true",
+    ...(value("TELEGRAM_LOCAL_CRM_MANUAL_SEND") === "true" ? { TELEGRAM_LOCAL_CRM_MANUAL_SEND: "true" } : {}),
   };
 }
 
@@ -322,6 +323,7 @@ export function aiPostingEnvironment({
       LOCAL_OBJECT_STORAGE_PUBLIC_URL: testBucket.B2_KEY_ID ? "" : `${apiOrigin}/local-object-storage`,
       // Safety: no publication, scheduler, MTProto or Telegram traffic.
       TELEGRAM_TRANSPORT_DISABLED: "true",
+      TELEGRAM_LOCAL_CRM_MANUAL_SEND: "",
       TELEGRAM_BOT_RUNTIME_ENVIRONMENT: "LOCAL",
       TELEGRAM_SYSTEM_BOT_ENVIRONMENT: "",
       TELEGRAM_SUPPORT_WEBHOOK_OWNER: "off",

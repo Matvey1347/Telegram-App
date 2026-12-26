@@ -143,6 +143,7 @@ describe('Telegram transport guard', () => {
 
   it.each<[string, Record<string, string>]>([
     ['on a full stand', {}],
+    ['with local CRM manual sending enabled', { TELEGRAM_LOCAL_CRM_MANUAL_SEND: 'true' }],
     ['also with no DATABASE_ENV', { DATABASE_ENV: '' }],
     ['also with a remote database', { DATABASE_URL: 'postgresql://db.example/x' }],
     ['also when the list has no numeric ids', { TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '@name' }],

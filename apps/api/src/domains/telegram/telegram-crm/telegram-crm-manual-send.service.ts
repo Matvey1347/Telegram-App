@@ -65,7 +65,10 @@ export class TelegramCrmManualSendService {
     userId: string,
     conversationId: string,
     dto: SendCrmManualMessageDto,
+    localManual = false,
   ): Promise<CrmManualMessageResult> {
+    if (localManual && !this.intents)
+      throw new ConflictException('CRM_SEND_INTENT_UNAVAILABLE');
     const access = await this.authorization.require(
       userId,
       'adSales.crm.sendManualMessages',
@@ -156,7 +159,7 @@ export class TelegramCrmManualSendService {
     const sent = await this.runtime.withAccountHandle(
       access.workspaceId,
       conversation.mtprotoAccountId,
-      'send',
+      localManual ? 'local-manual' : 'send',
       async (handle) => {
         const peer = conversation.telegramAccessHash
           ? {
@@ -167,6 +170,12 @@ export class TelegramCrmManualSendService {
               telegramUserId: conversation.peer.telegramUserId,
               username: conversation.peer.username,
             });
+        if (
+          localManual &&
+          (!handle.peerPresence ||
+            (await handle.peerPresence(peer)).peerKind !== 'PERSON')
+        )
+          throw new ForbiddenException('LOCAL_CRM_PRIVATE_PERSON_REQUIRED');
         if (!conversation.telegramAccessHash) {
           await this.prisma.telegramCrmConversation.updateMany({
             where: {
@@ -222,7 +231,11 @@ export class TelegramCrmManualSendService {
         );
         if (dto.followUpWaterline) {
           await assertCrmFollowUpEligible(
-            this.prisma, access.workspaceId, conversation.id, conversation.contactId, dto.followUpWaterline,
+            this.prisma,
+            access.workspaceId,
+            conversation.id,
+            conversation.contactId,
+            dto.followUpWaterline,
           );
         }
         intent = await this.intents?.claim({
@@ -236,6 +249,7 @@ export class TelegramCrmManualSendService {
           ...approval,
         });
         return handle.sendText({
+          ...(localManual ? { localManual: true } : {}),
           ...(replyToTelegramMessageId ? { replyToTelegramMessageId } : {}),
           telegramUserId: peer.telegramUserId,
           telegramAccessHash: peer.telegramAccessHash,
@@ -300,8 +314,10 @@ export class TelegramCrmManualSendService {
             'Telegram message is already attributed to another origin',
           );
         }
-        const historyDeleted = sent.telegramMessageId <= (locked?.[0]?.through ?? 0);
-        const deletedAt = echo?.deletedAt ?? (tombstone || historyDeleted ? new Date() : null);
+        const historyDeleted =
+          sent.telegramMessageId <= (locked?.[0]?.through ?? 0);
+        const deletedAt =
+          echo?.deletedAt ?? (tombstone || historyDeleted ? new Date() : null);
         const receiptMetadata = {
           ...approval,
           manualRequestHash: manualTextHash(text),

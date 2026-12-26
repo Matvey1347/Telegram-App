@@ -11,6 +11,9 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { authApi, iconsApi, telegramChannelsApi } from "@/lib/api";
 import { TestI18nProvider } from "@/test/render-with-i18n";
+import { I18nProvider } from "@/providers/i18n-provider";
+import commonEn from "@/i18n/locales/en/common";
+import commonRu from "@/i18n/locales/ru/common";
 import { CrmMessageThread } from "./crm-message-thread";
 
 vi.mock("@/providers/toast-provider", () => ({
@@ -76,6 +79,36 @@ describe("CrmMessageThread header", () => {
       hasMore: false,
     });
     vi.spyOn(telegramCrmApi, "importHistory").mockResolvedValue({ conversationId: conversation.id, imported: 0, scanned: 0, nextBeforeTelegramMessageId: null, exhausted: true });
+  });
+
+  it.each([
+    ["en", commonEn, "Local manual sending is enabled"],
+    ["ru", commonRu, "Локальная ручная отправка включена"],
+  ] as const)("shows the local send mode in %s", async (locale, common, label) => {
+    render(<QueryClientProvider client={new QueryClient()}><I18nProvider initialLocale={locale} preloadedCatalogs={{ common }}><CrmMessageThread conversation={conversation} canSendManual localManualSend /></I18nProvider></QueryClientProvider>);
+    expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+
+  it("treats a refused transport retry as unknown and prevents another send", async () => {
+    const send = vi.spyOn(telegramCrmApi, "sendLocalChatMessage").mockRejectedValue({
+      response: { status: 503, data: { message: "TELEGRAM_TRANSPORT_DISABLED" } },
+    });
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><TestI18nProvider><CrmMessageThread conversation={conversation} canSendManual localManualSend /></TestI18nProvider></QueryClientProvider>);
+    await screen.findByText("No messages in this conversation yet.");
+    enterComposerText("Uncertain send");
+    await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(await screen.findByText(/Send result is unknown\. Do not resend/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("uses the dedicated local route when a person sends in the chat", async () => {
+    const send = vi.spyOn(telegramCrmApi, "sendLocalChatMessage").mockRejectedValue(new Error("unavailable"));
+    render(<QueryClientProvider client={new QueryClient()}><CrmMessageThread conversation={conversation} canSendManual localManualSend /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message text" })).toHaveAttribute("contenteditable", "true"));
+    enterComposerText("Hello from the chat");
+    await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(conversation.id, expect.objectContaining({ text: "Hello from the chat" })));
   });
 
   it("edits a sent message inline and keeps the original composer draft on Telegram failure and confirmation", async () => {
