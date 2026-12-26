@@ -107,6 +107,7 @@ export class TelegramManagedPostPublisherService {
     ) => void,
     autopilotBotSchedule?: AutopilotBotSchedule,
     manualSchedule?: ManualScheduleCommit,
+    preserveLocalSchedule = false,
   ): Promise<
     Prisma.TelegramManagedPostGetPayload<{
       include: typeof managedPostPublisherInclude;
@@ -267,6 +268,7 @@ export class TelegramManagedPostPublisherService {
     const delivery = managedPostDeliveryContext.getStore();
     const requiresScheduledBot =
       Boolean(autopilotBotSchedule) ||
+      preserveLocalSchedule ||
       (post.scheduleMode === 'LOCAL' && post.botOnlySchedule);
     const { source, sources } = await resolveManagedPostPublisherSource({
       refusedSenders:
