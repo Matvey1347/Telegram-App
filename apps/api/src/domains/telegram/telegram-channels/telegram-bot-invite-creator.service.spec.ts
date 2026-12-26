@@ -132,4 +132,79 @@ describe('TelegramBotInviteCreatorService', () => {
       }),
     );
   });
+
+  it.each([true, false])(
+    'does not cache or store the stale answer when permission changes to %s during a check',
+    async (allowed) => {
+      const { api, sourceAccess, service } = harness();
+      let finish!: (value: {
+        status: string;
+        can_invite_users: boolean;
+      }) => void;
+      const pending = new Promise<{
+        status: string;
+        can_invite_users: boolean;
+      }>((resolve) => {
+        finish = resolve;
+      });
+      api.getChatMember.mockReturnValueOnce(pending).mockResolvedValueOnce({
+        status: 'administrator',
+        can_invite_users: allowed,
+      });
+      sourceAccess.normalizeBotPermissions.mockImplementation(
+        (raw: { can_invite_users: boolean }) => ({
+          role: 'ADMIN',
+          permissions: { canInviteUsers: raw.can_invite_users },
+        }),
+      );
+      const reading = service.account('workspace', channel);
+      await Promise.resolve();
+      service.invalidate('workspace', channel.id);
+      finish({ status: 'administrator', can_invite_users: !allowed });
+      expect((await reading).canCreate).toBe(allowed);
+      expect((await service.account('workspace', channel)).canCreate).toBe(
+        allowed,
+      );
+      expect(sourceAccess.upsertAccessIfChanged).toHaveBeenCalledTimes(1);
+      expect(sourceAccess.upsertAccessIfChanged).toHaveBeenCalledWith(
+        expect.objectContaining({ permissions: { canInviteUsers: allowed } }),
+      );
+    },
+  );
+
+  it('does not cache a second answer invalidated while it was being read', async () => {
+    const { api, service } = harness();
+    let first!: (value: { status: string; can_invite_users: boolean }) => void;
+    let second!: (value: { status: string; can_invite_users: boolean }) => void;
+    let markSecondStarted!: () => void;
+    const secondStarted = new Promise<void>((resolve) => {
+      markSecondStarted = resolve;
+    });
+    api.getChatMember
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          first = resolve;
+        }),
+      )
+      .mockImplementationOnce(() => {
+        markSecondStarted();
+        return new Promise((resolve) => {
+          second = resolve;
+        });
+      })
+      .mockResolvedValueOnce({
+        status: 'administrator',
+        can_invite_users: true,
+      });
+    const reading = service.account('workspace', channel);
+    await Promise.resolve();
+    service.invalidate('workspace', channel.id);
+    first({ status: 'administrator', can_invite_users: true });
+    await secondStarted;
+    service.invalidate('workspace', channel.id);
+    second({ status: 'administrator', can_invite_users: false });
+    await reading;
+    expect((await service.account('workspace', channel)).canCreate).toBe(true);
+    expect(api.getChatMember).toHaveBeenCalledTimes(3);
+  });
 });

@@ -29,6 +29,7 @@ export class TelegramBotInviteCreatorService {
     string,
     { expiresAt: number; canCreate: boolean }
   >();
+  private permissionsGeneration = 0;
   constructor(
     private readonly api: TelegramBotApiClient,
     private readonly config: TelegramSystemBotConfigService,
@@ -36,6 +37,7 @@ export class TelegramBotInviteCreatorService {
   ) {}
 
   invalidate(workspaceId: string, channelId: string) {
+    this.permissionsGeneration += 1;
     this.permissionsCache.delete(`${workspaceId}:${channelId}`);
   }
 
@@ -45,23 +47,29 @@ export class TelegramBotInviteCreatorService {
     let unavailableReason: string | undefined;
     if (!cached || cached.expiresAt <= Date.now()) {
       try {
-        const checked = await this.check(workspaceId, channel);
-        cached = {
-          canCreate: checked.canCreate,
-          expiresAt: Date.now() + 30_000,
-        };
-        if (this.permissionsCache.size >= 500) {
-          for (const oldest of this.permissionsCache.keys()) {
-            this.permissionsCache.delete(oldest);
-            break;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const generation = this.permissionsGeneration;
+          const checked = await this.check(workspaceId, channel, generation);
+          cached = {
+            canCreate: checked.canCreate,
+            expiresAt: Date.now() + 30_000,
+          };
+          if (generation !== this.permissionsGeneration) continue;
+          if (this.permissionsCache.size >= 500) {
+            for (const oldest of this.permissionsCache.keys()) {
+              this.permissionsCache.delete(oldest);
+              break;
+            }
           }
+          this.permissionsCache.set(key, cached);
+          break;
         }
-        this.permissionsCache.set(key, cached);
       } catch {
         cached = { canCreate: false, expiresAt: 0 };
         unavailableReason = 'Could not check Nexeloq permissions. Try again.';
       }
     }
+    cached ??= { canCreate: false, expiresAt: 0 };
     return {
       sourceId: TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
       displayName: 'Nexeloq',
@@ -78,7 +86,11 @@ export class TelegramBotInviteCreatorService {
     };
   }
 
-  private async check(workspaceId: string, channel: Channel) {
+  private async check(
+    workspaceId: string,
+    channel: Channel,
+    generation = this.permissionsGeneration,
+  ) {
     const token = this.config.productionToken;
     const id = normalizeTelegramChannelId(channel.telegramChatId);
     const chatId = id
@@ -91,15 +103,16 @@ export class TelegramBotInviteCreatorService {
     const bot = await this.api.getMe(token);
     const raw = await this.api.getChatMember(token, chatId, String(bot.id));
     const normalized = this.access.normalizeBotPermissions(raw);
-    await this.access.upsertAccessIfChanged({
-      workspaceId,
-      channelId: channel.id,
-      sourceId: TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
-      sourceType: TelegramSourceType.BOT,
-      role: normalized.role,
-      permissions: normalized.permissions,
-      rawPermissions: raw,
-    });
+    if (generation === this.permissionsGeneration)
+      await this.access.upsertAccessIfChanged({
+        workspaceId,
+        channelId: channel.id,
+        sourceId: TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
+        sourceType: TelegramSourceType.BOT,
+        role: normalized.role,
+        permissions: normalized.permissions,
+        rawPermissions: raw,
+      });
     return {
       token,
       chatId,
@@ -124,7 +137,7 @@ export class TelegramBotInviteCreatorService {
       workspaceId,
       channel,
     );
-    this.permissionsCache.delete(`${workspaceId}:${channel.id}`);
+    this.invalidate(workspaceId, channel.id);
     if (!canCreate) {
       throw new BadRequestException(
         'Give Nexeloq the Add Users permission in the channel.',
