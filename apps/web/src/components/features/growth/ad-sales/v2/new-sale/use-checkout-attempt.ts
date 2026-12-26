@@ -73,6 +73,10 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
     const before = attemptNow(workspace);
     const posts = payload.placements.filter(item => item.managedPostDraft).map(item => postTarget(item.channelId, item.scheduledAt));
     const known = before.sent !== undefined, mixed = before.mixed || (known && before.sent !== sent);
+    // Only a newly selected published post may be compared by the server; other edited answers still stop here.
+    const withoutSelectedPosts = { ...payload, placements: payload.placements.map(({ telegramPostId: _post, ...item }) => item) };
+    const addedPost = Boolean(earlier?.recorded && before.unproven === false && !before.mixed && payload.placements.some(item => item.telegramPostId) &&
+      before.sent === fingerprint(answers(withoutSelectedPosts)));
     const unproven = earlier?.recorded !== false || shared;
     const attempt: AdSaleAttempt = { ...before, sent, mixed, unproven, posts, contact: formRef.current.contact, told: false, at: Date.now() };
     const done = () => {
@@ -94,12 +98,12 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
     };
     // A deal that this form was never sent for is another device's. The server compares the price, the places and the
     // payment, but not the seller, the origin or a post taken out, so its "yes" would lose what was changed here.
-    if (earlier?.recorded && (!earlier.placements || !known || before.mixed || before.sent !== sent)) throw changed(earlier.saleId);
+    if (earlier?.recorded && (!earlier.placements || !known || before.mixed || (before.sent !== sent && !addedPost))) throw changed(earlier.saleId);
     saveAdSaleAttempt(attempt, workspace);
     setAdSaleCheckoutAttempt(attempt.key, workspace);
     try {
       // A first sending, or one with other answers, asks the server to refuse a key that already has a deal.
-      const fresh = lookup.known && earlier !== undefined && (mixed || !known);
+      const fresh = lookup.known && earlier !== undefined && ((mixed && !addedPost) || !known);
       const result = await send(fresh ? { ...payload, rejectReplay: true } : payload, workspaceId);
       done();
       return result;
@@ -120,7 +124,10 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
         throw error;
       }
       // The server has compared the sale and found all of it but the post, so another press would hear the same.
-      if (withoutPost) { addRecorded({ kind: "noPost", saleId: found.saleId, attempt }); throw error; }
+      if (withoutPost) {
+        if (addedPost) saveAdSaleAttempt(before, workspace);
+        addRecorded({ kind: "noPost", saleId: found.saleId, attempt }); throw error;
+      }
       // A post failure comes only after the server has accepted this request as the deal's.
       const accepted = error instanceof AdSalePostFailure;
       if (accepted) saveAdSaleAttempt({ ...attempt, unproven: false }, workspace);

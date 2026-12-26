@@ -121,6 +121,19 @@ it("keeps the key after the server refused other answers, until the seller says 
 });
 
 const published = (telegramPostId: string) => sale({ placements: [{ channelId: "c1", scheduledAt: at, telegramPostId }] });
+it("retries a saved deal with a newly selected post under the same key", async () => {
+  let first = true;
+  const send = sending(() => { if (first) { first = false; return lost(); } throw refusal(AD_SALE_SAVED_WITHOUT_THIS_POST); });
+  const result = mount(send);
+  findCheckoutAttempt.mockResolvedValueOnce(none).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValue(found(false));
+  await refused(result, "The server did not answer", sale({ placements: [{ channelId: "c1", scheduledAt: at }] }));
+  await refused(result, "Refused", published("post-1"));
+  await refused(result, "Refused", published("post-1"));
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(send.mock.calls[1][0].rejectReplay).toBeUndefined();
+  expect(new Set(keys).size).toBe(1);
+  expect(result.current.recorded).toMatchObject([{ kind: "noPost", saleId: "sale-1" }]);
+});
 it.each([["inside the answer", refusal(AD_SALE_SAVED_WITHOUT_THIS_POST)], ["before it", new ApiStreamError("Refused", { status: 409, code: AD_SALE_SAVED_WITHOUT_THIS_POST })]])(
   "does not call the sale done when its deal has lost the post, refused %s", async (_, error) => {
     let recorded = false;
