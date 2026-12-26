@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
+import { PromotionPostEntry } from "../../promotion-post-entry";
 import { Button } from "@/components/ui/v2/primitives";
 import { Bot, Clock, Pencil } from "lucide-react";
 import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
@@ -40,9 +40,7 @@ export function PostStep({ post, mode, channel, bot, target, onMode, onPost }: {
       <WizardPostComposer stacked post={post} channel={channel} onChange={onPost} underPreview={ready && <SendToMeButton bot={bot} post={post} />} />
     </div>}
     {mode === "bot" && ready && <div className="my-3 grid gap-2">
-      <TelegramPostPreview compact channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl}
-        text={post.text} plainText={post.plainText} formattedHtml={post.formattedHtml} imageUrls={post.imageUrls}
-        mediaItems={post.mediaItems} buttonRows={post.buttonRows} />
+      <PromotionPostEntry mode="preview" draft={post} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} />
       <Button variant="secondary" onClick={() => setEditing(true)}>{say("Редактировать", "Edit")}</Button>
       <BotButton bot={bot} target={target} />
       <SendToMeButton bot={bot} post={post} />

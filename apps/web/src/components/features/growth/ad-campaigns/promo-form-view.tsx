@@ -1,11 +1,11 @@
 "use client";
 
-import { BriefcaseBusiness, Megaphone, Send, UserPlus } from "lucide-react";
+import { BriefcaseBusiness, Megaphone, UserPlus } from "lucide-react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { IconPicker } from "@/components/icons/icon-picker";
-import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
+import { PostBotAction, PromotionPostEntry } from "./promotion-post-entry";
 import {
   Button,
   Card,
@@ -91,7 +91,10 @@ export function PromoFormView(props: {
   const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
   const tr = (key: TranslationKey, fallback: string) =>
-    (v2 ? i18n?.t(key) : undefined) ?? fallback;
+    {
+    const message = i18n?.t(key);
+    return message && message !== key ? message : fallback;
+  };
   const leads = v2 && !p.botAds && p.isLeads;
   // A leads creative is for somebody: a type of audience or one client.
   const unaddressed = leads && !p.client && !p.leadTypes.length;
@@ -104,28 +107,28 @@ export function PromoFormView(props: {
       size="xl"
       loading={Boolean(p.saving) || p.sendStatus === "working"}
       drafts={p.initial ? [] : p.pendingDrafts}
-      draftTitleFor={(draft) => draft.title.trim() || "Unfinished promo"}
+      draftTitleFor={(draft) => draft.title.trim() || tr("ads.promo_draft_unfinished", "Unfinished promo")}
       onContinueDraft={p.onContinueDraft}
       onDeleteDraft={p.onDeleteDraft}
       onCreateDraft={p.onCreateDraft}
     >
       <Card className="space-y-3">
         <div className="grid min-w-0 gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
-          <FormField label="Emoji">
+          <FormField label={tr("ads.promo_field_emoji", "Emoji")}>
             <IconPicker
               compact
               iconId={p.iconId}
               icon={p.icon}
               onChange={p.onIconChange}
-              buttonLabel="Add emoji"
+              buttonLabel={tr("ads.promo_emoji_add", "Add emoji")}
               iconOnly
             />
           </FormField>
-          <FormField label="Internal title" required>
+          <FormField label={tr("ads.promo_field_title", "Internal title")} required>
             <Input
               value={p.titleValue}
               onChange={(event) => p.onTitleChange(event.target.value)}
-              placeholder="Promo title"
+              placeholder={tr("ads.promo_title_placeholder", "Promo title")}
             />
           </FormField>
         </div>
@@ -290,7 +293,8 @@ export function PromoFormView(props: {
           onToggleEditor={p.onToggleEditor}
         >
           <div className="space-y-3">
-            <TelegramPostDraftEditor
+            <PromotionPostEntry
+              mode="edit"
               draft={{
                 title: p.titleValue,
                 ...p.post,
@@ -303,8 +307,7 @@ export function PromoFormView(props: {
                 plainText: p.renderedPost.plainText ?? undefined,
                 formattedHtml: p.renderedPost.formattedHtml ?? undefined,
               }}
-              titleField="hidden"
-              channelTitle={p.selectedChannel?.title || "Telegram channel"}
+              channelTitle={p.selectedChannel?.title || tr("ads.promo_preview_channel", "Telegram channel")}
               channelPhotoUrl={p.selectedChannel?.photoUrl}
               channelId={p.channelId || undefined}
               onPreviewTextChange={p.onPreviewTextChange}
@@ -312,9 +315,8 @@ export function PromoFormView(props: {
             />
             <PromoLinkReplace post={p.post} onChange={p.onPostChange} />
             <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
+              <PostBotAction
+                action="send"
                 onClick={p.onSend}
                 disabled={
                   !p.botConnected ||
@@ -322,13 +324,12 @@ export function PromoFormView(props: {
                   !hasPromoPostContent(p.post)
                 }
               >
-                <Send size={15} />{" "}
                 {p.sendStatus === "working"
-                  ? "Sending…"
+                  ? tr("ads.promo_send_working", "Sending…")
                   : p.sendStatus === "done"
-                    ? "✅ Sent to bot"
-                    : "Send promo to bot"}
-              </Button>
+                    ? tr("ads.promo_send_done", "✅ Sent to bot")
+                    : tr("ads.promo_send_expanded", "Send promo to bot")}
+              </PostBotAction>
             </div>
           </div>
         </PromoPostEditorSection>
@@ -336,7 +337,7 @@ export function PromoFormView(props: {
         <fieldset disabled={p.sendStatus === "working"} className="contents">
           <div className="flex justify-end gap-2">
             <Button variant="secondary" type="button" onClick={p.onClose}>
-              Cancel
+              {tr("ads.promo_cancel", "Cancel")}
             </Button>
             <Button
               type="button"
@@ -344,7 +345,7 @@ export function PromoFormView(props: {
               disabled={!p.titleValue.trim() || unaddressed}
               onClick={p.onSubmit}
             >
-              {p.initial ? "Save promo" : "Create promo"}
+              {p.initial ? tr("ads.promo_save", "Save promo") : tr("ads.promo_create", "Create promo")}
             </Button>
           </div>
         </fieldset>
