@@ -1700,6 +1700,36 @@ it.each(["on the same screen", "in the window opened again", "after a reload"])(
   expect([...server.deals.keys()]).toEqual([store.kept.payload!.checkoutKey]);
 });
 
+it.each([["had not reached the server", "late"], ["was recorded", "silent"]] as const)("sends each of two sales under its own key when one was saved over the other in another tab and its first request %s", async (_, lost) => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [ad("2026-06-16T14:00"), ad("2026-06-15T14:00")] });
+  // The second tab has read the draft with sale A before it was saved over.
+  const read = savedSale({ checkoutKey: "key-a", advertiserContact: "@sale_a", advertiserTelegram: "@sale_a", selectedChannelIds: ["channel-1"], networkPricingMode: "total", networkTotalPrice: "150", priceTyped: true, placements: [savedPlacement("channel-1", "a-24")] });
+  const server = saleServer(), store = draftStore(), ask = async (view: ReturnType<typeof renderSale>, sum: string) => {
+    await openSaved(); await toPost(sum); await next();
+    // Nothing of this sale was taken for another one that was sent.
+    await next("Record the sale");
+    await waitFor(() => expect(view.props.onClose).toHaveBeenCalled());
+    view.unmount();
+  };
+  const first = renderSale({ initialChannelId: "channel-1", savedDrafts: read, onSubmit: server.onSubmit, onSaveDraft: store.onSaveDraft });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@sale_b" } });
+  await atPrice(); await next(); await next();
+  server.link = lost;
+  await next("Record the sale");
+  await screen.findByRole("alert");
+  await saveOnExit();
+  await waitFor(() => expect(first.props.onClose).toHaveBeenCalled());
+  first.unmount();
+  server.link = "ok";
+  const keyB = store.kept.payload!.checkoutKey;
+
+  sessionStorage.clear();
+  await ask(renderSale({ savedDrafts: read, onSubmit: server.onSubmit }), "150");
+  sessionStorage.clear();
+  await ask(renderSale({ savedDrafts: store.rows(), onSubmit: server.onSubmit }), "100");
+  expect([...server.deals].map(([key, deal]) => [key, deal.sent.advertiserTelegram]).sort()).toEqual([["key-a", "@sale_a"], [keyB, "@sale_b"]].sort());
+});
+
 it("sends a sale from this screen under the key its saved draft carries to other devices", async () => {
   const server = saleServer(), store = draftStore();
   await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit: server.onSubmit, onSaveDraft: store.onSaveDraft });

@@ -70,7 +70,7 @@ it("shows the reason of a refusal that came inside the answer or before it, and 
   for (const error of [refusal("BAD_REQUEST"), new ApiStreamError("Refused", { status: 400 })]) {
     const result = mount(sending(() => { throw error; }));
     await refused(result, "Refused");
-    expect(result.current.sentContact(["draft-1"])).toBeUndefined();
+    expect(result.current.sentContact(["draft-1"], undefined)).toBeUndefined();
     result.unmount();
   }
   expect(isAdSaleCheckoutUncertain()).toBe(false);

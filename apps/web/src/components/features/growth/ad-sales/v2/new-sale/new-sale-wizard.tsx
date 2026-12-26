@@ -93,7 +93,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   }, [open, props.initialScheduledAt, props.initialTime]);
 
   // What was sent, or may have been, stays as it is: a repeat has to be the same sale.
-  const sentContact = attempt.sentContact(draftIds, workspaceId), locked = sending || sentContact !== undefined;
+  const draftKey = sale.currentDraft.checkoutKey;
+  const sentContact = attempt.sentContact(draftIds, draftKey, workspaceId), locked = sending || sentContact !== undefined;
   const search = useClientSearch({ sale, onSearch: props.onSearchAdvertisers, originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser,
     frozen: sending || sentContact === sale.advertiserContact });
   const suggests = open && !sale.externalSale && !sale.pendingDrafts.length;
@@ -174,13 +175,12 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   };
 
   const { recorded, formRef } = attempt;
-  const draftKey = sale.currentDraft.checkoutKey;
   useEffect(() => { formRef.current = { draftIds, savedDraftId, draftKey, contact: sale.advertiserContact }; });
   // A deal that got through is no longer a draft, unless the draft was changed after it was sent.
   useEffect(() => {
-    for (const { kind, attempt: { draftIds: sent, at } } of recorded) {
+    for (const { kind, attempt: { key, draftIds: sent, at } } of recorded) {
       if (kind !== "earlier") continue;
-      const draft = sale.pendingDrafts.find(item => sent.includes(item.id) && Date.parse(item.updatedAt) <= at);
+      const draft = sale.pendingDrafts.find(item => sent.includes(item.id) && (item.form.checkoutKey ?? key) === key && Date.parse(item.updatedAt) <= at);
       if (draft) { forgetImports(draft.id); sale.deleteDraft(draft); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per answer of the server

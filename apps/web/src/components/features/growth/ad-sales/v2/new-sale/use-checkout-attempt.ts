@@ -175,8 +175,8 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
       shareAdSaleAttempt(adSaleAttemptOf(draftIds, savedDraftId, workspaceId, draftKey), workspaceId),
     dealExists: async (key: string, workspaceId = getAdSaleCheckoutWorkspace()) => recorded(await look(key, workspaceId)),
     /** The client of the form that was already sent from this draft; undefined when it was not. */
-    sentContact: (draftIds: string[], workspaceId = getAdSaleCheckoutWorkspace()) => {
-      const attempt = findAdSaleAttempt(draftIds, workspaceId);
+    sentContact: (draftIds: string[], draftKey: string | undefined, workspaceId = getAdSaleCheckoutWorkspace()) => {
+      const attempt = findAdSaleAttempt(draftIds, workspaceId, draftKey);
       return attempt?.sent ? attempt.contact ?? "" : undefined;
     },
     /** Whether an earlier press of this form was recorded. Fails when the server is silent. */

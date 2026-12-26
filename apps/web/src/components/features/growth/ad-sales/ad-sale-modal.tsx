@@ -154,7 +154,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
       const from = draftId;
       // The step window may have sent this draft: whoever sends it next does so under the same key.
       const workspace = background?.workspaceId || getAdSaleCheckoutWorkspace();
-      const sent = findAdSaleAttempt([from, savedDraftId].filter((id) => id != null), workspace);
+      const sent = findAdSaleAttempt([from, savedDraftId].filter((id) => id != null), workspace, currentDraft.checkoutKey);
       const key = sent ? shareAdSaleAttempt(sent, workspace) : currentDraft.checkoutKey;
       const id = await onSaveDraft(
         key ? { ...currentDraft, checkoutKey: key } : currentDraft,
