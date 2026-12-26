@@ -27,11 +27,8 @@ const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
 const STAGE1_RESERVE_MAX = 12; // fewer ready stage-1 builds than this: stages 2+ may use the free slots
 export const LIMITS = { total: 36, verify: 14, finish: 8, groshlyMin: 2, cooldownMs: 60 * 60_000, maxLoad: 24, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 12 };
-// Owner (2026-12-15): spend the fresh Claude weekly limit too. Every second
-// non-critical launch prefers Claude (Sonnet, the cheap model); the rest and all
-// critical work keep the Codex-first routing.
-// A retry (an earlier thread of this task already ran: failed, limited or stalled
-// on Codex) always goes to Claude so the task is not stuck behind a Codex limit.
+// delegate.mjs owns model routing: standard starts on Terra even when this
+// dispatcher requests a preferred provider; other tiers may honor preference.
 // Cost policy (owner 2026-12-15): "critical" only from the title (the body
 // mentions these words in a third of all tasks) and trivial tasks go to the
 // cheapest tier. Sol is never chosen here; the router keeps it as last resort.
@@ -41,15 +38,11 @@ export const criticalArgs = (task) => isCritical(task) ? ["--critical"] : [];
 // only for these classes; everything else closes after local acceptance and a smoke check.
 export const needsProdAcceptance = (task) =>
   /публикац|расписан|claim|клейм|транспорт|телеграм|telegram|(?:^|[^а-я])бот|mtproto|webhook|вебхук|миграц|бэкфил|backfill|деньг|валют|сделк|платеж|платёж|баланс|долг|деплой|deploy|railway|инфраструктур|cron|переменн|реклам|planning|schedul|payment|billing|invoice|интеграци|не воспроизвод/i.test(`${task.title ?? ""} ${task.body ?? ""}`);
-// Owner 2026-12-20: spend Codex limits harder. A retried task (attempts >= 1)
-// stays on Codex with a stronger model tier and a rewritten brief; only the
-// second retry goes to Claude.
+// Build retries use a stronger tier; verify stays standard, including retries.
 export const tierFor = (lane, task, critical = isCritical(task), attempts = 0) =>
   lane === "verify" ? "standard" : critical ? "critical" : attempts >= 1 ? "complex" : Number(task.estimate) <= 1 ? "quick" : "standard";
 
-// Owner 2026-12-20: Codex limits are much bigger than Claude's; only every
-// fourth non-critical first launch prefers Claude, a first retry stays on
-// Codex (stronger tier, see tierFor), the second retry goes to Claude.
+// The router ignores this preference for standard, including verify retries.
 // Owner 2026-12-22: the Claude weekly limit is doubled and resets by 25.12, so use it up first.
 export const CLAUDE_BURN_UNTIL = Date.parse("2026-12-25T00:00:00Z");
 export const preferFor = (index, critical, attempts = 0, now = Date.now(), pace = null) =>
