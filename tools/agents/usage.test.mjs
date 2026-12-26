@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync, utimesSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,7 +25,7 @@ test("Claude's configured weekly reserve blocks every new launch", () => {
   assert.equal(check(89), null);
   assert.match(check(90), /резерв 10%/);
 });
-import { attribute, buildAccounts, classifyCwd, codexSessions, collect, readT3Spend } from "./usage-collect.mjs";
+import { attribute, buildAccounts, classifyCwd, codexSessions, collect, readT3Spend, saveUsageState } from "./usage-collect.mjs";
 import { loadRates, resetRatesForTests } from "./pricing.mjs";
 
 const DIMA = "acc-dima";
@@ -219,6 +219,81 @@ test("collect includes archived sessions once when a copy remains active", () =>
   writeFileSync(join(archive, "rollout-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.jsonl"), session("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", 2000));
   const result = collect({ home, config, now: Date.parse("2026-12-11T13:00:00Z") });
   assert.equal(result.coordination.tokens, 3000);
+});
+
+test("daily session spend survives a missing journal without being counted twice", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-retained-"));
+  const dir = join(home, ".codex", "sessions");
+  const stateDir = join(home, ".config", "nexeloq-agents");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "rollout-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl");
+  const timestamp = "2026-12-11T09:00:00Z";
+  const lines = [
+    { type: "session_meta", timestamp, payload: { id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", cwd: "/w/Telegram-App", timestamp } },
+    { type: "turn_context", timestamp, payload: { model: "gpt-6.2-sol" } },
+    { type: "event_msg", timestamp, payload: { type: "token_count", info: { last_token_usage: { input_tokens: 1000000, cached_input_tokens: 0, output_tokens: 0 }, total_token_usage: { input_tokens: 1000000, cached_input_tokens: 0, output_tokens: 0, total_tokens: 1000000 } } } },
+  ];
+  writeFileSync(file, lines.map(JSON.stringify).join("\n"));
+  const options = { home, config, now: Date.parse("2026-12-12T00:00:00Z") };
+  const first = collect(options);
+  assert.equal(first.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000000);
+  saveUsageState(first, stateDir);
+  assert.equal(collect(options).dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000000);
+  rmSync(file);
+  const retained = collect(options);
+  assert.equal(retained.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000000);
+  assert.equal(retained.dailySpend[0].day, "2026-12-11");
+});
+
+test("the 90-day reconciliation keeps unmatched T3 spend separate from known tasks", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-reconcile-"));
+  const stateDir = join(home, ".config", "nexeloq-agents");
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(join(stateDir, "usage-state.json"), JSON.stringify({ dailySpend: [
+    { session: "a", day: "2026-12-10", model: "gpt-6.2-sol", provider: "codex", tokens: 100, usd: 4, task: 1, role: "impl" },
+    { session: "b", day: "2026-12-11", model: "gpt-6.2-sol", provider: "codex", tokens: 200, usd: 3, task: null, role: "other" },
+    { session: "c", day: "2026-12-11", model: "unpriced-example", provider: "codex", tokens: 70, usd: 0, task: null, role: "coordination", priceStatus: "unknown" },
+  ] }));
+  const t3 = join(home, ".t3", "userdata");
+  mkdirSync(t3, { recursive: true });
+  writeFileSync(join(t3, "usage-summary-cache-v1.json"), JSON.stringify({ entries: [{ summary: {
+    sinceDay: "2026-09-14", untilDay: "2026-12-12", readAt: "2026-12-12T12:00:00Z", timeZone: "UTC",
+    buckets: [{ day: "2026-12-10", model: "gpt-6.2-sol", provider: "codex", costUsd: 10 }],
+  } }] }));
+  const { reconciliation } = collect({ home, config, now: Date.parse("2026-12-12T13:00:00Z") });
+  assert.equal(reconciliation.tasksUsd, 4);
+  assert.equal(reconciliation.otherUsd, 3);
+  assert.equal(reconciliation.missingUsd, 3);
+  assert.equal(reconciliation.totalUsd, 10);
+  assert.equal(reconciliation.models["unpriced-example"].priceStatus, "unknown");
+  assert.equal(reconciliation.models["unpriced-example"].tokens, 70);
+  assert.equal(reconciliation.byTask[1].usd, 4);
+  const published = buildSnapshot({ tasks: [], state: { dailySpend: [{ session: "private-session-marker" }], reconciliation } });
+  assert.doesNotMatch(JSON.stringify(published), /private-session-marker/);
+});
+
+test("unpriced repeated Codex token counts keep their tokens once on the T3 calendar day", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-unpriced-"));
+  const dir = join(home, ".codex", "sessions");
+  const t3 = join(home, ".t3", "userdata");
+  mkdirSync(dir, { recursive: true }); mkdirSync(t3, { recursive: true });
+  const timestamp = "2026-12-10T23:30:00Z";
+  const tokenCount = { type: "event_msg", timestamp, payload: { type: "token_count", info: {
+    last_token_usage: { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 100 },
+    total_token_usage: { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 100, total_tokens: 1100 },
+  } } };
+  const lines = [{ type: "session_meta", timestamp, payload: { cwd: "/w/Telegram-App", timestamp } },
+    { type: "turn_context", timestamp, payload: { model: "unknown-fixture-model" } }, tokenCount, tokenCount];
+  writeFileSync(join(dir, "rollout-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl"), lines.map(JSON.stringify).join("\n"));
+  writeFileSync(join(t3, "usage-summary-cache-v1.json"), JSON.stringify({ entries: [{ summary: {
+    sinceDay: "2026-09-14", untilDay: "2026-12-12", readAt: timestamp, timeZone: "Europe/Warsaw",
+    buckets: [{ day: "2026-12-11", model: "unknown-fixture-model", provider: "codex", costUsd: 0, unpricedTokens: 1100 }],
+  } }] }));
+  const state = collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") });
+  assert.equal(state.dailySpend.length, 1);
+  assert.equal(state.dailySpend[0].day, "2026-12-11");
+  assert.equal(state.dailySpend[0].tokens, 1100);
+  assert.equal(state.reconciliation.models["unknown-fixture-model"].priceStatus, "unknown");
 });
 
 test("optimization plan pushes Claude when Codex is out", () => {

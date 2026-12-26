@@ -315,7 +315,12 @@ export function siteSignature({ tasks, spend, merges = [] }) {
     merges,
     Object.entries(spend.perTask).sort().map(([id, row]) => [id, totals(row)]),
     totals(spend.coordination),
+    totals(spend.unassignedDev),
     totals(spend.otherProjects),
+    spend.reconciliation && [spend.reconciliation.sinceDay, spend.reconciliation.untilDay,
+      ...["tasksUsd", "coordinationUsd", "unassignedUsd", "otherUsd", "missingUsd", "excessUsd"].map((key) => cents(spend.reconciliation[key])),
+      Object.entries(spend.reconciliation.models ?? {}).sort().map(([model, row]) => [model, cents(row.localUsd), row.t3Usd == null ? null : cents(row.t3Usd), row.tokens, row.unpricedTokens, row.priceStatus]),
+      Object.entries(spend.reconciliation.byTask ?? {}).sort().map(([id, row]) => [id, cents(row.usd), row.tokens])],
     t3 && [t3.sinceDay, t3.untilDay, t3.timeZone ?? null, Object.entries(t3.byProvider).sort()
       .map(([provider, row]) => [provider, cents(row.usd), row.unpricedRecords])],
   ]);

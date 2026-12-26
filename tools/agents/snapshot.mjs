@@ -40,7 +40,7 @@ export function buildSnapshot({ tasks, state, deploys, plan, merges = [], fileCo
     mainCommit,
     tasks: tasks.map(({ id, title, project, stage, status, origin = "owner", links, estimate, depends, body }) => ({ id, title, project, stage, status, origin, links, estimate, depends, body })),
     accounts: displayAccounts(state?.accounts),
-    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null },
+    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, unassignedDev: state?.unassignedDev ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null, reconciliation: state?.reconciliation ?? null },
     budget: summarizeBudget(tasks, state?.perTask ?? {}),
     health: summarizeHealth({ tasks, perTask: state?.perTask ?? {}, activity: activityMap(tasks, { fileCommits, merges }), now }),
     deploys: deploys ?? null,
