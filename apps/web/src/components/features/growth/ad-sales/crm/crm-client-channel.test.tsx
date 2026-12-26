@@ -82,6 +82,13 @@ describe("the client's channels", () => {
     expect(screen.queryByText(/Subscribers:|number of subscribers/)).toBeNull();
   });
 
+  it("leaves the links in the flow of a window, not pinned to its bottom edge", async () => {
+    const { container } = show();
+    await screen.findByText("Cooking");
+    // The rule of `globals.css` for window footers.
+    expect(container.querySelectorAll('[class*="border-t"]:has(> button)')).toHaveLength(0);
+  });
+
   it("deletes a channel after a question", async () => {
     api.deleteAdvertiserChannel.mockResolvedValue({ id: "channel-1" });
     show();

@@ -156,9 +156,12 @@ export function ClientChannelCard({ channel, page, canEdit, archived }: {
           adding ? (
             <AddLinkForm advertiserId={advertiserId} channelId={id} onDone={() => setAdding(false)} />
           ) : (
-            <Button type="button" variant="secondary" className="h-8 px-2 text-xs" onClick={() => setAdding(true)}>
-              <Plus size={14} aria-hidden="true" /> {t("crmClients.links.add")}
-            </Button>
+            // Wrapped: a window pins a bordered block with a button of its own to its bottom edge.
+            <div>
+              <Button type="button" variant="secondary" className="h-8 px-2 text-xs" onClick={() => setAdding(true)}>
+                <Plus size={14} aria-hidden="true" /> {t("crmClients.links.add")}
+              </Button>
+            </div>
           )
         ) : null}
       </div>
