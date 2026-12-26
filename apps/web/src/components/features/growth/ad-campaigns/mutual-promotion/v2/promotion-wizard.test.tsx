@@ -154,6 +154,58 @@ it("opens a saved server draft while the network options refresh", async () => {
   await waitFor(() => expect(screen.getByLabelText("Partner")).toHaveValue("@saved_partner"));
 });
 
+function openWhileNetworksLoad() {
+  const savedAt = new Date().toISOString();
+  localStorage.setItem(workspaceModalDraftStorageKey(promotionDraftNamespace("DIRECT_MUTUAL"), selectedWorkspaceDraftScope()), JSON.stringify({
+    version: 3, drafts: [{ id: "saved", createdAt: savedAt, updatedAt: savedAt, schemaVersion: 1, form: {
+      title: "Existing draft", publisherIds: ["c"], post: emptyCrossPromotionPost(),
+    } }],
+  }));
+  const { refreshNetworks } = open("DIRECT_MUTUAL", null, false, [], undefined, "refreshing");
+  return () => refreshNetworks([
+    { id: "n", name: "Default", isDefaultForVp: true, channels: [{ id: "a" }, { id: "b" }] },
+  ]);
+}
+
+it("offers local drafts before the networks finish refreshing", async () => {
+  openWhileNetworksLoad();
+  expect(await screen.findByRole("button", { name: /Continue draft/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Create new" })).toBeVisible();
+});
+
+async function startNewWhileNetworksLoad(user: UserEvent) {
+  const refresh = openWhileNetworksLoad();
+  await user.click(await screen.findByRole("button", { name: "Create new" }));
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "c");
+  await next(user);
+  await user.click(screen.getByRole("button", { name: /Choose my channels/ }));
+  return refresh;
+}
+
+it("applies the refreshed default after starting a clean draft from the picker", async () => {
+  const refresh = await startNewWhileNetworksLoad(userEvent.setup());
+  expect(screen.getByRole("checkbox", { name: "Channel a" })).not.toBeChecked();
+  refresh();
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Channel a" })).toBeChecked());
+  expect(screen.getByRole("checkbox", { name: "Channel b" })).toBeChecked();
+});
+
+it("keeps a publisher choice that was manually cleared before the refresh finished", async () => {
+  const user = userEvent.setup();
+  const refresh = await startNewWhileNetworksLoad(user);
+  const channel = screen.getByRole("checkbox", { name: "Channel c" });
+  await user.click(channel);
+  expect(channel).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  refresh();
+  expect(screen.getByRole("button", { name: /Default/ })).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: "Channel a" })).not.toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Channel b" })).not.toBeChecked();
+  expect(channel).not.toBeChecked();
+});
+
 it("repeats the last promotion and saves it as a draft while the partner post is missing", async () => {
   const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL", null, false, [
     { id: "n", name: "Default", isDefaultForVp: true, channels: [{ id: "b" }, { id: "c" }] },
