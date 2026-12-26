@@ -13,7 +13,10 @@ import {
   TelegramManagedPostScheduleIntentService,
 } from './telegram-managed-post-schedule-intent.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
-import { assertNoScheduledLinkDependants, assertScheduleLinks } from './telegram-managed-post-link-guard';
+import {
+  assertNoScheduledLinkDependants,
+  assertScheduleLinks,
+} from './telegram-managed-post-link-guard';
 
 /** Both the current and the new time must be further ahead than this. */
 export const MANAGED_POST_MOVE_MARGIN_MS = 10 * 60_000;
@@ -78,7 +81,12 @@ export class TelegramManagedPostMoveRequestService {
     if (!post) throw new NotFoundException('Managed post not found');
     await assertScheduleLinks(this.prisma, input.workspaceId, post, to);
     if (to > input.from)
-      await assertNoScheduledLinkDependants(this.prisma, input.workspaceId, post.id, to);
+      await assertNoScheduledLinkDependants(
+        this.prisma,
+        input.workspaceId,
+        post.id,
+        to,
+      );
     const base = movable(input.workspaceId, input.postId);
     if (!post.telegramScheduledMessageIds.length) {
       // Sent by the application at scheduledAt: moving it is the record. A

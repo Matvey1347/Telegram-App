@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment -- Jest asymmetric matchers return any */
 import { TelegramManagedPostGroupBulkService } from './telegram-managed-post-group-bulk.service';
 
 it('does not schedule a group post whose target is a draft', async () => {
@@ -23,11 +24,11 @@ it('does not schedule a group post whose target is a draft', async () => {
           { id: 'target', title: 'Target draft', status: 'DRAFT' },
         ]),
     },
-    $transaction: async (run: (tx: object) => unknown) => run({}),
+    $transaction: (run: (tx: object) => unknown) => Promise.resolve(run({})),
   };
   const service = new TelegramManagedPostGroupBulkService(
     prisma as never,
-    { workspace: async () => 'workspace' } as never,
+    { workspace: () => Promise.resolve('workspace') } as never,
     { normalizePostGroupNumbering: jest.fn() } as never,
     { publishManagedPost } as never,
   );
@@ -60,11 +61,11 @@ it('keeps a group target in schedule while another scheduled post links to it', 
           { id: 'source', title: 'Source', text: '[target](tg-post:target)' },
         ]),
     },
-    $transaction: async (run: (tx: object) => unknown) => run({}),
+    $transaction: (run: (tx: object) => unknown) => Promise.resolve(run({})),
   };
   const service = new TelegramManagedPostGroupBulkService(
     prisma as never,
-    { workspace: async () => 'workspace' } as never,
+    { workspace: () => Promise.resolve('workspace') } as never,
     { normalizePostGroupNumbering: jest.fn() } as never,
     { cancelScheduledManagedPost: cancel } as never,
   );

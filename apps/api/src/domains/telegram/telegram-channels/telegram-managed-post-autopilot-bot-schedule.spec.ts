@@ -127,9 +127,70 @@ describe('Autopilot Bot API scheduling', () => {
     expect(h.postTable.update).not.toHaveBeenCalled();
   });
 
+  it.each(['FAILED', 'missing', 'same time', 'later'])(
+    'refuses a local bot post when its target is %s',
+    async (state) => {
+      const h = setup({ text: '[target](tg-post:target)' });
+      const target =
+        state === 'missing'
+          ? []
+          : [
+              {
+                id: 'target',
+                title: 'Target post',
+                status: state === 'FAILED' ? 'FAILED' : 'SCHEDULED',
+                scheduledAt: new Date(
+                  +h.scheduledAt + (state === 'later' ? 1000 : 0),
+                ),
+                scheduleIntentTimes: [],
+              },
+            ];
+      h.postTable.findMany.mockResolvedValue(target);
+      await expect(h.schedule()).rejects.toThrow(
+        state === 'missing' ? 'target' : 'Target post',
+      );
+      expect(h.postTable.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('accepts a local bot post when its target is scheduled earlier', async () => {
+    const h = setup({ text: '[target](tg-post:target)' });
+    h.postTable.findMany.mockResolvedValue([
+      {
+        id: 'target',
+        title: 'Target post',
+        status: 'SCHEDULED',
+        scheduledAt: new Date(+h.scheduledAt - 1000),
+        scheduleIntentTimes: [],
+      } as never,
+    ]);
+    await expect(h.schedule()).resolves.toMatchObject({
+      status: 'SCHEDULED',
+      scheduleMode: 'LOCAL',
+    });
+  });
+
+  it('refuses a missing native target even if its recorded time is earlier', async () => {
+    const h = setup({ text: '[target](tg-post:target)' });
+    h.postTable.findMany.mockResolvedValue([
+      {
+        id: 'target',
+        title: 'Missing target',
+        status: 'SCHEDULED',
+        scheduledAt: new Date(+h.scheduledAt - 1000),
+        telegramRemoteStatus: 'MISSING',
+        scheduleIntentTimes: [],
+      } as never,
+    ]);
+    await expect(h.schedule()).rejects.toThrow('Missing target');
+    expect(h.postTable.update).not.toHaveBeenCalled();
+  });
+
   it('refuses a missing synchronized Telegram post link', async () => {
     const h = setup({ text: '[target](tg-post:telegram-post:missing)' });
-    Object.assign(h.prisma, { telegramPost: { findMany: jest.fn().mockResolvedValue([]) } });
+    Object.assign(h.prisma, {
+      telegramPost: { findMany: jest.fn().mockResolvedValue([]) },
+    });
     await expect(h.schedule()).rejects.toThrow('missing');
     expect(h.postTable.update).not.toHaveBeenCalled();
   });
@@ -137,7 +198,12 @@ describe('Autopilot Bot API scheduling', () => {
   it('refuses a published target without a verified Telegram identity', async () => {
     const h = setup({ text: '[target](tg-post:target)' });
     h.postTable.findMany.mockResolvedValue([
-      { id: 'target', title: 'Unverified target', status: 'PUBLISHED', telegramIdVerificationStatus: 'UNVERIFIED' } as never,
+      {
+        id: 'target',
+        title: 'Unverified target',
+        status: 'PUBLISHED',
+        telegramIdVerificationStatus: 'UNVERIFIED',
+      } as never,
     ]);
     await expect(h.schedule()).rejects.toThrow('Unverified target');
     expect(h.postTable.update).not.toHaveBeenCalled();

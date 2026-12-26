@@ -229,7 +229,10 @@ describe('scheduling writes and hand-off', () => {
     };
     const service = build({
       prisma: {
-        telegramManagedPost: { findFirst: async () => ({ text: null, status: 'DRAFT' }), updateMany: record('post') },
+        telegramManagedPost: {
+          findFirst: () => Promise.resolve({ text: null, status: 'DRAFT' }),
+          updateMany: record('post'),
+        },
         telegramManagedPostSendOperation: { deleteMany: record('operations') },
       },
       publisher: { publishManagedPost: publish },

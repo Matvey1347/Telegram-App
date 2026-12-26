@@ -83,6 +83,9 @@ export async function assertScheduleLinks(
       })();
     const earlier =
       target?.status === 'SCHEDULED' &&
+      !['MISSING', 'BROKEN', 'AUTO_DELETED', 'UNKNOWN'].includes(
+        target.telegramRemoteStatus,
+      ) &&
       target.scheduledAt &&
       target.scheduledAt < scheduledAt &&
       (!target.scheduleTargetAt || target.scheduleTargetAt < scheduledAt) &&
@@ -110,12 +113,24 @@ export async function assertNoScheduledLinkDependants(
       status: 'SCHEDULED',
       text: { contains: `tg-post:${postId}` },
     },
-    select: { id: true, title: true, text: true, scheduledAt: true, scheduleTargetAt: true, scheduleIntentTimes: true },
+    select: {
+      id: true,
+      title: true,
+      text: true,
+      scheduledAt: true,
+      scheduleTargetAt: true,
+      scheduleIntentTimes: true,
+    },
   });
   const dependants = candidates.filter((post) => {
-    if (!extractInternalPostLinkIds(post.text ?? '').includes(postId)) return false;
+    if (!extractInternalPostLinkIds(post.text ?? '').includes(postId))
+      return false;
     if (!laterThan) return true;
-    const times = [post.scheduledAt, post.scheduleTargetAt, ...(post.scheduleIntentTimes ?? [])].filter((time): time is Date => time instanceof Date);
+    const times = [
+      post.scheduledAt,
+      post.scheduleTargetAt,
+      ...(post.scheduleIntentTimes ?? []),
+    ].filter((time): time is Date => time instanceof Date);
     return !times.length || times.some((time) => time <= laterThan);
   });
   if (dependants.length) {

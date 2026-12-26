@@ -5,21 +5,38 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 
 it('refuses to return a target to drafts while a scheduled post links to it', async () => {
   const cancel = jest.fn();
-  const prisma = { telegramManagedPost: {
-    findFirst: jest.fn().mockResolvedValue({ id: 'target', status: 'SCHEDULED' }),
-    findMany: jest.fn().mockResolvedValue([
-      { id: 'dependent', title: 'Dependent post', text: '[target](tg-post:target)' },
-    ]),
-  } };
+  const prisma = {
+    telegramManagedPost: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue({ id: 'target', status: 'SCHEDULED' }),
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'dependent',
+          title: 'Dependent post',
+          text: '[target](tg-post:target)',
+        },
+      ]),
+    },
+  };
   const service = new TelegramManagedPostPublicationService(
-    prisma as never, {} as never, {} as never, {} as never, {} as never,
-    { workspace: async () => 'ws' } as never, {} as never, {} as never,
-    {} as never, {} as never, {} as never,
+    prisma as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { workspace: () => Promise.resolve('ws') } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
   );
   jest.spyOn(service, 'cancelScheduledManagedPost').mockImplementation(cancel);
 
-  await expect(service.returnManagedPostToDraft('user', 'channel', 'target'))
-    .rejects.toThrow('Dependent post');
+  await expect(
+    service.returnManagedPostToDraft('user', 'channel', 'target'),
+  ).rejects.toThrow('Dependent post');
   expect(cancel).not.toHaveBeenCalled();
 });
 

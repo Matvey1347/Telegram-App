@@ -7,7 +7,10 @@ function serviceWith(
   admission: unknown = null,
 ) {
   const prisma = {
-    telegramManagedPost: { findFirst: jest.fn().mockResolvedValue(post), findMany: jest.fn().mockResolvedValue([]) },
+    telegramManagedPost: {
+      findFirst: jest.fn().mockResolvedValue(post),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     telegramManagedPostScheduleAdmission: {
       findUnique: jest.fn().mockResolvedValue(admission),
     },
@@ -28,20 +31,33 @@ function serviceWith(
 }
 
 it('keeps a target that has a scheduled dependent', async () => {
-  const { service, prisma } = serviceWith({ id: 'p1', status: 'DRAFT', telegramRemoteStatus: 'NONE', telegramMessageIds: [] });
+  const { service, prisma } = serviceWith({
+    id: 'p1',
+    status: 'DRAFT',
+    telegramRemoteStatus: 'NONE',
+    telegramMessageIds: [],
+  });
   prisma.telegramManagedPost.findMany.mockResolvedValueOnce([
     { id: 'p2', title: 'Dependent post', text: '[target](tg-post:p1)' },
   ]);
-  await expect(service.deleteManagedPost('u1', 'c1', 'p1')).rejects.toThrow('Dependent post');
+  await expect(service.deleteManagedPost('u1', 'c1', 'p1')).rejects.toThrow(
+    'Dependent post',
+  );
   expect(prisma.$transaction).not.toHaveBeenCalled();
 });
 
 it('keeps a scheduled target in its channel while a scheduled post depends on it', async () => {
-  const { service, prisma } = serviceWith({ id: 'p1', status: 'SCHEDULED', telegramMessageIds: [] });
+  const { service, prisma } = serviceWith({
+    id: 'p1',
+    status: 'SCHEDULED',
+    telegramMessageIds: [],
+  });
   prisma.telegramManagedPost.findMany.mockResolvedValueOnce([
     { id: 'p2', title: 'Dependent post', text: '[target](tg-post:p1)' },
   ]);
-  await expect(service.moveManagedPostInternal('ws-1', 'p1', 'other-channel', false)).rejects.toThrow('Dependent post');
+  await expect(
+    service.moveManagedPostInternal('ws-1', 'p1', 'other-channel', false),
+  ).rejects.toThrow('Dependent post');
   expect(prisma.$transaction).not.toHaveBeenCalled();
 });
 

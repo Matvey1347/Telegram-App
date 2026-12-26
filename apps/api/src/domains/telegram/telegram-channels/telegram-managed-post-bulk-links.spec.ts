@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment -- Jest asymmetric matchers return any */
 import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.service';
 
 it('reports a draft link target as a failed batch item without scheduling', async () => {
@@ -21,9 +22,9 @@ it('reports a draft link target as a failed batch item without scheduling', asyn
   const service = new TelegramManagedPostBulkService(
     { telegramManagedPost: { findMany } } as never,
     { info: jest.fn() } as never,
-    { workspace: async () => 'workspace' } as never,
+    { workspace: () => Promise.resolve('workspace') } as never,
     {} as never,
-    { findOne: async () => ({}) } as never,
+    { findOne: () => Promise.resolve({}) } as never,
     {} as never,
     { publishManagedPost } as never,
   );

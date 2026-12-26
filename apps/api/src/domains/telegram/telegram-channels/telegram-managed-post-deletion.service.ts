@@ -100,7 +100,11 @@ export class TelegramManagedPostDeletionService {
       include: { telegramChannel: true },
     });
     const postById = new Map(posts.map((post) => [post.id, post]));
-    const dependants = await scheduledLinkDependantsForBatch(this.prisma, workspaceId, postIds);
+    const dependants = await scheduledLinkDependantsForBatch(
+      this.prisma,
+      workspaceId,
+      postIds,
+    );
     // One query for the whole batch; the final delete re-checks atomically.
     const uncertainPostIds = new Set(
       (
@@ -156,8 +160,16 @@ export class TelegramManagedPostDeletionService {
       }
       const links = dependants.get(postId);
       if (links?.length) {
-        await this.appendBulkResult(results, this.skippedBulkItem(post, index, total,
-          `Scheduled posts link to this post: ${links.join(', ')}.`), onProgress);
+        await this.appendBulkResult(
+          results,
+          this.skippedBulkItem(
+            post,
+            index,
+            total,
+            `Scheduled posts link to this post: ${links.join(', ')}.`,
+          ),
+          onProgress,
+        );
         continue;
       }
       if (admittedPostIds.has(post.id)) {

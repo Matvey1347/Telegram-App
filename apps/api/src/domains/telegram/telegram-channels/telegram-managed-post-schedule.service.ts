@@ -5,7 +5,10 @@ import type { TelegramManagedPostPublicationService } from './telegram-managed-p
 import type { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 import { assertManagedPostPublicationSlot } from './telegram-managed-post-publication-slot';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
-import { assertScheduleLinks, assertNoScheduledLinkDependants } from './telegram-managed-post-link-guard';
+import {
+  assertScheduleLinks,
+  assertNoScheduledLinkDependants,
+} from './telegram-managed-post-link-guard';
 
 type Dependencies = {
   prisma: PrismaService;
@@ -60,9 +63,20 @@ export class ManagedPostScheduleService {
       where: { id: postId, workspaceId, telegramChannelId: channelId },
       select: { text: true, status: true },
     });
-    if (post) await assertScheduleLinks(this.deps.prisma, workspaceId, { id: postId, text: post.text }, scheduledAt);
+    if (post)
+      await assertScheduleLinks(
+        this.deps.prisma,
+        workspaceId,
+        { id: postId, text: post.text },
+        scheduledAt,
+      );
     if (post?.status === 'SCHEDULED')
-      await assertNoScheduledLinkDependants(this.deps.prisma, workspaceId, postId, scheduledAt);
+      await assertNoScheduledLinkDependants(
+        this.deps.prisma,
+        workspaceId,
+        postId,
+        scheduledAt,
+      );
 
     const exactSlot = dto.botOnly === true;
     const expectedUpdatedAt = dto.expectedUpdatedAt
