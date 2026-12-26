@@ -34,10 +34,19 @@ export function reconcileDaily(rows, t3) {
   }
   const result = { sinceDay: t3.sinceDay, untilDay: t3.untilDay, timeZone: t3.timeZone, readAt: t3.readAt,
     tasksUsd: 0, coordinationUsd: 0, unassignedUsd: 0, otherUsd: 0, undatedUsd: 0, undated: [], uncertainTokens: 0, incomplete: false, missingUsd: 0, excessUsd: 0, totalUsd: 0, byTask: Object.create(null), models };
+  const cutoff = Date.parse(t3.readAt);
+  let cutoffDay;
+  try { cutoffDay = new Intl.DateTimeFormat("en-CA", { timeZone: t3.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(cutoff)); } catch { cutoffDay = null; }
+  const uncertain = (entry) => {
+    result.incomplete = true;
+    get(entry.model).uncertain = true;
+    result.undated.push({ day: null, task: entry.task, model: entry.model, tokens: entry.tokens, usd: entry.usd, priceStatus: entry.priceStatus, certain: false });
+  };
   for (const entry of rows) {
     if (entry.kind === "undated") {
       if (entry.toDay < t3.sinceDay || (entry.fromDay && entry.fromDay > t3.untilDay)) continue;
-      const certain = entry.fromDay && entry.fromDay >= t3.sinceDay && entry.toDay <= t3.untilDay;
+      if (entry.fromAt && Date.parse(entry.fromAt) > cutoff) continue;
+      const certain = entry.fromDay && entry.fromDay >= t3.sinceDay && entry.toDay <= t3.untilDay && entry.toAt && Date.parse(entry.toAt) <= cutoff;
       result.undated.push({ day: null, task: entry.task, model: entry.model, tokens: entry.tokens, usd: entry.usd, priceStatus: entry.priceStatus, certain: Boolean(certain) });
       if (!certain) { result.incomplete = true; get(entry.model).uncertain = true; continue; }
       result.undatedUsd += entry.usd ?? 0;
@@ -47,6 +56,11 @@ export function reconcileDaily(rows, t3) {
       continue;
     }
     if (entry.day < t3.sinceDay || entry.day > t3.untilDay) continue;
+    if (entry.at && Date.parse(entry.at) > cutoff) continue;
+    if (!entry.at) {
+      if (entry.fromAt && Date.parse(entry.fromAt) > cutoff) continue;
+      if ((entry.toAt && Date.parse(entry.toAt) > cutoff) || (!entry.toAt && (!cutoffDay || entry.day >= cutoffDay))) { uncertain(entry); continue; }
+    }
     const row = get(entry.model);
     row.localUsd += entry.usd ?? 0;
     row.tokens += entry.tokens ?? 0;
@@ -66,8 +80,9 @@ export function reconcileDaily(rows, t3) {
   }
   for (const row of Object.values(models)) {
     if (row.t3Usd == null || row.uncertain) continue;
-    row.missingUsd = Math.max(0, row.t3Usd - row.localUsd);
-    row.excessUsd = Math.max(0, row.localUsd - row.t3Usd);
+    const difference = row.t3Usd - row.localUsd;
+    row.missingUsd = difference >= 0.005 ? difference : 0;
+    row.excessUsd = difference <= -0.005 ? -difference : 0;
     result.missingUsd += row.missingUsd;
     result.excessUsd += row.excessUsd;
   }

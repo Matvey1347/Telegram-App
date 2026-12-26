@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
@@ -15,32 +15,43 @@ export function readDailyLedger(dir) {
 
 function withDailyLock(dir, action) {
   mkdirSync(dir, { recursive: true });
-  const lock = join(dir, "usage-daily.lock");
+  const prefix = "usage-daily.lock.";
+  const numbers = () => readdirSync(dir).filter((entry) => /^usage-daily\.lock\.\d+$/.test(entry)).map((entry) => Number(entry.slice(prefix.length))).filter(Number.isSafeInteger);
+  let owned;
   for (let attempt = 0; ; attempt++) {
-    try {
-      mkdirSync(lock);
-      try { writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }), { flag: "wx", mode: 0o600 }); }
-      catch (error) { rmSync(lock, { recursive: true, force: true }); throw error; }
-      break;
-    }
-    catch (error) {
-      if (error.code !== "EEXIST" || attempt >= 100) throw error;
-      const recovery = `${lock}.recovery`;
+    if (attempt >= 100) throw new Error("Daily usage ledger is busy");
+    const current = Math.max(0, ...numbers());
+    let free = current === 0;
+    if (current) {
       try {
-        mkdirSync(recovery);
-        try {
-          const owner = JSON.parse(readFileSync(join(lock, "owner.json"), "utf8"));
-          if (Number.isInteger(owner.pid) && owner.pid > 0) {
-            try { process.kill(owner.pid, 0); }
-            catch (probe) { if (probe.code === "ESRCH") rmSync(lock, { recursive: true, force: true }); }
-          }
-        } finally { rmSync(recovery, { recursive: true, force: true }); }
+        const owner = JSON.parse(readFileSync(join(dir, `${prefix}${current}`), "utf8"));
+        free = owner.released === true;
+        if (!free && Number.isInteger(owner.pid) && owner.pid > 0) {
+          try { process.kill(owner.pid, 0); } catch (error) { if (error.code === "ESRCH") free = true; }
+        }
       } catch {}
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     }
+    if (!free) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      continue;
+    }
+    const candidate = current + 1, file = join(dir, `${prefix}${candidate}`), temporary = join(dir, `.usage-lock-${randomUUID()}.tmp`);
+    try {
+      writeFileSync(temporary, JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }), { flag: "wx", mode: 0o600 });
+      linkSync(temporary, file);
+      if (Math.max(...numbers()) !== candidate) { rmSync(file, { force: true }); continue; }
+      owned = file;
+      for (const n of numbers()) if (n < candidate) rmSync(join(dir, `${prefix}${n}`), { force: true });
+      break;
+    } catch (error) { if (error.code !== "EEXIST") throw error; }
+    finally { rmSync(temporary, { force: true }); }
   }
   try { return action(); }
-  finally { rmSync(lock, { recursive: true, force: true }); }
+  finally {
+    const temporary = join(dir, `.usage-lock-${randomUUID()}.tmp`);
+    try { writeFileSync(temporary, JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString(), released: true }), { flag: "wx", mode: 0o600 }); renameSync(temporary, owned); }
+    finally { rmSync(temporary, { force: true }); }
+  }
 }
 
 export function quarantineDailyLedger(dir) {
@@ -54,7 +65,7 @@ export function quarantineDailyLedger(dir) {
 }
 
 // Every writer rereads the ledger while holding the lock.
-export function saveDailyLedger(dir, rows, timeZone, confirmed = true, incomplete = false, observedSessions = [], observedAt = "") {
+export function saveDailyLedger(dir, rows, timeZone, confirmed = true, incomplete = false, observedSessions = [], observedAt = "", preliminaryIncomplete = true) {
   return withDailyLock(dir, () => {
   let temporary;
   try {
@@ -72,7 +83,9 @@ export function saveDailyLedger(dir, rows, timeZone, confirmed = true, incomplet
     }
     for (const session of freshSessions) versions[session] = observedAt;
     temporary = join(dir, `.usage-daily-${randomUUID()}.tmp`);
-    writeFileSync(temporary, JSON.stringify({ timeZone, confirmed, incomplete: incomplete || previous?.incomplete || false, rows: [...merged.values()], sessionVersions: versions, preliminary: rebucket ? previous.rows : previous?.preliminary ?? [] }), { mode: 0o600, flag: "wx" });
+    const stale = previous?.observedAt && observedAt < previous.observedAt;
+    const preliminary = stale ? previous.preliminary ?? [] : preliminaryIncomplete ? (rebucket ? previous.rows : previous?.preliminary ?? []).filter((row) => Date.parse(row.kind === "undated" ? row.toDay : row.day) >= Date.parse(observedAt) - 119 * 86_400_000) : [];
+    writeFileSync(temporary, JSON.stringify({ timeZone, confirmed, observedAt: stale ? previous.observedAt : observedAt, incomplete: incomplete || previous?.incomplete || false, rows: [...merged.values()], sessionVersions: versions, preliminary }), { mode: 0o600, flag: "wx" });
     renameSync(temporary, join(dir, name));
   } finally {
     if (temporary) rmSync(temporary, { force: true });

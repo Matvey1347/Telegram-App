@@ -79,7 +79,7 @@ test("models tab aggregates spend per model", async () => {
 
 test("spend summary separates attributable and T3-only amounts and reports unknown prices", async () => {
   const data = structuredClone(snapshot);
-  data.spend.reconciliation = { sinceDay: "2026-09-14", untilDay: "2026-12-12", tasksUsd: 4, coordinationUsd: 1,
+  data.spend.reconciliation = { sinceDay: "2026-09-14", untilDay: "2026-12-12", readAt: "2026-12-12T10:00:00Z", tasksUsd: 4, coordinationUsd: 1,
     unassignedUsd: 2, otherUsd: 3, missingUsd: 5, excessUsd: 1, totalUsd: 15, t3TotalUsd: 14,
     models: { "unpriced-example": { localUsd: 0, t3Usd: null, tokens: 70, priceStatus: "unknown" } } };
   const view = await render("#spend", "#view", "innerHTML", data);
@@ -89,6 +89,7 @@ test("spend summary separates attributable and T3-only amounts and reports unkno
   assert.match(view, /Другие проекты[^]*\$3/);
   assert.match(view, /Не подтверждено местными журналами[^]*\$5/);
   assert.match(view, /Всего T3[^]*\$14/);
+  assert.match(view, /T3 прочитан[^]*Местные журналы прочитаны/);
   assert.match(view, /unpriced-example[^]*70[^]*без цены/);
 });
 

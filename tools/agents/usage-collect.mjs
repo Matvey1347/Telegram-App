@@ -229,13 +229,13 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
         const cost = priceUsd(model, { input, cacheRead, output }, {
           longContext: input + cacheRead > LONG_CONTEXT_TOKENS, priority,
         });
+        counted.input += input; counted.cacheRead += cacheRead; counted.output += output;
         const day = calendarDay(j.timestamp, timeZone);
         if (day && Date.parse(j.timestamp) >= sinceMs) {
-          const name = normalizeModel(model), key = `${day}\0${name}`;
-          const row = daily.get(key) ?? { day, model: name, tokens: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd: 0, priceStatus: priceStatus(name) };
+          const name = normalizeModel(model), key = `${day}\0${name}\0${usage.total_tokens}`;
+          const row = daily.get(key) ?? { day, at: j.timestamp, eventKey: usage.total_tokens, model: name, tokens: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd: 0, priceStatus: priceStatus(name) };
           row.input += input; row.cacheRead += cacheRead; row.output += output;
           row.tokens += input + cacheRead + output; row.usd += cost;
-          counted.input += input; counted.cacheRead += cacheRead; counted.output += output;
           daily.set(key, row);
         }
         if (cost > 0) {
@@ -271,7 +271,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
         if (Object.values(remaining).every((value) => value >= 0) && Object.values(remaining).some((value) => value > 0)) {
           const knownDay = day && day === endDay && Date.parse(first) >= sinceMs;
           const name = normalizeModel(model), key = `${knownDay ? day : "undated"}\0${name}`;
-          const row = daily.get(key) ?? { day: knownDay ? day : null, ...(knownDay ? {} : { kind: "undated", fromDay: day, toDay: endDay }), model: name, tokens: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd: 0, priceStatus: priceStatus(name) };
+          const row = daily.get(key) ?? { day: knownDay ? day : null, fromAt: first, toAt: last, ...(knownDay ? {} : { kind: "undated", fromDay: day, toDay: endDay }), model: name, tokens: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd: 0, priceStatus: priceStatus(name) };
           for (const [part, value] of Object.entries(remaining)) row[part] += value;
           row.tokens += Object.values(remaining).reduce((sum, value) => sum + value, 0);
           row.usd += priceUsd(name, remaining, { priority });
@@ -353,7 +353,7 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
       if (j.type !== "assistant" || !u) continue;
       const id = j.message.id ?? j.uuid;
       messageIndex++;
-      const requestKey = id ? `${id}:${j.requestId ?? ""}` : null;
+      const requestKey = id ?? null;
       if (requestKey && (seen.has(requestKey) || seenAcrossFiles.has(requestKey))) continue;
       if (requestKey) { seen.add(requestKey); seenAcrossFiles.add(requestKey); }
       if (j.timestamp && Date.parse(j.timestamp) < sinceMs) continue;
@@ -381,8 +381,8 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
       const cost = priceUsd(model, parts);
       const day = calendarDay(j.timestamp, timeZone);
       if (day) {
-        const identity = createHash("sha256").update(id ? `claude:${id}:${j.requestId ?? ""}` : `unidentified:${file}:${messageIndex}`).digest("hex");
-        daily.push({ day, model, ...parts, tokens: Object.values(parts).reduce((sum, value) => sum + value, 0), usd: cost, priceStatus: priceStatus(model), identity, identityUncertain: !id });
+        const identity = createHash("sha256").update(id ? `claude:${id}` : `unidentified:${file}:${messageIndex}`).digest("hex");
+        daily.push({ day, at: j.timestamp, model, ...parts, tokens: Object.values(parts).reduce((sum, value) => sum + value, 0), usd: cost, priceStatus: priceStatus(model), identity, identityUncertain: !id });
       }
       row.usd += cost;
       if (Date.parse(j.timestamp) >= recentSince) row.recentUsd += cost;
@@ -684,8 +684,8 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
     if (session.provider === "codex") { observedSessions.push(sessionId); for (const key of undatedKeys.get(sessionId) ?? []) retained.delete(key); }
     const { task, role } = classifyCwd(session.cwd, { taskIds, prToTask, prompt: session.prompt });
     for (const row of session.daily ?? []) {
-      const { identity, ...amounts } = row;
-      const id = identity ?? sessionId;
+      const { identity, eventKey, ...amounts } = row;
+      const id = identity ?? (eventKey == null ? sessionId : createHash("sha256").update(`${sessionId}:${eventKey}`).digest("hex"));
       const key = `${id}\0${row.day}\0${row.model}`;
       const old = retained.get(key);
       if (!old || row.tokens >= old.tokens) retained.set(key, { ...amounts, session: id, provider: session.provider,
@@ -693,12 +693,13 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
     }
   }
   const dailySpend = [...retained.values()];
-  const preliminary = rebucket ? ledger.rows : ledger?.preliminary ?? [];
+  const preliminary = (rebucket ? ledger.rows : ledger?.preliminary ?? []).filter((row) => Date.parse(row.kind === "undated" ? row.toDay : row.day) >= now - 119 * DAY_MS);
   const totals = (rows) => { const result = new Map(); for (const row of rows) { const key = `${row.session}\0${row.model}`; result.set(key, (result.get(key) ?? 0) + row.tokens); } return result; };
   const currentTotals = totals(dailySpend), preliminaryTotals = totals(preliminary);
   const incomplete = [...preliminaryTotals].some(([key, tokens]) => (currentTotals.get(key) ?? 0) < tokens);
   const reconciliationError = ledgerIncomplete ? "История расходов неполна: повреждённые данные сохранены в карантине" : !t3Period ? "Нет сводки T3 за 90 дней" : t3Period.timeZone !== timeZone ? "Часовой пояс сводки T3 отличается от сохранённой истории" : incomplete ? "Предварительная история неполна: часть журналов не удалось пересчитать" : null;
-  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), t3PeriodSummary, dailySpend, observedSessions, dailyTimeZone: timeZone, dailyTimeZoneFinal, dailyLedgerWritable, dailyLedgerSkip: Boolean(base), ledgerIncomplete, reconciliationError, reconciliation: reconciliationError ? null : reconcileDaily(dailySpend, t3Period), perTask, coordination, otherProjects, unassignedDev, recent };
+  const reconciliation = reconciliationError ? null : { ...reconcileDaily(dailySpend, t3Period), localReadAt: new Date(now).toISOString() };
+  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), t3PeriodSummary, dailySpend, observedSessions, dailyTimeZone: timeZone, dailyTimeZoneFinal, dailyLedgerWritable, dailyLedgerSkip: Boolean(base), ledgerIncomplete, preliminaryIncomplete: incomplete, reconciliationError, reconciliation, perTask, coordination, otherProjects, unassignedDev, recent };
 }
 
 // A fresh read is opt-in per exact profile. A failed read is retained as an
@@ -740,7 +741,7 @@ export function saveUsageState(state, dir = STATE_DIR) {
     delete state.observedSessions;
   } else if (state.dailyLedgerWritable !== false && state.dailySpend && state.dailyTimeZone) {
     try {
-      saveDailyLedger(dir, state.dailySpend, state.dailyTimeZone, state.dailyTimeZoneFinal, state.ledgerIncomplete, state.observedSessions, state.at);
+      saveDailyLedger(dir, state.dailySpend, state.dailyTimeZone, state.dailyTimeZoneFinal, state.ledgerIncomplete, state.observedSessions, state.at, state.preliminaryIncomplete);
       state = { ...state };
       delete state.dailySpend;
       delete state.observedSessions;

@@ -3,10 +3,29 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { spawn, spawnSync } from "node:child_process";
 import { buildSnapshot } from "./snapshot.mjs";
 import { collect, saveUsageState } from "./usage-collect.mjs";
 
 const config = { accounts: {} };
+
+test("obsolete preliminary rows stop blocking reconciliation after they expire", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-preliminary-age-"));
+  const dir = join(home, ".config", "nexeloq-agents"), t3 = join(home, ".t3", "userdata");
+  mkdirSync(dir, { recursive: true }); mkdirSync(t3, { recursive: true });
+  writeFileSync(join(dir, "usage-daily.json"), JSON.stringify({ timeZone: "UTC", confirmed: true, rows: [], preliminary: [
+    { session: "old", day: "2026-01-01", model: "gpt-6.2-sol", tokens: 100, usd: 1 },
+  ] }));
+  writeFileSync(join(t3, "usage-summary-cache-v1.json"), JSON.stringify({ entries: [{ summary: {
+    sinceDay: "2026-02-04", untilDay: "2026-05-04", readAt: "2026-05-04T12:00:00Z", timeZone: "UTC",
+    buckets: [{ day: "2026-05-04", model: "gpt-6.2-sol", provider: "codex", costUsd: 1 }],
+  } }] }));
+  const options = { home, config, now: Date.parse("2026-05-04T13:00:00Z") };
+  const state = collect(options);
+  assert.equal(state.reconciliationError, null);
+  saveUsageState(state, dir);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "usage-daily.json"))).preliminary, []);
+});
 
 test("collect includes archived sessions once when a copy remains active", () => {
   const home = mkdtempSync(join(tmpdir(), "usage-archive-"));
@@ -79,14 +98,47 @@ test("a corrupted retained usage ledger is quarantined without blocking limits",
 
 test("daily ledger recovers a dead owner but never takes a live owner's lock", () => {
   const dir = mkdtempSync(join(tmpdir(), "usage-lock-"));
-  const lock = join(dir, "usage-daily.lock"); mkdirSync(lock);
+  const lock = join(dir, "usage-daily.lock.1");
   const state = { at: "2026-12-12T00:00:00Z", accounts: [], dailySpend: [], dailyTimeZone: "UTC", dailyTimeZoneFinal: true };
-  writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: 2147483647, createdAt: "2020-01-01T00:00:00Z" }));
+  writeFileSync(lock, JSON.stringify({ pid: 2147483647, createdAt: "2020-01-01T00:00:00Z" }));
   assert.doesNotThrow(() => saveUsageState(state, dir));
-  mkdirSync(lock);
-  writeFileSync(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, createdAt: "2020-01-01T00:00:00Z" }));
+  const names = readdirSync(dir).filter((name) => /^usage-daily\.lock\.\d+$/.test(name));
+  const last = Math.max(...names.map((name) => Number(name.split(".").at(-1))));
+  assert.ok(last >= 2);
+  const live = join(dir, `usage-daily.lock.${last + 1}`);
+  writeFileSync(live, JSON.stringify({ pid: process.pid, createdAt: "2020-01-01T00:00:00Z" }));
   assert.doesNotThrow(() => saveUsageState(state, dir));
-  assert.ok(readFileSync(join(lock, "owner.json"), "utf8").includes(String(process.pid)));
+  assert.ok(readFileSync(live, "utf8").includes(String(process.pid)));
+});
+
+test("concurrent processes retain every independently saved usage row", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "usage-concurrent-"));
+  const moduleUrl = new URL("./usage-collect.mjs", import.meta.url).href;
+  const code = `import { saveUsageState } from ${JSON.stringify(moduleUrl)};
+    const [dir, id] = process.argv.slice(1);
+    saveUsageState({ at: "2026-12-12T00:00:00Z", accounts: [], dailyTimeZone: "UTC", dailyTimeZoneFinal: true,
+      dailySpend: [{ session: id, day: "2026-12-11", model: "m", tokens: 1 }] }, dir);`;
+  await Promise.all(Array.from({ length: 6 }, (_, index) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", code, dir, String(index)], { stdio: "ignore" });
+    child.on("error", reject); child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`child exited ${code}`)));
+  })));
+  const ledger = JSON.parse(readFileSync(join(dir, "usage-daily.json"), "utf8"));
+  assert.equal(ledger.rows.length, 6);
+});
+
+test("an obsolete lock listing cannot displace a newer live owner", () => {
+  const dir = mkdtempSync(join(tmpdir(), "usage-late-lock-"));
+  const moduleUrl = new URL("./usage-collect.mjs", import.meta.url).href;
+  const code = `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+    import { join } from "node:path";
+    const dir = process.argv[1], original = fs.linkSync; let once = false;
+    fs.linkSync = (source, target) => { if (!once) { once = true; fs.writeFileSync(join(dir, "usage-daily.lock.2"), JSON.stringify({ pid: process.pid })); } return original(source, target); };
+    syncBuiltinESMExports();
+    const { saveUsageState } = await import(${JSON.stringify(moduleUrl)});
+    saveUsageState({ at: "2026-12-12T00:00:00Z", accounts: [], dailyTimeZone: "UTC", dailyTimeZoneFinal: true, dailySpend: [] }, dir);
+    if (fs.existsSync(join(dir, "usage-daily.json")) || !fs.existsSync(join(dir, "usage-daily.lock.2"))) process.exit(2);`;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", code, dir], { stdio: "ignore" });
+  assert.equal(result.status, 0);
 });
 
 test("the 90-day reconciliation keeps unmatched T3 spend separate from known tasks", () => {
@@ -211,6 +263,38 @@ test("multi-day cumulative usage is shown separately without an invented day or 
   assert.equal(retained.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000000);
 });
 
+test("fully dated usage from before the collection window is not an undated remainder", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-older-turn-"));
+  const dir = join(home, ".codex", "sessions"); mkdirSync(dir, { recursive: true });
+  const old = "2026-01-01T10:00:00Z", recent = "2026-05-03T10:00:00Z";
+  const count = (timestamp, total) => ({ type: "event_msg", timestamp, payload: { type: "token_count", info: {
+    last_token_usage: { input_tokens: 1000, output_tokens: 0 }, total_token_usage: { input_tokens: total, output_tokens: 0, total_tokens: total },
+  } } });
+  const lines = [{ type: "session_meta", timestamp: old, payload: { timestamp: old, cwd: "/w/Telegram-App" } },
+    { type: "turn_context", timestamp: old, payload: { model: "gpt-6.2-sol" } }, count(old, 1000), count(recent, 2000)];
+  writeFileSync(join(dir, "rollout-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl"), lines.map(JSON.stringify).join("\n"));
+  const state = collect({ home, config, now: Date.parse("2026-05-04T00:00:00Z") });
+  assert.equal(state.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000);
+  assert.equal(state.dailySpend.some((row) => row.kind === "undated"), false);
+});
+
+test("the comparison excludes requests after the T3 read time even on the same day", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-cutoff-"));
+  const dir = join(home, ".codex", "sessions"), t3 = join(home, ".t3", "userdata");
+  mkdirSync(dir, { recursive: true }); mkdirSync(t3, { recursive: true });
+  const start = "2026-12-11T09:00:00Z", after = "2026-12-11T11:00:00Z", cutoff = "2026-12-11T10:00:00Z";
+  const count = (timestamp, total) => ({ type: "event_msg", timestamp, payload: { type: "token_count", info: {
+    last_token_usage: { input_tokens: 1000, output_tokens: 0 }, total_token_usage: { input_tokens: total, output_tokens: 0, total_tokens: total },
+  } } });
+  const lines = [{ type: "session_meta", timestamp: start, payload: { timestamp: start, cwd: "/w/Telegram-App" } },
+    { type: "turn_context", timestamp: start, payload: { model: "gpt-6.2-sol" } }, count(start, 1000), count(after, 2000)];
+  writeFileSync(join(dir, "rollout-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl"), lines.map(JSON.stringify).join("\n"));
+  writeFileSync(join(t3, "usage-summary-cache-v1.json"), JSON.stringify({ entries: [{ summary: { sinceDay: "2026-09-14", untilDay: "2026-12-12", readAt: cutoff, timeZone: "UTC", buckets: [{ day: "2026-12-11", model: "gpt-6.2-sol", provider: "codex", costUsd: 1 }] } }] }));
+  const state = collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") });
+  assert.equal(state.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 2000);
+  assert.equal(state.reconciliation.models["gpt-6.2-sol"].tokens, 1000);
+});
+
 test("an undated session crossing the T3 boundary leaves its period amount unknown", () => {
   const home = mkdtempSync(join(tmpdir(), "usage-boundary-"));
   const dir = join(home, ".config", "nexeloq-agents"), t3 = join(home, ".t3", "userdata");
@@ -268,7 +352,7 @@ test("Claude messages copied into another session file are counted once", () => 
   saveUsageState(state, join(home, ".config", "nexeloq-agents"));
   const second = collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") });
   assert.equal(second.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 160);
-  writeFileSync(join(dir, "0-copy.jsonl"), JSON.stringify(message));
+  writeFileSync(join(dir, "0-copy.jsonl"), JSON.stringify({ ...message, requestId: "request-present-only-on-copy" }));
   const withCopy = collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") });
   assert.equal(withCopy.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 160);
 });
