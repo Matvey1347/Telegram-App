@@ -58,6 +58,7 @@ describe("day board", () => {
     show({}, [], [post("First", "12:00"), post("Second", "12:00"), post("Later", "12:10")], "as is");
     const conflict = screen.getByRole("button", { name: "City, 12:00: 2 posts in one slot" });
     expect(conflict).toHaveAttribute("data-bad", "true");
+    expect(within(conflict).getByText("Conflict")).toBeVisible();
     expect(screen.queryByRole("button", { name: /post First/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "City, 12:10, post Later" })).toBeVisible();
 
@@ -419,6 +420,26 @@ describe("day board", () => {
     fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
     expect(screen.getByRole("dialog", { name: "today, 18:30" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("clears a conflict when the first scheduled time passes without any free slots", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(at("11:59")));
+    const items = calendarItems({ placements: [], publications: [post("first", "12:00"), post("second", "12:00")] });
+    const Live = () => {
+      const [now, setNow] = useState(new Date());
+      const [refreshNow] = useState(() => () => setNow(new Date()));
+      return <DayBoard calendar={{
+        now, refreshNow, timezone: "UTC", days: ["2026-12-22"], channels: [{ id: "city", title: "City" }],
+        postableChannels: [], items, slots: {},
+      } as unknown as DayCalendar} />;
+    };
+    render(<Live />);
+    fireEvent.click(screen.getByRole("button", { name: /posts in one slot/ }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    act(() => { vi.advanceTimersByTime(60_100); });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /posts in one slot/ })).not.toBeInTheDocument();
   });
 
   it("closes the menu of a place when its time comes", () => {

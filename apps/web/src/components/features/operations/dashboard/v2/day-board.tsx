@@ -49,13 +49,26 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
   const [conflictPostId, setConflictPostId] = useState<string | null>(null);
   const [openPost, setOpenPost] = useState<DayItem | null>(null);
   const [placing, setPlacing] = useState<ExactSlot | null>(null);
-  useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
   const expired = placeOpen && place && Date.parse(place.at) <= now.getTime() ? place.at : missed;
   const gridRef = useRef<HTMLDivElement>(null);
   const board = useMemo(
     () => buildBoard({ mode, day, timezone, now, channelIds: channels.map(({ id }) => id), items, slots, carriedTops }),
     [mode, day, timezone, now, channels, items, slots, carriedTops],
   );
+  const nextConflictChange = useMemo(() => {
+    let next = Infinity;
+    for (const { cells } of board.rows) {
+      for (const cell of cells) {
+        for (const posts of groupBoardPosts(cell.rest, now)) {
+          if (posts.length < 2) continue;
+          for (const post of posts) next = Math.min(next, Date.parse(post.scheduledAt ?? post.at));
+        }
+      }
+    }
+    return next;
+  }, [board, now]);
+  const nextWake = Math.min(nextConflictChange, placeOpen && place ? Date.parse(place.at) : Infinity);
+  useWakeAt(Number.isFinite(nextWake) ? nextWake : null, refreshNow);
   const nowTime = channelLocalTime(now, timezone), today = channelLocalDateKey(now, timezone);
   const current = day === today ? board.labels.findLastIndex((time) => time <= nowTime) : 0;
   // A long day opens at the present, with the hour before it still in view, not at midnight.
@@ -155,8 +168,8 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
                     {groupBoardPosts(cell.rest, now).map((posts) => {
                       if (posts.length === 1) return entry(posts, undefined, board.labels[index]);
                       const label = `${name}, ${conflictLabel(posts)}`;
-                      const content = <><small>{channelLocalTime(posts[0].at, timezone)}</small>
-                        <b>{posts.length} {ru ? "п." : "posts"}</b></>;
+                      const content = <><small>{channelLocalTime(posts[0].at, timezone)} · {posts.length}</small>
+                        <b className={styles.conflictLabel}>{ru ? "Конфликт" : "Conflict"}</b></>;
                       return dayAction
                         ? <span key={posts[0].id} role="img" tabIndex={0} className={styles.entry} data-bad="true" aria-label={label}>{content}</span>
                         : <button key={posts[0].id} type="button" className={styles.entry} data-bad="true" aria-label={label}
