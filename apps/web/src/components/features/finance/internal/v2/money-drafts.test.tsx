@@ -119,11 +119,14 @@ it.each([
 it("requires a replacement for a deleted expense category", async () => {
   const { submit, load, save } = restore("Expense");
   load(accounts, [other]);
-  expect(button("Other")).toHaveAttribute("aria-pressed", "false");
+  expect(button("Spent on")).not.toHaveTextContent("Other");
   expect(screen.getByText("Choose a category")).toBeVisible();
   await save();
   expect(submit).not.toHaveBeenCalled();
-  fireEvent.click(button("Other"));
+  fireEvent.click(button("Spent on"));
+  const option = screen.getByRole("option", { name: /Other/ });
+  expect(option).toHaveAttribute("aria-selected", "false");
+  fireEvent.click(option);
   await save();
   expect(submit).toHaveBeenCalledWith("transaction", expect.objectContaining({ categoryId: "other" }));
 });
@@ -189,7 +192,10 @@ it.each([expense, move])("keeps the original archived choices in a $kind edit", 
 });
 
 it("requires a replacement for a deleted new category in an edit", async () => {
-  const submit = resumeEdit(expense, () => fireEvent.click(button("Other")));
+  const submit = resumeEdit(expense, () => {
+    fireEvent.click(button("Spent on"));
+    fireEvent.click(screen.getByRole("option", { name: /Other/ }));
+  });
   expect(screen.getByText("Choose a category")).toBeVisible();
   await act(async () => { click("Save changes"); });
   expect(submit).not.toHaveBeenCalled();
