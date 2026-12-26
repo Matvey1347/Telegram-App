@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  DEV_BOT_ID,
   aiPostingEnvironment,
+  assertLocalMachine,
   blankedEnvironment,
   cleanBaseEnvironment,
   ENV_FILE_CANDIDATES,
   isolatedDatabaseUrl,
+  localDevBotProblem,
   localReadonlyMtprotoEnvironment,
   localSystemBotEnvironment,
   localTestBucketEnvironment,
@@ -130,22 +135,64 @@ test("the local secrets survive launcher restarts, so sign-ins and saved connect
   assert.equal(statSync(file).mode & 0o777, 0o600);
 });
 
+const devBot = {
+  TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: ` ${DEV_BOT_ID}:AAA `, TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME: "dev_bot", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:BBB",
+  TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: DEV_BOT_ID, TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: "42",
+};
+
 test("only the LOCAL dev system bot is let through the closed Telegram transport", () => {
-  assert.deepEqual(localSystemBotEnvironment({ TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "prod" }), {});
-  const system = localSystemBotEnvironment({
-    TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: " local-token ", TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME: "dev_bot", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "prod",
-  });
-  assert.equal(system.TELEGRAM_SYSTEM_BOT_ENVIRONMENT, "LOCAL");
-  assert.equal(system.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN, "local-token");
   const { api } = aiPostingEnvironment({
     ports: { api: 4310, web: 3310 }, databaseUrl: "postgresql://u:p@localhost:5433/x", openAiKey: "k",
-    envFileContents: { TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "local-token", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "prod" },
-    systemBot: system, secrets: { jwt: "j", botEncryption: "e" },
+    envFileContents: devBot, systemBot: localSystemBotEnvironment(devBot), secrets: { jwt: "j", botEncryption: "e" },
   });
   assert.equal(api.TELEGRAM_TRANSPORT_DISABLED, "true");
-  assert.equal(api.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN, "local-token");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_ENVIRONMENT, "LOCAL");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN, `${DEV_BOT_ID}:AAA`);
+  assert.equal(api.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN, `${DEV_BOT_ID}:AAA`);
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID, "123456");
   assert.equal(api.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN, "");
-  assert.equal(api.TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN, "local-token");
+});
+
+test("a token that is not surely the dev bot's never opens the transport", () => {
+  for (const [change, reason] of [
+    [{ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "" }, /LOCAL_TOKEN is not set/u],
+    [{ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "123456:AAA" }, /is the production bot/u],
+    [{ TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "" }, /cannot be told apart/u],
+    [{ TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "typo" }, /cannot be told apart/u],
+    [{ TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: undefined }, /not listed/u],
+    [{ TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: "778" }, /not listed/u],
+    // The two bots swapped as a whole.
+    [{ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "123456:BBB", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: `${DEV_BOT_ID}:AAA`, TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: "123456" }, /not the token of the Nexeloq dev bot/u],
+    [{ TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: "@me" }, /no Telegram user id/u],
+    // A stand that reads real accounts sends nothing at all.
+    [{ TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: "7700000001" }, /reads real accounts/u],
+    [{ TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: "@name" }, /reads real accounts/u],
+  ]) {
+    assert.match(localDevBotProblem({ ...devBot, ...change }), reason);
+    assert.deepEqual(localSystemBotEnvironment({ ...devBot, ...change }, { NEXELOQ_LOCAL_PREVIEW: "1" }), {});
+  }
+  assert.equal(localDevBotProblem(devBot), null);
+});
+
+test("the API and the launcher know the same dev bot", () => {
+  const api = readFileSync(new URL("../../apps/api/src/config/local-dev-bot.ts", import.meta.url), "utf8");
+  assert.equal(/DEV_BOT_ID = '(\d+)'/u.exec(api)?.[1], DEV_BOT_ID);
+});
+
+test("the stand does not start on a server, whatever its children would be told", () => {
+  for (const hosted of [{ RAILWAY_ENVIRONMENT_NAME: "production" }, { RAILWAY_PROJECT_ID: "" }, { NODE_ENV: "production" }]) {
+    // Without the refusal it would stop at the missing env file, still before any port or database.
+    const run = spawnSync(process.execPath, [fileURLToPath(new URL("./dev-ai-posting.mjs", import.meta.url))], { encoding: "utf8", timeout: 30_000,
+      env: { PATH: process.env.PATH, HOME: tmpdir(), NEXELOQ_LOCAL_ENV_FILE: "/nonexistent", ...hosted } });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /not a local machine/u);
+  }
+  assert.doesNotThrow(() => assertLocalMachine({ NODE_ENV: "development" }));
+});
+
+test("only the owner's preview reads what is sent to the dev bot", () => {
+  assert.equal(localSystemBotEnvironment(devBot, { NEXELOQ_LOCAL_PREVIEW: "1" }).TELEGRAM_SYSTEM_BOT_LOCAL_POLLING, "true");
+  assert.equal(localSystemBotEnvironment(devBot, {}).TELEGRAM_SYSTEM_BOT_LOCAL_POLLING, "");
 });
 
 test("a secret file readable by others is replaced and a second launcher reads the first one's secret", () => {
@@ -156,17 +203,6 @@ test("a secret file readable by others is replaced and a second launcher reads t
   assert.notEqual(replaced.jwt, "x".repeat(40));
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.equal(persistedLocalSecrets(file).jwt, replaced.jwt);
-});
-
-test("a LOCAL system bot token that is the production bot never opens the transport", () => {
-  assert.deepEqual(
-    localSystemBotEnvironment({ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "123456:AAA", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:BBB" }),
-    {},
-  );
-  assert.equal(
-    localSystemBotEnvironment({ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "777:AAA", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:BBB" }).TELEGRAM_SYSTEM_BOT_ENVIRONMENT,
-    "LOCAL",
-  );
 });
 
 test("a secret that cannot be saved stops the launcher", () => {

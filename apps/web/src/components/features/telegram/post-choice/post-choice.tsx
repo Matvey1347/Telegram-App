@@ -89,7 +89,7 @@ export function PostChoice({ owner, bot, sources, value, onChange, channel, work
 
 /** Asking the bot for the post, and what became of it. */
 function BotState({ bot, owner, given }: { bot: PostChoiceBot; owner: string; given: boolean }) {
-  const { t } = useI18n(), { state, failed } = bot.status(owner), { username } = bot;
+  const { t } = useI18n(), { state, failed, notListening } = bot.status(owner), { username } = bot;
   const link = username && `https://t.me/${encodeURIComponent(username)}`;
   if (!bot.connected) return <div className="pt-3">
     <StepHint>{t("postChoice.botNotConnected")}</StepHint>
@@ -105,6 +105,6 @@ function BotState({ bot, owner, given }: { bot: PostChoiceBot; owner: string; gi
       </div>
     </>}
     {state !== "waiting" && !given && <Button className="w-full" loading={state === "starting"} onClick={() => void bot.take(owner)}>{t("postChoice.botGet")}</Button>}
-    {failed && <p role="alert" className="mt-2 text-sm text-rose-300">{t("postChoice.botError")}</p>}
+    {failed && <p role="alert" className="mt-2 text-sm text-rose-300">{t(notListening ? "postChoice.botNotListening" : "postChoice.botError")}</p>}
   </div>;
 }

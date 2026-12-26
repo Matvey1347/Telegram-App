@@ -2,7 +2,7 @@ import "@/components/ui/v2/dialog-test";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { TelegramPostMediaItem } from "@telegram-system/shared";
+import { TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE, type TelegramPostMediaItem } from "@telegram-system/shared";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { PostChoice } from "./post-choice";
 import { withBotPost, type PostSource, type PostValue } from "./post-value";
@@ -256,4 +256,15 @@ it("does not add an uploaded photo to another post", async () => {
   await choose("a", "Best one");
   await done("https://cdn/1.png");
   expect(rows.a.draft).toMatchObject({ text: "Join us", imageUrls: [] });
+});
+
+it.each([["NOT_LISTENING", "This server does not get messages sent to the bot"], ["OTHER", "The bot did not answer. Try again."]])("says why the bot was not asked (%s), and waits for nothing", async (kind, text) => {
+  const code = kind === "NOT_LISTENING" ? TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE : kind;
+  api.startPostImport.mockRejectedValueOnce(Object.assign(new Error("409"), { isAxiosError: true, response: { status: 409, data: { code } } }));
+  renderWithI18n(<Rows />);
+  fireEvent.click(row("a").getByRole("button", { name: "Get the post from the bot" }));
+  expect(await row("a").findByRole("alert")).toHaveTextContent(text);
+  expect(row("a").queryByRole("status")).toBeNull();
+  expect(row("b").queryByRole("alert")).toBeNull();
+  expect(row("a").getByRole("button", { name: "Get the post from the bot" })).toBeEnabled();
 });
