@@ -3,7 +3,7 @@ id: 10045
 title: "Окно сделки v2: у клиента без фото пусто вместо букв; фото после смены ника ждёт до 6 часов (повтор задачи 9889)"
 project: nexeloq
 stage: 2
-status: queued
+status: in_progress
 order: 6
 depends: []
 links:
