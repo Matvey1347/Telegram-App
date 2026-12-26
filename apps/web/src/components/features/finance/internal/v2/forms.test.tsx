@@ -4,7 +4,7 @@ import { fireEvent, render as renderPlain, screen, waitFor } from "@testing-libr
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import ruCommon from "@/i18n/locales/ru/common";
-import { currenciesApi, telegramChannelsApi, type Account, type ExchangeRate } from "@/lib/api";
+import { currenciesApi, telegramChannelsApi, type Account, type ExchangeRate, type Transaction } from "@/lib/api";
 import { FinanceDisplayProvider } from "@/providers/finance-display-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { RecordTransaction, RecordTransfer } from "./forms";
@@ -25,12 +25,21 @@ it("records an expense from the chosen account and category", async () => {
   const submit = vi.fn();
   render(<QueryClientProvider client={new QueryClient()}>
     <RecordTransaction open title="Expense" accounts={accounts} members={[]} initialType="expense"
-      categories={[{ id: "food", name: "Food", type: "expense", isSystem: false }]}
+      categories={[
+        { id: "travel", name: "Travel", type: "expense", isSystem: false },
+        { id: "food", name: "Food", type: "expense", isSystem: false, iconPresentation: { type: "unicode", value: "🍲" } },
+        { id: "gift", name: "Gift", type: "income", isSystem: false },
+      ]}
       onSubmit={submit} onClose={vi.fn()} />
   </QueryClientProvider>);
   fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "16.25" } });
   choose("Wallet");
-  fireEvent.click(screen.getByText("Food"));
+  fireEvent.click(field("Spent on"));
+  expect(screen.queryByRole("option", { name: /Gift/ })).toBeNull();
+  const food = screen.getByRole("option", { name: /Food/ });
+  expect(food).toHaveTextContent("🍲");
+  fireEvent.click(food);
+  expect(field("Spent on")).toHaveTextContent(/🍲.*Food/);
   fireEvent.click(screen.getByText("Record expense"));
   await waitFor(() => expect(submit.mock.calls[0]?.[0]).toMatchObject({
     accountId: "Wallet", categoryId: "food", type: "expense", amount: 16.25,
@@ -45,8 +54,30 @@ it("tells a system category from a member's one that reads like its translation"
       categories={[{ id: "system", name: "Salary", type: "expense", isSystem: true },
         { id: "own", name: translated, type: "expense", isSystem: false }]} />
   </QueryClientProvider></I18nProvider>);
-  expect(screen.getByRole("button", { name: "Salary" })).toBeVisible();
-  expect(screen.getAllByRole("button", { name: translated })).toHaveLength(1);
+  fireEvent.click(field("На что"));
+  expect(screen.getByRole("option", { name: /Salary/ })).toBeVisible();
+  expect(screen.getAllByRole("option", { name: new RegExp(translated) })).toHaveLength(1);
+});
+
+it("retains the saved income category, account, amount and details when editing", async () => {
+  vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
+  const submit = vi.fn();
+  const gift = { id: "gift", name: "Gift", type: "income" as const, isSystem: false };
+  const initial: Transaction = {
+    id: "income", type: "income", accountId: "Wallet", currency: "USD", amount: 25,
+    date: "2026-01-03T12:00:00", description: "January", category: "Gift", categoryId: gift.id,
+    amountInPrimaryCurrency: 25, exchangeRateToPrimary: 1,
+  };
+  render(<QueryClientProvider client={new QueryClient()}>
+    <RecordTransaction open accounts={accounts} members={[]} initial={initial}
+      categories={[{ ...gift, id: "other", name: "Other income" }, gift]}
+      onSubmit={submit} onClose={vi.fn()} />
+  </QueryClientProvider>);
+  expect(field("For what")).toHaveTextContent("Gift");
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    type: "income", categoryId: "gift", accountId: "Wallet", amount: 25, description: "January", date: "2026-01-03",
+  })));
 });
 
 it("rejects a self-transfer, then defaults the received amount to the withdrawal", async () => {
