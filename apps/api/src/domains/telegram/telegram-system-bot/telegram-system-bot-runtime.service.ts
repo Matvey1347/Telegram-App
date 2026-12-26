@@ -66,7 +66,7 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     await this.connectWebhook(target);
   }
 
-  /** Whether a message sent to the bot reaches this process. A setup that failed at the start is tried again. */
+  /** False only when a message sent to the bot surely does not reach this process. A setup that failed is tried again. */
   async receivesUpdates() {
     if (telegramTransportDisabled()) return this.polling;
     if (this.webhookReady) return true;
@@ -113,8 +113,17 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     url: string;
     secret: string;
   }) {
+    let webhookInfo: Record<string, unknown> | null;
     try {
-      const webhookInfo = await this.api.getWebhookInfo(token);
+      webhookInfo = await this.api.getWebhookInfo(token);
+    } catch (error) {
+      this.logger.warn(
+        `Telegram System Bot webhook could not be read: ${sanitizeOperationalError(error)}`,
+      );
+      // Unknown is not a refusal: the webhook is most likely set and works.
+      return true;
+    }
+    try {
       this.webhookReady =
         this.webhookUrl(webhookInfo) === url ||
         (await this.api.setWebhook(token, url, secret));

@@ -103,11 +103,25 @@ describe('TelegramSystemBotRuntimeService', () => {
   });
 
   it('knows that it receives messages once a webhook call was accepted', async () => {
-    api.getWebhookInfo.mockRejectedValue(new Error('Telegram unavailable'));
+    api.setWebhook.mockRejectedValue(new Error('Telegram unavailable'));
     config.validatesWebhookSecret.mockReturnValue(true);
     await expect(service.receivesUpdates()).resolves.toBe(false);
     await service.handleWebhook('secret', {});
     await expect(service.receivesUpdates()).resolves.toBe(true);
+    expect(api.getWebhookInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take an unread webhook for a missing one, and reads it again the next time', async () => {
+    config.environment = 'PRODUCTION';
+    api.getWebhookInfo.mockRejectedValue(new Error('Telegram unavailable'));
+    await service.onModuleInit();
+    await expect(service.receivesUpdates()).resolves.toBe(true);
+    expect(api.setWebhook).not.toHaveBeenCalled();
+    // Not remembered as working: Telegram then names another server, and ours cannot be set.
+    api.getWebhookInfo.mockResolvedValue({ url: 'https://other.example/hook' });
+    api.setWebhook.mockRejectedValue(new Error('Telegram unavailable'));
+    await expect(service.receivesUpdates()).resolves.toBe(false);
+    expect(api.getWebhookInfo).toHaveBeenCalledTimes(3);
   });
 
   it('receives messages with a closed transport only while polling', async () => {
