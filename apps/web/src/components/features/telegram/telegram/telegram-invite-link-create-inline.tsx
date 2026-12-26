@@ -231,7 +231,7 @@ export function TelegramInviteLinkCreateInline({
       creatorUsername: selectedAccount.displayName.replace(/^@/, ""),
       creatorPhotoUrl: selectedAccount.avatarUrl,
       request: {
-        title: title.trim(),
+        title: isSystemBot ? title.trim() : title.trim().slice(0, 32),
         requestNeeded,
         mtprotoAccountId: selectedAccount.sourceId,
         ...(timeLimitPreset < 3 && expiryDate && expiryTime
@@ -293,7 +293,7 @@ export function TelegramInviteLinkCreateInline({
       <FormField label={say("channelWindows.newLink.name")} required>
         <Input
           value={title}
-          maxLength={256}
+          maxLength={isSystemBot ? 256 : 32}
           placeholder={say("channelWindows.newLink.namePlaceholder")}
           onChange={(event) => setTitle(event.target.value)}
           disabled={pending}
@@ -302,7 +302,7 @@ export function TelegramInviteLinkCreateInline({
       <FormField label={say("channelWindows.newLink.account")} required>
         <CustomSelect
           value={selectedAccount?.sourceId ?? ""}
-          onChange={(value) => { setAccountId(value); if (value === "system-bot-production") setMonthlyFeeEnabled(false); }}
+          onChange={(value) => { setAccountId(value); if (value === "system-bot-production") setMonthlyFeeEnabled(false); else setTitle((current) => current.slice(0, 32)); }}
           disabled={sources.isLoading || pending || !accounts.length}
           placeholder={
             sources.isLoading ? say("channelWindows.newLink.accountsLoading") : say("channelWindows.newLink.accountSelect")

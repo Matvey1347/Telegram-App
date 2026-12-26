@@ -152,8 +152,6 @@ const newSale = {
   "newSale.leadChannelOther": "Вставлю ссылку сам",
   "newSale.leadLinkName": "Заявки",
   "newSale.linkCreating": "Создаю ссылку в Telegram…",
-  "newSale.linkFailed": "Telegram не дал создать ссылку. Повтори или вставь её сам.",
-  "newSale.linkRetry": "Повторить",
   "newSale.linkKeep": "Оставить прежнюю ссылку",
   "newSale.linkWrong": "Нужна ссылка вида https://t.me/…",
   "newSale.postHasNoLink": "В посте нет ссылки на Telegram. Нажми «Редактировать» и добавь её в текст или в кнопку.",

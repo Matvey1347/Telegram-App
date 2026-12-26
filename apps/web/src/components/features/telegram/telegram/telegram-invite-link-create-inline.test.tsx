@@ -36,6 +36,20 @@ beforeAll(() => {
 beforeEach(() => { sessionStorage.clear(); vi.clearAllMocks(); });
 
 describe("TelegramInviteLinkCreateInline", () => {
+  it("limits an account title even when it was entered while Nexeloq was selected", async () => {
+    mocks.sources.mockResolvedValue([
+      { sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", canCreate: true },
+      { sourceId: "account", displayName: "Account", role: "OWNER", canCreate: true },
+    ]);
+    mocks.createInviteLink.mockResolvedValueOnce({ id: "account-link", name: "Link", url: "https://t.me/+new" });
+    render(<QueryClientProvider client={new QueryClient()}><TelegramInviteLinkCreateInline channelId="long-title-channel" open onCreated={vi.fn()} /></QueryClientProvider>);
+    const title = screen.getByPlaceholderText("e.g. Mutual promotion October");
+    fireEvent.change(title, { target: { value: "A".repeat(48) } });
+    fireEvent.click(await screen.findByRole("button", { name: /Nexeloq/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Account/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Create and select" }));
+    await waitFor(() => expect(mocks.createInviteLink).toHaveBeenCalledWith("long-title-channel", expect.objectContaining({ mtprotoAccountId: "account", title: "A".repeat(32) })));
+  });
   it("selects Nexeloq with the keyboard", async () => {
     mocks.sources.mockResolvedValue([
       { sourceId: "account", displayName: "Account", role: "OWNER", canCreate: true },
@@ -74,7 +88,7 @@ describe("TelegramInviteLinkCreateInline", () => {
     mocks.listLinks.mockResolvedValueOnce([{ id: "known", name: "Known", url: "https://t.me/+known" }]);
     fireEvent.click(screen.getByRole("button", { name: "Refresh and review links" }));
     expect(await screen.findByText(/https:\/\/t.me\/\+known/)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Link is absent, create again" }));
+    fireEvent.click(screen.getByRole("button", { name: "I checked, create again" }));
     expect(screen.getByRole("button", { name: "Create and select" })).toBeEnabled();
   });
   it("allows retry after an explicit Telegram refusal", async () => {

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   createPaginatedResponse,
@@ -15,7 +15,6 @@ import { TelegramInvitePersistenceService } from './telegram-invite-persistence.
 import { TelegramInviteMembershipService } from './telegram-invite-membership.service';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { hydrateTelegramInviteCreatorProfiles } from '@api/telegram/shared/invites/telegram-invite-creator-profile';
-import { TelegramSystemBotConfigService } from '../telegram-system-bot/telegram-system-bot-config.service';
 import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
 @Injectable()
@@ -30,11 +29,10 @@ export class TelegramChannelReadModelsService {
     private readonly telegramInvitePersistenceService: TelegramInvitePersistenceService,
     private readonly telegramChannelCatalogService: TelegramChannelCatalogService,
     private readonly telegramInviteMembershipService: TelegramInviteMembershipService,
-    @Optional() private readonly botConfig?: TelegramSystemBotConfigService,
   ) {}
 
   private isSystemBot(creatorTelegramUserId: string | null | undefined) {
-    return isProductionBotInviteCreator(creatorTelegramUserId, this.botConfig?.productionToken ?? '');
+    return isProductionBotInviteCreator(creatorTelegramUserId);
   }
 
   async inviteLinks(

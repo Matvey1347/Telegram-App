@@ -152,8 +152,6 @@ const newSale = {
   "newSale.leadChannelOther": "I will paste the link",
   "newSale.leadLinkName": "Leads",
   "newSale.linkCreating": "Creating the link in Telegram…",
-  "newSale.linkFailed": "Telegram did not create the link. Try again or paste it yourself.",
-  "newSale.linkRetry": "Try again",
   "newSale.linkKeep": "Keep the previous link",
   "newSale.linkWrong": "A link like https://t.me/… is needed",
   "newSale.postHasNoLink": "The post has no Telegram link. Press “Edit” and add it to the text or to a button.",

@@ -20,6 +20,7 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
   const { t } = useI18n();
   const links = postLinks(draft);
   const [chosen, setChosen] = useState(""), [created, setCreated] = useState<Record<string, string>>({});
+  const [creating, setCreating] = useState(false);
   const [request, setRequest] = useState<{ channelId: string } | null>(() => {
     const channelId = openPostLink(draft)?.channelId;
     return channelId ? { channelId } : null;
@@ -75,6 +76,7 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
       </Select>
     </StepField>}
     {working && request && <TelegramInviteLinkCreateInline channelId={request.channelId} open initialTitle={linkName.slice(0, 32)}
+      onPendingChange={setCreating}
       onCancel={() => { setRequest(null); onChange({ ...draft, openLink: undefined }); }}
       onCreated={({ url }) => {
         const id = request.channelId;
@@ -83,7 +85,7 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
         if (last === request && now && asked?.channelId === id) put(now, asked.link, url);
         setRequest(active => active === request ? null : active);
       }} />}
-    {current && channels.length > 0 && <StepField label={t("newSale.leadChannel")} plain hint={working ? t("newSale.linkCreating") : t("newSale.leadChannelHint")}>
+    {current && channels.length > 0 && <StepField label={t("newSale.leadChannel")} plain hint={working && creating ? t("newSale.linkCreating") : t("newSale.leadChannelHint")}>
       <Select aria-label={t("newSale.leadChannel")} value={channelId} disabled={working} onChange={event => void choose(event.target.value)}>
         <option value="">{t("newSale.leadChannelOther")}</option>
         {channels.map(channel => <option key={channel.id} value={channel.id} data-icon-url={channel.photoUrl ?? undefined} data-icon-fallback={channel.title}>{channelName(channel.title)}</option>)}

@@ -1,7 +1,9 @@
 import { TelegramChannelReadModelsService } from './telegram-channel-read-models.service';
 
 describe('TelegramChannelReadModelsService', () => {
+  afterEach(() => jest.restoreAllMocks());
   it('hydrates invite-link creator avatars in the paginated read model', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: '42:dummy' });
     const statsForLinks = jest.fn().mockResolvedValue(
       new Map([['link-1', { joined: 4, left: 1, unsubscribePercent: 25 }]]),
     );
@@ -49,7 +51,6 @@ describe('TelegramChannelReadModelsService', () => {
         }),
       } as never,
       { statsForLinks } as never,
-      { productionToken: '42:dummy' } as never,
     );
 
     const result = await service.inviteLinks('user-1', 'channel-1');
@@ -80,6 +81,7 @@ describe('TelegramChannelReadModelsService', () => {
   });
 
   it('loads only the selected/default option without hydrating histories', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: '99:dummy' });
     const attachInviteLinkHistories = jest.fn();
     const findLinks = jest.fn().mockResolvedValue([
       {
@@ -118,7 +120,6 @@ describe('TelegramChannelReadModelsService', () => {
         }),
       } as never,
       {} as never,
-      { productionToken: '99:dummy' } as never,
     );
 
     const result = await service.inviteLinksForSelect('user-1', 'channel-1', {

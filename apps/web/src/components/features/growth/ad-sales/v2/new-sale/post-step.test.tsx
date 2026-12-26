@@ -257,7 +257,9 @@ it("does not go on while the link of a channel is being created, and never takes
   renderWithI18n(<Step items={[placement("c1", "Go https://t.me/+own")]} leads />);
   const lead = async () => { fireEvent.click(screen.getByRole("button", { name: "Where the ad leads" })); fireEvent.click(await screen.findByRole("option", { name: /Client channel/ })); };
   await lead();
+  expect(screen.queryByText("Creating the link in Telegram…")).toBeNull();
   await createLink();
+  expect(await screen.findByText("Creating the link in Telegram…")).toBeVisible();
   expect(problem()).toBe("newSale.problem.linkOpen");
   await act(async () => refuse(new Error("no")));
   expect(await screen.findByText(/Telegram could not create the invite link/)).toBeVisible();
