@@ -57,8 +57,9 @@ function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "
     onSearchAdvertisers: vi.fn().mockResolvedValue([]), onSubmit: vi.fn().mockResolvedValue({ sale: {} }), ...overrides,
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = renderWithI18n(<AppearanceProvider initialAppearance={{ design, theme: "light" }}><NewDesignNavigation active={newAddress}><QueryClientProvider client={client}><AdSaleModal {...props} /></QueryClientProvider></NewDesignNavigation></AppearanceProvider>);
-  return { ...view, props, client };
+  const tree = (more: Partial<Props> = {}) => <AppearanceProvider initialAppearance={{ design, theme: "light" }}><NewDesignNavigation active={newAddress}><QueryClientProvider client={client}><AdSaleModal {...props} {...more} /></QueryClientProvider></NewDesignNavigation></AppearanceProvider>;
+  const view = renderWithI18n(tree());
+  return { ...view, props, client, change: (more: Partial<Props>) => view.rerender(tree(more)) };
 }
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 /**
@@ -550,10 +551,10 @@ const savedPlacement = (channelId: string, productId: string, text?: string) => 
   product: Object.values(products).flat().find(item => item.id === productId) as never, managedPostDraft: text ? { title: text, text, imageUrls: [], buttonRows: [] } : null });
 const savedSale = (payload: object) => [{ id: "draft-1", title: "Unfinished", createdAt: "2026-06-14T10:00:00Z", updatedAt: "2026-06-14T10:00:00Z", payload: {
   advertiserContact: "@newclient", advertiserTelegram: "@newclient", accountId: "account-1", channelSelectionMode: "channels", placementDates: ["2026-06-16"], placementDateRange: { from: "2026-06-16", to: "2026-06-16" }, ...payload } }] as never;
-const openSaved = async () => {
+const openSaved = async (name: string | RegExp = /Continue draft/) => {
   fireEvent.click(await screen.findByRole("button", { name: /Saved drafts/ }));
-  // The seller filled in by the window may already have made a local draft: the saved ones come last.
-  fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
+  // One row: a window that nobody answered leaves no draft of its own next to the saved one (#9895).
+  fireEvent.click(await screen.findByRole("button", { name }));
   await question("When and for how long?");
 };
 const toPost = async (amount = "400") => {
@@ -1069,22 +1070,27 @@ it("keeps a sale left without a seller through both kinds of drafts", async () =
   await waitFor(() => expect(seller()).toHaveTextContent("Sam"));
   await user.click(seller());
   await user.click(await screen.findByRole("option", { name: "Not assigned" }));
+  const key = "telegram-ad-sales:draft:workspace-1";
+  await waitFor(() => expect(localStorage.getItem(key)).toContain('"assignedMemberId":""'));
+  const kept = localStorage.getItem(key)!;
   await user.click(button("Cancel"));
   await user.click(button("Save draft"));
   await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
   const payload = onSaveDraft.mock.calls[0][0];
   first.unmount();
 
-  // The draft kept in the workspace.
-  localStorage.removeItem("telegram-ad-sales:draft:workspace-1");
+  // The draft kept in the workspace. Continued and not changed, it leaves no copy in the browser.
+  expect(localStorage.getItem(key)).toBeNull();
   const saved = renderSale({ savedDrafts: savedSale(payload) });
   await waitFor(() => expect(saved.client.isFetching()).toBe(0));
   await openSaved();
   await next("Back"); await next("Back");
   expect(seller()).toHaveTextContent("Not assigned");
   saved.unmount();
+  expect(localStorage.getItem(key)).toBeNull();
 
-  // The draft kept in the browser goes all the way to the request.
+  // The draft kept in the browser, as it was before it was saved, goes all the way to the request.
+  localStorage.setItem(key, kept);
   const { props } = renderSale();
   await user.click(await screen.findByRole("button", { name: /Continue draft/ }));
   await question("When and for how long?");
@@ -1277,6 +1283,53 @@ it("does not give an old import that names no draft to any sale", async () => {
   expect(button("Get the post from the bot")).toBeVisible();
 });
 
+/** A slot pressed on the calendar of a client: the window has nothing left to ask but the post. */
+const openForClient = async () => {
+  const view = renderSale({ ...slot, ...withBot, initialAdvertiser: buyer("regular", "Regular", "2026-06-01") as never });
+  await atPrice(); await next();
+  await question("Where is the post?");
+  return view;
+};
+const localDrafts = () => (JSON.parse(localStorage.getItem("telegram-ad-sales:draft:workspace-1") ?? "{}") as { drafts?: { id: string; form: { placements: SalePlacementDraft[] } }[] }).drafts ?? [];
+
+it.each([["Add later", "later"], ["No post", "none"]])("keeps a draft of a sale where only «%s» was answered", async (name, source) => {
+  await openForClient();
+  expect(localDrafts()).toEqual([]);
+  fireEvent.click(screen.getByRole("radio", { name: new RegExp(name) }));
+  await waitFor(() => expect(localDrafts().map(draft => draft.form.placements.map(item => item.postSource))).toEqual([[source]]));
+});
+
+it("keeps a draft of a sale where only the bot was asked, and the post finds it after a reload", async () => {
+  const first = await openForClient();
+  const come = await askBot();
+  await waitFor(() => expect(localDrafts()).toHaveLength(1));
+  first.unmount();
+  renderSale({ ...slot, ...withBot });
+  fireEvent.click(await screen.findByRole("button", { name: /^Continue draft/ }));
+  await question("When and for how long?");
+  await come();
+  await waitFor(() => expect(localDrafts()[0].form.placements[0].managedPostDraft?.text).toBe("Late post"));
+});
+
+const ownPost = (text: string) => ({ title: text, text, imageUrls: [], buttonRows: [] });
+it.each<[string, object, Partial<SalePlacementDraft>, string | null]>([
+  ["with its post", { postMode: "shared" }, { managedPostDraft: ownPost("Own post") }, "Own post"],
+  ["with the post kept aside", { postMode: "individual" }, { writtenPost: { draft: ownPost("Aside post"), separate: true } }, "Aside post"],
+  ["with a link for its post", { postMode: "shared" }, { managedPostDraft: ownPost("Join {{invite_link}}"), inviteLinkUrl: "https://t.me/+client" }, "https://t.me/+client"],
+  ["left without a post", { postMode: "none" }, { managedPostDraft: ownPost("Own post") }, null],
+])("opens an older saved draft %s, and makes no copy of it until something is answered", async (_name, form, placement, text) => {
+  renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], networkPricingMode: "total", networkTotalPrice: "100", ...form,
+    placements: [{ ...savedPlacement("channel-1", "a-24"), ...placement }] }) });
+  await openSaved();
+  await toPost("100");
+  if (text) expect((await screen.findAllByText(new RegExp(text.replace(/[+.]/g, "\\$&"))))[0]).toBeVisible();
+  else expect(screen.getByRole("radio", { name: /No post/ })).toBeChecked();
+  expect(localDrafts()).toEqual([]);
+  // The answer about the post alone is a change of this very draft.
+  fireEvent.click(screen.getByRole("radio", { name: /Add later/ }));
+  await waitFor(() => expect(localDrafts().map(draft => [draft.id, draft.form.placements[0].postSource])).toEqual([["draft-1", "later"]]));
+});
+
 it("forgets the import together with its deleted draft", async () => {
   const first = renderSale({ initialChannelId: "channel-1", ...withBot });
   await toWaiting("@first");
@@ -1295,7 +1348,7 @@ it("does not put the post one sale waits for into the draft of another", async (
   await question("Where is the post?");
   const come = await askBot();
   await next("Back"); await next("Back"); await next("Back"); await next("Back");
-  await openSaved();
+  await openSaved("Continue draft @newclient");
   await come();
   await toPost("100"); await next(); await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
@@ -1597,6 +1650,107 @@ it("lets a sale with a lost answer go again without a warning about a possible c
   await next("Try again");
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
   expect(server.paid()).toEqual([400]);
+});
+
+/** Keeps one draft, as the workspace does. */
+function draftStore() {
+  const kept: { payload?: { checkoutKey?: string } } = {};
+  return { kept, onSaveDraft: vi.fn(async (payload: object) => { kept.payload = payload; return "draft-1"; }) as never,
+    rows: () => [{ ...(savedSale({}) as object[])[0], payload: kept.payload }] as never };
+}
+const saveOnExit = async () => {
+  vi.advanceTimersByTime(400);
+  fireEvent.click(button("Cancel"));
+  fireEvent.click(await screen.findByRole("button", { name: "Save draft" }));
+};
+/** The draft just saved is opened again, in the same page or after a reload. */
+const openAgain = async (how: string, view: ReturnType<typeof renderSale>, props: Partial<Props>) => {
+  await waitFor(() => expect(view.props.onClose).toHaveBeenCalled());
+  vi.mocked(view.props.onClose).mockClear();
+  let current = view;
+  if (how === "after a reload") {
+    view.unmount(); sessionStorage.clear();
+    current = renderSale({ ...view.props, ...props });
+  } else { view.change({ open: false }); view.change(props); }
+  await openSaved();
+  return current;
+};
+
+it.each(["on the same screen", "in the window opened again", "after a reload"])("sends a sale with a lost answer once more under its key after «Save draft», %s", async how => {
+  const server = saleServer(), store = draftStore();
+  let view = renderSale({ initialChannelId: "channel-1", onSubmit: server.onSubmit, onSaveDraft: store.onSaveDraft });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await atPrice(); await next(); await next();
+  server.link = "silent";
+  await next("Record the sale");
+  await alertSays("The server did not answer");
+  await saveOnExit();
+  await waitFor(() => expect(view.props.onClose).toHaveBeenCalled());
+  server.link = "ok";
+  if (how === "on the same screen") {
+    vi.mocked(view.props.onClose).mockClear();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue editing" }));
+    await next("Try again");
+  } else {
+    view = await openAgain(how, view, { savedDrafts: store.rows() });
+    await toPost("100"); await next(); await next("Record the sale");
+  }
+  // The same sale is known as sent, so it is done, not refused as another one.
+  await waitFor(() => expect(view.props.onClose).toHaveBeenCalled());
+  expect([...server.deals.keys()]).toEqual([store.kept.payload!.checkoutKey]);
+});
+
+it.each([["had not reached the server", "late"], ["was recorded", "silent"]] as const)("sends each of two sales under its own key when one was saved over the other in another tab and its first request %s", async (_, lost) => {
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [ad("2026-06-16T14:00"), ad("2026-06-15T14:00")] });
+  // The second tab has read the draft with sale A before it was saved over.
+  const read = savedSale({ checkoutKey: "key-a", advertiserContact: "@sale_a", advertiserTelegram: "@sale_a", selectedChannelIds: ["channel-1"], networkPricingMode: "total", networkTotalPrice: "150", priceTyped: true, placements: [savedPlacement("channel-1", "a-24")] });
+  const server = saleServer(), store = draftStore(), ask = async (view: ReturnType<typeof renderSale>, sum: string) => {
+    await openSaved(); await toPost(sum); await next();
+    // Nothing of this sale was taken for another one that was sent.
+    await next("Record the sale");
+    await waitFor(() => expect(view.props.onClose).toHaveBeenCalled());
+    view.unmount();
+  };
+  const first = renderSale({ initialChannelId: "channel-1", savedDrafts: read, onSubmit: server.onSubmit, onSaveDraft: store.onSaveDraft });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@sale_b" } });
+  await atPrice(); await next(); await next();
+  server.link = lost;
+  await next("Record the sale");
+  await screen.findByRole("alert");
+  await saveOnExit();
+  await waitFor(() => expect(first.props.onClose).toHaveBeenCalled());
+  first.unmount();
+  server.link = "ok";
+  const keyB = store.kept.payload!.checkoutKey;
+
+  sessionStorage.clear();
+  await ask(renderSale({ savedDrafts: read, onSubmit: server.onSubmit }), "150");
+  sessionStorage.clear();
+  await ask(renderSale({ savedDrafts: store.rows(), onSubmit: server.onSubmit }), "100");
+  expect([...server.deals].map(([key, deal]) => [key, deal.sent.advertiserTelegram]).sort()).toEqual([["key-a", "@sale_a"], [keyB, "@sale_b"]].sort());
+});
+
+it("sends a sale from this screen under the key its saved draft carries to other devices", async () => {
+  const server = saleServer(), store = draftStore();
+  await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit: server.onSubmit, onSaveDraft: store.onSaveDraft });
+  await priced("400"); await next(); await next();
+  await saveOnExit();
+  await waitFor(() => expect(store.kept.payload).toBeDefined());
+  fireEvent.click(await screen.findByRole("button", { name: "Continue editing" }));
+  await next("Record the sale");
+  await waitFor(() => expect([...server.deals.keys()]).toEqual([store.kept.payload!.checkoutKey]));
+});
+
+it.each(["in the window opened again", "after a reload"])("brings the post asked from the bot into the draft saved meanwhile, %s", async how => {
+  const store = draftStore(), view = renderSale({ initialChannelId: "channel-1", ...withBot, onSaveDraft: store.onSaveDraft });
+  const come = await toWaiting("@first");
+  await saveOnExit();
+  await openAgain(how, view, { savedDrafts: store.rows() });
+  expect(bot.cancelPostImport).not.toHaveBeenCalled();
+  await come();
+  await toPost("100");
+  expect((await screen.findAllByText("Late post"))[0]).toBeVisible();
+  await waitFor(() => expect(storedImports()).toEqual([]));
 });
 
 it.each(["before the next press", "while its time is being checked"])("does not take its own deal, recorded %s, for a slot sold to somebody else", async when => {

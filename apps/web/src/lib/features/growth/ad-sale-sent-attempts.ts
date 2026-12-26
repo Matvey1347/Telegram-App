@@ -67,18 +67,41 @@ function classicAttempt(workspaceId: string): AdSaleAttempt | undefined {
   return read(workspaceId).some(item => item.key === key) ? undefined : { key, draftIds: [], sent: UNKNOWN, at: Date.now() };
 }
 
-export const findAdSaleAttempt = (draftIds: string[], workspaceId: string) =>
-  read(workspaceId).findLast(item => item.draftIds.some(id => draftIds.includes(id)));
+/**
+ * What was sent from this form. A form with a key of its own (`draftKey`) is known by it alone: another sale may have been
+ * saved over its draft in another tab, and then the attempt found by the draft is not of this form.
+ */
+export const findAdSaleAttempt = (draftIds: string[], workspaceId: string, draftKey?: string) =>
+  read(workspaceId).findLast(item => draftKey ? item.key === draftKey : item.draftIds.some(id => draftIds.includes(id)));
 
 /**
  * The attempt this form goes out as. Without a stored one the key comes from the draft itself, so two tabs, a later day
  * and, through the key a saved draft carries (`draftKey`), another device all send the sale under the same key.
  */
 export function adSaleAttemptOf(draftIds: string[], savedDraftId: string | undefined, workspaceId: string, draftKey?: string): AdSaleAttempt {
-  const known = findAdSaleAttempt(draftIds, workspaceId) ?? classicAttempt(workspaceId);
+  const known = findAdSaleAttempt(draftIds, workspaceId, draftKey) ?? classicAttempt(workspaceId);
   const own = savedDraftId ?? draftIds[0];
   return known ? { ...known, draftIds: [...new Set([...known.draftIds, ...draftIds])] }
     : { key: draftKey ?? (own ? `draft-${own}` : crypto.randomUUID()), draftIds, at: Date.now() };
+}
+
+/**
+ * The draft `from` goes on as `to`, and what was sent from it goes along; another tab may still show it as `from`.
+ * What was sent from another draft that had the id `to` stays with that one, which is `freed` now or gone.
+ * `same`: the draft was a copy of `to` already, so nothing there is another draft's.
+ */
+export function moveAdSaleAttempts({ from, to, freed, same }: { from: string; to: string; freed?: string; same: boolean }, workspaceId: string) {
+  if (from === to) return;
+  localStorage.setItem(storageKey(workspaceId), JSON.stringify(read(workspaceId).map(item => {
+    if (item.draftIds.includes(from)) return { ...item, draftIds: [...new Set([...item.draftIds, to])] };
+    return same ? item : { ...item, draftIds: item.draftIds.flatMap(id => id !== to ? [id] : freed ? [freed] : []) };
+  })));
+}
+
+/** The key goes to the server with a saved draft: from now on another device may record a deal under it. */
+export function shareAdSaleAttempt(attempt: AdSaleAttempt, workspaceId: string) {
+  if (attempt.sent) saveAdSaleAttempt({ ...attempt, unproven: true }, workspaceId);
+  return attempt.key;
 }
 
 /** Attempts whose outcome the seller has not been told. */
