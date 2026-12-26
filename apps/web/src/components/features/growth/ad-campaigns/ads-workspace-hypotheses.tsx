@@ -127,7 +127,7 @@ function CompactHypothesesSection({
         <EmptyState text="No hypotheses yet." />
       ) : null}
       {hypotheses.length ? (
-        <div className="mb-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="mb-5 overflow-x-auto">
           <table className={compactCampaignTableClass}>
             <thead className="text-neutral-500"><tr>
               <th className="text-left">{t("Hypothesis")}</th>

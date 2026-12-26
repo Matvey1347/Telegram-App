@@ -81,7 +81,7 @@ export function PurchaseRows({ campaigns, rates, onEdit, onDelete, onToggleExclu
   });
   return (
     <div className="mb-5">
-      <div className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="overflow-x-auto">
           <table className={compactCampaignTableClass}>
             <thead className="text-neutral-500">
               <tr>
