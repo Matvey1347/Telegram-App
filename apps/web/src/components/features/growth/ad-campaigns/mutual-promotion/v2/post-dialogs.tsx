@@ -1,7 +1,7 @@
 "use client";
 
 import { Bot, Send } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
@@ -43,25 +43,29 @@ export function SendToMeButton({ bot, post }: { bot: WizardBot; post: TelegramSy
 }
 
 /** The post editor of the wizard: no title field (the first line names the post) and a place right under the preview. */
-export function WizardPostComposer({ post, channel, underPreview, onChange }: {
-  post: TelegramSystemBotPostDraft; channel?: TelegramChannel; underPreview?: ReactNode; onChange: (post: TelegramSystemBotPostDraft) => void;
+export function WizardPostComposer({ post, channel, underPreview, onChange, stacked = false }: {
+  post: TelegramSystemBotPostDraft; channel?: TelegramChannel; underPreview?: ReactNode; stacked?: boolean; onChange: (post: TelegramSystemBotPostDraft) => void;
 }) {
-  return <TelegramPostDraftEditor draft={post} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} channelId={channel?.id}
+  const { say } = useCopy();
+  const [media, setMedia] = useState(false);
+  return <TelegramPostDraftEditor draft={post} stacked={stacked} parts={{ text: true, media }}
+    afterText={!media && <Button variant="secondary" onClick={() => setMedia(true)}>{say("Добавить медиа", "Add media")}</Button>} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} channelId={channel?.id}
     titleField="hidden" previewFooter={underPreview && <div className="mt-3 grid">{underPreview}</div>}
     onChange={(next) => onChange({ ...next, title: telegramPreviewPlainText(next.text).trim().split("\n").find(Boolean)?.slice(0, 90) ?? "" })} />;
 }
 
-export function PostEditorDialog({ title, post, channel, bot, target, onChange, onClose, onDone = onClose }: {
+export function PostEditorDialog({ title, post, channel, bot, target, onChange, onClose, onDone = onClose, showBot = true }: {
   title: string; post: TelegramSystemBotPostDraft; channel?: TelegramChannel; bot: WizardBot; target: string;
   onChange: (post: TelegramSystemBotPostDraft) => void; onClose: () => void;
   /** "Done", when it means more than going back. */
   onDone?: () => void;
+  showBot?: boolean;
 }) {
   const { say } = useCopy();
   return <Modal open stableHeight title={title} onClose={onClose} closeLabel={say("Назад", "Back")}
     footer={<Button className="w-full" onClick={onDone}>{say("Готово", "Done")}</Button>}>
     <div data-nx-wide className="space-y-3 pt-2">
-      <BotButton bot={bot} target={target} className="w-full" />
+      {showBot && <BotButton bot={bot} target={target} className="w-full" />}
       <WizardPostComposer post={post} channel={channel} onChange={onChange} />
     </div>
   </Modal>;

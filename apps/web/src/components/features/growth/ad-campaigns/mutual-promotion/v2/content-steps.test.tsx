@@ -1,14 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps, ReactElement } from "react";
+import { useState, type ComponentProps, type ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { telegramAdSalesApi, telegramPublicationSchedulesApi, type Promo, type TelegramChannel, type TelegramInviteLinkOption } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
+import { ToastProvider } from "@/providers/toast-provider";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import { CreativeStep } from "./creative-step";
 import type { WizardBot } from "./post-dialogs";
 import type { TargetSource } from "./target-source";
+import { PostStep } from "./post-step";
 import { WhoStep } from "./who-step";
 
 const show = (node: ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
@@ -98,4 +101,33 @@ it("shows and removes a separate link that is still sent after only its channel 
   expect(screen.getByRole("radio", { name: "Promo a" })).toHaveTextContent("Read https://t.me/+own-x");
   await user.click(row);
   expect(spies.onTarget).toHaveBeenCalledWith("a", { publisherInviteLinks: { gone: { id: "g", url: "https://t.me/+gone" } } });
+});
+
+
+it("previews an imported post without an editor until Edit is pressed", async () => {
+  function ImportedPost() {
+    const [post, setPost] = useState({ ...emptyCrossPromotionPost(), text: "Imported text" });
+    return <PostStep post={post} mode="bot" bot={bot} target="inbound" onMode={vi.fn()} onPost={setPost} />;
+  }
+  const user = userEvent.setup();
+  show(
+    <I18nProvider initialLocale="en">
+      <ToastProvider>
+        <ImportedPost />
+      </ToastProvider>
+    </I18nProvider>,
+  );
+  expect(screen.getByText("Imported text")).toBeVisible();
+  expect(screen.getByRole("button", { name: "From the bot" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Send to me in the bot" })).toBeVisible();
+  expect(screen.queryByPlaceholderText("Write or edit the Telegram post…")).not.toBeInTheDocument();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  const editor = screen.getByPlaceholderText("Write or edit the Telegram post…");
+  await user.clear(editor);
+  expect(editor).toBeVisible();
+  expect(screen.queryByText("Choose files")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Add media" }));
+  expect(screen.getByText("Choose files")).toBeVisible();
 });

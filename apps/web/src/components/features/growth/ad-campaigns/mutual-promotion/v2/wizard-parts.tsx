@@ -2,6 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { StepField } from "@/components/ui/v2/step-parts";
 import { initials } from "@/lib/initials";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import styles from "./promotion-wizard.module.css";
@@ -51,7 +52,7 @@ export function RowIcon({ tone, children }: { tone: string; children: ReactNode 
 }
 
 export function LabelledInput({ label, ...input }: ComponentProps<"input"> & { label: string }) {
-  return <label className={styles.input}><span>{label}</span><input autoComplete="off" {...input} /></label>;
+  return <StepField label={label}><input autoComplete="off" {...input} /></StepField>;
 }
 
 export function Fold({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
