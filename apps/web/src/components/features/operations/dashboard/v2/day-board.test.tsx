@@ -70,6 +70,34 @@ describe("day board", () => {
     expect(screen.getByRole("button", { name: "Delete post" })).toBeVisible();
   });
 
+  it.each(["PUBLISHED", "SCHEDULED"] as const)("keeps a published post and a %s post separate", (status) => {
+    show({}, [], [{ ...post("First", "12:00"), status: "PUBLISHED" }, { ...post("Second", "12:00"), status }], "as is");
+    expect(screen.queryByRole("button", { name: /posts in one slot/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 12:00, post First" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "City, 12:00, post Second" })).toBeVisible();
+  });
+
+  it("closes the conflict list when refreshed data has only one scheduled post", () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+    const first = post("First", "12:00");
+    const second = post("Second", "12:00");
+    const client = new QueryClient();
+    const board = (publications: DashboardPublication[]) => <QueryClientProvider client={client}>
+      <DayBoard calendar={{
+        now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+        channels: [{ id: "city", title: "City" }], postableChannels: [{ id: "city" }],
+        items: calendarItems({ placements: [], publications }),
+      } as unknown as DayCalendar} />
+    </QueryClientProvider>;
+    const { rerender } = render(board([first, second]));
+    fireEvent.click(screen.getByRole("button", { name: "City, 12:00: 2 posts in one slot" }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    rerender(board([first]));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 12:00, post First" })).toBeVisible();
+  });
+
   it("inside another window only shows the day and acts on it", () => {
     vi.setSystemTime(new Date(at("06:00")));
     const pick = vi.fn();
