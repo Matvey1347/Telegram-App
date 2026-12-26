@@ -124,7 +124,9 @@ export function NewPaymentView({ overview, onSubmit }: { overview: DealOverviewP
     {leads && rest > 0 && <p className="mb-3 text-center text-[13px] text-neutral-500">{t("dealCard.pay.summary", {
       total: format(sale.totalAgreedAmount, currency), received: format(received, currency), left: format(rest, currency) })}</p>}
     {!form.preferredAccount && <p role="status" className="mb-3 text-sm text-amber-300">{t("dealCard.payment.noAccount", { currency })}</p>}
-    <PaymentFields payment={form.payment} accounts={form.matchingAccounts} timezone={paymentTimezone} onChange={form.change} />
+    <fieldset className="contents" disabled={form.locked}>
+      <PaymentFields payment={form.payment} accounts={form.matchingAccounts} timezone={paymentTimezone} onChange={form.change} />
+    </fieldset>
     {form.amount > 0 && <div className="mb-4 rounded-2xl border border-neutral-800 px-4 py-3 text-[15px]">
       {covered > 0 && <p>{t(covered === 1 ? "dealCard.payment.coveredOne" : "dealCard.payment.coveredMany", { count: covered })}</p>}
       {rest > 0 && <p>{after > 0 ? t("dealCard.pay.after", { amount: format(after, currency) }) : t("dealCard.pay.afterPaid")}</p>}

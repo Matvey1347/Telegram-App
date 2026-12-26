@@ -5,6 +5,8 @@ import type { TelegramAdSale } from "@telegram-system/shared";
 import type { Account, TelegramChannel } from "@/lib/api";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
+import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
+import { PAYMENT_KEY_TAKEN } from "@telegram-system/shared";
 import { ToastProvider } from "@/providers/toast-provider";
 import "@/components/ui/v2/dialog-test";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
@@ -53,7 +55,11 @@ const send = (design: Design) => click(design === "v2" ? "Record payment" : "Cre
 const leave = (design: Design) => click(design === "v2" ? "Back" : "Cancel");
 const warning = () => screen.queryByText(/will not be recorded twice/);
 const failing = (cause: Error) => vi.fn((...sent: unknown[]) => { void sent; return Promise.reject<void>(cause); });
-const answer = (status: number) => Object.assign(new Error(`Answer ${status}`), { response: { status } });
+/** What the HTTP client throws for an answer of the server. */
+const answer = (status: number, message = "x") => {
+  const config: InternalAxiosRequestConfig = { headers: new AxiosHeaders() };
+  return new AxiosError(`Answer ${status}`, undefined, config, null, { status, statusText: "", headers: {}, config, data: { message } } satisfies AxiosResponse);
+};
 const sentIn = (mock: ReturnType<typeof open>["onCreatePayment"], call: number) => mock.mock.calls[call][1] as Sent;
 /** The deal once the server has recorded that receipt of 1 USD. */
 const listing = ({ idempotencyKey }: Sent) => ({ updatedAt: "2", totalPaidAmount: "9", outstandingAmount: "3",
@@ -63,7 +69,7 @@ beforeEach(() => {
   window.localStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"] });
 });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe.each(["classic", "v2"] as const)("paying the debt of a partly paid leads deal (%s)", (design) => {
   it("records a second receipt for what is left and keeps the first", async () => {
@@ -142,6 +148,63 @@ describe.each(["classic", "v2"] as const)("paying the debt of a partly paid lead
     expect(await again(answer(401), 3)).toBe(lost);
     expect(await again(answer(409), 4)).toBe(lost);
     expect(warning()).toBeInTheDocument();
+  });
+
+  it("repeats only the unanswered request until its outcome is known, whatever is typed meanwhile", async () => {
+    let lose: (reason: Error) => void = () => undefined;
+    const { onCreatePayment } = open(design, {}, vi.fn((...sent: unknown[]) => new Promise<void>((_, reject) => { void sent; lose = reject; })));
+    const attempt = async (cause: Error, calls: number) => {
+      send(design);
+      await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(calls));
+      expect(amount()).toBeDisabled();
+      type("2.5");
+      lose(cause);
+      await screen.findByText(cause.message);
+      return sentIn(onCreatePayment, calls - 1);
+    };
+    add();
+    type("1");
+    const first = await attempt(new Error("Response lost"), 1);
+    // The server may still be recording it: a corrected sum could end up next to it.
+    expect(amount()).toBeDisabled();
+    type("3");
+    expect(amount()).toHaveValue("1");
+    expect(await attempt(answer(504), 2)).toEqual(first);
+    // Refused for good, so it was never recorded, and the sum can be corrected.
+    expect(await attempt(answer(400), 3)).toEqual(first);
+    expect(warning()).not.toBeInTheDocument();
+    expect(amount()).toBeEnabled();
+    type("3");
+    const corrected = await attempt(answer(504), 4);
+    expect(corrected).toMatchObject({ amount: 3 });
+    expect(corrected.idempotencyKey).not.toBe(first.idempotencyKey);
+  });
+
+  it("starts anew when the unanswered receipt was recorded and cancelled since", async () => {
+    const { onCreatePayment } = open(design, {}, failing(new Error("Response lost")));
+    add();
+    type("1");
+    send(design);
+    await screen.findByText("Response lost");
+    onCreatePayment.mockImplementation(failing(answer(409, PAYMENT_KEY_TAKEN)));
+    send(design);
+    // The deal does not list a cancelled receipt, so only this answer can tell; without it the form would stay locked.
+    await waitFor(() => expect(amount()).toBeEnabled());
+    expect(amount()).toHaveValue("4");
+    expect(warning()).not.toBeInTheDocument();
+  });
+
+  it("sends the payment once when the browser does not store anything, and still repeats it as it was sent", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("Full", "QuotaExceededError"); });
+    const { onCreatePayment } = open(design, {}, failing(new Error("Response lost")));
+    add();
+    send(design);
+    expect(await screen.findByText("Response lost")).toBeInTheDocument();
+    expect(onCreatePayment).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    send(design);
+    await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(2));
+    expect(sentIn(onCreatePayment, 1)).toEqual(sentIn(onCreatePayment, 0));
   });
 
   it("does not call a receipt sent when the card stopped it", async () => {
