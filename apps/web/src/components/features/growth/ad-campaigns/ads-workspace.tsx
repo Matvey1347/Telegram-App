@@ -18,7 +18,6 @@ import { adCampaignsApi, adHypothesesApi, promosApi, type AdHypothesis, type Pro
 import { adCampaignKeys, adHypothesisKeys, telegramChannelKeys } from "@/lib/query-keys";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useAdCampaignMutations } from "@/components/features/growth/ad-campaigns/use-ad-campaign-mutations";
-import { useCampaignInviteLinkRefresh } from "@/components/features/growth/ad-campaigns/use-campaign-invite-link-refresh";
 import { ErrorState, Button, ConfirmDeleteModal, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { useCreateRequest } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
@@ -157,7 +156,6 @@ const requestedPromoId = searchParams.get("promoId") || "";
         "error",
       ),
   });
-  const campaignInviteLinkRefresh = useCampaignInviteLinkRefresh();
   const createHypothesisMutation = useMutation({
     mutationFn: adHypothesesApi.create,
     onSuccess: () => {
@@ -372,13 +370,6 @@ const requestedPromoId = searchParams.get("promoId") || "";
           onToggleExclude={!canEditCampaign ? undefined : (campaign, excludeFromAnalytics) =>
             excludeMutation.mutate({ id: campaign.id, excludeFromAnalytics })
           }
-          onRefreshInviteLinks={!canEditCampaign ? undefined : (campaign) =>
-            campaignInviteLinkRefresh.refreshInviteLinks(campaign)
-          }
-          refreshingInviteLinkCampaignId={
-            campaignInviteLinkRefresh.refreshingCampaignId ?? null
-          }
-          inviteLinkRefreshProgress={campaignInviteLinkRefresh.progress}
           onOpenPromo={async (promo) => {
             try {
               setPreviewPromo(await promosApi.get(promo.id));

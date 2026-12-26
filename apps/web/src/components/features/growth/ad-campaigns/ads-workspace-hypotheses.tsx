@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps, MouseEventHandler } from "react";
+import type { ComponentProps } from "react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -10,7 +10,6 @@ import { AdHypothesisRowActions } from "@/components/features/growth/ad-campaign
 import {
   adHypothesesApi,
   type AdCampaign,
-  type AdCampaignKpiStatus,
   type AdHypothesis,
   type ExchangeRate,
   type TelegramInviteLink,
@@ -27,6 +26,10 @@ import {
   campaignAttributedCount,
 } from "./ads-workspace-campaign-summary";
 import { displayCampaignTitleWithDate } from "./campaign-display-title";
+import { CampaignListTable, campaignTableRowClass } from "./campaign-list-presentation";
+import { CampaignPerformanceCard, CampaignPerformanceMetrics } from "./campaign-performance-card";
+import { KpiStatusBadge } from "./campaign-kpi-status-badge";
+import { kpiMetricTextClass } from "./campaign-performance-metrics";
 import { SourceChip } from "./ads-workspace-source-chip";
 
 // recharts живёт в этих компонентах: не в начальном чанке.
@@ -43,19 +46,6 @@ type CampaignMoneySettings = NonNullable<
   ComponentProps<typeof MoneyStack>["settings"]
 >;
 
-function kpiMetricTextClass(status?: AdCampaignKpiStatus | null) {
-  if (status === "good") return "text-emerald-300";
-  if (status === "acceptable") return "text-yellow-200";
-  if (status === "bad") return "text-rose-200";
-  return "text-white";
-}
-
-function performanceCardClass(status?: AdCampaignKpiStatus | null) {
-  if (status === "good") return "border-emerald-700/70 bg-emerald-950/20";
-  if (status === "acceptable") return "border-yellow-700/70 bg-yellow-950/20";
-  if (status === "bad") return "border-rose-700/70 bg-rose-950/20";
-  return "border-slate-800 bg-slate-950/40";
-}
 function MemberChip({
   member,
 }: {
@@ -97,49 +87,6 @@ function MemberChip({
     </a>
   );
 }
-function kpiStatusClass(status?: AdCampaignKpiStatus | null) {
-  if (status === "good")
-    return "border-emerald-700 bg-emerald-950/20 text-emerald-200";
-  if (status === "acceptable")
-    return "border-yellow-700 bg-yellow-950/20 text-yellow-200";
-  if (status === "bad") return "border-rose-700 bg-rose-950/20 text-rose-200";
-  return "border-slate-700 bg-slate-950/30 text-slate-300";
-}
-
-function kpiStatusLabel(status?: AdCampaignKpiStatus | null) {
-  if (status === "good") return "KPI hit";
-  if (status === "acceptable") return "KPI ok";
-  if (status === "bad") return "KPI missed";
-  return "KPI unknown";
-}
-
-function kpiStatusTitle(status?: AdCampaignKpiStatus | null) {
-  if (status === "good") return "CPA is inside target KPI range.";
-  if (status === "acceptable") return "CPA is inside acceptable KPI range.";
-  if (status === "bad") return "CPA is inside stop KPI range.";
-  return "KPI range or enough CPA data is missing.";
-}
-
-function KpiStatusBadge({
-  status,
-  onMouseEnter,
-  onMouseLeave,
-}: {
-  status?: AdCampaignKpiStatus | null;
-  onMouseEnter?: MouseEventHandler<HTMLSpanElement>;
-  onMouseLeave?: MouseEventHandler<HTMLSpanElement>;
-}) {
-  return (
-    <span
-      className={`inline-flex rounded border px-2 py-0.5 text-xs ${kpiStatusClass(status)} ${status && status !== "unknown" && onMouseEnter ? "cursor-help" : ""}`}
-      title={kpiStatusTitle(status)}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-    >
-      {kpiStatusLabel(status)}
-    </span>
-  );
-}
 export function HypothesesSection({
   hypotheses,
   loading,
@@ -174,8 +121,7 @@ export function HypothesesSection({
         <EmptyState text="No hypotheses yet." />
       ) : null}
       {hypotheses.length ? (
-        <div className="table-scroll mb-5 w-full rounded-lg border border-neutral-800">
-          <table className="w-full min-w-[880px] table-fixed text-left text-sm">
+        <CampaignListTable tableClassName="w-full min-w-[880px] table-fixed text-left text-sm">
             <thead className="bg-slate-950 text-xs uppercase text-neutral-400">
               <tr>
                 <th className="w-[52%] px-4 py-3 font-medium">Hypothesis</th>
@@ -189,7 +135,7 @@ export function HypothesesSection({
               {hypotheses.map((hypothesis, index) => (
                 <tr
                   key={hypothesis.id}
-                  className={`align-top text-slate-200 transition-colors hover:bg-neutral-900 ${index % 2 ? "bg-neutral-950" : "bg-black"}`}
+                  className={campaignTableRowClass(index)}
                 >
                   <td className="px-4 py-4">
                     <div className="space-y-3">
@@ -246,17 +192,10 @@ export function HypothesesSection({
                     </div>
                   </td>
                   <td className="px-4 py-4">
-                    <div
-                      className={`rounded-xl border p-3 ${performanceCardClass(hypothesis.summary?.kpiStatus)}`}
-                    >
-                      <div className="mb-3 flex items-start justify-between gap-2">
-                        <KpiStatusBadge
-                          status={hypothesis.summary?.kpiStatus}
-                        />
-                      </div>
-                      <div className="grid grid-cols-[minmax(90px,1fr)_minmax(80px,0.75fr)_minmax(80px,0.85fr)] gap-3">
+                    <CampaignPerformanceCard status={hypothesis.summary?.kpiStatus}>
+                      <CampaignPerformanceMetrics>
                         <div>
-                          <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
                             Spend
                           </p>
                           {hypothesis.summary?.displaySpendByCurrency
@@ -279,7 +218,7 @@ export function HypothesesSection({
                           />}
                         </div>
                         <div>
-                          <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
                             Attributed
                           </p>
                           <p
@@ -289,7 +228,7 @@ export function HypothesesSection({
                               hypothesis.summary?.totalAttributedSubscribers,
                             )}
                           </p>
-                          <div className="mt-1 space-y-0.5 text-xs leading-snug text-slate-500">
+                          <div className="mt-0.5 space-y-0.5 text-[11px] leading-snug text-slate-500">
                             <p>
                               Joined{" "}
                               {formatMetric(
@@ -309,7 +248,7 @@ export function HypothesesSection({
                           </div>
                         </div>
                         <div>
-                          <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
                             CPA
                           </p>
                           <NativeMoney
@@ -326,8 +265,11 @@ export function HypothesesSection({
                             className={`font-semibold leading-snug ${kpiMetricTextClass(hypothesis.summary?.kpiStatus)}`}
                           />
                         </div>
+                      </CampaignPerformanceMetrics>
+                      <div className="mt-2">
+                        <KpiStatusBadge status={hypothesis.summary?.kpiStatus} />
                       </div>
-                    </div>
+                    </CampaignPerformanceCard>
                   </td>
                   <td className="px-4 py-4">
                     <div className="flex justify-end">
@@ -343,8 +285,7 @@ export function HypothesesSection({
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </CampaignListTable>
       ) : null}
     </>
   );

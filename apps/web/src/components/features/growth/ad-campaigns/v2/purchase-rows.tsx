@@ -1,9 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "@/components/navigation/link";
 import { useState, type ComponentProps } from "react";
-import { IconAvatar } from "@/components/icons/icon-avatar";
+import { CampaignChannelAvatar, isInteractiveClickTarget } from "../campaign-list-presentation";
 import { Row, StatusPill } from "@/components/ui/v2/primitives";
 import { useDisplayMoneyFormat } from "@/components/ui/use-display-money-format";
 import type { AdCampaign, AdCampaignKpiStatus } from "@/lib/api";
@@ -28,12 +27,10 @@ export const KPI_PILL: Record<AdCampaignKpiStatus, { label: string; tone: "paid"
 };
 
 type Props = Pick<ComponentProps<typeof AdCampaignsTable>,
-  | "campaigns" | "rates" | "moneySettings" | "onEdit" | "onDelete" | "onToggleExclude"
-  | "onRefreshInviteLinks" | "refreshingInviteLinkCampaignId" | "inviteLinkRefreshProgress">;
+  | "campaigns" | "rates" | "moneySettings" | "onEdit" | "onDelete" | "onToggleExclude">;
 
-/** Campaigns as rows: what one subscriber cost on the right, every action under "⋯". */
-export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete, onToggleExclude,
-  onRefreshInviteLinks, refreshingInviteLinkCampaignId, inviteLinkRefreshProgress }: Partial<Props> & { campaigns: AdCampaign[] }) {
+/** Campaigns as rows: subscriber cost on the right and management actions under "⋯". */
+export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete, onToggleExclude }: Partial<Props> & { campaigns: AdCampaign[] }) {
   const t = useCampaignText();
   const i18n = useOptionalI18n();
   const formatMoney = useDisplayMoneyFormat();
@@ -49,18 +46,22 @@ export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete
         const channel = campaign.telegramChannel;
         const date = campaign.placementDate || campaign.startedAt || campaign.createdAt;
         const sources = (campaign.advertisingChannels || []).map((source) => source.title || ("name" in source ? source.name : "")).filter(Boolean);
-        const progress = inviteLinkRefreshProgress?.campaignId === campaign.id ? inviteLinkRefreshProgress : null;
         const caption = [channelName(channel?.title), date && new Date(date).toLocaleDateString(i18n?.locale), ...sources.slice(0, 2),
           campaign.excludeFromAnalytics && t("Excluded"),
           numbers.narrowed && [numbers.narrowed.since && `${t("Counted since")} ${new Date(numbers.narrowed.since).toLocaleDateString(i18n?.locale)}`,
-            `${t("total on links")} ${numbers.narrowed.linkTotal.toLocaleString(i18n?.locale)}`].filter(Boolean).join(", "), progress && `${progress.current}/${progress.total}`];
+            `${t("total on links")} ${numbers.narrowed.linkTotal.toLocaleString(i18n?.locale)}`].filter(Boolean).join(", ")];
         const pill = KPI_PILL[numbers.kpiStatus ?? "unknown"];
         return (
           <div key={campaign.id} id={`campaign-${campaign.id}`} className="flex items-center gap-2 border-b border-neutral-800">
-            <div className="min-w-0 flex-1">
+            <div
+              className="min-w-0 flex-1 cursor-pointer"
+              onClick={(event) => {
+                if (!isInteractiveClickTarget(event.target)) setHistory(campaign);
+              }}
+            >
               <Row
-                avatar={<IconAvatar icon={channel?.presentationIconPresentation} label={channel?.title || campaign.title} size="md" bordered={false} />}
-                title={<Link href={`/ad-campaigns/${campaign.id}`} className="block min-h-6">{displayCampaignTitle(campaign, "local")}</Link>}
+                avatar={<CampaignChannelAvatar campaign={campaign} size="md" />}
+                title={<button type="button" onClick={() => setHistory(campaign)} className="block min-h-6 rounded text-left hover:underline focus-visible:outline">{displayCampaignTitle(campaign, "local")}</button>}
                 caption={caption.filter(Boolean).join(" · ")}
                 amount={<>
                   <div>{price == null ? "—" : formatMoney(price, currency, mode)}</div>
@@ -75,10 +76,6 @@ export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete
               onEdit={onEdit}
               onDelete={onDelete}
               onToggleExclude={onToggleExclude}
-              onOpenHistory={() => setHistory(campaign)}
-              onRefreshInviteLinks={onRefreshInviteLinks}
-              refreshingInviteLinks={refreshingInviteLinkCampaignId === campaign.id}
-              refreshInviteLinksProgress={progress}
             />
           </div>
         );

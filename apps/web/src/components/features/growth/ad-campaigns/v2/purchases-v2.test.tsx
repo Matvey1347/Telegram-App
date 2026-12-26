@@ -15,18 +15,20 @@ const campaign = {
 } as unknown as AdCampaign;
 
 describe("v2 purchases", () => {
-  it("shows the price per subscriber and keeps every old campaign action in the row menu", async () => {
-    const actions = { onEdit: vi.fn(), onDelete: vi.fn(), onToggleExclude: vi.fn(), onRefreshInviteLinks: vi.fn() };
+  it("shows the price per subscriber and keeps editing and exclusion in the row menu", async () => {
+    const actions = { onEdit: vi.fn(), onDelete: vi.fn(), onToggleExclude: vi.fn() };
     renderWithProviders(<PurchaseRows campaigns={[campaign]} rates={[]} {...actions} />);
-    expect(screen.getByRole("link", { name: title })).toHaveAttribute("href", `/ad-campaigns/${run}`);
+    expect(screen.getByRole("button", { name: title })).toBeInTheDocument();
     // 50 USD over 20 joined + 5 pending
     expect(screen.getByText("2 USD")).toBeInTheDocument();
     expect(screen.getByText("50 USD")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: `Actions for ${title}` }));
     const items = within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent);
-    expect(items).toEqual(["Open trend", "Edit campaign", "Refresh invite-link data", "Exclude from analytics", "Delete campaign"]);
+    expect(items).toEqual(["Edit campaign", "Exclude from analytics", "Delete campaign"]);
     await userEvent.click(screen.getByRole("menuitem", { name: "Edit campaign" }));
     expect(actions.onEdit).toHaveBeenCalledWith(campaign);
+    await userEvent.click(screen.getByRole("button", { name: title }));
+    expect(await screen.findByRole("dialog", { name: title })).toBeInTheDocument();
   });
 
   it("shows a dash, not a zero price, without a subscriber, and says when there is no exchange rate", () => {

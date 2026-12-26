@@ -1,6 +1,20 @@
 import type en from "@/i18n/locales/en/ad-sales/common";
 
 const messages = {
+  "ads.campaign_history": "Динамика ссылок кампании",
+  "ads.history_loading": "Загрузка истории кампании…",
+  "ads.history_error": "Не удалось загрузить историю кампании.",
+  "ads.links_breakdown": "Данные по пригласительным ссылкам",
+  "ads.links_count_label": "ссылок",
+  "ads.history_current": "сейчас",
+  "ads.history_peak": "пик",
+  "ads.history_drop": "снижение",
+  "ads.link_history": "История пригласительной ссылки",
+  "ads.history_empty": "Пока нет истории пригласительных ссылок. Данные появятся после синхронизации.",
+  "ads.current_joined": "Подписались сейчас",
+  "ads.peak_attributed": "Пик переходов",
+  "ads.current_attributed": "Переходы сейчас",
+  "ads.current_pending": "Ожидают сейчас",
   "adTracking.title": "Отслеживание кампании",
   "adTracking.back": "Назад к сделке",
   "adTracking.views": "Просмотры",

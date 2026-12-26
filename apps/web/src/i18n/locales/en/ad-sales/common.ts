@@ -1,6 +1,20 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
+  "ads.campaign_history": "Campaign invite-link trend",
+  "ads.history_loading": "Loading campaign history…",
+  "ads.history_error": "Failed to load campaign history.",
+  "ads.links_breakdown": "Invite links breakdown",
+  "ads.links_count_label": "links",
+  "ads.history_current": "current",
+  "ads.history_peak": "peak",
+  "ads.history_drop": "drop",
+  "ads.link_history": "Invite link history",
+  "ads.history_empty": "No invite-link history yet. Run at least one sync after this feature is enabled.",
+  "ads.current_joined": "Current joined",
+  "ads.peak_attributed": "Peak attributed",
+  "ads.current_attributed": "Current attributed",
+  "ads.current_pending": "Current pending",
   "adTracking.title": "Campaign tracking",
   "adTracking.back": "Back to deal",
   "adTracking.views": "Views",
