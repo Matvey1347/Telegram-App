@@ -5,11 +5,36 @@ import { useQuery } from "@tanstack/react-query";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
+import type { TelegramPublicationSlotOccurrencesByChannel } from "@telegram-system/shared";
 import { commonAdSlotOptions } from "../../../common-ad-slot-options";
 
 const DAY = 86_400_000;
 type Slot = { channelId: string; date: string; time: string };
 export type SlotOption = { time: string; taken: boolean; title: string };
+
+/** How far ahead the nearest slot for a mutual promotion is looked for; read in one request. */
+const DAYS_AHEAD = 14;
+
+/** The nearest slot kept for mutual promotion that is free in every chosen channel. A channel without slots does not hold it back. */
+export function nearestVpSlot(byChannel: TelegramPublicationSlotOccurrencesByChannel, timezone: string) {
+  const channels = Object.values(byChannel).map((items) => items.filter(({ kind }) => kind === "AD")).filter((items) => items.length);
+  const at = [...new Set(channels.flat().filter(({ forVp }) => forVp).map(({ scheduledAt }) => scheduledAt))].sort()
+    .find((instant) => channels.every((items) => items.some((item) => item.scheduledAt === instant && item.state === "AVAILABLE" && !item.adSold)));
+  return at ? { date: channelLocalDateKey(at, timezone), time: channelLocalTime(at, timezone) } : undefined;
+}
+
+export function useNearestVpSlot(channelIds: readonly string[], timezone: string, enabled: boolean) {
+  const ids = useMemo(() => [...channelIds].sort(), [channelIds]);
+  const today = Date.parse(channelLocalDateKey(new Date(), timezone));
+  const range = { from: new Date(today - DAY).toISOString(), to: new Date(today + (DAYS_AHEAD + 1) * DAY).toISOString() };
+  const query = useQuery({
+    queryKey: telegramPublicationScheduleKeys.occurrencesByChannels(ids, range),
+    queryFn: () => telegramPublicationSchedulesApi.occurrencesByChannels(ids, range),
+    enabled: enabled && ids.length > 0,
+    staleTime: 60_000,
+  });
+  return { slot: enabled && query.data ? nearestVpSlot(query.data, timezone) : undefined, loading: query.isLoading };
+}
 
 /** Advertising slots of the chosen channels, shown in the workspace time zone the promotion is saved in. */
 export function usePromotionSlots(channelIds: readonly string[], dates: readonly string[], timezone: string) {
@@ -51,6 +76,8 @@ export function usePromotionSlots(channelIds: readonly string[], dates: readonly
     retry: () => void query.refetch(),
     /** Who already stands on one of these exact slots. */
     takenAt,
+    /** Times kept for mutual promotion. */
+    vpTimes: new Set(Object.values(local).flat().filter(({ forVp }) => forVp).map(({ time }) => time)),
   };
 }
 

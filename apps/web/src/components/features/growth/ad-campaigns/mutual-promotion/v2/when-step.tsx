@@ -14,7 +14,7 @@ import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { zoneLabel } from "@/lib/zone-label";
 import { ChannelDifferences } from "./channel-differences";
 import { changeChannel, commonFormat, commonFormats, commonTime, dayHoldsWork, everyTimeChosen, exitSlots, followingSlots, publications, toggleDay, withDay, withFormat, withTime, type Exits } from "./exits";
-import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
+import { isPastSlot, useNearestVpSlot, usePromotionSlots } from "./use-promotion-slots";
 import { SlotChips, useCopy, Warning } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
 
@@ -34,7 +34,7 @@ export function dayLabel(date: string, locale: string, today = "") {
   return `${weekday[0].toUpperCase()}${weekday.slice(1)} ${part({ day: "numeric", ...(near ? {} : { month: "short" }) })}`;
 }
 
-export function WhenStep({ exits, onChange, channels, products, timezone, repeatable, suggestTime, onSuggest, onTimeChosen }: {
+export function WhenStep({ exits, onChange, channels, products, timezone, repeatable, suggestTime, suggestDay = false, onSuggest, onTimeChosen, onDayChosen }: {
   exits: Exits;
   onChange: (exits: Exits) => void;
   channels: readonly TelegramChannel[];
@@ -44,8 +44,11 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   repeatable: boolean;
   /** Nobody chose the time yet: it follows the last slot that is free on the chosen days. */
   suggestTime: boolean;
+  /** Nobody chose the day either: a mutual promotion starts on the nearest free slot kept for it. */
+  suggestDay?: boolean;
   onSuggest: (exits: Exits) => void;
   onTimeChosen: () => void;
+  onDayChosen?: () => void;
 }) {
   const i18n = useOptionalI18n();
   const copy = useCopy(), { say, locale } = copy;
@@ -68,11 +71,17 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   const formats = commonFormats(exits.publisherIds, products), format = commonFormat(exits, products);
   const product = Object.values(products).flat().find(({ name }) => name === format);
   const kept = product?.deleteAfterHours ?? product?.feedDurationHours;
-  const suggested = suggestTime && !everyTimeChosen(exits) ? free.at(-1) : undefined;
-  useEffect(() => { if (suggested && suggested !== time) onSuggest(withTime(exits, suggested)); });
-  const chooseTime = (next: string) => { onTimeChosen(); onChange(withTime(exits, next)); };
+  const nearest = useNearestVpSlot(exits.publisherIds, timezone, repeatable && suggestDay);
+  const vpTime = repeatable ? free.find((option) => slots.vpTimes.has(option)) : undefined;
+  const suggested = suggestTime && !nearest.loading && !everyTimeChosen(exits)
+    ? nearest.slot ?? { date: exits.date, time: vpTime ?? free.at(-1) ?? time } : undefined;
+  useEffect(() => {
+    if (suggested && (suggested.time !== time || suggested.date !== exits.date)) onSuggest(withTime(suggested.date === exits.date ? exits : withDay(exits, suggested.date), suggested.time));
+  });
+  const chooseTime = (next: string) => { onTimeChosen(); onDayChosen?.(); onChange(withTime(exits, next)); };
   const change = (date: string) => {
     setLeaving("");
+    onDayChosen?.();
     onChange(repeatable ? toggleDay(exits, date, newId()) : withDay(exits, date));
   };
   // Tapping the same day again keeps the question: only its own button erases.

@@ -139,7 +139,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
     content: <ChannelPicker channels={channels} networks={networks} value={exits.publisherIds} exclude={targetIds} onChange={act(setPublishers)} />,
   };
   const whenStep = <WhenStep exits={exits} onChange={change} channels={channels} products={products} timezone={timezone} repeatable={direct}
-    suggestTime={form.timeOpen} onSuggest={setExits} onTimeChosen={form.closeTime} />;
+    suggestTime={form.timeOpen} suggestDay={form.timeOpen && form.dayOpen} onSuggest={setExits} onTimeChosen={form.closeTime} onDayChosen={form.closeDay} />;
   const when: WindowStep = { id: "when", question: say("Когда выйдет?", "When does it go out?"), review: review.when, validate: checkWhen, content: whenStep };
   const their: WindowStep = {
     id: "their", question: say("Что продвигаем?", "What do we advertise?"),
