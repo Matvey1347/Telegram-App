@@ -62,7 +62,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
   const paid = deals.filter(paidBefore), chosen = summary.chosen;
   const state = pay.failed ? t("adSale.paymentError") : pay.loading ? t("common.loading") : !pay.clients.length ? t("newSale.pay.noDeals") : "";
 
-  if (!choosingDraft && !pay.failed && !pay.loading && !pay.clients.length) {
+  if (!choosingDraft && !pay.dirty && !pay.failed && !pay.loading && !pay.clients.length) {
     return <Modal open title={t("adSale.payLeads")} onClose={onClose}>
       <p role="status" className="py-6 text-center text-[15px] text-neutral-500">{t("newSale.pay.noDeals")}</p>
     </Modal>;
