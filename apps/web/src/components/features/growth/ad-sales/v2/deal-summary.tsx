@@ -133,7 +133,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       ]} />
       <ReviewCard title={t("newSale.card.when")} action={edit} onOpen={opens("when")} rows={[
         [t("newSale.outings"), outings.length > 4 ? withIcon(CalendarClock, counted(i18n, "placements", shown.length)) : lines(outings.map((item) => withIcon(CalendarClock, item, item)))],
-        ...(active.length === 1 ? [[d("dealCard.summary.now"), placementStateText(shown[0], now, ru)] as const]
+        ...(active.length === 1 ? [[d("dealCard.summary.now"), placementStateText(shown[0], now, ru, true)] as const]
           : told ? [[d("dealCard.summary.now"), told] as const] : []),
       ]} />
     </>}

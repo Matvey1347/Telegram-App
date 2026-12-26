@@ -119,6 +119,19 @@ it.each([
   expect(read()).not.toContain("забронировано");
 });
 
+it.each([
+  ["a run marked as missed without a post, its time passed", { status: "MISSED", scheduledAt: "2020-03-01T10:00:00.000Z" }, "не вышло", "not published"],
+  ["a run marked as missed without a post, its time ahead", { status: "MISSED" }, "не вышло", "not published"],
+  ["a post that stays in the channel", { status: "PUBLISHED", publishedAt: "2020-03-01T10:00:00.000Z", telegramPostId: "t" }, "опубликовано, без удаления", "published, stays in the channel"],
+])("tells the state of the only placement: %s", (_, state, ru, en) => {
+  const sale = { ...deal, placements: [{ ...placement, ...state }] } as unknown as TelegramAdSale;
+  const { unmount } = open("ru", sale);
+  expect([...review("Когда").children].map((row) => row.textContent)).toContain(`Сейчас${ru}`);
+  unmount();
+  open("en", sale);
+  expect([...review("When").children].map((row) => row.textContent)).toContain(`Now${en}`);
+});
+
 it("has no «Сейчас» while every one of several placements is only booked", () => {
   open("ru", { ...deal, placements: [placement, { ...placement, id: "q" }] } as unknown as TelegramAdSale);
   expect(review("Когда")).toHaveTextContent("Выход");

@@ -160,7 +160,8 @@ describe("placement steps", () => {
     expect(booked()).toBeNull();
     unmount();
     show(placementView(missed, part));
-    expect(screen.getByText("not published")).toBeInTheDocument();
+    // The line and the pill say the same.
+    expect(screen.getAllByText("not published")).toHaveLength(2);
   });
 
   it.each(["where", "when", "post"] as const)("does not say «booked» in the list of the «%s» step", (part) => {

@@ -34,6 +34,9 @@ const isDeleted = (placement: Placement) =>
 export const hasFailed = (placement: Placement) =>
   !placement.publishedAt && Boolean(placement.managedPost?.status === "FAILED" || placement.managedPost?.lastError);
 
+/** Marked as not gone out, with a post or without one, whatever its date is. */
+const isMissed = (placement: Placement) => placement.status === "MISSED" && !placement.publishedAt;
+
 /** The run the line is about: today's one for a deal under "Today", else the first. */
 export function shownPlacement(sale: TelegramAdSaleListItem, group: DealGroup, now: number): Placement | undefined {
   const active = activePlacements(sale);
@@ -48,7 +51,7 @@ export function hasRunningSpan(sales: TelegramAdSaleListItem[], now: number) {
     const active = activePlacements(sale);
     if (active.length !== 1) return false;
     const [only] = active;
-    if (isDeleted(only) || hasFailed(only)) return false;
+    if (isDeleted(only) || hasFailed(only) || isMissed(only)) return false;
     const next = only.publishedAt ? only.plannedDeleteAt : only.scheduledAt;
     return Boolean(next) && new Date(next!).getTime() > now;
   });
@@ -63,8 +66,8 @@ function span(ms: number, ru: boolean) {
   return hours ? `${hours} ${h}${minutes % 60 ? ` ${minutes % 60} ${m}` : ""}` : `${minutes} ${m}`;
 }
 
-/** Where a single placement stands, in the prototype's words. */
-export function placementStateText(placement: Placement, now: number, ru: boolean) {
+/** Where a single placement stands, in the prototype's words. `alone`: no pill next to it says that the post is out. */
+export function placementStateText(placement: Placement, now: number, ru: boolean, alone = false) {
   const say = (en: string, russian: string) => (ru ? russian : en);
   if (isDeleted(placement)) {
     return say("deleted automatically", "удалён автоматически");
@@ -72,15 +75,15 @@ export function placementStateText(placement: Placement, now: number, ru: boolea
   if (hasFailed(placement)) {
     return say("publication failed", "публикация не удалась");
   }
+  if (isMissed(placement)) return say("not published", "не вышло");
   const post = hasLinkedPlacementPost(placement);
-  if (post && placement.status === "MISSED" && !placement.publishedAt) return say("not published", "не вышло");
   const until = new Date(placement.scheduledAt).getTime() - now;
   if (!placement.publishedAt && until > 0) {
     return `${post ? say("publishes in", "выйдет через") : say("starts in", "начнётся через")} ${span(until, ru)}`;
   }
   if (!post) return say("time passed without a post", "время прошло, поста не было");
   if (!placement.publishedAt) return say("publication pending", "ждёт публикации");
-  if (!placement.plannedDeleteAt) return say("stays in the channel", "без удаления");
+  if (!placement.plannedDeleteAt) return alone ? say("published, stays in the channel", "опубликовано, без удаления") : say("stays in the channel", "без удаления");
   const left = new Date(placement.plannedDeleteAt).getTime() - now;
   return left > 0 ? `${say("deletes in", "удалится через")} ${span(left, ru)}` : say("deletion pending", "ждёт удаления");
 }
