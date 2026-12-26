@@ -28,8 +28,9 @@ describe("choosing which channel of ours it is", () => {
     vi.resetAllMocks();
     rights(true);
     api.listAdvertiserChannelOptions.mockResolvedValue([
+      { id: "place-3", title: "Zoo", username: null, canManageInviteLinks: true },
       { id: "place-1", title: "🍳 Cooking", username: "cooking", canManageInviteLinks: true },
-      { id: "place-2", title: "Travel", username: null, canManageInviteLinks: false },
+      { id: "place-2", title: "Travel", username: "travel", canManageInviteLinks: false },
     ]);
     api.chooseAdvertiserChannel.mockResolvedValue(channel({ chosen: true }));
   });
@@ -41,7 +42,9 @@ describe("choosing which channel of ours it is", () => {
     await press("Choose the channel");
     await waitFor(() => expect(api.listAdvertiserChannelOptions).toHaveBeenCalledWith("client-1"));
     await press(/Which channel is it: Closed/);
-    expect(await screen.findByText(/no right to links/)).toBeInTheDocument();
+    expect(await screen.findByText("no links · @travel")).toBeInTheDocument();
+    const [cooking, zoo] = ["Cooking", "Zoo"].map((name) => screen.getByText(name));
+    expect(cooking.compareDocumentPosition(zoo)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.queryByText(/🍳/)).toBeNull();
     fireEvent.click(screen.getByText("Cooking"));
     await waitFor(() => expect(api.chooseAdvertiserChannel).toHaveBeenCalledWith("client-1", "channel-1", "place-1"));

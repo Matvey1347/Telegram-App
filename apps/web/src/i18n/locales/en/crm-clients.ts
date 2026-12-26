@@ -150,7 +150,7 @@ const crmClients = {
   "crmClients.channels.chooseFor": "Which channel is it: {name}",
   "crmClients.channels.chooseHint": "Channels where an account or bot of ours is an admin. Your own Nexeloq channels are not here.",
   "crmClients.channels.noOptions": "No such channels",
-  "crmClients.channels.noLinkRight": "no right to links",
+  "crmClients.channels.noLinkRight": "no links",
   "crmClients.channels.optionsFailed": "Could not load the channels. Close this and try again.",
   "crmClients.channels.taken": "The client already has this channel, perhaps in the archive.",
   "crmClients.channels.checkName": "This is the name on the invite page: correct it if needed and add the channel.",

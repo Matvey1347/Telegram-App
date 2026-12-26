@@ -150,7 +150,7 @@ const crmClients = {
   "crmClients.channels.chooseFor": "Какой это канал: {name}",
   "crmClients.channels.chooseHint": "Здесь каналы, где наш аккаунт или бот админ. Своих каналов Nexeloq тут нет.",
   "crmClients.channels.noOptions": "Таких каналов нет",
-  "crmClients.channels.noLinkRight": "нет права на ссылки",
+  "crmClients.channels.noLinkRight": "без ссылок",
   "crmClients.channels.optionsFailed": "Не удалось загрузить каналы. Закройте и попробуйте ещё раз.",
   "crmClients.channels.taken": "Этот канал уже есть у клиента, возможно в архиве.",
   "crmClients.channels.checkName": "Это имя со страницы приглашения: поправьте, если нужно, и добавьте канал.",

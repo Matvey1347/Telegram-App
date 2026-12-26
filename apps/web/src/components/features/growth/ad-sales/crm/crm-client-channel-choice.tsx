@@ -60,9 +60,10 @@ function Choice({ channel: { id, advertiserId, title, chosen } }: { channel: Tel
             value: option.id,
             label: name,
             icon: <StepAvatar channel size="sm" name={name} />,
-            meta: [option.username ? `@${option.username}` : null, option.canManageInviteLinks ? null : t("crmClients.channels.noLinkRight")].filter(Boolean).join(" · ") || undefined,
+            // What does not fit is cut at the end, so the warning goes first.
+            meta: [option.canManageInviteLinks ? null : t("crmClients.channels.noLinkRight"), option.username ? `@${option.username}` : null].filter(Boolean).join(" · ") || undefined,
           };
-        })}
+        }).sort((a, b) => a.label.localeCompare(b.label))}
       />
       <p className="text-xs text-neutral-500">{t("crmClients.channels.chooseHint")}</p>
       {options.isError ? <p role="alert" className="text-xs text-amber-200">{t("crmClients.channels.optionsFailed")}</p> : null}
