@@ -235,6 +235,7 @@ export class TelegramManagedPostDeletionService {
         continue;
       }
       const previousStatus = post.status;
+      let cancellationAcknowledged = false;
       try {
         await assertNoScheduledLinkDependants(
           this.prisma,
@@ -251,6 +252,7 @@ export class TelegramManagedPostDeletionService {
               workspaceId,
               post,
             );
+          cancellationAcknowledged = Boolean(cancellation);
         }
         let warning: string | null = null;
         if (
@@ -302,13 +304,13 @@ export class TelegramManagedPostDeletionService {
             {
               postId: post.id,
               title: post.title,
-              index: index + 1,
+              index,
               total,
               previousStatus,
               newStatus: TelegramManagedPostStatus.DRAFT,
               action: 'FAILED',
               success: false,
-              message: `Post ${index + 1}/${total} returned to draft. ${warning}`,
+              message: `Post ${index}/${total} returned to draft. ${warning}`,
               error: warning,
               errorCode: 'TELEGRAM_POST_PUBLISH_FAILED',
             },
@@ -359,8 +361,11 @@ export class TelegramManagedPostDeletionService {
           onProgress,
         );
       } catch (error) {
-        const message =
+        const detail =
           error instanceof Error ? error.message : 'Could not delete post';
+        const message = cancellationAcknowledged
+          ? `Telegram cancellation was acknowledged; reconcile the post before retrying. ${detail}`
+          : detail;
         await this.appendBulkResult(
           results,
           {

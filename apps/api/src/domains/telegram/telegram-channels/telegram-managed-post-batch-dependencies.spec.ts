@@ -125,7 +125,10 @@ it('keeps a cancelled target as a draft when a dependent appears during cancella
   });
   expect(result.results[0]).toMatchObject({
     success: false,
+    index: 1,
+    total: 1,
     newStatus: 'DRAFT',
+    message: expect.stringMatching(/^Post 1\/1 returned to draft\./),
     error: expect.stringContaining('Source'),
   });
   expect(h.rows[0].status).toBe('DRAFT');
@@ -150,7 +153,9 @@ it('does not report a draft if the acknowledged cancellation no longer matches t
   expect(result.results[0]).toMatchObject({
     success: false,
     newStatus: 'SCHEDULED',
-    error: expect.stringContaining('reconcile'),
+    error: expect.stringContaining(
+      'Telegram cancellation was acknowledged; reconcile the post before retrying.',
+    ),
   });
   expect(h.order).not.toContain('target');
 });
