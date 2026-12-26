@@ -135,9 +135,10 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     setPayingFrom(view);
     onView("payment-new");
   };
-  // One recorded payment closes a regular deal, whatever its currency: only leads are paid in parts.
-  const canRecord = Boolean(overview.onCreatePayment) && sale.status !== "CANCELLED" && !overview.freeDeal && 
-    (figures.leads || !(figures.received > 0 || figures.foreign.length));
+  // A new leads deal can receive its first payment even before its total is known.
+  const hasReceipt = figures.received > 0 || figures.foreign.length > 0;
+  const canRecord = Boolean(overview.onCreatePayment) && sale.status !== "CANCELLED" && !overview.freeDeal &&
+    (!hasReceipt || figures.leads && !sale.financeSkipped && (figures.outstanding === null || figures.outstanding > 0));
   const pay = figures.owed && (payLeads || canRecord) && <Button className="w-full" onClick={payLeads ? () => exit("pay-leads") : newPayment}>
     {t(payLeads ? "dealCard.pay.leads" : "dealCard.pay.record")}
   </Button>;
