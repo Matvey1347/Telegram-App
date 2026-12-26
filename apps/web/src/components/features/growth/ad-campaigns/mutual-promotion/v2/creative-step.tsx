@@ -1,5 +1,6 @@
 "use client";
 
+import { channelName } from "@/lib/channel-name";
 import { Check, ChevronDown, ChevronRight, Clock, Eye, Link2, Pencil, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { CrossPromotionTargetInput, TelegramSystemBotPostDraft } from "@telegram-system/shared";
@@ -97,7 +98,7 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
       {(publishers.length > 1 || separate(target).length > 0) && <Fold open={separate(target).length > 0} title={say("Своя ссылка для каждого канала", "A separate link per channel")}>
         {publishers.map((publisher) => {
           const unique = target.publisherInviteLinks?.[publisher.id];
-          return <PickRow key={publisher.id} title={publisher.title} caption={unique?.url ?? say("общая ссылка", "shared link")}
+          return <PickRow key={publisher.id} title={channelName(publisher.title)} caption={unique?.url ?? say("общая ссылка", "shared link")}
             right={<span className="text-sm text-blue-300">{unique ? say("Убрать", "Remove") : say("Создать", "Create")}</span>}
             onClick={() => {
               if (!unique) return setCreating([{ channel, key: `${channel.id}|${publisher.id}` }]);
@@ -113,11 +114,11 @@ export function CreativeStep({ targets, channels, publishers, sources, own, bot,
     if (!channel) return null;
     const chosen = sources[channel.id]?.link, name = postName(target), picksPost = !onePost || index === 0;
     if (folded && open !== channel.id) return <PickRow key={channel.id} aria-expanded={false} left={<Avatar channel name={channel.title} photoUrl={channel.photoUrl} />}
-      title={channel.title} caption={<>{picksPost && <>{name || (target.promoId === null ? say("пост позже", "post later") : <em className={styles.miss}>{say("выбери пост", "choose a post")}</em>)}<br /></>}
+      title={channelName(channel.title)} caption={<>{picksPost && <>{name || (target.promoId === null ? say("пост позже", "post later") : <em className={styles.miss}>{say("выбери пост", "choose a post")}</em>)}<br /></>}
         {sharedUnused(target) ? say("свои ссылки каналов", "separate links") : chosen?.name ?? <em className={styles.miss}>{say("нет ссылки", "no link")}</em>}</>}
       right={<ChevronDown size={18} />} onClick={() => setOpen(channel.id)} />;
     return <section key={channel.id} className={folded ? styles.fold : styles.section}>
-      <header><Avatar channel small name={channel.title} photoUrl={channel.photoUrl} /><b>{channel.title}</b>
+      <header><Avatar channel small name={channel.title} photoUrl={channel.photoUrl} /><b>{channelName(channel.title)}</b>
         {folded && <button type="button" className={shared.link} aria-expanded onClick={() => setOpen("")}>{say("Свернуть", "Collapse")}</button>}</header>
       {picksPost && cards(target, channel)}
       {link(target, channel)}

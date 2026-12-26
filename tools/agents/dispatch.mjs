@@ -15,7 +15,8 @@ import { BUDGET, STOP_MESSAGE, staleThreads } from "./thread-budget.mjs";
 import { coordinatorContext, withoutCaller } from "./coordinator-context.mjs";
 import { requestHandoffs } from "./coordinator-handoff.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { collect } from "./usage-collect.mjs";
+import { collect, readConfig } from "./usage-collect.mjs";
+import { weeklyPace } from "./limits-policy.mjs";
 import { join } from "node:path";
 
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
@@ -32,6 +33,7 @@ export const LIMITS = { total: 36, verify: 14, finish: 8, groshlyMin: 2, cooldow
 // mentions these words in a third of all tasks) and trivial tasks go to the
 // cheapest tier. Sol is never chosen here; the router keeps it as last resort.
 export const isCritical = (task) => /публикац|расписан|финанс|миграц|деньг/i.test(task.title ?? "");
+export const criticalArgs = (task) => isCritical(task) ? ["--critical"] : [];
 // Owner 2026-12-15 (ENGINEERING_RULES.md#acceptance-local-first): prod acceptance
 // only for these classes; everything else closes after local acceptance and a smoke check.
 export const needsProdAcceptance = (task) =>
@@ -47,7 +49,8 @@ export const tierFor = (lane, task, critical = isCritical(task), attempts = 0) =
 // Codex (stronger tier, see tierFor), the second retry goes to Claude.
 // Owner 2026-12-22: the Claude weekly limit is doubled and resets by 25.12, so use it up first.
 export const CLAUDE_BURN_UNTIL = Date.parse("2026-12-25T00:00:00Z");
-export const preferFor = (index, critical, attempts = 0, now = Date.now()) => (now < CLAUDE_BURN_UNTIL || attempts >= 2 || (attempts === 0 && !critical && index % 4 === 0) ? ["--prefer", "claude"] : []);
+export const preferFor = (index, critical, attempts = 0, now = Date.now(), pace = null) =>
+  ((!critical && pace && pace.usedPct < pace.allowedPct - pace.slackPct) || now < CLAUDE_BURN_UNTIL || attempts >= 2 || (attempts === 0 && !critical && index % 4 === 0) ? ["--prefer", "claude"] : []);
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
@@ -140,7 +143,7 @@ function sh(cmd, args, opts = {}) {
 // Whole known lines only: an error that merely mentions such a phrase stays.
 const NOTICE = new RegExp([/^over budget #\d+ /, /^tasks not read \(.*\); budget flags skipped$/, /^tasks: skipped \S+\.md: /,
   /^tasks: \S+ not found, using /, /^Quota collection failed; using last saved/, /^starting on \S+ \S+ \(/, /^ {2}\S+ not used: /,
-  /^ {2}\S+: weekly quota unknown; provider will check availability$/, /^ {2}.+, trying the next model$/].map((r) => r.source).join("|"));
+  /^ {2}\S+: weekly quota unknown; provider will check availability$/, /^ {2}Claude: недельный темп /, /^ {2}.+, trying the next model$/].map((r) => r.source).join("|"));
 const SECRET_FIELD = /((?:token|secret|password|passwd|api[_-]?key|authorization|credential|cookie)s?["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"?|'[^']*'?|(?:(?:Bearer|Basic)\s+)?[^\s"',;&}]+)/gi;
 const oneLine = (text) => String(text)
   .replace(/(:\/\/)[^\s/@]+@/g, "$1[redacted]@").replace(/(:\/\/[^\s?#"']+[?#])[^\s"']+/g, "$1[redacted]").replace(SECRET_FIELD, "$1[redacted]")
@@ -159,7 +162,7 @@ function failureReason(e) {
   if (line) return oneLine(line);
   if (e.status == null) return oneLine(e.message);
   // Only notices were printed: the last one may still explain the exit.
-  const last = String(e.stderr ?? "").split("\n").filter((l) => l.trim() && !/^over budget #/.test(l)).at(-1);
+  const last = String(e.stderr ?? "").split("\n").filter((l) => l.trim() && !/^over budget #/.test(l) && !/^ {2}Claude: недельный темп /.test(l)).at(-1);
   return oneLine(`delegate exit code ${e.status}${last ? `: ${last}` : ", no error text"}`);
 }
 
@@ -173,6 +176,7 @@ export function launchOutcome(run) {
     return parsed.threadId && !parsed.error ? { started: true, threadId: parsed.threadId } : { started: false, reason: "no-thread" };
   } catch (e) {
     if (e.status === 75) return { started: false, reason: "limits" };
+    if (e.status === 76) return { started: false, reason: "pace" };
     return { started: false, reason: failureReason(e) };
   }
 }
@@ -195,6 +199,7 @@ export function launchAll({ launch, state, start, save, now = Date.now, warn = c
     try { outcome = start({ lane, task, index, attempts: state[`n:${entry}`] ?? 0 }); } catch (e) { outcome = { started: false, reason: oneLine(e.message) }; }
     if (!outcome.started) warn(`${new Date(now()).toISOString()} launch ${entry} not started: ${outcome.reason}`);
     if (outcome.reason === "limits") return { planned, started, reason: "limits" };
+    if (outcome.reason === "pace") continue;
     if (outcome.started) {
       state[entry] = now();
       state[`n:${entry}`] = (state[`n:${entry}`] ?? 0) + 1;
@@ -219,10 +224,10 @@ function passUsage(tasks) {
     const file = join(STATE_DIR, "dispatch-usage.json");
     writeFileSync(file, JSON.stringify(usage), { mode: 0o600 });
     for (const flag of overBudget(tasks, usage.perTask)) console.error(`over budget #${flag.id} ${flag.title}: ${flag.reason}`);
-    return ["--usage-base", file];
+    return { args: ["--usage-base", file], usage };
   } catch (e) {
     console.error(`usage not read for the pass: ${oneLine(e.message)}`);
-    return [];
+    return { args: [], usage: null };
   }
 }
 
@@ -324,7 +329,8 @@ async function tickUnlocked({ dryRun = false } = {}) {
   }
   const verdict = plan({ tasks, threads, prs, state, load: loadavg()[0], freeMemPct: freeMemPct() });
   const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
-  const usageArgs = !dryRun && verdict.launch.length ? passUsage(tasks) : [];
+  const pass = !dryRun && verdict.launch.length ? passUsage(tasks) : { args: [], usage: null };
+  const pace = weeklyPace(readConfig().accounts?.claude?.pace, pass.usage?.accounts?.find(a => a.id === "claude"));
   const briefs = join(STATE_DIR, "briefs");
   const start = ({ lane, task, index, attempts }) => {
     mkdirSync(briefs, { recursive: true });
@@ -332,16 +338,16 @@ async function tickUnlocked({ dryRun = false } = {}) {
     writeFileSync(file, brief(lane, task, sha, attempts));
     const critical = isCritical(task);
     const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical, attempts),
-      ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical, attempts),
+      ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...criticalArgs(task), ...preferFor(index, critical, attempts, Date.now(), pace),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
-      "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file, ...usageArgs];
+      "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file, ...pass.args];
     return launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));
   };
   const all = verdict.launch.map(({ lane, task }) => `${lane}:${task.id}`);
-  const pass = dryRun ? { planned: all, started: all, reason: verdict.reason }
+  const outcome = dryRun ? { planned: all, started: all, reason: verdict.reason }
     : launchAll({ launch: verdict.launch, state, start, save: (s) => saveState(STATE, s) });
-  const reason = verdict.launch.length ? pass.reason : verdict.reason;
-  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, handoffs, planned: pass.planned, launched: pass.started }));
+  const reason = verdict.launch.length ? outcome.reason : verdict.reason;
+  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, handoffs, planned: outcome.planned, launched: outcome.started }));
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {

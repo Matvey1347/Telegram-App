@@ -1,6 +1,9 @@
 import workspaceSettings from "./workspace-settings";
 import workspaceRoles from "./workspace-roles";
 import channelWindows from "./channel-windows";
+import botAds from "./bot-ads";
+import botFinance from "./bot-finance";
+import botPanel from "./bot-panel";
 import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
@@ -23,6 +26,9 @@ const common = {
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
   ...channelWindows,
+  ...botAds,
+  ...botFinance,
+  ...botPanel,
   ...botsV2,
   ...channelsV2,
   "adSale.belowReceived": "Сумма меньше уже полученного — сначала измените поступление.",
@@ -661,6 +667,10 @@ const common = {
     "Этого ВП больше нет.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "Этот ВП сейчас изменяется. Повторите через минуту.",
+  "telegramPosts.errors.crossPromotionPendingClosed":
+    "Этот выход уже добавлен или снят. Обновите страницу, чтобы увидеть, что сейчас в ВП.",
+  "telegramPosts.errors.crossPromotionPendingNotFound":
+    "Этого выхода больше нет в ВП. Обновите страницу и проверьте список выходов.",
   "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
     "Не удалось подтвердить удаление в Telegram. ВП сохранён, повторите попытку.",
   "telegramPosts.errors.crossPromotionPlanCancelled":

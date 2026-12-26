@@ -52,6 +52,23 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
+  it("inside another window only shows the day and acts on it", () => {
+    vi.setSystemTime(new Date(at("06:00")));
+    const pick = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}><DayBoard dayAction={(day, name) => <button onClick={() => pick(day)}>Pick {name}</button>} calendar={{
+      now: new Date(at("06:00")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }], postableChannels: [{ id: "city" }],
+      items: calendarItems({ placements: [ad()], publications: [post("morning", "10:34")] }), slots: { city: [slot("12:00"), slot("09:00", "AVAILABLE", 23)] },
+    } as unknown as DayCalendar} /></QueryClientProvider>);
+    expect(screen.getByRole("img", { name: /^City, 10:04, Ad Anna Kim/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "City, 10:34, post morning" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 12:00: free" })).toBeDisabled();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Full week" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Wed 23" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pick Wed 23" }));
+    expect(pick).toHaveBeenCalledWith("2026-12-23");
+  });
+
   it("shows the posts at once and narrows to ads only when asked", () => {
     show({}, undefined, undefined, "as is");
     expect(screen.getByRole("button", { name: "City, 10:34, post morning" })).toBeInTheDocument();
@@ -314,19 +331,18 @@ describe("day board", () => {
       expect.stringMatching(/^\/ad-sales\/sales\?create-new=sale&create-channel=city&create-at=2026-12-22T18%3A30/),
       expect.stringMatching(/create-new=mutual-promotion&create-channel=city/),
       expect.stringMatching(/create-new=own-channels&create-channel=city/),
-      expect.stringMatching(/^\/telegram-posts\/city\/editor\?create-channel=city/),
     ]);
+    // A post is placed in a window over the board, so its row is not a link.
+    expect(within(sheet).getByRole("button", { name: "navigation.create.post" })).toBeInTheDocument();
   });
 
-  it("opens the sale of a free slot over the main page, with its channel and time, and keeps the post a page", async () => {
+  it("opens the sale of a free slot over the main page, with its channel and time; no row leaves the page", async () => {
     window.history.replaceState(null, "", "/new");
     show({}, undefined, undefined, "ads", true);
     fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
     const sheet = screen.getByRole("dialog", { name: "today, 18:30" });
-    expect(within(sheet).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      expect.stringMatching(/^\/telegram-posts\/city\/editor\?create-channel=city/),
-    ]);
-    expect(within(sheet).getByRole("button", { name: "navigation.create.mutual" })).toBeVisible();
+    expect(within(sheet).queryAllByRole("link")).toEqual([]);
+    for (const kind of ["mutual", "post"]) expect(within(sheet).getByRole("button", { name: `navigation.create.${kind}` })).toBeVisible();
     fireEvent.click(within(sheet).getByRole("button", { name: "navigation.create.sale" }));
     expect(await screen.findByRole("dialog", { name: "window sale" })).toHaveTextContent("city 2026-12-22T18:30:00.000Z");
     expect(window.location.pathname).toBe("/new");
@@ -662,4 +678,13 @@ it("checks the clock when a slot of the week is pressed and keeps both 03:30 of 
   // The week stays open and says it itself; the choice of what to create does not open.
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(week.getByRole("alert")).toHaveTextContent("03:30 has already passed");
+});
+
+it("opens the post window of a free slot over the board instead of leaving the page", () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "City, 12:00: free" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "today, 12:00" })).getByRole("button", { name: "navigation.create.post" }));
+  expect(screen.getByText("Post: today, 12:00")).toBeInTheDocument();
 });

@@ -3,7 +3,7 @@ id: 9994
 title: "Деньги v2: формы счёта и категории на языке интерфейса"
 project: nexeloq
 stage: 2
-status: queued
+status: accepting
 order: 9
 depends: []
 links:

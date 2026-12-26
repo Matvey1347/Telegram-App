@@ -26,6 +26,9 @@ these words in tasks, tests and code. Format: `docs/agents/domain.md`.
 - **Leads creative (креатив для заливов)**: a promo of the «Заливы» category
   (`isLeads`); it has a type from the workspace's own list or is pinned to one
   CRM client, and only that client may be sold it.
+- **Канал клиента (client channel)**: a channel the CRM client advertises
+  (`TelegramAdvertiserChannel`), mostly private and not ours; any number of
+  the client's links lead to it.
 - **Groshly**: the consumer finance product (`products/finance`), separate
   from internal Nexeloq finance (`apps/api/src/domains/finance`).
 - **Задача (task)**: a file in `tasks/`, the unit of queued work.

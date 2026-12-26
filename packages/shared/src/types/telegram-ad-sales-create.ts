@@ -1,4 +1,5 @@
 import type {
+  TelegramAdPlacementPostPlan,
   TelegramAdPricingMode,
   TelegramAdSale,
   TelegramAdSaleReturnType,
@@ -19,6 +20,7 @@ export type TelegramAdSaleCheckoutPlacement = AdFormatChoice & {
   minimumPrice?: number | null;
   currency: string;
   manualPriceReason?: string | null;
+  postPlan?: TelegramAdPlacementPostPlan | null;
   telegramPostId?: string | null;
   managedPostDraft?: {
     title: string;
@@ -134,6 +136,7 @@ export type TelegramAdSaleEditWorkflowPlacement = AdFormatChoice & {
   minimumPrice?: number | null;
   currency: string;
   manualPriceReason?: string | null;
+  postPlan?: TelegramAdPlacementPostPlan | null;
   telegramAdProductId?: string | null;
   managedPostId?: string | null;
   managedPostDraft?: TelegramAdSaleCheckoutPlacement["managedPostDraft"];

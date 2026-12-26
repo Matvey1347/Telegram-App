@@ -128,6 +128,24 @@ describe('checkout replay price allocation (#342)', () => {
       ),
     ).toThrow(ConflictException);
   });
+
+  it.each([
+    ['the same choice', { postPlan: 'NONE' }, { postPlan: 'NONE' }, true],
+    ['another choice', { postPlan: 'NONE' }, { postPlan: 'LATER' }, false],
+    ['a deal without a choice and without a post', { postPlan: null }, { postPlan: 'LATER' }, false],
+    ['a managed post linked meanwhile', { postPlan: null, managedPostId: 'post' }, { postPlan: 'LATER' }, true],
+    ['a published post linked meanwhile', { postPlan: null, telegramPostId: 'post' }, { postPlan: 'LATER' }, true],
+    ['a choice sent together with a post', { postPlan: null }, { postPlan: 'LATER', telegramPostId: 'post' }, true],
+    ['an older client that does not send it', { postPlan: 'LATER' }, {}, true],
+    ['an older deal and an older client', {}, {}, true],
+  ])('compares the plan of the post: %s (#9938)', (_name, saved, requested, matches) => {
+    const deal = sale([0.01, 0.01]) as { placements: object[] }, intent = dto() as { placements: object[] };
+    Object.assign(deal.placements[1], saved);
+    Object.assign(intent.placements[1], requested);
+    const replay = () => assertCheckoutReplayMatches(deal as never, intent as never, 'k');
+    if (matches) expect(replay).not.toThrow();
+    else expect(replay).toThrow(ConflictException);
+  });
 });
 
 describe('checkout replay of a leads deal', () => {

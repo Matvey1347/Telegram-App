@@ -50,8 +50,16 @@ module.exports = {
     await tap(button('Done'));
     await tap(button('1/24'));
     const day = button('Today').locator('xpath=..').getByRole('button').nth(3);
-    await tap(day);
+    // The second day is picked on the board of "Today", opened over the window.
+    await tap(button('Open the calendar'));
+    const calendar = page.getByRole('dialog', { name: 'Calendar' });
+    await tap(calendar.getByRole('region', { name: 'Day board' }).locator('button[aria-pressed]').nth(3));
+    await shot('calendar');
+    await tap(calendar.getByRole('button', { name: /^Pick the day/ }));
+    await calendar.getByRole('button', { name: /^Take the day off/ }).waitFor();
+    await tap(button('Back', calendar));
     await row(2).waitFor();
+    assert.equal(await day.getAttribute('aria-pressed'), 'true');
     for (const number of [1, 2]) {
       await tap(row(number).getByRole('button', { name: /^Add the post for this placement/ }));
       await tap(row(number).getByRole('radio', { name: /Write here/ }));
@@ -73,7 +81,12 @@ module.exports = {
 
     await tap(button('Next'));
     await page.getByRole('heading', { name: 'Review' }).waitFor();
+    await page.getByRole('region', { name: 'Views forecast' }).getByText('no data yet').first().waitFor();
     await shot('review');
+    await tap(button('Preview: Publication 2'));
+    await page.getByRole('dialog').last().getByText('Partner text 2').first().waitFor();
+    await shot('preview');
+    await tap(button('Back', page.getByRole('dialog').last()));
     const request = page.waitForRequest((item) => item.method() === 'POST' && /cross-promotion-plans/.test(item.url()));
     await tap(button('Schedule'));
     const [first, second] = (await request).postDataJSON().publicationPost.publisherPublications;
