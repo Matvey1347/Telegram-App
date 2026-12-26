@@ -67,10 +67,12 @@ describe('Telegram managed post scheduled identity', () => {
       $transaction: jest.fn().mockImplementation(async (fn) => fn(prisma)),
     };
     const mtproto = {
-      publishPost: jest.fn(async ({ beforeSend }: { beforeSend?: () => Promise<void> }) => {
-        await beforeSend?.();
-        return ['2806'];
-      }),
+      publishPost: jest.fn(
+        async ({ beforeSend }: { beforeSend?: () => Promise<void> }) => {
+          await beforeSend?.();
+          return ['2806'];
+        },
+      ),
       deleteScheduledPost: jest.fn().mockResolvedValue(undefined),
     };
     const service = createTelegramChannelsTestHarness(
@@ -134,10 +136,15 @@ describe('Telegram managed post scheduled identity', () => {
   });
 
   it('does not cancel or send when an existing native schedule has no verified ownership', async () => {
-    const { service, update, mtproto } = setup(TelegramManagedPostStatus.SCHEDULED, ['101']);
-    await expect(service.scheduleManagedPost('user', 'channel', 'post', {
-      scheduledAt: '2026-08-10T12:00:00.000Z',
-    })).rejects.toThrow('Existing native schedule requires reconciliation');
+    const { service, update, mtproto } = setup(
+      TelegramManagedPostStatus.SCHEDULED,
+      ['101'],
+    );
+    await expect(
+      service.scheduleManagedPost('user', 'channel', 'post', {
+        scheduledAt: '2026-08-10T12:00:00.000Z',
+      }),
+    ).rejects.toThrow('Existing native schedule requires reconciliation');
     expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
     expect(mtproto.publishPost).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
@@ -167,7 +174,9 @@ describe('Telegram managed post scheduled identity', () => {
         }),
       }),
     );
-    expect(prisma.telegramManagedPostScheduleAdmission.deleteMany).not.toHaveBeenCalled();
+    expect(
+      prisma.telegramManagedPostScheduleAdmission.deleteMany,
+    ).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -222,10 +231,14 @@ describe('Telegram managed post scheduled identity', () => {
     ];
     const prisma = {
       telegramManagedPost: {
+        findFirst: jest.fn(({ where }: { where: { id: string } }) =>
+          Promise.resolve({ id: where.id, text: null }),
+        ),
         findMany: jest
           .fn()
           .mockResolvedValueOnce(posts)
-          .mockResolvedValueOnce([]),
+          .mockResolvedValueOnce([])
+          .mockResolvedValue([]),
       },
     };
     const service = createTelegramChannelsTestHarness(
@@ -274,10 +287,14 @@ describe('Telegram managed post scheduled identity', () => {
     ];
     const prisma = {
       telegramManagedPost: {
+        findFirst: jest.fn(({ where }: { where: { id: string } }) =>
+          Promise.resolve({ id: where.id, text: null }),
+        ),
         findMany: jest
           .fn()
           .mockResolvedValueOnce(posts)
-          .mockResolvedValueOnce([]),
+          .mockResolvedValueOnce([])
+          .mockResolvedValue([]),
       },
     };
     const service = createTelegramChannelsTestHarness(

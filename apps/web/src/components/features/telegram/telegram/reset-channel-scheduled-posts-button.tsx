@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramPostKeys } from "@/lib/query-keys";
 import { invalidateManagedPostScheduleReads } from "./managed-post-cache";
-import { Button, ConfirmActionModal } from "@/components/ui/primitives";
+import { Button, ConfirmActionModal, Modal } from "@/components/ui/primitives";
 import { useAppToast } from "@/providers/toast-provider";
 import { TelegramCardMenuAction } from "./telegram-card-actions-menu";
 import { useI18n } from "@/providers/i18n-provider";
@@ -29,34 +29,63 @@ export function ResetChannelScheduledPostsButton({
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const [confirmationOpen, setConfirmationOpen] = useState(false);
+  const [issues, setIssues] = useState<{
+    deleted: number;
+    returned: number;
+    rows: Array<{ postId: string; reason?: string }>;
+  } | null>(null);
+  const pendingRefresh = useRef(false);
+  const refresh = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: telegramPostKeys.managedLists(channelId),
+      }),
+      invalidateManagedPostScheduleReads(queryClient, channelId),
+      queryClient.invalidateQueries({
+        queryKey: telegramPostKeys.managedHistories(channelId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: telegramPostKeys.linkTargets(channelId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: telegramPostKeys.postGroups(channelId),
+      }),
+    ]);
+  }, [channelId, queryClient]);
+  useEffect(
+    () => () => {
+      if (pendingRefresh.current) {
+        pendingRefresh.current = false;
+        void refresh();
+      }
+    },
+    [refresh],
+  );
   const resetScheduled = useMutation({
     mutationFn: () =>
-      telegramChannelsApi.resetChannelScheduledPostsToDrafts(channelId, postIds),
+      telegramChannelsApi.resetChannelScheduledPostsToDrafts(
+        channelId,
+        postIds,
+      ),
     onSuccess: async (result) => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.managedLists(channelId),
-        }),
-        invalidateManagedPostScheduleReads(queryClient, channelId),
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.managedHistories(channelId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.linkTargets(channelId),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: telegramPostKeys.postGroups(channelId),
-        }),
-      ]);
-      onCompleted?.();
-      const unresolved = result.results?.filter((item) => item.status !== "DRAFTED") ?? [];
+      const unresolved =
+        result.results?.filter(
+          (item) => item.status !== "DRAFTED" || item.reason,
+        ) ?? [];
       const deleted = result.remoteScheduledDeletedCount;
       const returned = result.postsReturnedToDraftCount;
+      if (unresolved.length) {
+        pendingRefresh.current = true;
+        setIssues({ deleted, returned, rows: unresolved });
+        return;
+      }
+      await refresh();
+      onCompleted?.();
       pushToast(
-        unresolved.length ? t("telegram.posts.support.reschedulePostFailed") + " · " + unresolved.length : deleted || returned
+        deleted || returned
           ? t("telegram.posts.support.resetResult", { deleted, returned })
           : t("telegram.posts.support.resetEmpty"),
-        unresolved.length ? "info" : "success",
+        "success",
         7000,
       );
     },
@@ -111,6 +140,49 @@ export function ResetChannelScheduledPostsButton({
         description={t("telegram.posts.support.returnDraftsDescription")}
         onConfirm={() => resetScheduled.mutateAsync()}
       />
+      <Modal
+        open={issues !== null}
+        onClose={() => {
+          pendingRefresh.current = false;
+          setIssues(null);
+          void refresh().then(() => onCompleted?.());
+        }}
+        title={t("telegram.posts.support.resetIssuesTitle")}
+      >
+        {issues && (
+          <div className="space-y-3 text-sm text-neutral-200">
+            <p>
+              {t("telegram.posts.support.resetResult", {
+                deleted: issues.deleted,
+                returned: issues.returned,
+              })}
+            </p>
+            <ul className="space-y-3 break-words">
+              {issues.rows.map((item, index) => {
+                const linked = item.reason?.match(
+                  /^Scheduled posts link to this post: ([\s\S]*)\.$/,
+                );
+                const reason = linked
+                  ? t("telegram.posts.support.resetLinkedDependants", {
+                      posts: linked[1],
+                    })
+                  : item.reason === "Could not check scheduled dependants."
+                    ? t("telegram.posts.support.resetDependantsCheckFailed")
+                    : item.reason === "Not an eligible ordinary schedule"
+                      ? t("telegram.posts.support.resetNotEligible")
+                      : item.reason ||
+                        t("telegram.posts.support.reschedulePostFailed");
+                return (
+                  <li key={`${item.postId}-${index}`}>
+                    <p className="font-medium">{item.postId}</p>
+                    <p>{reason}</p>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </Modal>
     </>
   );
 }
