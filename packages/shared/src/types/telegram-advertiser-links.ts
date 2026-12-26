@@ -35,6 +35,16 @@ export type TelegramAdvertiserChannel = {
   photoUrl: string | null;
   /** The same channel in our own list, when it is there. */
   telegramChannelId: string | null;
+  /**
+   * Whether we can work with the channel's invite links, by our own data:
+   * "links" when a working account or bot of ours has the right to them, "none"
+   * when we know the channel and nobody has it, "unknown" when we do not
+   * recognise the channel. An older API does not send it.
+   */
+  access?: {
+    state: "links" | "none" | "unknown";
+    through: { kind: "account" | "bot" | "systemBot"; name: string | null }[];
+  };
   archivedAt: string | null;
   /** Over all of its links, archived ones too. */
   lastUsedAt: string | null;
