@@ -5,6 +5,8 @@ import { calculatePostcardResult } from './dashboard-postcard-result';
 
 type Target = { telegramChannelId?: string; inviteLinkId?: string };
 type Placement = { telegramChannelId?: string; managedPostId?: string };
+type PartnerPlacement = { scheduledAt?: string };
+type PartnerPost = { partnerPlacements?: PartnerPlacement[]; partnerPublications?: Array<{ target?: Target; placements?: PartnerPlacement[] }> };
 const DAY = 86_400_000;
 const day = (value: Date) => value.toISOString().slice(0, 10);
 
@@ -29,7 +31,7 @@ export async function readPostcardResult(
     }),
     prisma.crossPromotionPlan.findMany({
       where: { workspaceId, kind: 'DIRECT_MUTUAL', status: { in: ['SCHEDULED', 'RESCHEDULING', 'ACTIVE', 'COMPLETED'] }, scheduledAt: { lte: to } },
-      select: { id: true, scheduledAt: true, targets: true, placementPostIds: true },
+      select: { id: true, scheduledAt: true, targets: true, placementPostIds: true, publicationPost: true },
     }),
     prisma.mutualPromotionFolderParticipant.findMany({
       where: { workspaceId, telegramChannelId: { in: channelIds }, folder: { posts: { some: { deliveries: { some: { publishedAt: { gte: instant.from, lte: to } } } } } } },
@@ -63,8 +65,23 @@ export async function readPostcardResult(
   const groups = plans.flatMap((plan) => {
     const placements = Array.isArray(plan.placementPostIds) ? plan.placementPostIds as Placement[] : [];
     const targets = Array.isArray(plan.targets) ? plan.targets as Target[] : [];
-    const links = targets.filter((target) => target.telegramChannelId && channelIds.includes(target.telegramChannelId) && placements.some((post) => post.managedPostId && publishedDates.has(post.managedPostId))).map((target) => placements.some((post) => post.managedPostId && publishedDates.has(post.managedPostId) && post.telegramChannelId !== target.telegramChannelId) ? target.inviteLinkId ?? `missing:${plan.id}:${target.telegramChannelId}` : `unattributed:${plan.id}:${target.telegramChannelId}`);
-    const dates = placements.flatMap((post) => post.managedPostId && publishedDates.has(post.managedPostId) ? [publishedDates.get(post.managedPostId)!] : []).sort((a, b) => +a - +b);
+    const partner = (plan.publicationPost ?? {}) as unknown as PartnerPost;
+    const partnerDates = (target: Target) => {
+      const slots = partner.partnerPublications?.length
+        ? partner.partnerPublications.filter((item) => (!item.target && targets.length === 1) || (item.target?.telegramChannelId === target.telegramChannelId && (!item.target?.inviteLinkId || item.target.inviteLinkId === target.inviteLinkId))).flatMap((item) => item.placements ?? [])
+        : targets.length === 1 ? partner.partnerPlacements ?? [] : [];
+      return slots.flatMap((slot) => {
+        const date = slot.scheduledAt ? new Date(slot.scheduledAt) : null;
+        return date && Number.isFinite(+date) && date >= instant.from && date <= to ? [date] : [];
+      });
+    };
+    const relevant = targets.filter((target) => target.telegramChannelId && channelIds.includes(target.telegramChannelId));
+    const links = relevant.flatMap((target) => {
+      const own = placements.some((post) => post.managedPostId && publishedDates.has(post.managedPostId));
+      const attributed = partnerDates(target).length > 0 || placements.some((post) => post.managedPostId && publishedDates.has(post.managedPostId) && post.telegramChannelId !== target.telegramChannelId);
+      return attributed ? [target.inviteLinkId ?? `missing:${plan.id}:${target.telegramChannelId}`] : own ? [`unattributed:${plan.id}:${target.telegramChannelId}`] : [];
+    });
+    const dates = [...placements.flatMap((post) => post.managedPostId && publishedDates.has(post.managedPostId) ? [publishedDates.get(post.managedPostId)!] : []), ...relevant.flatMap(partnerDates)].sort((a, b) => +a - +b);
     return links.length && dates.length ? [{ id: plan.id, date: localDay(dates[0]), links }] : [];
   });
   for (const participant of participants) {
@@ -92,6 +109,11 @@ export async function readPostcardResult(
   return {
     ...result, admitted, periodComplete: range.to <= wallNow, coverageComplete: observedDays === expectedDays && expectedDays > 0, availableFrom, observedDays, expectedDays, through: availableThrough,
     observedFrom: observations[0] ?? null, observedTo: observations.at(-1) ?? null,
-    promotions: groups.map((group) => ({ id: group.id, date: group.date, pending: group.links.some((id) => groups.some((other) => other.id !== group.id && other.links.includes(id))) ? null : calculatePostcardResult({ links: [...new Set(group.links)].map((id) => counters.find((counter) => counter.id === id) ?? { id, pending: null }), departures: null, complete: false }).pending })),
+    promotions: groups.map((group) => {
+      const linkIds = [...new Set(group.links)];
+      const partial = calculatePostcardResult({ links: linkIds.map((id) => counters.find((counter) => counter.id === id) ?? { id, pending: null }), departures: null, complete: false });
+      const shared = linkIds.some((id) => groups.some((other) => other.id !== group.id && other.links.includes(id)));
+      return { id: group.id, date: group.date, pending: shared || partial.knownLinks !== partial.totalLinks ? null : partial.pending };
+    }),
   };
 }

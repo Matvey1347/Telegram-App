@@ -23,3 +23,26 @@ it('combines complete-day departures with observed plan links without double-cou
   expect(result.promotions.every((promotion) => promotion.pending === null)).toBe(true);
   expect(prisma.crossPromotionPlan.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ scheduledAt: expect.objectContaining({ lte: new Date('2026-12-12T23:59:59.999Z') }) }) }));
 });
+
+it('retains explicit partner placements and does not present a partial promotion as complete', async () => {
+  const at = '2026-12-12T12:00:00Z';
+  const target = (id: string) => ({ telegramChannelId: 'a', inviteLinkId: id });
+  const publication = (id: string) => ({ target: target(id), placements: [{ scheduledAt: at }] });
+  const observed = (id: string, count: number) => ({ id, requestedCount: count, requestedObserved: true, requestedObservedAt: new Date(at), createsJoinRequest: true, joinedCount: 0, joinedObserved: true, joinedObservedAt: new Date(at) });
+  const prisma = {
+    telegramChannelStatsPoint: { findMany: jest.fn().mockResolvedValue([{ telegramChannelId: 'a', date: new Date('2026-12-12'), value: 2 }]) },
+    crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([
+      { id: 'external', scheduledAt: new Date(at), targets: [target('one')], placementPostIds: [], publicationPost: { partnerPublications: [publication('one')] } },
+      { id: 'same-channel', scheduledAt: new Date(at), targets: [target('two'), target('missing')], placementPostIds: [{ managedPostId: 'own', telegramChannelId: 'a' }], publicationPost: { partnerPublications: [publication('two'), publication('missing')] } },
+    ]) },
+    mutualPromotionFolderParticipant: { findMany: jest.fn().mockResolvedValue([]) },
+    telegramManagedPost: { findMany: jest.fn().mockResolvedValue([{ id: 'own', publishedAt: new Date(at) }]) },
+    telegramInviteLink: { findMany: jest.fn().mockResolvedValue([observed('one', 4), observed('two', 6)]) },
+  };
+  const result = await readPostcardResult(prisma as never, 'w', ['a'], { from: new Date('2026-12-12T00:00:00Z'), to: new Date('2026-12-12T23:59:59.999Z') }, new Date('2026-12-13T12:00:00Z'), 'UTC');
+  expect(result).toMatchObject({ pending: 10, knownLinks: 2, totalLinks: 3, admitted: null });
+  expect(result.promotions).toEqual([
+    { id: 'external', date: '2026-12-12', pending: 4 },
+    { id: 'same-channel', date: '2026-12-12', pending: null },
+  ]);
+});

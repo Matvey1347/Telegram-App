@@ -56,15 +56,15 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
       : null;
     const unknown = ru ? "Нет данных" : "No data";
     const counterDetail = ru
-      ? `По счётчикам ссылок${observed ? ` на ${observed}` : ""}; доступно ${result.knownLinks} из ${result.totalLinks} ссылок. Один человек мог подать заявку по нескольким ссылкам; отклонённые и отозванные заявки не видны. Данные могут включать время вне периода.`
-      : `Link counters${observed ? ` observed ${observed}` : ""}; ${result.knownLinks} of ${result.totalLinks} links have data. One person may request through multiple links; declined and withdrawn requests are unavailable. Counters may include time outside the period.`;
+      ? `По счётчикам ссылок${observed ? ` на ${observed}` : ""}; доступно ${result.knownLinks} из ${result.totalLinks} ссылок. Размещения партнёра учтены по плану. Один человек мог подать заявку по нескольким ссылкам; отклонённые и отозванные заявки не видны. Данные могут включать время вне периода.`
+      : `Link counters${observed ? ` observed ${observed}` : ""}; ${result.knownLinks} of ${result.totalLinks} links have data. Partner placements are based on the plan. One person may request through multiple links; declined and withdrawn requests are unavailable. Counters may include time outside the period.`;
     const daysDetail = ru
       ? `Данные с ${result.availableFrom ?? "—"} по ${result.through ?? "—"}; полных дней с данными: ${result.observedDays} из ${result.expectedDays}.${result.periodComplete ? "" : " Текущий день не включён."}`
       : `Data from ${result.availableFrom ?? "—"} through ${result.through ?? "—"}; ${result.observedDays} of ${result.expectedDays} complete days have data.${result.periodComplete ? "" : " Today is excluded."}`;
     const balance = result.coverageComplete && result.pending != null && result.departures != null && result.admitted != null && result.knownLinks === result.totalLinks
       ? (ru
-        ? `${result.admitted === 0 ? "Впущенных пока нет, отписки ВП пока не покрыты." : `Впущено ${number(result.admitted)}.`} Если впустить ещё и всех ожидающих, это не больше ${number(result.pending + result.admitted)} человек против ${number(result.departures)} отписок.`
-        : `${result.admitted === 0 ? "No one has been admitted yet, so departures are not yet covered." : `${number(result.admitted)} admitted.`} If everyone waiting is also admitted, that is at most ${number(result.pending + result.admitted)} people against ${number(result.departures)} departures.`)
+        ? `${result.admitted === 0 ? (result.departures > 0 ? "Впущенных пока нет, отписки каналов пока не покрыты." : "Впущенных пока нет.") : `Впущено ${number(result.admitted)}.`} Если впустить ещё и всех ожидающих, это не больше ${number(result.pending + result.admitted)} человек против ${number(result.departures)} отписок.`
+        : `${result.admitted === 0 ? (result.departures > 0 ? "No one has been admitted yet, so channel departures are not yet covered." : "No one has been admitted yet.") : `${number(result.admitted)} admitted.`} If everyone waiting is also admitted, that is at most ${number(result.pending + result.admitted)} people against ${number(result.departures)} departures.`)
       : (ru ? "Нет данных для сравнения: наблюдения неполные." : "No comparison available: observations are incomplete.");
     return [
       { label: ru ? "Отписались" : "Unsubscribed", value: result.departures == null ? unknown : number(result.departures), detail: daysDetail },
