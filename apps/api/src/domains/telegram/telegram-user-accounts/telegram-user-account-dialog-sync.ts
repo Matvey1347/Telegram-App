@@ -1,8 +1,9 @@
 import { waitTelegramOperationWithTimeout } from '@api/telegram/shared/mtproto/telegram-publication-deadline';
 import { runBounded } from '@api/common/run-bounded';
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import { TelegramSourceType, TelegramUserAccountStatus } from '@prisma/client';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
+import { savePlacementChannels } from '@api/telegram/shared/imports/telegram-placement-channels';
 import type { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { decryptTelegramMtprotoCredentials } from '@api/telegram/shared/mtproto/telegram-mtproto-credentials';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
@@ -24,6 +25,8 @@ type AccountDialogSyncDependencies = {
   avatarEmojis?: ChannelAvatarEmojiProcessorService;
   recoveryOnly?: boolean;
 };
+
+const logger = new Logger('TelegramUserAccountDialogSync');
 
 async function notifyProgress(
   onProgress: TelegramUserAccountProgressCallback | undefined,
@@ -310,6 +313,25 @@ export async function syncTelegramUserAccountDialogs(
     if (channel.isCreator)
       await dependencies.avatarEmojis?.enqueueInitial(workspaceId, channelId);
   }
+
+  // The other channels this same read named. They are only remembered, so a
+  // failure here must not cost the account its own channels.
+  await savePlacementChannels(dependencies.prisma, {
+    workspaceId,
+    sourceId: account.id,
+    sourceType: TelegramSourceType.MTPROTO,
+    complete,
+    checkedAt: observedAt,
+    channels: channels.map((channel) => ({
+      id: channel.id,
+      title: String(channel.title),
+      username: channel.username as string | null,
+      canManageInviteLinks: accountChannelAccessPayload(
+        dependencies.sourceAccessService,
+        channel,
+      ).normalized.permissions.canManageInviteLinks,
+    })),
+  }).catch(() => logger.warn('Placement channel rights were not saved'));
 
   return {
     success: true,

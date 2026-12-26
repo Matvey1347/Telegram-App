@@ -1,14 +1,14 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { CrmConversationListItem } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Button, ErrorState } from "@/components/ui/primitives";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
-import { patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmInboxPurchases } from "./crm-inbox-purchases";
+import { useCreateCrmClient } from "./use-create-crm-client";
 
 export function CrmInboxDetails({
   conversation,
@@ -23,7 +23,6 @@ export function CrmInboxDetails({
   canEditOwn?: boolean;
   currentMemberId?: string;
 }) {
-  const client = useQueryClient();
   const contactId = conversation.contactId;
   const contact = useQuery({
     queryKey: telegramCrmKeys.chatContext(contactId ?? "unassigned"),
@@ -37,27 +36,7 @@ export function CrmInboxDetails({
     enabled: Boolean(contactId),
     staleTime: 60_000,
   });
-  const promote = useMutation({
-    mutationFn: () =>
-      telegramCrmApi.promoteInboxPeer(conversation.telegramCrmPeerId, "LEAD"),
-    onSuccess: (result) => {
-      client.setQueryData(telegramCrmKeys.conversationDetail(conversation.id), {
-        ...conversation,
-        contactId: result.contact.id,
-      });
-      patchInboxConversation(client, conversation.id, {
-        contact: {
-          id: result.contact.id,
-          displayName: result.contact.displayName,
-          stage: result.contact.stage,
-          nextContactAt: result.contact.nextContactAt,
-        },
-      });
-      void client.invalidateQueries({
-        queryKey: telegramCrmKeys.contactLists(),
-      });
-    },
-  });
+  const promote = useCreateCrmClient(conversation);
   const canEdit =
     canManage ||
     Boolean(
