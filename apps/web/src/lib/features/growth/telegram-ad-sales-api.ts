@@ -27,6 +27,7 @@ import type {
   TelegramAdSalesWorkspaceSettings,
   TelegramAdSalesBulkCreateRequest,
   TelegramAdSalesBulkCreateResponse,
+  TelegramAdSaleCheckoutAttempt,
   TelegramAdSaleCheckoutRequest,
   TelegramAdSaleCheckoutResponse,
   TelegramAdSaleCheckoutWorkflowResponse,
@@ -71,7 +72,7 @@ export function createTelegramAdSalesApi({
   streamProgressAction,
 }: TelegramAdSalesApiDeps) {
   return {
-    ...createTelegramAdCrmApi(api, getPaginated),
+    ...createTelegramAdCrmApi(api, getPaginated, silentFeedbackConfig),
     getWorkspaceSettings: async () =>
       (
         await api.get<TelegramAdSalesWorkspaceSettings>(
@@ -209,6 +210,14 @@ export function createTelegramAdSalesApi({
         clearTimeout(timer);
       }
     },
+    /** What became of a checkout whose answer did not come, by the key it was sent with. */
+    findCheckoutAttempt: async (key: string, workspaceId: string) =>
+      (
+        await api.get<TelegramAdSaleCheckoutAttempt>(
+          `/telegram-ad-sales/checkout-attempts/${encodeURIComponent(key)}`,
+          workspaceId === "default" ? silentFeedbackConfig : { ...silentFeedbackConfig, headers: { "X-Workspace-Id": workspaceId } },
+        )
+      ).data,
     saveSaleWorkflow: async (
       saleId: string,
       payload: TelegramAdSaleEditWorkflowRequest,

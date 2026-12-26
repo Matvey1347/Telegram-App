@@ -38,6 +38,7 @@ import { useCreateRequest } from "@/hooks/use-create-request";
 import { CrmNavigation } from "./crm/crm-navigation";
 import { resolveAdSalesSurface } from "./crm/crm-routes";
 import { useCrmDealDeepLink } from "./use-crm-deal-deep-link";
+import { useSelectedSale } from "./use-selected-sale";
 import { useAdSaleCheckout, useAdSaleProducts, useAdSaleWindowData, type CreatedAdSale } from "./use-ad-sale-window";
 import { useAdSalesCalendarPreferences, useAdSalesCalendarRange } from "./use-ad-sales-calendar-state";
 
@@ -66,7 +67,6 @@ function LegacyAdSalesPage() {
   const pathname = useAppPathname();
   const searchParams = useSearchParams();
   const requestedChannelId = searchParams.get("channelId")?.trim() || null;
-  const requestedSaleId = searchParams.get("saleId")?.trim() || null;
   const router = useRouter();
   const queryClient = useQueryClient();
   const deal = useDealText();
@@ -81,9 +81,7 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [salesPageSize, setSalesPageSize] = useState(25);
   const [saleSearch, setSaleSearch] = useState("");
   const deferredSaleSearch = useDeferredValue(saleSearch.trim());
-  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(
-    requestedSaleId,
-  );
+  const [selectedSaleId, setSelectedSaleId] = useSelectedSale();
   const [payLeadsOpen, setPayLeadsOpen] = useState(false);
   useCreateRequest(["pay-leads"], () => setPayLeadsOpen(true));
   const [adSaleModalOpen, setAdSaleModalOpen] = useState(
@@ -195,9 +193,8 @@ useEffect(() => {
     retry: false,
   });
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (selectedSaleQuery.isError) setSelectedSaleId(null);
-  }, [selectedSaleQuery.isError]);
+  }, [selectedSaleQuery.isError, setSelectedSaleId]);
 
   const allCalendarChannelIds = useMemo(
     () => channels.map((channel) => channel.id),

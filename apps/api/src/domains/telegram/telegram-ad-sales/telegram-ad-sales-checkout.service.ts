@@ -10,6 +10,7 @@ import {
   assertCheckoutReplayMatches,
   checkoutAgreedPrices,
   normalizeCheckoutPayment,
+  findCheckoutAttempt,
   findCheckoutReplayId,
 } from './telegram-ad-sales-checkout-replay';
 import type {
@@ -79,6 +80,10 @@ export class TelegramAdSalesCheckoutService {
     private readonly salesService: TelegramAdSalesService,
     private readonly advertiserResolver: TelegramAdvertiserCheckoutResolverService = new TelegramAdvertiserCheckoutResolverService(),
   ) {}
+
+  findAttempt(workspaceId: string, key: string) {
+    return findCheckoutAttempt(this.prisma, workspaceId, key);
+  }
 
   async create(
     userId: string,

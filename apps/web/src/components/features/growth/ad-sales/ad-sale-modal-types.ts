@@ -39,6 +39,8 @@ export type AdSaleModalProps = {
   /** Last price per lead the client paid; prefills the leads price. */
   onLoadLeadPrice?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
   onSubmit: (payload: {
+    /** This request was not sent before: a sale already recorded under its key has other answers. */
+    rejectReplay?: boolean;
     externalChannelOwner?: string;
     advertiserId?: string | null;
     createAdvertiser?: boolean;

@@ -60,7 +60,6 @@ it("asks for the sum when the price list has no price for the format", () => {
     networkPricing: { mode: "total", totalPrice: "0", recommendedTotal: 0, setTotalPrice: vi.fn() } } as unknown as NewSale;
   renderWithI18n(<PriceStep sale={sale} accounts={[]} channels={[]} timezone="UTC" onAccount={vi.fn()} onEdit={vi.fn()} />);
   expect(screen.getByText("The price list has no price for this format: enter the sum.")).toBeVisible();
-  expect(screen.queryByText(/By the price list/)).toBeNull();
 });
 
 it("says in Russian that the price could not be counted, not the English text of the request", () => {

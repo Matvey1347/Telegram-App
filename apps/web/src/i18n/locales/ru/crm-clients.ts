@@ -125,6 +125,19 @@ const crmClients = {
   "crmClients.links.failed": "Не удалось сохранить.",
   "crmClients.links.loading": "Загружаем ссылки…",
   "crmClients.links.loadFailed": "Не удалось загрузить ссылки.",
+  "crmClients.links.name": "Название ссылки (можно пропустить)",
+  "crmClients.links.inChannel": "Ссылка уже в канале: переименуйте сам канал.",
+  "crmClients.channels.title": "Каналы клиента",
+  "crmClients.channels.hint": "Вставьте ссылку на канал клиента. Наш канал назовётся сам.",
+  "crmClients.channels.url": "Ссылка на канал",
+  "crmClients.channels.name": "Название канала",
+  "crmClients.channels.add": "Добавить канал",
+  "crmClients.channels.empty": "Каналов пока нет.",
+  "crmClients.channels.hideArchive": "Вернуться к каналам",
+  "crmClients.channels.loose": "Ссылки без канала",
+  "crmClients.channels.accessUnknown": "Доступ не проверен",
+  "crmClients.channels.own": "Наш канал в Nexeloq",
+  "crmClients.channels.typeName": "Это не наш канал: впишите его название.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default crmClients;

@@ -125,6 +125,19 @@ const crmClients = {
   "crmClients.links.failed": "The change could not be saved.",
   "crmClients.links.loading": "Loading links…",
   "crmClients.links.loadFailed": "Links could not be loaded.",
+  "crmClients.links.name": "Link name (optional)",
+  "crmClients.links.inChannel": "This link belongs to a channel: rename the channel itself.",
+  "crmClients.channels.title": "Client's channels",
+  "crmClients.channels.hint": "Paste a link to the client's channel. Our own channels are named by themselves.",
+  "crmClients.channels.url": "Link to the channel",
+  "crmClients.channels.name": "Channel name",
+  "crmClients.channels.add": "Add channel",
+  "crmClients.channels.empty": "No channels yet.",
+  "crmClients.channels.hideArchive": "Back to channels",
+  "crmClients.channels.loose": "Links without a channel",
+  "crmClients.channels.accessUnknown": "Access not checked",
+  "crmClients.channels.own": "Our channel in Nexeloq",
+  "crmClients.channels.typeName": "This is not one of our channels: type its name.",
 } as const satisfies TranslationCatalog;
 
 export default crmClients;
