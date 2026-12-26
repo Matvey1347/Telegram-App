@@ -1,3 +1,4 @@
+export type TelegramAdPlacementPostPlan = "LATER" | "NONE";
 export type {
   TelegramAdPricingMode,
   TelegramAdProduct,
@@ -159,6 +160,8 @@ export type TelegramAdSalePlacement = {
   deleteAfterHoursSnapshot: number | null;
   isPermanentSnapshot: boolean;
   manualPriceReason: string | null;
+  /** Chosen while there is no post: it comes later, or never. Null on older placements and once a post is linked. */
+  postPlan?: TelegramAdPlacementPostPlan | null;
   managedPostId: string | null;
   managedPost?: {
     id: string;
@@ -293,6 +296,8 @@ export type TelegramAdSale = {
   settlementCurrency: string;
   reservedUntil: string | null;
   financeSkipped: boolean;
+  /** The account the money of an unpaid deal is expected on; it may be archived or gone. */
+  expectedAccountId?: string | null;
   sourceTaskId?: string | null;
   sourceAdvertiserActivityId?: string | null;
   createdByUserId: string | null;

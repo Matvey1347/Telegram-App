@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { CrossPromotionTargetInput } from "@telegram-system/shared";
 import { promosApi, type Promo, type TelegramInviteLinkOption } from "@/lib/api";
 import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegram-invite-link-options";
-import { usePromoChoices } from "../../promo-picker";
+import { isOwnPromo, usePromoChoices } from "../../promo-picker";
 
 export type TargetSource = {
   promos: Promo[] | undefined;
@@ -16,7 +16,7 @@ export type TargetSource = {
   failed: boolean;
 };
 
-const isUsable = (promo: Promo) => !promo.isClient && !promo.archivedAt && promo.status !== "archived";
+const isUsable = (promo: Promo) => isOwnPromo(promo) && !promo.archivedAt && promo.status !== "archived";
 
 /** Mounted for the whole life of the window: the post and link must be ready even when their step was never opened. */
 export function TargetSourceLoader({ target, onDefault, onSource }: {

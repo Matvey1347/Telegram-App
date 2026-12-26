@@ -4,6 +4,7 @@ type WebhookTransport = {
     method: string,
     body: Record<string, unknown>,
     httpMethod?: 'GET' | 'POST',
+    cancellation?: AbortSignal,
   ): Promise<T>;
 };
 
@@ -47,7 +48,14 @@ export class TelegramBotWebhookApi {
       timeout?: number;
       allowed_updates?: string[];
     },
+    cancellation?: AbortSignal,
   ) {
-    return this.transport.call<TUpdate[]>(token, 'getUpdates', payload);
+    return this.transport.call<TUpdate[]>(
+      token,
+      'getUpdates',
+      payload,
+      'POST',
+      cancellation,
+    );
   }
 }

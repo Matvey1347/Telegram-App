@@ -9,8 +9,8 @@ import { boardDays, boardRange, calendarItems } from "./day-calendar-model";
 import { useChannelOrder } from "./use-channel-order";
 import { useWakeAt } from "./use-wake-at";
 
-/** One read for the whole screen: ad slots, publications and format checks of today and the next days. */
-export function useDayCalendar() {
+/** One read for the whole screen: ad slots, publications and format checks of today and the next days, or of the days `skip` later. */
+export function useDayCalendar(skip = 0) {
   const { workspace } = useAuth();
   const timezone = useWorkspaceTimezone();
   const [now, setNow] = useState(() => new Date());
@@ -22,7 +22,7 @@ export function useDayCalendar() {
     return () => document.removeEventListener("visibilitychange", refresh);
   }, [refreshNow]);
   const today = boardDays(timezone, now)[0];
-  const days = useMemo(() => boardDays("UTC", new Date(`${today}T12:00:00Z`)), [today]);
+  const days = useMemo(() => boardDays("UTC", new Date(Date.parse(`${today}T12:00:00Z`) + skip * 86_400_000)), [today, skip]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
   const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
   // Nobody sells a place in a test channel, so the board neither shows nor counts it.

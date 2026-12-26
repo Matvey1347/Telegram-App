@@ -5,6 +5,10 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { buildAvailabilitySlots } from './domain/slot-engine';
 import { utcDateKey, zonedDateTimeToUtc } from './domain/timezone';
+import {
+  NOT_SUPERSEDED_AD_SALES_PRODUCT,
+  currentAdSalesProduct,
+} from './telegram-ad-sales-format-aliases';
 import { TelegramAdSalesPricingReader } from './telegram-ad-sales-pricing-reader';
 
 export type AdSalesInventorySlot = ReturnType<
@@ -53,6 +57,7 @@ export class TelegramAdSalesInventoryReader {
             workspaceId: params.workspaceId,
             telegramChannelId: { in: params.channelIds },
             isActive: true,
+            ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
           },
           orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
         }),
@@ -83,7 +88,7 @@ export class TelegramAdSalesInventoryReader {
     const productsByChannel = new Map<string, typeof products>();
     for (const product of products) {
       const current = productsByChannel.get(product.telegramChannelId) ?? [];
-      current.push(product);
+      current.push(currentAdSalesProduct(product));
       productsByChannel.set(product.telegramChannelId, current);
     }
     const placementsByChannel = new Map<string, typeof placements>();

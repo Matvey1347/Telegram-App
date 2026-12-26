@@ -77,11 +77,17 @@ describe("day calendar", () => {
 });
 
 describe("board channels", () => {
-  const board = () => renderHook(() => useDayCalendar(), {
+  const board = (skip?: number) => renderHook(() => useDayCalendar(skip), {
     wrapper: ({ children }: { children: ReactNode }) =>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>,
   });
   beforeEach(() => { listOptions.mockReset(); read.mockClear(); owned.channels = CHANNELS; });
+
+  it("reads the days further on, without a gap or a repeat", () => {
+    const [first, second] = [board().result.current.days, board(5).result.current.days];
+    expect(new Set([...first, ...second]).size).toBe(10);
+    expect(Date.parse(second[0]) - Date.parse(first.at(-1)!)).toBe(86_400_000);
+  });
 
   it("leaves channels marked as test ones out, whatever their name is, and keeps a network together", async () => {
     listOptions.mockResolvedValue([{ id: "towns", name: "Towns", channels: [{ id: "town" }, { id: "city" }, { id: "lab" }] }]);

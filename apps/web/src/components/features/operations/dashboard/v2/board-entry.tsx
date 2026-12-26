@@ -1,9 +1,7 @@
 "use client";
 
-import Link from "@/components/navigation/link";
 import { Tooltip } from "@/components/ui/tooltip";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
-import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { chosenFormat, duration, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
 import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
@@ -30,12 +28,14 @@ export function entryMoney(items: DayItem[], ru: boolean) {
 }
 
 /** One publication, or one deal or VP that takes the same time in several channels. */
-export function BoardEntry({ items, titles, timezone, ru, covers, showTime = false, onOpenSale }: {
+export function BoardEntry({ items, titles, timezone, ru, covers, showTime = false, onOpenSale, onOpenPost }: {
   items: DayItem[];
   /** Channel names, in the order of `items`. */
   titles: string[];
   timezone: string; ru: boolean; covers?: boolean; showTime?: boolean;
-  onOpenSale: (saleId: string) => void;
+  /** Without them the block only shows and explains itself. */
+  onOpenSale?: (saleId: string) => void;
+  onOpenPost?: (item: DayItem) => void;
 }) {
   const t = (russian: string, english: string) => (ru ? russian : english);
   const checks = items.map(({ ad }) => ad && formatCheck(ad, ru));
@@ -94,10 +94,8 @@ export function BoardEntry({ items, titles, timezone, ru, covers, showTime = fal
     </span>
   </>;
 
-  const href = item.managedPostId
-    ? buildTelegramPostsUrl({ channelId: item.channelId, postId: item.managedPostId, postView: "editor" }) : null;
-  const body = ad?.paid != null ? <button type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>
-    : href && !ad ? <Link href={href} prefetch={false} {...props}>{content}</Link>
+  const body = ad?.paid != null && onOpenSale ? <button type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>
+    : item.managedPostId && !ad && onOpenPost ? <button type="button" {...props} onClick={() => onOpenPost(item)}>{content}</button>
     : <span role="img" tabIndex={0} {...props}>{content}</span>;
 
   const row = (title: string, value: React.ReactNode, wrong?: boolean) => value && (

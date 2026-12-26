@@ -4,6 +4,18 @@ import { attempt, candidateOptions, routeCandidates } from "./delegate.mjs";
 
 const models = (o) => routeCandidates(o).map((c) => c.model);
 
+test("pace blocks ordinary Claude launches and keeps it as critical and review fallback", () => {
+  const pace = { allowedPct: 60, slackPct: 3, targetPct: 87, usedPct: 65 };
+  assert.ok(routeCandidates({ tier: "standard", kind: "ui", pace }).every(c => c.family === "codex"));
+  for (const tier of ["critical", "review"]) {
+    const list = routeCandidates({ tier, author: "codex", prefer: "claude", pace });
+    assert.equal(list[0].family, "codex");
+    assert.ok(list.some(c => c.family === "claude"));
+  }
+  assert.ok(routeCandidates({ tier: "standard", kind: "ui", pace: { ...pace, usedPct: 88, allowedPct: 86 } }).every(c => c.family === "codex"));
+  assert.equal(routeCandidates({ tier: "standard", kind: "ui", pace: { ...pace, usedPct: 62 } })[0].family, "claude");
+});
+
 test("no tier ever routes to Sonnet or Fable (owner, 2026-12-25)", () => {
   for (const tier of ["quick", "standard", "complex", "critical", "review"])
     for (const author of ["claude", "codex"])
@@ -20,7 +32,7 @@ test("reviews never use Sol; critical starts on Terra and Opus and keeps Sol las
 
 test("standard and quick stay on cheap models", () => {
   assert.ok(models({ tier: "standard", kind: "ui" })[0] === "claude-opus-5-6");
-  assert.equal(models({ tier: "quick" })[0], "gpt-6.1-luna");
+  assert.equal(models({ tier: "quick" })[0], "gpt-6-luna");
   assert.equal(models({ tier: "standard", kind: "backend" })[0], "gpt-6.1-terra");
 });
 
@@ -30,7 +42,7 @@ test("default service tier is scoped to confirmed instance and model pairs", () 
   assert.deepEqual(candidateOptions(codex, "confirmed", config), ["reasoningEffort=high", "serviceTier=default"]);
   assert.deepEqual(candidateOptions(codex, "other", config), ["reasoningEffort=high"]);
   assert.deepEqual(candidateOptions(codex, "confirmed", {}), ["reasoningEffort=high"]);
-  assert.deepEqual(candidateOptions({ ...codex, model: "gpt-6.1-luna" }, "confirmed", config), ["reasoningEffort=high"]);
+  assert.deepEqual(candidateOptions({ ...codex, model: "gpt-6-luna" }, "confirmed", config), ["reasoningEffort=high"]);
   assert.deepEqual(candidateOptions(codex, "confirmed", { codexDefaultServiceTierInstances: ["confirmed"] }), ["reasoningEffort=high"]);
   assert.deepEqual(candidateOptions({ family: "claude", option: "effort=low" }, "confirmed", config), ["effort=low"]);
 });
@@ -42,9 +54,9 @@ test("launch passes options as separate CLI arguments only for an allowed pair",
   const calls = [];
   const run = (args) => { calls.push(args); return { stdout: "{}", status: 0 }; };
   attempt(candidate, "codex_2", opts, config, run);
-  attempt({ ...candidate, model: "gpt-6.1-luna" }, "codex_2", opts, config, run);
+  attempt({ ...candidate, model: "gpt-6-luna" }, "codex_2", opts, config, run);
   assert.deepEqual(calls[0], ["thread", "start", ".", "-", "--provider", "codex_2", "--model", "gpt-6.1-terra", "--option", "reasoningEffort=high", "--option", "serviceTier=default", "--json", "--wait"]);
-  assert.deepEqual(calls[1], ["thread", "start", ".", "-", "--provider", "codex_2", "--model", "gpt-6.1-luna", "--option", "reasoningEffort=high", "--json", "--wait"]);
+  assert.deepEqual(calls[1], ["thread", "start", ".", "-", "--provider", "codex_2", "--model", "gpt-6-luna", "--option", "reasoningEffort=high", "--json", "--wait"]);
 });
 
 test("review preserves provider separation and critical escalation", () => {

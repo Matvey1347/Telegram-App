@@ -430,6 +430,7 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     ];
     let combined: Record<string, unknown> = {};
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
       crossPromotionPlan: {
         update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
           combined = { ...plans[0], ...data };

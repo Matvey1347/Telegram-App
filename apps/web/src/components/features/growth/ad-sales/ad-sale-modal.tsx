@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/primitives";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
-import { normalizeAdSaleModalDraft } from "./ad-sale-modal-draft";
+import { saleDraftRows, savedSaleDraftRows } from "./ad-sale-modal-draft";
 import { adSaleOriginOptions } from "./ad-sale-origin";
 import { AdSalePlacementScope } from "./ad-sale-placement-scope";
 import { AdSaleNetworkPricing } from "./ad-sale-network-pricing";
@@ -26,12 +26,15 @@ import { AdSaleSharedPost } from "./ad-sale-shared-post";
 import { AdSaleClientField } from "./ad-sale-client-field";
 import { AdSaleLeadFields } from "./ad-sale-lead-fields";
 import { applyProductToPlacement } from "./ad-sale-placement-draft";
+import { PostsUnderTopsNotice } from "../../telegram/telegram/posts-under-tops-notice";
 import { AdSalePlacementCard } from "./ad-sale-placement-card";
 import { FormSectionNumber } from "../form-section-number";
 import { AdSaleModalSummary } from "./ad-sale-modal-summary";
 import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date-builder";
-import { isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { getAdSaleCheckoutAttempt, getAdSaleCheckoutWorkspace, isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { findAdSaleAttempt, shareAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { useI18n } from "@/providers/i18n-provider";
+import { unknownAccountText } from "./deal-expected-account";
 import { Handshake, Plus, Radio, Save, Users } from "lucide-react";
 import {
   useAdSaleModalController,
@@ -70,7 +73,6 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
   } = props;
   const background = useOptionalBackgroundModal();
   const busy = background ? background.pending : externalBusy;
-  const [savedDraftId, setSavedDraftId] = useState<string | undefined>();
   const [savingDraft, setSavingDraft] = useState(false);
   const [expandPlacementSettings, setExpandPlacementSettings] = useState(false);
   const [returnToDrafts, setReturnToDrafts] = useState(false);
@@ -97,10 +99,10 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     setAdvertiserMatches,
     assignedMemberId,
     setAssignedMemberId,
+    fillSeller,
     saleOrigin,
     setSaleOrigin,
-    financeSkipped,
-    setFinanceSkipped,
+    financeSkipped, paymentLater, unpaid, choosePayment,
     accountId,
     setAccountId,
     accountManuallySelectedRef,
@@ -126,7 +128,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     networkPricing,
     quotePreview,
     paymentAmount,
-    paymentCurrency,
+    paymentCurrency, unknownAccount,
     commonTime,
     effectiveChannelIds,
     commonFormats,
@@ -136,12 +138,11 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     canSubmit,
     submit,
     sharedPostActive,
-    continueDraft,
+    continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, draftId,
     deleteDraft,
     createNewDraft,
     showDraftPicker,
     currentDraft,
-    restoreDraft,
   } = useAdSaleModalController({
     ...props,
     productsByChannelId: providedProductsByChannelId,
@@ -150,33 +151,43 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     if (!onSaveDraft) return;
     setSavingDraft(true);
     try {
+      const from = draftId;
+      // The step window may have sent this draft: whoever sends it next does so under the same key.
+      const workspace = background?.workspaceId || getAdSaleCheckoutWorkspace();
+      const sent = findAdSaleAttempt([from, savedDraftId].filter((id) => id != null), workspace, currentDraft.checkoutKey);
+      const key = sent ? shareAdSaleAttempt(sent, workspace) : currentDraft.checkoutKey;
       const id = await onSaveDraft(
-        currentDraft,
+        key ? { ...currentDraft, checkoutKey: key } : currentDraft,
         savedDraftId,
       );
-      setSavedDraftId(id);
+      // The copy in this browser and the saved draft are one draft from now on.
+      if (from) keepDraftAs({ from, to: id, key, same: savedDraftId === id });
     } finally {
       setSavingDraft(false);
     }
   };
-  const storedDrafts = savedDrafts.flatMap((draft) => {
-    const form = normalizeAdSaleModalDraft(draft.payload);
-    return form ? [{
-      id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt,
-      schemaVersion: 1, form, preview: { title: draft.title ?? undefined },
-    }] : [];
-  });
-  const pickerDrafts = viewingSavedDrafts ? [...pendingDrafts, ...storedDrafts] : pendingDrafts;
+  const storedDrafts = savedSaleDraftRows(savedDrafts);
+  // The copy of a saved draft names it itself; an older copy is known by its id once the list has loaded.
+  const savedDraftId = currentDraft.savedDraftId ?? storedDrafts.find(({ id }) => id === draftId)?.id;
+  const pickerDrafts = viewingSavedDrafts ? saleDraftRows(pendingDrafts, storedDrafts) : pendingDrafts;
+  const isLocalDraft = (id: string) => pendingDrafts.some((draft) => draft.id === id);
   const uncertain = isAdSaleCheckoutUncertain();
+  const shownCurrency = unknownAccount ? "" : paymentCurrency;
   const creatingSale = useRef(false);
   const createSale = async () => {
     if (creatingSale.current || isAdSaleCheckoutUncertain()) return;
     creatingSale.current = true;
+    const workspace = background?.workspaceId || getAdSaleCheckoutWorkspace(), sentKey = getAdSaleCheckoutAttempt(workspace);
     try {
+      // Until the answer comes the sale may be there, also when the tab is closed or the answer is lost. The draft
+      // carries the key it went out under, so whoever sends it again sends the same sale.
+      if (draftId) setDraftKey(draftId, sentKey);
       const published = await submit();
+      // A refusal means that there is no sale: the draft is as it was. The tab forgets the key of a recorded one.
+      const refused = !published && !isAdSaleCheckoutUncertain(workspace) && getAdSaleCheckoutAttempt(workspace) === sentKey;
+      if (draftId && refused) setDraftKey(draftId, currentDraft.checkoutKey);
       if (published && savedDraftId && onDeleteSavedDraft) {
         await onDeleteSavedDraft(savedDraftId, background?.workspaceId || undefined);
-        setSavedDraftId(undefined);
       }
     } finally { creatingSale.current = false; }
   };
@@ -215,7 +226,6 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
         onClose={() => {
           setReturnToDrafts(false);
           setViewingSavedDrafts(false);
-          if (!background?.pending) setSavedDraftId(undefined);
           if (background) background.close(); else onClose();
         }}
         title="New ad sale"
@@ -249,7 +259,8 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
               type="button"
               onClick={() => void createSale()}
               loading={busy}
-              disabled={!canSubmit || uncertain}
+              // A save on its way would leave the sold draft on the server.
+              disabled={!canSubmit || uncertain || savingDraft}
               aria-label={submissionError && !uncertain ? "Retry sale creation" : "Create sale"}
             >
               {busy ? null : <Plus size={16} aria-hidden="true" />}
@@ -266,7 +277,6 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
             <p className="mt-3">{t("adSale.differentSaleNotice")}</p>
             <Button className="mt-2" variant="secondary" onClick={() => {
               startDifferentAdSaleAttempt();
-              setSavedDraftId(undefined);
               createNewDraft();
             }}>{t("adSale.differentSale")}</Button>
           </div>
@@ -281,25 +291,19 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
               setReturnToDrafts(true);
               setViewingSavedDrafts(false);
               const stored = storedDrafts.find(({ id }) => id === draft.id);
-              setSavedDraftId(stored?.id);
-              if (stored) {
-                createNewDraft();
-                restoreDraft(stored.form);
-              } else {
-                continueDraft(draft);
-              }
+              // The copy in this browser holds what was typed after the last save.
+              if (stored && !isLocalDraft(draft.id)) continueSavedDraft(stored);
+              else continueDraft(draft);
             }}
             onDelete={(draft) => {
-              if (storedDrafts.some(({ id }) => id === draft.id)) {
-                void onDeleteSavedDraft?.(draft.id);
-              } else {
-                deleteDraft(draft);
-              }
+              // One row is one draft: its saved copy and the copy in this browser go together.
+              const linked = draft.form.savedDraftId ?? storedDrafts.find(({ id }) => id === draft.id)?.id;
+              if (linked) void onDeleteSavedDraft?.(linked);
+              if (isLocalDraft(draft.id)) deleteDraft(draft);
             }}
             onCreateNew={() => {
               setReturnToDrafts(true);
               setViewingSavedDrafts(false);
-              setSavedDraftId(undefined);
               createNewDraft();
             }}
           />
@@ -375,6 +379,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                         <MemberSelect
                           value={assignedMemberId}
                           onChange={setAssignedMemberId}
+                          onDefault={fillSeller}
                           defaultToCurrent
                         />
                       </div>
@@ -520,6 +525,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                         ) : null}
                       </div>
                     </div>
+                    <PostsUnderTopsNotice placements={placements} productsByChannelId={productsByChannelId} channels={channels} />
                     {placements.length ? expandPlacementSettings ? (
                       <div className="space-y-2">
                         {placements.map((placement) => {
@@ -532,7 +538,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                               placement={placement}
                               channel={channel}
                               products={products}
-                              currency={paymentCurrency}
+                              currency={shownCurrency}
                               priceLocked={!financeSkipped && networkPricing.mode === "total"}
                               showPricing={!financeSkipped}
                               sharedPostActive={sharedPostActive}
@@ -564,20 +570,21 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 {!leads && <section className="order-4 min-w-0 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
                   <div className="flex flex-col gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
                     <SectionHeading number="3" title="Payment and financial tracking" />
-                    {!externalSale && <InlineSwitch label="Payment" ariaLabel="Financial transaction" checked={!financeSkipped} onChange={(checked) => setFinanceSkipped(!checked)} />}
+                    {!externalSale && <InlineSwitch label="Payment" ariaLabel="Financial transaction" checked={!unpaid} onChange={(checked) => choosePayment("free", !checked)} />}
                   </div>
                   <div className="mt-4 space-y-3">
+                    {paymentLater && <p className="text-xs text-neutral-400">Paid later: no payment is recorded now. Switch «Payment» on if the money has come.</p>}
                     {!financeSkipped ? (
                     <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2 lg:items-start [&>*]:min-w-0 [&_button]:max-w-full [&_button]:min-w-0">
-                        <FormField label="Financial account" required>
+                        <FormField label={paymentLater ? "Expected account" : "Financial account"} required={!paymentLater}>
                           <CustomSelect
-                            value={accountId}
+                            value={unknownAccount?.id ?? accountId}
                             onChange={(nextAccountId) => {
                               accountManuallySelectedRef.current = true;
                               setAccountId(nextAccountId);
                             }}
                             placeholder="Select account"
-                            options={accounts
+                            options={[...(unknownAccount ? [{ value: "", label: t("newSale.noAccount") }, { value: unknownAccount.id, label: t("newSale.draftAccount") }] : []), ...accounts
                               .filter((account) => account.isActive)
                               .map((account) => ({
                                 value: account.id,
@@ -591,8 +598,9 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                                     ? account.iconPresentation.value
                                     : undefined,
                                 iconFallback: account.name,
-                              }))}
+                              }))]}
                           />
+                          {unknownAccount && <p role="status" className="mt-1 text-xs text-amber-300">{t(unknownAccountText(unknownAccount))}</p>}
                         </FormField>
                         {externalSale ? (
                           <FormField label={`Amount received (${paymentCurrency})`} required>
@@ -604,14 +612,16 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                           totalPrice={networkPricing.totalPrice}
                           recommendedTotal={networkPricing.recommendedTotal}
                           allocatedTotal={networkPricing.allocatedTotal}
-                          currency={paymentCurrency}
+                          currency={shownCurrency}
                           placementCount={placements.length}
                           quotesReady={quotePreview.hasResolvedQuote}
                           onTotalPriceChange={networkPricing.setTotalPrice}
                         />}
-                        <FormField label="Payment date" required><DateInput aria-label="Payment date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></FormField>
-                        <FormField label="Payment time" required><TimeInput aria-label="Payment time" value={paymentTime} onChange={(event) => setPaymentTime(event.target.value)} /></FormField>
-                        <p className="text-xs text-neutral-400 lg:col-span-2">Actual receipt time ({props.workspaceTimezone}), independent of advertising placement dates.</p>
+                        {!paymentLater && <>
+                          <FormField label="Payment date" required><DateInput aria-label="Payment date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></FormField>
+                          <FormField label="Payment time" required><TimeInput aria-label="Payment time" value={paymentTime} onChange={(event) => setPaymentTime(event.target.value)} /></FormField>
+                          <p className="text-xs text-neutral-400 lg:col-span-2">Actual receipt time ({props.workspaceTimezone}), independent of advertising placement dates.</p>
+                        </>}
                       </div>
                     ) : null}
                   </div>
@@ -675,7 +685,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 financeSkipped={financeSkipped}
                 leadsLabel={leads ? t("adSale.leads") : undefined}
                 amount={paymentAmount}
-                currency={paymentCurrency}
+                currency={shownCurrency}
                 submissionError={submissionError}
               />
             </div>

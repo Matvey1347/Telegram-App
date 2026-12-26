@@ -7,6 +7,7 @@ import type { TelegramChannelsSupportService } from './telegram-channels-support
 import type { TelegramManagedPostGroupPresentationService } from './telegram-managed-post-group-presentation.service';
 import type { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import type { TelegramPostGroupsService } from './telegram-post-groups.service';
+import type { NativeCancellationReplacement } from './telegram-managed-post-replacement-recovery';
 import { managedPostNotFound } from './telegram-posts.errors';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import {
@@ -52,6 +53,7 @@ export class ManagedPostCancellationService {
     post: NativeCancellationPost,
     eligibility?: Prisma.TelegramManagedPostWhereInput,
     conversion?: NativeCancellationBotConversion,
+    replacement?: NativeCancellationReplacement,
   ) {
     const { prisma, mtprotoClient, access, logger } = this.deps;
     return cancelNativeManagedPost(
@@ -60,6 +62,7 @@ export class ManagedPostCancellationService {
       post,
       eligibility,
       conversion,
+      replacement,
     );
   }
 
@@ -68,6 +71,8 @@ export class ManagedPostCancellationService {
     channelId: string,
     postId: string,
     onlyIfMissing = false,
+    /** Set by a caller that chose the post by its time: a moved post is left alone. */
+    expectedScheduledAt?: Date,
   ) {
     const { prisma, access, mtprotoClient } = this.deps;
     const workspaceId = await this.deps.support.workspace(userId);
@@ -94,6 +99,8 @@ export class ManagedPostCancellationService {
       return this.withIcons(canonical);
     }
     assertCanReturnToDraft(post, onlyIfMissing);
+    if (expectedScheduledAt && +expectedScheduledAt !== +(post.scheduledAt ?? 0))
+      throw new ConflictException('The post was moved to another time');
     if (onlyIfMissing) {
       await verifyMissingNativeDraft(post, access, mtprotoClient);
     }

@@ -1,29 +1,25 @@
 "use client";
 
-import { Bot, Clock, Pencil, Plus } from "lucide-react";
-import { useState } from "react";
+import { Bot, Clock, Pencil } from "lucide-react";
 import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
-import { DateInput } from "@/components/ui/date-inputs";
-import { TimeInput } from "@/components/ui/time-input";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
-import { MutualPromotionPostComposer } from "../mutual-promotion-post-composer";
-import { addExit, changeExit, exitDate, exitTime, removeExit, type Exits } from "./exits";
-import { BotButton, PostEditorDialog, SendToMeButton, type WizardBot } from "./post-dialogs";
+import { BotButton, SendToMeButton, WizardPostComposer, type WizardBot } from "./post-dialogs";
 import { PickRow, RowIcon, useCopy } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
 
 export type PostMode = "later" | "bot" | "write";
 
-/** What goes out on my side: later, forwarded through the bot or written here; plus repeats on other days. */
-export function PostStep({ exits, mode, channel, bot, onMode, onPost, onExits }: {
-  exits: Exits; mode: PostMode; channel?: TelegramChannel; bot: WizardBot;
-  onMode: (mode: PostMode) => void; onPost: (post: TelegramSystemBotPostDraft) => void; onExits: (exits: Exits) => void;
+/** The post of one publication: later, forwarded through the bot or written here. */
+export function PostStep({ post, mode, channel, bot, target, onMode, onPost }: {
+  post: TelegramSystemBotPostDraft; mode: PostMode; channel?: TelegramChannel; bot: WizardBot;
+  /** Where the bot puts the forwarded post, see `takeImported`. */
+  target: string;
+  onMode: (mode: PostMode) => void;
+  onPost: (post: TelegramSystemBotPostDraft) => void;
 }) {
   const { say } = useCopy();
-  const [editing, setEditing] = useState("");
-  const ready = hasCrossPromotionPostContent(exits.post);
-  const repeat = exits.additionalPublisherPosts.find((item) => item.id === editing);
+  const ready = hasCrossPromotionPostContent(post);
   const options = [
     { value: "later", icon: Clock, tone: "bg-neutral-800", title: say("Добавить позже", "Add later"), hint: say("сохраним черновиком, в расписание не встанет", "saved as a draft, not scheduled") },
     { value: "bot", icon: Bot, tone: "bg-sky-950 text-sky-300", title: say("Из бота", "From the bot"), hint: say("перешли пост системному боту", "forward the post to the system bot") },
@@ -35,32 +31,9 @@ export function PostStep({ exits, mode, channel, bot, onMode, onPost, onExits }:
         left={<RowIcon tone={tone}><Icon size={20} /></RowIcon>} title={title} caption={hint} right={<span className={styles.dot} />} onClick={() => onMode(value)} />)}
     </div>
     {bot.error && <p role="alert" className={styles.warn}>{bot.error}</p>}
-    {mode === "bot" && <div className="mb-3"><BotButton bot={bot} target="post" className="w-full" /></div>}
-    {(mode === "write" || mode === "bot" && ready) && <div className="mb-3 space-y-3">
-      <MutualPromotionPostComposer draft={exits.post} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} channelId={channel?.id} onChange={onPost} />
-      {ready && <SendToMeButton bot={bot} post={exits.post} />}
+    {mode === "bot" && <div className="mb-3"><BotButton bot={bot} target={target} className="w-full" /></div>}
+    {(mode === "write" || mode === "bot" && ready) && <div className="mb-3">
+      <WizardPostComposer post={post} channel={channel} onChange={onPost} underPreview={ready && <SendToMeButton bot={bot} post={post} />} />
     </div>}
-    {exits.additionalPublisherPosts.map((item, index) => {
-      const name = `${say("Ещё публикация", "One more post")} ${index + 1}`;
-      return <div key={item.id} className={styles.exit}>
-        <header><b>{name}</b>
-          <button type="button" className={styles.link} aria-label={`${say("Другой пост", "Another post")}: ${name}`} onClick={() => setEditing(item.id)}>{say("Другой пост", "Another post")}</button>
-          <button type="button" className={`${styles.link} !text-rose-300`} aria-label={`${say("Убрать", "Remove")}: ${name}`} onClick={() => onExits(removeExit(exits, item.id))}>{say("Убрать", "Remove")}</button></header>
-        <div className={styles.fields}>
-          <DateInput value={exitDate(item)} aria-label={`${say("Дата", "Date")}: ${name}`} onChange={(event) => onExits(changeExit(exits, item.id, { date: event.target.value }))} />
-          <TimeInput value={exitTime(item)} aria-label={`${say("Время", "Time")}: ${name}`} onChange={(event) => onExits(changeExit(exits, item.id, { time: event.target.value }))} />
-        </div>
-      </div>;
-    })}
-    <PickRow left={<RowIcon tone="bg-neutral-800"><Plus size={20} /></RowIcon>} title={say("Добавить ещё публикацию", "Add one more post")}
-      caption={say("если партнёр просит выйти больше одного раза", "if the partner asks for more than one post")}
-      onClick={() => onExits(addExit(exits, nextDay(exits), `publisher-${crypto.randomUUID()}`))} />
-    {repeat && <PostEditorDialog title={say("Другой пост", "Another post")} post={repeat.post} channel={channel} bot={bot} target={`publisher:${repeat.id}`}
-      onChange={(post) => onExits(changeExit(exits, repeat.id, { post }))} onClose={() => setEditing("")} />}
   </div>;
-}
-
-function nextDay(exits: Exits) {
-  const last = [exits.date, ...exits.additionalPublisherPosts.map(exitDate)].filter(Boolean).sort().at(-1);
-  return last ? new Date(Date.parse(last) + 86_400_000).toISOString().slice(0, 10) : "";
 }

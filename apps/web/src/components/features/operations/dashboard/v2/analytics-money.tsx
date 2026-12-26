@@ -90,7 +90,7 @@ function SplitCard({ title, parts }: { title: string; parts: { label: string; mo
   );
 }
 
-export function AnalyticsSplits({ mix, currency }: { mix: NonNullable<DashboardHeadlineMoney["financeMix"]>; currency: string }) {
+export function AnalyticsSplits({ mix }: { mix: NonNullable<DashboardHeadlineMoney["financeMix"]> }) {
   const ru = useOptionalI18n()?.locale === "ru";
   return <>
     <SplitCard title={ru ? "Все расходы" : "All spending"} parts={[
@@ -101,6 +101,6 @@ export function AnalyticsSplits({ mix, currency }: { mix: NonNullable<DashboardH
       { label: ru ? "Инвестиции" : "Investments", money: mix.investments },
       { label: ru ? "Реинвестиции" : "Reinvestments", money: mix.reinvestments },
     ]} />
-    <AnalyticsInvestors currency={currency} />
+    <AnalyticsInvestors />
   </>;
 }

@@ -35,9 +35,9 @@ export function AdSaleModalSummary({
   const visibleScheduleGroups = scheduleGroups ?? (dateLabel
     ? [{ date: dateLabel, time: "Not set" }]
     : []);
+  // Without a currency the sum is shown bare, not in one it was not typed in.
   const formattedAmount = new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency: currency || "UAH",
+    ...(currency ? { style: "currency" as const, currency } : {}),
     maximumFractionDigits: 2,
   }).format(amount);
   return (

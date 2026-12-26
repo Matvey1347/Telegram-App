@@ -12,6 +12,11 @@ import { WhenStep } from "./when-step";
 const api = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 vi.mock("@/lib/api", async original => ({ ...await original<typeof import("@/lib/api")>(), telegramPublicationSchedulesApi: api }));
 
+vi.mock("../../../../telegram/telegram/posts-under-tops-notice", () => ({
+  PostsUnderTopsNotice: ({ placements }: { placements: { channelId: string; time: string }[] }) =>
+    <p>top check {placements.map(item => `${item.channelId} ${item.time}`).join()}</p>,
+}));
+
 const slot = (time: string, state = "AVAILABLE", date = day, kind = "AD") => ({ slotId: time, kind, state, time, timezone: "UTC", scheduledAt: `${date}T${time}:00.000Z` });
 const day = "2099-06-15", products = [{ id: "p1", name: "1/24" }];
 const placement = (channelId: string) => ({ key: `placement:${channelId}:${day}`, channelId, date: day, time: "12:00", autoTime: { time: "12:00", free: false }, timezone: "UTC", productId: "p1" }) as SalePlacementDraft;
@@ -46,6 +51,8 @@ it("suggests a free time, but never over a time set for a single placement", asy
   turn();
   await screen.findByRole("button", { name: "18:00" });
   expect(times()).toBe("09:30,18:00");
+  // Every placement is checked for an ordinary post in its hours on top.
+  expect(screen.getByText("top check c1 09:30,c2 18:00")).toBeVisible();
   expect(screen.getByRole("region", { name: "Time, UTC" })).toHaveTextContent("Slots free in every chosen channel are shown.");
 });
 

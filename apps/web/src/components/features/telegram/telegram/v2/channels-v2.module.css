@@ -9,7 +9,6 @@
 .page .sort > svg { margin-left: 0; }
 .direction { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border: 1px solid var(--nx-line); border-radius: 12px; color: var(--nx-ink); }
 .direction:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.page .tiles b[data-tone="good"] { color: var(--color-blue-300); }
 .page [data-tone="good"], .sheet [data-tone="good"] { color: var(--color-blue-300); }
 .page [data-tone="bad"], .sheet [data-tone="bad"] { color: var(--color-rose-300); }
 .page [data-tone="low"], .sheet [data-tone="low"] { color: var(--color-amber-300); }
@@ -19,7 +18,21 @@
 .summary small { color: var(--color-neutral-500); font-size: 13px; font-weight: 430; letter-spacing: 0; }
 .link { min-height: 44px; color: var(--color-blue-300); font-size: 15px; font-weight: 550; }
 
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; margin: 4px 0 14px; }
+/* Cards of different height stand close under each other. The column is fixed by the place in the order, so a row still reads left to right, as the Tab key goes. */
+.columns { container-type: inline-size; margin: 4px 0 2px; }
+.columns .cards { grid-template-columns: minmax(0, 1fr); column-gap: 12px; }
+.cards [data-masonry-content] { padding-bottom: 12px; }
+@container (min-width: 612px) {
+  .columns .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards > :nth-child(odd) { grid-column: 1; }
+  .cards > :nth-child(even) { grid-column: 2; }
+}
+@container (min-width: 924px) {
+  .columns .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cards > :nth-child(3n + 1) { grid-column: 1; }
+  .cards > :nth-child(3n + 2) { grid-column: 2; }
+  .cards > :nth-child(3n) { grid-column: 3; }
+}
 .card { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 14px; border-radius: 20px; background: var(--surface); box-shadow: 0 0 0 1px var(--nx-line), 0 1px 2px #07190f0f; text-align: left; transition: box-shadow 160ms, transform 160ms cubic-bezier(.23, 1, .32, 1); }
 .card:has(.open:active) { transform: scale(.985); }
 .card > * { width: 100%; }
@@ -49,17 +62,17 @@
 .requests, .activity [data-tone="bad"] { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 8px; background: color-mix(in srgb, currentColor 14%, transparent); font-weight: 680; }
 .requests { color: var(--color-amber-300); }
 .money { display: block; margin-bottom: 10px; }
-.spend { position: relative; z-index: 2; display: inline-block; margin-bottom: 2px; }
-.spend button { display: inline-flex; align-items: baseline; gap: 8px; min-height: 32px; color: var(--color-neutral-300); font-size: 13px; }
-.spend button b { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sums { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 32px; }
+:is(.spend button, .earned) b { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.earned { position: relative; z-index: 1; display: flex; align-items: center; min-height: 32px; }
+.payLine { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.payLine b { color: var(--nx-ink); font-size: 14px; font-weight: 680; font-variant-numeric: tabular-nums; }
+.money .meter { margin: 4px 0 5px; }
+.spend { position: relative; z-index: 2; display: flex; }
+.spend button { display: flex; align-items: center; min-height: 32px; }
 .spend button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .breakdown { display: grid; gap: 6px; min-width: 176px; }
 .breakdown > span { display: flex; justify-content: space-between; gap: 16px; }
-.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.tiles > span { min-width: 0; overflow-wrap: anywhere; padding: 8px 6px; border: 1px solid var(--nx-line); border-radius: 10px; }
-.tiles small, .tiles b { display: block; }
-.tiles b { color: var(--nx-ink); font-size: 16px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
-.tiles [role="meter"] { display: block; margin: 4px 0 0; }
 .warning { display: block; margin-bottom: 8px; }
 .foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; }
 
@@ -72,7 +85,7 @@
 .meter i[data-low="true"] { background: var(--color-amber-500); }
 .prices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: auto; }
 .prices > span { min-width: 0; padding: 8px; border-radius: 8px; background: color-mix(in srgb, var(--color-neutral-800) 55%, transparent); }
-.prices small, .prices b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prices small, .prices b { display: block; overflow-wrap: anywhere; }
 .prices b { color: var(--nx-ink); font-size: 14px; font-weight: 680; font-variant-numeric: tabular-nums; }
 
 .row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 0; border-bottom: 1px solid var(--nx-line); text-align: left; }

@@ -40,6 +40,7 @@ export function CustomSelect({
   uiLocale,
   onSearchChange,
   searchPlaceholder,
+  emptyLabel = "No options found",
   onOpen,
   loading = false,
   loadingLabel = "Loading options…",
@@ -64,6 +65,8 @@ export function CustomSelect({
   uiLocale?: UiLocale;
   onSearchChange?: (search: string) => void;
   searchPlaceholder?: string;
+  /** Text for an empty list; the classic design keeps the English default. */
+  emptyLabel?: string;
   onOpen?: () => void;
   loading?: boolean;
   loadingLabel?: string;
@@ -339,7 +342,7 @@ export function CustomSelect({
                 ) : null}
                 {!loading && !filteredOptions.length && !showCreateOption ? (
                   <p className="px-3 py-3 text-center text-sm text-neutral-500">
-                    No options found
+                    {emptyLabel}
                   </p>
                 ) : null}
               </div>
