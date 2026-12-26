@@ -20,6 +20,7 @@ import {
   type FinanceImportRequest,
 } from '@consumer-finance/api/portability/finance-consumer-auth.guard';
 import { FinanceImportService } from '@consumer-finance/api/portability/finance-import.service';
+import { assertFinanceReplacementAvailable } from '@consumer-finance/api/portability/finance-replacement-pause';
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 const REPLACEMENT_COMMAND = /^[\da-f-]{36}:[\da-f]{64}$/u;
@@ -90,6 +91,14 @@ export class FinanceImportController {
           }
           document = { ...document, mode: requestedMode };
         }
+        if (
+          document !== null &&
+          typeof document === 'object' &&
+          'mode' in document &&
+          document.mode === 'REPLACE'
+        ) {
+          assertFinanceReplacementAvailable();
+        }
         const replacingV2 =
           document !== null &&
           typeof document === 'object' &&
@@ -138,6 +147,7 @@ export class FinanceImportController {
     if (confirmation !== 'ROLLBACK FINANCE IMPORT') {
       throw new BadRequestException('Invalid rollback confirmation');
     }
+    assertFinanceReplacementAvailable();
     return this.imports.rollback(
       request.financeConsumerSession.profileId,
       importId,

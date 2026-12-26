@@ -3095,6 +3095,8 @@ model TelegramAdvertiserChannel {
   workspaceId       String
   advertiserId      String
   title             String    @db.VarChar(160)
+  leadUnitPrice     Decimal?  @db.Decimal(24, 8)
+  leadCurrency      String?   @db.VarChar(3)
   photoUrl          String?
   /// Known only when an account of ours is in the channel.
   telegramChatId    String?
