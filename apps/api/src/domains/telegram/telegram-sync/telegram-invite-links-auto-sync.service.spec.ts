@@ -696,6 +696,18 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain('https://');
   });
 
+  it('does not log a successful empty journal read as a warning', async () => {
+    const { mtproto, membership, service } = setup([channel('channel-a')], []);
+    mtproto.getChannelInviteMembershipEvents.mockResolvedValue({
+      events: [], newestEventId: null, truncated: false,
+      diagnostics: { pages: 1, events: 0, actions: {} },
+    });
+    membership.record.mockResolvedValue({ withoutLink: 0, shortened: 0, unknown: 0, saved: 0 });
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => {});
+    await service.syncWorkspace('workspace-1');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('does not move the saved position when the read was cut short, and records what it read', async () => {
     const { prisma, mtproto, membership, service } = setup(
       [channel('channel-a')],

@@ -315,9 +315,11 @@ export class TelegramInviteLinksAutoSyncService {
         minEventId: channel.inviteMembershipLastEventId?.toString() ?? null,
       });
       const counts = await this.membership.record(workspaceId, channel.id, read.events);
-      this.logger.warn(
-        `Invite membership channel=${channel.id} diagnostics=${JSON.stringify(read.diagnostics ?? {})} counts=${JSON.stringify(counts ?? {})}`,
-      );
+      if (read.truncated || (read.diagnostics?.events ?? 0) > 0) {
+        this.logger.warn(
+          `Invite membership channel=${channel.id} diagnostics=${JSON.stringify(read.diagnostics ?? {})} counts=${JSON.stringify(counts ?? {})}`,
+        );
+      }
       if (read.truncated) {
         // The unread tail lies below the pages read: moving the position up
         // would skip it for good, so keep it and reread (events are idempotent).
