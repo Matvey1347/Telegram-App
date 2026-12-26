@@ -52,6 +52,23 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
+  it("inside another window only shows the day and acts on it", () => {
+    vi.setSystemTime(new Date(at("06:00")));
+    const pick = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}><DayBoard dayAction={(day, name) => <button onClick={() => pick(day)}>Pick {name}</button>} calendar={{
+      now: new Date(at("06:00")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }], postableChannels: [{ id: "city" }],
+      items: calendarItems({ placements: [ad()], publications: [post("morning", "10:34")] }), slots: { city: [slot("12:00"), slot("09:00", "AVAILABLE", 23)] },
+    } as unknown as DayCalendar} /></QueryClientProvider>);
+    expect(screen.getByRole("img", { name: /^City, 10:04, Ad Anna Kim/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "City, 10:34, post morning" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 12:00: free" })).toBeDisabled();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Full week" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Wed 23" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pick Wed 23" }));
+    expect(pick).toHaveBeenCalledWith("2026-12-23");
+  });
+
   it("shows the posts at once and narrows to ads only when asked", () => {
     show({}, undefined, undefined, "as is");
     expect(screen.getByRole("button", { name: "City, 10:34, post morning" })).toBeInTheDocument();
