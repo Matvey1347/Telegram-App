@@ -61,6 +61,7 @@ describe('MTProto factory shared physical connection', () => {
     const physical = fakeClient();
     const stalled = deferred<unknown>();
     physical.getMessages.mockReturnValueOnce(stalled.promise as never);
+    physical.invoke.mockResolvedValue({ id: 42 });
     jest.mocked(TelegramClient).mockImplementation(() => physical as never);
     const credentials = config('safe-invite-read');
     const publication = await createTelegramMtprotoSession(credentials);
@@ -74,7 +75,7 @@ describe('MTProto factory shared physical connection', () => {
     await jest.advanceTimersByTimeAsync(100);
     await result;
     expect(physical.destroy).not.toHaveBeenCalled();
-    await expect(publication.getMessages('channel', { limit: 1 })).resolves.toEqual([{ id: 1 }]);
+    await expect(publication.invoke({} as never)).resolves.toEqual({ id: 42 });
     stalled.resolve([]);
     await jest.runAllTimersAsync();
     await closeTelegramMtprotoSession(publication);
