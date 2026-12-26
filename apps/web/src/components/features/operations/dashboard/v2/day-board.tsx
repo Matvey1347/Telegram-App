@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "@/components/navigation/link";
 import { Plus } from "lucide-react";
@@ -9,7 +9,7 @@ import { CreateSheet } from "@/components/layout/v2/create-sheet";
 import type { ExactSlot } from "@/hooks/use-create-request";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAuth } from "@/hooks/use-auth";
-import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
+import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { BoardEntry } from "./board-entry";
@@ -28,7 +28,12 @@ const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
 
 /** Channels × slots of one day. Starts with every publication; ads alone only when the owner asks. */
-export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOpenSale: (saleId: string) => void }) {
+export function DayBoard({ calendar, onOpenSale, dayAction }: {
+  calendar: DayCalendar;
+  onOpenSale?: (saleId: string) => void;
+  /** Inside another window the board only shows the days: nothing opens or is created, and this acts on the day in view. */
+  dayAction?: (day: string, name: string) => ReactNode;
+}) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
   const { days, timezone, now, refreshNow, channels, postableChannels, items, slots, carriedTops } = calendar;
@@ -48,8 +53,8 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
     () => buildBoard({ mode, day, timezone, now, channelIds: channels.map(({ id }) => id), items, slots, carriedTops }),
     [mode, day, timezone, now, channels, items, slots, carriedTops],
   );
-  const nowTime = channelLocalTime(now, timezone);
-  const current = day === days[0] ? board.labels.findLastIndex((time) => time <= nowTime) : 0;
+  const nowTime = channelLocalTime(now, timezone), today = channelLocalDateKey(now, timezone);
+  const current = day === today ? board.labels.findLastIndex((time) => time <= nowTime) : 0;
   // A long day opens at the present, with the hour before it still in view, not at midnight.
   useEffect(() => {
     const grid = gridRef.current;
@@ -57,14 +62,14 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
     if (grid) grid.scrollLeft = column ? column.offsetLeft - 50 : 0;
   }, [current, day, mode]);
 
-  const actions = createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));
+  const actions = dayAction ? [] : createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));
   // Posts and sales need the right to post in this very channel; their own windows leave such channels out.
   const actionsFor = (id: string) => postableChannels.some((channel) => channel.id === id)
     ? actions : actions.filter(({ kind }) => PROMOTION_KINDS.includes(kind));
   const titleOf = (id: string) => channelName(channels.find((channel) => channel.id === id)?.title);
   const dateText = (key: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { ...options, timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`));
-  const dayName = (key: string) => key === days[0]
+  const dayName = (key: string) => key === today
     ? (ru ? "Сегодня" : "Today")
     : `${dateText(key, { weekday: "short" }).replace(/^./, (letter) => letter.toUpperCase())} ${Number(key.slice(8))}`;
   const freeText = ru
@@ -88,8 +93,8 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
   const entry = (row: DayItem[], covers?: boolean, column?: string) => (
     <BoardEntry key={row[0].id} items={row} titles={row.map(({ channelId }) => titleOf(channelId))} timezone={timezone} ru={ru}
       showTime={mode === "all" && covers === undefined && (row[0].kind === "CONTENT" || !column?.startsWith(channelLocalTime(row[0].at, timezone)))} covers={covers}
-      onOpenSale={(saleId) => { setWeek(false); onOpenSale(saleId); }}
-      onOpenPost={(item) => { setWeek(false); setOpenPost(item); }} />
+      onOpenSale={onOpenSale && ((saleId) => { setWeek(false); onOpenSale(saleId); })}
+      onOpenPost={dayAction ? undefined : (item) => { setWeek(false); setOpenPost(item); }} />
   );
 
   return (
@@ -99,7 +104,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
         <button type="button" className={styles.link} onClick={() => setMode(mode === "ads" ? "all" : "ads")}>
           {mode === "ads" ? (ru ? "Все слоты" : "All slots") : (ru ? "Реклама" : "Ads")}
         </button>
-        <button type="button" className={styles.link} disabled={!channels.length} onClick={() => setWeek(true)}>{ru ? "Вся неделя" : "Full week"}</button>
+        {!dayAction && <button type="button" className={styles.link} disabled={!channels.length} onClick={() => setWeek(true)}>{ru ? "Вся неделя" : "Full week"}</button>}
       </div>
       <div className={styles.days}>
         {days.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
@@ -115,12 +120,12 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
           {board.rows.map(({ channelId, cells }, row) => {
             const channel = channels.find(({ id }) => id === channelId)!;
             const name = channelName(channel.title);
+            const face = <NameAvatar name={channel.title} photoUrl={channel.photoUrl} channel />;
             return [
               <span key={channelId} className={styles.who} style={{ gridRow: row + 2 }}>
                 <Tooltip content={name}>
-                  <Link href={`/telegram/channels/${channelId}`} prefetch={false} aria-label={name}>
-                    <NameAvatar name={channel.title} photoUrl={channel.photoUrl} channel />
-                  </Link>
+                  {dayAction ? <span role="img" aria-label={name}>{face}</span>
+                    : <Link href={`/telegram/channels/${channelId}`} prefetch={false} aria-label={name}>{face}</Link>}
                 </Tooltip>
               </span>,
               ...cells.flatMap((cell, index) => [
@@ -171,6 +176,7 @@ export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOp
         {mode === "all" && <span><i data-tone="post" />{ru ? "пост" : "post"}</span>}
         {broken && <span><i data-bad="true" />{ru ? "формат нарушен" : "format broken"}</span>}
       </p>
+      {dayAction?.(day, dayName(day))}
       {week && channels.length > 0 && createPortal(
         <WeekSlots calendar={calendar} day={day} canCreate={(id) => !!actionsFor(id).length}
           entry={(item, covers) => entry([item], covers)} onCreate={create} onClose={() => setWeek(false)} />, document.body,

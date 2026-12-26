@@ -124,9 +124,11 @@ export class UpdateTelegramAdSaleDto {
   nextActionAt?: string | null;
   @IsOptional() @IsString() sourceTaskId?: string | null;
   @IsOptional() @IsString() sourceAdvertiserActivityId?: string | null;
+  @IsOptional() @IsString() expectedAccountId?: string | null;
 }
 
 export class CreateTelegramAdSalePlacementDto {
+  @IsOptional() @IsIn(['LATER', 'NONE']) postPlan?: 'LATER' | 'NONE' | null;
   @IsString() telegramChannelId!: string;
   @IsOptional() @IsString() telegramChannelNetworkId?: string | null;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
@@ -169,6 +171,7 @@ export class CreateTelegramAdSalePlacementDto {
 }
 
 export class UpdateTelegramAdSalePlacementDto {
+  @IsOptional() @IsIn(['LATER', 'NONE']) postPlan?: 'LATER' | 'NONE' | null;
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional()
   @IsIn([TelegramAdPlacementStatus.MISSED])
@@ -339,6 +342,7 @@ export class CreateTelegramAdSaleCheckoutPlacementDto extends CreateTelegramAdSa
 }
 
 export class TelegramAdSaleEditWorkflowPlacementDto {
+  @IsOptional() @IsIn(['LATER', 'NONE']) postPlan?: 'LATER' | 'NONE' | null;
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsString() id!: string;
   @IsDateString() scheduledAt!: string;
@@ -449,13 +453,20 @@ export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
   @IsBoolean()
   financeSkipped?: boolean;
 
+  @IsOptional() @IsBoolean() paymentLater?: boolean;
+  @IsOptional() @IsString() expectedAccountId?: string | null;
+
   @IsOptional()
   @IsString()
   idempotencyKey?: string;
 
+  @IsOptional()
+  @IsBoolean()
+  rejectReplay?: boolean;
+
   @ValidateIf(
     (dto: CreateTelegramAdSaleCheckoutDto) =>
-      !dto.financeSkipped && dto.dealKind !== 'LEADS',
+      !dto.financeSkipped && !dto.paymentLater && dto.dealKind !== 'LEADS',
   )
   @IsDefined()
   @ValidateNested()

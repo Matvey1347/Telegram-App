@@ -14,8 +14,10 @@ import { useDealText } from "../../use-deal-text";
 import { hasLinkedPlacementPost, placementFormatLabel } from "../ad-placement-lifecycle";
 import { sumAdSalePostMetric } from "../ad-sale-post-metrics";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
+import { usableExpectedAccount } from "../deal-expected-account";
 import type { PaymentDraft } from "../ad-sales-sale-detail-editors";
-import { adSaleClientLabel, advertiserAvatarUrl } from "../ad-sales-sales-tab";
+import { storedClientName } from "../ad-sale-buyer";
+import { advertiserAvatarUrl } from "../ad-sales-sales-tab";
 import type { DealFigures } from "./deal-figures";
 import type { DealView } from "./deal-view";
 import { MoreActions } from "./more-actions";
@@ -45,12 +47,6 @@ function ReviewCard({ title, action, onOpen, rows }: { title: string; action?: s
 const withIcon = (Icon: LucideIcon, value: ReactNode, key?: string) => <SummaryValue key={key} icon={<SummaryIcon Icon={Icon} />}>{value}</SummaryValue>;
 const lines = (items: ReactNode[]) => <div className="grid gap-1.5">{items}</div>;
 
-/** A sale without a client is stored under this name; it is not one to show. */
-const storedClient = (sale: Parameters<typeof adSaleClientLabel>[0]) => {
-  const name = adSaleClientLabel(sale);
-  return !sale.advertiserId && name === "Direct sale" ? "" : name;
-};
-
 /** The first screen of the v2 deal: the same cards as the last step of a new sale, «Edit» opens the step. */
 export function DealSummary({ figures, overlaps, onView, ...props }: DealOverviewProps & { figures: DealFigures; overlaps: DealOverlaps; /** Absent when this member may not edit the deal. */ onView?: (view: DealView) => void }) {
   const { sale, channels, accounts, drafts, payments, paymentTimezone = "UTC" } = props;
@@ -60,13 +56,13 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   const now = useMinuteClock(sale);
   const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select() });
   // A sale is a list item with richer relations; the list helpers read only the shared fields.
-  const listed = sale as unknown as Parameters<typeof adSaleClientLabel>[0];
+  const listed = sale as unknown as Parameters<typeof advertiserAvatarUrl>[0];
   const active = activePlacements(listed) as typeof sale.placements;
   const shown = (active.length ? active : sale.placements).map((placement) => withDraftTime(placement, drafts.find((item) => item.id === placement.id)));
   const known = props.selectedClient?.id === props.selectedAdvertiserId ? props.selectedClient : null;
   const typed = props.buyerContact.trim().replace(/^@+/, "");
   // An emptied field is saved as a sale without a client, so the stored name is not shown for it.
-  const client = known?.displayName || (props.clientChanged ? canonicalTelegramUsername(typed).slice(1) || typed : storedClient(listed));
+  const client = known?.displayName || (props.clientChanged ? canonicalTelegramUsername(typed).slice(1) || typed : storedClientName(sale));
   const photo = known?.photoUrl ?? (known?.id === sale.advertiserId ? advertiserAvatarUrl(listed) : null);
   const member = members.data?.find((item) => item.id === props.sellerMemberId);
   const seller = member?.user.name ?? (props.sellerMemberId ? sale.sellerMember?.name ?? sale.assignedMember?.name : undefined);
@@ -88,10 +84,11 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   const currency = sale.settlementCurrency;
   const account = (payment: PaymentDraft) => accounts.find((item) => item.id === payment.accountId);
   const paidAt = (payment: PaymentDraft) => `${dayLabel(i18n, payment.paidDate, channelLocalDateKey(new Date(now), paymentTimezone))} ${payment.paidTime}`;
-  const accountPicture = (payment: PaymentDraft) => {
-    const item = account(payment);
+  const picture = (item?: typeof accounts[number]) => {
     return item?.iconPresentation ? <SummaryEmoji icon={item.iconPresentation} name={item.name} /> : <SummaryIcon Icon={Wallet} />;
   };
+  const accountPicture = (payment: PaymentDraft) => picture(account(payment));
+  const expected = props.expectedAccount && usableExpectedAccount(sale, accounts, props.expectedAccount.value);
   const accountName = (payment: PaymentDraft) => { const item = account(payment); return item ? accountDisplayName(item) : "—"; };
   const [only] = payments;
   const value = figures.repriced
@@ -143,6 +140,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       ...(foreign.length || received > 0 && received !== total ? [[d("dealCard.summary.received"),
         [...(received > 0 ? [{ amount: received, currency }] : []), ...foreign].map((money) => format(money.amount, money.currency)).join(" + ")] as const] : []),
       ...(received > 0 && outstanding !== null && outstanding > 0 ? [[d("dealCard.summary.left"), format(outstanding, currency)] as const] : []),
+      ...(expected ? [[t("newSale.expectedAccount"), <SummaryValue key="expected" icon={picture(expected)}>{accountDisplayName(expected)}</SummaryValue>] as const] : []),
       ...(payments.length === 1 ? [
         [t("newSale.account"), <SummaryValue key="account" icon={accountPicture(only)}>{accountName(only)}</SummaryValue>] as const,
         [t("newSale.paidAt"), withIcon(CalendarCheck, paidAt(only))] as const]
@@ -150,7 +148,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
           {`${format(props.freeDeal ? "0" : payment.amount, payment.currency)} · ${paidAt(payment)}`}</SummaryValue>))] as const] : []),
     ]} />
     {shown.length > 0 && <ReviewCard title={t("newSale.card.post")} action={withPost.length ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={[
-      [t("newSale.post"), withIcon(withPost.length ? FileText : FileClock, !withPost.length ? t("newSale.noPost")
+      [t("newSale.post"), withIcon(withPost.length ? FileText : FileClock, !withPost.length ? t("postChoice.none")
         : withPost.length < shown.length ? t("newSale.ofTotal", { count: withPost.length, total: shown.length })
           : shown.length === 1 && shown[0].managedPost?.title || t("newSale.postReady"))]]} />}
     {published && <ReviewCard title={d("dealCard.metrics.title")} rows={[

@@ -3,7 +3,7 @@ id: 9995
 title: "ВП: сохранение до загрузки форматов стирает время удаления в плане"
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 9995
 depends: []
 origin: agent

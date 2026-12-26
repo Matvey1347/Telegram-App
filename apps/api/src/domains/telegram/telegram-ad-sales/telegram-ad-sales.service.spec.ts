@@ -865,6 +865,40 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.telegramAdSale.update).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['drops the expected account', undefined, null],
+    ['takes the new expected account', 'account-eur', 'account-eur'],
+  ])(
+    'a new currency of an unpaid deal %s (#9888)',
+    async (_case, expectedAccountId, saved) => {
+      const { service, prisma } = createFinancialReviewService();
+      prisma.telegramAdSale.findFirst.mockResolvedValue(
+        makeSale({
+          payments: [],
+          settlementCurrency: 'USD',
+          expectedAccountId: 'account-usd',
+        }),
+      );
+      prisma.account.findFirst.mockResolvedValue({
+        id: 'account-eur',
+        currency: 'EUR',
+      });
+      prisma.telegramAdSale.update.mockResolvedValue(makeSale());
+      await service.updateSale('user-1', 'sale-1', {
+        settlementCurrency: 'EUR',
+        expectedAccountId,
+      });
+      expect(prisma.telegramAdSale.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            settlementCurrency: 'EUR',
+            expectedAccountId: saved,
+          }),
+        }),
+      );
+    },
+  );
+
   it('rejects settlement currency change on a paid deal', async () => {
     const { service, prisma } = createFinancialReviewService();
     prisma.telegramAdSale.findFirst.mockResolvedValue(
@@ -2508,6 +2542,32 @@ describe('TelegramAdSalesService', () => {
       }),
       expect.objectContaining({ groupId: 'advertise-group-1' }),
     );
+    // The link and the end of "add later" are one write.
+    const { onCreated } = telegramChannelsService.createManagedPost.mock.calls[0][3];
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    await onCreated({ telegramAdSalePlacement: { updateMany } }, 'managed-post-1');
+    expect(updateMany.mock.calls[0][0].data).toMatchObject({
+      managedPostId: 'managed-post-1',
+      postPlan: null,
+    });
+  });
+
+  it.each([
+    ['ends "later" when a post is linked', { managedPostId: 'post-1' }, null, []],
+    ['leaves the choice alone when it is not sent', { timezone: 'UTC' }, undefined, []],
+    // Only a row that has no post takes it: see the race in telegram-ad-placement-post-plan.postgres.integration.spec.ts.
+    ['writes the choice under the condition that there is no post', { postPlan: 'NONE' }, undefined, ['NONE']],
+    ['takes the choice sent together with removing the post', { managedPostId: null, postPlan: 'LATER' }, undefined, ['LATER']],
+  ] as const)('%s', async (_name, dto, inEdit, planned) => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement());
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(makePlacement());
+    prisma.telegramAdSalePlacement.findUniqueOrThrow.mockResolvedValue(makePlacement());
+    await service.updatePlacement('user-1', 'sale-1', 'placement-1', dto);
+    expect(prisma.telegramAdSalePlacement.update.mock.calls[0][0].data.postPlan).toBe(inEdit);
+    expect(prisma.telegramAdSalePlacement.updateMany.mock.calls.map(([call]) => call)).toEqual(planned.map((postPlan) => ({
+      where: { id: 'placement-1', workspaceId: 'ws-1', managedPostId: null, telegramPostId: null }, data: { postPlan },
+    })));
   });
 
   it('attaches a published managed post to a past placement and marks it published', async () => {
@@ -2559,6 +2619,7 @@ describe('TelegramAdSalesService', () => {
         where: { id: 'placement-1' },
         data: expect.objectContaining({
           managedPostId: 'managed-post-1',
+          postPlan: null,
           creativeSnapshot: { preview: 'Offer', mediaKind: null },
           status: TelegramAdPlacementStatus.PUBLISHED,
           telegramPostId: 'post-1',
@@ -3085,6 +3146,7 @@ describe('TelegramAdSalesService', () => {
           findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }),
         },
         telegramAdSale: {
+          count: jest.fn().mockResolvedValue(0),
           findFirst: jest.fn().mockResolvedValue({
             status: TelegramAdSaleStatus.CONFIRMED,
             financeSkipped: false,

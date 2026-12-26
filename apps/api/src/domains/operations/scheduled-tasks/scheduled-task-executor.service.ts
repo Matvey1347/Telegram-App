@@ -8,6 +8,7 @@ import { TelegramLeadRetentionService } from '../../telegram/telegram-crm/lead-d
 import { TelegramCrmAiDraftRetentionService } from '../../telegram/telegram-crm/telegram-crm-ai-draft-retention.service';
 import { AiUsageRetentionService } from '../ai/ai-usage-retention.service';
 import { Injectable } from '@nestjs/common';
+import { sanitizeOperationalError, sanitizeStoredFailureReason } from '../../../common/security/operational-error';
 import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
 import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 import { ModuleRef } from '@nestjs/core';
@@ -140,12 +141,20 @@ export class ScheduledTaskExecutorService {
         // The daily sync refreshes channel access; re-evaluate the tasks
         // armed by it (such as invite-link discovery) once a day.
         notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
-        // A night that completed no channel must not look successful.
-        if (!result.successful && result.channelsWithErrors)
-          throw new Error(
-            `${result.summary} ${result.failures[0]?.reason ?? ''}`.trim(),
-          );
-        return { summary: result.summary, details: result };
+        const failures = result.failures.map((failure) => ({
+          ...failure,
+          reason: sanitizeStoredFailureReason(failure.reason),
+        }));
+        const summary = [result.summary, ...failures.map(({ channelId, reason }) =>
+          `${sanitizeOperationalError(channelId)}: ${reason}`,
+        )].join(' | ');
+        return {
+          summary,
+          details: { ...result, failures },
+          ...(!result.successful && result.channelsWithErrors
+            ? { failureReason: summary }
+            : {}),
+        };
       }),
     'telegram.invite_links.sync': (context: ScheduledTaskExecutionContext) =>
       this.moduleRef

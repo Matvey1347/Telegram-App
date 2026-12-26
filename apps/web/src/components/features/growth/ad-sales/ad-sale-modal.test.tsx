@@ -823,6 +823,8 @@ describe("AdSaleModal", () => {
     expect(onSubmit.mock.calls[0][0].placements[0]).toEqual(
       expect.objectContaining({ managedPostDraft: null, telegramPostId: null }),
     );
+    // Only the step window asks what to do without a post (#9938).
+    expect(onSubmit.mock.calls[0][0].placements[0].postPlan).toBeUndefined();
   });
 
   it("submits a new client username in canonical Telegram form", async () => {

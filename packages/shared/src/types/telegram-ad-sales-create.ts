@@ -1,4 +1,5 @@
 import type {
+  TelegramAdPlacementPostPlan,
   TelegramAdPricingMode,
   TelegramAdSale,
   TelegramAdSaleReturnType,
@@ -19,6 +20,7 @@ export type TelegramAdSaleCheckoutPlacement = AdFormatChoice & {
   minimumPrice?: number | null;
   currency: string;
   manualPriceReason?: string | null;
+  postPlan?: TelegramAdPlacementPostPlan | null;
   telegramPostId?: string | null;
   managedPostDraft?: {
     title: string;
@@ -68,8 +70,14 @@ export type TelegramAdSaleCheckoutRequest = {
   };
   /** Creates the reservation without a Finance payment or transaction. */
   financeSkipped?: boolean;
+  /** «Оплата будет позже»: the deal keeps its price and waits for the whole payment; no Finance transaction. */
+  paymentLater?: boolean;
+  /** Where the money of a deal paid later is expected; optional and changeable. */
+  expectedAccountId?: string | null;
   /** Required by paymentless checkout retries. */
   idempotencyKey?: string;
+  /** The same request was not sent before, so a sale already recorded under its key is refused, not returned. */
+  rejectReplay?: boolean;
   payment?: {
     accountId: string;
     amount: number;
@@ -99,6 +107,20 @@ export type TelegramAdSaleCheckoutWorkflowFailure = {
   message: string;
 };
 
+/** Error code: the key was already used by a sale with other answers. */
+export const AD_SALE_CHECKOUT_KEY_USED = "AD_SALE_CHECKOUT_KEY_USED";
+/** Error code: the sale of this key is recorded with the same answers, but not with the post of the request. */
+export const AD_SALE_SAVED_WITHOUT_THIS_POST = "AD_SALE_SAVED_WITHOUT_THIS_POST";
+
+/** What became of a checkout, by the key the browser sent. */
+export type TelegramAdSaleCheckoutAttempt = {
+  recorded: boolean;
+  /** Null when nothing was recorded or the member may not open the deal. */
+  saleId: string | null;
+  /** Only of a deal the member made and may still open. */
+  placements?: { channelId: string; scheduledAt: string; postReady: boolean }[];
+};
+
 export type TelegramAdSaleCheckoutWorkflowResponse = {
   sale: TelegramAdSale;
   summary: {
@@ -120,6 +142,7 @@ export type TelegramAdSaleEditWorkflowPlacement = AdFormatChoice & {
   minimumPrice?: number | null;
   currency: string;
   manualPriceReason?: string | null;
+  postPlan?: TelegramAdPlacementPostPlan | null;
   telegramAdProductId?: string | null;
   managedPostId?: string | null;
   managedPostDraft?: TelegramAdSaleCheckoutPlacement["managedPostDraft"];
@@ -148,6 +171,8 @@ export type TelegramAdSaleEditWorkflowRequest = {
     advertiserContact?: string | null;
     advertiserTelegram?: string | null;
     settlementCurrency?: string;
+    /** Where the money of the unpaid deal is expected; null clears it. */
+    expectedAccountId?: string | null;
   };
   placements: TelegramAdSaleEditWorkflowPlacement[];
   payments: TelegramAdSaleEditWorkflowPayment[];

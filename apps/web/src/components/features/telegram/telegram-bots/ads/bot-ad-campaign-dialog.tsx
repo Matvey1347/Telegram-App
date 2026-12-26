@@ -35,6 +35,8 @@ import {
   botAdCampaignAutoName,
   nextBotAdCampaignTitle,
 } from "./bot-ad-campaign-auto-name";
+import { channelName } from "@/lib/channel-name";
+import { useBotAdsText } from "./use-bot-ads-text";
 
 type CampaignDraft = {
   title: string;
@@ -111,6 +113,7 @@ export function BotAdCampaignDialog({
   workspaceId: string;
   botScope: string;
 }) {
+  const { say, v2, locale } = useBotAdsText();
   const [form, setForm] = useState(() => initialDraft(seed));
   const {
     title,
@@ -158,7 +161,7 @@ export function BotAdCampaignDialog({
     isMeaningful: (value) =>
       JSON.stringify(value) !== JSON.stringify(initial()),
     previewFor: (value) => ({
-      title: value.title.trim() || "Unfinished campaign",
+      title: value.title.trim() || say("botAds.unfinished"),
       subtitle: [value.date, value.time].filter(Boolean).join(" "),
       icon: value.icon,
     }),
@@ -255,7 +258,7 @@ export function BotAdCampaignDialog({
   return (
     <Modal
       open
-      title="Create placement campaign"
+      title={say("botAds.newCampaign")}
       size="sm"
       loading={pending}
       onClose={close}
@@ -268,7 +271,7 @@ export function BotAdCampaignDialog({
               onClick={close}
               disabled={pending}
             >
-              Cancel
+              {say("botAds.cancel")}
             </Button>
             <Button
               type="button"
@@ -280,7 +283,7 @@ export function BotAdCampaignDialog({
                 JSON.stringify(form) === JSON.stringify(initial())
               }
             >
-              Save as draft
+              {say("botAds.saveDraft")}
             </Button>
             <Button
               type="submit"
@@ -288,7 +291,7 @@ export function BotAdCampaignDialog({
               loading={pending}
               disabled={disabled}
             >
-              Create campaign
+              {say("botAds.createCampaign")}
             </Button>
           </div>
         )
@@ -296,6 +299,7 @@ export function BotAdCampaignDialog({
     >
       {drafts.pendingDrafts.length ? (
         <ModalDraftPicker
+          ru={locale === "ru"}
           drafts={drafts.pendingDrafts}
           onContinue={drafts.continueDraft}
           onDelete={drafts.deleteDraft}
@@ -318,13 +322,13 @@ export function BotAdCampaignDialog({
               onChange={(id, presentation) =>
                 patch({ iconId: id, icon: presentation ?? null })
               }
-              buttonLabel="Campaign emoji"
+              buttonLabel={say("botAds.campaignEmoji")}
               iconOnly
             />
             <div className="min-w-0 flex-1">
-              <FormField label="Campaign name" required>
+              <FormField label={say("botAds.campaignName")} required>
                 <Input
-                  aria-label="Campaign name"
+                  aria-label={say("botAds.campaignName")}
                   value={title}
                   required
                   maxLength={160}
@@ -334,13 +338,13 @@ export function BotAdCampaignDialog({
               </FormField>
             </div>
           </div>
-          <FormField label="Promo" required>
+          <FormField label={say("botAds.promo")} required>
             <PromoPicker
-              ariaLabel="Promo"
+              ariaLabel={say("botAds.promo")}
               value={promoId}
               onChange={(id) => patch({ promoId: id })}
               disabled={pending || loading}
-              placeholder="Select promo"
+              placeholder={say("botAds.selectPromo")}
               promos={promos.map((promo) => ({
                 ...promo,
                 status: promo.archivedAt ? "archived" : "active",
@@ -349,28 +353,28 @@ export function BotAdCampaignDialog({
           </FormField>
           <div className="space-y-2">
             <SegmentedControl
-              ariaLabel="Publishing targets"
+              ariaLabel={say("botAds.targets")}
               value={mode}
               onChange={(mode) => patch({ mode })}
               disabled={pending}
               options={[
-                { value: "channels", label: "Channels" },
-                { value: "networks", label: "Networks" },
+                { value: "channels", label: say("botAds.channels") },
+                { value: "networks", label: say("botAds.networks") },
               ]}
             />
             {mode === "channels" ? (
-              <FormField label="Publishing channels" required>
+              <FormField label={say("botAds.publishingChannels")} required>
                 <MultiSelect
-                  ariaLabel="Publishing channels"
+                  ariaLabel={say("botAds.publishingChannels")}
                   compactSelectedAfter={1}
                   value={channelIds}
                   onChange={(channelIds) => patch({ channelIds })}
                   disabled={pending || loading}
-                  placeholder="Select channels"
+                  placeholder={say("botAds.selectChannels")}
                   options={channels.map(
                     ({ id, title, avatarPresentation }) => ({
                       value: id,
-                      label: title,
+                      label: v2 ? channelName(title) : title,
                       iconFallback: title,
                       iconPresentation: avatarPresentation ?? undefined,
                     }),
@@ -378,13 +382,13 @@ export function BotAdCampaignDialog({
                 />
               </FormField>
             ) : (
-              <FormField label="Publishing networks" required>
+              <FormField label={say("botAds.publishingNetworks")} required>
                 <MultiSelect
-                  ariaLabel="Publishing networks"
+                  ariaLabel={say("botAds.publishingNetworks")}
                   value={networkIds}
                   onChange={(networkIds) => patch({ networkIds })}
                   disabled={pending || networks.isPending}
-                  placeholder="Select networks"
+                  placeholder={say("botAds.selectNetworks")}
                   options={eligibleNetworks.map(
                     ({ id, name, iconPresentation }) => ({
                       value: id,
@@ -394,15 +398,15 @@ export function BotAdCampaignDialog({
                   )}
                 />
                 {networks.isError && (
-                  <FormError message="Could not load publishing networks." />
+                  <FormError message={say("botAds.networksFailed")} />
                 )}
               </FormField>
             )}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Date" required>
+            <FormField label={say("botAds.date")} required>
               <DateInput
-                aria-label="Date"
+                aria-label={say("botAds.date")}
                 value={date}
                 disabled={pending}
                 onChange={(event) => {
@@ -411,9 +415,9 @@ export function BotAdCampaignDialog({
                 }}
               />
             </FormField>
-            <FormField label={`Time (${timezone})`} required>
+            <FormField label={say("botAds.time", { timezone })} required>
               <TimeInput
-                aria-label="Time"
+                aria-label={say("botAds.timeShort")}
                 value={time}
                 disabled={pending}
                 onChange={(event) => {
@@ -436,17 +440,16 @@ export function BotAdCampaignDialog({
             />
           </fieldset>
           <p className="text-sm text-neutral-400">
-            Each channel gets a unique tracking link and a draft for the chosen
-            time.
+            {say("botAds.campaignHint")}
           </p>
-          {failed && <FormError message="Could not load promos or channels." />}
+          {failed && <FormError message={say("botAds.optionsFailed")} />}
           {tooMany && (
             <FormError
-              message={`Select up to ${BOT_AD_PLACEMENT_LIMIT} channels.`}
+              message={say("botAds.tooMany", { count: BOT_AD_PLACEMENT_LIMIT })}
             />
           )}
           {plannedAt && (!future || invalidTime) && (
-            <FormError message="Choose a future date and time." />
+            <FormError message={say("botAds.futureTime")} />
           )}
           {error && <FormError message={error} />}
         </form>

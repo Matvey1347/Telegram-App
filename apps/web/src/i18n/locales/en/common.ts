@@ -7,6 +7,9 @@ import messageTemplates from "./message-templates";
 import publicationSchedules from "./publication-schedules";
 import actions from "./common-actions";
 import channelWindows from "./channel-windows";
+import botAds from "./bot-ads";
+import botFinance from "./bot-finance";
+import botPanel from "./bot-panel";
 import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
 import feedback from "./common-feedback";
@@ -15,10 +18,13 @@ import navigation from "./common-navigation";
 import agents from "./agents";
 import dealCard from "./deal-card";
 import newSale from "./new-sale";
+import postChoice from "./post-choice";
 
 const common = {
+  "common.selectAnotherDate": "Select another date",
   ...agents,
   ...newSale,
+  ...postChoice,
   ...dealCard,
   ...workspaceSettings,
   ...workspaceRoles,
@@ -26,6 +32,9 @@ const common = {
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
   ...channelWindows,
+  ...botAds,
+  ...botFinance,
+  ...botPanel,
   ...botsV2,
   ...channelsV2,
   "common.previousMonth": "Previous month",
@@ -63,6 +72,7 @@ const common = {
   "adSale.statsLeadDeals": "Lead deals",
   "adSale.statsAdPlacements": "Ad placements",
   "adSale.uncertain": "The sale may have been created. Check the sales list.",
+  "adSale.savedWithoutPost": "The deal is already saved without this post. Open it and add the post.",
   "adSale.viewSales": "View sales",
   "adSale.differentSaleNotice": "Only start a different sale here. The earlier sale may still be processing.",
   "adSale.differentSale": "Start a different sale",
@@ -602,6 +612,9 @@ const common = {
     "This promotion is cancelled and can no longer be edited.",
   "telegramPosts.errors.crossPromotionPlanChanged":
     "The promotion changed while you were editing. Reload it and try again.",
+  "telegramPosts.saveReport.moveLimit":
+    "Telegram did not move this post: it has already been moved too many times. Wait for the current moves to settle.",
+  "telegramPosts.errors.formatsLoading": "Channel formats are still loading. Try again in a few seconds.",
   "telegramPosts.saveReport.partial":
     "Saved, but Telegram did not confirm {failed} of {total} channel changes. Those slots keep their previous time or text; save again to retry.",
   "telegramPosts.errors.crossPromotionPlanBusy":

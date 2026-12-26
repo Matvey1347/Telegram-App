@@ -1,7 +1,10 @@
 import { IsDateString, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class CreateTelegramAdvertiserLinkDto {
-  @IsString() @MaxLength(160) channelName!: string;
+  /** Needed only without `channelId`: a saved channel has its own name. */
+  @IsOptional() @IsString() @MaxLength(160) channelName?: string;
+  @IsOptional() @IsString() channelId?: string;
+  @IsOptional() @IsString() @MaxLength(160) name?: string | null;
   @IsString() @MaxLength(512) url!: string;
   /** The day the client gave the link; today when left out. */
   @IsOptional() @IsDateString() addedOn?: string;
@@ -9,6 +12,21 @@ export class CreateTelegramAdvertiserLinkDto {
 
 export class UpdateTelegramAdvertiserLinkDto {
   @IsOptional() @IsString() @MaxLength(160) channelName?: string;
+  @IsOptional() @IsString() channelId?: string;
+  @IsOptional() @IsString() @MaxLength(160) name?: string | null;
   @IsOptional() @IsString() @MaxLength(512) url?: string;
   @IsOptional() @IsDateString() addedOn?: string;
+}
+
+export class CreateTelegramAdvertiserChannelDto {
+  /** Needed unless the link leads to a channel of the workspace. */
+  @IsOptional() @IsString() @MaxLength(160) title?: string;
+  /** The link the channel is added by becomes its first one. */
+  @IsString() @MaxLength(512) url!: string;
+  @IsOptional() @IsString() @MaxLength(160) linkName?: string | null;
+  @IsOptional() @IsDateString() addedOn?: string;
+}
+
+export class UpdateTelegramAdvertiserChannelDto {
+  @IsString() @MaxLength(160) title!: string;
 }

@@ -512,6 +512,57 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
     }
   });
 
+  it('pays the debt of a repriced lead deal with one more receipt and leaves the first untouched', async () => {
+    const f = await fixture();
+    const { workspaceId, user, sale, placement } = f;
+    try {
+      const ops = f.operationSet(db);
+      const pay = (amount: number, idempotencyKey: string) =>
+        createPayment(ops, user.id, sale.id, {
+          accountId: f.account.id,
+          currency: 'PLN',
+          amount,
+          paidAt: f.paidAt.toISOString(),
+          allocations: [{ placementId: placement.id, amount }],
+          idempotencyKey,
+        });
+      const receipts = () =>
+        db.telegramAdSalePayment.findMany({
+          where: { workspaceId },
+          include: { transaction: true, allocations: true },
+          orderBy: { createdAt: 'asc' },
+        });
+      await pay(100, `${f.marker}-1`);
+      const [first] = await receipts();
+      await convertDeal(ops, user.id, sale.id, {
+        dealKind: 'LEADS',
+        unitPrice: 25,
+        count: 6,
+        expectedAmount: 100,
+      });
+
+      await pay(50, `${f.marker}-2`);
+      // A lost answer is retried with the same key: the money is recorded once.
+      await pay(50, `${f.marker}-2`);
+      // Nothing is owed any more, so another receipt cannot be attributed to the deal.
+      await expect(pay(50, `${f.marker}-3`)).rejects.toThrow(
+        'Allocation exceeds',
+      );
+
+      const stored = await receipts();
+      expect(stored).toHaveLength(2);
+      expect(stored[0]).toEqual(first);
+      expect(Number(stored[1].amount)).toBe(50);
+      expect(Number(stored[1].transaction?.amount)).toBe(50);
+      expect(await db.transaction.count({ where: { workspaceId } })).toBe(2);
+      const deal = await ops.getSaleDetails(workspaceId, sale.id);
+      expect(deal.leadCount).toBe(6);
+      expect(Number(deal.placements[0].agreedPrice)).toBe(150);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
   it('converts a funded deal without reposting cash and never rewrites the receipt on repricing', async () => {
     const {
       user,
@@ -572,6 +623,52 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       });
       expect(await receipt()).toEqual(before);
       expect(await db.transaction.count({ where: { workspaceId } })).toBe(1);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it.each([
+    ['records one receipt after a cancelled write', 1, 0, true],
+    ['returns the receipt of the competing request that commits just after', 1, 100, true],
+    ['does not return the receipt of another amount under the same key', 1, 99, false],
+    ['leaves no money behind when every write is cancelled', 3, 0, false],
+  ])('%s, when there is nothing to replay yet', async (_name, cancelled, competing, recorded) => {
+    const { workspaceId, user, account, sale, placement, paidAt, marker, operationSet, cleanup } = await fixture();
+    try {
+      const dto = {
+        accountId: account.id, amount: 100, currency: 'PLN', paidAt: paidAt.toISOString(),
+        allocations: [{ placementId: placement.id, amount: 100 }], idempotencyKey: marker,
+      };
+      let writes = 0, lookups = 0;
+      // What PostgreSQL does to the loser of two serializable writes, also before the winner has committed.
+      const client = db.$extends({
+        query: {
+          telegramAdSalePayment: {
+            async findFirst({ args, query }) {
+              const found = await query(args);
+              lookups += 1;
+              if (competing && lookups === 2) 
+                await createPayment(operationSet(second), user.id, sale.id, {
+                  ...dto, amount: competing, allocations: [{ placementId: placement.id, amount: competing }],
+                });
+              return found;
+            },
+            async create({ args, query }) {
+              writes += 1;
+              if (writes <= cancelled)
+                throw new Prisma.PrismaClientKnownRequestError('write conflict', { code: 'P2034', clientVersion: 'test' });
+              return query(args);
+            },
+          },
+        },
+      }) as unknown as PrismaClient;
+      const request = createPayment(operationSet(client), user.id, sale.id, dto);
+      if (recorded) await expect(request).resolves.toHaveProperty('id');
+      else await expect(request).rejects.toBeInstanceOf(ConflictException);
+      const count = recorded || competing ? 1 : 0;
+      expect(await db.telegramAdSalePayment.count({ where: { workspaceId } })).toBe(count);
+      expect(await db.transaction.count({ where: { workspaceId } })).toBe(count);
     } finally {
       await cleanup();
     }

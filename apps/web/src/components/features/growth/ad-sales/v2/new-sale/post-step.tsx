@@ -1,95 +1,91 @@
 "use client";
 
+import { FileText } from "lucide-react";
 import { useState } from "react";
-import { forgetOwnPostImports } from "@/hooks/telegram-post-import-poll-coordinator";
-import { StepAvatar, StepGroup, StepHint, StepRow, StepSwitch } from "@/components/ui/v2/step-parts";
-import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
+import { PostChoice } from "@/components/features/telegram/post-choice/post-choice";
+import { hasPost, titledPost, type PostSource, type PostValue } from "@/components/features/telegram/post-choice/post-value";
+import type { PostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
+import { Button } from "@/components/ui/v2/primitives";
+import { StepAvatar, StepGroup, StepHint, StepIcon, StepRow, StepSwitch } from "@/components/ui/v2/step-parts";
 import type { TelegramChannel } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
-import { renderAdSaleBotPreview } from "../../ad-sale-invite-template";
+import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
 import type { SalePlacementDraft } from "../../ad-sale-types";
-import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
-import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
-import { saleImportOwner, type useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
-import { PostPanel, type SaleBot } from "./bot-post";
-import { heldPost, restorePosts } from "./kept-posts";
 import { updatePlacement } from "./placement-settings";
+import { PostLinkField } from "./post-link-field";
+import { ALL_PLACEMENTS, postValue, sharedPost, withoutPublished, withPostValue } from "./sale-post";
 import { dayLabel, type NewSale } from "./shared";
 
-export type PostChoice = "bot" | "ready" | "later";
+const SOURCES: readonly PostSource[] = ["bot", "write", "later", "none"], PAST_SOURCES: readonly PostSource[] = ["later", "none"], LEAD_SOURCES: readonly PostSource[] = ["bot", "write", "creative", "later", "none"];
 
-/** The post of the sale: none at all, one for every placement, or a separate one for each. */
-export function PostStep({ sale, post, channels, bot, workspaceId, onCreative }: {
-  sale: NewSale; post: ReturnType<typeof useAdSaleSharedPost>; channels: TelegramChannel[]; bot: SaleBot; workspaceId: string; onCreative: () => void;
+/** The post of the sale: one for every placement, or a separate one for each. */
+export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
+  sale: NewSale; bot: PostChoiceBot; channels: TelegramChannel[]; workspaceId: string; onEdit: () => void;
 }) {
   const i18n = useI18n(), { t } = i18n;
-  const { placements, setPlacements, postMode, setPostMode } = sale;
+  const { placements, setPlacements, postMode, setPostMode, leads } = sale;
   const [opened, setOpened] = useState<string | null>(null);
-  const separate = postMode === "individual", none = postMode === "none";
-  const attached = placements.some(item => item.telegramPostId);
+  const separate = postMode === "individual", attached = placements.some(item => item.telegramPostId);
   // A post cannot go out in the past: only one that is already in the sale is shown.
   const past = placements.length > 0 && placements.every(item => `${item.date} ${item.time}` <
     `${channelLocalDateKey(new Date(), item.timezone)} ${channelLocalTime(new Date(), item.timezone)}`) &&
-    !attached && !placements.some(item => hasPlacementPostContent(item.managedPostDraft));
+    !attached && !placements.some(item => hasPost(item.managedPostDraft));
   const channelOf = (placement?: SalePlacementDraft) => channels.find(channel => channel.id === placement?.channelId);
-  const link = {
-    workspaceId, onCreative, leads: sale.leads, linkName: [sale.advertiserContact.trim(), placements[0]?.date].filter(Boolean).join(" ") || t("newSale.leadLinkName"),
-    linkChannels: channels.filter(channel => !sale.effectiveChannelIds.includes(channel.id)),
+  const linkName = [sale.advertiserContact.trim(), placements[0]?.date].filter(Boolean).join(" ") || t("newSale.leadLinkName");
+  const linkChannels = channels.filter(channel => !sale.effectiveChannelIds.includes(channel.id));
+
+  const choice = (owner: string, value: PostValue, channel: TelegramChannel | undefined, change: (update: (current: PostValue) => PostValue) => void) => {
+    const { draft } = value;
+    return <PostChoice key={owner} owner={owner} bot={bot} sources={leads ? LEAD_SOURCES : SOURCES} value={value} channel={channel ?? {}} workspaceId={workspaceId}
+      onChange={update => { onEdit(); change(update); }}
+      below={draft && (leads || promoContainsInviteToken(draft)) && <PostLinkField draft={draft} channels={leads ? linkChannels : []} linkName={linkName}
+        onEdit={() => bot.cancel(owner)} onChange={next => { onEdit(); change(current => ({ ...current, draft: titledPost(next) })); }} />} />;
   };
-  // A post still on its way was asked for the previous choice and must not replace the new one.
-  const dropImports = () => {
-    post.botFlow.dropImport();
-    if (bot.workspaceId && sale.draftId) forgetOwnPostImports(bot.workspaceId, "single", saleImportOwner(sale.draftId));
+  // The sale is written down afterwards: all that is left to say of a placement is whether another service has published its post.
+  const pastRow = (item: SalePlacementDraft) => {
+    const value = postValue(item);
+    return <PostChoice owner={item.key} bot={bot} sources={PAST_SOURCES} value={{ ...value, source: value.source === "none" ? "none" : "later" }} channel={{}}
+      onChange={update => {
+        onEdit(); bot.cancel();
+        if (placements.length > 1) setPostMode("individual");
+        updatePlacement(sale, item.key, current => withPostValue(current, update(postValue(current))));
+      }} />;
   };
-  const skip = (checked: boolean) => {
-    dropImports();
-    if (checked) return setPostMode("none");
-    const back = restorePosts(placements);
-    setPlacements(back.placements);
-    setPostMode(back.separate ? "individual" : "shared");
+  const row = (item: SalePlacementDraft) => past ? pastRow(item) : item.telegramPostId ? <div className="flex min-h-16 items-center gap-3 py-2.5">
+    <StepIcon Icon={FileText} tone="sky" />
+    <span className="min-w-0 flex-1 text-[15px] font-[600]">{t("newSale.postExisting")}</span>
+    <Button variant="secondary" onClick={() => { onEdit(); updatePlacement(sale, item.key, withoutPublished); }}>{t("newSale.detachPost")}</Button>
+  </div> : choice(item.key, postValue(item), channelOf(item), update => updatePlacement(sale, item.key, current => withPostValue(current, update(postValue(current)))));
+  const state = (item: SalePlacementDraft) => {
+    if (item.telegramPostId) return t("newSale.postExisting");
+    const { source, draft } = postValue(item);
+    return hasPost(draft) ? t("newSale.postReady") : t(source === "none" ? "postChoice.none" : "postChoice.later");
   };
 
   return <>
-    <StepSwitch label={t("newSale.noPost")} caption={t("newSale.noPostHint")} checked={none} onChange={skip} />
-    {!none && past && <div className="pt-3"><StepHint>{t("newSale.postPast")}</StepHint></div>}
-    {!none && !past && <>
-      {!separate && <PostPanel draft={post.draft} flow={post.botFlow} bot={bot} channel={channelOf(placements[0])} {...link}
-        onChange={draft => post.updateSharedDraft(draft, true)} />}
-      {separate && placements.length === 1 && <SeparatePost key={placements[0].key} sale={sale} placement={placements[0]} channel={channelOf(placements[0])} bot={bot} link={link} />}
-      {placements.length > 1 && !attached && <div className="pt-3"><StepSwitch label={t("newSale.separatePosts")} checked={separate} onChange={checked => {
-        dropImports();
-        setPostMode(checked ? "individual" : "shared");
-        if (!checked) post.updateSharedDraft(post.draft ?? null);
-      }} /></div>}
-      {separate && placements.length > 1 && <div className="pt-3"><StepGroup title={t("newSale.postsByPlacement")}>
-        {placements.map(item => {
-          const channel = channelOf(item), name = channelName(channel?.title) || item.channelId;
-          const state = item.telegramPostId ? "newSale.postExisting" : hasPlacementPostContent(item.managedPostDraft) ? "newSale.postReady" : "newSale.postMissing";
-          return <div key={item.key}>
-            <StepRow avatar={<StepAvatar name={name} url={channel?.photoUrl} channel />} title={name}
-              caption={`${dayLabel(i18n, item.date, channelLocalDateKey(new Date(), item.timezone))}, ${item.time} · ${t(state)}`}
-              aria-expanded={opened === item.key} onClick={() => setOpened(opened === item.key ? null : item.key)} />
-            {opened === item.key && <div className="border-b border-neutral-800 pb-4">
-              <SeparatePost sale={sale} placement={item} channel={channel} bot={bot} link={link} /></div>}
-          </div>;
-        })}
-      </StepGroup></div>}
-    </>}
+    {past && <StepHint>{t("newSale.postPast")}</StepHint>}
+    {!past && !separate && placements.length > 0 && choice(ALL_PLACEMENTS, sharedPost(placements), channelOf(placements[0]), update =>
+      setPlacements(current => { const next = update(sharedPost(current)); return current.map(item => withPostValue(item, next)); }))}
+    {(separate || past) && placements.length === 1 && row(placements[0])}
+    {!past && placements.length > 1 && !attached && <div className="pt-3"><StepSwitch label={t("newSale.separatePosts")} checked={separate} onChange={checked => {
+      onEdit();
+      // A post still on its way was asked for the previous rows.
+      bot.cancel();
+      setPostMode(checked ? "individual" : "shared");
+      if (!checked) setPlacements(current => current.map(item => withPostValue(item, sharedPost(current))));
+    }} /></div>}
+    {(separate || past) && placements.length > 1 && <div className="pt-3"><StepGroup title={t("newSale.postsByPlacement")}>
+      {placements.map(item => {
+        const channel = channelOf(item), name = channelName(channel?.title) || item.channelId;
+        return <div key={item.key}>
+          <StepRow avatar={<StepAvatar name={name} url={channel?.photoUrl} channel />} title={name}
+            caption={`${dayLabel(i18n, item.date, channelLocalDateKey(new Date(), item.timezone))}, ${item.time} · ${state(item)}`}
+            aria-expanded={opened === item.key} onClick={() => setOpened(opened === item.key ? null : item.key)} />
+          {opened === item.key && <div className="border-b border-neutral-800 pb-4">{row(item)}</div>}
+        </div>;
+      })}
+    </StepGroup></div>}
   </>;
-}
-
-function SeparatePost({ sale, placement, channel, bot, link }: { sale: NewSale; placement: SalePlacementDraft; channel?: TelegramChannel; bot: SaleBot;
-  link: { workspaceId: string; onCreative: () => void; leads: boolean; linkName: string; linkChannels: TelegramChannel[] } }) {
-  const draft = placement.managedPostDraft;
-  const setDraft = (next: PlacementManagedPostDraft | null) => updatePlacement(sale, placement.key,
-    item => ({ ...item, managedPostDraft: next, telegramPostId: null, inviteLinkUrl: "", writtenPost: undefined }));
-  const flow = useTelegramSystemBotPostFlow({
-    mode: "single", recoveryKey: sale.draftId ? `${saleImportOwner(sale.draftId)}:${placement.key}` : undefined, ownImport: true, importContext: `Ad sale · ${channelName(channel?.title) || "channel"}`,
-    workspaceId: bot.workspaceId, botUsername: bot.username, onImported: next => setDraft(next),
-    previewDraft: draft ? renderAdSaleBotPreview(draft, placement.inviteLinkUrl) : null,
-  });
-  return <PostPanel draft={draft} flow={flow} bot={bot} channel={channel} attached={Boolean(placement.telegramPostId)} {...link}
-    onChange={setDraft} onDetach={() => setDraft(heldPost({ ...placement, telegramPostId: null }))} />;
 }

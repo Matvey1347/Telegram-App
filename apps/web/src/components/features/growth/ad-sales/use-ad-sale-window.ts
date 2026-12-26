@@ -2,15 +2,19 @@
 
 import { useMemo, type ComponentProps } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { accountsApi, authApi, currenciesApi, telegramAdSalesApi, telegramChannelNetworksApi, telegramSystemBotApi, type Account, type TelegramChannelNetwork } from "@/lib/api";
-import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
+import { adSaleCheckoutPayment } from "./ad-sale-checkout-payment";
 import { adFormatRequest } from "./ad-format-choice";
 import type { AdSaleModal } from "./ad-sale-modal";
+import { accountsLoader } from "./deal-expected-account";
 import type { AdSaleSeedSlot } from "./ad-sale-seed-slot";
 import { useAdSalesChannels } from "./use-ad-sales-channels";
+import { useCheckoutRefusal } from "./use-checkout-refusal";
 
 type SalePayload = Parameters<NonNullable<ComponentProps<typeof AdSaleModal>["onSubmit"]>>[0];
 
@@ -43,7 +47,7 @@ export function useAdSaleWindowData(open: boolean, page: { channels?: boolean; n
     queryFn: telegramChannelNetworksApi.list,
     enabled: open || Boolean(page.networks),
   });
-  const { data: accounts = [] } = useQuery({
+  const accountsQuery = useQuery({
     queryKey: ["accounts"],
     queryFn: accountsApi.list,
     enabled: open || Boolean(page.details),
@@ -67,7 +71,7 @@ export function useAdSaleWindowData(open: boolean, page: { channels?: boolean; n
     settings, me, workspaceTimezone: me?.workspace.timezone || "Europe/Warsaw",
     channelsQuery, channels, saleableChannels, saleableChannelIds,
     networksQuery, saleableNetworks,
-    accounts: accounts as Account[], systemBot,
+    accounts: (accountsQuery.data ?? []) as Account[], loadAccounts: accountsLoader(accountsQuery), systemBot,
   };
 }
 
@@ -86,6 +90,8 @@ export function useAdSaleProducts(channelIds: string[], enabled: boolean) {
 export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (created: CreatedAdSale) => void) {
   const queryClient = useQueryClient();
   const saleAction = useModalAction();
+  const isV2 = useIsV2();
+  const refusal = useCheckoutRefusal();
 
   async function createSale(payload: SalePayload, workspaceId?: string) {
     const attempt = getAdSaleCheckoutAttemptContext(workspaceId);
@@ -104,8 +110,8 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
         origin: payload.origin,
         settlementCurrency: payload.paymentCurrency,
         assignedMemberId: payload.assignedMemberId,
-        financeSkipped: payload.financeSkipped,
-        idempotencyKey: payload.financeSkipped ? idempotencyKey : undefined,
+        ...adSaleCheckoutPayment(payload, idempotencyKey),
+        rejectReplay: payload.rejectReplay,
         priceAllocation: payload.priceAllocation,
         placements: payload.placements.map((placement) => ({
           telegramChannelId: placement.channelId,
@@ -122,16 +128,8 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
           manualPriceReason: placement.manualPriceReason,
           telegramPostId: placement.telegramPostId,
           managedPostDraft: placement.managedPostDraft,
+          postPlan: placement.postPlan,
         })),
-        payment: payload.financeSkipped
-          ? undefined
-          : {
-              accountId: payload.accountId!,
-              amount: payload.paymentAmount!,
-              currency: payload.paymentCurrency,
-              paidAt: payload.paymentPaidAt!,
-              idempotencyKey,
-            },
       },
       () => undefined,
       workspaceId,
@@ -140,8 +138,9 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
     try {
       if (workflow.failures.length) {
         const firstFailure = workflow.failures[0];
-        throw new Error(
+        throw new AdSalePostFailure(
           `${workflow.summary.successful} successful · ${workflow.summary.failed} failed · ${workflow.summary.skipped} skipped. ${firstFailure.operation}: ${firstFailure.message}. Check the saved sale.`,
+          firstFailure.message,
         );
       }
       clearAdSaleCheckoutAttempt(idempotencyKey, attempt.workspaceId);
@@ -152,8 +151,8 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
       void invalidateTelegramAdSalesDerivedQueries(queryClient, {
         availability: reserved.placements.length > 0,
         analytics: true,
-        finance: !payload.financeSkipped,
-        recognition: !payload.financeSkipped,
+        finance: !payload.financeSkipped && !payload.paymentLater,
+        recognition: !payload.financeSkipped && !payload.paymentLater,
         managedPosts: reserved.placements.length > 0,
         channelSummaries: reserved.placements.length > 0,
         crmContacts: true,
@@ -175,7 +174,7 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
         return await createSale(payload, workspaceId);
       } catch (error) {
         if (isAdSaleCheckoutWorkspace(attemptWorkspaceId)) void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
-        throw error;
+        throw refusal(error);
       }
     };
     const result = await saleAction.run(create, {
@@ -183,6 +182,8 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
         created.workflowSummary.failed > 0
           ? `Ad sale created, ${created.workflowSummary.failed} step(s) failed.`
           : `${payload.advertiserName || "Ad sale"}: sale created.`,
+      // The v2 window first asks the server what became of the sale, and then says it.
+      errorMessage: isV2 ? "" : undefined,
       rethrow: true,
     });
     if (result.status !== "success") throw new Error("Could not create the ad sale.");

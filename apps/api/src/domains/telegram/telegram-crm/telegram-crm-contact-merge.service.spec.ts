@@ -84,6 +84,10 @@ describe('TelegramCrmContactMergeService', () => {
         telegramAdvertiserContact: { updateMany: moved() },
         telegramAdvertiserAutomationExecution: { updateMany: moved() },
         crossPromotionPlan: { updateMany: moved() },
+        telegramAdvertiserChannel: {
+          findMany: jest.fn().mockResolvedValue([]),
+          updateMany: moved(),
+        },
         telegramAdvertiserLink: {
           findMany: jest.fn().mockResolvedValue([]),
           updateMany: moved(),

@@ -25,6 +25,7 @@ export function AdSaleCreateWindow({ slot, onClose }: { slot: CreateSlot | null;
       adSaleModalOpen={!slot || Boolean(seedSlot)}
       setAdSaleModalOpen={(open) => { if (open === false) onClose(); }}
       accounts={data.accounts}
+      onLoadAccounts={data.loadAccounts}
       channels={data.saleableChannels}
       networks={data.saleableNetworks}
       productsByChannelId={productsByChannelId}

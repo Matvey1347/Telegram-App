@@ -4,6 +4,7 @@ import {
   TelegramAdSalePaymentStatus,
   TransactionType,
 } from '@prisma/client';
+import { PAYMENT_KEY_TAKEN } from '@telegram-system/shared';
 import {
   MONEY_FRACTION_DIGITS,
   MONEY_INTEGER_LIMIT,
@@ -200,9 +201,7 @@ export function assertPaymentReplayMatches(
       ),
     )
   ) {
-    throw new ConflictException(
-      'Payment idempotency key already belongs to a different or edited payment',
-    );
+    throw new ConflictException(PAYMENT_KEY_TAKEN);
   }
 }
 

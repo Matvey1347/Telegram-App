@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
@@ -175,6 +175,31 @@ it("schedules every publication with its own time, format and post, and names th
   const sent = onSubmit.mock.calls[0][0].publicationPost.publisherPublications!;
   expect(sent.map((item) => [item.post.text, item.placements[0].telegramAdProductId])).toEqual([["Text 1", "a-124"], ["Text 2", "a-148"]]);
   expect(sent[1].placements[0].scheduledAt).toBe(zonedDateTimeToUtc(localDay(Date.now() + 3 * 86_400_000), "09:15", "Europe/Warsaw").toISOString());
+});
+
+it("9995: a V2 save while channel formats are loading waits for them and keeps the delete time", async () => {
+  const user = userEvent.setup();
+  let loaded!: (value: Record<string, unknown>) => void;
+  vi.mocked(telegramAdSalesApi.listProductsByChannels).mockReturnValueOnce(new Promise((resolve) => { loaded = resolve as never; }));
+  const { onSubmit } = open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "a");
+  await next(user);
+  await chooseMine(user, "a");
+  await openPost(user);
+  await user.click(screen.getByRole("radio", { name: /Write here/ }));
+  await user.type(screen.getByPlaceholderText("Write or edit the Telegram post…"), "Partner text");
+  await next(user);
+  expect(screen.getByRole("alert")).toHaveTextContent("Channel formats are still loading");
+  expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
+  expect(onSubmit).not.toHaveBeenCalled();
+  await act(async () => loaded({ a: [{ id: "a-124", name: "1/24", deleteAfterHours: 24 }] }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  await next(user);
+  await next(user, "Schedule");
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+  expect(JSON.stringify(onSubmit.mock.calls[0][0])).toMatch(/"deleteAt":"\d{4}-/);
 });
 
 it("keeps a hosted V2 promotion open after partial save and retries the same entered data", async () => {
