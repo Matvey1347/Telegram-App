@@ -77,23 +77,24 @@ export class TelegramCrmInboxCommandService {
         (peer.username
           ? `@${peer.username}`
           : `Telegram ${peer.telegramUserId}`);
-      const candidate = await findCanonicalAdvertiser(tx.telegramAdvertiser, {
+      const identity = {
         workspaceId: access.workspaceId,
         username: peer.username?.replace(/^@+/, '').toLowerCase() ?? null,
         phone: null,
         email: null,
         // A Telegram display name is not an identity: different peers may share it.
         displayName: null,
-      });
+        requireNoPeers: true,
+      };
+      const candidate = await findCanonicalAdvertiser(tx.telegramAdvertiser, identity);
       // The unlinked peer is unique by Telegram user ID in this workspace.
       // A card already linked to a different peer cannot be identified by a
       // reusable username alone.
-      if (candidate) {
-        await tx.$queryRaw`SELECT "id" FROM "TelegramAdvertiser" WHERE "id" = ${candidate.id} AND "workspaceId" = ${access.workspaceId} FOR UPDATE`;
-      }
-      const existing = candidate && !(await tx.telegramCrmPeer.count({
-        where: { workspaceId: access.workspaceId, contactId: candidate.id },
-      })) ? candidate : null;
+      const locked = candidate ? await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "TelegramAdvertiser" WHERE "id" = ${candidate.id} AND "workspaceId" = ${access.workspaceId} FOR UPDATE` : [];
+      const verified = candidate && locked.length ? await findCanonicalAdvertiser(tx.telegramAdvertiser, { ...identity, advertiserId: candidate.id }) : null;
+      const existing = verified && !(await tx.telegramCrmPeer.count({
+        where: { workspaceId: access.workspaceId, contactId: verified.id },
+      })) ? verified : null;
       const contact = existing
         ? await tx.telegramAdvertiser.findUniqueOrThrow({
             where: { id: existing.id },

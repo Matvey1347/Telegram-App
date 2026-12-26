@@ -15,6 +15,34 @@ const peer = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe('TelegramCrmPeerService', () => {
+  it('records an explicit manual confirmation once, even for an existing link', async () => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      telegramAdvertiser: { findFirst: jest.fn().mockResolvedValue({ id: 'contact-1' }) },
+      telegramCrmPeer: { findUnique: jest.fn().mockResolvedValue(peer()), create: jest.fn(), update: jest.fn() },
+      telegramCrmConversation: { updateMany: jest.fn() },
+      telegramAdvertiserActivity: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'activity-1' }), create: jest.fn() },
+    };
+    const prisma = { $transaction: jest.fn((callback: (client: typeof tx) => unknown) => callback(tx)) };
+    const service = new TelegramCrmPeerService(prisma as never, { require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }) } as never);
+    await service.upsert('user-1', { telegramUserId: '123456', contactId: 'contact-1' }, { manualAttach: true });
+    await service.upsert('user-1', { telegramUserId: '123456', contactId: 'contact-1' }, { manualAttach: true });
+    expect(tx.telegramAdvertiserActivity.create).toHaveBeenCalledTimes(1);
+    expect(tx.telegramCrmPeer.update).not.toHaveBeenCalled();
+  });
+
+  it('does not record a manual attach if linking the peer fails', async () => {
+    const tx = {
+      $queryRaw: jest.fn(),
+      telegramAdvertiser: { findFirst: jest.fn().mockResolvedValue({ id: 'contact-1' }) },
+      telegramCrmPeer: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockRejectedValue(new Error('link failed')) },
+      telegramAdvertiserActivity: { findFirst: jest.fn(), create: jest.fn() },
+    };
+    const prisma = { $transaction: jest.fn((callback: (client: typeof tx) => unknown) => callback(tx)) };
+    const service = new TelegramCrmPeerService(prisma as never, { require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }) } as never);
+    await expect(service.upsert('user-1', { telegramUserId: '123456', contactId: 'contact-1' }, { manualAttach: true })).rejects.toThrow('link failed');
+    expect(tx.telegramAdvertiserActivity.create).not.toHaveBeenCalled();
+  });
   it('uses workspace + telegramUserId identity and updates a changed username without creating a duplicate', async () => {
     const tx = {
       telegramAdvertiser: {
