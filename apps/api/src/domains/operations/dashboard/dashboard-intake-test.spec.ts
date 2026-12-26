@@ -44,7 +44,7 @@ describe('readIntakeTest', () => {
     ({
       telegramInviteLinkMember: {
         count: jest.fn(({ where }) =>
-          Promise.resolve(admitted[where.telegramChannelId]),
+          Promise.resolve(where.leftAt ? 7 : admitted[where.telegramChannelId]),
         ),
         findMany: jest.fn(({ where }) =>
           Promise.resolve(
@@ -88,6 +88,37 @@ describe('readIntakeTest', () => {
     expect(first.week).toMatchObject({ complete: true, left: 3 });
   });
 
+  it('reports 24/48/72 h windows with cohort left, channel-wide left and remaining', async () => {
+    const db = prisma({ a: 100, b: 100, c: 100 });
+    const result = await readIntakeTest(
+      db,
+      'w',
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+      at(24 * 20),
+    );
+    const first = result.channels[0];
+    expect(first.day2).toMatchObject({
+      complete: true,
+      left: 2,
+      remaining: 98,
+    });
+    expect(first.day3).toMatchObject({
+      complete: true,
+      left: 2,
+      remaining: 98,
+    });
+    // cohort left (own admissions) stays separate from channel-wide left
+    expect(first.day1).toMatchObject({ left: 1, remaining: 99, totalLeft: 7 });
+    const wide = (
+      db as never as { telegramInviteLinkMember: { count: jest.Mock } }
+    ).telegramInviteLinkMember.count.mock.calls
+      .map((c) => c[0].where)
+      .find((w) => w.leftAt);
+    expect(wide).toMatchObject({ workspaceId: 'w', telegramChannelId: 'a' });
+    expect(wide.inviteLink).toBeUndefined();
+  });
+
   it('counts only admissions after the base date and treats NULL links as admissions', async () => {
     const db = prisma({ a: 100, b: 100, c: 100 }) as never as {
       telegramInviteLinkMember: { count: jest.Mock };
@@ -117,7 +148,10 @@ describe('readIntakeTest', () => {
       custom,
     );
     expect(
-      db.telegramInviteLinkMember.count.mock.calls.at(-1)[0].where.joinedAt,
+      db.telegramInviteLinkMember.count.mock.calls
+        .map((c: [{ where: { joinedAt?: unknown } }]) => c[0].where)
+        .filter((w: { joinedAt?: unknown }) => w.joinedAt)
+        .at(-1)?.joinedAt,
     ).toEqual({ gte: custom });
   });
 

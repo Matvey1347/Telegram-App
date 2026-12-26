@@ -15,7 +15,12 @@ export const INTAKE_SAMPLE = 100;
 const HOUR = 3_600_000;
 /** Admissions before this moment are history, not part of the test. */
 export const DEFAULT_INTAKE_SINCE = new Date('2026-12-18T00:00:00.000Z');
-export const INTAKE_WINDOWS = { day1: 24 * HOUR, week: 7 * 24 * HOUR } as const;
+export const INTAKE_WINDOWS = {
+  day1: 24 * HOUR,
+  day2: 48 * HOUR,
+  day3: 72 * HOUR,
+  week: 7 * 24 * HOUR,
+} as const;
 
 /** Default test channels; each entry lists spellings of one channel name. */
 export const DEFAULT_INTAKE_CHANNELS: string[][] = [
@@ -75,12 +80,23 @@ async function windowFor(
     _count: { _all: true },
     _sum: { viewsCount: true, reactionsCount: true },
   });
+  // Channel-wide leave count: any member of any link, not only the cohort.
+  const totalLeft = await prisma.telegramInviteLinkMember.count({
+    where: {
+      workspaceId,
+      telegramChannelId: channelId,
+      leftAt: { gte: reachedAt, lte: until },
+    },
+  });
+  const left = cohort.filter((m) => m.leftAt && m.leftAt <= until).length;
   return {
     complete: end <= now,
     posts: posts._count._all,
     views: posts._sum.viewsCount,
     reactions: posts._sum.reactionsCount,
-    left: cohort.filter((m) => m.leftAt && m.leftAt <= until).length,
+    left,
+    remaining: cohort.length - left,
+    totalLeft,
   };
 }
 
@@ -119,7 +135,7 @@ export async function readIntakeTest(
       cohort.length >= INTAKE_SAMPLE
         ? cohort[INTAKE_SAMPLE - 1].joinedAt
         : null;
-    const [day1, week] = reached
+    const [day1, day2, day3, week] = reached
       ? await Promise.all(
           Object.values(INTAKE_WINDOWS).map((length) =>
             windowFor(
@@ -133,7 +149,7 @@ export async function readIntakeTest(
             ),
           ),
         )
-      : [null, null];
+      : [null, null, null, null];
     rows.push({
       id: channel.id,
       title: channel.title,
@@ -148,6 +164,8 @@ export async function readIntakeTest(
       admitted,
       reachedAt: reached?.toISOString() ?? null,
       day1,
+      day2,
+      day3,
       week,
     });
   }

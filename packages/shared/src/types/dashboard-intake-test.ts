@@ -10,6 +10,10 @@ export type DashboardIntakeWindow = {
   reactions: number | null;
   /** Admitted subscribers (first `sample` of them) who left within the window. */
   left: number;
+  /** Cohort members still subscribed at the window end (sample - left). */
+  remaining: number;
+  /** Everyone who left the channel in the window, cohort or not, any invite link. */
+  totalLeft: number;
 };
 
 export type DashboardIntakeChannel = {
@@ -21,6 +25,8 @@ export type DashboardIntakeChannel = {
   /** Moment of the sample-th admission; null until reached. */
   reachedAt: string | null;
   day1: DashboardIntakeWindow | null;
+  day2: DashboardIntakeWindow | null;
+  day3: DashboardIntakeWindow | null;
   week: DashboardIntakeWindow | null;
 };
 

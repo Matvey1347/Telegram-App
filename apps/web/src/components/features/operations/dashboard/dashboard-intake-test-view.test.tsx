@@ -16,6 +16,8 @@ const win = (views: number, reactions: number, left: number) => ({
   views,
   reactions,
   left,
+  remaining: 100 - left,
+  totalLeft: left,
 });
 const ch = (
   id: string,
@@ -29,6 +31,8 @@ const ch = (
   admitted: day1 ? 100 : 20,
   reachedAt: day1 ? "2026-12-01T10:00:00.000Z" : null,
   day1,
+  day2: null,
+  day3: null,
   week,
 });
 function show(data: DashboardIntakeTest) {
