@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type TouchEvent, type WheelEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent, type WheelEvent } from "react";
 
 /** The next portion is asked for this far before the very beginning. */
 const START_ZONE = 200;
@@ -14,10 +14,11 @@ const place = (element: HTMLElement, node: HTMLElement) =>
 /**
  * Loads older messages when a person scrolls up to the beginning of the thread.
  *
- * One approach asks for one portion: after a request the next one needs the reader
- * to leave the beginning, or to start a new movement. Nothing is asked for on open,
- * by the thread moving itself, while a request runs, or after a failure: the end of
- * the saved history continues in Telegram, through accounts that also publish.
+ * One movement of the hand asks for one portion: the wheel after a pause, a new touch,
+ * a new key press or a new drag of the scrollbar. The same movement going on, inertia
+ * included, asks for nothing more, wherever the thread has moved meanwhile. Nothing is
+ * asked for on open, by the thread moving itself, while a request runs, or after a
+ * failure: the end of the saved history continues in Telegram, through accounts that also publish.
  */
 export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed, onLoad, messages, threadId }: {
   enabled: boolean;
@@ -29,10 +30,11 @@ export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed
   messages: readonly { id: string }[];
   threadId?: string;
 }) {
-  const armed = useRef(true);
+  const armed = useRef(false);
   const byPerson = useRef(false);
   const lastTop = useRef(0);
   const lastWheel = useRef(-Infinity);
+  const portionAt = useRef(-Infinity);
   const touchY = useRef<number | null>(null);
   const [short, setShort] = useState(false);
 
@@ -51,11 +53,13 @@ export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed
   useLayoutEffect(() => {
     const element = ref.current;
     if (!enabled || !element) return;
-    if (first.current.threadId !== threadId) armed.current = true;
+    if (first.current.threadId !== threadId) armed.current = false;
     const nodes = Array.from(element.querySelectorAll<HTMLElement>("[data-message-id]"));
     const known = nodes.find((item) => item.dataset.messageId === first.current.id);
     added.current = known ? Math.max(0, place(element, known) - first.current.top) : 0;
     const node = nodes[0];
+    // Drawing a portion may hold the wheel events back: that gap is not a pause of the hand.
+    if (known && known !== node) portionAt.current = performance.now();
     first.current = { threadId, id: node?.dataset.messageId ?? "", top: node ? place(element, node) : 0 };
     lastTop.current = element.scrollTop;
     byPerson.current = false;
@@ -76,12 +80,11 @@ export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed
       const top = ref.current?.scrollTop ?? 0;
       const up = top < lastTop.current;
       lastTop.current = top;
-      if (top > START_ZONE) armed.current = true;
-      else if (up && byPerson.current) load();
+      if (up && byPerson.current) load();
     },
     onWheel: (event: WheelEvent) => {
       byPerson.current = true;
-      if (event.timeStamp - lastWheel.current > GESTURE_GAP_MS) armed.current = true;
+      if (event.timeStamp - Math.max(lastWheel.current, portionAt.current) > GESTURE_GAP_MS) armed.current = true;
       lastWheel.current = event.timeStamp;
       if (event.deltaY < 0) load();
     },
@@ -102,8 +105,12 @@ export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed
       if (!event.repeat) armed.current = true;
       load();
     },
-    // Dragging the scrollbar.
-    onPointerDown: () => { byPerson.current = true; },
+    // Dragging the scrollbar: only then the thread itself is pressed.
+    onPointerDown: (event: PointerEvent) => {
+      if (event.target !== event.currentTarget) return;
+      byPerson.current = true;
+      armed.current = true;
+    },
   };
   return { handlers: enabled ? handlers : undefined, addedAbove, release, short: enabled && short };
 }

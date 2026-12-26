@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { ChatThread } from "./chat-thread";
 import type { ChatMessage } from "./types";
 
@@ -11,6 +11,7 @@ const capabilities = { canSend: false, canReply: false, canEdit: false, canDelet
 function setup({ height = 2000, top = 1500 }: { height?: number; top?: number } = {}) {
   const onLoadOlder = vi.fn();
   let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
   const tree = (props: { busy?: boolean; failed?: boolean; hasOlder?: boolean; ids?: string[] } = {}) => <ChatThread threadId="one"
     messages={(props.ids ?? ["m1", "m2"]).map(message)} capabilities={capabilities} hasOlder={props.hasOlder ?? true} loadingOlder={props.busy} onLoadOlder={onLoadOlder}
     olderOnScroll={{ pending: Boolean(props.busy), failed: Boolean(props.failed), ...labels }} />;
@@ -26,8 +27,10 @@ function setup({ height = 2000, top = 1500 }: { height?: number; top?: number } 
     Object.defineProperty(event, "timeStamp", { value: now });
     fireEvent(history, event);
   };
-  return { onLoadOlder, history, scrollTo, wheel, update: (props: Parameters<typeof tree>[0]) => view.rerender(tree(props)) };
+  return { onLoadOlder, history, scrollTo, wheel, wait: (ms: number) => { now += ms; }, update: (props: Parameters<typeof tree>[0]) => view.rerender(tree(props)) };
 }
+
+afterEach(() => vi.restoreAllMocks());
 
 it("asks for nothing on open or when the thread moves by itself", () => {
   const { onLoadOlder, scrollTo } = setup();
@@ -37,17 +40,27 @@ it("asks for nothing on open or when the thread moves by itself", () => {
   expect(screen.queryByRole("button", { name: "Earlier" })).toBeNull();
 });
 
-it("asks for one portion per approach to the beginning", () => {
+it("asks for one portion per movement of the hand", () => {
   const { onLoadOlder, scrollTo, wheel } = setup();
   wheel(-40, true);
   scrollTo(190);
   for (const top of [120, 40, 0]) { wheel(); scrollTo(top); }
   for (let index = 0; index < 20; index++) wheel();
   expect(onLoadOlder).toHaveBeenCalledTimes(1);
-  // The portion pushed the reader away from the beginning; the same movement may reach it again.
-  scrollTo(900);
-  wheel();
+});
+
+it("does not let inertia ask again after a portion has moved the thread down", () => {
+  const { onLoadOlder, scrollTo, wheel, update, wait } = setup();
+  wheel(-40, true);
   scrollTo(100);
+  update({ busy: true });
+  // Drawing the portion holds the page for longer than a pause between movements.
+  wait(500);
+  update({ ids: ["m0", "m1", "m2"] });
+  scrollTo(1400);
+  for (const top of [900, 400, 100, 0]) { wheel(); scrollTo(top); }
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  wheel(-40, true);
   expect(onLoadOlder).toHaveBeenCalledTimes(2);
 });
 
@@ -134,7 +147,7 @@ it("keeps the reader on the same message when a portion arrives above", () => {
   let added = 0;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const id = this.dataset?.messageId;
-    return { top: id ? (id === "m1" ? added : 0) + 16 - history.scrollTop : 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 } as DOMRect;
+    return { top: id ? (id === "m1" ? added : id === "m0" && added > 640 ? added - 640 : 0) + 16 - history.scrollTop : 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 } as DOMRect;
   });
   update({ ids: ["m1", "m2"] });
   added = 640;
@@ -142,5 +155,8 @@ it("keeps the reader on the same message when a portion arrives above", () => {
   Object.defineProperty(history, "scrollHeight", { value: 5000, configurable: true });
   update({ ids: ["m0", "m1", "m2"] });
   expect(history.scrollTop).toBe(740);
-  vi.restoreAllMocks();
+  // Another portion together with a new message at the bottom.
+  added = 940;
+  update({ ids: ["m-1", "m0", "m1", "m2", "m3"] });
+  expect(history.scrollTop).toBe(1040);
 });

@@ -125,7 +125,7 @@ export function ChatThread({
     const changedThread = previous.threadId !== threadId;
     if (changedThread || !previous.lastId || (previous.lastId !== last.id && (nearBottomRef.current || last.direction === "outgoing"))) {
       element.scrollTop = element.scrollHeight;
-    } else if (previous.firstId !== firstId && previous.lastId === last.id) {
+    } else if (previous.firstId !== firstId && (automatic || previous.lastId === last.id)) {
       element.scrollTop += automatic ? addedAbove() : Math.max(0, element.scrollHeight - previous.height);
     }
     previousRef.current = { threadId, firstId, lastId: last.id, height: element.scrollHeight };
