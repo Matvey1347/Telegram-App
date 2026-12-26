@@ -272,6 +272,7 @@ const channelWindows = {
   "channelWindows.newLink.accountSelect": "Select a creator",
   "channelWindows.newLink.botNoFee": "Paid links are unavailable for Nexeloq.",
   "channelWindows.newLink.botPermission": "Give Nexeloq the Add Users permission in the channel.",
+  "channelWindows.newLink.botUnavailable": "Unavailable",
   "channelWindows.newLink.botCheckFailed": "Could not check Nexeloq permissions. Try again.",
   "channelWindows.newLink.botLimitApproval": "A link with join requests cannot have a user limit.",
   "channelWindows.newLink.owner": "Channel owner",

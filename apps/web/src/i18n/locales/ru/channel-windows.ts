@@ -273,6 +273,7 @@ const channelWindows = {
   "channelWindows.newLink.accountSelect": "Выберите создателя",
   "channelWindows.newLink.botNoFee": "Платные ссылки через Nexeloq недоступны.",
   "channelWindows.newLink.botPermission": "Разрешите боту Nexeloq добавлять участников в канале.",
+  "channelWindows.newLink.botUnavailable": "Недоступен",
   "channelWindows.newLink.botCheckFailed": "Не удалось проверить права Nexeloq. Попробуйте ещё раз.",
   "channelWindows.newLink.botLimitApproval": "Для ссылки с заявками нельзя ограничить число людей.",
   "channelWindows.newLink.owner": "Владелец канала",

@@ -273,7 +273,7 @@ export function TelegramInviteLinkCreateInline({
             label: account.displayName,
             disabled: account.canCreate === false,
             disabledReason: unavailableText(account),
-            meta: account.role === "OWNER" ? say("channelWindows.newLink.owner") : say("channelWindows.newLink.manager"),
+            meta: account.canCreate === false ? say("channelWindows.newLink.botUnavailable") : account.role === "OWNER" ? say("channelWindows.newLink.owner") : say("channelWindows.newLink.manager"),
             iconUrl: account.avatarUrl ?? (account.sourceId === "system-bot-production" ? SYSTEM_BRAND.v2Mark : undefined),
             iconFallback: account.displayName,
           }))}
