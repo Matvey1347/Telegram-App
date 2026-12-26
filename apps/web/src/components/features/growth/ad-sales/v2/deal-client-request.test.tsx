@@ -60,6 +60,15 @@ it("shows the name of a deal without a client record and leaves it alone when on
   expect(await sent()).toEqual({ origin: "REPEAT" });
 });
 
+it("looks the same name up again once it is typed, so the client found by it can be chosen", async () => {
+  const { field, search, sent } = openClient({ ...named, advertiserName: "Ann", advertiserNameSnapshot: "Ann" });
+  fireEvent.change(field, { target: { value: "" } });
+  fireEvent.change(field, { target: { value: "Ann" } });
+  fireEvent.click(await screen.findByRole("radio", { name: /Ann/ }));
+  expect(search).toHaveBeenCalledWith({ q: "Ann", limit: 20 });
+  expect(await sent()).toMatchObject({ advertiserId: "ann", advertiserName: "Ann" });
+});
+
 it("saves a cleared name as a sale without a client", async () => {
   const { field, sent } = openClient(named);
   fireEvent.change(field, { target: { value: "" } });
