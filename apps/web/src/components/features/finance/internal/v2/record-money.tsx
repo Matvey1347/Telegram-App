@@ -49,8 +49,9 @@ function carry(to: MoneyKind, left: MoneyValues, from: { kind: MoneyKind; values
 }
 
 /** "Finance" of the "＋" menu: expense, income and transfer in one window, starting with an expense. */
-export function RecordMoney({ onSubmit, editor, accountsReady = true, ...props }: Omit<TransactionModalProps, "onSubmit" | "title" | "initial" | "initialType"> & {
+export function RecordMoney({ onSubmit, editor, accountsReady = true, retryAccounts, ...props }: Omit<TransactionModalProps, "onSubmit" | "title" | "initial" | "initialType"> & {
   accountsReady?: boolean;
+  retryAccounts?: () => void;
   editor?: Extract<FinanceEditor, { kind: "transaction" | "transfer" }>;
   onSubmit: (kind: "transaction" | "transfer", value: InternalTransactionValues | TransferFormValues) => void | Promise<boolean>;
 }) {
@@ -61,15 +62,21 @@ export function RecordMoney({ onSubmit, editor, accountsReady = true, ...props }
   if (session.picker) return session.picker;
   const { state, switchTab, update, close, clear } = session;
   const { kind, values } = state;
-  const restored = session.restored && !editor?.item;
-  const accounts = restored ? props.accounts.filter(account => account.isActive) : props.accounts;
-  const tab = { values, update, activeDraft: session.activeDraft, restored, accountsReady, standalone: !!editor,
+  const restored = session.restored;
+  const accounts = restored ? props.accounts.filter(account => account.isActive || account.id === transaction?.accountId) : props.accounts;
+  const originalId = transaction?.categoryId ?? transaction?.categoryRef?.id;
+  const categories = restored && transaction && originalId && props.categories && !props.categories.some(c => c.id === originalId)
+    ? [...props.categories, transaction.categoryRef ?? {
+        id: originalId, type: transaction.type, name: transaction.category, isSystem: false,
+      }]
+    : props.categories;
+  const tab = { values, update, activeDraft: session.activeDraft, restored, accountsReady, retryAccounts, standalone: !!editor,
     leave: (next: MoneyKind, left: MoneyValues) => switchTab({ kind: next, values: carry(next, left, state) }) };
   const submit = async (...args: Parameters<typeof onSubmit>) => {
     if (await onSubmit(...args)) clear();
   };
   return <>{kind === "transfer"
     ? <RecordTransfer {...props} accounts={accounts} initial={transfer} onClose={close} tab={tab} onSubmit={value => submit("transfer", value)} />
-    : <RecordTransaction {...props} accounts={accounts} initial={transaction} onClose={close} initialType={kind} tab={tab} onSubmit={value => submit("transaction", value)} />}
+    : <RecordTransaction {...props} categories={categories} accounts={accounts} initial={transaction} onClose={close} initialType={kind} tab={tab} onSubmit={value => submit("transaction", value)} />}
     {session.exit}</>;
 }

@@ -22,6 +22,7 @@ export function FinanceCreateWindow({ onClose }: { onClose: () => void }) {
       saving={saving}
       categoryType="expense"
       currencies={[]}
+      retryAccounts={allAccounts.isError && !allAccounts.isFetching ? () => void allAccounts.refetch() : undefined}
       accountsReady={allAccounts.isSuccess && !allAccounts.isFetching}
       accounts={allAccounts.data ?? []}
       categories={categoryList.data}

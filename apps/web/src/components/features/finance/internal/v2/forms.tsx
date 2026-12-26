@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { ChevronDown } from "lucide-react";
 import { currencyPresentation } from "@telegram-system/shared";
 import { NameAvatar } from "@/components/features/operations/dashboard/v2/name-avatar";
@@ -32,6 +32,7 @@ export type MoneyTab = {
   restored: boolean;
   activeDraft: boolean;
   accountsReady: boolean;
+  retryAccounts?: () => void;
   update: (value: { kind: MoneyKind; values: MoneyValues }) => void;
   values: MoneyValues; leave: (kind: MoneyKind, values: MoneyValues) => void };
 
@@ -43,31 +44,49 @@ function MoneyTabs({ kind, choose }: { kind: MoneyKind; choose: (kind: MoneyKind
   ]} /></div>;
 }
 
-function Sheet({ kind, title, question, form, action, saving, onClose, tabs, children }: {
-  kind: MoneyKind; title: string; question: string; form: string; action: string; tabs?: ReactNode;
+function Sheet({ retryAccounts, kind, title, question, form, action, saving, onClose, tabs, children }: {
+  retryAccounts?: () => void; kind: MoneyKind; title: string; question: string; form: string; action: string; tabs?: ReactNode;
   saving?: boolean; onClose: () => void; children: ReactNode;
 }) {
   const { t } = useI18n();
   // DateInput and IconPicker use document-level popovers, so keep the shared portal host.
   return <Modal open onClose={onClose} size="sm" loading={saving} title={tabs ? t("moneyForm.finance") : title}
     leadingHeaderAction={<button className="text-blue-300" onClick={onClose}>{t("moneyForm.cancel")}</button>}
-    footer={<Button type="submit" form={form} loading={saving} className="w-full">{action}</Button>}>
+    footer={<Button type="submit" form={form} disabled={!!retryAccounts} loading={saving} className="w-full">{action}</Button>}>
     <div className={styles.sheet}>
       {tabs}
       <h2 className="mb-3 flex items-center gap-2 text-2xl font-semibold tracking-tight"><Direction kind={kind} />{question}</h2>
+      {retryAccounts && <div role="alert" className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        {t("moneyForm.accountsFailed")}
+        <Button variant="secondary" onClick={retryAccounts}>{t("moneyForm.retry")}</Button>
+      </div>}
       {children}
     </div>
   </Modal>;
 }
 
-function MoneyInput({ currency, label, big = true, placeholder, ...input }:
-  ComponentProps<"input"> & { currency?: string; label: string; big?: boolean }) {
+function MoneyInput({ currency, label, big = true, placeholder, value, onChange, ...input }:
+  Omit<ComponentProps<"input">, "value" | "onChange"> & {
+    currency?: string; label: string; big?: boolean; value?: number; onChange: (value: number) => void;
+  }) {
+  const { locale } = useI18n();
+  const [typed, setTyped] = useState("");
+  // Keep the trailing separator and zeros while typing. Automatic receipts use the same locale.
+  const text = typed && Object.is(Number(typed), value) ? typed : Number.isFinite(value) ? String(value) : "";
   return <StepField label={label} big={big}>
-    <CurrencyAmountInput currency={currency} type="number" inputMode="decimal" min="0.01" step="0.01"
+    <CurrencyAmountInput currency={currency} type="text" inputMode="decimal" pattern="([0-9]+([.,][0-9]{0,2})?|[.,][0-9]{1,2})"
+      value={locale === "ru" ? text.replace(".", ",") : text} onChange={event => {
+        const next = event.target.value.replace(",", ".");
+        if (!/^\d*\.?\d*$/.test(next)) return;
+        setTyped(next);
+        onChange(next ? Number(next) : Number.NaN);
+      }}
       aria-label={label} aria-description={currency ? currencyPresentation(currency).symbol : undefined}
       placeholder={placeholder ?? "0"} onFocus={e => e.currentTarget.select()} {...input} />
   </StepField>;
 }
+
+const requiredAmount = { min: 0.01, validate: (value: number) => Number.isFinite(value) };
 
 /**
  * The richest account first: it is also the one a new record starts with. Balances are compared in one currency;
@@ -97,7 +116,7 @@ function Accounts({ label, accounts, value, choose }: {
   label: string; accounts: Account[]; value: string; choose: (value: string) => void;
 }) {
   const { locale } = useI18n();
-  return <AccountField label={label} accounts={accounts} value={value} onChange={choose} meta={account => {
+  return <AccountField label={label} accounts={accounts} value={accounts.some(a => a.id === value) ? value : ""} onChange={choose} meta={account => {
     const balance = nativeBalance(account);
     return balance ? moneyLabel(balance.amount, balance.currency, locale) : undefined;
   }} />;
@@ -155,7 +174,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   const { choices, start } = useRichestFirst(initial?.account && !accounts.some(a => a.id === initial.accountId) ? [...accounts, initial.account] : accounts);
   const account = choices.find(a => a.id === f.accountId);
   const restored = tab?.restored;
-  const missingAccount = restored && tab.accountsReady && !account;
+  const missingAccount = restored && tab.accountsReady && !account && f.accountId !== initial?.accountId;
   useEffect(() => {
     if (missingAccount && f.accountId) setValue("accountId", "");
   }, [missingAccount, f.accountId, setValue]);
@@ -175,16 +194,16 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   const brought = Boolean(tab?.values.transaction?.amount);
   const resetBy = tab ? undefined : categories;
   useEffect(() => { if (open && !initial && !brought) setValue("amount", Number.NaN); }, [open, initial, brought, initialType, resetBy, setValue]);
-  return <Sheet kind={type} title={title} question={question} onClose={onClose} saving={saving} form={formId}
+  return <Sheet retryAccounts={tab?.retryAccounts} kind={type} title={title} question={question} onClose={onClose} saving={saving} form={formId}
     // Once a transfer was typed, an expense and an income are its two sides, so they swap values too.
     tabs={tab && !tab.standalone && <MoneyTabs kind={type} choose={kind => kind === "transfer" || tab.values.transfer
       ? tab.leave(kind, { ...tab.values, transactionChosen, transaction: f.getValues() }) : setValue("type", kind)} />}
     action={initial ? t("moneyForm.save") : action}>
     <form onChange={() => edit(true)} id={formId} onSubmit={f.handleSubmit(value => onSubmit(value))}>
-      <MoneyInput label={t("moneyForm.amount")} currency={account?.currency}
-        {...register("amount", { valueAsNumber: true, required: true, min: 0.01 })} />
+      <Controller control={f.control} name="amount" rules={requiredAmount} render={({ field }) =>
+        <MoneyInput label={t("moneyForm.amount")} currency={account?.currency} {...field} />} />
       {!income && !initial && <LowBalance account={account} amount={amount} />}
-      <input type="hidden" {...register("accountId", { required: true, validate: id => !restored || (tab.accountsReady && choices.some(a => a.id === id)) })} />
+      <input type="hidden" {...register("accountId", { required: true, validate: id => !restored || (tab.accountsReady && (id === initial?.accountId || choices.some(a => a.id === id))) })} />
       <Accounts accounts={choices} value={f.accountId} choose={id => { setTransactionChosen(true); change("accountId", id); }}
         label={income ? t("moneyForm.toAccount") : t("moneyForm.fromAccount")} />
       {missingAccount && <p role="alert">{t("moneyForm.chooseAccount")}</p>}
@@ -237,8 +256,13 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
   const fromCurrency = currency(from) ?? (from === initial?.fromAccountId ? initial?.fromCurrency : undefined);
   const toCurrency = currency(to) ?? (to === initial?.toAccountId ? initial?.toCurrency : undefined);
   const restored = tab?.restored;
-  const missingFrom = restored && tab.accountsReady && !fromCurrency;
-  const missingTo = restored && tab.accountsReady && !toCurrency;
+  // Merging the original accounts must not make an archived source available as a destination (or vice versa).
+  const active = new Set(accounts.map(a => a.id));
+  const available = (key: string, original?: string) => !restored || key === original || active.has(key);
+  const fromAllowed = (key: string) => available(key, initial?.fromAccountId);
+  const toAllowed = (key: string) => available(key, initial?.toAccountId);
+  const missingFrom = restored && tab.accountsReady && !fromAllowed(from);
+  const missingTo = restored && tab.accountsReady && !toAllowed(to);
   useEffect(() => {
     if (missingFrom && from) setValue("fromAccountId", "");
     if (missingTo && to) setValue("toAccountId", "");
@@ -262,31 +286,30 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
     if (edited) update?.({ kind: "transfer", values: { ...values, chosen,
       transfer: { ...transfer, toAmount: manualReceipt ? transfer.toAmount : undefined } } });
   }, [edited, update, values, chosen, transfer, manualReceipt]);
-  return <Sheet kind="transfer" title={t("moneyForm.transfer")} question={t("moneyForm.howMuchMove")}
+  return <Sheet retryAccounts={tab?.retryAccounts} kind="transfer" title={t("moneyForm.transfer")} question={t("moneyForm.howMuchMove")}
     onClose={onClose} saving={saving} form={id}
     tabs={tab && !tab.standalone && <MoneyTabs kind="transfer" choose={kind => tab.leave(kind, { ...tab.values,
       chosen, transfer: { ...getValues(), toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}
     action={initial ? t("moneyForm.save") : t("moneyForm.doTransfer")}>
     <form onChange={() => edit(true)} id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
-      <MoneyInput label={t("moneyForm.amount")} currency={fromCurrency}
-        {...register("fromAmount", { required: true, valueAsNumber: true, min: 0.01 })} />
+      <Controller control={control} name="fromAmount" rules={requiredAmount} render={({ field }) =>
+        <MoneyInput label={t("moneyForm.amount")} currency={fromCurrency} {...field} />} />
       {!initial && <LowBalance account={choices.find(a => a.id === from)} amount={amount} />}
-      <input type="hidden" {...register("fromAccountId", { required: true, validate: id => !restored || (tab.accountsReady && !!currency(id)) })} />
-      <Accounts label={t("moneyForm.fromAccount")} accounts={choices} value={from}
+      <input type="hidden" {...register("fromAccountId", { required: true, validate: id => !restored || (tab.accountsReady && fromAllowed(id)) })} />
+      <Accounts label={t("moneyForm.fromAccount")} accounts={choices.filter(a => fromAllowed(a.id))} value={from}
         choose={key => { edit(true); setChosen(current => ({ ...current, from: true })); setValue("fromAccountId", key, { shouldValidate: true }); }} />
       {missingFrom && <p role="alert">{t("moneyForm.chooseAccount")}</p>}
       <input type="hidden" {...register("toAccountId", { required: true, validate: {
-        different: value => value !== from, available: id => !restored || (tab.accountsReady && !!currency(id)),
+        different: value => value !== from, available: id => !restored || (tab.accountsReady && toAllowed(id)),
       } })} />
-      <Accounts label={t("moneyForm.toAccount")} accounts={choices} value={to}
+      <Accounts label={t("moneyForm.toAccount")} accounts={choices.filter(a => toAllowed(a.id))} value={to}
         choose={key => { edit(true); setChosen(current => ({ ...current, to: true })); setValue("toAccountId", key, { shouldValidate: true }); }} />
       {missingTo && <p role="alert">{t("moneyForm.chooseAccount")}</p>}
       <div>
-        <MoneyInput big={false} label={t("moneyForm.received")} currency={toCurrency}
-          placeholder={different ? undefined : t("moneyForm.sameAmount")}
-          {...register("toAmount", { valueAsNumber: true, required: different, min: 0.01,
-            onChange: () => setManualReceipt(true),
-          })} />
+        <Controller control={control} name="toAmount" rules={{ min: 0.01, validate: value => !different || Number.isFinite(value) }}
+          render={({ field }) => <MoneyInput big={false} label={t("moneyForm.received")} currency={toCurrency}
+            placeholder={different ? undefined : t("moneyForm.sameAmount")} {...field}
+            onChange={value => { setManualReceipt(true); field.onChange(value); }} />} />
         <small className={styles.hint}>{t("moneyForm.receivedNote")}</small>
       </div>
       <Details dateInput={register("date", { required: true, onChange: () => edit(true) })} noteInput={register("description")} date={date} description={description} />

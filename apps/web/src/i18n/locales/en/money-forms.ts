@@ -1,6 +1,8 @@
 const moneyForms = {
   "moneyForm.chooseAccount": "Choose an available account",
   "moneyForm.chooseCategory": "Choose a category",
+  "moneyForm.accountsFailed": "Could not load accounts",
+  "moneyForm.retry": "Retry",
   "moneyForm.cancel": "Cancel",
   "moneyForm.lowBalance": "The account holds less",
   "moneyForm.lowBalanceNote": "You can still record it.",

@@ -3,6 +3,8 @@ import type en from "@/i18n/locales/en/money-forms";
 const moneyForms = {
   "moneyForm.chooseAccount": "Выберите доступный счёт",
   "moneyForm.chooseCategory": "Выберите категорию",
+  "moneyForm.accountsFailed": "Не удалось загрузить счета",
+  "moneyForm.retry": "Повторить",
   "moneyForm.cancel": "Отмена",
   "moneyForm.lowBalance": "На счёте меньше",
   "moneyForm.lowBalanceNote": "Записать всё равно можно.",

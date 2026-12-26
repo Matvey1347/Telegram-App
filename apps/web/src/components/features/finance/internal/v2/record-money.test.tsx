@@ -30,19 +30,19 @@ beforeEach(() => {
   </QueryClientProvider>;
   const { rerender } = render(ui());
   // The window opens before the categories arrive, with an empty amount instead of 0.
-  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(null);
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
   type("Amount", "7");
   rerender(ui(categories));
 });
 const tab = (name: string) => fireEvent.click(group("What to record").getByRole("button", { name }));
-const type = (name: string, value: string) => fireEvent.change(screen.getByRole("spinbutton", { name }), { target: { value } });
+const type = (name: string, value: string) => fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
 // A labelled fieldset holds a group with the same name.
 const group = (name: string) => within(screen.getAllByRole("group", { name })[0]);
 const pressed = (name: string) => name.endsWith("account") ? field(name).textContent : group(name).queryByRole("button", { pressed: true })?.textContent;
 
 it("keeps an amount typed before the categories arrived", () => {
   expect(screen.getByText("Food")).toBeInTheDocument();
-  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(7);
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("7");
 });
 
 it("opens on an expense and keeps the amount, account and note on every tab", async () => {
@@ -54,7 +54,7 @@ it("opens on an expense and keeps the amount, account and note on every tab", as
   fireEvent.change(screen.getByPlaceholderText("Description"), { target: { value: "Lunch" } });
 
   tab("Transfer");
-  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(16.25);
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("16.25");
   expect(pressed("From account")).toContain("Wallet");
   expect(screen.getByPlaceholderText("Description")).toHaveValue("Lunch");
   type("Amount", "20");
@@ -72,7 +72,7 @@ it("records an income without the expense's category, and a transfer into the in
   type("Amount", "50");
   fireEvent.click(screen.getByText("Food"));
   tab("Income");
-  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(50);
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("50");
   choose("Bank");
   fireEvent.click(screen.getByRole("button", { name: "Record income" }));
   // An income starts with its own first category, never with the one left on the expense.
@@ -95,7 +95,7 @@ it("keeps a received amount the member typed, but not one the form filled in", (
   type("Received", "9");
   tab("Income");
   tab("Transfer");
-  expect(screen.getByRole("spinbutton", { name: "Received" })).toHaveValue(9);
+  expect(screen.getByRole("textbox", { name: "Received" })).toHaveValue("9");
 });
 
 it.each([
@@ -114,7 +114,7 @@ it.each([
   tab("Transfer");
   tab(first);
   expect(pressed(accountGroup)).toContain("Wallet");
-  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(12.5);
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("12.5");
   expect(screen.getByPlaceholderText("Description")).toHaveValue("Test note");
   fireEvent.click(screen.getByRole("button", { name: action }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith("transaction", expect.objectContaining({
@@ -139,7 +139,7 @@ it("keeps an automatic transfer destination paired with the received foreign cur
   type("Received", "90");
   tab("Income");
   expect(pressed("To account")).toContain("Wallet");
-  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(90);
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("90");
   fireEvent.click(screen.getByRole("button", { name: "Record income" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith("transaction", expect.objectContaining({ accountId: "Wallet", amount: 90 })));
 });
@@ -152,7 +152,7 @@ it("keeps the amount paired with the manually selected account when the other tr
   type("Received", "90");
   tab("Expense");
   expect(pressed("From account")).toContain("Wallet");
-  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(90);
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("90");
 });
 
 it("keeps the first foreign-currency income on the received side", () => {
@@ -162,12 +162,12 @@ it("keeps the first foreign-currency income on the received side", () => {
   choose("Euro");
   type("Amount", "90");
   tab("Transfer");
-  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(null);
-  expect(screen.getByRole("spinbutton", { name: "Received" })).toHaveValue(90);
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
+  expect(screen.getByRole("textbox", { name: "Received" })).toHaveValue("90");
 });
 
 describe("a transfer between currencies", () => {
-  const amount = (name: string) => screen.getByRole("spinbutton", { name });
+  const amount = (name: string) => screen.getByRole("textbox", { name });
   const save = () => fireEvent.click(screen.getAllByRole("button", { name: "Transfer" }).at(-1)!);
   const sent = (value: object) => waitFor(() => expect(submit).toHaveBeenCalledWith("transfer", expect.objectContaining(value)));
   // Any day of this month but today.
@@ -186,8 +186,8 @@ describe("a transfer between currencies", () => {
 
   it.each(["Income", "Expense", "Income, Expense", "Expense, Income"])("comes back unchanged through %s", async (tabs) => {
     for (const name of [...tabs.split(", "), "Transfer"]) tab(name);
-    expect(amount("Amount")).toHaveValue(100);
-    expect(amount("Received")).toHaveValue(90);
+    expect(amount("Amount")).toHaveValue("100");
+    expect(amount("Received")).toHaveValue("90");
     expect(pressed("From account")).toContain("Wallet");
     expect(pressed("To account")).toContain("Euro");
     save();
@@ -196,10 +196,10 @@ describe("a transfer between currencies", () => {
 
   it("shows each tab its own side", () => {
     tab("Income");
-    expect(amount("Amount")).toHaveValue(90);
+    expect(amount("Amount")).toHaveValue("90");
     expect(pressed("To account")).toContain("Euro");
     tab("Expense");
-    expect(amount("Amount")).toHaveValue(100);
+    expect(amount("Amount")).toHaveValue("100");
     expect(pressed("From account")).toContain("Wallet");
   });
 
@@ -230,7 +230,7 @@ describe("a transfer between currencies", () => {
     type("Amount", "");
     tab("Income");
     tab("Transfer");
-    expect(amount("Amount")).toHaveValue(null);
-    expect(amount("Received")).toHaveValue(90);
+    expect(amount("Amount")).toHaveValue("");
+    expect(amount("Received")).toHaveValue("90");
   });
 });
