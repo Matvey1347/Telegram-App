@@ -75,7 +75,8 @@ export function CrossPromotionPlanCard({
     : splitPublisherViews(publisherViews, plan.targetResults);
 
   const channelList = publishingChannels.length ? (
-    <TelegramChannelAvatarList channels={publishingChannels} ariaLabel={`My channels: ${publishingChannels.length}`} />
+    <TelegramChannelAvatarList channels={publishingChannels} ariaLabel={v2 ? `${i18n?.t("ads.channels") ?? "Channels"}: ${publishingChannels.length}` : `My channels: ${publishingChannels.length}`}
+      countLabel={v2 ? `${i18n?.t("ads.channels") ?? "Channels"}: ${publishingChannels.length}` : undefined} />
   ) : null;
 
   return (
@@ -94,7 +95,7 @@ export function CrossPromotionPlanCard({
           : "flex items-start justify-between gap-3"
         }>
           <div className={ownPromotion ? "contents" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"}>
-            <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+            <div className={`flex w-full min-w-0 items-center gap-2 sm:w-auto ${v2 ? "flex-wrap" : ""}`}>
               {showPartnerAvatar ? (
                 <TelegramEntityAvatar
                   imageUrl={partnerPhotoUrl}
@@ -106,9 +107,9 @@ export function CrossPromotionPlanCard({
               ) : (
                 <IconAvatar icon={plan.iconPresentation} label={plan.title} size="xs" className="shrink-0 rounded-full" />
               )}
-              <h2 className="min-w-0 truncate font-semibold text-white" title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
+              <h2 className={`${v2 ? "min-w-[7rem] flex-1" : "min-w-0"} truncate font-semibold text-white`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
               <PromotionTypeBadge kind={plan.kind} />
-              {v2 && !ownPromotion && channelList}
+              {v2 && !ownPromotion && channelList && <div className="pointer-events-auto shrink-0 whitespace-nowrap">{channelList}</div>}
             </div>
             {displayTitle ? null : <time
               dateTime={cardScheduledAt}

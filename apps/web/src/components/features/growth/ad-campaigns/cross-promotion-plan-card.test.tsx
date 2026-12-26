@@ -490,7 +490,7 @@ describe("CrossPromotionPlanCard", () => {
     it("places the publishing channels in the heading and leaves the results unshaded in v2", () => {
       render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} v2 />);
       const heading = screen.getByRole("heading", { name: "15/9//partner" });
-      expect(heading.parentElement).toContainElement(screen.getByLabelText("My channels: 1"));
+      expect(heading.parentElement).toContainElement(screen.getByLabelText("Channels: 1"));
       expect(screen.getByText("Mentor").closest("[data-promotion-results]")).toHaveStyle({ background: "transparent", border: "0px" });
     });
 
