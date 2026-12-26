@@ -4,6 +4,7 @@ import { CirclePause, Play } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AgentsOverview, AgentView } from "@telegram-system/shared";
 import { Button } from "@/components/ui/primitives";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { QueryContentState } from "@/components/ui/query-content-state";
 import { agentKeys, agentsApi } from "@/lib/features/operations/agents-api";
 import { AgentCard } from "./agent-card";
@@ -13,6 +14,7 @@ import { useAgentsText } from "./use-agents-text";
 /** Everything that works by itself: agents first, then channels with the autopilot. */
 export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
   const { t } = useAgentsText();
+  const v2 = useIsV2();
   const client = useQueryClient();
   const queryKey = agentKeys.overview(workspaceId);
   const query = useQuery({
@@ -55,7 +57,7 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
             <p className="text-sm text-neutral-300">
               {t(data.stopped ? "stoppedNote" : "workNote")}
             </p>
-            {data.canManage ? (
+            {data.canManage && (!v2 || data.stopped || data.agents.some((agent) => agent.enabled || agent.running)) ? (
               <Button
                 variant={data.stopped ? "primary" : "danger"}
                 disabled={action.isPending}

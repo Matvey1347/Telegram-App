@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { agentsApi } from "@/lib/features/operations/agents-api";
 import { AgentsPanel } from "./agents-panel";
 
+const design = vi.hoisted(() => ({ v2: false }));
+vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => design.v2 }));
+
 vi.mock("@/lib/features/operations/agents-api", () => ({
   agentKeys: { overview: (id: string) => ["agents", id] },
   agentsApi: {
@@ -89,7 +92,25 @@ const show = (data: AgentsOverview) => {
 };
 
 describe("AgentsPanel", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); design.v2 = false; });
+
+  it("hides stop in v2 while loading and when every agent is off", async () => {
+    design.v2 = true;
+    const data = overview();
+    data.agents[0].enabled = false;
+    show(data);
+    expect(screen.queryByRole("button", { name: "Stop all agents" })).toBeNull();
+    expect(await screen.findByText("Views fell by 14%" )).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Stop all agents" })).toBeNull();
+  });
+
+  it("keeps stop for enabled agents and resume after a global stop in v2", async () => {
+    design.v2 = true;
+    vi.mocked(agentsApi.setStopped).mockResolvedValue(overview({ stopped: true }));
+    show(overview());
+    fireEvent.click(await screen.findByRole("button", { name: "Stop all agents" }));
+    expect(await screen.findByRole("button", { name: "Let agents work again" })).toBeVisible();
+  });
 
   it("shows the report and the change with its reason and numbers", async () => {
     show(overview());
