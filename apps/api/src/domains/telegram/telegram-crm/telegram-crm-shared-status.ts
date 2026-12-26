@@ -23,8 +23,7 @@ export async function requireSharedStatusChoice(
     throw new ConflictException({
       code: 'CRM_SHARED_CONTACT',
       message: 'Choose how to change the status for this shared contact',
-      peerCount: peers.length,
-      peerVersion: version,
+      details: { peerCount: peers.length, peerVersion: version },
     });
   }
   // A stale confirmation must not change a card after its membership changes.
