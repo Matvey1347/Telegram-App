@@ -90,6 +90,11 @@ const messages = {
   "telegram.posts.schedules.occupied": "Already scheduled or published",
   "telegram.posts.schedules.past": "Past slot",
   "telegram.posts.schedules.noSlotsForDate": "No assigned slots on this date.",
+  "telegram.posts.schedules.time": "Publication time",
+  "telegram.posts.schedules.timeHint": "Choose any future time, or select a slot below to fill it automatically.",
+  "telegram.posts.schedules.optional": "Optional",
+  "telegram.posts.schedules.optionalHint": "Optional — can be skipped on some days",
+  "telegram.posts.channelViews": "Channel posts",
   "telegram.posts.schedules.customTime": "Custom publication time",
   "telegram.posts.schedules.customTimeHint":
     "Use this only when none of the channel slots fits.",
