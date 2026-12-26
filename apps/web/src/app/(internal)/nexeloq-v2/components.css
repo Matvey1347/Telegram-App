@@ -53,8 +53,20 @@ html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head button { justify-sel
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head h2 { font-size: 17px; text-align: center; }
 /* Parts of a question: a labelled box, a line of a list, a fold. */
 /* 46 px outside, as every other field: the border is drawn over the control. */
+html[data-design="v2"] .nx-icon-name-field {
+  --nx-field-control-height: 46px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+html[data-design="v2"] .nx-icon-name-field > button {
+  width: calc(var(--nx-field-control-height) + 8px);
+  height: calc(var(--nx-field-control-height) + 8px);
+  border-radius: 12px;
+}
 html[data-design="v2"] .nx-box { position: relative; padding: 0 14px; }
-html[data-design="v2"] .nx-box-control { display: flex; flex-direction: column; justify-content: center; min-height: 46px; }
+html[data-design="v2"] .nx-box-control { display: flex; flex-direction: column; justify-content: center; min-height: var(--nx-field-control-height, 46px); }
 /* The visible label covers the gap that the invisible legend, the same text in the same font, opens in the border. */
 html[data-design="v2"] :is(.nx-box-label, .nx-box-line legend) { height: 16px; font-size: 12.5px; font-weight: 450; line-height: 16px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-design="v2"] .nx-box-label { position: absolute; top: -8px; left: 14px; max-width: calc(100% - 28px); color: var(--text-muted); }

@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
-import { cloneElement, createContext, isValidElement, useContext, useEffect, useRef, type AriaAttributes, type ComponentProps, type ReactNode } from "react";
+import { cloneElement, createContext, isValidElement, useContext, useEffect, useId, useRef, type AriaAttributes, type ComponentProps, type ReactNode } from "react";
 import { initials } from "@/lib/initials";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 
@@ -12,16 +12,24 @@ export const StepRefusalAttempt = createContext(0);
 /** Bordered box whose label stands in the line of the border. `plain` is for controls that are buttons (Select, dates):
  *  they carry the label in their own `aria-label`. The border is a `fieldset`, so its gap needs no background colour.
  *  `invalid` says that the answer here is wrong; it is shown and linked to the message once the question refuses it. */
-export function StepField({ label, hint, big, plain, invalid, children }:
-  { label: string; hint?: ReactNode; big?: boolean; plain?: boolean; invalid?: boolean; children: ReactNode }) {
-  const refusal = useContext(StepRefusal), refused = invalid && refusal;
+export function StepField({ label, hint, big, plain, invalid, required, error, children }:
+  { label: string; hint?: ReactNode; big?: boolean; plain?: boolean; invalid?: boolean; required?: boolean; error?: string; children: ReactNode }) {
+  const refusal = useContext(StepRefusal);
+  const errorId = useId();
+  const invalidMessage = error ? errorId : invalid && refusal;
   const Box = plain ? "div" : "label";
   return <div className="mb-2 min-w-0 pt-2">
-    <div className="nx-box" data-big={big || undefined} data-invalid={refused ? true : undefined}>
-      <Box className="nx-box-control"><span className="nx-box-label">{label}</span>
-        {refused && isValidElement<AriaAttributes>(children) ? cloneElement(children, { "aria-invalid": true, "aria-describedby": refused }) : children}</Box>
-      <fieldset aria-hidden="true" className="nx-box-line"><legend data-label={label} /></fieldset>
+    <div className="nx-box" data-big={big || undefined} data-invalid={invalidMessage ? true : undefined}>
+      <Box className="nx-box-control"><span className="nx-box-label">{label}{required && <span aria-hidden="true"> *</span>}</span>
+        {invalidMessage && isValidElement<AriaAttributes>(children)
+          ? cloneElement(children, {
+            "aria-invalid": true,
+            "aria-describedby": [children.props["aria-describedby"], invalidMessage].filter(Boolean).join(" "),
+          })
+          : children}</Box>
+      <fieldset aria-hidden="true" className="nx-box-line"><legend data-label={required ? `${label} *` : label} /></fieldset>
     </div>
+    {error && <p id={errorId} role="alert" className="mt-1 text-xs text-rose-400">{error}</p>}
     {hint && <StepHint>{hint}</StepHint>}
   </div>;
 }

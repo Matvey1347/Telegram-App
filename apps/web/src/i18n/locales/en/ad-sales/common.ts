@@ -106,6 +106,7 @@ const messages = {
   "ads.hypotheses_title": "Hypotheses",
   "ads.hypotheses_subtitle":
     "Test creative ideas and compare their spend, subscribers, CPA, and outcome.",
+  "ads.promo_internal_title": "Internal title",
   "ads.promo_title": "Promo creatives",
   "ads.promo_subtitle":
     "Prepare reusable Telegram creatives and review their opening copy before using them in campaigns.",

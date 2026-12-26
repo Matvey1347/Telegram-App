@@ -108,6 +108,7 @@ const messages = {
   "ads.hypotheses_title": "Гипотезы",
   "ads.hypotheses_subtitle":
     "Проверяйте креативные идеи и сравнивайте расходы, подписки, CPA и результаты.",
+  "ads.promo_internal_title": "Внутреннее название",
   "ads.promo_title": "Промо-креативы",
   "ads.promo_subtitle":
     "Создавайте Telegram-креативы для повторного использования и проверяйте вступительный текст перед запуском кампаний.",

@@ -2,6 +2,8 @@
 
 import { useEffect, useId } from "react";
 import { useForm } from "react-hook-form";
+import { StepField } from "@/components/ui/v2/step-parts";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
@@ -29,9 +31,15 @@ export function AccountModal({ open, initial, currencies, onClose, onSubmit, sav
   const formId = useId();
   const { register, handleSubmit, reset, watch, setValue, formState: { errors, isDirty } } = useForm<AccountFormValues>({ defaultValues: defaults });
   useEffect(() => { if (open && !isDirty) reset(defaults); }, [open, initial, currencies, isDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  const iconId = watch("iconId") ?? null;
+  const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation : null, onChange: (iconId: string | null) => setValue("iconId", iconId) };
+  const name = register("name", { required: true });
+  const nameError = errors.name ? label("money.formRequired", "Required field") : undefined;
   return <Modal open={open} onClose={onClose} title={initial ? label("money.formEditAccount", "Edit account") : label("money.formCreateAccount", "Create account")} titleIcon={featureModalIcon("account")} size="xs" loading={saving} footer={<ModalActions formId={formId} onClose={onClose} saving={saving} cancelLabel={label("common.cancel", "Cancel")} saveLabel={label("common.save", "Save")} />}><form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
-    <IconPicker iconId={watch("iconId") ?? null} icon={initial?.iconPresentation} onChange={(iconId) => setValue("iconId", iconId)} />
-    <FormField label={label("money.formName", "Name")} required error={errors.name ? label("money.formRequired", "Required field") : undefined}><Input {...register("name", { required: true })} /></FormField>
+    {v2 ? <IconNameField label={label("money.formName", "Name")} picker={picker} input={{ ...name, required: true }} error={nameError} /> : <>
+      <IconPicker {...picker} />
+      <FormField label={label("money.formName", "Name")} required error={nameError}><Input {...name} /></FormField>
+    </>}
     <FormField label={label("moneyForm.member", "Member")}><MemberSelect value={watch("assignedMemberId")} onChange={(value) => setValue("assignedMemberId", value || null)} defaultToCurrent={!initial} unassignedLabel={label("money.formUnassigned", "Unassigned")} /></FormField>
     <FormField label={label("money.formCurrency", "Currency")}><CurrencySelect value={watch("currency")} currencies={currencies} onChange={(value) => setValue("currency", value)} emptyLabel={v2 && i18n ? uiCopy(i18n.locale).noOptions : undefined} /></FormField>
     <FormField label={initial ? label("money.formAddInvestment", "Add opening investment") : label("money.openingInvestment", "Opening investment")}>
@@ -59,10 +67,24 @@ export function CategoryModal({ open, initial, initialType, onClose, onSubmit, s
   const formId = useId();
   const { register, handleSubmit, reset, watch, setValue } = useForm<CategoryFormValues>({ defaultValues: defaults });
   useEffect(() => { if (open) reset(defaults); }, [open, initial, initialType]); // eslint-disable-line react-hooks/exhaustive-deps
+  const iconId = watch("iconId") ?? null;
+  const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation as ResolvedEmoji | null : null, onChange: (iconId: string | null) => setValue("iconId", iconId) };
+  const name = initial?.isSystem ? undefined : register("name", { required: true });
+  const typeLabel = label("money.formType", "Type");
+  const typeSelect = initial ? null : (
+    <Select {...register("type")} value={watch("type")} aria-label={v2 ? typeLabel : undefined}>
+      <option value="expense">{label("money.expense", "Expense")}</option>
+      <option value="income">{label("money.income", "Income")}</option>
+    </Select>
+  );
   return <Modal open={open} onClose={onClose} title={initial ? label("money.formEditCategory", "Edit category") : label("money.formCreateCategory", "Create category")} titleIcon={featureModalIcon("category")} size="xs" loading={saving} footer={<ModalActions formId={formId} onClose={onClose} saving={saving} cancelLabel={label("common.cancel", "Cancel")} saveLabel={label("common.save", "Save")} />}><form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
-    <IconPicker iconId={watch("iconId") ?? null} icon={initial?.iconPresentation as ResolvedEmoji | null} onChange={(iconId) => setValue("iconId", iconId)} />
-    {!initial?.isSystem ? <FormField label={label("money.formName", "Name")} required><Input {...register("name", { required: true })} /></FormField> : null}
-    {!initial ? <FormField label={label("money.formType", "Type")}><Select {...register("type")}><option value="expense">{label("money.expense", "Expense")}</option><option value="income">{label("money.income", "Income")}</option></Select></FormField> : null}
+    {v2 && name ? <IconNameField label={label("money.formName", "Name")} picker={picker} input={{ ...name, required: true }} /> : <>
+      <IconPicker {...picker} />
+      {name && <FormField label={label("money.formName", "Name")} required><Input {...name} /></FormField>}
+    </>}
+    {typeSelect && (v2
+      ? <StepField label={typeLabel} plain>{typeSelect}</StepField>
+      : <FormField label={typeLabel}>{typeSelect}</FormField>)}
   </form></Modal>;
 }
 

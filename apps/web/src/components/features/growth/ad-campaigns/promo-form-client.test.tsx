@@ -74,7 +74,7 @@ describe("client of a client promo", () => {
     await userEvent.type(screen.getByPlaceholderText("Search clients"), "Ди");
     await userEvent.click(await screen.findByRole("button", { name: /Дима/ }));
     expect(mocks.searchAdvertisers).toHaveBeenCalledWith({ q: "Ди", limit: 20 });
-    await userEvent.type(screen.getByPlaceholderText("Promo title"), "Для Димы");
+    await userEvent.type(screen.getByRole("textbox", { name: "Internal title" }), "Для Димы");
     await userEvent.click(screen.getByRole("button", { name: "Create promo" }));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
