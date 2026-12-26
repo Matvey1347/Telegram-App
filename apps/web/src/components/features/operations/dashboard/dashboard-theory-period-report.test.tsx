@@ -26,15 +26,15 @@ describe("theory period report", () => {
     const postcard: Report = {
       ...report,
       postcardResult: {
-        requests: 91, departures: 125, difference: -34, admitted: null,
-        preliminary: true, complete: false, availableFrom: "2026-12-12", through: "2026-12-25",
+        pending: 91, knownLinks: 1, totalLinks: 1, departures: 125, difference: null, admitted: 0,
+        preliminary: true, complete: false, periodComplete: false, coverageComplete: true, availableFrom: "2026-12-12", through: "2026-12-25",
         observedDays: 14, expectedDays: 14, observedFrom: null, observedTo: null,
-        promotions: [{ id: "p", date: "2026-12-12", requests: 23 }],
+        promotions: [{ id: "p", date: "2026-12-12", pending: 23 }],
       },
     };
     const { rerender } = render(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={postcard} ru />);
-    expect(screen.getByText("Предварительно в минусе на 34")).toBeInTheDocument();
-    expect(screen.getByText("Впущено")).toBeInTheDocument();
+    expect(screen.getByText(/не больше 91 человек против 125 отписок/)).toBeInTheDocument();
+    expect(screen.getByText("Впущено по ссылкам")).toBeInTheDocument();
     expect(screen.queryByText("Потрачено")).not.toBeInTheDocument();
     expect(screen.queryByText("Цена заявки")).not.toBeInTheDocument();
     rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={report} ru />);

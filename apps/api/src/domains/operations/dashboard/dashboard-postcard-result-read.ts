@@ -15,20 +15,25 @@ export async function readPostcardResult(
 ) {
   const wallNow = dashboardWallClock(now, timezone);
   const end = completedComparisonEnd(range, wallNow);
-  const instant = comparisonInstantRange(range, timezone, now);
-  const to = new Date(Math.min(+instant.to, +now));
+  const instant = comparisonInstantRange({ from: range.from, to: end }, timezone, now);
+  const to = instant.to;
+  const localDay = (value: Date) => {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(value);
+    const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+    return `${part('year')}-${part('month')}-${part('day')}`;
+  };
   const [points, plans, participants] = await Promise.all([
     prisma.telegramChannelStatsPoint.findMany({
       where: { workspaceId, telegramChannelId: { in: channelIds }, metric: 'followers_graph', seriesLabel: { equals: 'Left', mode: 'insensitive' }, date: { gte: range.from, lte: end } },
       select: { telegramChannelId: true, date: true, value: true },
     }),
     prisma.crossPromotionPlan.findMany({
-      where: { workspaceId, kind: 'DIRECT_MUTUAL', status: { in: ['SCHEDULED', 'RESCHEDULING', 'ACTIVE', 'COMPLETED'] }, scheduledAt: { gte: instant.from, lte: to } },
+      where: { workspaceId, kind: 'DIRECT_MUTUAL', status: { in: ['SCHEDULED', 'RESCHEDULING', 'ACTIVE', 'COMPLETED'] }, scheduledAt: { lte: to } },
       select: { id: true, scheduledAt: true, targets: true, placementPostIds: true },
     }),
     prisma.mutualPromotionFolderParticipant.findMany({
-      where: { workspaceId, telegramChannelId: { in: channelIds }, folder: { startsAt: { gte: instant.from, lte: to }, posts: { some: { deliveries: { some: { publishedAt: { not: null, lte: to } } } } } } },
-      select: { folderId: true, inviteLinkId: true, telegramChannelId: true, folder: { select: { startsAt: true, posts: { select: { deliveries: { where: { publishedAt: { not: null, lte: to } }, select: { telegramChannelId: true } } } } } } },
+      where: { workspaceId, telegramChannelId: { in: channelIds }, folder: { posts: { some: { deliveries: { some: { publishedAt: { gte: instant.from, lte: to } } } } } } },
+      select: { folderId: true, inviteLinkId: true, telegramChannelId: true, folder: { select: { posts: { select: { deliveries: { where: { publishedAt: { gte: instant.from, lte: to } }, select: { telegramChannelId: true, publishedAt: true } } } } } } },
     }),
   ]);
   const daily = new Map<string, number>();
@@ -52,34 +57,41 @@ export async function readPostcardResult(
   const posts = plans.flatMap((plan) => Array.isArray(plan.placementPostIds) ? plan.placementPostIds as Placement[] : []);
   const postIds = posts.flatMap((post) => post.managedPostId ? [post.managedPostId] : []);
   const published = postIds.length ? await prisma.telegramManagedPost.findMany({
-    where: { workspaceId, id: { in: postIds }, publishedAt: { not: null, lte: to } }, select: { id: true },
+    where: { workspaceId, id: { in: postIds }, publishedAt: { gte: instant.from, lte: to } }, select: { id: true, publishedAt: true },
   }) : [];
-  const publishedIds = new Set(published.map(({ id }) => id));
+  const publishedDates = new Map(published.flatMap(({ id, publishedAt }) => publishedAt ? [[id, publishedAt] as const] : []));
   const groups = plans.flatMap((plan) => {
     const placements = Array.isArray(plan.placementPostIds) ? plan.placementPostIds as Placement[] : [];
     const targets = Array.isArray(plan.targets) ? plan.targets as Target[] : [];
-    const links = targets.filter((target) => target.telegramChannelId && channelIds.includes(target.telegramChannelId) && placements.some((post) => post.managedPostId && publishedIds.has(post.managedPostId) && post.telegramChannelId !== target.telegramChannelId)).map((target) => target.inviteLinkId ?? `missing:${plan.id}:${target.telegramChannelId}`);
-    return links.length ? [{ id: plan.id, date: day(plan.scheduledAt), links }] : [];
+    const links = targets.filter((target) => target.telegramChannelId && channelIds.includes(target.telegramChannelId) && placements.some((post) => post.managedPostId && publishedDates.has(post.managedPostId))).map((target) => placements.some((post) => post.managedPostId && publishedDates.has(post.managedPostId) && post.telegramChannelId !== target.telegramChannelId) ? target.inviteLinkId ?? `missing:${plan.id}:${target.telegramChannelId}` : `unattributed:${plan.id}:${target.telegramChannelId}`);
+    const dates = placements.flatMap((post) => post.managedPostId && publishedDates.has(post.managedPostId) ? [publishedDates.get(post.managedPostId)!] : []).sort((a, b) => +a - +b);
+    return links.length && dates.length ? [{ id: plan.id, date: localDay(dates[0]), links }] : [];
   });
   for (const participant of participants) {
-    if (!participant.folder.posts.some((post) => post.deliveries.some((delivery) => delivery.telegramChannelId !== participant.telegramChannelId))) continue;
-    const date = day(participant.folder.startsAt);
+    const deliveries = participant.folder.posts.flatMap((post) => post.deliveries).filter((delivery) => delivery.telegramChannelId !== participant.telegramChannelId && delivery.publishedAt).sort((a, b) => +a.publishedAt! - +b.publishedAt!);
+    if (!deliveries.length) continue;
+    const date = localDay(deliveries[0].publishedAt!);
     const group = groups.find((item) => item.id === participant.folderId);
     if (group) group.links.push(participant.inviteLinkId);
     else groups.push({ id: participant.folderId, date, links: [participant.inviteLinkId] });
   }
+  groups.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const ids = [...new Set(groups.flatMap((group) => group.links))];
   const links = await prisma.telegramInviteLink.findMany({
     where: { workspaceId, telegramChannelId: { in: channelIds }, id: { in: ids } },
-    select: { id: true, requestedCount: true, requestedObserved: true, requestedObservedAt: true },
+    select: { id: true, requestedCount: true, requestedObserved: true, requestedObservedAt: true, joinedCount: true, joinedObserved: true, joinedObservedAt: true, createsJoinRequest: true },
   });
   const byId = new Map(links.map((link) => [link.id, link]));
-  const counters = ids.map((id) => ({ id, requests: byId.get(id)?.requestedObserved && byId.get(id)?.requestedObservedAt ? byId.get(id)!.requestedCount : null }));
-  const result = calculatePostcardResult({ links: counters, departures: observedDays ? departures : null, complete: observedDays === expectedDays && expectedDays > 0 && range.to <= wallNow });
-  const observations = links.flatMap((link) => link.requestedObserved && link.requestedObservedAt ? [link.requestedObservedAt.toISOString()] : []).sort();
+  const counters = ids.map((id) => ({ id, pending: byId.get(id)?.createsJoinRequest && byId.get(id)?.requestedObserved && byId.get(id)?.requestedObservedAt ? byId.get(id)!.requestedCount : null }));
+  // requestedCount is the current pending queue, not all requests received.
+  // It can decrease when a user is admitted, so it cannot establish a balance.
+  const result = calculatePostcardResult({ links: counters, departures: observedDays ? departures : null, complete: false });
+  const joined = ids.map((id) => byId.get(id)).map((link) => link?.createsJoinRequest && link.joinedObserved && link.joinedObservedAt ? link.joinedCount : null);
+  const admitted = joined.length && joined.every((count) => count != null) ? joined.reduce<number>((sum, count) => sum + (count ?? 0), 0) : null;
+  const observations = links.flatMap((link) => [link.requestedObserved && link.requestedObservedAt ? link.requestedObservedAt.toISOString() : null, link.joinedObserved && link.joinedObservedAt ? link.joinedObservedAt.toISOString() : null].filter((value): value is string => value != null)).sort();
   return {
-    ...result, availableFrom, observedDays, expectedDays, through: availableThrough,
+    ...result, admitted, periodComplete: range.to <= wallNow, coverageComplete: observedDays === expectedDays && expectedDays > 0, availableFrom, observedDays, expectedDays, through: availableThrough,
     observedFrom: observations[0] ?? null, observedTo: observations.at(-1) ?? null,
-    promotions: groups.map((group) => ({ id: group.id, date: group.date, requests: calculatePostcardResult({ links: [...new Set(group.links)].map((id) => counters.find((counter) => counter.id === id) ?? { id, requests: null }), departures: null, complete: false }).requests })),
+    promotions: groups.map((group) => ({ id: group.id, date: group.date, pending: group.links.some((id) => groups.some((other) => other.id !== group.id && other.links.includes(id))) ? null : calculatePostcardResult({ links: [...new Set(group.links)].map((id) => counters.find((counter) => counter.id === id) ?? { id, pending: null }), departures: null, complete: false }).pending })),
   };
 }

@@ -56,20 +56,20 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
       : null;
     const unknown = ru ? "Нет данных" : "No data";
     const counterDetail = ru
-      ? `По счётчикам ссылок${observed ? ` на ${observed}` : ""}; они могут включать заявки вне периода и повторные заявки одного человека. Неотнесённые заявки неизвестны.`
-      : `Link counters${observed ? ` observed ${observed}` : ""}; these may include requests outside the period and repeat requests by the same person. Unattributed requests are unknown.`;
+      ? `По счётчикам ссылок${observed ? ` на ${observed}` : ""}; доступно ${result.knownLinks} из ${result.totalLinks} ссылок. Один человек мог подать заявку по нескольким ссылкам; отклонённые и отозванные заявки не видны. Данные могут включать время вне периода.`
+      : `Link counters${observed ? ` observed ${observed}` : ""}; ${result.knownLinks} of ${result.totalLinks} links have data. One person may request through multiple links; declined and withdrawn requests are unavailable. Counters may include time outside the period.`;
     const daysDetail = ru
-      ? `Данные с ${result.availableFrom ?? "—"} по ${result.through ?? "—"}; полных дней с данными: ${result.observedDays} из ${result.expectedDays}. Текущий день не включён.`
-      : `Data from ${result.availableFrom ?? "—"} through ${result.through ?? "—"}; ${result.observedDays} of ${result.expectedDays} complete days have data. Today is excluded.`;
-    const balance = result.difference == null ? unknown : result.difference >= 0
-      ? (ru ? `Предварительно в плюсе на ${number(result.difference)}` : `Preliminary gain: ${number(result.difference)}`)
-      : (ru ? `Предварительно в минусе на ${number(-result.difference)}` : `Preliminary loss: ${number(-result.difference)}`);
+      ? `Данные с ${result.availableFrom ?? "—"} по ${result.through ?? "—"}; полных дней с данными: ${result.observedDays} из ${result.expectedDays}.${result.periodComplete ? "" : " Текущий день не включён."}`
+      : `Data from ${result.availableFrom ?? "—"} through ${result.through ?? "—"}; ${result.observedDays} of ${result.expectedDays} complete days have data.${result.periodComplete ? "" : " Today is excluded."}`;
+    const balance = result.coverageComplete && result.pending != null && result.departures != null && result.admitted != null && result.knownLinks === result.totalLinks
+      ? (ru ? `Если впустить всех ожидающих, это не больше ${number(result.pending)} человек против ${number(result.departures)} отписок.` : `If everyone waiting is admitted, that is at most ${number(result.pending)} people against ${number(result.departures)} departures.`)
+      : (ru ? "Нет данных для сравнения: наблюдения неполные." : "No comparison available: observations are incomplete.");
     return [
       { label: ru ? "Отписались" : "Unsubscribed", value: result.departures == null ? unknown : number(result.departures), detail: daysDetail },
-      { label: ru ? "Заявки по счётчикам" : "Requests from link counters", value: result.requests == null ? unknown : number(result.requests), detail: counterDetail },
-      ...result.promotions.map((promotion, index) => ({ label: `${ru ? "ВП" : "Cross-promotion"} ${index + 1} · ${promotion.date}`, value: promotion.requests == null ? unknown : number(promotion.requests), detail: null })),
-      { label: ru ? "Итог" : "Result", value: balance, detail: ru ? "Предварительно: счётчики не подтверждают число уникальных людей." : "Preliminary: counters do not establish the number of unique people." },
-      { label: ru ? "Впущено" : "Admitted", value: unknown, detail: ru ? "Нет данных о впуске этих заявок." : "Admission data for these requests is unavailable." },
+      { label: ru ? "Ожидают решения" : "Awaiting decision", value: result.pending == null ? unknown : number(result.pending), detail: counterDetail },
+      ...result.promotions.map((promotion, index) => ({ label: `${ru ? "ВП" : "Cross-promotion"} ${index + 1} · ${promotion.date}`, value: promotion.pending == null ? unknown : number(promotion.pending), detail: promotion.pending == null ? (ru ? "Связь или счётчик недоступны, либо ссылка общая для нескольких ВП." : "Attribution or counter unavailable, or the link is shared by multiple promotions.") : null })),
+      { label: ru ? "Впущено по ссылкам" : "Admitted through links", value: result.admitted == null ? unknown : number(result.admitted), detail: counterDetail },
+      { label: ru ? "Предварительно" : "Preliminary", value: balance, detail: ru ? "Это предел по ожидающим заявкам, а не результат теста." : "This is an upper bound for pending requests, not the test result." },
     ];
   }
   const missing = (reason?: string | null) =>

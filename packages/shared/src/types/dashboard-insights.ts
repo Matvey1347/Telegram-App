@@ -181,19 +181,23 @@ export type DashboardPostcardFunnel = {
 export type DashboardPostcardEvidence = {
   periodReport?: {
     postcardResult?: {
-      requests: number | null;
+      pending: number | null;
+      knownLinks: number;
+      totalLinks: number;
       departures: number | null;
       difference: number | null;
-      admitted: null;
+      admitted: number | null;
       preliminary: boolean;
       complete: boolean;
+      periodComplete: boolean;
+      coverageComplete: boolean;
       availableFrom: string | null;
       through: string | null;
       observedDays: number;
       expectedDays: number;
       observedFrom: string | null;
       observedTo: string | null;
-      promotions: Array<{ id: string; date: string; requests: number | null }>;
+      promotions: Array<{ id: string; date: string; pending: number | null }>;
     };
     views: number | null;
     leads: number | null;

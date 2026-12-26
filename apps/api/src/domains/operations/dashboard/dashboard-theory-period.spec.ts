@@ -169,6 +169,11 @@ describe('theory evidence period report', () => {
       },
     });
     expect(prisma.transaction.findMany).not.toHaveBeenCalled();
+    prisma.telegramChannel.findMany.mockResolvedValue([]);
+    const withoutPostcards = await service.theoryEvidence('actor', {
+      dateFrom: '2026-11-01', dateTo: '2026-11-02',
+    });
+    expect(withoutPostcards.periodReport?.postcardResult).toBeUndefined();
     jest.useRealTimers();
   });
 });
