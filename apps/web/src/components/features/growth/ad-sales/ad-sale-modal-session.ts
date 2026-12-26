@@ -451,6 +451,11 @@ export function useAdSaleModalSession(
         setSavedDraftId(undefined);
       }
     },
+    /** The key the draft `id` was sent under, on the screen or not by now; without one the draft goes out under a key of its own again. */
+    setDraftKey: (id: string, key: string | undefined) => {
+      const sent = drafts.renameDraft(id, id, form => ({ ...form, checkoutKey: key }), form => form);
+      if (sent?.onScreen) setCheckoutKey(key);
+    },
     deleteDraft: drafts.deleteDraft,
     createNewDraft: drafts.createNewDraft,
     showDraftPicker: drafts.showDraftPicker,
