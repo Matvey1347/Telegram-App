@@ -1,10 +1,10 @@
 /* Channels and networks of the v2 design, ported from the prototype. Used only by v2/*. */
 .page { max-width: 1100px; margin-inline: auto; }
 .page [data-v2-section-tabs] { margin: 10px 0 16px; }
-.page [data-v2-section-tabs] nav { gap: 4px; }
-.page [data-v2-section-tabs] nav > * { padding-inline: 12px; font-size: 14px; font-weight: 530; }
-.page [data-v2-section-tabs] nav > [aria-current] { font-weight: 600; }
-.page [data-v2-section-tabs] nav > *::after { margin-inline: 10px; }
+.page [data-v2-section-tabs] [data-v2-tab-track] { gap: 4px; }
+.page [data-v2-section-tabs] [data-v2-tab-track] > * { padding-inline: 12px; font-size: 14px; font-weight: 530; }
+.page [data-v2-section-tabs] [data-v2-tab-track] > [aria-current] { font-weight: 600; }
+.page [data-v2-section-tabs] [data-v2-tab-track] > *::after { margin-inline: 10px; }
 .page :global(.nx-select).sort { width: auto; gap: 8px; border-color: var(--nx-line); font-size: 14px; font-weight: 560; }
 .page .sort > svg { margin-left: 0; }
 .direction { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border: 1px solid var(--nx-line); border-radius: 12px; color: var(--nx-ink); }
