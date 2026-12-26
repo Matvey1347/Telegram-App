@@ -244,16 +244,36 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     expect(await listed()).toEqual([['526', 'MTPROTO:true']]);
   });
 
-  it("fails the bot's update when its turn does not come, so that it is delivered again", async () => {
+  it('does not fail an update of the bot when placement rights cannot be written', async () => {
     const { id } = await account();
     await scan(id, [scanned('527')]);
-    await whileBusy(async () => {
-      await expect(
-        botRights('527', 'stranger', 'administrator'),
-      ).rejects.toBeDefined();
+    // The same chat is one of our own channels in another workspace.
+    const other = await workspace();
+    const ours = await db.telegramChannel.create({
+      data: { workspaceId: other, title: 'Ours', telegramChatId: '-100527' },
     });
-    await botRights('527', 'stranger', 'administrator');
-    expect((await listed())[0]).toContain('BOT:true');
+    const write = jest.spyOn(
+      TelegramSourceAccessService.prototype,
+      'upsertAccess',
+    );
+    try {
+      await whileBusy(async () => {
+        await expect(
+          botRights('527', 'stranger', 'administrator'),
+        ).resolves.toBeUndefined();
+      });
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      write.mockRestore();
+    }
+    expect(
+      await db.telegramChannelSourceAccess.findMany({
+        where: { channelId: ours.id },
+        select: { role: true, canManageInviteLinks: true },
+      }),
+    ).toEqual([{ role: 'ADMIN', canManageInviteLinks: true }]);
+    // The bot's right here waits for the next event.
+    expect(await listed()).toEqual([['527', 'MTPROTO:true']]);
   });
 
   it('clears what a removed account left at the next read of another one', async () => {
