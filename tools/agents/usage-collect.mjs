@@ -74,7 +74,7 @@ function walk(dir, test, out = [], depth = 0) {
   return out;
 }
 
-const recent = (sinceMs) => (p) => {
+const isRecentFile = (sinceMs) => (p) => {
   try {
     return statSync(p).mtimeMs >= sinceMs;
   } catch {
@@ -161,7 +161,7 @@ function codexWindows(primary, secondary, usedKey, minsKey, resetKey) {
 export function codexSessions(sessionDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
   const accounts = {};
   const spend = [];
-  for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
+  for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && match(p) && isRecentFile(sinceMs)(p))) {
     let account = null;
     let cwd = null;
     let total = null;
@@ -276,7 +276,7 @@ const TOOL_LIST = "deferred_tools_delta";
 export function claudeSessions(projectsDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
   const spend = [];
   const w = WEIGHTS.claude;
-  for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
+  for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && match(p) && isRecentFile(sinceMs)(p))) {
     const seen = new Set();
     let cwd = null;
     let prompt = "";
@@ -572,7 +572,20 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   const since = base ? Date.parse(base.at) - 60_000 : now - 120 * 24 * 3600 * 1000;
   const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
   const recentSince = now - RECENT_DAYS * DAY_MS;
-  const codex = codexSessions(join(home, ".codex", "sessions"), since, { recentSince });
+  const dirs = [join(home, ".codex", "sessions"), join(home, ".codex", "archived_sessions")];
+  const selected = new Map();
+  for (const dir of dirs) for (const file of walk(dir, (p) => p.endsWith(".jsonl") && isRecentFile(since)(p))) {
+    const name = basename(file);
+    const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(name)?.[1];
+    const key = id ?? file;
+    const previous = selected.get(key);
+    if (!previous || statSync(file).size > statSync(previous).size) selected.set(key, file);
+  }
+  const chosen = new Set(selected.values());
+  const scans = dirs.map((dir) => codexSessions(dir, since, { recentSince, match: (file) => chosen.has(file) }));
+  const codex = { accounts: {}, spend: scans.flatMap((scan) => scan.spend) };
+  for (const scan of scans) for (const [id, account] of Object.entries(scan.accounts))
+    if (newer(account.observedAt, codex.accounts[id]?.observedAt)) codex.accounts[id] = account;
   for (const [id, prior] of Object.entries(base?.codexAccounts ?? {}))
     if (!newer(codex.accounts[id]?.observedAt, prior.observedAt)) codex.accounts[id] = prior;
   const spend = base ? [] : [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since, { recentSince })];

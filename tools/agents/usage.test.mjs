@@ -202,6 +202,25 @@ test("collect reads Claude and Codex limits from local logs", () => {
   assert.equal(state.accounts.find((a) => a.id === DIMA).blocked, true);
 });
 
+test("collect includes archived sessions once when a copy remains active", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-archive-"));
+  const active = join(home, ".codex", "sessions");
+  const archive = join(home, ".codex", "archived_sessions");
+  mkdirSync(active, { recursive: true });
+  mkdirSync(archive, { recursive: true });
+  const session = (id, tokens) => [
+    { type: "session_meta", timestamp: "2026-12-11T09:00:00Z", payload: { id, cwd: "/w/Telegram-App" } },
+    { type: "turn_context", payload: { model: "gpt-6.2-sol" } },
+    { type: "event_msg", timestamp: "2026-12-11T09:05:00Z", payload: { type: "token_count", info: { total_token_usage: { input_tokens: tokens, cached_input_tokens: 0, output_tokens: 0 } } } },
+  ].map(JSON.stringify).join("\n");
+  const shared = session("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 1000);
+  writeFileSync(join(active, "rollout-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl"), shared);
+  writeFileSync(join(archive, "rollout-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl"), shared);
+  writeFileSync(join(archive, "rollout-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.jsonl"), session("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", 2000));
+  const result = collect({ home, config, now: Date.parse("2026-12-11T13:00:00Z") });
+  assert.equal(result.coordination.tokens, 3000);
+});
+
 test("optimization plan pushes Claude when Codex is out", () => {
   const now = new Date("2026-12-13T00:00:00Z");
   const state = {
