@@ -74,6 +74,15 @@ it("folds a channel to what stayed of the accepted and opens the 24/48/72 hours"
   expect(screen.getByRole("row", { name: /Views 100 200 300/ })).toBeVisible();
 });
 
+it("says that the figures of a finished week are the result of seven days", async () => {
+  const data = intake("2026-12-26T16:40:00.000Z");
+  const week = { complete: true, posts: 1, views: 700, reactions: 1, left: 9, accepted: 99, remaining: 90, totalLeft: 9 };
+  vi.mocked(getDashboardIntakeTest).mockResolvedValue({ ...data, channels: [{ ...data.channels[0], admitted: 120, week }] });
+  show();
+  expect(await screen.findByText("90 of 99 stayed")).toBeVisible();
+  expect(screen.getByText("left 9 · views 700 · result of 7 days")).toBeVisible();
+});
+
 it("shows the requests from cross-promotion even when the posts of the period are not found", async () => {
   vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(
     { channels: [], periodReport: { views: null, viewsReason: "no_posts", leads: 7, left: 2, currency: "USD" } } as unknown as DashboardPostcardEvidence);

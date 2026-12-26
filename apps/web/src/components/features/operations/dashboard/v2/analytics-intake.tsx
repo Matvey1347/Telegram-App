@@ -15,7 +15,7 @@ const WINDOWS = [
   ["day3", 72],
 ] as const;
 
-/** The window with the freshest figures: it holds everything known since the first admission. */
+/** The widest window there is. The test counts seven days from the first admission: a finished week no longer grows. */
 const latest = (channel: DashboardIntakeChannel) =>
   channel.week ?? channel.day3 ?? channel.day2 ?? channel.day1;
 
@@ -81,6 +81,7 @@ export function IntakeChannels({
                 {ru
                   ? `вышло ${num(now.left)} · просмотры ${num(now.views)}`
                   : `left ${num(now.left)} · views ${num(now.views)}`}
+                {channel.week?.complete && (ru ? " · итог за 7 дней" : " · result of 7 days")}
               </small>
             </summary>
             <table className={styles.intakeTable}>
