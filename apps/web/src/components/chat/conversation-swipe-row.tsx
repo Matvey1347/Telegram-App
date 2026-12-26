@@ -48,7 +48,14 @@ export function ConversationSwipeRow({ height, actions, open, onOpenChange, chil
     if (!g.active) {
       const intent = dragIntent(dx, event.clientY - g.y);
       if (!intent) return;
-      if (intent === "scroll") { gesture.current = null; return; }
+      if (intent === "scroll") {
+        gesture.current = null;
+        const target = event.target;
+        if (event.pointerType === "mouse" && target instanceof Element && target.hasPointerCapture?.(event.pointerId)) {
+          target.releasePointerCapture(event.pointerId);
+        }
+        return;
+      }
       g.active = true;
       try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* synthetic pointer */ }
     }

@@ -47,6 +47,20 @@ describe("swipeable conversation row", () => {
     expect(screen.getByRole("button", { name: "В архив" })).toBeVisible();
   });
 
+  it("releases the mouse when vertical movement wins", () => {
+    const { row } = setup();
+    const release = vi.fn();
+    Object.defineProperties(row, {
+      setPointerCapture: { value: vi.fn() },
+      hasPointerCapture: { value: () => true },
+      releasePointerCapture: { value: release },
+    });
+    pointer("pointerdown", row, 300, 0, "mouse");
+    pointer("pointermove", row, 290, 80, "mouse");
+    expect(release).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole("button", { name: "В архив" })).not.toBeInTheDocument();
+  });
+
   it("allows vertical scrolling and pinch zoom from the row content", () => {
     const { row } = setup();
     expect(row.parentElement?.style.touchAction).toBe("pan-y pinch-zoom");
