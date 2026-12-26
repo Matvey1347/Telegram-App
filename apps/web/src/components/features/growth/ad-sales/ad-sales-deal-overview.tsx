@@ -17,6 +17,7 @@ import { DealFinanceTransaction, type DealCurrencyChange } from "./deal-finance-
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
 import { DealPlacements, useDeletePublications } from "./deal-placements";
+import type { ExpectedAccount } from "./deal-expected-account";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export function DealDetailsSkeleton() {
@@ -99,6 +100,8 @@ export type DealOverviewProps = {
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
+  /** Where the money of an unpaid deal is expected; absent when there is nothing to expect. */
+  expectedAccount?: ExpectedAccount;
   selectedAdvertiserId: string | null;
   /** The client was chosen, typed or cleared here and waits for «Save». */
   clientChanged?: boolean;
@@ -222,6 +225,7 @@ export function DealOverview(props: DealOverviewProps) {
         freeDeal={props.freeDeal}
         refundsPaidDeal={props.refundsPaidDeal}
         onFreeDeal={props.onFreeDeal}
+        expectedAccount={props.expectedAccount}
         paymentTimezone={props.paymentTimezone}
         channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channel.title]))}
       />

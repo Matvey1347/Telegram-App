@@ -21,6 +21,7 @@ export function RegisterPaymentForm({
   sale,
   accounts,
   defaultCurrency,
+  preferredAccountId,
   paymentTimezone = sale.placements[0]?.timezone ?? "UTC",
   onCancel,
   onSubmit,
@@ -29,6 +30,8 @@ export function RegisterPaymentForm({
   sale: TelegramAdSale;
   accounts: Account[];
   defaultCurrency: string;
+  /** The account the money was expected on; the form starts with it. */
+  preferredAccountId?: string;
   paymentTimezone?: string;
   onCancel: () => void;
   onSubmit: (payload: RegisterPaymentPayload) => Promise<void>;
@@ -36,7 +39,7 @@ export function RegisterPaymentForm({
 }) {
   const { t } = useDealText();
   const { payment, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit, change, locked, unconfirmed } =
-    useRegisterPayment({ sale, accounts, defaultCurrency, paymentTimezone, busy, onSubmit });
+    useRegisterPayment({ sale, accounts, defaultCurrency, preferredAccountId, paymentTimezone, busy, onSubmit });
 
   return (
     <div className="space-y-4">

@@ -69,6 +69,8 @@ type SaveDraft = {
   returnType: NonNullable<TelegramAdSale["returnType"]>;
   returnComment: string | null;
   freeDeal?: boolean;
+  /** Where the money of an unpaid deal is expected. */
+  expectedAccountId?: string | null;
   advertiserId: string | null;
   /** The client chosen from the base: named as there, not by the contact. */
   client?: { name: string; telegram: string | null };
@@ -185,6 +187,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [priceDraft, setPriceDraft] = useState(() => pricingDraft(sourceSale));
   const pricing = useDealPricing(sourceSale, priceDraft);
   const [freeDeal, setFreeDeal] = useState(false);
+  const [expectedAccountId, setExpectedAccountId] = useState<string | null>(null);
   const [buyerContact, setBuyerContact] = useState("");
   const [selectedAdvertiserId, setSelectedAdvertiserId] = useState<string | null>(null);
   const [pickedClient, setPickedClient] = useState<TelegramAdvertiser | null>(null);
@@ -238,6 +241,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     if (!drafts) {
       setPriceDraft(pricingDraft(sourceSale));
       setFreeDeal(false);
+      setExpectedAccountId(sourceSale.expectedAccountId ?? null);
       setSelectedId(null);
       setSharedPostOpen(false);
       setView("card");
@@ -387,7 +391,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   };
   const clientChanged = selectedAdvertiserId !== sale.advertiserId || buyerContact !== savedBuyer(sale, v2);
   // Only the v2 card asks: it shows «Save» on the first screen once something typed waits for it.
-  const dirty = v2 && (freeDeal || Boolean(pricing.pricing || pricing.error) || origin !== sale.origin ||
+  const dirty = v2 && (freeDeal || expectedAccountId !== (sale.expectedAccountId ?? null) || Boolean(pricing.pricing || pricing.error) || origin !== sale.origin ||
     sellerMemberId !== (sale.sellerMemberId ?? sale.assignedMemberId ?? "") || clientChanged || placements.some(placementChanged) || payments.some(paymentChanged));
 
   const picked = pickedClient && pickedClient.id === selectedAdvertiserId && pickedClient.id !== sale.advertiserId ? pickedClient : null;
@@ -474,6 +478,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         returnComment: returnComment.trim() || null,
         ...(pricing.pricing ? { pricing: pricing.pricing } : {}),
         ...(freeDeal ? { freeDeal: true } : {}),
+        expectedAccountId,
         advertiserId: selectedAdvertiserId,
         placements: placementsToSave.map((p) => {
           const original = sale.placements.find((item) => item.id === p.id);
@@ -544,6 +549,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     freeDeal,
     refundsPaidDeal,
     onFreeDeal: pricing.leads ? undefined : setFreeDeal,
+    expectedAccount: pricing.leads || sale.externalChannelOwner || sale.financeSkipped || sale.status === "CANCELLED" || freeDeal || payments.length
+      ? undefined : { value: expectedAccountId, onChange: setExpectedAccountId },
     kindSwitch: <DealKindSwitch draft={priceDraft} disabled={freeDeal || saving} onChange={changePricing} />,
     leadFields: pricing.leads ? (
       <DealLeadFields draft={priceDraft} onChange={changePricing} disabled={freeDeal || saving}

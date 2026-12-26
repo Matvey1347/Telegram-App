@@ -14,6 +14,7 @@ import { useDealText } from "../../use-deal-text";
 import { hasLinkedPlacementPost, placementFormatLabel } from "../ad-placement-lifecycle";
 import { sumAdSalePostMetric } from "../ad-sale-post-metrics";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
+import { usableExpectedAccount } from "../deal-expected-account";
 import type { PaymentDraft } from "../ad-sales-sale-detail-editors";
 import { storedClientName } from "../ad-sale-buyer";
 import { advertiserAvatarUrl } from "../ad-sales-sales-tab";
@@ -83,10 +84,11 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   const currency = sale.settlementCurrency;
   const account = (payment: PaymentDraft) => accounts.find((item) => item.id === payment.accountId);
   const paidAt = (payment: PaymentDraft) => `${dayLabel(i18n, payment.paidDate, channelLocalDateKey(new Date(now), paymentTimezone))} ${payment.paidTime}`;
-  const accountPicture = (payment: PaymentDraft) => {
-    const item = account(payment);
+  const picture = (item?: typeof accounts[number]) => {
     return item?.iconPresentation ? <SummaryEmoji icon={item.iconPresentation} name={item.name} /> : <SummaryIcon Icon={Wallet} />;
   };
+  const accountPicture = (payment: PaymentDraft) => picture(account(payment));
+  const expected = props.expectedAccount && usableExpectedAccount(sale, accounts, props.expectedAccount.value);
   const accountName = (payment: PaymentDraft) => { const item = account(payment); return item ? accountDisplayName(item) : "—"; };
   const [only] = payments;
   const value = figures.repriced
@@ -138,6 +140,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       ...(foreign.length || received > 0 && received !== total ? [[d("dealCard.summary.received"),
         [...(received > 0 ? [{ amount: received, currency }] : []), ...foreign].map((money) => format(money.amount, money.currency)).join(" + ")] as const] : []),
       ...(received > 0 && outstanding !== null && outstanding > 0 ? [[d("dealCard.summary.left"), format(outstanding, currency)] as const] : []),
+      ...(expected ? [[t("newSale.expectedAccount"), <SummaryValue key="expected" icon={picture(expected)}>{accountDisplayName(expected)}</SummaryValue>] as const] : []),
       ...(payments.length === 1 ? [
         [t("newSale.account"), <SummaryValue key="account" icon={accountPicture(only)}>{accountName(only)}</SummaryValue>] as const,
         [t("newSale.paidAt"), withIcon(CalendarCheck, paidAt(only))] as const]

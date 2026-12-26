@@ -40,6 +40,7 @@ import { promoContainsInviteToken } from "../ad-campaigns/promo-invite-template"
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
+import { useUnknownAccount } from "./deal-expected-account";
 /**
  * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
  * `everyFeed`: also feeds the channel has no format for.
@@ -80,8 +81,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
-    saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped,
-    accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
+    saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped, paymentLater: laterChosen, setPaymentLater,
+    accountId: chosenAccountId, accountCurrency, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
@@ -103,6 +104,15 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     trackSellerChoice: clientByName,
   });
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
+  // Every window keeps it, also one without the switch: a shared draft must not turn into money that never came.
+  const paymentLater = !externalSale && !financeSkipped && laterChosen;
+  // The expected account is only a hint: one that is closed, or that this member may not see, is neither shown nor sent.
+  // What the seller chose stays in the draft and names the sale when it is sent again.
+  const accountId = paymentLater && !accounts.some((account) => account.id === chosenAccountId && account.isActive) ? "" : chosenAccountId;
+  // Without its currency the sum of the draft would be recorded in the one of the channels.
+  const unknownAccount = useUnknownAccount(open && paymentLater && !accountCurrency ? chosenAccountId : "", options.onLoadAccounts);
+  /** Nothing is written to Finance now: a free deal, or one whose money comes later. */
+  const unpaid = financeSkipped || paymentLater;
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
   const effectiveChannelIds = useMemo(
     () =>
@@ -142,7 +152,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   );
   const paymentCurrency = useMemo(
     () =>
-      (financeSkipped ? undefined : selectedAccount?.currency.toUpperCase()) ??
+      (financeSkipped ? undefined : paymentLater ? accountCurrency : selectedAccount?.currency.toUpperCase()) ??
       resolveAdSaleCurrency({
         channelIds: effectiveChannelIds,
         channels,
@@ -157,6 +167,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
       placements,
       productsByChannelId,
       selectedAccount,
+      accountCurrency,
+      paymentLater,
       financeSkipped,
     ],
   );
@@ -310,20 +322,20 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     setPlacements,
   });
 
-  const paymentInstant = financeSkipped ? null : resolvePaymentTime(paymentDate, paymentTime, workspaceTimezone);
-  const validPaymentDate = financeSkipped || paymentInstant !== null;
+  const paymentInstant = unpaid ? null : resolvePaymentTime(paymentDate, paymentTime, workspaceTimezone);
+  const validPaymentDate = unpaid || paymentInstant !== null;
   // Planned price and count of a leads deal are optional, but a half-filled or invalid pair blocks saving.
   const leadFilled = leads && (leadPricing.price.trim() !== "" || leadPricing.count.trim() !== "");
   const leadSummary = payLeadsSummary(leadPricing.price, { lead: leadPricing.count });
   const leadPricingInvalid = leadFilled && leadSummary.invalid;
-  const canSubmit = validPaymentDate && !leadPricingInvalid && (externalSale ? Boolean(
+  const canSubmit = !unknownAccount && validPaymentDate && !leadPricingInvalid && (externalSale ? Boolean(
     externalChannelOwner.trim() && selectedAccount?.isActive &&
     /^\d+(?:[.,]\d{1,2})?$/.test(externalAmount.trim()) && Number.isFinite(paymentAmount) && paymentAmount > 0 &&
     (selectedAdvertiserId || isExternalAdSaleClientContact(advertiserContact))
   ) : (financeSkipped || !quotePreview.limitExceeded) &&
     (financeSkipped || quotePreview.errors.length === 0) &&
     (financeSkipped || quotePreview.hasResolvedQuote) &&
-    (financeSkipped || !!accountId) &&
+    (unpaid || !!accountId) &&
     (financeSkipped || (paymentAmount > 0 && !networkPricing.priceMissing)) &&
     effectiveChannelIds.length > 0 &&
     placements.length > 0 &&
@@ -356,9 +368,15 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     if (background) return background.run({ title: advertiserContact.trim() || "Ad sale", type: "ad-sale" }, () => performSubmit(workspaceId));
     return performSubmit(workspaceId);
   }
+  /** The expected account to send. One that is not in the list yet is waited for: the draft must not lose it without a word. */
+  async function awaitedAccount(load: NonNullable<AdSaleModalProps["onLoadAccounts"]>) {
+    const loaded = await load();
+    return loaded.some((account) => account.id === chosenAccountId && account.isActive && account.currency.toUpperCase() === paymentCurrency) ? chosenAccountId : "";
+  }
   async function performSubmit(workspaceId: string) {
     setSubmissionError("");
     try {
+      const sentAccountId = paymentLater && !accountId && chosenAccountId && options.onLoadAccounts ? await awaitedAccount(options.onLoadAccounts) : accountId;
       const normalizedContact = advertiserContact.trim();
       const hasAdvertiserDetails = Boolean(
         normalizedContact || selectedAdvertiserId,
@@ -380,7 +398,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         origin: leads ? undefined : saleOrigin,
         assignedMemberId: assignedMemberId || (clientByName && !sellerChosen ? undefined : null),
         financeSkipped,
-        accountId: financeSkipped ? undefined : accountId,
+        ...(paymentLater ? { paymentLater, chosenAccountId: chosenAccountId || undefined } : {}),
+        accountId: financeSkipped ? undefined : sentAccountId || undefined,
         paymentAmount: financeSkipped ? undefined : paymentAmount,
         paymentPaidAt: paymentInstant?.toISOString(),
         paymentCurrency,
@@ -475,7 +494,9 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
-    saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped,
+    saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped, paymentLater, unknownAccount, unpaid,
+    // One answer about the money at a time: a free deal is not one paid later.
+    choosePayment: (kind: "free" | "later", on: boolean) => { setFinanceSkipped(kind === "free" && on); setPaymentLater(kind === "later" && on); },
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,

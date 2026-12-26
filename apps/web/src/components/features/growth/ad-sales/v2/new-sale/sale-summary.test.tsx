@@ -58,3 +58,13 @@ it.each([
   const shown = [...row("Post").querySelectorAll("svg")].map(icon => icon.parentElement?.textContent?.trim());
   expect(shown).toEqual(lines.map(line => typeof line === "string" ? line : expect.stringMatching(line)));
 });
+
+it("says that the money comes later instead of when it came, with or without an account (#9888)", () => {
+  const { unmount } = renderWithI18n(<Review sale={{ ...base, paymentLater: true }} networks={[]} />);
+  expect(row("Payment")).toHaveTextContent("later");
+  expect(row("Account")).toHaveTextContent("Card");
+  expect(screen.queryByRole("region", { name: "Paid" })).toBeNull();
+  unmount();
+  renderWithI18n(<Review sale={{ ...base, paymentLater: true, accountId: "" }} networks={[]} />);
+  expect(row("Account")).toHaveTextContent("—");
+});

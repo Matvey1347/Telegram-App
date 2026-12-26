@@ -103,7 +103,13 @@ export function useAdSaleModalSession(
   const [sellerChosen, setSellerChosen] = useState(false);
   const [saleOrigin, setSaleOrigin] = useState<TelegramAdSaleOrigin>("DIRECT");
   const [financeSkipped, setFinanceSkipped] = useState(false);
+  const [paymentLater, setPaymentLater] = useState(false);
   const [accountId, setAccountId] = useState("");
+  /** The currency the chosen account was last seen with. */
+  const [seenAccount, setSeenAccount] = useState<{ id: string; currency: string } | null>(null);
+  const listedCurrency = accounts.find((account) => account.id === accountId)?.currency.toUpperCase();
+  if (listedCurrency && (seenAccount?.id !== accountId || seenAccount.currency !== listedCurrency)) setSeenAccount({ id: accountId, currency: listedCurrency });
+  const accountCurrency = listedCurrency ?? (accountId && seenAccount?.id === accountId ? seenAccount.currency : undefined);
   const [paymentDate, setPaymentDate] = useState(() => channelLocalDateKey(new Date(), workspaceTimezone));
   const [paymentTime, setPaymentTime] = useState(() => channelLocalTime(new Date(), workspaceTimezone));
   const [channelSelectionMode, setChannelSelectionMode] = useState<
@@ -173,6 +179,7 @@ export function useAdSaleModalSession(
       assignedMemberId: "",
       saleOrigin: "DIRECT",
       financeSkipped: false,
+      paymentLater: false,
       accountId: defaultAdSaleAccountId(accounts, ""),
       paymentDate: channelLocalDateKey(new Date(), workspaceTimezone),
       paymentTime: channelLocalTime(new Date(), workspaceTimezone),
@@ -252,8 +259,11 @@ export function useAdSaleModalSession(
       setSellerChosen(draft.sellerChosen ?? true);
       setSaleOrigin(draft.saleOrigin);
       setFinanceSkipped(draft.financeSkipped ?? false);
-      accountManuallySelectedRef.current = Boolean(draft.accountId);
+      setPaymentLater(draft.paymentLater ?? false);
+      // A sale paid later may have no account on purpose.
+      accountManuallySelectedRef.current = Boolean(draft.accountId) || draft.paymentLater === true;
       setAccountId(draft.accountId);
+      setSeenAccount(draft.accountCurrency ? { id: draft.accountId, currency: draft.accountCurrency } : null);
       setPaymentDate(paymentDay);
       setPaymentTime(paymentHour);
       setChannelSelectionMode(draft.channelSelectionMode);
@@ -286,6 +296,8 @@ export function useAdSaleModalSession(
       ...(trackSellerChoice ? { sellerChosen } : {}),
       saleOrigin,
       financeSkipped,
+      paymentLater,
+      ...(paymentLater && accountCurrency ? { accountCurrency } : {}),
       accountId, paymentDate, paymentTime,
       channelSelectionMode,
       selectedNetworkId,
@@ -305,7 +317,7 @@ export function useAdSaleModalSession(
       savedDraftId,
       checkoutKey,
       leads, leadPricing, externalSale, externalChannelOwner, externalAmount,
-      accountId, paymentDate, paymentTime,
+      accountId, accountCurrency, paymentDate, paymentTime,
       advertiserContact,
       advertiserTelegram,
       assignedMemberId,
@@ -322,6 +334,7 @@ export function useAdSaleModalSession(
       postMode,
       saleOrigin,
       financeSkipped,
+      paymentLater,
       selectedAdvertiserId,
       selectedChannelIds,
       selectedNetworkId,
@@ -366,7 +379,8 @@ export function useAdSaleModalSession(
   });
 
   useEffect(() => {
-    if (!open || accountManuallySelectedRef.current) return;
+    // The account of a sale paid later stays as it was on the screen: a list that comes late or changes is no answer.
+    if (!open || accountManuallySelectedRef.current || paymentLater) return;
     const preferredAccountId = defaultAdSaleAccountId(
       accounts,
       assignedMemberId,
@@ -374,7 +388,7 @@ export function useAdSaleModalSession(
     setAccountId((current) =>
       current === preferredAccountId ? current : preferredAccountId,
     );
-  }, [accounts, assignedMemberId, open]);
+  }, [accounts, assignedMemberId, open, paymentLater]);
 
   return {
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
@@ -398,6 +412,9 @@ export function useAdSaleModalSession(
     setSaleOrigin,
     financeSkipped,
     setFinanceSkipped,
+    paymentLater,
+    setPaymentLater,
+    accountCurrency,
     accountId,
     setAccountId,
     accountManuallySelectedRef,

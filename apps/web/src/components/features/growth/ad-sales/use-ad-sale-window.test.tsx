@@ -45,3 +45,21 @@ it.each([["v2", []], ["classic", [["The slot is taken", "error"]]]] as const)("t
   expect(await submit(design)).toMatchObject({ message: "The slot is taken" });
   expect(pushToast.mock.calls).toEqual(alerts);
 });
+
+// #9888: what is dropped here is lost without a word, and money that never came would be recorded.
+it.each([["account-2", "account-2"], [undefined, null]])("sends a sale paid later with its expected account (%s) and no payment", async (accountId, expectedAccountId) => {
+  checkout.mockResolvedValue(created);
+  await submit("v2", { financeSkipped: false, paymentLater: true, accountId, paymentAmount: 400 });
+  const request = checkout.mock.calls[0][0];
+  expect(request).toMatchObject({ financeSkipped: false, paymentLater: true, expectedAccountId, idempotencyKey: expect.any(String) });
+  expect(request.payment).toBeUndefined();
+});
+
+it("sends a sale paid at once with its payment, not as paid later", async () => {
+  checkout.mockResolvedValue(created);
+  const paidAt = "2026-06-15T10:00:00.000Z";
+  await submit("v2", { financeSkipped: false, accountId: "account-1", paymentAmount: 400, paymentPaidAt: paidAt });
+  const request = checkout.mock.calls[0][0];
+  expect(request.payment).toMatchObject({ accountId: "account-1", amount: 400, currency: "UAH", paidAt });
+  expect(request.paymentLater).toBeFalsy();
+});
