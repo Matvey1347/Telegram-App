@@ -63,7 +63,7 @@ export async function readCrmInboxFacets(
           AND (p.inbound IS NULL OR p.inbound < p.outbound) THEN 'NO_REPLY'
         WHEN p.manual = 'INTERESTED' THEN 'INTERESTED'
         ELSE 'UNCLASSIFIED'
-      END AS key, p.unread AND p.manual IS DISTINCT FROM 'VIP' AS unread,
+      END AS key, p.unread,
       CASE WHEN (p.manual IS NULL OR p.manual = 'INTERESTED')
         AND p.outbound IS NOT NULL
         AND (p.inbound IS NULL OR p.inbound < p.outbound)
