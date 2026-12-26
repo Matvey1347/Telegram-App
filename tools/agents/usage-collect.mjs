@@ -26,6 +26,7 @@ export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config"
 export const USAGE_FILE = join(STATE_DIR, "usage-state.json");
 const HISTORY_FILE = join(STATE_DIR, "usage-history.jsonl");
 const WEEK_MS = 7 * 24 * 3600 * 1000;
+const RECENT_DAYS = 7;
 
 // Relative cost of a token kind, close to list-price ratios. Only the ratio
 // matters: spend is converted to percent of the observed weekly window.
@@ -157,7 +158,7 @@ function codexWindows(primary, secondary, usedKey, minsKey, resetKey) {
 }
 
 // Per ChatGPT account: latest limits and token spend per working directory.
-export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) {
+export function codexSessions(sessionDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
   const accounts = {};
   const spend = [];
   for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
@@ -168,10 +169,12 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) 
     let last = null;
     let context = null;
     let contextAt = null;
+    let start = null; // the first request of the session, 0 when unknown, as in claudeSessions
     let model = null;
     let prompt = "";
     let priority = false;
     let usd = 0;
+    let recentUsd = 0;
     let lastPricedTotal = -1;
     const priced = { input: 0, cacheRead: 0, output: 0 };
     for (const { value: j } of jsonLines(file)) {
@@ -197,6 +200,8 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) 
       // than the flat rate on the session's final totals. A repeated token_count
       // event (same running total) is not a new request.
       const turn = p.info?.last_token_usage;
+      // A running total above the request means earlier requests are not in the log.
+      if (usage) start ??= turn?.input_tokens === usage.input_tokens ? turn.input_tokens : 0;
       if (Number.isFinite(turn?.input_tokens) && newer(j.timestamp, contextAt)) {
         context = turn.input_tokens;
         contextAt = j.timestamp;
@@ -210,6 +215,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) 
         });
         if (cost > 0) {
           usd += cost;
+          if (Date.parse(j.timestamp) >= recentSince) recentUsd += cost;
           priced.input += input;
           priced.cacheRead += cacheRead;
           priced.output += output;
@@ -241,14 +247,18 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) 
       const w = WEIGHTS.codex;
       spend.push({
         provider: "codex",
+        session: basename(file, ".jsonl").slice(-36), // rollout-<time>-<uuid>
         account,
         cwd,
         prompt,
         model: normalizeModel(model),
         usd: cost,
+        // Requests missing from the log are recent only when the whole session is.
+        recentUsd: Date.parse(first) >= recentSince ? cost : recentUsd,
         at: last ?? first,
         context,
         contextAt,
+        start,
         tokens: input + cached + (total.output_tokens ?? 0),
         inputTokens: input + cached,
         outputTokens: total.output_tokens ?? 0,
@@ -261,7 +271,9 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true } = {}) 
 
 const firstText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x?.text ?? "").join(" ") : "";
 
-export function claudeSessions(projectsDir, sinceMs, { match = () => true } = {}) {
+// Claude Code writes this when the connector tools finish loading.
+const TOOL_LIST = "deferred_tools_delta";
+export function claudeSessions(projectsDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
   const spend = [];
   const w = WEIGHTS.claude;
   for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
@@ -271,10 +283,30 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true } = {}
     const byModel = new Map();
     let latestModel = null;
     let latestAt = null;
+    // The size of the first request in the file, or of the second one when the list
+    // of connector tools arrived between them: it adds about 32k to every thread
+    // before any work (#10000). A compaction or a resume goes on in the same file, so
+    // this stays the session's real start. 0 when the request it is taken from has no
+    // usage: another one must not stand in for it.
+    let start = null;
+    let firstId = null;
+    let toolsArrived = false;
+    let started = false;
     for (const { value: j } of jsonLines(file)) {
       if (j.cwd) cwd = j.cwd;
       if (!prompt && j.type === "user") prompt = firstText(j.message?.content).slice(0, 2500);
       const u = j.message?.usage;
+      // Read before the date filter: a long session starts outside the period.
+      if (!started && start !== null && j.type === "attachment" && j.attachment?.type === TOOL_LIST) toolsArrived = true;
+      if (!started && j.type === "assistant" && j.message?.model !== "<synthetic>") {
+        const size = (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
+        const request = j.message?.id ?? j.uuid;
+        if (start === null) [start, firstId] = [size, request];
+        else if (request !== firstId) {
+          started = true;
+          if (toolsArrived) start = size;
+        }
+      }
       if (j.type !== "assistant" || !u) continue;
       const id = j.message.id ?? j.uuid;
       if (seen.has(id)) continue;
@@ -292,7 +324,7 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true } = {}
         cacheRead: u.cache_read_input_tokens ?? 0,
         output: u.output_tokens ?? 0,
       };
-      const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0 };
+      const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0, recentUsd: 0 };
       if (newer(j.timestamp, row.at)) {
         row.at = j.timestamp;
         row.context = parts.input + parts.cacheWrite + parts.cacheRead;
@@ -301,11 +333,13 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true } = {}
       row.inputTokens += parts.input + parts.cacheWrite + parts.cacheRead;
       row.outputTokens += parts.output;
       row.weighted += Object.entries(parts).reduce((sum, [k, v]) => sum + v * w[k], 0);
-      row.usd += priceUsd(model, parts);
+      const cost = priceUsd(model, parts);
+      row.usd += cost;
+      if (Date.parse(j.timestamp) >= recentSince) row.recentUsd += cost;
       byModel.set(model, row);
     }
     for (const [model, r] of byModel)
-      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, prompt, model, ...r, latestContext: model === latestModel });
+      if (r.tokens) spend.push({ provider: "claude", session: basename(file, ".jsonl"), account: "claude", cwd, prompt, model, start, ...r, latestContext: model === latestModel });
   }
   return spend;
 }
@@ -347,12 +381,14 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
 
 // An anonymous `t3-<id>` thread is development, not coordination, when its
 // first prompt is an executor brief ("Ты исполнитель … ЗАДАЧА:\n#N",
-// "Задача владельца …") or a T3 delegation ("Act as the review sub-agent").
+// "Задача владельца …"), a pasted tasks/ file, or a T3 delegation ("Act as the review sub-agent").
 export const DELEGATED_PROMPT = /Act as the [a-z]+ sub-agent/;
 const EXECUTOR_PROMPT = new RegExp(`Ты исполнитель|Задача владельца|${DELEGATED_PROMPT.source}`);
+const TASK_FILE_PROMPT = /^(?:\[T3 Code:[^\]]*\]\s*)?---\nid: (\d+)\ntitle: /;
 function executorPrompt(prompt, taskIds) {
-  if (!prompt || !EXECUTOR_PROMPT.test(prompt)) return null;
-  const n = /ЗАДАЧА:\s*#(\d+)/.exec(prompt)?.[1];
+  const file = TASK_FILE_PROMPT.exec((prompt ?? "").trimStart())?.[1];
+  if (!prompt || (!file && !EXECUTOR_PROMPT.test(prompt))) return null;
+  const n = file ?? /ЗАДАЧА:\s*#(\d+)/.exec(prompt)?.[1];
   const role = prompt.includes("Act as the review sub-agent") ? "review" : "impl";
   if (n && (!taskIds || taskIds.has(Number(n)))) return { task: Number(n), role };
   return { task: null, role: "unassigned-dev" };
@@ -384,12 +420,14 @@ export function attribute({ accounts, spend, tasks }) {
   const coordination = blank();
   const otherProjects = blank();
   const unassignedDev = blank();
+  const recent = { days: RECENT_DAYS, coordUsd: 0, devUsd: 0 };
   for (const s of spend) {
     const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds, prompt: s.prompt });
     const row = task === null ? (role === "other" ? otherProjects : role === "unassigned-dev" ? unassignedDev : coordination) : (perTask[task] ??= blank());
     const r = rate[s.account];
     const pct = r && Date.parse(s.at) >= r.start ? s.weighted * r.pctPerWeighted : 0;
     const usd = s.usd ?? 0;
+    if (row !== otherProjects) recent[row === coordination ? "coordUsd" : "devUsd"] += s.recentUsd ?? 0;
     row[s.provider] += pct;
     row.tokens += s.tokens;
     if (s.inputTokens != null && s.outputTokens != null) {
@@ -422,6 +460,7 @@ export function attribute({ accounts, spend, tasks }) {
     coordination: round(coordination),
     otherProjects: round(otherProjects),
     unassignedDev: round(unassignedDev),
+    recent: round(recent),
   };
 }
 
@@ -524,14 +563,31 @@ export function readT3Spend(home = HOME) {
   }
 }
 
-export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = join(home, ".t3"), config = readConfig(), codexQuotaReads = {} } = {}) {
+// Tasks that exist only as GitHub Issues (issues.mjs sync writes their ids). Without
+// them the spend of branch r2700-… would go to task 270, the longest known prefix.
+export function withIssueIds(tasks, dir = STATE_DIR) {
+  let ids = [];
+  try { ids = JSON.parse(readFileSync(join(dir, "issue-queue.json"), "utf8")); } catch {}
+  const known = new Set(tasks.map((t) => t.id));
+  return tasks.length ? [...tasks, ...ids.filter((id) => !known.has(id)).map((id) => ({ id }))] : tasks;
+}
+
+// `base` is an earlier collect() result: its spend is reused as is (reading every
+// transcript takes about half a minute), while limits are read again, so they are
+// the same as after a full read. `recent` therefore ends at base.at: a base serves
+// one short pass, never a later spend report.
+export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = join(home, ".t3"), config = readConfig(), codexQuotaReads = {}, base = null } = {}) {
   // Dollars are kept for the whole history the agents left on disk.
-  const since = now - 120 * 24 * 3600 * 1000;
+  const since = base ? Date.parse(base.at) - 60_000 : now - 120 * 24 * 3600 * 1000;
   const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
-  const codex = codexSessions(join(home, ".codex", "sessions"), since);
-  const spend = [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
+  const recentSince = now - RECENT_DAYS * DAY_MS;
+  const codex = codexSessions(join(home, ".codex", "sessions"), since, { recentSince });
+  for (const [id, prior] of Object.entries(base?.codexAccounts ?? {}))
+    if (!newer(codex.accounts[id]?.observedAt, prior.observedAt)) codex.accounts[id] = prior;
+  const spend = base ? [] : [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since, { recentSince })];
   const accounts = buildAccounts({ t3, codex, config, codexQuotaReads, now: new Date(now) });
-  return { at: new Date(now).toISOString(), accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), ...attribute({ accounts: accounts.filter((a) => a.id), spend, tasks }) };
+  const { perTask, coordination, otherProjects, unassignedDev, recent } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks: config.issueQueue ? withIssueIds(tasks) : tasks });
+  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), perTask, coordination, otherProjects, unassignedDev, recent };
 }
 
 // A fresh read is opt-in per exact profile. A failed read is retained as an

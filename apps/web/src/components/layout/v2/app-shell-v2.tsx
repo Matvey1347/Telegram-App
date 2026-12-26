@@ -33,6 +33,11 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
   const { t } = useI18n();
   const shell = useAppShellState();
   const { pathname, currentAccount, activeWorkspace, activeWorkspaceId, refreshing, sidebarCollapsed } = shell;
+  // The first resolved workspace belongs to the already mounted page; later switches reset it.
+  const [pageWorkspace, setPageWorkspace] = useState({ id: activeWorkspaceId, generation: 0 });
+  if (activeWorkspaceId && activeWorkspaceId !== pageWorkspace.id) {
+    setPageWorkspace({ id: activeWorkspaceId, generation: pageWorkspace.generation + (pageWorkspace.id ? 1 : 0) });
+  }
   const [menuOpen, setMenuOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
@@ -150,7 +155,7 @@ export function AppShellV2({ children }: { children?: ReactNode | ((regionalCont
             </div>
           </header>
           <main className={styles.main} data-crm-inbox={pathname === "/ad-sales/inbox" || undefined}>
-            <div key={activeWorkspaceId || "no-workspace"} className={styles.page}>
+            <div key={pageWorkspace.generation} className={styles.page}>
               <AppShellWorkspaceContext.Provider
                 value={activeWorkspace || pathname === "/settings" ? {
                   workspaceId: activeWorkspaceId,

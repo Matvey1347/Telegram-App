@@ -62,6 +62,14 @@ describe('AdCampaignRetentionService', () => {
     expect(result.retention[2]).toMatchObject({ days: 30, retained: 1 });
   });
 
+  it('does not attribute an unlinked member to a campaign', async () => {
+    const { service } = make(
+      { id: 'c', inviteLinks: [{ id: 'l1' }], inviteLinkWindows: [] },
+      [{ inviteLinkId: null, joinedAt: at(40), leftAt: null }],
+    );
+    expect((await service.get('u', 'c', now)).joined).toBe(0);
+  });
+
   it('counts joins before the campaign date for a link that has no window', async () => {
     const { service } = make(
       { id: 'c', startedAt: at(10), inviteLinks: [{ id: 'l1' }], inviteLinkWindows: [] },

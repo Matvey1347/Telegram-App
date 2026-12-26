@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, withCurrency } from "@/lib/features/finance/currency-label";
 import type { ReactNode } from "react";
 import {
   CalendarCheck2,
@@ -33,7 +34,7 @@ function number(value: unknown, digits = 0) {
 
 function money(value: unknown, currency: string, digits = 0) {
   const formatted = number(value, digits).replace(/,/g, ".");
-  return `${formatted} ${currency}`;
+  return withCurrency(formatted, currency);
 }
 
 export function compactMoney(value: unknown, currency: string) {
@@ -41,7 +42,7 @@ export function compactMoney(value: unknown, currency: string) {
   if (!Number.isFinite(parsed) || Math.abs(parsed) < 10_000) {
     return money(value, currency);
   }
-  return `${number(parsed / 1_000, 1)}K ${currency}`;
+  return withCurrency(`${number(parsed / 1_000, 1)}K`, currency);
 }
 
 function moneyOrDash(value: unknown, currency: string, digits = 0) {
@@ -191,7 +192,7 @@ export function ChannelEconomicsSummary({
       ) : economics?.conversionUnavailable ? (
         <>
           <p className={`rounded-md border border-amber-900/70 bg-amber-950/20 text-xs text-amber-200 ${compact ? "mt-1.5 px-2 py-1.5" : "mt-3 px-2.5 py-2"}`}>
-            Some revenue cannot be converted to {currency}; add the missing
+            Some revenue cannot be converted to {currencyLabel(currency)}; add the missing
             exchange rate.
           </p>
           <div className={`${compact ? "mt-1" : "mt-2"} flex justify-end text-xs`}>
@@ -260,7 +261,7 @@ export function ChannelEconomicsSummary({
               currency={formatPricing?.currency || currency}
             />
             <FormatPrice
-              label="2/48"
+              label="1/48"
               pricing={formatPricing?.h48}
               currency={formatPricing?.currency || currency}
             />

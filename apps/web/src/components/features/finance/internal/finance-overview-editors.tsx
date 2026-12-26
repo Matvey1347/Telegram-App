@@ -10,8 +10,6 @@ import type {
   WorkspaceMemberSelectOption,
 } from "@/lib/api";
 
-const RecordTransaction = dynamic(() => import("./v2/forms").then(m => m.RecordTransaction));
-const RecordTransfer = dynamic(() => import("./v2/forms").then(m => m.RecordTransfer));
 const RecordMoney = dynamic(() => import("./v2/record-money").then(m => m.RecordMoney));
 
 const AccountModal = dynamic(
@@ -57,6 +55,7 @@ export function FinanceOverviewEditors({
   categoryType,
   currencies,
   accounts,
+  accountsReady, retryAccounts,
   categories,
   members,
   onClose,
@@ -69,22 +68,28 @@ export function FinanceOverviewEditors({
   categoryType: TransactionType;
   currencies: string[];
   accounts: Account[];
+  accountsReady?: boolean;
+  retryAccounts?: () => void;
   categories?: TransactionCategory[];
   members: WorkspaceMemberSelectOption[];
   onClose: () => void;
-  onSubmit: (target: FinanceEditorTarget, value: unknown) => void;
+  onSubmit: (target: FinanceEditorTarget, value: unknown) => void | Promise<boolean>;
   timezone?: string;
   saving?: boolean;
 }) {
   if (!editor) return null;
-  const TransactionForm = v2 ? RecordTransaction : InternalTransactionModal;
-  const TransferForm = v2 ? RecordTransfer : TransferModal;
+  if (editor.kind === "money" || (v2 && (editor.kind === "transfer" || (editor.kind === "transaction" && !editor.item?.adSalePayment)))) {
+    const target = editor.kind === "money" ? undefined : editor;
+    return <RecordMoney open editor={target} accountsReady={accountsReady} retryAccounts={retryAccounts} accounts={accounts} categories={categories} members={members} saving={saving}
+      onClose={onClose} onSubmit={(kind, value) => onSubmit(target ?? { kind }, value)} />;
+  }
 
   return (
     <>
       {editor.kind === "account" ? (
         <AccountModal
           open
+          v2={v2}
           initial={editor.item}
           currencies={currencies}
           saving={saving}
@@ -108,7 +113,7 @@ export function FinanceOverviewEditors({
           onSubmit={(values) => onSubmit(editor, values)}
         />
       ) : editor.kind === "transaction" ? (
-        <TransactionForm
+        <InternalTransactionModal
           open
           title={editor.item ? "Edit transaction" : "Create transaction"}
           initial={editor.item}
@@ -123,13 +128,10 @@ export function FinanceOverviewEditors({
           }
         />
       ) : null}
-      {editor.kind === "money" ? (
-        <RecordMoney open accounts={accounts} categories={categories} members={members} saving={saving}
-          onClose={onClose} onSubmit={(kind, value) => onSubmit({ kind }, value)} />
-      ) : null}
       {editor.kind === "category" ? (
         <CategoryModal
           open
+          v2={v2}
           initial={editor.item}
           initialType={categoryType}
           saving={saving}
@@ -138,7 +140,7 @@ export function FinanceOverviewEditors({
         />
       ) : null}
       {editor.kind === "transfer" ? (
-        <TransferForm
+        <TransferModal
           open
           initial={editor.item}
           accounts={accounts}

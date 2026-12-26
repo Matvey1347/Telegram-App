@@ -54,7 +54,10 @@ export function advertiserPhotoUrl(
 @Injectable()
 export class TelegramAdvertiserPhotoService {
   private readonly logger = new Logger(TelegramAdvertiserPhotoService.name);
-  private readonly quietUntil = new Map<string, number>();
+  private readonly quietUntil = new Map<
+    string,
+    { username: string; until: number }
+  >();
   private readonly telegramAfter = new Map<string, number>();
   private readonly running = new Set<string>();
 
@@ -62,6 +65,12 @@ export class TelegramAdvertiserPhotoService {
     private readonly prisma: PrismaService,
     private readonly runtime: TelegramCrmRuntimeManager,
   ) {}
+
+  private setQuietUntil(id: string, username: string, until: number) {
+    const current = this.quietUntil.get(id);
+    if (current && current.username !== username) return;
+    this.quietUntil.set(id, { username, until });
+  }
 
   /** Never awaited by the request and never fails it. */
   request(
@@ -72,18 +81,31 @@ export class TelegramAdvertiserPhotoService {
     const now = Date.now();
     const ids = [
       ...new Set(
-        clients.flatMap((client) =>
-          client.id &&
-          !stored(client.photoUrl) &&
-          !client.avatarPresentation &&
-          nick(client.telegramUsername) &&
-          (this.quietUntil.get(client.id) ?? 0) <= now
+        clients.flatMap((client) => {
+          const username = nick(client.telegramUsername);
+          if (!client.id) return [];
+          if (!username) {
+            this.quietUntil.delete(client.id);
+            return [];
+          }
+          const quiet = this.quietUntil.get(client.id);
+          if (quiet && quiet.username !== username)
+            this.quietUntil.delete(client.id);
+          return !stored(client.photoUrl) &&
+            !client.avatarPresentation &&
+            (this.quietUntil.get(client.id)?.until ?? 0) <= now
             ? [client.id]
-            : [],
-        ),
+            : [];
+        }),
       ),
     ].slice(0, CLIENTS_PER_PASS);
     if (!ids.length) return;
+    for (const client of clients) {
+      const username = nick(client.telegramUsername);
+      if (client.id && ids.includes(client.id) && username) {
+        this.setQuietUntil(client.id, username, now + SETTLED_MS);
+      }
+    }
     this.running.add(workspaceId);
     void this.fill(workspaceId, ids)
       .catch(() => this.logger.warn('Client Telegram photo top-up failed.'))
@@ -92,7 +114,6 @@ export class TelegramAdvertiserPhotoService {
 
   async fill(workspaceId: string, ids: string[], now = new Date()) {
     if (this.quietUntil.size > MEMORY_LIMIT) this.quietUntil.clear();
-    for (const id of ids) this.quietUntil.set(id, now.getTime() + SETTLED_MS);
     const rows = await this.prisma.telegramAdvertiser.findMany({
       where: {
         workspaceId,
@@ -108,6 +129,12 @@ export class TelegramAdvertiserPhotoService {
         crmPeers: { select: { telegramUserId: true, photoUrl: true } },
       },
     });
+    for (const row of rows) {
+      const username = nick(row.telegramUsername);
+      if (username && !this.quietUntil.has(row.id)) {
+        this.setQuietUntil(row.id, username, now.getTime() + SETTLED_MS);
+      }
+    }
     const open = rows.filter(
       (row) => nick(row.telegramUsername) && !stored(advertiserPhotoUrl(row)),
     );
@@ -150,7 +177,10 @@ export class TelegramAdvertiserPhotoService {
     }
     if (!due.length) return;
     const wait = (until: number) =>
-      due.forEach((row) => this.quietUntil.set(row.id, until));
+      due.forEach((row) => {
+        const username = nick(row.telegramUsername);
+        if (username) this.setQuietUntil(row.id, username, until);
+      });
     const after = this.telegramAfter.get(workspaceId) ?? 0;
     if (after > now.getTime()) return wait(after);
     const account = await this.prisma.telegramUserAccountIntegration.findFirst({

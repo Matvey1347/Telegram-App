@@ -446,21 +446,21 @@ describe("ChannelEconomicsSummary", () => {
     );
     vi.useRealTimers();
 
-    expect(screen.getByText("29.5K UAH")).toBeInTheDocument();
-    expect(screen.queryByText("21.500 UAH remaining")).not.toBeInTheDocument();
+    expect(screen.getByText("29.5Kгрн")).toBeInTheDocument();
+    expect(screen.queryByText("21.500грн remaining")).not.toBeInTheDocument();
     expect(screen.queryByText("Channel economics")).not.toBeInTheDocument();
-    expect(screen.getByText("8.000 UAH")).toBeInTheDocument();
-    expect(screen.queryByText("1.695 UAH")).not.toBeInTheDocument();
+    expect(screen.getByText("8.000грн")).toBeInTheDocument();
+    expect(screen.queryByText("1.695грн")).not.toBeInTheDocument();
     expect(screen.getByText("1/24")).toBeInTheDocument();
-    expect(screen.queryByText("3/72")).not.toBeInTheDocument();
+    expect(screen.queryByText("1/72")).not.toBeInTheDocument();
     expect(screen.getByText("124 views")).toBeInTheDocument();
-    expect(screen.getByText("37.2 UAH")).toBeInTheDocument();
-    expect(screen.getByText("37.2 UAH")).toHaveClass("text-white");
+    expect(screen.getByText("37.2грн")).toBeInTheDocument();
+    expect(screen.getByText("37.2грн")).toHaveClass("text-white");
     expect(screen.getByText("No delete")).toBeInTheDocument();
     expect(screen.getByText("244 views")).toBeInTheDocument();
-    expect(screen.getByText("73.2 UAH")).toBeInTheDocument();
-    expect(screen.getByText("3 UAH")).toBeInTheDocument();
-    expect(screen.getByText("59 UAH")).toBeInTheDocument();
+    expect(screen.getByText("73.2грн")).toBeInTheDocument();
+    expect(screen.getByText("3грн")).toBeInTheDocument();
+    expect(screen.getByText("59грн")).toBeInTheDocument();
     expect(screen.getByText("Sub")).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
     expect(screen.getByText("Sub").parentElement).toHaveClass("flex");
@@ -472,7 +472,7 @@ describe("ChannelEconomicsSummary", () => {
     );
     expect(container.querySelector(".lucide-circle-minus")).toBeNull();
     expect(screen.queryByText("Audience")).not.toBeInTheDocument();
-    expect(screen.getByText("CPM 300 UAH")).toBeInTheDocument();
+    expect(screen.getByText("CPM 300грн")).toBeInTheDocument();
     expect(screen.getByText("Aug 30")).toHaveClass("text-amber-300");
     expect(
       screen.getByLabelText("Content planned through"),
@@ -505,9 +505,9 @@ describe("ChannelEconomicsSummary", () => {
       screen.getByRole("button", { name: "Show spend breakdown" }),
     );
     expect(await screen.findByText("Bought for")).toBeInTheDocument();
-    expect(screen.getByText("25.000 UAH")).toBeInTheDocument();
+    expect(screen.getByText("25.000грн")).toBeInTheDocument();
     expect(screen.getByText("Ad spend")).toBeInTheDocument();
-    expect(screen.getByText("4.500 UAH")).toBeInTheDocument();
+    expect(screen.getByText("4.500грн")).toBeInTheDocument();
   });
 
   it("uses the unclipped portal select with the concise Currency label", async () => {
@@ -564,7 +564,7 @@ describe("ChannelEconomicsSummary", () => {
       ["Normal — CPA up to", "stopCpaFrom"],
     ]) {
       const input = screen.getByText(label).parentElement!.querySelector("input")!;
-      expect(input.nextElementSibling?.textContent).toBe("UAH");
+      expect(input.nextElementSibling?.textContent).toBe("грн");
       fireEvent.change(input, { target: { value: "12.5" } });
       expect(onDraftChange).toHaveBeenLastCalledWith({ [key]: "12.5" });
     }
@@ -640,6 +640,12 @@ describe("ChannelEconomicsSummary", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Edit Weekend" }));
     expect(screen.getByDisplayValue("Weekend")).toBeInTheDocument();
+    const topHours = screen.getByText("Hours first").parentElement!.querySelector("input")!;
+    expect(topHours).toBeEnabled();
+    expect(topHours).toHaveValue("2");
+    fireEvent.change(screen.getByDisplayValue("Weekend"), { target: { value: "1/48" } });
+    expect(topHours).toBeDisabled();
+    expect(topHours).toHaveValue("1");
     await userEvent.click(screen.getByRole("button", { name: "New format" }));
     expect(screen.getByRole("button", { name: "Save format" })).toBeDisabled();
   });
@@ -694,8 +700,8 @@ describe("ChannelEconomicsSummary", () => {
     } as TelegramChannel} />);
 
     expect(screen.getByText("20 USD")).toBeVisible();
-    expect(screen.queryByText("800 UAH")).not.toBeInTheDocument();
-    expect(screen.getByText(/3\.00 €/)).toBeVisible();
+    expect(screen.queryByText("800грн")).not.toBeInTheDocument();
+    expect(screen.getByText(/3 €/)).toBeVisible();
     expect(screen.getByText("Exchange rate unavailable")).toBeVisible();
   });
 

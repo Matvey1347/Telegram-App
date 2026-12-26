@@ -27,6 +27,10 @@ function reasonText(reason: string | null | undefined, ru: boolean) {
       "нет курса валют",
       "exchange rate is unavailable",
     ],
+    partial_views: [
+      "просмотры посчитаны не по всем постам",
+      "views are not counted for every post",
+    ],
     ratio: [
       "нужны расходы и положительное число заявок или просмотров",
       "expense data and a positive lead or view count are required",
@@ -66,12 +70,20 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
         ? `≈ оценка: снимок за ${report.viewsEstimateHours} ч до границы`
         : `≈ estimate: snapshot ${report.viewsEstimateHours} h before the boundary`
     : null;
+  const counted = report?.viewsPostsCounted;
+  const total = report?.viewsPostsTotal;
+  const partial =
+    report?.views != null && counted != null && total != null && counted < total
+      ? ru
+        ? `по ${counted} из ${total} постов, у ${total - counted} нет просмотров на границах периода; сумма неполная`
+        : `from ${counted} of ${total} posts, ${total - counted} have no views at the period boundaries; the sum is partial`
+      : null;
   const items = [
     {
       label: ru ? "Просмотры" : "Views",
       value: report?.views == null ? null : number(report.views),
       reason: report?.viewsReason,
-      detail: approximation,
+      detail: [partial, approximation].filter(Boolean).join(" · ") || null,
     },
     {
       label: ru ? "Заявки" : "Leads",
@@ -96,12 +108,12 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
     {
       label: ru ? "Цена просмотра" : "Cost per view",
       value: estimatedMoney(unitMoney(report?.costPerView)),
-      reason: "ratio",
+      reason: partial ? "partial_views" : "ratio",
     },
     {
       label: ru ? "Цена за 1000 просмотров" : "Cost per 1,000 views",
       value: estimatedMoney(unitMoney(report?.costPerThousandViews)),
-      reason: "ratio",
+      reason: partial ? "partial_views" : "ratio",
     },
   ];
   return items.map(({ label, value, reason, detail }) => ({ label, value: value ?? missing(reason), detail }));

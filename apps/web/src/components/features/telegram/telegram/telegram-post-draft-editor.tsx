@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import type { TelegramPostMediaItem, TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramCustomEmojiPackSummary } from "@telegram-system/shared";
 import {
   normalizeTelegramPostMediaItems,
@@ -11,17 +11,22 @@ import { FormField, Input } from "@/components/ui/primitives";
 import { TelegramPostMediaUpload } from "./telegram-post-media-upload";
 import { TelegramPostPreview } from "./telegram-post-preview";
 import { TelegramTextEditor } from "./telegram-text-editor";
+import { useWindowText } from "./use-window-text";
 import { telegramChannelsApi } from "@/lib/api";
 
 export function TelegramPostDraftEditorLayout({
   preview,
   editor,
   capability = "standard",
+  stacked = false,
 }: {
   preview: ReactNode;
   editor: ReactNode;
   capability?: "standard" | "advanced";
+  /** The preview above the settings at any width, for a narrow window. */
+  stacked?: boolean;
 }) {
+  if (stacked) return <div className="min-w-0 space-y-3">{preview}{editor}</div>;
   return (
     <div
       className={
@@ -62,9 +67,16 @@ export function TelegramPostDraftEditor({
   mediaNotice,
   mediaFooter,
   titleField = "visible",
-  textPlaceholder = "Write or edit the Telegram post…",
+  previewFooter,
+  previewSide,
+  parts,
+  textPlaceholder,
+  copy,
   previewDraft,
   onPreviewTextChange,
+  stacked,
+  onMediaChange,
+  onMediaUploading,
   onChange,
 }: {
   draft: TelegramSystemBotPostDraft;
@@ -78,11 +90,29 @@ export function TelegramPostDraftEditor({
   mediaNotice?: string;
   mediaFooter?: ReactNode;
   titleField?: "visible" | "hidden";
+  /** Shown right under the preview, in its column. */
+  previewFooter?: ReactNode;
+  /** Buttons beside the preview; under it where there is no room. */
+  previewSide?: ReactNode;
+  /** The parts of the editor that are open; both without it. */
+  parts?: { text?: boolean; media?: boolean };
   textPlaceholder?: string;
+  /** Field names of the caller, for a window that is translated in the classic design too. */
+  copy?: {
+    title: string;
+    text: string;
+    media: Pick<ComponentProps<typeof TelegramPostMediaUpload>, "label" | "dropAreaLabel" | "dropPrompt" | "browseLabel"
+      | "sizeHint" | "removeLabel" | "uploadingLabel" | "urlPlaceholder" | "addLabel" | "limitHint">;
+  };
   previewDraft?: TelegramSystemBotPostDraft;
   onPreviewTextChange?: (text: string) => void;
+  stacked?: boolean;
+  /** Takes the media instead of `onChange`: an upload may end after the text of the post was changed. */
+  onMediaChange?: (items: TelegramPostMediaItem[]) => void;
+  onMediaUploading?: (uploading: boolean) => void;
   onChange: (draft: TelegramSystemBotPostDraft) => void;
 }) {
+  const { say } = useWindowText();
   const mediaItems = normalizeTelegramPostMediaItems(
     draft.mediaItems,
     draft.imageUrls,
@@ -162,9 +192,8 @@ export function TelegramPostDraftEditor({
     return () => controller.abort();
   }, [customEmojiDocumentIdsKey]);
 
-  return (
-    <TelegramPostDraftEditorLayout
-      preview={
+  const previewPart = (
+        <>
         <TelegramPostPreview
           channelTitle={channelTitle}
           channelPhotoUrl={channelPhotoUrl}
@@ -179,11 +208,20 @@ export function TelegramPostDraftEditor({
           captionLengthMax={4_096}
           messageLengthMax={4_096}
         />
-      }
+        {previewFooter}
+        </>
+  );
+  return (
+    <TelegramPostDraftEditorLayout
+      stacked={stacked}
+      preview={previewSide ? <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="min-w-0 flex-1">{previewPart}</div>
+        <div className="grid shrink-0 gap-2 sm:w-48">{previewSide}</div>
+      </div> : previewPart}
       editor={
         <>
           {titleField === "visible" ? (
-            <FormField label="Post title" required>
+            <FormField label={copy?.title ?? say("channelWindows.post.title")} required>
               <Input
                 value={draft.title}
                 maxLength={160}
@@ -192,7 +230,7 @@ export function TelegramPostDraftEditor({
               />
             </FormField>
           ) : null}
-          <FormField label="Post text">
+          {parts && !parts.text ? null : <div data-editor-part="text"><FormField label={copy?.text ?? say("channelWindows.post.text")}>
             <TelegramTextEditor
               value={draft.text}
               disabled={disabled}
@@ -209,28 +247,31 @@ export function TelegramPostDraftEditor({
                   ? (buttonRows) => update({ buttonRows })
                   : undefined
               }
-              placeholder={textPlaceholder}
+              placeholder={textPlaceholder ?? say("channelWindows.post.textPlaceholder")}
             />
-          </FormField>
-          <TelegramPostMediaUpload
+          </FormField></div>}
+          {parts && !parts.media ? null : <div data-editor-part="media"><TelegramPostMediaUpload
+            {...copy?.media}
             value={mediaItems}
             disabled={disabled}
             onChange={(nextMedia) =>
+              onMediaChange ? onMediaChange(nextMedia) :
               update({
                 mediaItems: nextMedia,
                 imageUrls: telegramPostPhotoUrls(nextMedia),
               })
             }
+            onUploadingChange={onMediaUploading}
             compact
             allowedKinds={mediaAllowedKinds}
             maxItems={mediaMaxItems}
-          />
+          /></div>}
           {mediaFooter}
           {emojiProgress ? (
             <p className="-mt-2 text-xs text-muted-foreground" role="status">
-              Premium emoji: {emojiProgress.loaded}/{emojiProgress.total} loaded
+              {say("channelWindows.post.premiumEmoji", { loaded: emojiProgress.loaded, total: emojiProgress.total })}
               {emojiProgress.failed
-                ? `, ${emojiProgress.failed} unavailable`
+                ? say("channelWindows.post.premiumEmojiFailed", { count: emojiProgress.failed })
                 : ""}
               .
             </p>

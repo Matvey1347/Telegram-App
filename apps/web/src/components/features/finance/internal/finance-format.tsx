@@ -1,3 +1,4 @@
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import type { Account } from "@/lib/api";
 
@@ -10,7 +11,7 @@ export function AccountPreview({ account, fallback }: { account?: Account | null
         <div className="truncate font-medium text-white">{account?.name || fallback || "Account"}</div>
         <div className="flex items-center gap-1.5 truncate text-xs text-neutral-500">
           {member ? <IconAvatar icon={member.avatarPresentation} label={member.user.name} size="xs" /> : null}
-          <span className="truncate">{member?.user.name || account?.currency || "Unassigned"}</span>
+          <span className="truncate">{member?.user.name || currencyLabel(account?.currency) || "Unassigned"}</span>
         </div>
       </div>
     </div>

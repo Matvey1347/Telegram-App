@@ -15,6 +15,7 @@ import {
   loadPromotionInviteLinkPeaks,
   observedRequestPeak,
 } from '../promotion-invite-link-peaks';
+import { openPendingByPlan } from './cross-promotion-pending-placement';
 import {
   publisherPlacements,
   RESCHEDULING_TIMEOUT_MS,
@@ -167,6 +168,7 @@ export class CrossPromotionPlanReadService {
       advertisers,
       icons,
       activeJobs,
+      pendingByPlan,
     ] = await Promise.all([
       this.prisma.telegramChannel.findMany({
         where: { workspaceId, id: { in: channelIds } },
@@ -307,6 +309,11 @@ export class CrossPromotionPlanReadService {
         this.prisma,
         workspaceId,
         'CROSS_PROMOTION_PLAN',
+        rows.map((row) => row.id),
+      ),
+      openPendingByPlan(
+        this.prisma,
+        workspaceId,
         rows.map((row) => row.id),
       ),
     ]);
@@ -602,6 +609,7 @@ export class CrossPromotionPlanReadService {
             ? null
             : row.lastError,
         activeJob: activeJobs.get(row.id) ?? null,
+        pendingPlacements: pendingByPlan.get(row.id) ?? [],
         advertiser: row.advertiserId
           ? (advertiserById.get(row.advertiserId) ?? null)
           : null,

@@ -229,6 +229,11 @@ enum TelegramAdPlacementStatus {
   MISSED
 }
 
+enum TelegramAdPlacementPostPlan {
+  LATER
+  NONE
+}
+
 enum TelegramAdSalePaymentStatus {
   ACTIVE
   VOIDED
@@ -284,6 +289,8 @@ enum TelegramCrmManualSalesStatus {
   HUMAN_REVIEW
   VIP
   VP
+  /// Clients we run leads deals for ("Заливы"): their own CRM tab.
+  LEADS
 }
 
 enum TelegramCrmConversationState {
@@ -1044,6 +1051,7 @@ model Workspace {
   dashboardTheoryTests DashboardTheoryTest[]
   botRequestDays                DashboardBotRequestDay[]
   avatarIconId                    String?
+  defaultVpNetworkId             String?
   systemNetworkExcludedChannelIds String[]            @default([])
   publicationNotificationsEnabled          Boolean  @default(false)
   publicationNotificationExcludedChannelIds String[] @default([])
@@ -1116,6 +1124,7 @@ model Workspace {
   telegramUserAccountIntegrations        TelegramUserAccountIntegration[]
   telegramChannelAdminLinks              TelegramChannelAdminLink[]
   telegramChannelSourceAccesses          TelegramChannelSourceAccess[]
+  telegramPlacementChannels              TelegramPlacementChannel[]
   telegramChannelDataSources             TelegramChannelDataSource[]
   telegramChannelStatsSnapshots          TelegramChannelStatsSnapshot[]
   telegramChannelAudienceSnapshots       TelegramChannelAudienceSnapshot[]
@@ -1173,6 +1182,7 @@ model Workspace {
   adCampaigns                            AdCampaign[]
   mutualPromotionFolders                 MutualPromotionFolder[]
   crossPromotionPlans                    CrossPromotionPlan[]
+  crossPromotionPendingPlacements        CrossPromotionPendingPlacement[]
   mutualPromotionParticipants            MutualPromotionFolderParticipant[]
   mutualPromotionPosts                   MutualPromotionFolderPost[]
   mutualPromotionDeliveries              MutualPromotionPostDelivery[]
@@ -1212,6 +1222,7 @@ model Workspace {
   agentRuns AgentRun[]
   agentChanges AgentChange[]
   agentMessages AgentMessage[]
+  agentPlanItems AgentPlanItem[]
   aiUsageDays AiUsageDaily[]
 
   leadQualifications TelegramLeadQualification[]
@@ -1644,6 +1655,8 @@ model Investment {
   exchangeRateToPrimary      Decimal
   date                       DateTime
   notes                      String?
+  /// The server wrote the transaction description (no note was given); it stays recognized after renames.
+  descriptionGenerated       Boolean                @default(false)
   createdByUserId            String?
   assignedMemberId           String?
   origin                     InvestmentOrigin       @default(EXTERNAL)
@@ -1804,8 +1817,8 @@ model TelegramChannel {
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.
   archivedAt                   DateTime?
-  /// Keeps sandbox/test channels out of the production channel catalog without archiving them.
-  /// Retired: no code reads or writes this flag (task 165); kept until a later drop-column migration.
+  /// A sandbox channel nobody sells places in. Read only by the free-slot board of the v2 "Today"
+  /// (task 9821); every other screen shows the channel as usual (task 165). No screen writes it.
   isTest                       Boolean                        @default(false)
   /// Controls automatic analytics/background synchronization only. Manual operations remain available.
   autoSyncEnabled              Boolean                        @default(true)
@@ -1882,6 +1895,7 @@ model TelegramChannel {
   aiPostingRubrics               TelegramAiPostingRubric[]
   adProducts                    TelegramAdProduct[]
   admissionBatches              AdCampaignAdmissionBatch[]
+  inviteMemberships             TelegramInviteLinkMember[]
   admissionBackfillStates       AdCampaignAdmissionBackfillState[]
   adSchedulePolicy              TelegramAdSchedulePolicy?
   adPriceSnapshots              TelegramAdPriceSnapshot[]
@@ -1898,6 +1912,7 @@ model TelegramChannel {
   updatedAt                     DateTime                                      @updatedAt
 
   botAdLinks BotAdLink[]
+  advertiserChannels TelegramAdvertiserChannel[]
 
   @@index([workspaceId, username])
   @@index([workspaceId, telegramChatId])
@@ -2821,6 +2836,9 @@ model TelegramAdSale {
   reservedUntil              DateTime?
   idempotencyKey             String?
   financeSkipped             Boolean                @default(false)
+  /// «Оплата будет позже»: the account the money is expected on. A hint for the payment form, not a relation:
+  /// an archived or deleted account is simply not offered.
+  expectedAccountId          String?
   sourceTaskId               String?
   sourceAdvertiserActivityId String?
   createdByUserId            String?
@@ -2915,7 +2933,13 @@ model TelegramAdSalePlacement {
   deleteAfterHoursSnapshot   Int?
   isPermanentSnapshot        Boolean                   @default(false)
   manualPriceReason          String?
+  /// Chosen while there is no post: LATER asks for one, NONE does not. Null on older placements and once a post is linked.
+  postPlan                   TelegramAdPlacementPostPlan?
   managedPostId              String?
+  /// The leads creative its post was copied from.
+  promoId                    String?
+  /// The client's link this placement advertises (leads deals).
+  advertiserLinkId           String?
   attachmentIdempotencyKey   String?
   telegramPostId             String?
   creativeKey                String?
@@ -2942,6 +2966,8 @@ model TelegramAdSalePlacement {
   pricingSnapshot      TelegramAdPriceSnapshot?                @relation("TelegramAdPlacementPricingSnapshot", fields: [pricingSnapshotId], references: [id], onDelete: SetNull)
   managedPost          TelegramManagedPost?                    @relation("TelegramAdPlacementManagedPost", fields: [managedPostId], references: [id], onDelete: SetNull)
   telegramPost         TelegramPost?                           @relation("TelegramAdPlacementTelegramPost", fields: [telegramPostId], references: [id], onDelete: SetNull)
+  promo                Promo?                                  @relation("PlacementPromo", fields: [promoId], references: [id], onDelete: SetNull)
+  advertiserLink       TelegramAdvertiserLink?                 @relation(fields: [advertiserLinkId], references: [id], onDelete: SetNull)
   paymentAllocations   TelegramAdSalePaymentAllocation[]
   advertiserActivities TelegramAdvertiserActivity[]
   tasks                TelegramAdvertiserTask[]
@@ -2955,6 +2981,8 @@ model TelegramAdSalePlacement {
   @@index([telegramChannelId, scheduledAt])
   @@index([workspaceId, telegramChannelId, scheduledAt], map: "TelegramAdSalePlacement_calendar_idx")
   @@index([managedPostId])
+  @@index([advertiserLinkId])
+  @@index([promoId])
   @@index([telegramAdSaleId])
   @@index([status, scheduledAt])
   @@index([workspaceId, status, scheduledAt])
@@ -3020,6 +3048,8 @@ model TelegramAdvertiser {
   crmConversations     TelegramCrmConversation[]
   crossPromotionPlans  CrossPromotionPlan[]
   discoveryCandidates TelegramLeadCandidate[]
+  links                TelegramAdvertiserLink[]
+  channels             TelegramAdvertiserChannel[]
   promos               Promo[]
 
   @@unique([id, workspaceId])
@@ -3028,6 +3058,98 @@ model TelegramAdvertiser {
   @@index([avatarIconId])
   @@index([workspaceId, lastPurchaseAt])
   @@index([workspaceId, nextContactAt])
+}
+
+/// A link a client gave us to advertise (their channel). Archived, never
+/// deleted, so placements keep knowing what they advertised.
+model TelegramAdvertiserLink {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  advertiserId    String
+  channelName     String    @db.VarChar(160)
+  /// The client's channel the link leads to; links from before channels have only `channelName`.
+  advertiserChannelId String?
+  /// What we call this link among the others of its channel.
+  name            String?   @db.VarChar(160)
+  addedOn         DateTime  @db.Date
+  url             String    @db.VarChar(512)
+  /// `normalizeClientLink(url)`: one link per client, however it is written.
+  normalizedUrl   String    @db.VarChar(600)
+  archivedAt      DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  advertiser TelegramAdvertiser         @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  channel    TelegramAdvertiserChannel? @relation(fields: [advertiserChannelId], references: [id], onDelete: SetNull)
+  placements TelegramAdSalePlacement[]
+
+  @@unique([workspaceId, advertiserId, normalizedUrl])
+  @@index([advertiserId, workspaceId])
+  @@index([advertiserChannelId])
+}
+
+/// A channel of a client, mostly private and not ours. Any number of links lead to it.
+model TelegramAdvertiserChannel {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  advertiserId      String
+  title             String    @db.VarChar(160)
+  photoUrl          String?
+  /// Known only when an account of ours is in the channel.
+  telegramChatId    String?
+  /// The same channel in our own list, when it is there.
+  telegramChannelId String?
+  archivedAt        DateTime?
+  createdByUserId   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  advertiser      TelegramAdvertiser       @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  telegramChannel TelegramChannel?         @relation(fields: [telegramChannelId], references: [id], onDelete: SetNull)
+  links           TelegramAdvertiserLink[]
+
+  @@unique([workspaceId, advertiserId, telegramChatId])
+  @@index([advertiserId, workspaceId])
+  @@index([telegramChannelId])
+}
+
+/// A channel an account or bot of ours administers but which is not one of our
+/// channels: we only place ads that lead there. Never joined with TelegramChannel,
+/// so publishing, statistics and the dashboard cannot see it.
+model TelegramPlacementChannel {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  /// Bare channel id, without the -100 prefix.
+  telegramChatId String
+  title          String
+  username       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace Workspace                        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  accesses  TelegramPlacementChannelAccess[]
+
+  @@unique([workspaceId, telegramChatId])
+  @@unique([id, workspaceId])
+  @@index([telegramChatId])
+}
+
+/// Who of ours administers the channel; the row goes away with the rights.
+model TelegramPlacementChannelAccess {
+  id                   String             @id @default(cuid())
+  workspaceId          String
+  channelId            String
+  sourceId             String
+  sourceType           TelegramSourceType
+  canManageInviteLinks Boolean            @default(false)
+  checkedAt            DateTime
+
+  channel TelegramPlacementChannel @relation(fields: [channelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+
+  @@unique([channelId, sourceId, sourceType])
+  @@index([channelId, workspaceId])
+  @@index([workspaceId, sourceId, sourceType])
 }
 
 model TelegramAdvertiserContact {
@@ -3613,6 +3735,9 @@ model Promo {
   createdByUserId     String?
   /// The CRM client a client promo is made for. Optional.
   advertiserId        String?
+  /// A «Заливы» creative: sold in leads deals, by type or to its pinned client.
+  isLeads             Boolean     @default(false)
+  leadTypes           String[]    @default([])
 
   workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   telegramChannel   TelegramChannel?    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
@@ -3621,6 +3746,7 @@ model Promo {
   icon              Icon?               @relation(fields: [iconId], references: [id], onDelete: SetNull)
   assignedMember    WorkspaceMember?    @relation("PromoAssignedMember", fields: [assignedMemberId], references: [id], onDelete: SetNull)
   createdByUser     User?               @relation("PromoCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  salePlacements    TelegramAdSalePlacement[] @relation("PlacementPromo")
 
   primaryAdCampaigns AdCampaign[]      @relation("AdCampaignPrimaryPromo")
   campaignLinks      AdCampaignPromo[]
@@ -4212,6 +4338,9 @@ model TelegramInviteLink {
   requestedCount        Int                                   @default(0)
   joinedObservedAt       DateTime?
   requestedObservedAt    DateTime?
+  joinedReadStartedAt    DateTime?
+  requestedReadStartedAt DateTime?
+  botEventsInitializedAt DateTime?
   joinedObserved         Boolean?
   requestedObserved      Boolean?
   peakAttributedCount   Int                                   @default(0)
@@ -4251,6 +4380,26 @@ model TelegramInviteLink {
   @@index([telegramChannelId, isRevoked])
 }
 
+/// Bot updates are kept for seven days to deduplicate delivery and reconcile reads.
+model TelegramBotInviteEvent {
+  id             String   @id @default(cuid())
+  botId          String
+  updateId       BigInt
+  workspaceId    String
+  channelId      String
+  chatId         String
+  url            String
+  telegramUserId String
+  kind           String
+  occurredAt     DateTime
+  createdAt      DateTime @default(now())
+
+  @@unique([botId, updateId, channelId])
+  @@index([channelId, url, occurredAt])
+  @@index([channelId, url, telegramUserId, kind, occurredAt], map: "TelegramBotInviteEvent_channelId_url_user_kind_date_idx")
+  @@index([occurredAt])
+}
+
 /// Who joined a channel through an invite link (including approved join
 /// requests) and when they left, read from the channel admin log. Events are
 /// ordered by their admin-log id, which is unique and monotonic, never by the
@@ -4259,14 +4408,16 @@ model TelegramInviteLinkMember {
   id                String    @id @default(cuid())
   workspaceId       String
   telegramChannelId String
-  inviteLinkId      String
+  inviteLinkId      String?
+  joinSource        String?
   telegramUserId    String
   joinEventId       BigInt
   joinedAt          DateTime
   leftEventId       BigInt?
   leftAt            DateTime?
 
-  inviteLink TelegramInviteLink @relation(fields: [inviteLinkId], references: [id], onDelete: Cascade)
+  inviteLink TelegramInviteLink? @relation(fields: [inviteLinkId], references: [id], onDelete: Cascade)
+  telegramChannel TelegramChannel @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
 
@@ -4365,6 +4516,7 @@ model CrossPromotionPlan {
   workspace  Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   advertiser TelegramAdvertiser? @relation(fields: [advertiserId], references: [id], onDelete: SetNull)
   holds      CrossPromotionPlanHold[]
+  pendingPlacements CrossPromotionPendingPlacement[]
   placementObservations AdPlacementObservation[]
 
   @@index([workspaceId, kind, scheduledAt], map: "CrossPromotionPlan_workspace_kind_date_idx")
@@ -4388,6 +4540,38 @@ model CrossPromotionPlanHold {
   plan CrossPromotionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
 
   @@index([planId])
+}
+
+enum CrossPromotionPendingSide {
+  MINE
+  PARTNER
+}
+
+/// A publication agreed with the partner whose post is added later. It never
+/// enters the publication queue and holds no slot. Open while neither
+/// `resolvedAt` (its post was added; the publication carries this id) nor
+/// `dismissedAt` (no longer needed) is set.
+model CrossPromotionPendingPlacement {
+  id               String                    @id @default(cuid())
+  workspaceId      String
+  planId           String
+  /// The id the form gave it: a repeated save does not add it twice.
+  clientId         String
+  side             CrossPromotionPendingSide
+  placements       Json                      @default("[]")
+  /// My channel the partner advertises, when it is known already.
+  targetChannelId  String?
+  /// Posts created for it before the plan recorded them (a stopped process).
+  placementPostIds Json                      @default("[]")
+  resolvedAt       DateTime?
+  dismissedAt      DateTime?
+  createdAt        DateTime                  @default(now())
+
+  /// NoAction: whoever deletes a plan says what becomes of these first.
+  plan      CrossPromotionPlan @relation(fields: [planId], references: [id], onDelete: NoAction)
+  workspace Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, clientId])
 }
 
 model MutualPromotionFolderParticipant {
@@ -7816,6 +8000,26 @@ model AgentMessage {
   createdAt DateTime @default(now())
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   @@index([workspaceId, agentKey, createdAt])
+}
+/// What the lead agent suggests and the owner decides. Nothing starts before the owner agrees.
+model AgentPlanItem {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  /// DECISION, THEORY
+  kind String @db.VarChar(16)
+  title String @db.VarChar(300)
+  reason String @db.VarChar(1000)
+  evidence Json?
+  /// What starts when the owner agrees (AgentProposal); null when a person does it.
+  command Json?
+  /// PROPOSED, ACCEPTED, REJECTED, DONE, REPLACED by the next weekly plan
+  status String @default("PROPOSED") @db.VarChar(16)
+  createdAt DateTime @default(now())
+  decidedAt DateTime?
+  decidedByUserId String?
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, agentKey, status, createdAt])
 }
 /// A change an agent made by itself: what it was, what it became, why, and how the check ended.
 model AgentChange {

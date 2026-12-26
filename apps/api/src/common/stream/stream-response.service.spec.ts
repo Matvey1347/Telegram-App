@@ -155,6 +155,66 @@ describe('StreamResponseService', () => {
     expect(applicationLogger.writeStructured).not.toHaveBeenCalled();
   });
 
+  it('leaves a record of a failure only, when asked to', async () => {
+    const applicationLogger = { writeStructured: jest.fn() };
+    const service = new StreamResponseService(
+      applicationLogger as never,
+      { get: jest.fn().mockReturnValue({ correlationId: 'corr-1' }) } as never,
+    );
+    const run = (action: () => Promise<unknown>) =>
+      service.stream(responseHarness().response, {
+        eventPrefix: 'test.checkout',
+        persistLifecycleLogs: 'failures',
+        action,
+      });
+
+    await run(() => Promise.resolve({ ok: true }));
+    expect(applicationLogger.writeStructured).not.toHaveBeenCalled();
+    // An unexpected failure: its text may name a client, so only its kind is kept.
+    await run(() =>
+      Promise.reject(
+        Object.assign(new Error('Insert failed for @client'), {
+          code: 'P2002',
+        }),
+      ),
+    );
+    expect(applicationLogger.writeStructured).toHaveBeenCalledTimes(1);
+    expect(applicationLogger.writeStructured).toHaveBeenLastCalledWith({
+      level: 'error',
+      kind: 'application',
+      source: 'StreamResponseService',
+      event: 'test.checkout.failed',
+      message: 'Stream failed for test.checkout',
+      durationMs: expect.any(Number) as number,
+      statusCode: 500,
+      errorName: 'Error',
+      errorCode: 'P2002',
+    });
+    // An expected refusal is a warning, also when the browser left before the answer.
+    const gone = responseHarness().response;
+    await service.stream(gone, {
+      eventPrefix: 'test.checkout',
+      persistLifecycleLogs: 'failures',
+      action: () => {
+        gone.emit('close');
+        return Promise.reject(
+          new BadRequestException('The slot of @client is taken'),
+        );
+      },
+    });
+    expect(applicationLogger.writeStructured).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        level: 'warn',
+        event: 'test.checkout.refused',
+        statusCode: 400,
+        errorName: 'BadRequestException',
+      }),
+    );
+    expect(
+      JSON.stringify(applicationLogger.writeStructured.mock.calls),
+    ).not.toMatch(/@client|stack/);
+  });
+
   it('preserves machine error codes and parameters in stream errors', async () => {
     const { response, writes } = responseHarness();
 
@@ -173,5 +233,6 @@ describe('StreamResponseService', () => {
       '"code":"TELEGRAM_POST_INVALID_TIMEZONE"',
     );
     expect(writes.join('')).toContain('"timezone":"Moon/Base"');
+    expect(writes.join('')).toContain('"status":400');
   });
 });

@@ -1,3 +1,4 @@
+import { currencyLabel, moneyLabel, moneyNumber } from "@/lib/features/finance/currency-label";
 import type { MutualPromotionFolderListItem } from "@telegram-system/shared";
 import { Tooltip } from "@/components/ui/primitives";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
@@ -63,7 +64,7 @@ function PaidSubscriberKpiTooltip({
 
   return (
     <div className="w-72 space-y-2">
-      <div className="font-semibold text-white">KPI ({kpi.currency})</div>
+      <div className="font-semibold text-white">KPI ({currencyLabel(kpi.currency)})</div>
       {kpi.rateUnavailable ? <p className="text-amber-300">Exchange rate unavailable</p> : null}
       <div className="flex flex-wrap gap-1.5">
         <KpiChip tone="target" label={`target ${target}`} />
@@ -156,20 +157,13 @@ function rangeLabel(
   oneSidedPrefix?: "to" | "from",
 ) {
   if (from != null && to != null) {
-    return `${formatKpi(from)}–${formatKpi(to)} ${currency}`;
+    return `${moneyNumber(from)}–${moneyLabel(to, currency)}`;
   }
   if (to != null)
-    return `${oneSidedPrefix ?? "to"} ${formatKpi(to)} ${currency}`;
+    return `${oneSidedPrefix ?? "to"} ${moneyLabel(to, currency)}`;
   if (from != null)
-    return `${oneSidedPrefix ?? "from"} ${formatKpi(from)} ${currency}`;
+    return `${oneSidedPrefix ?? "from"} ${moneyLabel(from, currency)}`;
   return "—";
-}
-
-function formatKpi(value: number) {
-  return new Intl.NumberFormat(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
 }
 
 function kpiToneLabel(tone: KpiTone) {

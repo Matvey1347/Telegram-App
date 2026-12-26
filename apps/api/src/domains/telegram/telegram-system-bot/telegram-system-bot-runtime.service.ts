@@ -2,6 +2,7 @@ import {
   Injectable,
   Logger,
   OnModuleInit,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -14,9 +15,15 @@ import {
 } from './telegram-system-bot-handler.service';
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { SYSTEM_BOT_COMMANDS } from './telegram-system-bot-menu';
+import { productionSystemBotId } from '../../../config/telegram-system-bot-id';
+import { TelegramSystemBotInviteEventsService } from './telegram-system-bot-invite-events.service';
 
 const SYSTEM_BOT_UPDATE_RECLAIM_AFTER_MS = 5 * 60_000;
 const MAX_SYSTEM_BOT_UPDATE_ATTEMPTS = 3;
+const PRODUCTION_API_HOST = 'api.nexeloq.com';
+const SYSTEM_BOT_ALLOWED_UPDATES = [
+  'message', 'callback_query', 'my_chat_member', 'chat_member', 'chat_join_request',
+] as const;
 const SYSTEM_BOT_COMMAND_LOCALES = ['en', 'ru', 'uk', 'pl'] as const;
 const SYSTEM_BOT_PRIVATE_CHAT_SCOPE = {
   type: 'all_private_chats',
@@ -46,40 +53,97 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     private readonly config: TelegramSystemBotConfigService,
     private readonly api: TelegramBotApiClient,
     private readonly handler: TelegramSystemBotHandlerService,
+    @Optional() private readonly inviteEvents?: TelegramSystemBotInviteEventsService,
   ) {}
+
+  /** Set by the local long polling after each successful read, cleared when it stops. */
+  polling = false;
+  private webhookReady = false;
 
   async onModuleInit() {
     if (telegramTransportDisabled()) {
-      this.logger.log('Telegram System Bot runtime is skipped: the Telegram transport is closed in this process.');
+      this.logger.log(
+        'Telegram System Bot runtime is skipped: the Telegram transport is closed in this process.',
+      );
       return;
     }
+    const target = this.webhookTarget();
+    if (!target) return;
+    await this.configureMenu(target.token);
+    await this.connectWebhook(target);
+  }
+
+  /** False only when a message sent to the bot surely does not reach this process. A setup that failed is tried again. */
+  async receivesUpdates() {
+    if (telegramTransportDisabled()) return this.polling;
+    if (this.webhookReady) return true;
+    const target = this.webhookTarget();
+    return target ? this.connectWebhook(target) : false;
+  }
+
+  private webhookTarget() {
     const environment = this.config.environment;
-    const token = this.config.token;
     if (!environment) {
       this.logger.log(
         'Telegram System Bot is disabled: TELEGRAM_SYSTEM_BOT_ENVIRONMENT must explicitly select LOCAL or PRODUCTION.',
       );
-      return;
+      return null;
     }
+    const token = this.config.token;
     const url = this.config.webhookUrl;
     const secret = this.config.expectedWebhookSecret();
     if (!token || !url || !secret) {
       this.logger.log(
         `Telegram System Bot ${environment} runtime is disabled: token, webhook URL, or webhook secret is not configured.`,
       );
-      return;
+      return null;
+    }
+    if (
+      environment === 'LOCAL' &&
+      new URL(url).hostname.replace(/\.+$/, '') === PRODUCTION_API_HOST
+    ) {
+      // Production answers for its own bot only, so every message to the dev bot would be lost there.
+      this.logger.warn(
+        `Telegram System Bot LOCAL webhook is not registered: API_PUBLIC_URL points at ${PRODUCTION_API_HOST}.`,
+      );
+      return null;
+    }
+    return { token, url, secret };
+  }
+
+  private async connectWebhook({
+    token,
+    url,
+    secret,
+  }: {
+    token: string;
+    url: string;
+    secret: string;
+  }) {
+    let webhookInfo: Record<string, unknown> | null;
+    try {
+      webhookInfo = await this.api.getWebhookInfo(token);
+    } catch (error) {
+      this.logger.warn(
+        `Telegram System Bot webhook could not be read: ${sanitizeOperationalError(error)}`,
+      );
+      // Unknown is not a refusal: the webhook is most likely set and works.
+      return true;
     }
     try {
-      await this.configureMenu(token);
-      const webhookInfo = await this.api.getWebhookInfo(token);
-      if (this.webhookUrl(webhookInfo) !== url) {
-        await this.api.setWebhook(token, url, secret);
-      }
+      const currentUpdates = webhookInfo?.allowed_updates;
+      const updatesMatch = Array.isArray(currentUpdates) &&
+        currentUpdates.length === SYSTEM_BOT_ALLOWED_UPDATES.length &&
+        SYSTEM_BOT_ALLOWED_UPDATES.every((type) => currentUpdates.includes(type));
+      this.webhookReady =
+        (this.webhookUrl(webhookInfo) === url && updatesMatch) ||
+        (await this.api.setWebhook(token, url, secret, SYSTEM_BOT_ALLOWED_UPDATES));
     } catch (error) {
       this.logger.error(
         `Telegram System Bot webhook setup failed: ${sanitizeOperationalError(error)}`,
       );
     }
+    return this.webhookReady;
   }
 
   private async configureMenu(token: string) {
@@ -118,14 +182,22 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     if (!this.config.configured) return { status: 'DISABLED' };
     if (!this.config.validatesWebhookSecret(secret))
       return { status: 'UNAUTHORIZED' };
+    this.webhookReady = true;
     return this.processUpdate(update);
   }
 
-  private processUpdate(
+  processUpdate(
     update: TelegramSystemBotUpdate,
   ): Promise<SystemBotUpdateResult> {
     if (update.update_id === undefined || update.update_id === null)
       return Promise.resolve({ status: 'SKIPPED' });
+    if (update.my_chat_member) this.inviteEvents?.invalidate();
+    if (update.chat_member || update.chat_join_request) {
+      const botId = productionSystemBotId();
+      if (this.config.environment !== 'PRODUCTION' || !botId || !this.inviteEvents)
+        return Promise.resolve({ status: 'SKIPPED' });
+      return this.inviteEvents.handle(update, botId).then((processed) => ({ status: processed ? 'PROCESSED' : 'SKIPPED' }));
+    }
     const updateId = String(update.update_id);
     const environment = this.config.environment!;
     const inFlightKey = `${environment}\u0000${updateId}`;
@@ -138,6 +210,7 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     const execution = this.processClaimedUpdate(update, environment, updateId);
     TelegramSystemBotRuntimeService.inFlightUpdates.set(inFlightKey, execution);
     return execution.finally(() => {
+      if (update.my_chat_member) this.inviteEvents?.invalidate();
       if (
         TelegramSystemBotRuntimeService.inFlightUpdates.get(inFlightKey) ===
         execution

@@ -8,6 +8,7 @@ import { TelegramLeadRetentionService } from '../../telegram/telegram-crm/lead-d
 import { TelegramCrmAiDraftRetentionService } from '../../telegram/telegram-crm/telegram-crm-ai-draft-retention.service';
 import { AiUsageRetentionService } from '../ai/ai-usage-retention.service';
 import { Injectable } from '@nestjs/common';
+import { sanitizeOperationalError, sanitizeStoredFailureReason } from '../../../common/security/operational-error';
 import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
 import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 import { ModuleRef } from '@nestjs/core';
@@ -132,12 +133,28 @@ export class ScheduledTaskExecutorService {
         const workspaceId = this.requireWorkspace(context);
         const result = await service.syncWorkspace({
           workspaceId,
-          actor: { type: 'SCHEDULED_TASK' },
+          actor: {
+            type: 'SCHEDULED_TASK',
+            nightly: context.trigger === 'SCHEDULE',
+          },
         });
         // The daily sync refreshes channel access; re-evaluate the tasks
         // armed by it (such as invite-link discovery) once a day.
         notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
-        return { summary: result.summary, details: result };
+        const failures = result.failures.map((failure) => ({
+          ...failure,
+          reason: sanitizeStoredFailureReason(failure.reason),
+        }));
+        const summary = [result.summary, ...failures.map(({ channelId, reason }) =>
+          `${sanitizeOperationalError(channelId)}: ${reason}`,
+        )].join(' | ');
+        return {
+          summary,
+          details: { ...result, failures },
+          ...(!result.successful && result.channelsWithErrors
+            ? { failureReason: summary }
+            : {}),
+        };
       }),
     'telegram.invite_links.sync': (context: ScheduledTaskExecutionContext) =>
       this.moduleRef

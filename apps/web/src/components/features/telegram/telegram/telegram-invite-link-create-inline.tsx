@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import axios from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Slider from "@radix-ui/react-slider";
 import { CirclePlus } from "lucide-react";
 import type { TelegramInviteLink, TelegramInviteLinkOption } from "@/lib/api";
-import { telegramChannelsApi } from "@/lib/api";
+import { apiErrorMessage, getAllTelegramChannelInviteLinks, telegramChannelsApi } from "@/lib/api";
+import { withFreshApiReads } from "@/lib/http/api-client";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { SYSTEM_BRAND } from "@/lib/app-brand";
 import { IntegerInput } from "@/components/ui/integer-input";
 import { useModalAction } from "@/hooks/use-modal-action";
 import {
@@ -19,14 +22,24 @@ import {
   TimeInput,
   ToggleRow,
 } from "@/components/ui/primitives";
+import { useWindowText } from "./use-window-text";
 
 const timeLimitPresets = [
-  { label: "1 hour", milliseconds: 60 * 60 * 1000 },
-  { label: "1 week", milliseconds: 7 * 24 * 60 * 60 * 1000 },
-  { label: "1 month", milliseconds: 30 * 24 * 60 * 60 * 1000 },
-  { label: "∞", milliseconds: null },
+  { label: "channelWindows.newLink.hour", milliseconds: 60 * 60 * 1000 },
+  { label: "channelWindows.newLink.week", milliseconds: 7 * 24 * 60 * 60 * 1000 },
+  { label: "channelWindows.newLink.month", milliseconds: 30 * 24 * 60 * 60 * 1000 },
+  { label: null, milliseconds: null },
 ] as const;
 const userLimitPresets = [1, 10, 50, 100, null] as const;
+type UnknownCreation = { outcomeId?: string; url?: string };
+const outcomeId = (value: UnknownCreation) => value.outcomeId ?? "legacy";
+const unknownKey = (channelId: string) => ["invite-creation-unknown", channelId] as const;
+const storageKey = (channelId: string) => `invite-creation-unknown:${channelId}`;
+function ambiguous(error: unknown) {
+  if (!axios.isAxiosError(error)) return false;
+  const status = error.response?.status;
+  return !error.response || (status !== undefined && status >= 500) || error.response.data?.code === "INVITE_CREATION_UNKNOWN";
+}
 
 function localDateParts(date: Date) {
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -103,6 +116,7 @@ export function TelegramInviteLinkCreateInline({
   onOpenChange,
   initialTitle = "",
   onPendingChange,
+  onCancel,
 }: {
   channelId: string;
   onCreated: (link: TelegramInviteLink) => void;
@@ -111,7 +125,10 @@ export function TelegramInviteLinkCreateInline({
   onOpenChange?: (open: boolean) => void;
   /** Lets a hosting modal show its own loader while the link is created. */
   onPendingChange?: (pending: boolean) => void;
+  /** Cancel only; `onOpenChange` also closes the form after a link is created. */
+  onCancel?: () => void;
 }) {
+  const { say } = useWindowText();
   const queryClient = useQueryClient();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
@@ -124,6 +141,21 @@ export function TelegramInviteLinkCreateInline({
   const [title, setTitle] = useState(initialTitle);
   const [requestNeeded, setRequestNeeded] = useState(true);
   const [monthlyFeeEnabled, setMonthlyFeeEnabled] = useState(false);
+  const unknownQuery = useQuery<UnknownCreation | null>({
+    queryKey: unknownKey(channelId), enabled: false, gcTime: Infinity,
+    queryFn: async () => null,
+    initialData: () => {
+      try { return JSON.parse(sessionStorage.getItem(storageKey(channelId)) || "null"); } catch { return null; }
+    },
+  });
+  const unknownCreation = unknownQuery.data;
+  const [review, setReview] = useState<{ channelId: string; outcomeId: string; links: TelegramInviteLinkOption[] } | null>(null);
+  const reviewed = Boolean(unknownCreation && review?.channelId === channelId && review.outcomeId === outcomeId(unknownCreation));
+  const reviewLinks = reviewed ? review?.links ?? null : null;
+  const setUnknownCreation = (id: string, value: UnknownCreation | null) => {
+    queryClient.setQueryData(unknownKey(id), value);
+    try { if (value) sessionStorage.setItem(storageKey(id), JSON.stringify(value)); else sessionStorage.removeItem(storageKey(id)); } catch { /* cache still protects this session */ }
+  };
   const [monthlyFeeStars, setMonthlyFeeStars] = useState("");
   const [timeLimitPreset, setTimeLimitPreset] = useState(3);
   const [expiryDate, setExpiryDate] = useState("");
@@ -138,11 +170,18 @@ export function TelegramInviteLinkCreateInline({
     staleTime: 30_000,
   });
   const accounts = sources.data ?? [];
-  const selectedAccount = accounts.find((account) => account.sourceId === accountId)
-    ?? accounts.find((account) => account.isPreferredInviteLinkAccount)
-    ?? accounts[0];
+  const selectableAccounts = accounts.filter((account) => account.canCreate !== false);
+  const selectedAccount = selectableAccounts.find((account) => account.sourceId === accountId)
+    ?? selectableAccounts.find((account) => account.isPreferredInviteLinkAccount)
+    ?? selectableAccounts[0];
+  const isSystemBot = selectedAccount?.sourceId === "system-bot-production";
+  const unavailableText = (account: typeof accounts[number]) =>
+    account.unavailableCode === "botMissing" ? say("channelWindows.newLink.botMissing") :
+    account.unavailableCode === "permission" ? say("channelWindows.newLink.botPermission") :
+      account.unavailableCode === "checkFailed" ? say("channelWindows.newLink.botCheckFailed") : account.unavailableReason;
   const createAction = useModalAction();
   const create = useMutation({
+    retry: false,
     mutationFn: (submission: {
       channelId: string;
       request: Parameters<typeof telegramChannelsApi.createInviteLink>[1];
@@ -150,6 +189,12 @@ export function TelegramInviteLinkCreateInline({
       creatorPhotoUrl?: string | null;
     }) =>
       telegramChannelsApi.createInviteLink(submission.channelId, submission.request),
+    onError: (error, submission) => {
+      if (!ambiguous(error)) return;
+      const url = axios.isAxiosError(error) ? error.response?.data?.details?.url : undefined;
+      setReview(null);
+      setUnknownCreation(submission.channelId, { outcomeId: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, ...(typeof url === "string" && /^https:\/\/t\.me\/\+[a-zA-Z0-9_-]+$/.test(url) ? { url } : {}) });
+    },
     onSuccess: (link, submission) => {
       // During rolling upgrades the create endpoint can omit presentation.
       // Use the submitted actor even if the account query changed in flight.
@@ -158,6 +203,7 @@ export function TelegramInviteLinkCreateInline({
         name: link.name || submission.request.title,
         creatorUsername: link.creatorUsername ?? submission.creatorUsername,
         creatorPhotoUrl: link.creatorPhotoUrl ?? submission.creatorPhotoUrl ?? null,
+        creatorIsSystemBot: link.creatorIsSystemBot ?? submission.request.mtprotoAccountId === "system-bot-production",
       };
       queryClient.setQueryData<TelegramInviteLinkOption[]>(
         telegramChannelKeys.inviteLinkInitial(
@@ -180,13 +226,13 @@ export function TelegramInviteLinkCreateInline({
     onPendingChange?.(pending);
   }, [pending, onPendingChange]);
   function submit() {
-    if (!selectedAccount) return;
+    if (!selectedAccount || unknownCreation || (isSystemBot && requestNeeded && userLimitPreset < 4)) return;
     const submission = {
       channelId,
       creatorUsername: selectedAccount.displayName.replace(/^@/, ""),
       creatorPhotoUrl: selectedAccount.avatarUrl,
       request: {
-        title: title.trim(),
+        title: isSystemBot ? title.trim() : title.trim().slice(0, 32),
         requestNeeded,
         mtprotoAccountId: selectedAccount.sourceId,
         ...(timeLimitPreset < 3 && expiryDate && expiryTime
@@ -195,12 +241,17 @@ export function TelegramInviteLinkCreateInline({
         ...(userLimitPreset < 4 && Number(usageLimit) > 0
           ? { usageLimit: Number(usageLimit) }
           : {}),
-        ...(monthlyFeeEnabled && Number(monthlyFeeStars) > 0
+        ...(monthlyFeeEnabled && !isSystemBot && Number(monthlyFeeStars) > 0
           ? { monthlyFeeStars: Number(monthlyFeeStars) }
           : {}),
       },
     };
-    void createAction.run(() => create.mutateAsync(submission), { rethrow: true }).catch(() => undefined);
+    void createAction.run(() => create.mutateAsync(submission), {
+      rethrow: true,
+      errorMessage: (error) => ambiguous(error)
+        ? ""
+        : error instanceof Error && !axios.isAxiosError(error) ? error.message : apiErrorMessage(error),
+    }).catch(() => undefined);
   }
 
   if (!open && controlledOpen === undefined) {
@@ -212,7 +263,7 @@ export function TelegramInviteLinkCreateInline({
         disabled={!channelId}
         onClick={() => setOpen(true)}
       >
-        <CirclePlus size={15} /> Create a new invite link
+        <CirclePlus size={15} /> {say("channelWindows.newLink.open")}
       </Button>
     );
   }
@@ -238,76 +289,81 @@ export function TelegramInviteLinkCreateInline({
   return (
     <div className="space-y-3 rounded-lg border border-blue-900/60 bg-blue-950/20 p-3">
       <p className="text-sm font-medium text-blue-100">
-        Create invite link in Telegram
+        {say("channelWindows.newLink.title")}
       </p>
-      <FormField label="Link name" required>
+      <FormField label={say("channelWindows.newLink.name")} required>
         <Input
           value={title}
-          maxLength={32}
-          placeholder="e.g. Mutual promotion October"
+          maxLength={isSystemBot ? 256 : 32}
+          placeholder={say("channelWindows.newLink.namePlaceholder")}
           onChange={(event) => setTitle(event.target.value)}
           disabled={pending}
         />
       </FormField>
-      <FormField label="MTProto account" required>
+      <FormField label={say("channelWindows.newLink.account")} required>
         <CustomSelect
           value={selectedAccount?.sourceId ?? ""}
-          onChange={setAccountId}
+          onChange={(value) => { setAccountId(value); if (value === "system-bot-production") setMonthlyFeeEnabled(false); else setTitle((current) => current.slice(0, 32)); }}
           disabled={sources.isLoading || pending || !accounts.length}
           placeholder={
-            sources.isLoading ? "Loading accounts…" : "Select MTProto account"
+            sources.isLoading ? say("channelWindows.newLink.accountsLoading") : say("channelWindows.newLink.accountSelect")
           }
           options={accounts.map((account) => ({
             value: account.sourceId,
             label: account.displayName,
-            meta: account.role === "OWNER" ? "Channel owner" : "Can manage invite links",
-            iconUrl: account.avatarUrl ?? undefined,
+            disabled: account.canCreate === false,
+            disabledReason: unavailableText(account),
+            meta: account.canCreate === false ? say("channelWindows.newLink.botUnavailable") : account.role === "OWNER" ? say("channelWindows.newLink.owner") : say("channelWindows.newLink.manager"),
+            iconUrl: account.avatarUrl ?? (account.sourceId === "system-bot-production" ? SYSTEM_BRAND.v2Mark : undefined),
             iconFallback: account.displayName,
           }))}
         />
+        {accounts.filter((account) => account.canCreate === false && account.unavailableReason).map((account) => (
+          <p key={account.sourceId} className="mt-1 text-xs text-amber-300">{account.displayName}: {unavailableText(account)}</p>
+        ))}
       </FormField>
       <ToggleRow
         checked={requestNeeded}
         onChange={setRequestNeeded}
         activeTone="blue"
-        label="Request admin approval"
-        description="People join only after an administrator approves their request."
+        label={say("channelWindows.newLink.approval")}
+        description={say("channelWindows.newLink.approvalHint")}
       />
       <ToggleRow
-        checked={monthlyFeeEnabled}
+        checked={isSystemBot ? false : monthlyFeeEnabled}
         onChange={setMonthlyFeeEnabled}
+        disabled={isSystemBot || pending}
         activeTone="blue"
-        label="Require monthly fee"
-        description="Charge a Telegram Stars subscription to join through this link."
+        label={say("channelWindows.newLink.fee")}
+        description={say(isSystemBot ? "channelWindows.newLink.botNoFee" : "channelWindows.newLink.feeHint")}
       />
-      {monthlyFeeEnabled ? (
-        <FormField label="Monthly fee (Telegram Stars)" required>
+      {monthlyFeeEnabled && !isSystemBot ? (
+        <FormField label={say("channelWindows.newLink.feeAmount")} required>
           <IntegerInput
             min={1}
             value={monthlyFeeStars}
             onChange={(event) => setMonthlyFeeStars(event.target.value)}
             disabled={pending}
-            placeholder="Telegram validates its current maximum"
+            placeholder={say("channelWindows.newLink.maximum")}
           />
         </FormField>
       ) : null}
       <section className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-950/40 p-3">
         <div>
-          <p className="text-sm font-medium text-white">Limit by time period</p>
+          <p className="text-sm font-medium text-white">{say("channelWindows.newLink.time")}</p>
           <p className="mt-1 text-sm text-neutral-400">
-            Unlimited by default. Choose a preset, then refine its date and
-            time.
+            {say("channelWindows.newLink.timeHint")}
           </p>
         </div>
         <InviteLimitSlider
-          label="Invite link time limit"
+          label={say("channelWindows.newLink.timeSlider")}
           value={timeLimitPreset}
-          options={timeLimitPresets}
+          options={timeLimitPresets.map(({ label }) => ({ label: label ? say(label) : "∞" }))}
           onChange={selectTimeLimitPreset}
         />
         {timeLimitPreset < 3 ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Expiry date" required>
+            <FormField label={say("channelWindows.newLink.expiryDate")} required>
               <DateInput
                 value={expiryDate}
                 min={localDateParts(new Date()).date}
@@ -315,7 +371,7 @@ export function TelegramInviteLinkCreateInline({
                 disabled={pending}
               />
             </FormField>
-            <FormField label="Expiry time" required>
+            <FormField label={say("channelWindows.newLink.expiryTime")} required>
               <TimeInput
                 value={expiryTime}
                 onChange={(event) => setExpiryTime(event.target.value)}
@@ -325,17 +381,20 @@ export function TelegramInviteLinkCreateInline({
           </div>
         ) : null}
       </section>
+      {isSystemBot && requestNeeded && userLimitPreset < 4 ? (
+        <FormError message={say("channelWindows.newLink.botLimitApproval")} />
+      ) : null}
       <section className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-950/40 p-3">
         <div>
           <p className="text-sm font-medium text-white">
-            Limit by number of users
+            {say("channelWindows.newLink.users")}
           </p>
           <p className="mt-1 text-sm text-neutral-400">
-            Unlimited by default. Choose a preset or enter an exact count.
+            {say("channelWindows.newLink.usersHint")}
           </p>
         </div>
         <InviteLimitSlider
-          label="Invite link user limit"
+          label={say("channelWindows.newLink.usersSlider")}
           value={userLimitPreset}
           options={userLimitPresets.map((preset) => ({
             label: preset === null ? "∞" : String(preset),
@@ -343,34 +402,55 @@ export function TelegramInviteLinkCreateInline({
           onChange={selectUserLimitPreset}
         />
         {userLimitPreset < 4 ? (
-          <FormField label="Number of users" required>
+          <FormField label={say("channelWindows.newLink.usersCount")} required>
             <IntegerInput
               min={1}
               value={usageLimit}
               onChange={(event) => setUsageLimit(event.target.value)}
               disabled={pending}
-              placeholder="Telegram validates its current maximum"
+              placeholder={say("channelWindows.newLink.maximum")}
             />
           </FormField>
         ) : null}
       </section>
       {sources.isError ? (
-        <FormError message="Could not load MTProto accounts for this channel." />
+        <FormError message={say("channelWindows.newLink.accountsFailed")} />
       ) : null}
       {!sources.isLoading && !sources.isError && !accounts.length ? (
-        <FormError message="No connected MTProto account can manage invite links for this channel." />
+        <FormError message={say("channelWindows.newLink.noAccount")} />
       ) : null}
-      {create.isError ? (
-        <FormError message="Telegram could not create the invite link. Check the selected account's channel permissions and try again." />
+      {unknownCreation ? (
+        <div role="alert" className="space-y-1 text-sm text-amber-300">
+          <p>{say("channelWindows.newLink.unknown")}</p>
+          {unknownCreation.url ? <p className="break-all">{unknownCreation.url}</p> : null}
+          <Button type="button" variant="secondary" onClick={() => {
+            setReview(null);
+            const requestedChannel = channelId;
+            const requestedOutcome = outcomeId(unknownCreation);
+            void withFreshApiReads(() => getAllTelegramChannelInviteLinks(channelId)).then((links) => {
+              const current = queryClient.getQueryData<UnknownCreation | null>(unknownKey(requestedChannel));
+              if (current && outcomeId(current) === requestedOutcome) setReview({ channelId: requestedChannel, outcomeId: requestedOutcome, links });
+            }).catch(() => setReview(null));
+          }}>{say("channelWindows.newLink.reviewLinks")}</Button>
+          {reviewLinks && <ul>{reviewLinks.map((link) => <li key={link.id} className="break-all">{link.name || link.url}: {link.url}</li>)}</ul>}
+          {reviewed && <Button type="button" variant="secondary" onClick={() => {
+            const current = queryClient.getQueryData<UnknownCreation | null>(unknownKey(channelId));
+            if (current && review && outcomeId(current) === review.outcomeId) setUnknownCreation(channelId, null);
+            setReview(null);
+          }}>{say("channelWindows.newLink.retryConfirmed")}</Button>}
+        </div>
+      ) : null}
+      {create.isError && !unknownCreation ? (
+        <FormError message={say("channelWindows.newLink.failed")} />
       ) : null}
       <div className="flex justify-end gap-2">
         <Button
           type="button"
           variant="secondary"
-          onClick={() => setOpen(false)}
+          onClick={() => { setOpen(false); onCancel?.(); }}
           disabled={pending}
         >
-          Cancel
+          {say("channelWindows.newLink.cancel")}
         </Button>
         <Button
           type="button"
@@ -378,12 +458,14 @@ export function TelegramInviteLinkCreateInline({
           disabled={
             !title.trim() ||
             !selectedAccount ||
+            Boolean(unknownCreation) ||
+            Boolean(isSystemBot && requestNeeded && userLimitPreset < 4) ||
             hasInvalidEnabledNumber ||
             (timeLimitPreset < 3 && (!expiryDate || !expiryTime))
           }
           onClick={submit}
         >
-          Create and select
+          {say("channelWindows.newLink.create")}
         </Button>
       </div>
     </div>

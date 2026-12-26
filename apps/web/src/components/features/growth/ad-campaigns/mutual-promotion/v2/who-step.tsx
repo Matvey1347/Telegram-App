@@ -1,5 +1,6 @@
 "use client";
 
+import { channelName } from "@/lib/channel-name";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -10,6 +11,14 @@ import { canonicalTelegramUsername } from "../../../crm/crm-client-field";
 import { lastPromotion, matchPartners, promotionPartner, type Partner } from "./partners";
 import { Avatar, LabelledInput, PickRow, RowIcon, useCopy } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
+
+/** The clients the sale window starts from too, so both share one answer. */
+export const useRecentClients = (enabled = true) => useQuery({
+  queryKey: ["telegram-ad-sales", "recent-buyers"],
+  queryFn: () => telegramAdSalesApi.listAdvertisers({ page: 1, pageSize: 50 }),
+  enabled,
+  staleTime: 60_000,
+});
 
 export function WhoStep({ contact, advertiserId, plans, channels, onType, onPick, onRepeat }: {
   contact: string;
@@ -36,15 +45,11 @@ export function WhoStep({ contact, advertiserId, plans, channels, onType, onPick
   });
   const chosen = Boolean(advertiserId);
   // Nothing typed yet: the base is offered right away, the same list the sale window starts from.
-  const base = useQuery({
-    queryKey: ["telegram-ad-sales", "recent-buyers"],
-    queryFn: () => telegramAdSalesApi.listAdvertisers({ page: 1, pageSize: 50 }),
-    staleTime: 60_000,
-  });
+  const base = useRecentClients();
   const found = search.length >= 2 ? crm.data ?? [] : [];
   const partners = matchPartners(plans, typed && !chosen ? found : [...found, ...base.data?.items ?? []], chosen ? "" : typed);
   const last = typed ? null : lastPromotion(plans);
-  const titles = last?.publisherChannelIds.flatMap((id) => channels.find((channel) => channel.id === id)?.title ?? []) ?? [];
+  const titles = last?.publisherChannelIds.flatMap((id) => channelName(channels.find((channel) => channel.id === id)?.title) || []) ?? [];
   return <>
     <LabelledInput label={say("Партнёр", "Partner")} placeholder={say("@username или имя", "@username or name")} value={contact}
       onChange={(event) => onType(event.target.value)} />

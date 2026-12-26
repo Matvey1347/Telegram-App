@@ -131,7 +131,7 @@ export class TelegramMtprotoClient {
   }
 
   public async createClient(
-    { apiId, apiHash, session }: SessionParams,
+    { apiId, apiHash, session, localStandUse }: SessionParams,
     signal?: AbortSignal,
     singleRequestAttempt = false,
     handoff?: 'operator-withdrawal',
@@ -141,7 +141,7 @@ export class TelegramMtprotoClient {
       `Connecting MTProto client: apiId=${apiId} session=${session ? 'present' : 'empty'}`,
     );
     const client = await createTelegramMtprotoSession(
-      { apiId, apiHash, session },
+      { apiId, apiHash, session, localStandUse },
       signal,
       singleRequestAttempt,
       handoff,
@@ -428,6 +428,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     inviteHash?: string;
     accessOnly?: boolean;
+    sharedInviteRead?: boolean;
   }) {
     return this.channelResolution.getPublicChannelInfo(params);
   }
@@ -547,6 +548,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     onProgress?: InviteLinksProgressCallback;
     createdFrom?: Date | null;
+    sharedInviteRead?: boolean;
   }) {
     return this.inviteLinks.getAllChannelInviteLinks(params);
   }
@@ -759,6 +761,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     scheduled?: boolean;
+    allowPartial?: boolean;
   }) {
     return this.channelHistory.downloadChannelMessagesMedia(params);
   }
