@@ -210,7 +210,8 @@ export function CrmContactList({
     }
     return result;
   }, [chatPreviews, openChatIds, query.data?.items]);
-  const showContactsSkeleton = query.isLoading && !query.data;
+  // Old cards must not look like they match the newly chosen tag or group.
+  const showContactsSkeleton = query.isLoading || ((tagIds.length > 0 || segment !== "ALL") && query.isPlaceholderData);
   const downloadExport = async () => {
     if (exporting) return;
     setExporting(true);

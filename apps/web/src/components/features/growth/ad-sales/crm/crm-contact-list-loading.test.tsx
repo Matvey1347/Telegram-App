@@ -13,6 +13,24 @@ vi.mock("next/navigation", () => ({
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+it("hides clients that may not match a newly selected group until it loads", async () => {
+  let requested = false;
+  vi.spyOn(api, "get").mockImplementation(async (url, config) => {
+    if (url === "/auth/me") return { data: { workspace: { access: { role: "OWNER", isOwner: true, permissions: [] } } } } as never;
+    if (url === "/telegram-crm/contacts") {
+      if (config?.params?.segment === "TAGGED") { requested = true; return new Promise(() => {}); }
+      return { data: { items: [{ id: "old", workspaceId: "w", displayName: "Untagged client", tags: [], contactChannels: [], replySummary: {}, salesSummary: { revenueByCurrency: [], dealMembers: [] } }], availableTags: [], counts: { tagged: 0, untagged: 1 }, pagination: { totalPages: 1, totalItems: 1 } } } as never;
+    }
+    return { data: [] } as never;
+  });
+  render(<QueryClientProvider client={createAppQueryClient()}><CrmContactList view="cards" /></QueryClientProvider>);
+  expect(await screen.findByText("Untagged client")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Client segment" }));
+  fireEvent.click(screen.getByRole("option", { name: /with tags/i }));
+  await waitFor(() => expect(requested).toBe(true));
+  expect(screen.queryByText("Untagged client")).toBeNull();
+});
+
 it("shows the first clients while the next page is still loading", async () => {
   vi.spyOn(api, "get").mockImplementation(async (url, config) => {
     if (url === "/auth/me") return { data: { workspace: { access: { role: "OWNER", isOwner: true, permissions: [] } } } } as never;
