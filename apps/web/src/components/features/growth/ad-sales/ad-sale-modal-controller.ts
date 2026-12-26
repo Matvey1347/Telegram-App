@@ -40,10 +40,13 @@ import { promoContainsInviteToken } from "../ad-campaigns/promo-invite-template"
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
-/** `clientByName`: a new client may be typed by name, phone or email, not only by @username.
+/**
+ * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
  * `everyFeed`: also feeds the channel has no format for.
- * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ. */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, everyFeed = false, timeByDay = false } = {}) {
+ * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ.
+ * `ownTotal`: the window fills in the total price itself.
+ */
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, everyFeed = false, timeByDay = false, ownTotal = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -68,6 +71,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     open,
     placements,
     setPlacements,
+    ownTotal,
   });
   // prettier-ignore
   const {
@@ -86,6 +90,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     clearCurrentDraft,
     currentDraft,
     restoreDraft,
+    setCheckoutKey,
     continueDraft, deleteDraft, createNewDraft,
     showDraftPicker,
   } = useAdSaleModalSession(options, {
@@ -468,12 +473,12 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
-    postMode, setPostMode, placements, setPlacements, submissionError, pendingDrafts, draftId,
+    postMode, setPostMode, placements, setPlacements, submissionError, setSubmissionError, pendingDrafts, draftId,
     publishedPostsByPlacement, postsLoadingByPlacement, paymentAmount, networkPricing,
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,
     productsByChannelId,
     loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, deleteDraft,
-    createNewDraft, showDraftPicker, currentDraft, restoreDraft, clearCurrentDraft,
+    createNewDraft, showDraftPicker, currentDraft, setCheckoutKey, restoreDraft, clearCurrentDraft,
   };
 }
