@@ -19,6 +19,9 @@ const api = vi.hoisted(() => ({
   importData: vi.fn(),
 }));
 
+vi.mock("@consumer-finance/web/components/portability/finance-replacement-pause", () => ({
+  FINANCE_REPLACEMENT_PAUSED: false,
+}));
 vi.mock("@consumer-finance/web/components/hooks/use-finance-bot-branding", () => ({
   useFinanceBotBranding: () => ({ logoUrl: "", faviconUrl: "" }),
   applyFinanceDocumentMetadata: vi.fn(),
