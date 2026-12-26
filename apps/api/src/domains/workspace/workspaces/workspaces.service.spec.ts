@@ -5,7 +5,7 @@ describe('WorkspacesService premium emoji presentation', () => {
     const tx = { telegramInviteLinkMember: { deleteMany: jest.fn() }, workspace: { delete: jest.fn() } };
     const prisma = {
       workspaceMember: { findFirst: jest.fn().mockResolvedValue({ role: 'owner' }) },
-      $transaction: jest.fn((work) => work(tx)),
+      $transaction: jest.fn((work: (client: typeof tx) => unknown) => work(tx)),
     };
     const service = new WorkspacesService(prisma as never, {} as never);
     await service.remove('user-1', 'workspace-1');

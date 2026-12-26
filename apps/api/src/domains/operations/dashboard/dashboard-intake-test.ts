@@ -125,9 +125,10 @@ export async function readIntakeTest(
     workspaceId,
     telegramChannelId,
     joinedAt: { gte: since },
-    inviteLink: {
-      OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }],
-    },
+    OR: [
+      { inviteLinkId: null },
+      { inviteLink: { OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }] } },
+    ],
   });
   const rows: DashboardIntakeChannel[] = [];
   for (const channel of matched) {
