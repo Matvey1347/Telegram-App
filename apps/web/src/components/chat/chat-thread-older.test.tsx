@@ -145,10 +145,23 @@ it("answers the dragged scrollbar, but not a jump to the quoted message", () => 
 it("does not carry a mouse press into a later keyboard focus move", () => {
   const { onLoadOlder, history, scrollTo } = setup();
   fireEvent.pointerDown(history);
-  fireEvent.pointerUp(history);
+  const release = new Event("pointerup", { bubbles: true });
+  Object.defineProperty(release, "pointerType", { value: "mouse" });
+  fireEvent(history, release);
   fireEvent.keyDown(history, { key: "Tab" });
   scrollTo(150);
   expect(onLoadOlder).not.toHaveBeenCalled();
+});
+
+it("keeps touch scrolling active through its release so inertia can reach older messages", () => {
+  const { onLoadOlder, history, scrollTo } = setup();
+  fireEvent.touchStart(history, { touches: [{ clientY: 100 }] });
+  fireEvent.touchMove(history, { touches: [{ clientY: 80 }] });
+  const release = new Event("pointerup", { bubbles: true });
+  Object.defineProperty(release, "pointerType", { value: "touch" });
+  fireEvent(history, release);
+  scrollTo(150);
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the reader on the same message when a portion arrives above", () => {
