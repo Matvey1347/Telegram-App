@@ -184,6 +184,47 @@ describe('choosing a channel: the request', () => {
     ]);
   });
 
+  const options = async (choice: TelegramAdvertiserChannelChoiceService) =>
+    (await choice.options('user')).map((option) => [
+      option.title,
+      option.canManageInviteLinks,
+    ]);
+
+  it.each([
+    ['switched off', { isActive: false }],
+    ['not connected', { status: 'error' as const }],
+    ['signed out', { sessionEncrypted: null }],
+  ])(
+    'an account that is %s opens no list and gives no links',
+    async (_, data) => {
+      const mine = await account(me);
+      await seen(mine, '701');
+      const own = as('mtproto.manageOwn');
+      expect(await options(own)).toEqual([['Channel 701', true]]);
+      await db.telegramUserAccountIntegration.update({
+        where: { id: mine },
+        data,
+      });
+      expect(await options(own)).toEqual([]);
+      const dima = await client();
+      const { id } = await add(dima, 't.me/+Closed');
+      await expect(
+        own.choose('user', dima, id, await idOf('701')),
+      ).rejects.toThrow('Placement channel not found');
+      // Who manages every account still sees it, without a promise of links.
+      expect(await options(all())).toEqual([['Channel 701', false]]);
+    },
+  );
+
+  it('counts only the rights of the accounts the person manages', async () => {
+    await seen(await account(me), '801', 'MTPROTO', false);
+    await seen(await account(), '801');
+    expect(await options(as('mtproto.manageOwn'))).toEqual([
+      ['Channel 801', false],
+    ]);
+    expect(await options(all())).toEqual([['Channel 801', true]]);
+  });
+
   it('tells the access of the chosen channel and forgets it when taken back', async () => {
     await seen(await account(), '201');
     const dima = await client();
