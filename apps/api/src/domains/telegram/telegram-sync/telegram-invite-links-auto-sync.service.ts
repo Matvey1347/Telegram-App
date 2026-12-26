@@ -15,10 +15,15 @@ import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtp
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
 import { TelegramInviteAttributionService } from '../telegram-channels/telegram-invite-attribution.service';
 import { remoteInviteLinkPayload } from '../telegram-channels/telegram-invite-remote-payload';
+import { addLinksOfOtherAdmins } from '../telegram-channels/telegram-invite-read-union';
 import { TelegramInviteMembershipService } from '../telegram-channels/telegram-invite-membership.service';
 
 type InviteAttributionMaps = ReturnType<
   TelegramInviteAttributionService['buildInviteAttributionMaps']
+>;
+
+type InviteReader = Awaited<
+  ReturnType<TelegramChannelAccessService['connectedAccount']>
 >;
 
 /**
@@ -43,7 +48,6 @@ export async function inviteLinkAutoSyncChannelWhere(
       workspaceId,
       isActive: true,
       status: TelegramUserAccountStatus.connected,
-      mtprotoPublishingEnabled: false,
       sessionEncrypted: { not: null },
       sessionIv: { not: null },
       sessionAuthTag: { not: null },
@@ -72,8 +76,8 @@ export async function inviteLinkAutoSyncChannelWhere(
  * insert that leaves a concurrently created row untouched: counters,
  * revocation and history of known links stay with the daily full sync and the
  * campaign/VP flows, so this frequent run writes nothing when nothing is new.
- * The account is chosen from stored access records, without a live access
- * check whose deadline could cancel a shared publishing transport.
+ * Accounts come from stored access records: the channel owner reads first, and
+ * without a complete owner read the other administrators are read as well.
  */
 @Injectable()
 export class TelegramInviteLinksAutoSyncService {
@@ -150,28 +154,57 @@ export class TelegramInviteLinksAutoSyncService {
           workspaceId,
           channel.id,
           TelegramChannelDataType.INVITE_LINKS,
-          { excludePublishingAccounts: true },
         );
-        // Never fall back to a posting account the invite selector rejected.
         if (!accountId) throw new Error('No invite-capable account.');
-        if (this.budget.deferred(accountId)) {
-          counts.deferred += 1;
-          continue;
+        let remote: TelegramInviteLinksResult = {
+          scope: 'PARTIAL_ADMINS',
+          expectedTotalLinks: null,
+          admins: [],
+          links: [],
+          warnings: [],
+        };
+        let reader: InviteReader | null = null;
+        let failure: unknown;
+        let limited = this.budget.deferred(accountId);
+        if (!limited) {
+          try {
+            const account = await this.access.connectedAccount(
+              workspaceId,
+              channel.id,
+              accountId,
+            );
+            await this.budget.pace();
+            remote = await this.mtprotoClient.getAllChannelInviteLinks({
+              ...this.access.accountCredentials(account),
+              channel: this.access.mtprotoChannelReference(channel),
+              createdFrom: channel.inviteLinksSyncFrom,
+              sharedInviteRead: true,
+            });
+            limited = this.budget.recordFloodWait(accountId, ...remote.warnings);
+            if (!limited) reader = account;
+          } catch (error) {
+            this.budget.recordFloodWait(accountId, error);
+            failure = error;
+          }
         }
-        const account = await this.access.connectedAccount(
-          workspaceId,
-          channel.id,
-          accountId,
+        // Without a complete owner read every other administrator is asked too.
+        const other = await addLinksOfOtherAdmins(
+          {
+            sources: this.access,
+            access: this.access,
+            telegram: this.mtprotoClient,
+          },
+          {
+            workspaceId,
+            channelId: channel.id,
+            accountId,
+            channel: this.access.mtprotoChannelReference(channel),
+            createdFrom: channel.inviteLinksSyncFrom,
+            remote,
+            budget: this.budget,
+          },
         );
-        if (account.mtprotoPublishingEnabled !== false) {
-          throw new Error('Invite sync cannot use a publishing account.');
-        }
-        await this.budget.pace();
-        const remote = await this.mtprotoClient.getAllChannelInviteLinks({
-          ...this.access.accountCredentials(account),
-          channel: this.access.mtprotoChannelReference(channel),
-          createdFrom: channel.inviteLinksSyncFrom,
-        });
+        if (failure && !other) throw failure;
         counts.imported += await this.insertMissing(
           workspaceId,
           channel.id,
@@ -179,26 +212,32 @@ export class TelegramInviteLinksAutoSyncService {
           () =>
             (maps ??= this.attribution.buildInviteAttributionMaps(workspaceId)),
         );
-        await this.recordMembership(workspaceId, channel, account, accountId);
-        if (remote.scope === 'ALL_ADMINS') {
-          counts.complete += 1;
-          settled = true;
-        } else if (this.budget.recordFloodWait(accountId, ...remote.warnings)) {
+        reader ??= other;
+        if (!reader) {
           // Cut short by a rate limit: links found are kept, the rest waits.
           counts.deferred += 1;
         } else {
-          // Links found are kept, but the channel's coverage was incomplete.
-          counts.partial += 1;
+          await this.recordMembership(workspaceId, channel, reader);
           settled = true;
-          this.logger.warn(
-            `Invite-link discovery read only part of channel=${channel.id}: ${remote.warnings.length} warnings`,
-          );
+          if (remote.scope === 'ALL_ADMINS') {
+            counts.complete += 1;
+          } else {
+            // Links found are kept, but the channel's coverage was incomplete.
+            counts.partial += 1;
+            this.logger.warn(
+              `Invite-link discovery read only part of channel=${channel.id}: ${remote.warnings.length} warnings`,
+            );
+          }
         }
       } catch (error) {
         // A FLOOD_WAIT defers the account's channels until the wait is over.
         const limited =
           accountId !== undefined &&
-          this.budget.recordFloodWait(accountId, error);
+          (this.budget.recordFloodWait(accountId, error) ||
+            (error instanceof Error &&
+              /already in progress|temporarily unavailable after timeout/.test(
+                error.message,
+              )));
         counts[limited ? 'deferred' : 'failed'] += 1;
         settled = !limited;
         this.logger.warn(
@@ -264,8 +303,7 @@ export class TelegramInviteLinksAutoSyncService {
       id: string;
       inviteMembershipLastEventId: bigint | null;
     },
-    account: Parameters<TelegramChannelAccessService['accountCredentials']>[0],
-    accountId: string,
+    account: InviteReader,
   ) {
     try {
       await this.budget.pace();
@@ -291,7 +329,7 @@ export class TelegramInviteLinksAutoSyncService {
         });
       }
     } catch (error) {
-      this.budget.recordFloodWait(accountId, error);
+      this.budget.recordFloodWait(account.id, error);
       this.logger.warn(
         `Invite membership read failed for channel=${channel.id}: ${sanitizeOperationalError(error, 'unknown error')}`,
       );

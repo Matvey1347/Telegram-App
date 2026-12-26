@@ -382,8 +382,15 @@ export class TelegramSourceAccessService {
             source.permissions.canViewStats),
       )
       .sort(
-        (left, right) =>
-          this.scoreSource(right, dataType) - this.scoreSource(left, dataType),
+        (left, right) => {
+          if (dataType === TelegramChannelDataType.INVITE_LINKS) {
+            const owner = Number(right.role === TelegramChannelSourceRole.OWNER) - Number(left.role === TelegramChannelSourceRole.OWNER);
+            if (owner) return owner;
+            const publishing = Number(left.mtprotoPublishingEnabled) - Number(right.mtprotoPublishingEnabled);
+            if (publishing) return publishing;
+          }
+          return this.scoreSource(right, dataType) - this.scoreSource(left, dataType);
+        },
       )[0];
   }
 

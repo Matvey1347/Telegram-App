@@ -427,6 +427,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     inviteHash?: string;
     accessOnly?: boolean;
+    sharedInviteRead?: boolean;
   }) {
     return this.channelResolution.getPublicChannelInfo(params);
   }
@@ -546,6 +547,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     onProgress?: InviteLinksProgressCallback;
     createdFrom?: Date | null;
+    sharedInviteRead?: boolean;
   }) {
     return this.inviteLinks.getAllChannelInviteLinks(params);
   }

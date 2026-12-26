@@ -21,6 +21,7 @@ import { TelegramInviteHistoryService } from './telegram-invite-history.service'
 import { TelegramInvitePersistenceService } from './telegram-invite-persistence.service';
 import { remoteInviteLinkPayload } from './telegram-invite-remote-payload';
 import { loadTrackedPromotionLinks } from './telegram-invite-tracked-promotions';
+import { inviteReadStopped, mergeInviteObservation } from './telegram-invite-read-union';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 
 @Injectable()
@@ -105,6 +106,7 @@ export class TelegramInviteSyncService {
             } : {}),
             ...(params.link.usageObserved === false ? { joinedCount: undefined } : {}),
             ...(params.link.requestedObserved === false ? { requestedCount: undefined } : {}),
+            ...(params.link.revokedObserved === false ? { isRevoked: undefined } : {}),
           },
         },
       );
@@ -311,6 +313,9 @@ export class TelegramInviteSyncService {
         id: { not: params.account.id } },
     });
     let incompleteCount = 0;
+    const listed = new Map(params.remote.links.map((link) => [link.url, link]));
+    // A limited or stalled account gets no further requests in this pass.
+    const primaryStopped = inviteReadStopped(params.remote.warnings);
     for (const stored of tracked) {
       const { url } = stored;
       const knownInvite = stored.creatorTelegramUserId ? {
@@ -327,21 +332,15 @@ export class TelegramInviteSyncService {
           const result = await this.mtprotoClient.getChannelInviteLink({
             ...this.telegramChannelAccessService.accountCredentials(account),
             channel: params.channelReference, inviteLink: url, preferLivePending: true,
-            knownInvite,
+            knownInvite, sharedInviteRead: true,
           });
-          detail = {
-            ...result,
-            ...(result.usageObserved === false && detail?.usageObserved !== false && detail
-              ? { usage: detail.usage, usageObserved: true } : {}),
-            ...(result.requestedObserved === false && detail?.requestedObserved !== false && detail
-              ? { requested: detail.requested, requestedObserved: true } : {}),
-          };
+          detail = detail ? mergeInviteObservation(result, detail) : result;
           return detail.usageObserved !== false && detail.requestedObserved !== false;
         } catch {
           return false;
         }
       };
-      if (!await read(params.account)) {
+      if (primaryStopped || !await read(params.account)) {
         const accounts = await (alternatives ??= loadAlternatives());
         const ordered = [...accounts].sort((a, b) =>
           Number(b.telegramUserId === stored.creatorTelegramUserId) -
@@ -350,6 +349,9 @@ export class TelegramInviteSyncService {
           if (await read(account)) break;
         }
       }
+      // The list read moments ago already holds counters the exact read missed.
+      const row = listed.get(url);
+      if (row) detail = mergeInviteObservation(detail, row);
       if (!detail || detail.usageObserved === false || detail.requestedObserved === false) incompleteCount += 1;
       if (!detail) {
         const unavailable = {
