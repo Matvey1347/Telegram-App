@@ -81,6 +81,7 @@ export type AdSaleModalProps = {
       telegramPostId?: string | null;
       /** The buying client's link a leads deal advertises. */
       advertiserLinkId?: string;
+      promoId?: string;
       managedPostDraft?: PlacementManagedPostDraft | null;
       postPlan?: TelegramAdPlacementPostPlan;
       inviteLinkUrl?: string;

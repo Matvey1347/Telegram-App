@@ -34,6 +34,12 @@ describe("Ad Sale draft normalization", () => {
     expect(normalized?.placements[0]?.time).toBe("09:05");
   });
 
+  it("takes the days of an older draft from its range, and keeps a draft without any day so", () => {
+    const placementDateRange = { from: "2026-08-26", to: "2026-08-27" };
+    expect(normalizeAdSaleModalDraft({ ...baseDraft, placementDateRange })?.placementDates).toEqual(["2026-08-26", "2026-08-27"]);
+    expect(normalizeAdSaleModalDraft({ ...baseDraft, placementDateRange, placementDates: [] })?.placementDates).toEqual([]);
+  });
+
   it("round-trips the explicit cash receipt date separately from placement dates", () => {
     const normalized = normalizeAdSaleModalDraft({ ...baseDraft, paymentDate: "2026-08-01", paymentTime: "09:45" });
     expect(normalized).toMatchObject({
