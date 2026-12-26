@@ -148,7 +148,7 @@ export function CampaignInviteLinkHistoryModal({
                           <span
                             className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${drawdownClass(link.summary.drawdownPercent)}`}
                           >
-                            drop {formatPercent(link.summary.drawdownPercent)}
+                            {t("drop")} {formatPercent(link.summary.drawdownPercent)}
                           </span>
                         ) : null}
                       </button>

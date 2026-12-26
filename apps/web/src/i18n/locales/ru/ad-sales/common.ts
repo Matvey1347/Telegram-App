@@ -1,6 +1,9 @@
 import type en from "@/i18n/locales/en/ad-sales/common";
 
 const messages = {
+  "ads.hypothesis_history": "Динамика ссылок гипотезы",
+  "ads.hypothesis_history_subtitle": "Подписки и заявки по связанным кампаниям после каждой синхронизации.",
+  "ads.hypothesis_history_error": "Не удалось загрузить динамику гипотезы.",
   "ads.campaign_history": "Динамика ссылок кампании",
   "ads.history_loading": "Загрузка истории кампании…",
   "ads.history_error": "Не удалось загрузить историю кампании.",

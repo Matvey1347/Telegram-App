@@ -1,6 +1,9 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
+  "ads.hypothesis_history": "Hypothesis invite-link trend",
+  "ads.hypothesis_history_subtitle": "Aggregate joined and pending requests across all linked campaigns after each sync.",
+  "ads.hypothesis_history_error": "Failed to load hypothesis trend.",
   "ads.campaign_history": "Campaign invite-link trend",
   "ads.history_loading": "Loading campaign history…",
   "ads.history_error": "Failed to load campaign history.",

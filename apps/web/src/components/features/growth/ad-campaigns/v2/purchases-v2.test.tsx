@@ -7,6 +7,8 @@ import { PurchaseRows } from "./purchase-rows";
 import { PurchasesHeader } from "./purchases-header";
 import { HypothesesSection } from "../ads-workspace-hypotheses";
 
+vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
+
 const run = Math.random().toString(36).slice(2, 8);
 const title = `Campaign ${run}`;
 const campaign = {
@@ -26,6 +28,31 @@ describe("v2 purchases", () => {
     for (const label of ["Spend", "Attributed", "Per request", "Per subscriber", "Unsubscribed"]) {
       expect(table.getByRole("columnheader", { name: label })).toBeVisible();
     }
+  });
+
+  it("does not calculate hypothesis subscriber cost from incomplete counts", () => {
+    const hypothesis = { id: "h", name: "Partial", campaignsCount: 1,
+      summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 10, totalPendingSubscribers: 0, totalAttributedSubscribers: 10, avgCpa: null, kpiStatus: "unknown" } };
+    renderWithProviders(<HypothesesSection hypotheses={[hypothesis as never]} loading={false} error={null}
+      moneySettings={{ primaryCurrency: "USD", currencyDisplayMode: "code" } as never}
+      onEdit={vi.fn()} onDelete={vi.fn()} onOpenCampaigns={vi.fn()} onOpenHistory={vi.fn()} onToggleExclude={vi.fn()} />);
+    expect(screen.queryByText("5 USD")).not.toBeInTheDocument();
+  });
+
+  it("opens hypothesis history on the row but keeps the campaigns control separate", async () => {
+    const hypothesis = { id: "h", name: "Hypothesis row", campaignsCount: 1,
+      summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 10, totalPendingSubscribers: 0, totalAttributedSubscribers: 10, avgCpa: 5, kpiStatus: "good" } };
+    const onOpenHistory = vi.fn();
+    const onOpenCampaigns = vi.fn();
+    renderWithProviders(<HypothesesSection hypotheses={[hypothesis as never]} loading={false} error={null}
+      moneySettings={{ primaryCurrency: "USD", currencyDisplayMode: "code" } as never}
+      onEdit={vi.fn()} onDelete={vi.fn()} onOpenCampaigns={onOpenCampaigns} onOpenHistory={onOpenHistory} onToggleExclude={vi.fn()} />);
+    await userEvent.click(screen.getByText("50 USD"));
+    expect(onOpenHistory).toHaveBeenCalledWith(hypothesis);
+    onOpenHistory.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: /Campaigns 1/ }));
+    expect(onOpenCampaigns).toHaveBeenCalledWith(hypothesis);
+    expect(onOpenHistory).not.toHaveBeenCalled();
   });
   it("opens analytics from a compact table row", async () => {
     renderWithProviders(<PurchaseRows campaigns={[campaign]} />);

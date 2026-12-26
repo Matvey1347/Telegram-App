@@ -1,6 +1,6 @@
 "use client";
 
-import { EyeOff, Pencil, Trash2, TrendingUp } from "lucide-react";
+import { EyeOff, Pencil, Trash2 } from "lucide-react";
 import {
   CardActionsMenu,
   CardMenuAction,
@@ -9,13 +9,11 @@ import type { AdHypothesis } from "@/lib/api";
 
 export function AdHypothesisRowActions({
   hypothesis,
-  onOpenHistory,
   onEdit,
   onToggleExclude,
   onDelete,
 }: {
   hypothesis: AdHypothesis;
-  onOpenHistory: (hypothesis: AdHypothesis) => void;
   onEdit: (hypothesis: AdHypothesis) => void;
   onToggleExclude: (
     hypothesis: AdHypothesis,
@@ -23,14 +21,10 @@ export function AdHypothesisRowActions({
   ) => void;
   onDelete: (hypothesis: AdHypothesis) => void;
 }) {
+  if (hypothesis.isSystem) return null;
   return (
     <CardActionsMenu label={`Actions for ${hypothesis.name}`}>
-      <CardMenuAction
-        label="Open trend"
-        icon={<TrendingUp size={16} />}
-        onClick={() => onOpenHistory(hypothesis)}
-      />
-      {hypothesis.isSystem ? null : (
+      {
         <>
           <CardMenuAction
             label="Edit hypothesis"
@@ -58,7 +52,7 @@ export function AdHypothesisRowActions({
             onClick={() => onDelete(hypothesis)}
           />
         </>
-      )}
+      }
     </CardActionsMenu>
   );
 }

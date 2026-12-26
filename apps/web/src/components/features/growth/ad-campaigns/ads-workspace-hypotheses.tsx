@@ -26,7 +26,12 @@ import {
   campaignAttributedCount,
 } from "./ads-workspace-campaign-summary";
 import { displayCampaignTitleWithDate } from "./campaign-display-title";
-import { compactCampaignRowClass, compactCampaignTableClass, isInteractiveClickTarget } from "./campaign-list-presentation";
+import { CampaignListTable, campaignTableRowClass, compactCampaignRowClass, compactCampaignTableClass, isInteractiveClickTarget } from "./campaign-list-presentation";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { CampaignPerformanceCard, CampaignPerformanceMetrics } from "./campaign-performance-card";
+import { KpiStatusBadge } from "./campaign-kpi-status-badge";
+import { kpiMetricTextClass } from "./campaign-performance-metrics";
+import { ClassicHypothesisRowActions } from "./classic-hypothesis-row-actions";
 import { useCampaignText } from "./use-campaign-text";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { SourceChip } from "./ads-workspace-source-chip";
@@ -86,7 +91,7 @@ function MemberChip({
     </a>
   );
 }
-export function HypothesesSection({
+function CompactHypothesesSection({
   hypotheses,
   loading,
   error,
@@ -137,10 +142,12 @@ export function HypothesesSection({
               const currency = summary?.displayCurrency ?? moneySettings.primaryCurrency;
               const spend = summary?.totalSpendDisplay ?? (summary?.displaySpendByCurrency ? null : summary?.totalSpend);
               const joined = summary?.totalJoinedSubscribers;
+              const cpa = summary?.displaySpendByCurrency ? summary.avgCpaDisplay : summary?.avgCpaDisplay ?? summary?.avgCpa;
+              const tone = { good: "text-emerald-600", acceptable: "text-yellow-600", bad: "text-red-600", unknown: "" }[summary?.kpiStatus ?? "unknown"];
               return <tr key={hypothesis.id} className={`${compactCampaignRowClass} cursor-pointer`}
                 onClick={(event) => { if (!isInteractiveClickTarget(event.target)) onOpenHistory(hypothesis); }}>
                 <th scope="row" className="min-w-60 text-left">
-                  <div className="flex items-center gap-3"><AdHypothesisAvatar hypothesis={hypothesis} />
+                  <div className="flex items-center gap-3"><AdHypothesisAvatar hypothesis={hypothesis} compactTable />
                     <div className="min-w-0"><button type="button" className="font-semibold hover:underline focus-visible:outline" onClick={() => onOpenHistory(hypothesis)}>{hypothesis.name}</button>
                       {!hypothesis.isSystem && <button type="button" className="ml-2 text-xs text-neutral-500 hover:underline" onClick={() => onOpenCampaigns(hypothesis)}>{t("Campaigns")} {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</button>}
                       {hypothesis.isSystem && <span className="ml-2 text-xs text-neutral-500">{t("Campaigns")} {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</span>}
@@ -151,10 +158,10 @@ export function HypothesesSection({
                 </th>
                 <td>{summary?.displaySpendByCurrency ? summary.displaySpendByCurrency.map((money) => <div key={money.currency}><DisplayMoneyAmount money={money} compact={false} /></div>) : <NativeMoney amount={spend} currency={currency} displayMode={moneySettings.currencyDisplayMode} />}</td>
                 <td><div>{t("Pending")} <strong>{formatMetric(summary?.totalPendingSubscribers)}</strong></div><div>{t("Joined")} <strong>{formatMetric(joined)}</strong></div></td>
-                <td><NativeMoney amount={summary?.displaySpendByCurrency ? summary.avgCpaDisplay : summary?.avgCpaDisplay ?? summary?.avgCpa} currency={currency} displayMode={moneySettings.currencyDisplayMode} /></td>
-                <td><NativeMoney amount={spend != null && joined ? spend / joined : null} currency={currency} displayMode={moneySettings.currencyDisplayMode} /></td>
+                <td className={tone}><NativeMoney amount={cpa} currency={currency} displayMode={moneySettings.currencyDisplayMode} /></td>
+                <td><NativeMoney amount={cpa != null && spend != null && joined ? spend / joined : null} currency={currency} displayMode={moneySettings.currencyDisplayMode} /></td>
                 <td>—</td>
-                <td><AdHypothesisRowActions hypothesis={hypothesis} onOpenHistory={onOpenHistory} onEdit={onEdit} onToggleExclude={onToggleExclude} onDelete={onDelete} /></td>
+                <td><AdHypothesisRowActions hypothesis={hypothesis} onEdit={onEdit} onToggleExclude={onToggleExclude} onDelete={onDelete} /></td>
               </tr>;
             })}</tbody>
           </table>
@@ -163,6 +170,213 @@ export function HypothesesSection({
     </>
   );
 }
+
+export function HypothesesSection({
+  hypotheses,
+  loading,
+  error,
+  moneySettings,
+  onEdit,
+  onDelete,
+  onOpenCampaigns,
+  onOpenHistory,
+  onToggleExclude,
+}: {
+  hypotheses: AdHypothesis[];
+  loading: boolean;
+  error: unknown;
+  moneySettings: CampaignMoneySettings;
+  onEdit: (hypothesis: AdHypothesis) => void;
+  onDelete: (hypothesis: AdHypothesis) => void;
+  onOpenCampaigns: (hypothesis: AdHypothesis) => void;
+  onOpenHistory: (hypothesis: AdHypothesis) => void;
+  onToggleExclude: (
+    hypothesis: AdHypothesis,
+    excludeFromAnalytics: boolean,
+  ) => void;
+}) {
+  const isV2 = useIsV2();
+  if (isV2) return <CompactHypothesesSection hypotheses={hypotheses} loading={loading} error={error} moneySettings={moneySettings} onEdit={onEdit} onDelete={onDelete} onOpenCampaigns={onOpenCampaigns} onOpenHistory={onOpenHistory} onToggleExclude={onToggleExclude} />;
+  return (
+    <>
+      {loading ? <LoadingState /> : null}
+      {error ? (
+        <ErrorState text="Failed to load hypotheses." />
+      ) : null}
+      {!loading && !error && !hypotheses.length ? (
+        <EmptyState text="No hypotheses yet." />
+      ) : null}
+      {hypotheses.length ? (
+        <CampaignListTable tableClassName="w-full min-w-[880px] table-fixed text-left text-sm">
+            <thead className="bg-slate-950 text-xs uppercase text-neutral-400">
+              <tr>
+                <th className="w-[52%] px-4 py-3 font-medium">Hypothesis</th>
+                <th className="w-[38%] px-4 py-3 font-medium">Performance</th>
+                <th className="w-[10%] px-4 py-3 text-right font-medium">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-800">
+              {hypotheses.map((hypothesis, index) => (
+                <tr
+                  key={hypothesis.id}
+                  className={campaignTableRowClass(index)}
+                >
+                  <td className="px-4 py-4">
+                    <div className="space-y-3">
+                      <div className="flex items-start gap-3">
+                        <AdHypothesisAvatar hypothesis={hypothesis} />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-white">
+                            {hypothesis.name}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            {hypothesis.isSystem ? (
+                              <span className="rounded-full border border-cyan-700/80 bg-cyan-950/40 px-2 py-0.5 text-xs font-medium text-cyan-200">
+                                System
+                              </span>
+                            ) : null}
+                            {hypothesis.assignedMember ? (
+                              <MemberChip member={hypothesis.assignedMember} />
+                            ) : null}
+                            {hypothesis.telegramChannel ? (
+                              <SourceChip
+                                source={hypothesis.telegramChannel}
+                                compact
+                              />
+                            ) : null}
+                            {hypothesis.isSystem ? (
+                              <span className="inline-flex items-center rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300">
+                                Campaigns{" "}
+                                {formatMetric(
+                                  hypothesis.summary?.campaignsCount ??
+                                    hypothesis.campaignsCount,
+                                )}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onOpenCampaigns(hypothesis)}
+                                className="inline-flex items-center rounded-full border border-blue-700 px-2 py-0.5 text-xs text-blue-200 transition-colors hover:border-blue-500 hover:text-white"
+                              >
+                                Campaigns{" "}
+                                {formatMetric(
+                                  hypothesis.summary?.campaignsCount ??
+                                    hypothesis.campaignsCount,
+                                )}
+                              </button>
+                            )}
+                          </div>
+                          {hypothesis.description ? (
+                            <p className="mt-2 line-clamp-2 text-xs text-slate-500">
+                              {hypothesis.description}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-4 py-4">
+                    <CampaignPerformanceCard status={hypothesis.summary?.kpiStatus}>
+                      <CampaignPerformanceMetrics>
+                        <div>
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
+                            Spend
+                          </p>
+                          {hypothesis.summary?.displaySpendByCurrency
+                            ? hypothesis.summary.displaySpendByCurrency.map((money) => (
+                                <div key={money.currency} className="font-semibold leading-snug text-white">
+                                  <DisplayMoneyAmount money={money} compact={false} />
+                                </div>
+                              ))
+                            : <NativeMoney
+                            amount={
+                              hypothesis.summary?.totalSpendDisplay ??
+                              hypothesis.summary?.totalSpend
+                            }
+                            currency={
+                              hypothesis.summary?.displayCurrency ??
+                              moneySettings.primaryCurrency
+                            }
+                            displayMode={moneySettings.currencyDisplayMode}
+                            className="font-semibold leading-snug text-white"
+                          />}
+                        </div>
+                        <div>
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
+                            Attributed
+                          </p>
+                          <p
+                            className={`font-semibold leading-snug ${kpiMetricTextClass(hypothesis.summary?.kpiStatus)}`}
+                          >
+                            {formatMetric(
+                              hypothesis.summary?.totalAttributedSubscribers,
+                            )}
+                          </p>
+                          <div className="mt-0.5 space-y-0.5 text-[11px] leading-snug text-slate-500">
+                            <p>
+                              Joined{" "}
+                              {formatMetric(
+                                hypothesis.summary?.totalJoinedSubscribers,
+                              )}
+                            </p>
+                            {Number(
+                              hypothesis.summary?.totalPendingSubscribers ?? 0,
+                            ) > 0 ? (
+                              <p>
+                                Pending{" "}
+                                {formatMetric(
+                                  hypothesis.summary?.totalPendingSubscribers,
+                                )}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div>
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
+                            CPA
+                          </p>
+                          <NativeMoney
+                            amount={
+                              hypothesis.summary?.displaySpendByCurrency
+                                ? hypothesis.summary.avgCpaDisplay
+                                : hypothesis.summary?.avgCpaDisplay ?? hypothesis.summary?.avgCpa
+                            }
+                            currency={
+                              hypothesis.summary?.displayCurrency ??
+                              moneySettings.primaryCurrency
+                            }
+                            displayMode={moneySettings.currencyDisplayMode}
+                            className={`font-semibold leading-snug ${kpiMetricTextClass(hypothesis.summary?.kpiStatus)}`}
+                          />
+                        </div>
+                      </CampaignPerformanceMetrics>
+                      <div className="mt-2">
+                        <KpiStatusBadge status={hypothesis.summary?.kpiStatus} />
+                      </div>
+                    </CampaignPerformanceCard>
+                  </td>
+                  <td className="px-4 py-4">
+                    <div className="flex justify-end">
+                      <ClassicHypothesisRowActions
+                        hypothesis={hypothesis}
+                        onOpenHistory={onOpenHistory}
+                        onEdit={onEdit}
+                        onToggleExclude={onToggleExclude}
+                        onDelete={onDelete}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+        </CampaignListTable>
+      ) : null}
+    </>
+  );
+}
+
 
 export function HypothesisCampaignsModal({
   hypothesis,
@@ -220,6 +434,8 @@ export function HypothesisInviteLinkHistoryModal({
   hypothesis: AdHypothesis | null;
   onClose: () => void;
 }) {
+  const i18n = useOptionalI18n();
+  const t = useCampaignText();
   const [previewLink, setPreviewLink] = useState<TelegramInviteLink | null>(
     null,
   );
@@ -234,29 +450,29 @@ export function HypothesisInviteLinkHistoryModal({
     <Modal
       open={Boolean(hypothesis)}
       onClose={onClose}
-      title={hypothesis ? `${hypothesis.name} trend` : "Hypothesis trend"}
+      title={hypothesis?.name ?? i18n?.t("ads.hypothesis_history") ?? "Hypothesis invite-link trend"}
       size="xl"
     >
       {historyQuery.isLoading ? <LoadingState /> : null}
       {historyQuery.error ? (
-        <ErrorState text="Failed to load hypothesis trend." onRetry={() => void historyQuery.refetch()} />
+        <ErrorState text={i18n?.t("ads.hypothesis_history_error") ?? "Failed to load hypothesis trend."} onRetry={() => void historyQuery.refetch()} />
       ) : null}
       {history ? (
         <div className="space-y-4">
           <InviteLinkHistoryPanel
-            title="Hypothesis invite-link trend"
-            subtitle="Aggregate joined and pending requests across all linked campaigns after each sync."
+            title={i18n?.t("ads.hypothesis_history") ?? "Hypothesis invite-link trend"}
+            subtitle={i18n?.t("ads.hypothesis_history_subtitle") ?? "Aggregate joined and pending requests across all linked campaigns after each sync."}
             points={history.points}
             summary={history.summary}
           />
-          <div className="rounded-lg border border-slate-800 bg-slate-900/20 p-4">
+          <div>
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-300">
-                Invite links breakdown
+                {t("Invite links breakdown")}
               </h3>
               <span className="text-xs text-slate-500">
-                {formatMetric(history.summary.campaignsCount)} campaigns ·{" "}
-                {formatMetric(history.summary.inviteLinksCount)} links
+                {formatMetric(history.summary.campaignsCount)} {t("Campaigns")} ·{" "}
+                {formatMetric(history.summary.inviteLinksCount)} {t("links")}
               </span>
             </div>
             <div className="space-y-2">
@@ -273,17 +489,17 @@ export function HypothesisInviteLinkHistoryModal({
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                       <p>
-                        current {formatMetric(link.summary.currentJoinedCount)}{" "}
-                        / peak {formatMetric(link.summary.peakJoinedCount)}
+                        {t("current")} {formatMetric(link.summary.currentJoinedCount)}{" "}
+                        / {t("peak")} {formatMetric(link.summary.peakJoinedCount)}
                       </p>
                       <p>
-                        pending{" "}
+                        {t("Pending")}{" "}
                         {formatMetric(link.summary.currentRequestedCount)}
                       </p>
                     </div>
                   </div>
                   <span className="rounded-full border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-200">
-                    drop {formatMetric(link.summary.drawdownPercent, 1)}%
+                    {t("drop")} {formatMetric(link.summary.drawdownPercent, 1)}%
                   </span>
                 </button>
               ))}
