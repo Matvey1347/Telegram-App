@@ -42,6 +42,8 @@ type IconPickerProps = {
   ariaLabel?: string;
   className?: string;
   iconClassName?: string;
+  avatarFallbackLabel?: string;
+  transparentAvatarFallback?: boolean;
   compact?: boolean;
   bare?: boolean;
   disabled?: boolean;
@@ -69,6 +71,8 @@ export function IconPicker({
   ariaLabel,
   className = "",
   iconClassName = "",
+  avatarFallbackLabel,
+  transparentAvatarFallback = false,
   compact = false,
   bare = false,
   disabled = false,
@@ -311,7 +315,8 @@ export function IconPicker({
         {triggerContent ?? (currentIcon ? (
           <IconAvatar
             icon={currentIcon}
-            label={currentIcon.name ?? undefined}
+            label={avatarFallbackLabel ?? currentIcon.name ?? undefined}
+            transparentFallback={transparentAvatarFallback}
             size={compact ? "sm" : "xs"}
             bordered={!(compact || bare)}
             className={`${bare ? "!h-5 !w-5 !bg-transparent !border-0 !rounded-none !text-base" : ""} ${iconClassName}`}

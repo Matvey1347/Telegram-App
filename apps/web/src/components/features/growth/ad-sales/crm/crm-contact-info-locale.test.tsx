@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import type { CrmContactDetail } from "@telegram-system/shared";
+import { authKeys } from "@/lib/query-keys";
 import { api } from "@/lib/http/api-client";
+import adSalesRu from "@/i18n/locales/ru/ad-sales/common";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import { CrmContactActionModal } from "./crm-contact-action-modal";
@@ -63,16 +65,18 @@ const contact: CrmContactDetail = {
 
 const originalAdapter = api.defaults.adapter;
 afterEach(() => { api.defaults.adapter = originalAdapter; });
-function openContact(value: CrmContactDetail) {
+function openContact(value: CrmContactDetail, preparations: unknown[] = []) {
   api.defaults.adapter = async (config) => {
     const url = config.url ?? "";
-    const data = url.includes("/telegram-crm/contacts/") ? value
+    const data = url.includes("/lead-discovery/contacts/") ? { items: preparations, hasMore: false }
+      : url.includes("/telegram-crm/contacts/") ? value
       : url.includes("/auth/me") ? { user: { id: "user-1" }, workspace: { id: "workspace-1", access: { isOwner: true, permissionKeys: [] } } }
       : [];
     return { data, status: 200, statusText: "OK", headers: {}, config };
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<I18nProvider initialLocale="ru"><QueryClientProvider client={client}><ToastProvider>
+  client.setQueryData(authKeys.me(), { user: { id: "user-1" }, workspace: { id: "workspace-1", access: { isOwner: true, permissionKeys: [] } } });
+  render(<I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": adSalesRu }}><QueryClientProvider client={client}><ToastProvider>
     <CrmContactActionModal contactId="contact-1" action="info" onClose={() => {}} />
   </ToastProvider></QueryClientProvider></I18nProvider>);
 }
@@ -101,4 +105,28 @@ it("shows the empty contact form in Russian", async () => {
   expect(screen.getByLabelText("Телефон")).toHaveValue("");
   expect(screen.getByRole("button", { name: "Добавить" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Аватар контакта" })).toHaveTextContent("A");
+});
+
+
+it("preserves the contact photo and shows the same fallback when it fails", async () => {
+  openContact({ ...contact, avatarIconId: "icon-1", avatarPresentation: { type: "image", id: "icon-1", url: "https://cdn.example/avatar.jpg" } });
+  const avatar = await screen.findByRole("button", { name: "Аватар контакта" });
+  const photo = avatar.querySelector("img");
+  expect(photo).toHaveClass("h-7", "w-7", "rounded-md");
+  fireEvent.error(photo!);
+  expect(avatar).toHaveTextContent("A");
+  expect(avatar.firstElementChild).toHaveClass("h-7", "w-7", "!bg-transparent");
+});
+
+it("shows the empty acquisition sources in Russian", async () => {
+  openContact(contact);
+  fireEvent.click(await screen.findByRole("button", { name: "Источники AI-поиска и подготовленные предложения" }));
+  expect(await screen.findByRole("link", { name: "Добавить проверенный рекламный материал в AI Leads" })).toBeVisible();
+});
+
+
+it("translates the linked candidate risk level", async () => {
+  openContact(contact, [{ id: "candidate-1", title: "Candidate", offerType: "AD", sources: [], riskStatus: "NEEDS_REVIEW", preparation: { workflowState: "LINKED", qualification: { score: { riskLevel: "RISK_HIGH" } } } }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Источники AI-поиска и подготовленные предложения" }));
+  expect(await screen.findByText("Высокий риск")).toBeVisible();
 });

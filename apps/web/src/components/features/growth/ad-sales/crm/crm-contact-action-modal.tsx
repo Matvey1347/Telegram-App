@@ -276,8 +276,11 @@ function ContactActionContent({
               allowImages
               iconId={avatarIconId || null}
               icon={contact.avatarPresentation}
-              bare
+              bare={!avatarIconId}
+              className="!bg-transparent !border-0"
               ariaLabel={t("crmClients.info.avatar")}
+              avatarFallbackLabel={contact.displayName}
+              transparentAvatarFallback
               triggerContent={!avatarIconId ? <IconAvatar label={contact.displayName} decorative bordered={false} className="!bg-transparent" /> : undefined}
               onChange={(value) => setAvatarIconId(value || "")}
             />

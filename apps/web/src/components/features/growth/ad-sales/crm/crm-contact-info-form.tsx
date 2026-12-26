@@ -72,7 +72,7 @@ export function CrmContactInfoForm({
         <FormField label={t("crmClients.info.username")}>
           <div className="flex gap-2">
             <Input className="min-w-0" {...field("telegramUsername")} aria-label={t("crmClients.info.username")} placeholder={t("crmClients.info.usernamePlaceholder")} />
-            <Button type="button" variant="secondary" className="!whitespace-normal" disabled={!canEdit || pending || (!values.telegramUsername.trim() && !values.phone.trim())} onClick={() => onSyncTelegram(values.telegramUsername.trim() || values.phone.trim())} title={t("crmClients.info.syncTitle")}>
+            <Button type="button" variant="secondary" className="shrink-0 !whitespace-normal" disabled={!canEdit || pending || (!values.telegramUsername.trim() && !values.phone.trim())} onClick={() => onSyncTelegram(values.telegramUsername.trim() || values.phone.trim())} title={t("crmClients.info.syncTitle")}>
               <RefreshCw size={15} /> {t("crmClients.info.sync")}
             </Button>
           </div>

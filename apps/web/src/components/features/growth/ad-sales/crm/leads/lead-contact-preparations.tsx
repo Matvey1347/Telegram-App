@@ -61,7 +61,7 @@ export function LeadContactPreparations({ contactId }: { contactId: string }) {
           ) : null}
           {query.data && !query.data.items.length ? (
             <p className="text-sm text-neutral-400">
-              {t("No linked Discovery evidence.")} <Link href="/ad-sales/leads" className="text-blue-300 underline">Add reviewed advertising material in AI Leads</Link>
+              {t("No linked Discovery evidence.")} <Link href="/ad-sales/leads" className="text-blue-300 underline">{t("Add reviewed advertising material in AI Leads")}</Link>
             </p>
           ) : null}
           {query.data?.items.map((v) => (
@@ -77,7 +77,7 @@ export function LeadContactPreparations({ contactId }: { contactId: string }) {
                 {v.sources.map((s) => s.title).join(" · ")}
               </p>
               <p className="text-xs text-amber-200">
-                {v.preparation?.qualification?.score?.riskLevel ?? v.riskStatus}
+                {t(v.preparation?.qualification?.score?.riskLevel ?? v.riskStatus)}
               </p>
             </div>
           ))}

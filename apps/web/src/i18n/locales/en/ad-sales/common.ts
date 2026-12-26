@@ -172,6 +172,7 @@ const messages = {
   "leadQualification.needs_review": "Needs review",
   "leadQualification.no_conversation_is_created_here_candidate_approval_does_not_authorize_a_telegram_send":
     "No conversation is created here. Candidate approval does not authorize a Telegram send.",
+  "leadQualification.add_reviewed_advertising_material": "Add reviewed advertising material in AI Leads",
   "leadQualification.no_linked_discovery_evidence":
     "No linked Discovery evidence.",
   "leadQualification.no_qualification_yet_confirm_the_business_contact_and_inspect_evidence_first":
