@@ -5,6 +5,7 @@ import type { TelegramInviteLink } from "@/lib/api-types";
 
 // Keep the slow MTProto invite creation mutation visible to the user.
 const createInviteLinkFeedbackConfig = {
+  retryWorkspace: false,
   feedback: {
     title: "Creating invite link",
     loadingMessage: "Creating the invite link in Telegram…",
@@ -15,7 +16,7 @@ const createInviteLinkFeedbackConfig = {
 export function createTelegramInviteLinkMaintenanceApi(api: AxiosInstance, quietMutationConfig: AxiosRequestConfig) {
   return {
     inviteLinkAccounts: async (id: string, signal?: AbortSignal) =>
-      (await api.get<TelegramInviteLinkAccount[]>(`/telegram-channels/${id}/invite-links/accounts`, { signal })).data,
+      (await api.get<TelegramInviteLinkAccount[]>(`/telegram-channels/${id}/invite-links/accounts`, { signal, params: { includeUnavailable: true } })).data,
     registerInviteLink: async (id: string, url: string) =>
       (
         await api.post<{ id: string; name: string; url: string }>(
