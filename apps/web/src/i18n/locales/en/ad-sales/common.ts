@@ -168,6 +168,7 @@ const messages = {
   "leadQualification.more_acquisition_records_exist_use_the_review_queue_for_the_remaining_candidates":
     "More acquisition records exist. Use the review queue for the remaining candidates.",
   "leadQualification.state_needs_review": "Needs review",
+  "leadQualification.state_acceptable": "Acceptable risk",
   "leadQualification.state_new": "New",
   "leadQualification.needs_review": "Needs review",
   "leadQualification.no_conversation_is_created_here_candidate_approval_does_not_authorize_a_telegram_send":

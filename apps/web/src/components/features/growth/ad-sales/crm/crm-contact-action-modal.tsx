@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { UserRound } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type {
   CrmContactDetail,
@@ -23,7 +24,6 @@ import {
   LoadingState,
   Modal,
 } from "@/components/ui/primitives";
-import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { useContactInfoText } from "./crm-contact-info-text";
@@ -183,11 +183,8 @@ function CrmContactDetailActionModal({
       title={
         headerContact ? (
           <span className="inline-flex min-w-0 items-center gap-2.5">
-            <TelegramEntityAvatar
+            <ContactAvatar
               imageUrl={contactAvatarUrl(headerContact)}
-              alt=""
-              kind="person"
-              size="sm"
             />
             <span className="truncate">
               {headerContact.displayName.replace(/^@+/, "")} ·{" "}
@@ -256,6 +253,7 @@ function ContactActionContent({
     () => contact.ownerMemberId ?? "",
   );
   const [avatarIconId, setAvatarIconId] = useState(contact.avatarIconId ?? "");
+  const [avatarIcon, setAvatarIcon] = useState(contact.avatarPresentation ?? null);
   if (action === "deals")
     return canViewSales ? (
       <CrmContactDeals contact={contact} />
@@ -275,14 +273,14 @@ function ContactActionContent({
               compact
               allowImages
               iconId={avatarIconId || null}
-              icon={contact.avatarPresentation}
+              icon={avatarIcon}
               bare={!avatarIconId}
               className="shrink-0 !bg-transparent !border-0"
               ariaLabel={t("crmClients.info.avatar")}
               avatarFallbackLabel={contact.displayName}
               transparentAvatarFallback
-              triggerContent={!avatarIconId ? <IconAvatar label={contact.displayName} decorative bordered={false} className="!bg-transparent" /> : undefined}
-              onChange={(value) => setAvatarIconId(value || "")}
+              triggerContent={<ContactAvatar imageUrl={avatarIcon?.type === "image" ? avatarIcon.url : undefined} icon={avatarIcon} />}
+              onChange={(value, icon) => { setAvatarIconId(value || ""); setAvatarIcon(icon ?? null); }}
             />
             <span className="min-w-0 break-words text-xs text-neutral-400">
               {t("crmClients.info.customAvatar")}
@@ -333,6 +331,14 @@ function ContactActionContent({
       />
     </div>
   );
+}
+
+function ContactAvatar({ imageUrl, icon }: { imageUrl?: string | null; icon?: CrmContactDetail["avatarPresentation"] }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (icon && icon.type !== "image") return <IconAvatar icon={icon} decorative plain bordered={false} className="!bg-transparent" />;
+  return <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center text-neutral-500">
+    {imageUrl && failedUrl !== imageUrl ? <img src={imageUrl} alt="" className="absolute inset-0 h-7 w-7 rounded-md object-cover" onError={() => setFailedUrl(imageUrl)} onLoad={(event) => { if (event.currentTarget.naturalWidth <= 1 || event.currentTarget.naturalHeight <= 1) setFailedUrl(imageUrl); }} /> : <UserRound size={20} aria-hidden="true" />}
+  </span>;
 }
 
 function detailFromListItem(contact: CrmContactListItem): CrmContactDetail {

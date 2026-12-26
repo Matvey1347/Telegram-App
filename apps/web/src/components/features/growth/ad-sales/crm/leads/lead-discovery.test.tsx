@@ -7,6 +7,9 @@ import { authApi } from "@/lib/api";
 import { LeadDiscoveryPage } from "./lead-discovery-page";
 import { LeadSources } from "./lead-sources";
 import { LeadFeed } from "./lead-feed";
+import { I18nProvider } from "@/providers/i18n-provider";
+import ru from "@/i18n/locales/ru/ad-sales/common";
+import en from "@/i18n/locales/en/ad-sales/common";
 import { LeadSourceImport } from "./lead-source-import";
 import {
   leadConfig,
@@ -63,6 +66,12 @@ beforeEach(() => {
   } as never);
 });
 describe("Lead Discovery operational UI", () => {
+  it.each([["ru", ru, "Допустимый риск"], ["en", en, "Acceptable risk"]] as const)("shows feed risk labels in %s", async (locale, catalog, label) => {
+    mount(<I18nProvider initialLocale={locale} preloadedCatalogs={{ "ad-sales/common": catalog }}><LeadFeed workspace="workspace-one" config={leadConfig} /></I18nProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Feed risk status" }));
+    expect(await screen.findByRole("option", { name: label })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "ACCEPTABLE" })).toBeNull();
+  });
   it("blocks discovery reads without the view permission", async () => {
     vi.mocked(authApi.me).mockResolvedValue({
       workspace: {

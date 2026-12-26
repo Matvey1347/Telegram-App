@@ -1,6 +1,7 @@
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 const keys: Record<string, TranslationKey> = {
+  ACCEPTABLE: "leadQualification.state_acceptable",
   "A versioned review aid, not a calibrated purchase probability or fraud verdict.":
     "leadQualification.a_versioned_review_aid_not_a_calibrated_purchase_probability_or_fraud_verdict",
   "AI-discovered sources and prepared offers":
