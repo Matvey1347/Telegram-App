@@ -37,6 +37,7 @@ function prismaFixture(accountCount: number) {
   );
   const emptySum = () => ({ _sum: { amountInPrimaryCurrency: null } });
   return {
+    $queryRaw: jest.fn().mockResolvedValue([]),
     workspace: {
       findUniqueOrThrow: jest.fn().mockResolvedValue({
         primaryCurrency: 'USD',
