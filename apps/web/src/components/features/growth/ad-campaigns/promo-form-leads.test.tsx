@@ -65,6 +65,25 @@ beforeEach(() => {
 });
 
 describe("a leads creative", () => {
+  it("does not mark types as required when no client is selected", () => {
+    form({ defaultIsLeads: true });
+    expect(screen.getByText("Types").parentElement).not.toHaveTextContent("*");
+  });
+
+  it("saves with a client and no types", async () => {
+    const user = userEvent.setup();
+    mocks.searchAdvertisers.mockResolvedValue([{ id: "lead", displayName: "Lead client" }]);
+    const onSubmit = form({ defaultIsLeads: true });
+    await user.type(screen.getByPlaceholderText("Promo title"), "Залив");
+    expect(save()).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "No client" }));
+    await user.click(await screen.findByRole("button", { name: /Lead client/ }));
+    await user.click(save());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      advertiserId: "lead", leadTypes: [], isLeads: true,
+    })));
+  });
+
   it("starts with CRM LEADS, searches other statuses, and can clear the selected client", async () => {
     const user = userEvent.setup();
     mocks.searchAdvertisers.mockImplementation(async ({ manualSalesStatus }) =>
