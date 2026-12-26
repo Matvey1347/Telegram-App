@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, utimesSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -239,10 +239,25 @@ test("daily session spend survives a missing journal without being counted twice
   assert.equal(first.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000000);
   saveUsageState(first, stateDir);
   assert.equal(collect(options).dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000000);
+  const shortPass = collect({ ...options, now: Date.parse("2026-12-20T00:00:00Z"), base: { ...first, at: "2026-12-20T00:00:00Z" } });
+  assert.equal(shortPass.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000000);
   rmSync(file);
+  writeFileSync(join(stateDir, "usage-state.json"), "{broken");
   const retained = collect(options);
   assert.equal(retained.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000000);
   assert.equal(retained.dailySpend[0].day, "2026-12-11");
+  const second = { ...retained, dailySpend: [...retained.dailySpend, { ...retained.dailySpend[0], session: "second", tokens: 10 }] };
+  saveUsageState(second, stateDir);
+  saveUsageState(retained, stateDir);
+  assert.equal(collect(options).dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000010);
+});
+
+test("a corrupted retained usage ledger is never replaced with an empty one", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-corrupt-"));
+  const dir = join(home, ".config", "nexeloq-agents"); mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "usage-daily.json"), "{broken");
+  assert.throws(() => collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") }));
+  assert.equal(readFileSync(join(dir, "usage-daily.json"), "utf8"), "{broken");
 });
 
 test("the 90-day reconciliation keeps unmatched T3 spend separate from known tasks", () => {
@@ -258,7 +273,7 @@ test("the 90-day reconciliation keeps unmatched T3 spend separate from known tas
   mkdirSync(t3, { recursive: true });
   writeFileSync(join(t3, "usage-summary-cache-v1.json"), JSON.stringify({ entries: [{ summary: {
     sinceDay: "2026-09-14", untilDay: "2026-12-12", readAt: "2026-12-12T12:00:00Z", timeZone: "UTC",
-    buckets: [{ day: "2026-12-10", model: "gpt-6.2-sol", provider: "codex", costUsd: 10 }],
+    buckets: [{ day: "2026-12-10", model: "gpt-6.2-sol-20261201", provider: "codex", costUsd: 10 }],
   } }] }));
   const { reconciliation } = collect({ home, config, now: Date.parse("2026-12-12T13:00:00Z") });
   assert.equal(reconciliation.tasksUsd, 4);
@@ -294,6 +309,56 @@ test("unpriced repeated Codex token counts keep their tokens once on the T3 cale
   assert.equal(state.dailySpend[0].day, "2026-12-11");
   assert.equal(state.dailySpend[0].tokens, 1100);
   assert.equal(state.reconciliation.models["unknown-fixture-model"].priceStatus, "unknown");
+  saveUsageState(state, join(home, ".config", "nexeloq-agents"));
+  rmSync(join(t3, "usage-summary-cache-v1.json"));
+  const withoutT3 = collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") });
+  assert.equal(withoutT3.dailySpend.length, 1);
+  assert.equal(withoutT3.dailySpend[0].day, "2026-12-11");
+  assert.equal(withoutT3.dailySpend[0].tokens, 1100);
+});
+
+test("a same-day session with only cumulative usage still contributes to the period", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-cumulative-"));
+  const dir = join(home, ".codex", "sessions"); mkdirSync(dir, { recursive: true });
+  const timestamp = "2026-12-11T09:00:00Z";
+  const lines = [{ type: "session_meta", timestamp, payload: { cwd: "/w/Telegram-App", timestamp } },
+    { type: "turn_context", timestamp, payload: { model: "gpt-6.2-sol" } },
+    { type: "event_msg", timestamp, payload: { type: "token_count", info: { total_token_usage: {
+      input_tokens: 1000000, cached_input_tokens: 0, output_tokens: 0, total_tokens: 1000000,
+    } } } }];
+  writeFileSync(join(dir, "rollout-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl"), lines.map(JSON.stringify).join("\n"));
+  const state = collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") });
+  assert.equal(state.dailySpend[0].tokens, 1000000);
+  assert.ok(state.dailySpend[0].usd > 0);
+});
+
+test("a collection without the task list preserves known review attribution", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-review-"));
+  const dir = join(home, ".codex", "sessions"); mkdirSync(dir, { recursive: true });
+  const timestamp = "2026-12-11T09:00:00Z";
+  const lines = [{ type: "session_meta", timestamp, payload: { cwd: "/w/.t3/worktrees/Telegram-App/rv-o27-0123456789abcdef", timestamp } },
+    { type: "turn_context", timestamp, payload: { model: "gpt-6.2-sol" } },
+    { type: "event_msg", timestamp, payload: { type: "token_count", info: { last_token_usage: { input_tokens: 1000, output_tokens: 0 }, total_token_usage: { input_tokens: 1000, output_tokens: 0, total_tokens: 1000 } } } }];
+  writeFileSync(join(dir, "rollout-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl"), lines.map(JSON.stringify).join("\n"));
+  const options = { home, config, now: Date.parse("2026-12-12T00:00:00Z") };
+  const first = collect({ ...options, tasks: [{ id: 1, links: "PR #27" }] });
+  saveUsageState(first, join(home, ".config", "nexeloq-agents"));
+  const next = collect(options);
+  assert.equal(next.dailySpend[0].task, 1);
+  assert.equal(next.dailySpend[0].role, "review");
+});
+
+test("Claude messages copied into another session file are counted once", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-claude-copy-"));
+  const dir = join(home, ".claude", "projects", "project"); mkdirSync(dir, { recursive: true });
+  const timestamp = "2026-12-11T09:00:00Z";
+  const message = { type: "assistant", timestamp, cwd: "/w/Telegram-App", message: {
+    id: "copied-message", model: "claude-opus-5-5", usage: { input_tokens: 100, cache_read_input_tokens: 50, output_tokens: 10 },
+  } };
+  for (const name of ["session-a.jsonl", "session-b.jsonl"]) writeFileSync(join(dir, name), JSON.stringify(message));
+  const state = collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") });
+  assert.equal(state.coordination.tokens, 160);
+  assert.equal(state.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 160);
 });
 
 test("optimization plan pushes Claude when Codex is out", () => {

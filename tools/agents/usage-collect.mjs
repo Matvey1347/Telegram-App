@@ -22,6 +22,7 @@ import { readCodexQuota } from "./codex-quota-read.mjs";
 import { BOGDAN_RESERVES, DIMA_NIGHT, currentWeeklyReading, effectiveWeeklyReserve, quotaWindowCurrent } from "./limits-policy.mjs";
 import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd, priceStatus } from "./pricing.mjs";
 import { readT3Period, reconcileDaily } from "./usage-reconcile.mjs";
+import { readDailyLedger, saveDailyLedger } from "./usage-ledger.mjs";
 
 const HOME = homedir();
 export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config", "nexeloq-agents");
@@ -190,6 +191,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
     let recentUsd = 0;
     let lastPricedTotal = -1;
     const daily = new Map();
+    const counted = { input: 0, cacheRead: 0, output: 0 };
     const priced = { input: 0, cacheRead: 0, output: 0 };
     for (const { value: j } of jsonLines(file)) {
       const p = j.payload ?? {};
@@ -233,6 +235,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
           const row = daily.get(key) ?? { day, model: name, tokens: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd: 0, priceStatus: priceStatus(name) };
           row.input += input; row.cacheRead += cacheRead; row.output += output;
           row.tokens += input + cacheRead + output; row.usd += cost;
+          counted.input += input; counted.cacheRead += cacheRead; counted.output += output;
           daily.set(key, row);
         }
         if (cost > 0) {
@@ -261,6 +264,18 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
       const cached = total.cached_input_tokens ?? 0;
       const input = Math.max(0, (total.input_tokens ?? 0) - cached);
       const output = total.output_tokens ?? 0;
+      const day = calendarDay(first, timeZone);
+      if (day && day === calendarDay(last, timeZone) && Date.parse(first) >= sinceMs) {
+        const remaining = { input: input - counted.input, cacheRead: cached - counted.cacheRead, output: output - counted.output };
+        if (Object.values(remaining).every((value) => value >= 0) && Object.values(remaining).some((value) => value > 0)) {
+          const name = normalizeModel(model), key = `${day}\0${name}`;
+          const row = daily.get(key) ?? { day, model: name, tokens: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd: 0, priceStatus: priceStatus(name) };
+          for (const [part, value] of Object.entries(remaining)) row[part] += value;
+          row.tokens += Object.values(remaining).reduce((sum, value) => sum + value, 0);
+          row.usd += priceUsd(name, remaining, { priority });
+          daily.set(key, row);
+        }
+      }
       // Logs may omit individual requests. Estimate only the uncovered tokens;
       // their per-request context lengths cannot be recovered from session totals.
       const cost = priced.input <= input && priced.cacheRead <= cached && priced.output <= output
@@ -298,6 +313,7 @@ const firstText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x
 const TOOL_LIST = "deferred_tools_delta";
 export function claudeSessions(projectsDir, sinceMs, { match = () => true, recentSince = sinceMs, timeZone = "UTC" } = {}) {
   const spend = [];
+  const seenAcrossFiles = new Set();
   const w = WEIGHTS.claude;
   for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && match(p) && isRecentFile(sinceMs)(p))) {
     const seen = new Set();
@@ -333,8 +349,8 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
       }
       if (j.type !== "assistant" || !u) continue;
       const id = j.message.id ?? j.uuid;
-      if (seen.has(id)) continue;
-      seen.add(id);
+      if (id && (seen.has(id) || seenAcrossFiles.has(id))) continue;
+      if (id) { seen.add(id); seenAcrossFiles.add(id); }
       if (j.timestamp && Date.parse(j.timestamp) < sinceMs) continue;
       const model = normalizeModel(j.message.model);
       if (model === "<synthetic>") continue;
@@ -372,7 +388,7 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
       byModel.set(model, row);
     }
     for (const [model, r] of byModel)
-      if (r.tokens) spend.push({ provider: "claude", session: basename(file, ".jsonl"), account: "claude", cwd, prompt, model, start, ...r, daily: [...daily.values()].filter((entry) => entry.model === model), latestContext: model === latestModel });
+      if (r.tokens) spend.push({ provider: "claude", session: createHash("sha256").update(file).digest("hex"), account: "claude", cwd, prompt, model, start, ...r, daily: [...daily.values()].filter((entry) => entry.model === model), latestContext: model === latestModel });
   }
   return spend;
 }
@@ -604,8 +620,10 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   // Dollars are kept for the whole history the agents left on disk.
   const since = base ? Date.parse(base.at) - 60_000 : now - 120 * 24 * 3600 * 1000;
   const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
+  const stateDir = home === HOME ? STATE_DIR : join(home, ".config", "nexeloq-agents");
+  const ledger = readDailyLedger(stateDir);
   const t3Period = readT3Period(home);
-  const timeZone = t3Period?.timeZone ?? "UTC";
+  const timeZone = ledger?.timeZone ?? base?.dailyTimeZone ?? t3Period?.timeZone ?? "UTC";
   const recentSince = now - RECENT_DAYS * DAY_MS;
   const dirs = [join(home, ".codex", "sessions"), join(home, ".codex", "archived_sessions")];
   const selected = new Map();
@@ -614,9 +632,11 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
     const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(name)?.[1];
     const key = id ?? file;
     const previous = selected.get(key);
-    if (!previous || statSync(file).size > statSync(previous).size) selected.set(key, file);
+    let size;
+    try { size = statSync(file).size; } catch { continue; }
+    if (!previous || size > previous.size) selected.set(key, { file, size });
   }
-  const chosen = new Set(selected.values());
+  const chosen = new Set([...selected.values()].map(({ file }) => file));
   const scans = dirs.map((dir) => codexSessions(dir, since, { recentSince, timeZone, match: (file) => chosen.has(file) }));
   const codex = { accounts: {}, spend: scans.flatMap((scan) => scan.spend) };
   for (const scan of scans) for (const [id, account] of Object.entries(scan.accounts))
@@ -626,9 +646,8 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   const spend = base ? [] : [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since, { recentSince, timeZone })];
   const accounts = buildAccounts({ t3, codex, config, codexQuotaReads, now: new Date(now) });
   const { perTask, coordination, otherProjects, unassignedDev, recent } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks });
-  const stateDir = home === HOME ? STATE_DIR : join(home, ".config", "nexeloq-agents");
-  const prior = base?.dailySpend ?? readUsageState(join(stateDir, basename(USAGE_FILE)))?.dailySpend ?? [];
-  const retained = new Map(prior.filter((row) => Date.parse(row.day) >= since - DAY_MS).map((row) => [`${row.session}\0${row.day}\0${row.model}`, row]));
+  const prior = base?.dailySpend ?? ledger?.rows ?? readUsageState(join(stateDir, basename(USAGE_FILE)))?.dailySpend ?? [];
+  const retained = new Map(prior.filter((row) => Date.parse(row.day) >= now - 121 * DAY_MS).map((row) => [`${row.session}\0${row.day}\0${row.model}`, row]));
   const taskIds = tasks.length ? new Set(tasks.map((task) => task.id)) : null;
   const prToTask = prMap(tasks);
   for (const session of spend) {
@@ -637,11 +656,12 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
     for (const row of session.daily ?? []) {
       const key = `${id}\0${row.day}\0${row.model}`;
       const old = retained.get(key);
-      if (!old || row.tokens >= old.tokens) retained.set(key, { ...row, session: id, provider: session.provider, task, role });
+      if (!old || row.tokens >= old.tokens) retained.set(key, { ...row, session: id, provider: session.provider,
+        task: !tasks.length && old?.task != null ? old.task : task, role: !tasks.length && old?.task != null ? old.role : role });
     }
   }
   const dailySpend = [...retained.values()];
-  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), dailySpend, reconciliation: reconcileDaily(dailySpend, t3Period), perTask, coordination, otherProjects, unassignedDev, recent };
+  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), dailySpend, dailyTimeZone: timeZone, reconciliation: t3Period?.timeZone === timeZone ? reconcileDaily(dailySpend, t3Period) : null, perTask, coordination, otherProjects, unassignedDev, recent };
 }
 
 // A fresh read is opt-in per exact profile. A failed read is retained as an
@@ -677,6 +697,7 @@ export function readUsageState(file = USAGE_FILE) {
 // for day-over-day deltas; the history keeps the last 500 runs.
 export function saveUsageState(state, dir = STATE_DIR) {
   mkdirSync(dir, { recursive: true });
+  if (state.dailySpend && state.dailyTimeZone) saveDailyLedger(dir, state.dailySpend, state.dailyTimeZone);
   writeFileSync(join(dir, basename(USAGE_FILE)), `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
   const line = JSON.stringify({
     at: state.at,

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { normalizeModel } from "./pricing.mjs";
 
 const DAY = 86_400_000;
 const date = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
@@ -24,9 +25,11 @@ export function reconcileDaily(rows, t3) {
   const models = {};
   const get = (model) => (models[model] ??= { localUsd: 0, t3Usd: null, tokens: 0, missingUsd: 0, excessUsd: 0 });
   for (const bucket of t3.buckets) {
-    const row = get(bucket.model || "unknown");
+    const row = get(normalizeModel(bucket.model));
     row.t3Usd = (row.t3Usd ?? 0) + (bucket.costUsd ?? 0);
     row.unpricedTokens = (row.unpricedTokens ?? 0) + (bucket.unpricedTokens ?? 0);
+    const total = bucket.totals ?? {};
+    row.t3Tokens = (row.t3Tokens ?? 0) + (total.uncachedInputTokens ?? 0) + (total.cachedInputTokens ?? 0) + (total.cacheCreationTokens ?? 0) + (total.outputTokens ?? 0);
     if (bucket.unpricedRecords > 0) row.priceStatus = "unknown";
   }
   const result = { sinceDay: t3.sinceDay, untilDay: t3.untilDay, timeZone: t3.timeZone, readAt: t3.readAt,
