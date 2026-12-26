@@ -33,7 +33,7 @@ vi.mock("../ad-sales-checkout-dialogs", () => ({
       }).then(() => setAdSaleModalOpen(false)).catch((reason: Error) => { failed(reason); setError(reason.message); })}>Create sale</button>
       <button onClick={() => void submitAdSale({
         advertiserName: "Client", financeSkipped: true, paymentCurrency: "UAH",
-        placements: [{ channelId: "channel-1", scheduledAt: "2026-12-26T18:00:00Z", timezone: "UTC", advertiserLinkId: "link-1" }],
+        placements: [{ channelId: "channel-1", scheduledAt: "2026-12-26T18:00:00Z", timezone: "UTC", advertiserLinkId: "link-1", promoId: "promo-1" }],
       }).catch(() => {})}>Create sale with a link</button>
       {submitting && <span>Loading</span>}{error && <span>{error}</span>}
     </div> : <span>Closed</span>;
@@ -95,7 +95,7 @@ it("sends the client's link of every placement with the sale", async () => {
   renderLauncher();
   fireEvent.click(screen.getByRole("button", { name: "Create sale with a link" }));
   await waitFor(() => expect(checkout).toHaveBeenCalledOnce());
-  expect(checkout.mock.calls[0][0].placements[0]).toMatchObject({ advertiserLinkId: "link-1" });
+  expect(checkout.mock.calls[0][0].placements[0]).toMatchObject({ advertiserLinkId: "link-1", promoId: "promo-1" });
 });
 
 it.each([

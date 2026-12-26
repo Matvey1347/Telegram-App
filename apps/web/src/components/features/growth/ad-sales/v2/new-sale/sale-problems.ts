@@ -2,6 +2,7 @@ import { isExternalAdSaleClientContact } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 import { isValidZonedDateTimeInput, toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
+import { creativeProblem } from "../../ad-sale-client-link";
 import { isAdSaleClientName } from "../../ad-sale-client-name";
 import { isValidTelegramUsernameInput } from "../../../crm/crm-client-field";
 import { isTimeUnanswered } from "../../ad-sale-placement-time";
@@ -56,7 +57,7 @@ export function saleProblem(sale: NewSale, step: SaleStepId): TranslationKey | n
     case "post":
       // The post still has the previous link of the client: it must not go out unnoticed instead of the asked one.
       if (sale.leads && sale.postMode !== "none" && sale.placements.some(item => item.managedPostDraft && openPostLink(item.managedPostDraft))) return "newSale.problem.linkOpen";
-      return sale.postMode !== "none" && sale.placements.some(item => item.managedPostDraft &&
-        promoContainsInviteToken(item.managedPostDraft) && !item.inviteLinkUrl?.trim()) ? "newSale.problem.link" : null;
+      return creativeProblem(sale) ?? (sale.postMode !== "none" && sale.placements.some(item => item.managedPostDraft &&
+        promoContainsInviteToken(item.managedPostDraft) && !item.inviteLinkUrl?.trim()) ? "newSale.problem.link" : null);
   }
 }

@@ -26,7 +26,7 @@ import {
 } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
-import { placementLinkId } from "./ad-sale-client-link";
+import { creativeProblem, placementLinkId } from "./ad-sale-client-link";
 import { useOwnLinks } from "./use-own-links";
 import {
   defaultAdSaleAccountId,
@@ -127,7 +127,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
       }),
     [channelSelectionMode, networks, selectedChannelIds, selectedNetworkId],
   );
-  useOwnLinks({ placements, channelIds: effectiveChannelIds, setClientLink });
+  useOwnLinks({ placements, setClientLink,
+    channelIds: channelSelectionMode === "network" && selectedNetworkId && !networks.some((network) => network.id === selectedNetworkId) ? null : effectiveChannelIds });
   const missingProductChannelIds = useMemo(
     () =>
       effectiveChannelIds.filter(
@@ -352,6 +353,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         !promoContainsInviteToken(placement.managedPostDraft) ||
         Boolean(placement.inviteLinkUrl?.trim()),
     ) &&
+    !creativeProblem({ leads, postMode, clientLink, selectedAdvertiserId, placements }) &&
     (Boolean(selectedAdvertiserId) ||
       !advertiserContact.trim() ||
       isValidTelegramUsernameInput(advertiserContact) ||
@@ -428,6 +430,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           pricingMode: placement.pricingMode,
           manualPriceReason: placement.manualPriceReason.trim() || undefined,
           advertiserLinkId: leads ? placementLinkId(clientLink, selectedAdvertiserId, placement.key, placements.length) : undefined,
+          promoId: leads && postMode !== "none" ? placement.managedPostDraft?.promoId : undefined,
           telegramPostId:
             postMode === "none" ? null : (placement.telegramPostId ?? null),
           managedPostDraft:
