@@ -65,17 +65,20 @@ const contact: CrmContactDetail = {
 
 const originalAdapter = api.defaults.adapter;
 afterEach(() => { api.defaults.adapter = originalAdapter; });
-function openContact(value: CrmContactDetail, preparations: unknown[] = []) {
+type Options = { fails?: (method: string, url: string) => boolean; permissionKeys?: string[] };
+function openContact(value: CrmContactDetail, preparations: unknown[] = [], { fails, permissionKeys }: Options = {}) {
+  const session = { user: { id: "user-1" }, workspace: { id: "workspace-1", access: { isOwner: !permissionKeys, permissionKeys: permissionKeys ?? [] } } };
   api.defaults.adapter = async (config) => {
     const url = config.url ?? "";
+    if (fails?.(config.method ?? "get", url)) throw new Error("offline");
     const data = url.includes("/lead-discovery/contacts/") ? { items: preparations, hasMore: false }
       : url.includes("/telegram-crm/contacts/") ? value
-      : url.includes("/auth/me") ? { user: { id: "user-1" }, workspace: { id: "workspace-1", access: { isOwner: true, permissionKeys: [] } } }
+      : url.includes("/auth/me") ? session
       : [];
     return { data, status: 200, statusText: "OK", headers: {}, config };
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(authKeys.me(), { user: { id: "user-1" }, workspace: { id: "workspace-1", access: { isOwner: true, permissionKeys: [] } } });
+  client.setQueryData(authKeys.me(), session);
   render(<I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": adSalesRu }}><QueryClientProvider client={client}><ToastProvider>
     <CrmContactActionModal contactId="contact-1" action="info" onClose={() => {}} />
   </ToastProvider></QueryClientProvider></I18nProvider>);
@@ -144,4 +147,53 @@ it("lets the acquisition sources button take the full width on narrow screens", 
   openContact(contact);
   const button = await screen.findByRole("button", { name: "Источники AI-поиска и подготовленные предложения" });
   expect(button).toHaveClass("w-full", "sm:w-auto");
+});
+
+it("explains in Russian that the contact could not be loaded", async () => {
+  openContact(contact, [], { fails: (_, url) => url.includes("/telegram-crm/contacts/") });
+  expect(await screen.findByText("Не удалось загрузить контакт.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Повторить" })).toBeVisible();
+});
+
+it("explains in Russian that the changes could not be saved", async () => {
+  openContact(contact, [], { fails: (method) => method === "patch" });
+  fireEvent.click(await screen.findByRole("button", { name: "Сохранить изменения" }));
+  expect((await screen.findAllByText("Не удалось сохранить изменения контакта."))[0]).toBeVisible();
+});
+
+it("names the contact channels and their failure in Russian", async () => {
+  openContact({ ...contact, contactChannels: [
+    { id: "channel-1", type: "TELEGRAM_USERNAME", value: "ada", label: null, isPrimary: true },
+    { id: "channel-2", type: "OTHER", value: "+123", label: null, isPrimary: false },
+  ] }, [], { fails: (method) => method !== "get" });
+  expect(await screen.findByRole("button", { name: "Активный" })).toBeDisabled();
+  expect(screen.getByText("Другое")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Сделать активным" }));
+  expect(await screen.findByText(/^Не удалось изменить контакт/)).toBeVisible();
+});
+
+it("tells a member without edit rights in Russian that the contact is read-only", async () => {
+  openContact(contact, [], { permissionKeys: ["adSales.crm.viewAny"] });
+  expect(await screen.findByText("У вас нет прав на изменение контакта.")).toBeVisible();
+  expect(screen.getByLabelText("Имя")).toBeDisabled();
+});
+
+it("leaves no English in the header avatar and the hints", async () => {
+  openContact({ ...contact, telegramUsername: null, peers: [] });
+  expect(await screen.findByRole("dialog", { name: /Ada Client.*О клиенте/ })).not.toHaveTextContent("USER");
+  expect(screen.getByTitle("Синхронизировать профиль из Telegram")).toBeVisible();
+  expect(screen.getByLabelText("Имя пользователя Telegram")).toHaveAttribute("placeholder", "ник");
+});
+
+it("names the avatar upload area in Russian", async () => {
+  openContact(contact);
+  fireEvent.click(await screen.findByRole("button", { name: "Аватар контакта" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Загрузить" }));
+  expect(await screen.findByRole("region", { name: "Область для вставки и перетаскивания изображения" })).toBeVisible();
+});
+
+it("translates an acceptable candidate that has no score yet", async () => {
+  openContact(contact, [{ id: "candidate-1", title: "Candidate", offerType: "", sources: [], riskStatus: "ACCEPTABLE", preparation: null }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Источники AI-поиска и подготовленные предложения" }));
+  expect(await screen.findByText("Допустимый риск")).toBeVisible();
 });
