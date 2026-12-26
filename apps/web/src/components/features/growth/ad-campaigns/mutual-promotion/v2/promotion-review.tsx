@@ -4,7 +4,7 @@ import type { TelegramChannel } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import type { ReviewBlock } from "@/components/ui/v2/step-window";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
-import { SummaryAvatar, SummaryChannels, SummaryValue } from "../../../ad-sales/v2/new-sale/summary-value";
+import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryValue } from "../../../ad-sales/v2/new-sale/summary-value";
 import { estimateViews } from "../../cross-promotion-plan-summary";
 import { ownPromotionPost } from "../../own-promotion-publications";
 import { renderSelectedPromoDraft } from "../../promo-invite-template";
@@ -57,7 +57,7 @@ export function promotionReview({ copy, form, modeOf, channels, networks, produc
   const channelOf = (id: string) => channels.find((channel) => channel.id === id);
   const face = (id: string) => <SummaryAvatar channel name={channelOf(id)?.title ?? ""} url={channelOf(id)?.photoUrl} />;
   /** A post in a few words; the whole one opens on top. The subject tells several such buttons apart. */
-  const withPreview = (text: string, subject: string, whole?: TelegramSystemBotPostDraft, channel?: TelegramChannel): ReactNode => whole ? <>
+  const withPreview = (text: ReactNode, subject: string, whole?: TelegramSystemBotPostDraft, channel?: TelegramChannel): ReactNode => whole ? <>
     <div>{text}</div>
     <button type="button" className={styles.link} aria-label={`${say("Посмотреть", "Preview")}: ${subject}`} onClick={() => onPreview(whole, channel)}>{say("Посмотреть", "Preview")}</button>
   </> : text;
@@ -87,14 +87,24 @@ export function promotionReview({ copy, form, modeOf, channels, networks, produc
   const post = (id: string) => form.usesOwnPost ? hasCrossPromotionPostContent(form.ownPost) ? say("Свой пост", "Own post") : ""
     : sources[id]?.promos?.find((promo) => promo.id === targets.find((target) => target.telegramChannelId === id)?.promoId)?.title ?? "";
   const postText = (id: string) => !direct && id !== targets[0]?.telegramChannelId ? "" : post(id) || say("решим позже", "decide later");
+  const postWithIcon = (id: string) => {
+    const promo = form.usesOwnPost ? undefined : sources[id]?.promo;
+    return promo?.iconPresentation
+      ? <SummaryValue icon={<SummaryEmoji icon={promo.iconPresentation} name={promo.title} />}>{postText(id)}</SummaryValue>
+      : postText(id);
+  };
   const linkOf = (id: string) => sources[id]?.link;
+  const shortLink = (url: string) => url.length > 12 ? `…${url.slice(-8)}` : url;
+  const creator = (link: NonNullable<ReturnType<typeof linkOf>>) => link.creatorUsername
+    ? `@${link.creatorUsername.replace(/^@/, "")}`
+    : [link.creatorFirstName, link.creatorLastName].filter(Boolean).join(" ");
   /** What is really sent: a channel with a separate link never uses the shared one. */
   const links = ({ telegramChannelId: id, publisherInviteLinks }: (typeof targets)[number], none: string) => {
     const separate = direct ? [] : exits.publisherIds.filter((publisher) => publisherInviteLinks?.[publisher]);
     const shared = linkOf(id), usesShared = direct || !separate.length || separate.length < exits.publisherIds.length;
     return [
-      ...(usesShared ? [shared ? `${shared.name}\n${shared.url}` : none] : []),
-      ...separate.map((publisher) => `${title(publisher)}: ${publisherInviteLinks![publisher].url}`),
+      ...(usesShared ? [shared ? `${[shared.name, creator(shared)].filter(Boolean).join(" · ")}\n${shortLink(shared.url)}` : none] : []),
+      ...separate.map((publisher) => `${title(publisher)}: ${shortLink(publisherInviteLinks![publisher].url)}`),
     ].join("\n");
   };
   const side = direct ? say("Партнёр рекламирует", "The partner advertises") : say("Продвигаем", "We advertise");
@@ -119,7 +129,7 @@ export function promotionReview({ copy, form, modeOf, channels, networks, produc
     return [...groups.values()];
   };
   const postRow = (id: string): ReactNode => {
-    const text = postText(id);
+    const text = postWithIcon(id);
     if (direct) return withPreview(text, title(id), partnerPost(id), channelOf(id));
     const posts = ownPosts();
     if (!posts.length) return text;
@@ -131,7 +141,7 @@ export function promotionReview({ copy, form, modeOf, channels, networks, produc
   };
   const creative: ReviewBlock[] = !direct && targets.length > 2
     ? [{ title: `${side}: ${channelsCount(copy, targets.length)}`, rows: targets.map((target) =>
-      [title(target.telegramChannelId), [postText(target.telegramChannelId), links(target, say("ссылка не выбрана", "no link"))].filter(Boolean).join("\n")] as const) }]
+      [title(target.telegramChannelId), <>{postWithIcon(target.telegramChannelId)}<div className="whitespace-pre-line">{links(target, say("ссылка не выбрана", "no link"))}</div></>] as const) }]
     : targets.map((target) => ({
       title: `${direct ? say("У партнёра", "At the partner") : side}: ${title(target.telegramChannelId)}`,
       icon: face(target.telegramChannelId),
@@ -140,11 +150,10 @@ export function promotionReview({ copy, form, modeOf, channels, networks, produc
         [say("Ссылка", "Link"), links(target, say("не выбрана", "not chosen"))] as const,
       ],
     }));
-  const contact = form.contact.trim(), partnerName = partner?.name ?? contact;
+  const contact = form.contact.trim(), partnerName = partner?.username ?? partner?.name ?? contact;
   const kind: ReviewBlock[] = direct
     ? [{ title: say("Взаимопиар", "Mutual promotion"), rows: [[say("Партнёр", "Partner"),
-      <SummaryValue key="partner" icon={<SummaryAvatar name={partnerName} url={partner?.photoUrl} />}><div>{partnerName}</div>
-        {partner?.username && partner.username !== partnerName && <div className="text-neutral-500">{partner.username}</div>}</SummaryValue>]] }]
+      <SummaryValue key="partner" icon={<SummaryAvatar name={partnerName} url={partner?.photoUrl} />}>{partnerName}</SummaryValue>]] }]
     : [{ title: say("Вид", "Type"), rows: [[say("Вид", "Type"), say("Свои каналы", "My channels")]] }];
   return {
     kind,

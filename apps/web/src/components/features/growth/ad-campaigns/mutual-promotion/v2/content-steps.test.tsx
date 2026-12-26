@@ -9,6 +9,7 @@ import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import { CreativeStep } from "./creative-step";
 import type { WizardBot } from "./post-dialogs";
 import type { TargetSource } from "./target-source";
+import { PostStep } from "./post-step";
 import { WhoStep } from "./who-step";
 
 const show = (node: ReactElement) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
@@ -98,4 +99,20 @@ it("shows and removes a separate link that is still sent after only its channel 
   expect(screen.getByRole("radio", { name: "Promo a" })).toHaveTextContent("Read https://t.me/+own-x");
   await user.click(row);
   expect(spies.onTarget).toHaveBeenCalledWith("a", { publisherInviteLinks: { gone: { id: "g", url: "https://t.me/+gone" } } });
+});
+
+
+it("previews an imported post without an editor until Edit is pressed", async () => {
+  const post = { ...emptyCrossPromotionPost(), text: "Imported text" };
+  const user = userEvent.setup();
+  show(<PostStep post={post} mode="bot" bot={bot} target="inbound" onMode={vi.fn()} onPost={vi.fn()} />);
+  expect(screen.getByText("Imported text")).toBeVisible();
+  expect(screen.queryByPlaceholderText("Write or edit the Telegram post…")).not.toBeInTheDocument();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  expect(screen.getByPlaceholderText("Write or edit the Telegram post…")).toBeVisible();
+  expect(screen.queryByText("Choose files")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Add media" }));
+  expect(screen.getByText("Choose files")).toBeVisible();
 });
