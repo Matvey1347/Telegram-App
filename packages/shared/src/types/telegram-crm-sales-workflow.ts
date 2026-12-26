@@ -27,6 +27,8 @@ export function deriveCrmBoardStatus(contact: {
   lastOutboundAt: string | null;
   hasScheduledTelegramMessages?: boolean;
 }, now = Date.now()): CrmBoardStatus {
+  // Retired VIP chats stay in All until the user moves or archives them.
+  if (contact.manualSalesStatus === 'VIP') return 'UNCLASSIFIED';
   if (isCrmPriorityStatus(contact.manualSalesStatus)) return contact.manualSalesStatus;
   if (contact.manualSalesStatus === 'CLOSED' || contact.manualSalesStatus === 'DO_NOT_CONTACT') return 'CLOSED';
   if (contact.hasScheduledTelegramMessages) return 'SCHEDULED';

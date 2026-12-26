@@ -34,7 +34,8 @@ export function IntakeChannels({
       : new Intl.NumberFormat(ru ? "ru-RU" : "en-US").format(value);
   const rows: Array<[string, (w: DashboardIntakeWindow) => number | null]> = [
     [ru ? "Принято" : "Accepted", (w) => w.accepted],
-    [ru ? "Вышло" : "Left", (w) => w.left],
+    [ru ? "Отписки когорты" : "Cohort left", (w) => w.left],
+    [ru ? "Отписки по учтённым входам" : "Left from tracked joins", (w) => w.totalLeft],
     [ru ? "Осталось" : "Remaining", (w) => w.remaining],
     [ru ? "Просмотры" : "Views", (w) => w.views],
     [ru ? "Реакции" : "Reactions", (w) => w.reactions],

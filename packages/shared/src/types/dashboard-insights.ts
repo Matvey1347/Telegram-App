@@ -214,6 +214,11 @@ export type DashboardPostcardEvidence = {
     vpLeft: number | null;
     vpRequests: number | null;
     vpViews: number | null;
+    /** Fewer counted than total means `vpViews` is a partial sum. */
+    vpViewsPostsCounted?: number | null;
+    vpViewsPostsTotal?: number | null;
+    /** The sum uses a snapshot away from a period boundary. */
+    vpViewsEstimated?: boolean;
     funnel: DashboardPostcardFunnel;
   }>;
 };

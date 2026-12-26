@@ -66,7 +66,7 @@ export const dashboardKeys = {
   theoryEvidence: (dateFrom: string, dateTo: string, workspaceId = "", timezone = "") =>
     ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v2", workspaceId, timezone] as const,
   theories: () => ["dashboard-theories"] as const,
-  intakeTest: () => ["dashboard-theories", "intake-test", "v1"] as const,
+  intakeTest: (since: string) => ["dashboard-theories", "intake-test", "v1", since] as const,
   summary: (
     rangeMode?: string,
     dateFrom?: string | null,
