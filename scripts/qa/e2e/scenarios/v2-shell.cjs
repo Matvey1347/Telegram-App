@@ -30,12 +30,15 @@ module.exports = {
     const tabs = page.getByRole('navigation', { name: 'AI sections' });
     await tabs.locator('a[aria-current="page"][href="/new/ai?tab=usage"]').waitFor();
     assert.equal(await menu.locator('a[href^="/new/ai?"], a[href^="/new/ai/"]').count(), 0);
-    for (const [name, tab] of [['Limits', 'limits'], ['Agents', 'agents'], ['Settings', 'settings'], ['Spending', 'usage']]) {
+    assert.equal(await tabs.getByRole('link', { name: 'Limits' }).count(), 0);
+    for (const [name, tab] of [['Agents', 'agents'], ['Settings', 'settings'], ['Spending', 'usage']]) {
       const link = tabs.getByRole('link', { name, exact: true });
       await link.click();
       await page.waitForURL(ORIGIN + '/new/ai?tab=' + tab, { timeout: 60000 });
       await link.and(tabs.locator('[aria-current="page"]')).waitFor();
     }
+    await page.getByRole('button', { name: /Monthly limit/ }).click();
+    await page.getByRole('dialog', { name: 'Monthly limit' }).getByRole('button', { name: 'Close' }).click();
     await chooseTheme(header, 'Dark', 'dark');
     await page.reload();
     await eventually(theme, (value) => value === 'dark', 'the theme after reload');

@@ -112,6 +112,20 @@ describe("AgentsPanel", () => {
     expect(await screen.findByRole("button", { name: "Let agents work again" })).toBeVisible();
   });
 
+  it("offers stop when a private agent is active even if visible agents are off", async () => {
+    design.v2 = true;
+    const data = overview({ anyActive: true });
+    data.agents[0].enabled = false;
+    show(data);
+    expect(await screen.findByRole("button", { name: "Stop all agents" })).toBeVisible();
+  });
+
+  it("keeps the global control when there are no visible agents", async () => {
+    design.v2 = true;
+    show(overview({ anyActive: true, agents: [] }));
+    expect(await screen.findByRole("button", { name: "Stop all agents" })).toBeVisible();
+  });
+
   it("shows the report and the change with its reason and numbers", async () => {
     show(overview());
     // The last result is in the list, the rest opens under it.

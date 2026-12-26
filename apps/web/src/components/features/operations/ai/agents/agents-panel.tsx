@@ -38,7 +38,7 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
     <QueryContentState
       isLoading={query.isLoading}
       isError={query.isError}
-      isEmpty={!data?.agents.length}
+      isEmpty={!data?.agents.length && !(data?.canManage && (data.stopped || data.anyActive))}
       loadingText={t("loading")}
       errorText={t("loadError")}
       emptyText={t("none")}
@@ -57,7 +57,7 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
             <p className="text-sm text-neutral-300">
               {t(data.stopped ? "stoppedNote" : "workNote")}
             </p>
-            {data.canManage && (!v2 || data.stopped || data.agents.some((agent) => agent.enabled || agent.running)) ? (
+            {data.canManage && (!v2 || data.stopped || (data.anyActive ?? data.agents.some((agent) => agent.enabled || agent.running))) ? (
               <Button
                 variant={data.stopped ? "primary" : "danger"}
                 disabled={action.isPending}

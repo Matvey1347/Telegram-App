@@ -42,18 +42,19 @@ export function AiMonthlyLimit({
       });
     },
   });
+  const Container = inModal ? Fragment : Card;
   if (query.isError)
     return (
-      <Card>
+      <Container>
         <p role="alert">
           {t("The limit could not be loaded.")}{" "}
           <Button variant="secondary" onClick={() => void query.refetch()}>
             {t("Retry")}
           </Button>
         </p>
-      </Card>
+      </Container>
     );
-  if (!query.data) return null;
+  if (!query.data) return inModal ? <p role="status">{t("Loading…")}</p> : null;
   const { settings, canConfigure } = query.data;
   const saved =
     settings.monthlyBudget === null
@@ -63,7 +64,6 @@ export function AiMonthlyLimit({
   const amount = value.trim().replace(",", ".");
   const valid = AMOUNT.test(amount);
   const off = canConfigure && !settings.enabled;
-  const Container = inModal ? Fragment : Card;
   const Field = inModal ? StepField : FormField;
   return (
     <Container>
@@ -96,6 +96,7 @@ export function AiMonthlyLimit({
           </div>
           <Button
             type="submit"
+            className={inModal ? "mb-2" : undefined}
             disabled={save.isPending || !valid || (amount === saved && !off)}
           >
             {t(save.isPending ? "Saving…" : "Save")}
