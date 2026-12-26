@@ -1,10 +1,12 @@
 import type {
+  TelegramAdPlacementPostPlan,
   TelegramAdPricingMode,
   TelegramAdSale,
   TelegramAdSaleReturnType,
 } from "./telegram-ad-sales";
+import type { AdFormatChoice } from "../telegram-ad-format-choice";
 
-export type TelegramAdSaleCheckoutPlacement = {
+export type TelegramAdSaleCheckoutPlacement = AdFormatChoice & {
   telegramChannelId: string;
   telegramChannelNetworkId?: string | null;
   telegramAdProductId?: string | null;
@@ -18,6 +20,7 @@ export type TelegramAdSaleCheckoutPlacement = {
   minimumPrice?: number | null;
   currency: string;
   manualPriceReason?: string | null;
+  postPlan?: TelegramAdPlacementPostPlan | null;
   telegramPostId?: string | null;
   managedPostDraft?: {
     title: string;
@@ -106,6 +109,8 @@ export type TelegramAdSaleCheckoutWorkflowFailure = {
 
 /** Error code: the key was already used by a sale with other answers. */
 export const AD_SALE_CHECKOUT_KEY_USED = "AD_SALE_CHECKOUT_KEY_USED";
+/** Error code: the sale of this key is recorded with the same answers, but not with the post of the request. */
+export const AD_SALE_SAVED_WITHOUT_THIS_POST = "AD_SALE_SAVED_WITHOUT_THIS_POST";
 
 /** What became of a checkout, by the key the browser sent. */
 export type TelegramAdSaleCheckoutAttempt = {
@@ -127,7 +132,8 @@ export type TelegramAdSaleCheckoutWorkflowResponse = {
   failures: TelegramAdSaleCheckoutWorkflowFailure[];
 };
 
-export type TelegramAdSaleEditWorkflowPlacement = {
+/** The format fields are the same choice as at the sale; sent only when the format changes. */
+export type TelegramAdSaleEditWorkflowPlacement = AdFormatChoice & {
   id: string;
   scheduledAt: string;
   timezone: string;
@@ -136,6 +142,7 @@ export type TelegramAdSaleEditWorkflowPlacement = {
   minimumPrice?: number | null;
   currency: string;
   manualPriceReason?: string | null;
+  postPlan?: TelegramAdPlacementPostPlan | null;
   telegramAdProductId?: string | null;
   managedPostId?: string | null;
   managedPostDraft?: TelegramAdSaleCheckoutPlacement["managedPostDraft"];

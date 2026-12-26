@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { CRM_NO_REPLY_DELAY_MS, deriveCrmBoardStatus, deriveCrmSalesAttention, isCrmPriorityStatus } from '@telegram-system/shared';
+import { CRM_NO_REPLY_DELAY_MS, deriveCrmBoardStatus, deriveCrmSalesAttention, isCrmPriorityStatus, CRM_PRIORITY_STATUSES } from '@telegram-system/shared';
 import type {
   CrmBoardStatus,
   CrmInboxConversationItem,
@@ -31,7 +31,7 @@ const localContactTags = {
 } satisfies Prisma.TelegramAdvertiserTagAssignmentFindManyArgs;
 
 const ordinaryStatus = {
-  OR: [{ manualSalesStatus: null }, { manualSalesStatus: { notIn: ['VIP', 'VP'] } }],
+  OR: [{ manualSalesStatus: null }, { manualSalesStatus: { notIn: [...CRM_PRIORITY_STATUSES] } }],
 } satisfies Prisma.TelegramCrmConversationWhereInput;
 
 const ordinaryDialog = {
@@ -244,7 +244,7 @@ export class TelegramCrmInboxConversationsService {
         contact: {
           OR: [
             { manualSalesStatus: null },
-            { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } },
+            { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', ...CRM_PRIORITY_STATUSES] } },
           ],
           archivedAt: null,
           nextContactAt: { lte: new Date() },

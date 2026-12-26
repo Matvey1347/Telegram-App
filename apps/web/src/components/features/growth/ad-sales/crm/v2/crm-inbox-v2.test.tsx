@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CrmInboxConversationItem } from "@telegram-system/shared";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { getCrmInboxFacets, listCrmInboxConversations } from "@/lib/features/growth/crm-inbox-api";
+import { getCrmInboxFacets, listCrmInboxConversations, setCrmConversationArchive } from "@/lib/features/growth/crm-inbox-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { CrmInbox } from "../crm-inbox";
@@ -21,6 +21,7 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/features/growth/crm-inbox-api", () => ({
   listCrmInboxConversations: vi.fn(),
   getCrmInboxFacets: vi.fn(),
+  setCrmConversationArchive: vi.fn(),
 }));
 vi.mock("../crm-message-thread", () => ({ CrmMessageThread: () => null }));
 
@@ -50,7 +51,7 @@ describe("CrmInbox in the v2 design", () => {
     vi.clearAllMocks();
     vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([]);
     vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 534, archived: 9, unread: 21,
-      statuses: { UNCLASSIFIED: 178, INTERESTED: 2, CLOSED: 1, HUMAN_REVIEW: 0, NO_REPLY: 319, SCHEDULED: 7, VIP: 15, VP: 12 }, tags: [] });
+      statuses: { UNCLASSIFIED: 178, INTERESTED: 2, CLOSED: 1, HUMAN_REVIEW: 0, NO_REPLY: 319, SCHEDULED: 7, VIP: 15, VP: 12, LEADS: 0 }, tags: [] });
     vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [chat("a", "Anna")], nextCursor: "next", hasMore: true });
   });
 
@@ -80,6 +81,13 @@ describe("CrmInbox in the v2 design", () => {
     expect(screen.getByRole("button", { name: "Сохранённые сообщения" })).toBeInTheDocument();
   });
 
+  it("has no Preview in the menu of a chat", async () => {
+    mount();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /Anna/ }));
+    expect(await screen.findByRole("menuitem", { name: "Отметить прочитанным" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Предпросмотр" })).toBeNull();
+  });
+
   it("switches the list with a folder and searches across every status", async () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "VIP 15" }));
@@ -99,5 +107,48 @@ describe("CrmInbox in the v2 design", () => {
     await waitFor(() => expect(requested()).toMatchObject({ filter: "ARCHIVED", clientStatus: undefined }));
     fireEvent.click(screen.getByRole("button", { name: "Вернуться к чатам" }));
     await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "VIP" }));
+  });
+
+  it("keeps the chosen chats while folders change and acts on all of them at once", async () => {
+    vi.mocked(listCrmInboxConversations).mockImplementation(async ({ clientStatus }) => ({
+      items: [clientStatus === "VIP" ? chat("v", "Vera") : chat("a", "Anna")], nextCursor: null, hasMore: false,
+    }));
+    vi.mocked(setCrmConversationArchive).mockResolvedValue({ state: "ARCHIVED" });
+    mount();
+    await screen.findByRole("option", { name: /Anna/ });
+    fireEvent.click(screen.getByRole("button", { name: "Изм." }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Anna/ }));
+    fireEvent.click(screen.getByRole("button", { name: "VIP 15" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Vera/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("Выбрано: 2");
+    fireEvent.click(screen.getByRole("button", { name: "В архив" }));
+    await waitFor(() => expect(vi.mocked(setCrmConversationArchive).mock.calls).toEqual([["a", true], ["v", true]]));
+    await waitFor(() => expect(screen.queryAllByRole("checkbox")).toHaveLength(0));
+  });
+
+  it("after a partly failed action keeps only the failed chats and lists the ones off screen before deleting", async () => {
+    vi.mocked(listCrmInboxConversations).mockImplementation(async ({ clientStatus }) => ({
+      items: clientStatus === "VIP" ? [chat("v", "Vera")] : [chat("a", "Anna"), chat("b", "Boris")], nextCursor: null, hasMore: false,
+    }));
+    vi.mocked(setCrmConversationArchive).mockImplementation(async (id) => {
+      if (id === "a") throw new Error("no");
+      return { state: "ARCHIVED" };
+    });
+    mount();
+    await screen.findByRole("option", { name: /Anna/ });
+    fireEvent.click(screen.getByRole("button", { name: "Изм." }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Anna/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Boris/ }));
+    fireEvent.click(screen.getByRole("button", { name: "В архив" }));
+    // The choice is frozen while the requests run.
+    fireEvent.click(screen.getByRole("checkbox", { name: /Boris/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("Выбрано: 2");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Выбрано: 1"));
+    fireEvent.click(screen.getByRole("button", { name: "VIP 15" }));
+    await screen.findByRole("checkbox", { name: /Vera/ });
+    fireEvent.click(screen.getByRole("button", { name: "Удалить (1)" }));
+    const hidden = screen.getByRole("list", { name: "Сейчас не видны в списке:" });
+    expect(within(hidden).getByText("Anna")).toBeInTheDocument();
+    expect(within(hidden).queryByText("Boris")).toBeNull();
   });
 });

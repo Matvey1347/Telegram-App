@@ -14,6 +14,7 @@ import type {
 import type { Account } from "@/lib/api";
 import type { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
+import { advertiserContact as advertiserContactOf, canonicalTelegramUsername } from "../crm/crm-client-field";
 import type { AdSaleLeadPricing } from "./ad-sale-lead-fields";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
@@ -26,9 +27,13 @@ import {
   useWorkspaceModalDrafts,
   type WorkspaceFormDraft,
 } from "@/hooks/use-workspace-modal-drafts";
+import { moveOwnPostImports } from "@/hooks/telegram-post-import-poll-coordinator";
+import { getAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { moveAdSaleAttempts } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import type { PublishedPostOption, SalePlacementDraft } from "./ad-sale-types";
+import { saleImportOwner } from "./sale-import-owner";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
 
 export function defaultAdSaleAccountId(
@@ -47,6 +52,7 @@ export function defaultAdSaleAccountId(
 }
 
 type AdSalePlacementSession = {
+  trackSellerChoice: boolean;
   postMode: "shared" | "individual" | "none";
   setPostMode: Dispatch<SetStateAction<"shared" | "individual" | "none">>;
   placements: SalePlacementDraft[];
@@ -67,6 +73,7 @@ export function useAdSaleModalSession(
     initialInventoryOpportunityKey,
     initialAdvertiser,
     sessionOpen,
+    systemBotWorkspaceId,
   }: AdSaleModalProps,
   {
     postMode,
@@ -74,6 +81,7 @@ export function useAdSaleModalSession(
     placements,
     setPlacements,
     networkPricing,
+    trackSellerChoice,
   }: AdSalePlacementSession,
 ) {
   const [leads, setLeads] = useState(false);
@@ -92,6 +100,7 @@ export function useAdSaleModalSession(
     TelegramAdvertiser[]
   >([]);
   const [assignedMemberId, setAssignedMemberId] = useState("");
+  const [sellerChosen, setSellerChosen] = useState(false);
   const [saleOrigin, setSaleOrigin] = useState<TelegramAdSaleOrigin>("DIRECT");
   const [financeSkipped, setFinanceSkipped] = useState(false);
   const [accountId, setAccountId] = useState("");
@@ -119,13 +128,22 @@ export function useAdSaleModalSession(
     Record<string, boolean>
   >({});
   const accountManuallySelectedRef = useRef(false);
-  const initialDraftRef = useRef<AdSaleModalDraft | null>(null);
-  /** The first seller of the form is the current member, put there by the window; null when the form came with one. */
-  const defaultSellerRef = useRef<string | null>(undefined);
+  /**
+   * The form as the window opened it, and the seller the window put there itself; both decide what counts as an answer.
+   * They are state, not refs: a ref runs ahead of the form on the screen, and a press in between takes the
+   * window's own change for an answer and leaves a draft that nobody made (#9895).
+   */
+  const [openedDraft, setOpenedDraft] = useState<AdSaleModalDraft | null>(null);
+  const [defaultSeller, setDefaultSeller] = useState("");
   /** The window's own choice of the current member. A choice by hand goes to the state directly. */
   const fillSeller = useCallback((id: string) => {
-    defaultSellerRef.current ??= id || null;
+    setDefaultSeller((current) => current || id);
     setAssignedMemberId(id);
+  }, []);
+  /** The window's own rule leaves the seller to the default again; an opened draft is not changed by that. */
+  const dropSellerChoice = useCallback(() => {
+    setOpenedDraft((opened) => opened && { ...opened, sellerChosen: false });
+    setSellerChosen(false);
   }, []);
   const createInitialDraft = useCallback((): AdSaleModalDraft => {
     const initialDate =
@@ -177,6 +195,11 @@ export function useAdSaleModalSession(
           )
         : "",
       priceTyped: false,
+      ...(trackSellerChoice ? { sellerChosen: false } : {}),
+      // The step window fills in the client it is opened with by itself, see `useClientSearch`: that is no answer.
+      ...(trackSellerChoice && initialAdvertiser ? { advertiserContact: advertiserContactOf(initialAdvertiser),
+        advertiserTelegram: canonicalTelegramUsername(initialAdvertiser.telegramUsername ?? ""),
+        saleOrigin: initialAdvertiser.totalSalesCount > 0 ? "REPEAT" as const : "DIRECT" as const } : {}),
     };
   }, [
     accounts,
@@ -187,6 +210,7 @@ export function useAdSaleModalSession(
     initialTime,
     productsByChannelId,
     workspaceTimezone,
+    trackSellerChoice,
   ]);
 
   /** The key the sale goes out under. It is part of the draft, so every copy of the draft sends it under the same one. */
@@ -203,9 +227,12 @@ export function useAdSaleModalSession(
       const now = new Date();
       const paymentDay = draft.paymentDate ?? channelLocalDateKey(now, workspaceTimezone);
       const paymentHour = draft.paymentTime ?? channelLocalTime(now, workspaceTimezone);
-      initialDraftRef.current = storedDraft ? null : { ...draft, paymentDate: paymentDay, paymentTime: paymentHour };
+      // Nor does it say whether its seller was chosen; the classic window never does.
+      const opened = { ...draft, paymentDate: paymentDay, paymentTime: paymentHour,
+        priceTyped: networkPricing.restoreTotal(draft), sellerChosen: trackSellerChoice ? draft.sellerChosen ?? true : undefined };
+      setOpenedDraft(storedDraft ? null : opened);
       setSavedDraftId(draft.savedDraftId);
-      defaultSellerRef.current = draft.assignedMemberId ? null : undefined;
+      setDefaultSeller("");
       setCheckoutKey(draft.checkoutKey);
       setLeads(draft.leads ?? false);
       setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
@@ -222,6 +249,7 @@ export function useAdSaleModalSession(
       setSelectedAdvertiserId(draft.selectedAdvertiserId);
       setAdvertiserMatches([]);
       setAssignedMemberId(draft.assignedMemberId);
+      setSellerChosen(draft.sellerChosen ?? true);
       setSaleOrigin(draft.saleOrigin);
       setFinanceSkipped(draft.financeSkipped ?? false);
       accountManuallySelectedRef.current = Boolean(draft.accountId);
@@ -241,13 +269,11 @@ export function useAdSaleModalSession(
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
       networkPricing.setMode(draft.networkPricingMode);
-      networkPricing.setTotalPrice(draft.networkTotalPrice);
-      networkPricing.setTyped(draft.priceTyped ?? true);
       setSubmissionError("");
       setPublishedPostsByPlacement({});
       setPostsLoadingByPlacement({});
     },
-    [initialAdvertiser, networkPricing, setPlacements, setPostMode, workspaceTimezone],
+    [initialAdvertiser, networkPricing, setPlacements, setPostMode, trackSellerChoice, workspaceTimezone],
   );
 
   const currentDraft = useMemo<AdSaleModalDraft>(
@@ -257,6 +283,7 @@ export function useAdSaleModalSession(
       advertiserContact,
       selectedAdvertiserId,
       assignedMemberId,
+      ...(trackSellerChoice ? { sellerChosen } : {}),
       saleOrigin,
       financeSkipped,
       accountId, paymentDate, paymentTime,
@@ -282,6 +309,8 @@ export function useAdSaleModalSession(
       advertiserContact,
       advertiserTelegram,
       assignedMemberId,
+      sellerChosen,
+      trackSellerChoice,
       channelSelectionMode,
       networkPricing.mode,
       networkPricing.totalPrice,
@@ -312,12 +341,11 @@ export function useAdSaleModalSession(
     normalize: normalizeAdSaleModalDraft,
     onRestore: restoreDraft,
     isMeaningful: (draft) => {
-      const opened = initialDraftRef.current;
       // The seller and the account that the window filled in are not answers, so they alone make no draft.
-      return hasMeaningfulAdSaleDraft(draft, opened && {
-        ...opened,
-        assignedMemberId: opened.assignedMemberId || defaultSellerRef.current || "",
-        accountId: accountManuallySelectedRef.current ? opened.accountId : draft.accountId,
+      return hasMeaningfulAdSaleDraft(draft, openedDraft && {
+        ...openedDraft,
+        assignedMemberId: openedDraft.assignedMemberId || defaultSeller,
+        accountId: accountManuallySelectedRef.current ? openedDraft.accountId : draft.accountId,
       });
     },
     previewFor: (draft) => ({
@@ -363,6 +391,9 @@ export function useAdSaleModalSession(
     assignedMemberId,
     setAssignedMemberId,
     fillSeller,
+    sellerChosen,
+    setSellerChosen,
+    dropSellerChoice,
     saleOrigin,
     setSaleOrigin,
     financeSkipped,
@@ -386,7 +417,7 @@ export function useAdSaleModalSession(
     submissionError,
     setSubmissionError,
     pendingDrafts: drafts.pendingDrafts,
-    currentDraftId: drafts.currentDraft?.id,
+    draftId: drafts.currentDraft?.id ?? null,
     publishedPostsByPlacement,
     setPublishedPostsByPlacement,
     postsLoadingByPlacement,
@@ -402,15 +433,31 @@ export function useAdSaleModalSession(
       drafts.continueDraft({ ...saved, form });
       restoreDraft(form);
     },
-    /** `from` was saved on the server as `to`. By then another draft may be on the screen, which stays as it is. */
-    keepDraftAs: (from: string, to: string) => {
-      const onScreen = drafts.renameDraft(from, to, form => ({ ...form, savedDraftId: to }), form => ({ ...form, savedDraftId: undefined }));
-      if (onScreen === "renamed") setSavedDraftId(to);
+    /**
+     * `from` was saved on the server as `to`, under `key`. Everything that knows the draft by its id goes along: what was
+     * sent from it and the post it waits for. By then another draft may be on the screen, which stays as it is.
+     */
+    keepDraftAs: ({ from, to, key, same }: { from: string; to: string; key?: string; same: boolean }) => {
+      const kept = drafts.renameDraft(from, to, form => ({ ...form, savedDraftId: to, checkoutKey: key ?? form.checkoutKey }), form => ({ ...form, savedDraftId: undefined }));
+      if (!kept) return;
+      const { onScreen, freed } = kept;
+      moveAdSaleAttempts({ from, to, freed, same }, background?.workspaceId || getAdSaleCheckoutWorkspace());
+      if (systemBotWorkspaceId) moveOwnPostImports(systemBotWorkspaceId, "single",
+        { from: saleImportOwner(from), to: saleImportOwner(to), freed: freed && saleImportOwner(freed), same });
+      if (onScreen === "renamed") {
+        setSavedDraftId(to);
+        if (key) setCheckoutKey(key);
+      }
       if (onScreen === "unlinked") {
         // What is on the screen is no longer on the server: it is a draft of its own, kept here whatever it holds.
-        initialDraftRef.current = null;
+        setOpenedDraft(null);
         setSavedDraftId(undefined);
       }
+    },
+    /** The key the draft `id` was sent under, on the screen or not by now; without one the draft goes out under a key of its own again. */
+    setDraftKey: (id: string, key: string | undefined) => {
+      const sent = drafts.renameDraft(id, id, form => ({ ...form, checkoutKey: key }), form => form);
+      if (sent?.onScreen) setCheckoutKey(key);
     },
     deleteDraft: drafts.deleteDraft,
     createNewDraft: drafts.createNewDraft,

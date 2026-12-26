@@ -106,6 +106,9 @@ describe("Ad Sale draft normalization", () => {
       { placements: [{ ...counted, autoTime: undefined }] }, { placements: [{ ...counted, time: "19:00" }] }, { placements: [{ ...counted, productId: "product-2" }] },
       { placements: [{ ...counted, inviteLinkUrl: "https://t.me/+abc" }] }, { placements: [{ ...counted, telegramPostId: "post-1" }] },
       { placements: [{ ...counted, managedPostDraft: { title: "Ad", text: "Ad", imageUrls: [], buttonRows: [] } }] },
+      // Where the post is, is an answer without any post: "later", "none", "from the bot".
+      ...(["later", "none", "bot"] as const).map(postSource => ({ placements: [{ ...counted, postSource }] })),
+      { placements: [{ ...counted, postCreativeId: "creative-1" }] },
       { networkPricingMode: "per-placement", placements: [{ ...counted, agreedPrice: "150", agreedPriceManuallyEdited: true }] },
     ];
     for (const answer of answersGiven) expect([answer, hasMeaningfulAdSaleDraft({ ...filled, ...answer }, opened)]).toEqual([answer, true]);

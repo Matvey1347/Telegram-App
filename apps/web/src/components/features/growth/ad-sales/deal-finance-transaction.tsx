@@ -15,9 +15,17 @@ import {
   type RegisterPaymentPayload,
 } from "./register-payment-form";
 
+import { useDealText } from "../use-deal-text";
 import { PaymentAllocationEditor } from "./payment-allocation-editor";
+import { useDealCurrencyChange, type DealCurrencyChange } from "./use-deal-currency-change";
 
-export type DealCurrencyChange = { currency: string; accountId: string };
+export type { DealCurrencyChange };
+
+/** A live deal that has receipts and still owes money takes one more receipt; the recorded ones stay as they are. */
+export function owesMore(sale: TelegramAdSale, freeDeal = false) {
+  return !freeDeal && !sale.financeSkipped && sale.status !== "CANCELLED" &&
+    Number(sale.totalPaidAmount || 0) > 0 && Number(sale.outstandingAmount || 0) > 0;
+}
 
 export function DealFinanceTransaction({
   sale,
@@ -25,6 +33,8 @@ export function DealFinanceTransaction({
   accounts,
   open,
   onToggle,
+  adding,
+  onAdding,
   onPayment,
   onCreatePayment,
   onDeletePayment,
@@ -40,6 +50,9 @@ export function DealFinanceTransaction({
   accounts: Account[];
   open: boolean;
   onToggle: () => void;
+  /** The open block shows a new receipt for the debt instead of the recorded ones. */
+  adding: boolean;
+  onAdding: (adding: boolean) => void;
   onPayment: (id: string, patch: Partial<PaymentDraft>) => void;
   onCreatePayment?: (payload: RegisterPaymentPayload) => Promise<void>;
   onDeletePayment?: (id: string) => void;
@@ -52,33 +65,31 @@ export function DealFinanceTransaction({
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
 }) {
+  const { t } = useDealText();
   const dealCurrency = sale.settlementCurrency;
-  const [pending, setPending] = useState<DealCurrencyChange | null>(null);
-  const [changing, setChanging] = useState(false);
-  const [changeError, setChangeError] = useState("");
-  // Deal-currency accounts first, then the others grouped by currency.
-  const editorAccounts = onChangeCurrency
-    ? [...accounts].sort((a, b) =>
-        Number(b.currency === dealCurrency) - Number(a.currency === dealCurrency) || a.currency.localeCompare(b.currency))
-    : accounts.filter((account) => account.currency === dealCurrency);
-  const confirmCurrencyChange = async () => {
-    if (!pending || !onChangeCurrency) return;
-    setChanging(true);
-    setChangeError("");
+  const { pending, changing, changeError, editorAccounts, confirmCurrencyChange, keepCurrency, patchPayment } =
+    useDealCurrencyChange({ sale, accounts, onChangeCurrency, onPayment });
+  const [sending, setSending] = useState(false);
+  const createPayment = async (payload: RegisterPaymentPayload) => {
+    setSending(true);
     try {
-      await onChangeCurrency(pending);
-    } catch (cause) {
-      setChangeError(cause instanceof Error ? cause.message : "Could not change the deal currency.");
+      await onCreatePayment?.(payload);
     } finally {
-      setChanging(false);
+      setSending(false);
     }
+  };
+  const canAdd = Boolean(onCreatePayment) && payments.length > 0 && owesMore(sale, freeDeal);
+  const showNew = open && canAdd && adding;
+  const toggle = () => {
+    onAdding(false);
+    onToggle();
   };
   const freeToggle = onFreeDeal ? (
     <ToggleRow
       checked={freeDeal}
       onChange={onFreeDeal}
-      label="Free"
-      description={refundsPaidDeal ? "Payments will be set to 0 and placement prices become 0. Money and accounts are not converted." : "Placement prices become 0, no payment needed."}
+      label={t("dealCard.finance.free")}
+      description={refundsPaidDeal ? t("dealCard.finance.freePaidHint") : t("dealCard.finance.freeHint")}
     />
   ) : null;
   return (
@@ -87,7 +98,7 @@ export function DealFinanceTransaction({
         <div className="flex items-center gap-3">
           <CreditCard size={20} className="text-neutral-400" />
           <div>
-            <h4 className="font-medium text-white">Finance transaction</h4>
+            <h4 className="font-medium text-white">{t("dealCard.finance.title")}</h4>
             <p className="text-sm text-neutral-500">
               {payments.map((payment, index) => (
                 <Fragment key={payment.id}>
@@ -95,14 +106,15 @@ export function DealFinanceTransaction({
                   <DisplayMoneyAmount money={sale.displayPaymentAmounts?.[payment.id] ?? payment} />
                 </Fragment>
               ))}
-              {payments.length ? " linked" : "No finance transaction linked"}
+              {payments.length ? ` ${t("dealCard.finance.linked")}` : t("dealCard.finance.none")}
             </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
         {onDeletePayment && payments.length === 1 ? (
-          <button type="button" aria-label="Delete transaction" title="Delete transaction"
+          <button type="button" aria-label={t("dealCard.finance.delete")} title={t("dealCard.finance.delete")}
             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-800 text-rose-300 hover:bg-rose-950 focus-visible:outline focus-visible:outline-blue-500"
+            disabled={sending}
             onClick={() => onDeletePayment(payments[0].id)}>
             <Trash2 size={16} />
           </button>
@@ -110,49 +122,50 @@ export function DealFinanceTransaction({
         <IconButton
           type="button"
           aria-label={
-            payments.length ? "Edit transaction" : "Create finance transaction"
+            payments.length ? t("dealCard.finance.edit") : t("dealCard.finance.create")
           }
-          onClick={onToggle}
+          disabled={sending}
+          onClick={showNew ? () => onAdding(false) : toggle}
         />
         </div>
       </div>
-      {open && payments.length ? (
+      {canAdd && !showNew ? (
+        <Button type="button" className="mt-4 w-full" onClick={() => {
+          onAdding(true);
+          if (!open) onToggle();
+        }}>{t("dealCard.finance.add")}</Button>
+      ) : null}
+      {open && payments.length && !showNew ? (
         <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
           <p className="text-xs text-neutral-400">{onChangeCurrency
-            ? `The deal is in ${dealCurrency}. Choosing an account in another currency changes the currency of the whole deal after you confirm; amounts are never converted.`
-            : `Use an account in the deal currency (${dealCurrency}). Cross-currency allocations require separate review; there is no implicit currency conversion.`}</p>
+            ? t("dealCard.finance.currencyHint", { currency: dealCurrency })
+            : t("dealCard.finance.sameCurrencyHint", { currency: dealCurrency })}</p>
           {freeToggle}
           {pending ? (
             <div className="space-y-3 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-100">
-              <p>Change the deal currency from {dealCurrency} to {pending.currency}? Amounts stay the same; there is no conversion.</p>
+              <p>{t("dealCard.finance.confirmCurrency", { from: dealCurrency, to: pending.currency })}</p>
               {changeError ? <p role="alert" className="text-rose-300">{changeError}</p> : null}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" disabled={changing} onClick={() => void confirmCurrencyChange()}>Change currency to {pending.currency}</Button>
-                <Button type="button" variant="secondary" disabled={changing} onClick={() => { setPending(null); setChangeError(""); }}>Keep {dealCurrency}</Button>
+                <Button type="button" disabled={changing} onClick={() => void confirmCurrencyChange()}>{t("dealCard.finance.changeCurrency", { currency: pending.currency })}</Button>
+                <Button type="button" variant="secondary" disabled={changing} onClick={keepCurrency}>{t("dealCard.finance.keepCurrency", { currency: dealCurrency })}</Button>
               </div>
             </div>
           ) : null}
           {payments.map((payment) => (
             <div key={payment.id} className="space-y-3">
-              <p className="text-xs text-neutral-400">Actual payment time ({paymentTimezone ?? "UTC"}), independent of the placement schedule.</p>
-              {payment.currency !== sale.settlementCurrency && <p className="text-xs text-amber-300">This historical payment differs from the deal currency. Review its amount and allocations before changing the financial record.</p>}
+              <p className="text-xs text-neutral-400">{t("dealCard.finance.timeHint", { timezone: paymentTimezone ?? "UTC" })}</p>
+              {payment.currency !== sale.settlementCurrency && <p className="text-xs text-amber-300">{t("dealCard.finance.historical")}</p>}
               <PaymentEditor
                 payment={payment}
                 accounts={editorAccounts}
                 showNotes={false}
-                onChange={(patch) => {
-                  // Another currency is never drafted: it is one confirmed change of the whole deal.
-                  if (patch.accountId && patch.currency && patch.currency !== dealCurrency) {
-                    setChangeError("");
-                    setPending({ accountId: patch.accountId, currency: patch.currency });
-                  } else onPayment(payment.id, patch);
-                }}
+                onChange={(patch) => patchPayment(payment.id, patch)}
               />
               <PaymentAllocationEditor payment={payment} sale={sale} channelTitles={channelTitles} onChange={(allocations) => onPayment(payment.id, { allocations })} />
             </div>
           ))}
           {onDeletePayment && payments.length > 1 ? payments.map((payment) => (
-            <button key={payment.id} type="button" aria-label={`Delete transaction ${payment.amount} ${payment.currency}`}
+            <button key={payment.id} type="button" aria-label={t("dealCard.finance.deleteAmount", { amount: `${payment.amount} ${payment.currency}` })}
               className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-800 text-rose-300"
               onClick={() => onDeletePayment(payment.id)}>
               <Trash2 size={16} />
@@ -161,14 +174,14 @@ export function DealFinanceTransaction({
         </div>
       ) : open && (onCreatePayment || onFreeDeal) ? (
         <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
-          {freeToggle}
+          {showNew ? null : freeToggle}
           {onCreatePayment ? <RegisterPaymentForm
             sale={sale}
             accounts={accounts}
             defaultCurrency={sale.settlementCurrency}
             paymentTimezone={paymentTimezone}
-            onCancel={onToggle}
-            onSubmit={onCreatePayment}
+            onCancel={toggle}
+            onSubmit={createPayment}
           /> : null}
         </div>
       ) : null}
