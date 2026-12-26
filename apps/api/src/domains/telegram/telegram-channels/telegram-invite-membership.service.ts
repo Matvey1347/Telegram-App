@@ -99,7 +99,7 @@ export class TelegramInviteMembershipService {
       data: {
         workspaceId: string;
         telegramChannelId: string;
-        inviteLinkId: string;
+        inviteLinkId: string | null;
         telegramUserId: string;
         joinEventId: bigint;
         joinedAt: Date;
@@ -112,8 +112,8 @@ export class TelegramInviteMembershipService {
     for (const event of ordered) {
       const eventId = BigInt(event.eventId);
       if (event.kind === 'join') {
-        const inviteLinkId = idByUrl.get(linkKey(event.link));
-        if (!inviteLinkId || known.has(event.eventId)) continue;
+        const inviteLinkId = idByUrl.get(linkKey(event.link)) ?? null;
+        if (known.has(event.eventId)) continue;
         const member: OpenMember = { id: null, eventId, userId: event.userId };
         created.push({
           member,

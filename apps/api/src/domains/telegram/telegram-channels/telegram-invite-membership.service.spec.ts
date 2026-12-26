@@ -133,11 +133,12 @@ describe('TelegramInviteMembershipService', () => {
     expect(rows[0].inviteLinkId).toBe('link-legacy');
   });
 
-  it('ignores joins on links the catalog does not have and leaves without a known join', async () => {
+  it('keeps an unknown-link join without attributing it and records a later leave', async () => {
     const { prisma, rows } = fakePrisma();
     const service = new TelegramInviteMembershipService(prisma as never);
-    await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+UNKNOWN'), leave(2, '99')]);
-    expect(rows).toEqual([]);
+    await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+UNKNOWN'), leave(2, '10')]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ inviteLinkId: null, telegramUserId: '10', leftEventId: 2n });
   });
 
   it('does not touch memberships of another workspace', async () => {
