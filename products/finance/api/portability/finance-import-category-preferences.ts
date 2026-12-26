@@ -36,7 +36,7 @@ function path(id: string, rows: ReadonlyMap<string, Category>): string | null {
     seen.add(current);
     const row = rows.get(current);
     if (!row) return null;
-    parts.unshift(JSON.stringify([row.type, row.name]));
+    parts.unshift(JSON.stringify([row.type, row.name.trim()]));
     current = row.parentId;
   }
   return JSON.stringify(parts);
@@ -73,7 +73,9 @@ export async function preservedFinanceCategoryIds(
     });
   };
   for (const id of ids) {
-    const previous = current.get(id) ?? (saved ? incoming.get(id) : undefined);
+    const previous = saved
+      ? incoming.get(id) ?? current.get(id)
+      : current.get(id) ?? incoming.get(id);
     if (!previous) return reject();
     if (id === profile.defaultExpenseCategoryId && previous.type !== 'EXPENSE') return reject();
     if (id === profile.defaultIncomeCategoryId && previous.type !== 'INCOME') return reject();
@@ -83,12 +85,14 @@ export async function preservedFinanceCategoryIds(
     if (!matches.length && previous.key) {
       matches = incomingRows.filter((row) => row.type === previous.type && row.key === previous.key);
     }
-    if (!matches.length && !previous.key) {
+    if (!matches.length) {
       const previousPath = path(id, current);
       if (!previousPath) return reject();
-      matches = incomingRows.filter((row) => path(row.id, incoming) === previousPath);
+      matches = incomingRows.filter((row) => !row.key && path(row.id, incoming) === previousPath);
     }
     if (matches.length !== 1 || resolved.has(matches[0].id)) return reject();
+    const source = document.data.categories?.find((row) => row.ref === matches[0].id);
+    if (source?.archivedAt && (id === profile.defaultExpenseCategoryId || id === profile.defaultIncomeCategoryId)) return reject();
     resolved.set(matches[0].id, id);
   }
   return resolved;

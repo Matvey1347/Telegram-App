@@ -9,6 +9,8 @@ import { acquirePostgresTransactionLock } from '@api/prisma/postgres-advisory-lo
 import { financeRequestFingerprint } from '@consumer-finance/api/assets/finance-asset-idempotency';
 
 export const IMPORTED_SETTLEMENT_COMMAND_PREFIX = 'imported:';
+// The import transaction may hold its exclusive lock for up to 120 seconds.
+export const FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS = 125_000;
 
 const profileLockKey = (profileId: string) => `finance-import:${profileId}`;
 

@@ -37,7 +37,7 @@ import {
   financeDebtView,
 } from '@consumer-finance/api/obligations/finance-obligation-view';
 import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
-import { lockFinanceImport, lockFinanceSettlementAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
+import { FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS, lockFinanceImport, lockFinanceSettlementAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 import {
   removeFinanceGrowthExpense,
   removeFinanceDebtAndAllocations,
@@ -428,7 +428,7 @@ export class FinanceDebtService {
         debts,
         scheduledAt,
       };
-    });
+    }, { timeout: FINANCE_IMPORT_WRITE_WAIT_TIMEOUT_MS });
     const nextSchedule = result.scheduledAt.sort(
       (left, right) => left.getTime() - right.getTime(),
     )[0];

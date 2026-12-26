@@ -379,7 +379,7 @@ describe("FinanceCoreService consumer read models", () => {
       financeSpendingLimit: { count: jest.fn() },
       financeMerchantMapping: { count: jest.fn() },
     };
-    const service = new FinanceCoreService(prisma);
+    const service = new FinanceCoreService(withSettingsTransaction(prisma) as never);
     await expect(
       service.updateCategory("profile-a", "child", {
         name: "Child",
@@ -413,7 +413,7 @@ describe("FinanceCoreService consumer read models", () => {
       financeMerchantMapping: { count: jest.fn().mockResolvedValue(0) },
     };
     await expect(
-      new FinanceCoreService(prisma).updateCategory("profile", "category", {
+      new FinanceCoreService(withSettingsTransaction(prisma) as never).updateCategory("profile", "category", {
         name: "Salary",
         type: "INCOME",
         parentId: null,
@@ -446,7 +446,7 @@ describe("FinanceCoreService consumer read models", () => {
       financeMerchantMapping: { count: jest.fn().mockResolvedValue(0) },
     };
     await expect(
-      new FinanceCoreService(prisma).updateCategory("profile", "child", {
+      new FinanceCoreService(withSettingsTransaction(prisma) as never).updateCategory("profile", "child", {
         name: "Child",
         type: "INCOME",
       }),
@@ -473,7 +473,7 @@ describe("FinanceCoreService consumer read models", () => {
       },
     };
     await expect(
-      new FinanceCoreService(prisma).updateCategory("profile", "category", {
+      new FinanceCoreService(withSettingsTransaction(prisma) as never).updateCategory("profile", "category", {
         name: "Dining",
         type: "EXPENSE",
       }),
@@ -497,8 +497,11 @@ describe("FinanceCoreService consumer read models", () => {
       archivedAt: new Date("2026-10-11T00:00:00.000Z"),
     };
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      financeRecurringPayment: { count: jest.fn().mockResolvedValue(0) },
       financeProfile: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       financeCategory: {
+        findFirst: jest.fn().mockResolvedValue({ id: "parent", type: "EXPENSE" }),
         updateMany: jest.fn().mockResolvedValue({ count: 2 }),
         update: jest.fn().mockResolvedValue(archived),
       },
@@ -587,7 +590,9 @@ describe("FinanceCoreService consumer read models", () => {
 
   it("applies an expense category necessity to its existing ordinary expenses", async () => {
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
       financeCategory: {
+        findFirst: jest.fn().mockResolvedValue({ id: "category", name: "Dining", key: null, type: "EXPENSE", parentId: null }),
         update: jest.fn().mockResolvedValue({
           id: "category",
           name: "Dining",
