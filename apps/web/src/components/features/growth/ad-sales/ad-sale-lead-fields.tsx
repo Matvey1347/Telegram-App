@@ -2,7 +2,7 @@ import { useCallback, useMemo, type SetStateAction } from "react";
 import { DealLeadFields, useRememberedLeadPrice } from "./deal-pricing";
 import { payLeadsSummary } from "./pay-leads-model";
 
-export type AdSaleLeadPricing = { price: string; count: string; /** The currency the price was given in; empty in drafts saved before it was recorded. */ currency?: string };
+export type AdSaleLeadPricing = { price: string; count: string; /** The currency the price was given in; empty in drafts saved before it was recorded. */ currency?: string; source?: "channel" | "manual" };
 
 type LeadFieldsInput = {
   leads: boolean;

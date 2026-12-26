@@ -10,7 +10,7 @@ import { usePostChoiceBot } from "@/components/features/telegram/post-choice/use
 import { StepField, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { Button } from "@/components/ui/v2/primitives";
 import { StepWindow, type WindowStep } from "@/components/ui/v2/step-window";
-import { workspaceMembersApi } from "@/lib/api";
+import { telegramAdSalesApi, workspaceMembersApi } from "@/lib/api";
 import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { memberKeys } from "@/lib/query-keys";
 import { useAuth } from "@/hooks/use-auth";
@@ -18,14 +18,16 @@ import { SELF_MEMBER } from "@/components/features/workspace/member-select";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
+import { clientChannelsKey } from "../../crm/crm-client-link-text";
 import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-modal-controller";
 import { saleDraftRows, savedSaleDraftRows, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
 import { saleImportOwner } from "../../sale-import-owner";
 import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { ClientLinkChoice } from "./client-link-choice";
+import { placementLinkId } from "../../ad-sale-client-link";
 import { PostStep } from "./post-step";
-import { LeadStep, PriceStep } from "./price-step";
+import { LeadStep, PriceStep, useChannelLeadPrice } from "./price-step";
 import { ALL_PLACEMENTS, postValue, restorePosts, withPostValue } from "./sale-post";
 import { saleProblem, type SaleStepId } from "./sale-problems";
 import { saleSummary } from "./sale-summary";
@@ -99,6 +101,17 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const search = useClientSearch({ sale, onSearch: props.onSearchAdvertisers, originTouchedRef, enabled: open && !sale.pendingDrafts.length, initial: props.initialAdvertiser,
     frozen: sending || sentContact === sale.advertiserContact });
   const suggests = open && !sale.externalSale && !sale.pendingDrafts.length;
+  const clientChannels = useQuery({
+    queryKey: [...clientChannelsKey(sale.selectedAdvertiserId ?? ""), false],
+    queryFn: () => telegramAdSalesApi.listAdvertiserChannels(sale.selectedAdvertiserId!, false),
+    enabled: suggests && sale.leads && Boolean(sale.selectedAdvertiserId),
+  });
+  const clientChoice = sale.clientLink?.advertiserId === sale.selectedAdvertiserId ? sale.clientLink : null;
+  const chosenIds = clientChoice ? (sale.placements.length ? sale.placements.map(placement => placementLinkId(clientChoice, sale.selectedAdvertiserId, placement.key, sale.placements.length)) : [clientChoice.linkId]).filter(Boolean) : [];
+  const chosenChannels = new Set(chosenIds.map(id => clientChannels.data?.find(channel => channel.links.some(link => link.id === id))?.id ?? "missing"));
+  const selectedClientChannelId = chosenChannels.size === 1 ? [...chosenChannels][0] : chosenChannels.size > 1 ? "missing" : undefined;
+  const channelPrices = clientChannels.data?.map(channel => ({ id: channel.id, leadUnitPrice: channel.leadUnitPrice ?? null, leadCurrency: channel.leadCurrency ?? null }));
+  useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled: suggests && sale.leads && !locked && !held });
   const times = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates: saleDays(sale), timezone, enabled: suggests });
   useSuggestedTime({ sale, times, enabled: suggests && !locked && !held });
   useListPrice({ sale, enabled: suggests && !locked && !held });
@@ -262,7 +275,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         { validate: () => timeMissing() ?? problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
-    ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice}>
+    ...(sale.leads ? [step("lead", <LeadStep sale={sale} channelPrices={sale.externalSale ? undefined : channelPrices ?? []} load={sale.externalSale ? props.onLoadLeadPrice : undefined}>
       <ClientLinkChoice sale={sale} channels={channels} timezone={timezone} onEdit={onEdit} />
     </LeadStep>)] : [step("price", <PriceStep sale={sale} accounts={accounts}
       channels={channels} timezone={timezone} onAccount={chooseAccount} onEdit={onEdit} />,

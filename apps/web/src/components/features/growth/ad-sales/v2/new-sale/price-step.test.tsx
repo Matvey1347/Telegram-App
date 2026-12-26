@@ -5,7 +5,7 @@ import ruCommon from "@/i18n/locales/ru/common";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import type { AdSaleLeadPricing } from "../../ad-sale-lead-fields";
-import { LeadStep, PriceStep } from "./price-step";
+import { LeadStep, PriceStep, useChannelLeadPrice, type ClientChannelPrice } from "./price-step";
 import { saleProblem } from "./sale-problems";
 import { saleSummary } from "./sale-summary";
 import type { NewSale } from "./shared";
@@ -21,6 +21,13 @@ function Lead({ start, load }: { start: AdSaleLeadPricing; load?: () => Promise<
 }
 const type = (name: string, value: string) => fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
 const problem = () => screen.getByTestId("problem").textContent;
+
+function ChannelLead({ sale, channelPrices, selectedClientChannelId, visible = true, enabled = true }: {
+  sale: NewSale; channelPrices?: ClientChannelPrice[]; selectedClientChannelId?: string; visible?: boolean; enabled?: boolean;
+}) {
+  useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled });
+  return visible ? <LeadStep sale={sale} channelPrices={channelPrices ?? []} /> : null;
+}
 
 it("does not carry a lead price into another currency until it is entered again", () => {
   renderWithI18n(<Lead start={{ price: "", count: "" }} />);
@@ -53,6 +60,102 @@ it("takes the client's remembered price in the new currency, even when the numbe
   fireEvent.click(screen.getByText("EUR channel"));
   await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(problem()).toBe(""));
+});
+
+it("prefills the sole client channel price in the deal currency", async () => {
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState({ price: "", count: "" });
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: "client", advertiserContact: "" } as unknown as NewSale;
+    return <ChannelLead sale={sale} channelPrices={[{ id: "channel", leadUnitPrice: "12.50", leadCurrency: "UAH" }]} />;
+  }
+  renderWithI18n(<Form />);
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("12.50"));
+});
+
+it("waits for a channel when several have prices, then follows the selection without replacing typed input", async () => {
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState({ price: "", count: "" });
+    const [selected, setSelected] = useState("");
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: "client", advertiserContact: "" } as unknown as NewSale;
+    return <><button onClick={() => setSelected("a")}>A</button><button onClick={() => setSelected("b")}>B</button>
+      <ChannelLead sale={sale} selectedClientChannelId={selected} channelPrices={[
+        { id: "a", leadUnitPrice: "10", leadCurrency: "UAH" }, { id: "b", leadUnitPrice: "20", leadCurrency: "UAH" },
+      ]} /></>;
+  }
+  renderWithI18n(<Form />);
+  const field = screen.getByRole("textbox", { name: "Price per lead" });
+  expect(field).toHaveValue("");
+  fireEvent.click(screen.getByText("A"));
+  await waitFor(() => expect(field).toHaveValue("10"));
+  fireEvent.click(screen.getByText("B"));
+  await waitFor(() => expect(field).toHaveValue("20"));
+  type("Price per lead", "30");
+  fireEvent.click(screen.getByText("A"));
+  expect(field).toHaveValue("30");
+  type("Price per lead", "");
+  fireEvent.click(screen.getByText("B"));
+  expect(field).toHaveValue("");
+});
+
+it("updates an automatic price after returning to the lead step and choosing another channel", async () => {
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState({ price: "", count: "" });
+    const [selected, setSelected] = useState("a"), [visible, setVisible] = useState(true);
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: "client", advertiserContact: "" } as unknown as NewSale;
+    return <><output data-testid="stored-price">{leadPricing.price}</output><button onClick={() => setVisible(!visible)}>Toggle</button><button onClick={() => setSelected("b")}>B</button>
+      <ChannelLead visible={visible} sale={sale} selectedClientChannelId={selected} channelPrices={[
+        { id: "a", leadUnitPrice: "10", leadCurrency: "UAH" }, { id: "b", leadUnitPrice: "20", leadCurrency: "UAH" },
+      ]} /></>;
+  }
+  renderWithI18n(<Form />);
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("10"));
+  fireEvent.click(screen.getByText("Toggle"));
+  fireEvent.click(screen.getByText("B"));
+  await waitFor(() => expect(screen.getByTestId("stored-price")).toHaveTextContent("20"));
+  fireEvent.click(screen.getByText("Toggle"));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("20"));
+});
+
+it("does not reinterpret a channel price in a different deal currency", async () => {
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState({ price: "", count: "" });
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: "client", advertiserContact: "" } as unknown as NewSale;
+    return <ChannelLead sale={sale} channelPrices={[{ id: "channel", leadUnitPrice: "10", leadCurrency: "EUR" }]} />;
+  }
+  renderWithI18n(<Form />);
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue(""));
+});
+
+it("keeps a resumed or possibly sent price while suggestions are held or the channel request is loading", async () => {
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "10", count: "2", currency: "UAH", source: "channel" });
+    const [enabled, setEnabled] = useState(false), [loaded, setLoaded] = useState(false);
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: "client", advertiserContact: "" } as unknown as NewSale;
+    return <><button onClick={() => setEnabled(true)}>Release</button><button onClick={() => setLoaded(true)}>Load</button><button onClick={() => setLoaded(false)}>Loading</button>
+      <ChannelLead sale={sale} enabled={enabled} channelPrices={loaded ? [{ id: "channel", leadUnitPrice: "20", leadCurrency: "UAH" }] : undefined} /></>;
+  }
+  renderWithI18n(<Form />);
+  const field = screen.getByRole("textbox", { name: "Price per lead" });
+  expect(field).toHaveValue("10");
+  fireEvent.click(screen.getByText("Load"));
+  expect(field).toHaveValue("10");
+  fireEvent.click(screen.getByText("Loading"));
+  fireEvent.click(screen.getByText("Release"));
+  expect(field).toHaveValue("10");
+  fireEvent.click(screen.getByText("Load"));
+  await waitFor(() => expect(field).toHaveValue("20"));
+});
+
+it("clears the previous client's automatic price while the next client's channels are loading", async () => {
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "10", count: "2", currency: "UAH", source: "channel" });
+    const [client, setClient] = useState("a");
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: client, advertiserContact: "" } as unknown as NewSale;
+    return <><button onClick={() => setClient("b")}>Other client</button><ChannelLead sale={sale} channelPrices={undefined} /></>;
+  }
+  renderWithI18n(<Form />);
+  fireEvent.click(screen.getByText("Other client"));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue(""));
 });
 
 it("asks for the sum when the price list has no price for the format", () => {

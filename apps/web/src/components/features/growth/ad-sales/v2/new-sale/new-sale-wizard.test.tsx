@@ -20,7 +20,7 @@ import { useAdSaleCheckout } from "../../use-ad-sale-window";
 configure({ asyncUtilTimeout: 5_000 });
 vi.setConfig({ testTimeout: 20_000 });
 
-const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleWorkflow: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]) }));
+const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleWorkflow: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]), listAdvertiserChannels: vi.fn(async (_id: string) => [] as object[]) }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
 const bot = vi.hoisted(() => ({ startPostImport: vi.fn(), readPostImport: vi.fn(), cancelPostImport: vi.fn() }));
@@ -102,6 +102,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "performance"] });
   vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
   api.listAdvertisers.mockResolvedValue({ items: [buyer("newbie", "Newbie", null), buyer("older", "Older", "2026-05-01"), buyer("latest", "Latest", "2026-06-10")] });
+  api.listAdvertiserChannels.mockReset().mockResolvedValue([]);
+  api.listAdvertiserLinks.mockReset().mockResolvedValue([]);
   api.listProductsByChannels.mockResolvedValue(products);
   api.findCheckoutAttempt.mockReset().mockResolvedValue({ recorded: false, saleId: null });
   const slot = (time: string, state = "AVAILABLE") => ({ slotId: time, kind: "AD", state, time, timezone: "UTC", scheduledAt: `2026-06-15T${time}:00.000Z` });
@@ -321,6 +323,64 @@ it.each([
   expect(payload).toMatchObject({ paymentAmount, placements: prices.map((agreedPrice) => ({ agreedPrice })) });
   // The server would split a total by list prices alone.
   expect(payload.priceAllocation).toBeUndefined();
+});
+
+it("prefills the chosen client's sole channel price in a new leads deal", async () => {
+  api.listAdvertiserChannels.mockResolvedValue([{ id: "client-channel", leadUnitPrice: "12.5", leadCurrency: "UAH", links: [] }]);
+  const user = userEvent.setup();
+  renderSale({ initialChannelId: "channel-1" });
+  const recent = await screen.findByRole("region", { name: "Recent buyers" });
+  await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("12.5"));
+});
+
+it("uses the price of the channel belonging to the chosen client link", async () => {
+  api.listAdvertiserChannels.mockResolvedValue([
+    { id: "a", leadUnitPrice: "10", leadCurrency: "UAH", links: [{ id: "link-a" }] },
+    { id: "b", leadUnitPrice: "20", leadCurrency: "UAH", links: [{ id: "link-b" }] },
+  ]);
+  api.listAdvertiserLinks.mockResolvedValue([
+    { id: "link-a", channelName: "Cooking", url: "t.me/a" }, { id: "link-b", channelName: "Travel", url: "t.me/b" },
+  ]);
+  const user = userEvent.setup();
+  renderSale({ initialChannelId: "channel-1" });
+  const recent = await screen.findByRole("region", { name: "Recent buyers" });
+  await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  const price = screen.getByRole("textbox", { name: "Price per lead" });
+  expect(price).toHaveValue("");
+  await user.click(await screen.findByRole("radio", { name: /Travel/ }));
+  await waitFor(() => expect(price).toHaveValue("20"));
+  await user.click(screen.getByRole("radio", { name: /Cooking/ }));
+  await waitFor(() => expect(price).toHaveValue("10"));
+});
+
+it("updates the automatic price on review when the client is changed there", async () => {
+  api.listAdvertiserChannels.mockImplementation(async (id: string) => [{ id: `${id}-channel`, leadUnitPrice: id === "latest" ? "10" : "20", leadCurrency: "UAH", links: [] }]);
+  const user = userEvent.setup();
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  const recent = await screen.findByRole("region", { name: "Recent buyers" });
+  await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("10"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "2" } });
+  await next(); await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Add later/ }));
+  await next(); await question("Review");
+  await user.click(button("Edit Client"));
+  vi.advanceTimersByTime(400);
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Older/ }));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Client" })).toHaveValue("Older"));
+  await next("Done"); await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(vi.mocked(props.onSubmit).mock.calls[0]?.[0]).toMatchObject({ advertiserId: "older", leadUnitPrice: 20 }));
 });
 
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {
@@ -2222,6 +2282,18 @@ const sendLeads = async () => {
   await next(); await question("Review");
   await next("Record the sale");
 };
+
+it("uses current placement links, ignoring stale overrides and an unused default", async () => {
+  api.listAdvertiserChannels.mockResolvedValue([
+    { id: "a-channel", leadUnitPrice: "10", leadCurrency: "UAH", links: [{ id: "a" }] },
+    { id: "b-channel", leadUnitPrice: "20", leadCurrency: "UAH", links: [{ id: "b" }] },
+  ]);
+  await withOwnLink({}, { leadPrice: "", leadCurrency: "", clientLink: { advertiserId: "older", linkId: "a", label: "Cooking", own: {
+    "placement:channel-1:2026-06-15": "b", "placement:channel-2:2026-06-15": "b", "removed-placement": "a",
+  } } });
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("20"));
+});
 const linksSent = (props: Props) => vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => [item.scheduledAt.slice(0, 10), item.advertiserLinkId]);
 
 it("keeps a publication's own link of the client when the window itself moves the day of a leads deal", async () => {

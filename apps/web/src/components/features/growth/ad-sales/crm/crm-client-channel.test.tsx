@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   listAdvertiserChannels: vi.fn(),
   createAdvertiserChannel: vi.fn(),
   renameAdvertiserChannel: vi.fn(),
+  setAdvertiserChannelLeadPrice: vi.fn(),
   archiveAdvertiserChannel: vi.fn(),
   restoreAdvertiserChannel: vi.fn(),
 }));
@@ -41,6 +42,16 @@ describe("the client's channels", () => {
     vi.resetAllMocks();
     api.listAdvertiserLinks.mockResolvedValue([link()]);
     api.listAdvertiserChannels.mockResolvedValue([channel()]);
+  });
+
+  it("edits the channel's price per lead with its currency", async () => {
+    api.listAdvertiserChannels.mockResolvedValue([channel({ leadUnitPrice: "10", leadCurrency: "UAH" })]);
+    api.setAdvertiserChannelLeadPrice.mockResolvedValue(channel({ leadUnitPrice: "12.50", leadCurrency: "UAH" }));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit price per lead" }));
+    type("Price per lead", "12.50");
+    press("Save price");
+    await waitFor(() => expect(api.setAdvertiserChannelLeadPrice).toHaveBeenCalledWith("client-1", "channel-1", "12.50", "UAH"));
   });
 
   it("shows a channel by its name without emoji, with its links once", async () => {

@@ -134,6 +134,18 @@ function browserAnswer(error: unknown): unknown {
     ).rejects.toThrow('Channel name is required');
   });
 
+  it('does not reprice a created deal when the client channel price changes', async () => {
+    const advertiserId = await client();
+    const channel = await add(advertiserId, 'Leads', 't.me/+LeadPrice');
+    await channels.setLeadPrice('user', advertiserId, channel.id, '12.5', 'UAH');
+    const sale = await db.telegramAdSale.create({ data: { workspaceId, advertiserId,
+      advertiserName: 'Synthetic client', settlementCurrency: 'UAH', status: 'CONFIRMED',
+      dealKind: 'LEADS', leadUnitPrice: '12.5', leadCount: 2 } });
+    await channels.setLeadPrice('user', advertiserId, channel.id, '20', 'UAH');
+    const saved = await db.telegramAdSale.findUniqueOrThrow({ where: { id: sale.id } });
+    expect(saved.leadUnitPrice?.toString()).toBe('12.5');
+  });
+
   it('takes an archived channel and its links out of use and brings them back', async () => {
     const dima = await client();
     const channel = await add(dima, 'Paused', 't.me/+Paused');
@@ -185,6 +197,7 @@ function browserAnswer(error: unknown): unknown {
       });
     const byChat = await add(source, 'Chat copy', 't.me/+ChatA');
     const chatKept = await add(target, 'Chat', 't.me/+ChatB');
+    await channels.setLeadPrice('user', source, byChat.id, '12.50', 'UAH');
     await chatOf(byChat.id, '-1001');
     await chatOf(chatKept.id, '-1001');
     const byLink = await add(source, 'Link copy', 't.me/+Both');
@@ -199,6 +212,7 @@ function browserAnswer(error: unknown): unknown {
     await merge(source, target);
 
     const rows = await channels.list('user', target);
+    expect(rows.find((row) => row.id === chatKept.id)).toMatchObject({ leadUnitPrice: '12.5', leadCurrency: 'UAH' });
     expect(
       rows
         .map((row) => [row.title, row.links.map((link) => link.url).sort()])

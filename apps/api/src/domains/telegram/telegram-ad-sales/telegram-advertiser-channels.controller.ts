@@ -18,6 +18,7 @@ import {
   ChooseTelegramAdvertiserChannelDto,
   CreateTelegramAdvertiserChannelDto,
   UpdateTelegramAdvertiserChannelDto,
+  UpdateChannelLeadPriceDto,
 } from './telegram-advertiser-links.dto';
 
 /** A client's channels; the same CRM rights as the rest of the client. */
@@ -87,6 +88,17 @@ export class TelegramAdvertiserChannelsController {
   ) {
     await this.authorization.requireEditContact(user.sub, id);
     return this.channels.setArchived(user.sub, id, channelId, true);
+  }
+
+  @Patch(':channelId/lead-price')
+  async setLeadPrice(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('channelId') channelId: string,
+    @Body() dto: UpdateChannelLeadPriceDto,
+  ) {
+    await this.authorization.requireEditContact(user.sub, id);
+    return this.channels.setLeadPrice(user.sub, id, channelId, dto.price, dto.currency);
   }
 
   @Post(':channelId/restore')

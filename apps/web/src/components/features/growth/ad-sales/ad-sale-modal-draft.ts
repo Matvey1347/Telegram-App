@@ -13,6 +13,7 @@ export type AdSaleModalDraft = {
   leadPrice?: string;
   leadCount?: string;
   leadCurrency?: string;
+  leadPriceSource?: "channel" | "manual";
   clientLink?: AdSaleClientLink | null;
   externalSale?: boolean;
   externalChannelOwner?: string;

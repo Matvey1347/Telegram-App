@@ -47,3 +47,10 @@ export class ChooseTelegramAdvertiserChannelDto {
 export class UpdateTelegramAdvertiserChannelDto {
   @IsString() @MaxLength(160) title!: string;
 }
+
+export class UpdateChannelLeadPriceDto {
+  @ValidateIf((dto: UpdateChannelLeadPriceDto) => dto.price !== null)
+  @IsString() @MaxLength(25) price!: string | null;
+  @ValidateIf((dto: UpdateChannelLeadPriceDto) => dto.currency !== null)
+  @IsString() @MaxLength(3) currency!: string | null;
+}
