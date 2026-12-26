@@ -372,7 +372,7 @@ integration('Ad sale and a post of another workspace (PostgreSQL)', () => {
         from: '2026-12-03T00:00:00.000Z',
         to: '2026-12-04T00:00:00.000Z',
       } as never,
-      false,
+      { sales: true, promotions: true },
     );
     expect(calendar.placements).toMatchObject([
       { id: placement.id, hasPost: false },
