@@ -15,7 +15,14 @@ import { TelegramManagedPostReconciliationService } from './telegram-managed-pos
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
-import { assertNoScheduledLinkDependants } from './telegram-managed-post-link-guard';
+import {
+  assertNoScheduledLinkDependants,
+  linkWarningAfterCancellation,
+} from './telegram-managed-post-link-guard';
+import {
+  returnToDraftWhere,
+  returnedToDraftData,
+} from './telegram-managed-post-return-to-draft';
 import {
   loadBatchDependants,
   orderByDependants,
@@ -245,15 +252,70 @@ export class TelegramManagedPostDeletionService {
               post,
             );
         }
+        let warning: string | null = null;
         if (
           post.status === TelegramManagedPostStatus.SCHEDULED &&
           post.telegramScheduledMessageIds.length
-        )
-          await assertNoScheduledLinkDependants(
-            this.prisma,
-            workspaceId,
-            post.id,
+        ) {
+          if (cancellation)
+            warning = await linkWarningAfterCancellation(
+              this.prisma,
+              workspaceId,
+              post.id,
+            );
+          else
+            await assertNoScheduledLinkDependants(
+              this.prisma,
+              workspaceId,
+              post.id,
+            );
+        }
+        if (warning) {
+          await this.prisma.$transaction(async (tx) => {
+            await this.telegramManagedPostRevisionStore.createManagedPostRevision(
+              tx,
+              post,
+              'before_return_to_draft',
+              userId,
+            );
+            const updated = await tx.telegramManagedPost.updateMany({
+              where: {
+                id: post.id,
+                workspaceId,
+                telegramChannelId: channelId,
+                ...returnToDraftWhere(post, cancellation),
+                sendOperations: {
+                  none: { status: { in: UNCERTAIN_SEND_STATUSES } },
+                },
+              },
+              data: returnedToDraftData(false),
+            });
+            if (updated.count !== 1)
+              throw new Error(
+                'Post changed before returning to draft; reconcile before retrying',
+              );
+          });
+          completed.add(post.id);
+          if (post.groupId) affectedGroupIds.add(post.groupId);
+          await this.appendBulkResult(
+            results,
+            {
+              postId: post.id,
+              title: post.title,
+              index: index + 1,
+              total,
+              previousStatus,
+              newStatus: TelegramManagedPostStatus.DRAFT,
+              action: 'FAILED',
+              success: false,
+              message: `Post ${index + 1}/${total} returned to draft. ${warning}`,
+              error: warning,
+              errorCode: 'TELEGRAM_POST_PUBLISH_FAILED',
+            },
+            onProgress,
           );
+          continue;
+        }
         await this.prisma.$transaction(async (tx) => {
           await this.telegramManagedPostRevisionStore.createManagedPostRevision(
             tx,

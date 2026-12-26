@@ -20,7 +20,7 @@ function setup(failSource = false, extra = 0, concurrentDependant = false) {
     ...post,
     groupId: null,
     scheduledAt: new Date('2100-01-01T10:00:00Z'),
-    telegramScheduledMessageIds: [],
+    telegramScheduledMessageIds: [] as string[],
     telegramMessageIds: [],
     telegramChannel: {},
   }));
@@ -50,7 +50,15 @@ function setup(failSource = false, extra = 0, concurrentDependant = false) {
     return Promise.resolve(rows.splice(index, 1)[0]);
   });
   const prisma = {
-    telegramManagedPost: { findMany, delete: remove },
+    telegramManagedPost: {
+      findMany,
+      delete: remove,
+      updateMany: jest.fn(({ where, data }: any) => {
+        const row = rows.find((item) => item.id === where.id)!;
+        Object.assign(row, data);
+        return Promise.resolve({ count: 1 });
+      }),
+    },
     telegramManagedPostSendOperation: {
       groupBy: jest.fn().mockResolvedValue([]),
     },
@@ -60,16 +68,17 @@ function setup(failSource = false, extra = 0, concurrentDependant = false) {
     $transaction: (work: (tx: unknown) => unknown) =>
       Promise.resolve(work(prisma)),
   };
+  const publication = { cancelScheduledManagedPost: jest.fn() };
   const service = new TelegramManagedPostDeletionService(
     prisma as never,
     { workspace: () => Promise.resolve('workspace') } as never,
     { createManagedPostRevision: jest.fn() } as never,
     { findOne: jest.fn() } as never,
     {} as never,
-    {} as never,
+    publication as never,
     {} as never,
   );
-  return { rows, order, findMany, service };
+  return { rows, order, findMany, service, publication, prisma };
 }
 
 it('deletes a selected dependent before its target with one batch read and live rechecks', async () => {
@@ -97,6 +106,52 @@ it('rechecks dependants immediately before deletion', async () => {
     postIds: ['target'],
   });
   expect(result.results[0].success).toBe(false);
+  expect(h.order).not.toContain('target');
+});
+
+it('keeps a cancelled target as a draft when a dependent appears during cancellation', async () => {
+  const h = setup();
+  h.rows[0].telegramScheduledMessageIds = ['101'];
+  let cancelled = false;
+  h.findMany.mockImplementation(async ({ where }: any) =>
+    where.OR ? [] : where.text ? (cancelled ? [h.rows[1]] : []) : [...h.rows],
+  );
+  h.publication.cancelScheduledManagedPost.mockImplementation(async () => {
+    cancelled = true;
+    return 'native-cancel-acked:fixture';
+  });
+  const result = await h.service.deleteManagedPostsBatch('user', 'channel', {
+    postIds: ['target'],
+  });
+  expect(result.results[0]).toMatchObject({
+    success: false,
+    newStatus: 'DRAFT',
+    error: expect.stringContaining('Source'),
+  });
+  expect(h.rows[0].status).toBe('DRAFT');
+  expect(h.order).not.toContain('target');
+});
+
+it('does not report a draft if the acknowledged cancellation no longer matches the post', async () => {
+  const h = setup();
+  h.rows[0].telegramScheduledMessageIds = ['101'];
+  let cancelled = false;
+  h.findMany.mockImplementation(async ({ where }: any) =>
+    where.OR ? [] : where.text ? (cancelled ? [h.rows[1]] : []) : [...h.rows],
+  );
+  h.publication.cancelScheduledManagedPost.mockImplementation(async () => {
+    cancelled = true;
+    return 'native-cancel-acked:fixture';
+  });
+  h.prisma.telegramManagedPost.updateMany.mockResolvedValue({ count: 0 });
+  const result = await h.service.deleteManagedPostsBatch('user', 'channel', {
+    postIds: ['target'],
+  });
+  expect(result.results[0]).toMatchObject({
+    success: false,
+    newStatus: 'SCHEDULED',
+    error: expect.stringContaining('reconcile'),
+  });
   expect(h.order).not.toContain('target');
 });
 
@@ -166,10 +221,11 @@ function groupSetup(failSource = false, concurrentDependant = false) {
     $transaction: (work: (tx: unknown) => unknown) =>
       Promise.resolve(work(prisma)),
   };
-  const cancel = jest.fn((_workspace: string, post: { id: string }) =>
-    failSource && post.id === 'source'
-      ? Promise.reject(new Error('source cancellation failed'))
-      : Promise.resolve(undefined),
+  const cancel = jest.fn(
+    (_workspace: string, post: { id: string }): Promise<string | undefined> =>
+      failSource && post.id === 'source'
+        ? Promise.reject(new Error('source cancellation failed'))
+        : Promise.resolve(undefined),
   );
   const service = new TelegramManagedPostGroupBulkService(
     prisma as never,
@@ -177,7 +233,7 @@ function groupSetup(failSource = false, concurrentDependant = false) {
     { normalizePostGroupNumbering: () => Promise.resolve() } as never,
     { cancelScheduledManagedPost: cancel } as never,
   );
-  return { rows, order, findMany, service };
+  return { rows, order, findMany, service, cancel, update };
 }
 
 it('returns a selected group dependent to draft before its target', async () => {
@@ -197,6 +253,49 @@ it('rechecks group dependants before cancelling a target', async () => {
     { success: false },
   );
   expect(h.order).not.toContain('target');
+});
+
+it('returns a cancelled group target to draft and names a new dependent', async () => {
+  const h = groupSetup();
+  let cancelled = false;
+  h.findMany.mockImplementation(async ({ where }: any) =>
+    where.OR ? [] : where.text ? (cancelled ? [h.rows[1]] : []) : [],
+  );
+  h.cancel.mockImplementation(async (_workspace, post) => {
+    if (post.id === 'target') cancelled = true;
+    return 'native-cancel-acked:fixture';
+  });
+  const result = await h.service.resetPostGroupToDrafts('user', 'group');
+  expect(result.results.find((item) => item.postId === 'target')).toMatchObject(
+    {
+      success: false,
+      newStatus: 'DRAFT',
+      error: expect.stringContaining('Source'),
+    },
+  );
+  expect(h.rows[0].status).toBe('DRAFT');
+  expect(h.update).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({ id: 'target' }),
+      data: expect.objectContaining({
+        scheduleMode: null,
+        publicationSlotId: null,
+      }),
+    }),
+  );
+});
+
+it('asks for reconciliation if a cancelled group target cannot be written as draft', async () => {
+  const h = groupSetup();
+  h.findMany.mockResolvedValue([]);
+  h.cancel.mockResolvedValue('native-cancel-acked:fixture');
+  h.update.mockRejectedValue(new Error('ownership changed'));
+  const result = await h.service.resetPostGroupToDrafts('user', 'group');
+  expect(result.results[0]).toMatchObject({
+    success: false,
+    newStatus: 'SCHEDULED',
+    error: expect.stringContaining('reconcile'),
+  });
 });
 
 it('keeps the group target scheduled if the dependent cannot be returned', async () => {

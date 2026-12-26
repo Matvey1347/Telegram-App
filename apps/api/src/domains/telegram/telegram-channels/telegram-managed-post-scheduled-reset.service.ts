@@ -17,7 +17,10 @@ import {
   loadBatchDependants,
   orderByDependants,
 } from './telegram-managed-post-batch-links';
-import { assertNoScheduledLinkDependants } from './telegram-managed-post-link-guard';
+import {
+  assertNoScheduledLinkDependants,
+  linkWarningAfterCancellation,
+} from './telegram-managed-post-link-guard';
 
 @Injectable()
 export class TelegramManagedPostScheduledResetService {
@@ -136,12 +139,9 @@ export class TelegramManagedPostScheduledResetService {
             ? post.telegramScheduledMessageIds.length
             : 0;
         result.remoteScheduledDeletedCount += remoteDeletedCount;
-        if (native)
-          await assertNoScheduledLinkDependants(
-            this.prisma,
-            workspaceId,
-            postId,
-          );
+        const warning = native
+          ? await linkWarningAfterCancellation(this.prisma, workspaceId, postId)
+          : null;
         await this.prisma.$transaction(async (tx) => {
           const updated = await tx.telegramManagedPost.updateMany({
             where: {
@@ -191,7 +191,12 @@ export class TelegramManagedPostScheduledResetService {
         });
         result.postIds.push(postId);
         result.postsReturnedToDraftCount += 1;
-        result.results.push({ postId, status: 'DRAFTED', remoteDeletedCount });
+        result.results.push({
+          postId,
+          status: 'DRAFTED',
+          remoteDeletedCount,
+          ...(warning && { reason: warning }),
+        });
       } catch (error) {
         result.results.push({
           postId,

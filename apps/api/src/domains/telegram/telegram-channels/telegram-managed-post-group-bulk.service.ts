@@ -23,6 +23,7 @@ import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
   assertLiveScheduleLinks,
   assertNoScheduledLinkDependants,
+  linkWarningAfterCancellation,
 } from './telegram-managed-post-link-guard';
 import {
   loadBatchDependants,
@@ -267,6 +268,7 @@ export class TelegramManagedPostGroupBulkService {
         );
         continue;
       }
+      let cancellationAcknowledged = false;
       try {
         await assertNoScheduledLinkDependants(
           this.prisma,
@@ -280,13 +282,23 @@ export class TelegramManagedPostGroupBulkService {
               workspaceId,
               post,
             );
+          cancellationAcknowledged = Boolean(cancellation);
         }
-        if (previousStatus === TelegramManagedPostStatus.SCHEDULED)
-          await assertNoScheduledLinkDependants(
-            this.prisma,
-            workspaceId,
-            post.id,
-          );
+        let warning: string | null = null;
+        if (previousStatus === TelegramManagedPostStatus.SCHEDULED) {
+          if (cancellation)
+            warning = await linkWarningAfterCancellation(
+              this.prisma,
+              workspaceId,
+              post.id,
+            );
+          else
+            await assertNoScheduledLinkDependants(
+              this.prisma,
+              workspaceId,
+              post.id,
+            );
+        }
         await this.prisma.telegramManagedPost.update({
           where: {
             id: post.id,
@@ -308,6 +320,8 @@ export class TelegramManagedPostGroupBulkService {
             deliveryClaimExpiresAt: null,
             telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
             scheduledAt: null,
+            scheduleMode: null,
+            publicationSlotId: null,
             publishedAt: null,
             telegramScheduledMessageIds: [],
             telegramMessageIds: [],
@@ -329,15 +343,21 @@ export class TelegramManagedPostGroupBulkService {
             previousStatus,
             newStatus: TelegramManagedPostStatus.DRAFT,
             scheduledAt: null,
-            action: 'CONVERTED_TO_DRAFT',
-            success: true,
-            message: `Post ${index}/${total} converted to draft`,
+            action: warning ? 'FAILED' : 'CONVERTED_TO_DRAFT',
+            success: !warning,
+            message: warning
+              ? `Post ${index}/${total} returned to draft. ${warning}`
+              : `Post ${index}/${total} converted to draft`,
+            ...(warning && { error: warning }),
           },
           onProgress,
         );
       } catch (error) {
-        const message =
+        const detail =
           error instanceof Error ? error.message : 'Could not reset post';
+        const message = cancellationAcknowledged
+          ? `Telegram cancellation was acknowledged; reconcile the post before retrying. ${detail}`
+          : detail;
         await this.appendBulkResult(
           results,
           {

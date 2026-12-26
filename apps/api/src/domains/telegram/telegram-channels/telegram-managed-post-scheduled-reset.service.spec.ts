@@ -1499,7 +1499,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
     expect(cancellation.cancelScheduledManagedPost).not.toHaveBeenCalled();
   });
 
-  it('reports a failed reset if a dependent appears after native cancellation', async () => {
+  it('returns to draft and names a dependent appearing after native cancellation', async () => {
     const target = {
       ...scheduledPost('target'),
       remoteImportKey: null,
@@ -1509,7 +1509,7 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ...scheduledPost('source'),
       text: '[target](tg-post:target)',
     };
-    const { service, cancellation, prisma } = harness({ posts: [target] });
+    const { service, cancellation, prisma, tx } = harness({ posts: [target] });
     let checks = 0;
     prisma.telegramManagedPost.findMany.mockImplementation(
       async ({ where }: any) => {
@@ -1524,11 +1524,44 @@ describe('TelegramManagedPostScheduledResetService', () => {
       ['target'],
     );
     expect(result.results[0]).toMatchObject({
-      status: 'FAILED',
+      status: 'DRAFTED',
       remoteDeletedCount: 1,
       reason: expect.stringContaining('source'),
     });
     expect(cancellation.cancelScheduledManagedPost).toHaveBeenCalledTimes(1);
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'DRAFT' }),
+      }),
+    );
+  });
+
+  it('still returns to draft when the post-cancellation dependency read fails', async () => {
+    const target = {
+      ...scheduledPost('target'),
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const { service, prisma, tx } = harness({ posts: [target] });
+    let checks = 0;
+    prisma.telegramManagedPost.findMany.mockImplementation(
+      async ({ where }: any) => {
+        if (where.text?.contains && ++checks === 2)
+          throw new Error('private database detail');
+        if (where.text?.contains || where.OR?.some((part: any) => part.text))
+          return [];
+        return [target];
+      },
+    );
+    const result = await service.resetChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+      ['target'],
+    );
+    expect(result.results[0]).toMatchObject({
+      status: 'DRAFTED',
+      reason: 'Could not check scheduled dependants.',
+    });
+    expect(tx.telegramManagedPost.updateMany).toHaveBeenCalled();
   });
 });

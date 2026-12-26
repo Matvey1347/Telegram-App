@@ -205,3 +205,19 @@ export async function assertNoScheduledLinkDependants(
     );
   }
 }
+
+/** A confirmed Telegram cancellation must still be committed as a draft. */
+export async function linkWarningAfterCancellation(
+  prisma: PrismaService,
+  workspaceId: string,
+  postId: string,
+): Promise<string | null> {
+  try {
+    await assertNoScheduledLinkDependants(prisma, workspaceId, postId);
+    return null;
+  } catch (error) {
+    return error instanceof ConflictException
+      ? error.message
+      : 'Could not check scheduled dependants.';
+  }
+}
