@@ -130,20 +130,21 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
       // Unknown is not a refusal: the webhook is most likely set and works.
       return true;
     }
+    const urlMatches = this.webhookUrl(webhookInfo) === url;
     try {
       const currentUpdates = webhookInfo?.allowed_updates;
       const updatesMatch = Array.isArray(currentUpdates) &&
         currentUpdates.length === SYSTEM_BOT_ALLOWED_UPDATES.length &&
         SYSTEM_BOT_ALLOWED_UPDATES.every((type) => currentUpdates.includes(type));
       this.webhookReady =
-        (this.webhookUrl(webhookInfo) === url && updatesMatch) ||
+        (urlMatches && updatesMatch) ||
         (await this.api.setWebhook(token, url, secret, SYSTEM_BOT_ALLOWED_UPDATES));
     } catch (error) {
       this.logger.error(
         `Telegram System Bot webhook setup failed: ${sanitizeOperationalError(error)}`,
       );
     }
-    return this.webhookReady;
+    return this.webhookReady || urlMatches;
   }
 
   private async configureMenu(token: string) {
