@@ -1,5 +1,6 @@
 "use client";
 import { useLeadText } from "./lead-copy";
+import { useQualificationText } from "./qualification-copy";
 import Link from "@/components/navigation/link";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +24,7 @@ export function LeadCandidateActions({
   candidate: LeadCandidateView;
 }) {
   const t = useLeadText();
+  const riskText = useQualificationText();
   const client = useQueryClient();
   const [confirmed, setConfirmed] = useState<number[]>(
     candidate.contacts.flatMap((v, i) => (v.confirmed ? [i] : [])),
@@ -117,7 +119,7 @@ export function LeadCandidateActions({
           onChange={(e) => setRisk(e.target.value as LeadRiskStatus)}
         >
           {["NEEDS_REVIEW", "ACCEPTABLE", "SUSPICIOUS", "REJECTED"].map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>{riskText(v)}</option>
           ))}
         </Select>
       </FormField>

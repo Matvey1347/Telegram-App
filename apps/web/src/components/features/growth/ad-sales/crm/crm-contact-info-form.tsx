@@ -69,14 +69,14 @@ export function CrmContactInfoForm({
         <FormField label={t("common.memberForm.name")} required>
           <Input {...field("displayName")} aria-label={t("common.memberForm.name")} required />
         </FormField>
-        <FormField label={t("crmClients.info.username")}>
+        <div className="min-w-0 sm:col-span-2"><FormField label={t("crmClients.info.username")}>
           <div className="flex gap-2">
             <Input className="min-w-0" {...field("telegramUsername")} aria-label={t("crmClients.info.username")} placeholder={t("crmClients.info.usernamePlaceholder")} />
-            <Button type="button" variant="secondary" className="shrink-0 !whitespace-normal" disabled={!canEdit || pending || (!values.telegramUsername.trim() && !values.phone.trim())} onClick={() => onSyncTelegram(values.telegramUsername.trim() || values.phone.trim())} title={t("crmClients.info.syncTitle")}>
-              <RefreshCw size={15} /> {t("crmClients.info.sync")}
+            <Button type="button" variant="secondary" className="shrink-0 !px-3" disabled={!canEdit || pending || (!values.telegramUsername.trim() && !values.phone.trim())} onClick={() => onSyncTelegram(values.telegramUsername.trim() || values.phone.trim())} aria-label={t("crmClients.info.sync")} title={t("crmClients.info.syncTitle")}>
+              <RefreshCw size={15} aria-hidden="true" />
             </Button>
           </div>
-        </FormField>
+        </FormField></div>
         <FormField label={t("crmClients.info.phone")}>
           <Input {...field("phone")} aria-label={t("crmClients.info.phone")} />
         </FormField>

@@ -1,5 +1,6 @@
 "use client";
 import { useLeadText } from "./lead-copy";
+import { useQualificationText } from "./qualification-copy";
 import { useQuery } from "@tanstack/react-query";
 import type { LeadCandidateView } from "@telegram-system/shared";
 import { LeadPreparation } from "./lead-preparation";
@@ -75,6 +76,7 @@ export function LeadCandidateContent({
   simplified?: boolean;
 }) {
   const t = useLeadText();
+  const riskText = useQualificationText();
   const workspace = c.workspaceId;
   if (simplified) return <section aria-label={t("Advertisement evidence")} className="space-y-3">
     {c.observations.map((v) => {
@@ -94,7 +96,7 @@ export function LeadCandidateContent({
         <div className="flex flex-wrap items-center justify-between gap-2">
           {!simplified ? <p className="text-sm">
             {c.niche || "Unknown niche"} · {c.offerType || "Unknown offer"} ·{" "}
-            {c.reviewStatus} · {c.riskStatus}
+            {c.reviewStatus} · {riskText(c.riskStatus)}
           </p> : null}
           <Button
             className="max-w-full !whitespace-normal"

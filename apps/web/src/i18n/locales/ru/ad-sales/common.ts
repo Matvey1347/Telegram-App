@@ -170,6 +170,7 @@ const messages = {
   "leadQualification.more_acquisition_records_exist_use_the_review_queue_for_the_remaining_candidates":
     "Есть другие связанные записи. Откройте очередь проверки для остальных кандидатов.",
   "leadQualification.state_needs_review": "Нужна проверка",
+  "leadQualification.state_acceptable": "Допустимый риск",
   "leadQualification.state_new": "Новые",
   "leadQualification.needs_review": "Нужна проверка",
   "leadQualification.no_conversation_is_created_here_candidate_approval_does_not_authorize_a_telegram_send":
