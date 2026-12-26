@@ -192,9 +192,7 @@ export function CrossPromotionPlanModal({
         ? safeApiErrorMessage(cause, i18n.locale, i18n.t, apiErrorMessage(cause))
         : apiErrorMessage(cause)
       : cause.message;
-  const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(
-    null,
-  );
+  const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(null);
   const resolvedTargets = useRef(
     new Map<string, { promo?: Promo; inviteLink?: TelegramInviteLinkOption }>(),
   );
