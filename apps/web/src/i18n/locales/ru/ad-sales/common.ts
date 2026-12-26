@@ -108,6 +108,7 @@ const messages = {
   "ads.channels": "Каналы",
   "ads.choose_network": "Выберите сеть",
   "ads.all_channels": "Все каналы",
+  "ads.campaign_count": "Кампаний",
   "ads.search": "Поиск",
   "ads.period": "Период",
   "ads.choose_period": "Выберите период",

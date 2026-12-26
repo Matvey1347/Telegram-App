@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useState, type ComponentProps } from "react";
 import { CampaignChannelAvatar, compactCampaignRowClass, compactCampaignTableClass, isInteractiveClickTarget } from "../campaign-list-presentation";
-import { useDisplayMoneyFormat } from "@/components/ui/use-display-money-format";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import type { AdCampaign, AdCampaignKpiStatus } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { AdCampaignRowActions } from "../ad-campaign-row-actions";
@@ -28,11 +28,9 @@ type Props = Pick<ComponentProps<typeof AdCampaignsTable>,
   | "campaigns" | "rates" | "moneySettings" | "onEdit" | "onDelete" | "onToggleExclude">;
 
 /** Campaigns as rows: what one subscriber cost on the right, every action under "⋯". */
-export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete, onToggleExclude }: Partial<Props> & { campaigns: AdCampaign[] }) {
+export function PurchaseRows({ campaigns, rates, onEdit, onDelete, onToggleExclude }: Partial<Props> & { campaigns: AdCampaign[] }) {
   const t = useCampaignText();
   const i18n = useOptionalI18n();
-  const formatMoney = useDisplayMoneyFormat();
-  const mode = moneySettings?.currencyDisplayMode ?? "code";
   const [history, setHistory] = useState<AdCampaign | null>(null);
   const rows = campaigns.map((campaign) => {
     const numbers = campaignRowNumbers(campaign, rates);
@@ -54,7 +52,7 @@ export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete
     const status = incomplete ? "unknown" : numbers.kpiStatus;
     const tone = { good: "text-emerald-600", acceptable: "text-yellow-600", bad: "text-red-600", unknown: "" }[status ?? "unknown"];
     const spend = money?.spend ?? numbers.cost;
-    const amount = (value: number | null) => value == null ? "—" : formatMoney(value, currency, mode);
+    const amount = (value: number | null) => value == null ? "—" : <DisplayMoneyAmount money={{ amount: String(value), currency }} compact={false} />;
       const joined = incomplete ? campaign.analytics?.joinedCount : numbers.joined;
       const pending = incomplete ? campaign.analytics?.requestedCount : numbers.pending;
       const left = Math.max(0, numbers.left);
@@ -83,7 +81,7 @@ export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete
   });
   return (
     <div className="mb-5">
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <table className={compactCampaignTableClass}>
             <thead className="text-neutral-500">
               <tr>

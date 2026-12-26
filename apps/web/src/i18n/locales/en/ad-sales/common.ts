@@ -106,6 +106,7 @@ const messages = {
   "ads.channels": "Channels",
   "ads.choose_network": "Choose network",
   "ads.all_channels": "All channels",
+  "ads.campaign_count": "Campaigns",
   "ads.search": "Search",
   "ads.period": "Period",
   "ads.choose_period": "Choose period",

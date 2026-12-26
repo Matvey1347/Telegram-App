@@ -127,7 +127,7 @@ function CompactHypothesesSection({
         <EmptyState text="No hypotheses yet." />
       ) : null}
       {hypotheses.length ? (
-        <div className="mb-5 overflow-x-auto">
+        <div className="mb-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <table className={compactCampaignTableClass}>
             <thead className="text-neutral-500"><tr>
               <th className="text-left">{t("Hypothesis")}</th>
@@ -142,25 +142,35 @@ function CompactHypothesesSection({
               const currency = summary?.displayCurrency ?? moneySettings.primaryCurrency;
               const spend = summary?.totalSpendDisplay ?? (summary?.displaySpendByCurrency ? null : summary?.totalSpend);
               const joined = summary?.totalJoinedSubscribers;
+              const left = summary?.totalLeftSubscribers;
+              const peak = joined != null && left != null ? joined + left : 0;
+              const churn = peak && left != null ? (left / peak).toLocaleString(i18n?.locale, { style: "percent", maximumFractionDigits: 1 }) : "—";
               const cpa = summary?.displaySpendByCurrency ? summary.avgCpaDisplay : summary?.avgCpaDisplay ?? summary?.avgCpa;
               const tone = { good: "text-emerald-600", acceptable: "text-yellow-600", bad: "text-red-600", unknown: "" }[summary?.kpiStatus ?? "unknown"];
+              const label = hypothesis.isSystem && hypothesis.systemScope?.kind === "all_channels"
+                ? i18n?.t("ads.all_channels") ?? "All channels"
+                : hypothesis.isSystem && hypothesis.systemScope?.kind === "network"
+                  ? `${i18n?.t("ads.network") ?? "Network"}: ${hypothesis.name.replace(/^Network:\s*/, "")}`
+                  : hypothesis.name;
+              const amount = (value: number | null | undefined) => value == null ? "—" : <DisplayMoneyAmount money={{ amount: String(value), currency }} compact={false} />;
               return <tr key={hypothesis.id} className={`${compactCampaignRowClass} cursor-pointer`}
                 onClick={(event) => { if (!isInteractiveClickTarget(event.target)) onOpenHistory(hypothesis); }}>
                 <th scope="row" className="min-w-60 text-left">
                   <div className="flex items-center gap-3"><AdHypothesisAvatar hypothesis={hypothesis} compactTable />
-                    <div className="min-w-0"><button type="button" className="font-semibold hover:underline focus-visible:outline" onClick={() => onOpenHistory(hypothesis)}>{hypothesis.name}</button>
-                      {!hypothesis.isSystem && <button type="button" className="ml-2 text-xs text-neutral-500 hover:underline" onClick={() => onOpenCampaigns(hypothesis)}>{t("Campaigns")} {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</button>}
-                      {hypothesis.isSystem && <span className="ml-2 text-xs text-neutral-500">{t("Campaigns")} {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</span>}
+                    <div className="min-w-0"><button type="button" className="font-semibold hover:underline focus-visible:outline" onClick={() => onOpenHistory(hypothesis)}>{label}</button>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-normal text-neutral-500">
+                      {!hypothesis.isSystem ? <button type="button" className="hover:underline" onClick={() => onOpenCampaigns(hypothesis)}>{i18n?.t("ads.campaign_count") ?? "Campaigns"}: {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</button> : <span>{i18n?.t("ads.campaign_count") ?? "Campaigns"}: {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</span>}
                       {hypothesis.assignedMember && <MemberChip member={hypothesis.assignedMember} />}
                       {hypothesis.telegramChannel && <SourceChip source={hypothesis.telegramChannel} compact />}
+                      </div>
                       {hypothesis.description && <div className="text-xs font-normal text-neutral-500">{hypothesis.description}</div>}
                     </div></div>
                 </th>
-                <td>{summary?.displaySpendByCurrency ? summary.displaySpendByCurrency.map((money) => <div key={money.currency}><DisplayMoneyAmount money={money} compact={false} /></div>) : <NativeMoney amount={spend} currency={currency} displayMode={moneySettings.currencyDisplayMode} />}</td>
+                <td>{summary?.displaySpendByCurrency ? summary.displaySpendByCurrency.map((money) => <div key={money.currency}><DisplayMoneyAmount money={money} compact={false} /></div>) : amount(spend)}</td>
                 <td><div>{t("Pending")} <strong>{formatMetric(summary?.totalPendingSubscribers)}</strong></div><div>{t("Joined")} <strong>{formatMetric(joined)}</strong></div></td>
-                <td className={tone}><NativeMoney amount={cpa} currency={currency} displayMode={moneySettings.currencyDisplayMode} /></td>
-                <td><NativeMoney amount={cpa != null && spend != null && joined ? spend / joined : null} currency={currency} displayMode={moneySettings.currencyDisplayMode} /></td>
-                <td>—</td>
+                <td className={tone}>{amount(cpa)}</td>
+                <td>{amount(cpa != null && spend != null && joined ? spend / joined : null)}</td>
+                <td>{churn}</td>
                 <td><AdHypothesisRowActions hypothesis={hypothesis} onEdit={onEdit} onToggleExclude={onToggleExclude} onDelete={onDelete} /></td>
               </tr>;
             })}</tbody>
@@ -460,6 +470,7 @@ export function HypothesisInviteLinkHistoryModal({
       {history ? (
         <div className="space-y-4">
           <InviteLinkHistoryPanel
+            flat
             title={i18n?.t("ads.hypothesis_history") ?? "Hypothesis invite-link trend"}
             subtitle={i18n?.t("ads.hypothesis_history_subtitle") ?? "Aggregate joined and pending requests across all linked campaigns after each sync."}
             points={history.points}

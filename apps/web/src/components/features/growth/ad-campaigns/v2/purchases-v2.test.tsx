@@ -36,7 +36,7 @@ describe("v2 purchases", () => {
     renderWithProviders(<HypothesesSection hypotheses={[hypothesis as never]} loading={false} error={null}
       moneySettings={{ primaryCurrency: "USD", currencyDisplayMode: "code" } as never}
       onEdit={vi.fn()} onDelete={vi.fn()} onOpenCampaigns={vi.fn()} onOpenHistory={vi.fn()} onToggleExclude={vi.fn()} />);
-    expect(screen.queryByText("5 USD")).not.toBeInTheDocument();
+    expect(screen.queryByText("5 $")).not.toBeInTheDocument();
   });
 
   it("opens hypothesis history on the row but keeps the campaigns control separate", async () => {
@@ -47,10 +47,10 @@ describe("v2 purchases", () => {
     renderWithProviders(<HypothesesSection hypotheses={[hypothesis as never]} loading={false} error={null}
       moneySettings={{ primaryCurrency: "USD", currencyDisplayMode: "code" } as never}
       onEdit={vi.fn()} onDelete={vi.fn()} onOpenCampaigns={onOpenCampaigns} onOpenHistory={onOpenHistory} onToggleExclude={vi.fn()} />);
-    await userEvent.click(screen.getByText("50 USD"));
+    await userEvent.click(screen.getByText("50 $"));
     expect(onOpenHistory).toHaveBeenCalledWith(hypothesis);
     onOpenHistory.mockClear();
-    await userEvent.click(screen.getByRole("button", { name: /Campaigns 1/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Campaigns: 1/ }));
     expect(onOpenCampaigns).toHaveBeenCalledWith(hypothesis);
     expect(onOpenHistory).not.toHaveBeenCalled();
   });
@@ -71,9 +71,9 @@ describe("v2 purchases", () => {
     const actions = { onEdit: vi.fn(), onDelete: vi.fn(), onToggleExclude: vi.fn() };
     renderWithProviders(<PurchaseRows campaigns={[campaign]} rates={[]} {...actions} />);
     expect(screen.getByRole("button", { name: title })).toBeInTheDocument();
-    // 50 USD over 20 joined + 5 pending
-    expect(screen.getByText("2 USD")).toBeInTheDocument();
-    expect(screen.getByText("50 USD")).toBeInTheDocument();
+    // 50 $ over 20 joined + 5 pending
+    expect(screen.getByText("2 $")).toBeInTheDocument();
+    expect(screen.getByText("50 $")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: `Actions for ${title}` }));
     const items = within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent);
     expect(items).toEqual(["Edit campaign", "Exclude from analytics", "Delete campaign"]);
@@ -88,7 +88,7 @@ describe("v2 purchases", () => {
     renderWithProviders(<PurchaseRows campaigns={[row]} />);
     const table = within(screen.getByRole("table"));
     expect(table.getByText(`2026-12-25 | ${title}`)).toBeVisible();
-    for (const value of ["50 USD", "5", "20", "2 USD", "2.50 USD", "20%"]) {
+    for (const value of ["50 $", "5", "20", "2 $", "2.50 $", "20%"]) {
       expect(table.getByText(value)).toBeVisible();
     }
     expect(table.queryByText(/KPI|Creative/)).toBeNull();
@@ -100,8 +100,8 @@ describe("v2 purchases", () => {
       const kpi = { status, targetCpaFrom: null, targetCpa: 2, acceptableCpaFrom: null, acceptableCpa: 3, stopCpaFrom: 4 };
       const resultMoney = { currency: "USD", rateUnavailable: false, spend: 60, cpa: 2.4, peakCpa: null, kpi };
       renderWithProviders(<PurchaseRows campaigns={[{ ...campaign, resultMoney }]} />);
-      expect(screen.getByText("2.40 USD")).toHaveClass(color);
-      expect(screen.getByText("3 USD")).toBeVisible();
+      expect(screen.getByText("2.40 $").closest("td")).toHaveClass(color);
+      expect(screen.getByText("3 $")).toBeVisible();
       expect(screen.queryByText(/KPI/)).toBeNull();
     },
   );
@@ -110,7 +110,7 @@ describe("v2 purchases", () => {
     const empty = { ...campaign, resultMoney: { currency: "USD", rateUnavailable: true, spend: 50, cpa: null, peakCpa: null, kpi: null } };
     renderWithProviders(<PurchaseRows campaigns={[empty]} />);
     expect(screen.getByText("—")).toBeInTheDocument();
-    expect(screen.queryByText("0 USD")).not.toBeInTheDocument();
+    expect(screen.queryByText("0 $")).not.toBeInTheDocument();
     expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
   });
 
