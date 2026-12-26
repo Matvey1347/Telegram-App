@@ -37,7 +37,7 @@ import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
-import { FORMATS_LOADING_FALLBACK, MOVE_LIMIT_FALLBACK, summarizeSaveReport } from "./cross-promotion-save-report";
+import { FORMATS_LOADING_FALLBACK, savePartialProblem, summarizeSaveReport } from "./cross-promotion-save-report";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
@@ -589,7 +589,7 @@ export function CrossPromotionPlanModal({
         // same save can be repeated for the rest.
         const report = summarizeSaveReport((saved as { saveReport?: CrossPromotionSaveReport } | undefined)?.saveReport);
         if (report.partial) {
-          problem = fail(report.moveLimit ? (i18n?.t("telegramPosts.saveReport.moveLimit") ?? MOVE_LIMIT_FALLBACK) : `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`);
+          problem = fail(savePartialProblem(report, i18n?.t));
           return false;
         }
       }

@@ -336,13 +336,13 @@ it.each(["", "Другое"])("Update keeps the stored title when formDraft.titl
 
 // R257: the plan window stays mounted between openings, so the submit lock must
 // be released when the request settles, and must not be released while it runs.
-function renderDraftPlan(onSubmit: (payload: CreateCrossPromotionPlanPayload, workspaceId?: string) => Promise<unknown>, hosted = false) {
+function renderDraftPlan(onSubmit: (payload: CreateCrossPromotionPlanPayload, workspaceId?: string) => Promise<unknown>, hosted = false, publisherSettings?: { formatIds: Record<string, string>; times: Record<string, string> }) {
   const client = createQueryClient();
   const props = {
     kind: savedPlan.kind,
     initial: {
       ...savedPlan,
-      publicationPost: { ...post, text: "Hello", formDraft: { ...formDraft, publisherIds: ["own-1"], post: { ...post, text: "Hello" } } },
+      publicationPost: { ...post, text: "Hello", formDraft: { ...formDraft, publisherIds: ["own-1"], post: { ...post, text: "Hello" }, ...(publisherSettings && { publisherSettings }) } },
     } as never,
     channels: [{ id: "own-1", title: "Own channel" } as never],
     networks: [],
@@ -520,3 +520,17 @@ it.each([["classic form", false], ["calendar editor", true]])(
     });
   },
 );
+
+it("9995: once the formats load, the saved placement keeps its format's delete time", async () => {
+  vi.mocked(telegramAdSalesApi.listProductsByChannels).mockResolvedValue({
+    "own-1": [{ id: "fmt-1", name: "Post", deleteAfterHours: 24 } as never],
+  });
+  const onSubmit = vi.fn().mockResolvedValue(undefined);
+  renderDraftPlan(onSubmit, false, { formatIds: { "own-1": "fmt-1" }, times: { "own-1": "12:00" } });
+  await act(async () => {});
+  await waitFor(() => {
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+  expect(JSON.stringify(onSubmit.mock.calls[0][0])).toMatch(/"deleteAt":"\d{4}-/);
+});
