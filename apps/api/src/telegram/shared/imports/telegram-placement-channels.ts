@@ -31,9 +31,28 @@ async function ownChannels(db: Prisma.TransactionClient, workspaceId: string) {
 }
 
 /**
+ * Every write of a workspace goes one at a time: a channel disappears with its
+ * last access, and a parallel write must not lose the channel it adds to. The
+ * wait is short, because account sync and publishing need the connection more.
+ */
+const inTurn = (
+  db: PrismaClient,
+  workspaceId: string,
+  work: (tx: Prisma.TransactionClient) => Promise<void>,
+) =>
+  db.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`placement:${workspaceId}`}, 0))`;
+      await work(tx);
+    },
+    { maxWait: 1_000, timeout: 4_000 },
+  );
+
+/**
  * Keeps what one read of Telegram said about our rights in channels that are not
  * ours. Only a complete read takes away rights it did not see, and an older read
- * never overrides a newer one.
+ * never overrides a newer one. Throws when its turn does not come in time.
  */
 export async function savePlacementChannels(
   db: PrismaClient,
@@ -45,9 +64,22 @@ export async function savePlacementChannels(
   },
 ) {
   const { workspaceId, sourceId, sourceType, checkedAt } = input;
-  await db.$transaction(async (tx) => {
-    // Two reads of one account end in the order they were made.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`placement:${workspaceId}`}, 0))`;
+  await inTurn(db, workspaceId, async (tx) => {
+    // An account is read as a whole list, so a later read of it says more than
+    // this one about every channel. The bot is told of one channel at a time.
+    if (
+      sourceType === 'MTPROTO' &&
+      (await tx.telegramPlacementChannelAccess.findFirst({
+        where: {
+          workspaceId,
+          sourceId,
+          sourceType,
+          checkedAt: { gt: checkedAt },
+        },
+        select: { id: true },
+      }))
+    )
+      return;
     const isOwn = await ownChannels(tx, workspaceId);
     const seen = new Map(
       input.channels.flatMap((channel) => {
@@ -117,18 +149,37 @@ export async function savePlacementChannels(
         checkedAt: { lt: checkedAt },
         channelId: { notIn: saved.map((row) => row.id) },
       });
+    await removeRemovedAccounts(tx, workspaceId);
   });
 }
 
 /** Takes the rights away, and with the last of them the channel. */
 export async function removePlacementAccess(
-  db: Prisma.TransactionClient,
+  db: PrismaClient,
   source: Source & { workspaceId: string; telegramChatId?: string },
 ) {
   const { telegramChatId, ...where } = source;
-  await removeAccess(db, {
-    ...where,
-    ...(telegramChatId ? { channel: { telegramChatId } } : {}),
+  await inTurn(db, source.workspaceId, (tx) =>
+    removeAccess(tx, {
+      ...where,
+      ...(telegramChatId ? { channel: { telegramChatId } } : {}),
+    }),
+  );
+}
+
+/** What an account left behind when its own clean-up did not get its turn. */
+async function removeRemovedAccounts(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+) {
+  const accounts = await tx.telegramUserAccountIntegration.findMany({
+    where: { workspaceId },
+    select: { id: true },
+  });
+  await removeAccess(tx, {
+    workspaceId,
+    sourceType: 'MTPROTO',
+    sourceId: { notIn: accounts.map((account) => account.id) },
   });
 }
 

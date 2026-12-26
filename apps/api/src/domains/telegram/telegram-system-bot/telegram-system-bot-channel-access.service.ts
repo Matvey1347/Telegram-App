@@ -213,21 +213,19 @@ export class TelegramSystemBotChannelAccessService {
         update.new_chat_member || {},
       );
     }
+    const newlyAdmin =
+      this.isAdmin(newAccess.role) && !this.isAdmin(oldAccess.role);
+    if (newlyAdmin)
+      for (const channel of channels) {
+        await this.notifyWorkspace(channel, newAccess.permissions);
+      }
+    // Telegram tells of the change once. A failure here fails the update, and
+    // then Telegram delivers it again.
     await this.savePlacementAccess(
       update,
       newAccess,
       channels.map((channel) => channel.workspaceId),
-    ).catch((error) =>
-      this.logger.warn(
-        `Placement channel rights were not saved: ${sanitizeOperationalError(error)}`,
-      ),
     );
-    const newlyAdmin =
-      this.isAdmin(newAccess.role) && !this.isAdmin(oldAccess.role);
-    if (!newlyAdmin || channels.length === 0) return;
-    for (const channel of channels) {
-      await this.notifyWorkspace(channel, newAccess.permissions);
-    }
   }
 
   /**
