@@ -10,7 +10,10 @@ import {
 import { telegramChannelsApi } from "@/lib/api";
 import { useAppToast } from "@/providers/toast-provider";
 import { Button, FormField, Input } from "@/components/ui/primitives";
-import { useWindowText } from "./use-window-text";
+import channelWindows from "@/i18n/locales/en/channel-windows";
+import { interpolateTranslation, type TranslationValues } from "@/i18n/types";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import type { WindowTextKey } from "./use-window-text";
 
 const kindText = {
   PHOTO: "channelWindows.post.kindPhoto",
@@ -66,7 +69,9 @@ export function TelegramPostMediaUpload({
   const [dragging, setDragging] = useState(false);
   const [url, setUrl] = useState("");
   const { pushToast } = useAppToast();
-  const { say } = useWindowText();
+  const translate = useOptionalI18n()?.t;
+  const say = (key: WindowTextKey, values?: TranslationValues) =>
+    translate?.(key, values) ?? interpolateTranslation(channelWindows[key], values);
   const maxFileSizeMb = Math.round(maxFileSizeBytes / (1024 * 1024));
   const locked = disabled || uploading;
   const itemLimit = Math.min(maxItems ?? 10, 10);
