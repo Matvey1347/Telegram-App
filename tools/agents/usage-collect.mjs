@@ -613,6 +613,15 @@ export function readT3Spend(home = HOME) {
   }
 }
 
+// Tasks that exist only as GitHub Issues (issues.mjs sync writes their ids). Without
+// them the spend of branch r2700-… would go to task 270, the longest known prefix.
+export function withIssueIds(tasks, dir = STATE_DIR) {
+  let ids = [];
+  try { ids = JSON.parse(readFileSync(join(dir, "issue-queue.json"), "utf8")); } catch {}
+  const known = new Set(tasks.map((t) => t.id));
+  return tasks.length ? [...tasks, ...ids.filter((id) => !known.has(id)).map((id) => ({ id }))] : tasks;
+}
+
 // `base` is an earlier collect() result: its spend is reused as is (reading every
 // transcript takes about half a minute), while limits are read again, so they are
 // the same as after a full read. `recent` therefore ends at base.at: a base serves
@@ -657,7 +666,8 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
     if (!newer(codex.accounts[id]?.observedAt, prior.observedAt)) codex.accounts[id] = prior;
   const spend = base ? [] : [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since, { recentSince, timeZone })];
   const accounts = buildAccounts({ t3, codex, config, codexQuotaReads, now: new Date(now) });
-  const { perTask, coordination, otherProjects, unassignedDev, recent } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks });
+  const knownTasks = config.issueQueue ? withIssueIds(tasks) : tasks;
+  const { perTask, coordination, otherProjects, unassignedDev, recent } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks: knownTasks });
   if (base?.dailySpend && (t3Period?.readAt === base.reconciliation?.readAt || (!t3Period && !base.reconciliation))) {
     return { ...base, at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads,
       codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), t3PeriodSummary, dailyLedgerSkip: true };
@@ -666,8 +676,8 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   const retained = new Map(prior.filter((row) => Date.parse(row.kind === "undated" ? row.toDay : row.day) >= now - 121 * DAY_MS).map((row) => [`${row.session}\0${row.day}\0${row.model}`, row]));
   const undatedKeys = new Map();
   for (const [key, row] of retained) if (row.kind === "undated") { const keys = undatedKeys.get(row.session) ?? []; keys.push(key); undatedKeys.set(row.session, keys); }
-  const taskIds = tasks.length ? new Set(tasks.map((task) => task.id)) : null;
-  const prToTask = prMap(tasks);
+  const taskIds = knownTasks.length ? new Set(knownTasks.map((task) => task.id)) : null;
+  const prToTask = prMap(knownTasks);
   const observedSessions = [];
   for (const session of spend) {
     const sessionId = createHash("sha256").update(`${session.provider}:${session.session}`).digest("hex");

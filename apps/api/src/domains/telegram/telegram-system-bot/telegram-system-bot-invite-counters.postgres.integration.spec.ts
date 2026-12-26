@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramBotInviteCountersService } from '../telegram-channels/telegram-bot-invite-counters.service';
 import { TelegramSystemBotInviteEventsService } from './telegram-system-bot-invite-events.service';
+import { OperationalHistoryRetentionService } from '../telegram-bots/core/operational-history-retention.service';
 
 const database = process.env.INVITE_LINKS_TEST_DATABASE_URL;
 const integration = database ? describe : describe.skip;
@@ -618,6 +619,44 @@ integration('bot invite counters and owner snapshots', () => {
     expect(saved.requestedCount).toBe(6);
     expect(saved.requestedObserved).toBe(false);
     expect(saved.requestedObservedAt).toEqual(finishedAt);
+  });
+
+  it('removes expired invite events without changing counters or recounting a late delivery', async () => {
+    const created = await link();
+    const now = new Date();
+    const expiredAt = new Date(now.getTime() - 8 * 86_400_000);
+    const recent = event(400, new Date(now.getTime() - 1_000));
+    const old = event(401, recent.occurredAt);
+    await service.record(old);
+    await service.record(recent);
+    await db.telegramBotInviteEvent.updateMany({
+      where: { channelId, updateId: 401n },
+      data: { occurredAt: expiredAt },
+    });
+    await db.telegramBotInviteEvent.updateMany({
+      where: { channelId, updateId: 400n },
+      data: { occurredAt: new Date(now.getTime() - 6 * 86_400_000) },
+    });
+    const retention = new OperationalHistoryRetentionService(db as never);
+    await retention.cleanup(now);
+    expect(
+      await db.telegramBotInviteEvent.count({
+        where: { channelId, updateId: 401n },
+      }),
+    ).toBe(0);
+    expect(
+      await db.telegramBotInviteEvent.count({
+        where: { channelId, updateId: 400n },
+      }),
+    ).toBe(1);
+    expect(await service.record({ ...old, occurredAt: expiredAt })).toBe(false);
+    expect(
+      (
+        await db.telegramInviteLink.findUniqueOrThrow({
+          where: { id: created.id },
+        })
+      ).requestedCount,
+    ).toBe(2);
   });
 
   it('ignores expired events and snapshots without changing counters', async () => {
