@@ -22,7 +22,7 @@ import { clientChannelsKey } from "../../crm/crm-client-link-text";
 import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-modal-controller";
 import { saleDraftRows, savedSaleDraftRows, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
 import { saleImportOwner } from "../../sale-import-owner";
-import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
+import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed, settleOpenTimes } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { ClientLinkChoice } from "./client-link-choice";
 import { placementLinkId } from "../../ad-sale-client-link";
@@ -234,9 +234,13 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       // A place may have been sold while the window was open, and the server does not check it.
       // The first press may have got through: then its slot is taken by this very sale, so that is asked first and once more.
       const recorded = () => attempt.isRecorded(workspaceId);
-      let free = await recorded() || ready.externalSale || await times.stillFree(ready.placements.filter(isTimeOpen));
+      const checked = await recorded() || ready.externalSale || await times.stillFree(ready.placements.filter(isTimeOpen));
+      let free = typeof checked === "object" ? checked.available : checked;
       if (free === false && await recorded()) free = true;
-      if (free === false) attempt.release(workspaceId);
+      if (free === false) {
+        attempt.release(workspaceId);
+        if (typeof checked === "object") sale.setPlacements(current => settleOpenTimes(current, checked.freeOn));
+      }
       if (!free) return free === false ? { stepId: "when", message: t("newSale.problem.timeGone") } : { message: t("newSale.problem.timeUnchecked") };
       if (!await ready.submit()) return false;
       forgetImports(sale.draftId);
