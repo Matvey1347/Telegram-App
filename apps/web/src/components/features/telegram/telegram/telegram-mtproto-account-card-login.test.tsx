@@ -95,6 +95,13 @@ describe("signing a Telegram account in from its card", () => {
     expect(screen.queryByRole("button", { name: "Войти по коду" })).toBeNull();
   });
 
+  it("keeps the real status and error visible when sign-in is unavailable", () => {
+    card({ status: "error", loginClosedReason: "transport_closed", lastErrorMessage: "Session expired" });
+    expect(screen.getByText("Статус: ошибка")).toBeInTheDocument();
+    expect(screen.getByText("Session expired")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Подключить" })).not.toBeInTheDocument();
+  });
+
   it("offers only QR where the copy keeps no phone", () => {
     card({ codeLoginUnavailable: true });
     expect(

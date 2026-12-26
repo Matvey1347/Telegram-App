@@ -67,7 +67,6 @@ export function TelegramMtprotoAccountCard({
     account.status !== "connected" && Boolean(account.loginClosedReason);
   const localConnect = account.localStandLogin && !sessionRefreshRequired &&
     (account.status === "disabled" || account.status === "pending" || account.status === "error");
-  const status = localConnect || loginClosed ? "pending" : account.status;
   const fullName = [account.firstName, account.lastName]
     .filter(Boolean)
     .join(" ")
@@ -127,7 +126,7 @@ export function TelegramMtprotoAccountCard({
         {account.status !== "connected" ? (
           <div className="mb-1 mt-3 flex items-center gap-2 text-xs uppercase tracking-wide text-amber-300">
             {say("channelWindows.accountStatus", {
-              status: say(`channelWindows.accountStatus.${status}`),
+              status: say(localConnect ? "channelWindows.accountStatus.notConnected" : `channelWindows.accountStatus.${account.status}`),
             })}
           </div>
         ) : null}
@@ -140,7 +139,7 @@ export function TelegramMtprotoAccountCard({
                 : "-",
             })}
           </p>
-          {account.lastErrorMessage && !loginClosed && !(localConnect && account.lastErrorMessage === NOT_CONNECTED) ? (
+          {account.lastErrorMessage && !((loginClosed || localConnect) && account.lastErrorMessage === NOT_CONNECTED) ? (
             <p className="text-rose-300">
               {account.lastErrorMessage === NOT_CONNECTED
                 ? say("channelWindows.accountNotConnected")

@@ -242,6 +242,7 @@ const channelWindows = {
   "channelWindows.useNewsletter": "Newsletter",
   "channelWindows.useTransfer": "Transfer",
   "channelWindows.accountStatus": "Status: {status}",
+  "channelWindows.accountStatus.notConnected": "not connected",
   "channelWindows.accountStatus.pending": "pending",
   "channelWindows.accountStatus.needs_code": "needs code",
   "channelWindows.accountStatus.needs_password": "needs password",
