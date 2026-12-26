@@ -20,8 +20,11 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
   const { t } = useI18n();
   const links = postLinks(draft);
   const [chosen, setChosen] = useState(""), [created, setCreated] = useState<Record<string, string>>({});
-  const [request, setRequest] = useState<{ channelId: string } | null>(null);
-  const latest = useRef<{ draft: PlacementManagedPostDraft | null; request: object | null }>({ draft, request: null });
+  const [request, setRequest] = useState<{ channelId: string } | null>(() => {
+    const channelId = openPostLink(draft)?.channelId;
+    return channelId ? { channelId } : null;
+  });
+  const latest = useRef<{ draft: PlacementManagedPostDraft | null; request: object | null }>({ draft, request });
   useEffect(() => {
     const now = latest.current;
     now.draft = draft;
@@ -31,7 +34,7 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
   // Only the user knows which of several links is the client's.
   const current = links.length > 1 ? links.find(link => sameLink(link, open?.link ?? chosen)) : links[0];
   const shown = !current || current === PROMO_INVITE_LINK_TOKEN ? "" : current;
-  const working = Boolean(request && open?.channelId === request.channelId), failed = false;
+  const working = Boolean(request && open?.channelId === request.channelId);
   const channelId = working ? open?.channelId : channels.find(channel => !open && shown && created[channel.id] === shown)?.id ?? "";
   const put = (post: PlacementManagedPostDraft, link: string, value: string) => {
     const next = /^https?:/i.test(value) ? value : `https://${value}`;
@@ -86,13 +89,11 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
         {channels.map(channel => <option key={channel.id} value={channel.id} data-icon-url={channel.photoUrl ?? undefined} data-icon-fallback={channel.title}>{channelName(channel.title)}</option>)}
       </Select>
     </StepField>}
-    {failed && <p role="alert" className="mb-2.5 text-sm text-rose-300">{t("newSale.linkFailed")}</p>}
     {current && <StepField label={t("newSale.postLink")} hint={wrong && <span role="alert" className="text-rose-300">{t("newSale.linkWrong")}</span>}>
       <input ref={field} type="url" inputMode="url" placeholder="https://t.me/+…" value={typed ?? shown} disabled={working}
         onChange={event => { onEdit(); onChange({ ...draft, openLink: { link: current, typed: event.target.value } }); }} onBlur={leave} />
     </StepField>}
-    {(failed || wrong) && <div className="flex flex-wrap gap-2">
-      {failed && <Button variant="secondary" onClick={() => void choose(open!.channelId!)}>{t("newSale.linkRetry")}</Button>}
+    {wrong && <div className="flex flex-wrap gap-2">
       {shown && <Button variant="secondary" onClick={keep}>{t("newSale.linkKeep")}</Button>}
     </div>}
   </div>;

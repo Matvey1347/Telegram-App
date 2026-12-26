@@ -7,6 +7,7 @@ import * as Slider from "@radix-ui/react-slider";
 import { CirclePlus } from "lucide-react";
 import type { TelegramInviteLink, TelegramInviteLinkOption } from "@/lib/api";
 import { apiErrorMessage, getAllTelegramChannelInviteLinks, telegramChannelsApi } from "@/lib/api";
+import { withFreshApiReads } from "@/lib/http/api-client";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { SYSTEM_BRAND } from "@/lib/app-brand";
 import { IntegerInput } from "@/components/ui/integer-input";
@@ -424,7 +425,7 @@ export function TelegramInviteLinkCreateInline({
           <Button type="button" variant="secondary" onClick={() => {
             setReviewed(false);
             const requestedChannel = channelId;
-            void getAllTelegramChannelInviteLinks(channelId).then((links) => { if (activeChannel.current === requestedChannel) { setReviewLinks(links); setReviewed(true); } }).catch(() => { if (activeChannel.current === requestedChannel) setReviewLinks(null); });
+            void withFreshApiReads(() => getAllTelegramChannelInviteLinks(channelId)).then((links) => { if (activeChannel.current === requestedChannel) { setReviewLinks(links); setReviewed(true); } }).catch(() => { if (activeChannel.current === requestedChannel) setReviewLinks(null); });
           }}>{say("channelWindows.newLink.reviewLinks")}</Button>
           {reviewLinks && <ul>{reviewLinks.map((link) => <li key={link.id} className="break-all">{link.name || link.url}: {link.url}</li>)}</ul>}
           {reviewed && <Button type="button" variant="secondary" onClick={() => { setUnknownCreation(channelId, null); setReviewed(false); setReviewLinks(null); }}>{say("channelWindows.newLink.retryConfirmed")}</Button>}

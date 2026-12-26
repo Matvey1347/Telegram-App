@@ -16,6 +16,7 @@ import { TelegramInviteMembershipService } from './telegram-invite-membership.se
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { hydrateTelegramInviteCreatorProfiles } from '@api/telegram/shared/invites/telegram-invite-creator-profile';
 import { TelegramSystemBotConfigService } from '../telegram-system-bot/telegram-system-bot-config.service';
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
 @Injectable()
 export class TelegramChannelReadModelsService {
@@ -33,8 +34,7 @@ export class TelegramChannelReadModelsService {
   ) {}
 
   private isSystemBot(creatorTelegramUserId: string | null | undefined) {
-    const botId = this.botConfig?.productionToken?.split(':')[0];
-    return Boolean(botId && /^\d+$/.test(botId) && creatorTelegramUserId === botId);
+    return isProductionBotInviteCreator(creatorTelegramUserId, this.botConfig?.productionToken ?? '');
   }
 
   async inviteLinks(

@@ -27,6 +27,7 @@ import {
 import { InviteCreationAccessLost, TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
 import { TelegramBotInviteCreatorService } from './telegram-bot-invite-creator.service';
 import { inviteCreationUnknown } from '@api/telegram/shared/invites/telegram-invite-creation-unknown';
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
 @Injectable()
 export class TelegramInviteLinkRegistrationService {
@@ -416,6 +417,7 @@ export class TelegramInviteLinkRegistrationService {
       name: remote.title || title,
       url: remote.url,
       creatorTelegramUserId: remote.telegramCreatorUserId,
+      creatorIsSystemBot: isProductionBotInviteCreator(remote.telegramCreatorUserId),
       creatorUsername: remote.creatorUsername,
       creatorFirstName: remote.creatorFirstName,
       creatorLastName: remote.creatorLastName,

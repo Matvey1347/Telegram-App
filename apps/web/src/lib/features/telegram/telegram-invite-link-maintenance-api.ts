@@ -5,6 +5,7 @@ import type { TelegramInviteLink } from "@/lib/api-types";
 
 // Keep the slow MTProto invite creation mutation visible to the user.
 const createInviteLinkFeedbackConfig = {
+  retryWorkspace: false,
   feedback: {
     title: "Creating invite link",
     loadingMessage: "Creating the invite link in Telegram…",

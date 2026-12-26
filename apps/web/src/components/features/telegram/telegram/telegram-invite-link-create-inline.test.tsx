@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { TelegramInviteLinkCreateInline } from "./telegram-invite-link-create-inline";
 
@@ -35,18 +36,40 @@ beforeAll(() => {
 beforeEach(() => { sessionStorage.clear(); vi.clearAllMocks(); });
 
 describe("TelegramInviteLinkCreateInline", () => {
+  it("selects Nexeloq with the keyboard", async () => {
+    mocks.sources.mockResolvedValue([
+      { sourceId: "account", displayName: "Account", role: "OWNER", canCreate: true },
+      { sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", canCreate: true },
+    ]);
+    mocks.createInviteLink.mockResolvedValueOnce({ id: "bot-link", name: "Link", url: "https://t.me/+new" });
+    render(<QueryClientProvider client={new QueryClient()}><TelegramInviteLinkCreateInline channelId="keyboard-channel" open onCreated={vi.fn()} /></QueryClientProvider>);
+    fireEvent.change(screen.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "Link" } });
+    const account = await screen.findByRole("button", { name: /Account/ });
+    account.focus();
+    const user = userEvent.setup();
+    await user.keyboard("{Enter}");
+    const bot = await screen.findByRole("button", { name: /Nexeloq/ });
+    bot.focus();
+    await user.keyboard("{Enter}");
+    fireEvent.click(screen.getByRole("button", { name: "Create and select" }));
+    await waitFor(() => expect(mocks.createInviteLink).toHaveBeenCalledWith("keyboard-channel", expect.objectContaining({ mtprotoAccountId: "system-bot-production" })));
+  });
   it.each([undefined, 502])("keeps creation blocked after an ambiguous response (%s), even after reopening", async (status) => {
     mocks.sources.mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", canCreate: true }]);
     mocks.createInviteLink.mockRejectedValueOnce(Object.assign(new Error("network"), { isAxiosError: true, ...(status ? { response: { status, data: {} } } : {}) }));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = (open: boolean) => <QueryClientProvider client={client}><TelegramInviteLinkCreateInline channelId="ambiguous-channel" open={open} onCreated={vi.fn()} /></QueryClientProvider>;
-    const { rerender } = render(view(true));
+    const { rerender, unmount } = render(view(true));
     fireEvent.change(screen.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "Link" } });
     await waitFor(() => expect(screen.getByRole("button", { name: "Create and select" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Create and select" }));
     expect(await screen.findByText(/The link may have been created/)).toBeVisible();
     rerender(view(false));
     rerender(view(true));
+    expect(screen.getByRole("button", { name: "Create and select" })).toBeDisabled();
+    unmount();
+    render(view(true));
+    fireEvent.change(screen.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "Link" } });
     expect(screen.getByRole("button", { name: "Create and select" })).toBeDisabled();
     mocks.listLinks.mockResolvedValueOnce([{ id: "known", name: "Known", url: "https://t.me/+known" }]);
     fireEvent.click(screen.getByRole("button", { name: "Refresh and review links" }));
