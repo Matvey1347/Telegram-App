@@ -72,6 +72,16 @@ it("shows accepted, left, remaining, views and reactions by 24/48/72 hours", asy
   expect(screen.getByRole("row", { name: /Views 100 200 300/ })).toBeVisible();
 });
 
+it("shows the requests from cross-promotion even when the posts of the period are not found", async () => {
+  vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(
+    { channels: [], periodReport: { views: null, viewsReason: "no_posts", leads: 7, left: 2, currency: "USD" } } as unknown as DashboardPostcardEvidence);
+  show();
+  expect(await screen.findByText("Leads")).toBeVisible();
+  expect(screen.getByText("7")).toBeVisible();
+  expect(screen.getByText(/No data: no cross-promotion posts/)).toBeVisible();
+  expect(screen.queryByText(/Nothing to count yet/)).toBeNull();
+});
+
 it("lists the figures once there are posts and explains the missing ones", async () => {
   vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(evidence(null, 1234));
   show();
