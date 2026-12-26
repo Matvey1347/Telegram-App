@@ -29,6 +29,7 @@ const crmClients = {
   "crmClients.export.failed": "Не удалось выгрузить клиентов. Попробуйте ещё раз.",
   "crmClients.list.label": "Клиенты",
   "crmClients.list.empty": "Нет подходящих клиентов.",
+  "crmClients.list.loadingMore": "Загружаем остальных клиентов…",
   "crmClients.list.failed": "Не удалось загрузить клиентов.",
   "crmClients.list.loading": "Загружаем клиентов",
   "crmClients.list.loadingCard": "Загружаем карточку клиента",

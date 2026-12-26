@@ -17,10 +17,11 @@ import { patchCrmContactCaches, telegramCrmKeys } from "@/lib/features/growth/te
 const isManual = (value: string): value is CrmBoardManualStatus =>
   CRM_BOARD_MANUAL_STATUSES.some((status) => status === value);
 
-export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = "board" }: {
+export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = "board", incomplete = false }: {
   contacts: CrmContactListItem[];
   view?: "board" | "cards";
   canSend: boolean;
+  incomplete?: boolean;
   renderCard: (contact: CrmContactListItem, move?: (status: CrmBoardManualStatus | null) => void) => ReactNode;
   canMove: (contact: CrmContactListItem) => boolean;
 }) {
@@ -95,7 +96,7 @@ export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = 
               <h2 className="flex items-center gap-2 px-1 py-2 text-sm font-medium text-white">
                 <Icon size={16} aria-hidden="true" className={`shrink-0 ${iconClass}`} />
                 {label}
-                <span className="ml-auto text-xs text-neutral-400">{items.length}</span>
+                <span className="ml-auto text-xs text-neutral-400">{incomplete ? "≥" : ""}{items.length}</span>
               </h2>
               {key === "NO_REPLY" && canSend && contacts.length ? <CrmUnansweredFollowUp workspaceId={contacts[0].workspaceId} /> : null}
               <div className="space-y-2">
