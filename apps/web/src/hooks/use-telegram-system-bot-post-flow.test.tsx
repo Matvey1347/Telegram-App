@@ -1,6 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetOwnPostImports } from "./telegram-post-import-poll-coordinator";
 import { useTelegramSystemBotPostFlow } from "./use-telegram-system-bot-post-flow";
 
 const mocks = vi.hoisted(() => ({
@@ -264,123 +263,49 @@ describe("useTelegramSystemBotPostFlow", () => {
       expect(window.localStorage.getItem(`${base}:sale-b`)).toBe("import-b");
     });
 
-    it("keeps an import that started late for the owner that asked for it", async () => {
-      let started!: (value: unknown) => void;
-      mocks.startPostImport.mockReturnValueOnce(
-        new Promise((resolve) => (started = resolve)),
-      );
-      const flow = own("sale-a");
-      await settle();
-      act(() => void flow.result.current.startImport());
-      flow.rerender({ recoveryKey: "sale-b" });
-      await settle();
-      await act(async () => started({ workflowId: "import-a" }));
-      expect(flow.result.current).toMatchObject({
-        workflowId: "",
-        importStatus: "idle",
-      });
-      expect(window.localStorage.getItem(`${base}:sale-b`)).toBeNull();
-      flow.rerender({ recoveryKey: "sale-a" });
-      await settle();
-      expect(flow.result.current).toMatchObject({
-        workflowId: "import-a",
-        importStatus: "waiting",
-      });
-    });
-
-    it.each([
-      ["gives up its own wait", "import-a"],
-      ["asks for a post too", "import-a"],
-      ["deletes the first one", null],
-    ])("keeps a late start for its owner when another one %s", async (what, kept) => {
-      const answers: ((value: unknown) => void)[] = [];
-      mocks.startPostImport.mockImplementation(
-        () => new Promise((resolve) => answers.push(resolve)),
-      );
-      const flow = own("sale-a");
-      await settle();
-      act(() => void flow.result.current.startImport());
-      flow.rerender({ recoveryKey: "sale-b" });
-      await settle();
-      if (what === "asks for a post too") {
+    it.each(["opens another sale", "opens another sale and comes back", "closes the window", "closes the window and opens it again"])(
+      "gives up a start not answered yet when the user %s",
+      async (what) => {
+        let started!: (value: unknown) => void;
+        mocks.startPostImport.mockReturnValueOnce(
+          new Promise((resolve) => (started = resolve)),
+        );
+        let flow = own("sale-a");
+        await settle();
         act(() => void flow.result.current.startImport());
-        await act(async () => answers[1]({ workflowId: "import-b" }));
-      } else act(() => flow.result.current.dropImport());
-      if (!kept) forgetOwnPostImports("workspace-1", "single", "sale-a");
-      await act(async () => answers[0]({ workflowId: "import-a" }));
+        if (what.startsWith("closes")) flow.unmount();
+        else flow.rerender({ recoveryKey: "sale-b" });
+        await settle();
+        if (what.endsWith("back")) flow.rerender({ recoveryKey: "sale-a" });
+        if (what.endsWith("again")) flow = own("sale-a");
+        await settle();
+        await act(async () => started({ workflowId: "import-a" }));
 
-      expect(window.localStorage.getItem(`${base}:sale-a`)).toBe(kept);
-      expect(window.localStorage.getItem(`${base}:sale-b`)).toBe(
-        what === "asks for a post too" ? "import-b" : null,
-      );
-      expect(mocks.cancelPostImport.mock.calls).toEqual(
-        kept ? [] : [["import-a"]],
-      );
+        expect(mocks.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-a");
+        expect(window.localStorage).toHaveLength(0);
+        if (what !== "closes the window")
+          expect(flow.result.current).toMatchObject({
+            workflowId: "",
+            importStatus: "idle",
+          });
+      },
+    );
+
+    it("keeps an answered import for its owner whatever is done in another sale", async () => {
+      mocks.startPostImport.mockResolvedValueOnce({ workflowId: "import-a" });
+      const flow = own("sale-a");
+      await settle();
+      await act(async () => void (await flow.result.current.startImport()));
+      flow.rerender({ recoveryKey: "sale-b" });
+      await settle();
+      act(() => flow.result.current.dropImport());
+      expect(mocks.cancelPostImport).not.toHaveBeenCalled();
       flow.rerender({ recoveryKey: "sale-a" });
       await settle();
       expect(flow.result.current).toMatchObject({
-        workflowId: kept ?? "",
-        importStatus: kept ? "waiting" : "idle",
-      });
-    });
-
-    it("gives up a start whose window was closed before the answer", async () => {
-      let started!: (value: unknown) => void;
-      mocks.startPostImport.mockReturnValueOnce(
-        new Promise((resolve) => (started = resolve)),
-      );
-      const closed = own("sale-a");
-      await settle();
-      act(() => void closed.result.current.startImport());
-      closed.unmount();
-      const reopened = own("sale-a");
-      await settle();
-      act(() => reopened.result.current.dropImport());
-      await act(async () => started({ workflowId: "import-a" }));
-      expect(window.localStorage.getItem(`${base}:sale-a`)).toBeNull();
-      expect(mocks.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-a");
-    });
-
-    it("hands a start answered after its window was closed to the window opened again, where an edit gives it up", async () => {
-      let started!: (value: unknown) => void;
-      mocks.startPostImport.mockReturnValueOnce(
-        new Promise((resolve) => (started = resolve)),
-      );
-      const closed = own("sale-a");
-      await settle();
-      act(() => void closed.result.current.startImport());
-      closed.unmount();
-      const reopened = own("sale-a");
-      await settle();
-      await act(async () => started({ workflowId: "import-a" }));
-      await settle();
-      expect(reopened.result.current).toMatchObject({
         workflowId: "import-a",
         importStatus: "waiting",
       });
-
-      act(() => reopened.result.current.dropImport());
-      expect(window.localStorage).toHaveLength(0);
-      expect(mocks.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-a");
-      reopened.unmount();
-      const again = own("sale-a");
-      await settle();
-      expect(again.result.current).toMatchObject({
-        workflowId: "",
-        importStatus: "idle",
-      });
-    });
-
-    it("gives up, on an edit, an import of the same owner that this window has not taken yet", async () => {
-      const flow = own("sale-a");
-      await settle();
-      // Stored by another tab, or by a closed window, after this one was opened.
-      window.localStorage.setItem(`${base}:sale-a`, "import-a");
-      window.localStorage.setItem(`${base}:sale-a:owner`, "sale-a");
-      window.localStorage.setItem(`${base}:sale-b`, "import-b");
-      act(() => flow.result.current.dropImport());
-      expect(Object.keys(window.localStorage)).toEqual([`${base}:sale-b`]);
-      expect(mocks.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-a");
     });
 
     it("never takes a recent post of another owner instead of a missing one", async () => {

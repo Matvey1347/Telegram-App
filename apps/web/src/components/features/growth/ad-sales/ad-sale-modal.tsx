@@ -26,6 +26,7 @@ import { AdSaleSharedPost } from "./ad-sale-shared-post";
 import { AdSaleClientField } from "./ad-sale-client-field";
 import { AdSaleLeadFields } from "./ad-sale-lead-fields";
 import { applyProductToPlacement } from "./ad-sale-placement-draft";
+import { PostsUnderTopsNotice } from "../../telegram/telegram/posts-under-tops-notice";
 import { AdSalePlacementCard } from "./ad-sale-placement-card";
 import { FormSectionNumber } from "../form-section-number";
 import { AdSaleModalSummary } from "./ad-sale-modal-summary";
@@ -461,14 +462,14 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                     }
                     onCommonTimeChange={(time) =>
                       setPlacements((current) =>
-                        current.map((placement) => ({ ...placement, time })),
+                        current.map((placement) => ({ ...placement, time, autoTime: null })),
                       )
                     }
                     onDateTimeChange={(date, time) =>
                       setPlacements((current) =>
                         current.map((placement) =>
                           placement.date === date
-                            ? { ...placement, time }
+                            ? { ...placement, time, autoTime: null }
                             : placement,
                         ),
                       )
@@ -520,6 +521,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                         ) : null}
                       </div>
                     </div>
+                    <PostsUnderTopsNotice placements={placements} productsByChannelId={productsByChannelId} channels={channels} />
                     {placements.length ? expandPlacementSettings ? (
                       <div className="space-y-2">
                         {placements.map((placement) => {

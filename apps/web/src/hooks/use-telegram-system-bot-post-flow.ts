@@ -12,12 +12,9 @@ import {
 import { telegramSystemBotApi } from "@/lib/api";
 import { useTelegramSystemBotImportConflict } from "@/providers/telegram-system-bot-import-conflict-provider";
 import {
-  announceStoredPostImport,
   importedValue,
   type ImportedValue,
   type PostImportFlowErrorCopy,
-  nextPostImportStart,
-  onStoredPostImport,
   postImportStorageKey,
   publishPollTerminal,
   readPostImportOnce,
@@ -69,16 +66,18 @@ export function useTelegramSystemBotPostFlow<
   const latest = useRef({ mode, onImported, onPreviewSent, previewDraft });
   const pollInstanceId = useRef(Symbol("telegram-post-import-poller"));
   const [leaseVersion, setLeaseVersion] = useState(0);
-  const [storedVersion, setStoredVersion] = useState(0);
   useEffect(() => {
     latest.current = { mode, onImported, onPreviewSent, previewDraft };
   }, [mode, onImported, onPreviewSent, previewDraft]);
-  const checkingRef = useRef(false);
+  /** The import being read; a read that hangs does not hold back the next import. */
+  const checkingRef = useRef("");
   const recoveryAttemptedWorkflowRef = useRef("");
   const pollDeadlineRef = useRef(0);
   const pollStartedAtRef = useRef(0);
   const workflowIdRef = useRef("");
   const mountedRef = useRef(false);
+  /** Changes when a start is given up, so its late answer is not taken for the current one. */
+  const startRef = useRef(0);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -134,7 +133,7 @@ export function useTelegramSystemBotPostFlow<
       const restored =
         key && ownsRecovery ? window.localStorage.getItem(key) || "" : "";
       keyRef.current = key;
-      checkingRef.current = false;
+      checkingRef.current = "";
       pollStartedAtRef.current = restored ? Date.now() : 0;
       pollDeadlineRef.current = restored ? Date.now() + 120_000 : 0;
       workflowIdRef.current = restored;
@@ -146,14 +145,14 @@ export function useTelegramSystemBotPostFlow<
     return () => {
       cancelled = true;
     };
-  }, [key, recoveryOwner, storedVersion]);
+  }, [key, recoveryOwner]);
 
-  // A window closed before its start was answered stores the import later; the one opened instead takes it over.
+  // A start not answered yet lives only while its owner is on the screen.
   useEffect(() => {
-    if (!ownImport || !key) return;
-    return onStoredPostImport(key, () =>
-      setStoredVersion((version) => version + 1),
-    );
+    if (!ownImport) return;
+    return () => {
+      startRef.current += 1;
+    };
   }, [key, ownImport]);
 
   useEffect(() => {
@@ -167,13 +166,14 @@ export function useTelegramSystemBotPostFlow<
 
   const checkImport = useCallback(async () => {
     const checkedWorkflowId = workflowIdRef.current;
-    if (!checkedWorkflowId || checkingRef.current) return false;
+    if (!checkedWorkflowId || checkingRef.current === checkedWorkflowId)
+      return false;
     const checkedKey = keyRef.current;
     const isCurrent = () =>
       mountedRef.current &&
       keyRef.current === checkedKey &&
       workflowIdRef.current === checkedWorkflowId;
-    checkingRef.current = true;
+    checkingRef.current = checkedWorkflowId;
     try {
       const result = await readPostImportOnce(checkedWorkflowId);
       if (!isCurrent()) return false;
@@ -254,7 +254,7 @@ export function useTelegramSystemBotPostFlow<
       setError(readError ?? "Could not load the post from the system bot.");
       return false;
     } finally {
-      checkingRef.current = false;
+      if (checkingRef.current === checkedWorkflowId) checkingRef.current = "";
     }
   }, [clearWorkflow, importContext, ownImport, readError]);
 
@@ -340,17 +340,11 @@ export function useTelegramSystemBotPostFlow<
   const startImport = useCallback(async () => {
     if (!workspaceId || importStatus === "working") return false;
     if (ownImport && !key) return false;
-    /** False once this start was given up or repeated, so its late answer is not taken for the current one. */
-    const isLastStart = nextPostImportStart(
-      ownImport && key ? key : pollInstanceId.current,
-    );
-    /** The owner that asked is not shown by this window any more; the answer must not reach the one that is. */
-    const ownerLeft = () =>
-      ownImport && (keyRef.current !== key || !mountedRef.current);
+    const start = ++startRef.current;
     const replaceKnownImport = Boolean(workflowIdRef.current);
     if (replaceKnownImport) {
       const confirmed = await confirmImportReplacement();
-      if (!confirmed) return false;
+      if (!confirmed || start !== startRef.current) return false;
     }
     setError("");
     setNotListening(false);
@@ -377,7 +371,7 @@ export function useTelegramSystemBotPostFlow<
             caught.response?.data?.code ===
               TELEGRAM_SYSTEM_BOT_IMPORT_ACTIVE_ERROR_CODE;
           if (!active) throw caught;
-          if (!isLastStart() || ownerLeft()) return false;
+          if (start !== startRef.current) return false;
           setImportStatus("idle");
           if (!(await confirmImportReplacement())) {
             setError(
@@ -386,7 +380,7 @@ export function useTelegramSystemBotPostFlow<
             );
             return false;
           }
-          if (!isLastStart() || ownerLeft()) return false;
+          if (start !== startRef.current) return false;
           setImportStatus("working");
           started = await telegramSystemBotApi.startPostImport({
             ...payload,
@@ -396,16 +390,10 @@ export function useTelegramSystemBotPostFlow<
       }
       if (!started.workflowId)
         throw new Error("Import workflow was not prepared");
-      if (!isLastStart()) {
+      if (start !== startRef.current) {
         void telegramSystemBotApi
           .cancelPostImport(started.workflowId)
           .catch(() => undefined);
-        return false;
-      }
-      if (ownerLeft() && key && recoveryOwner) {
-        window.localStorage.setItem(`${key}:owner`, recoveryOwner);
-        window.localStorage.setItem(key, started.workflowId);
-        announceStoredPostImport(key);
         return false;
       }
       recoveryAttemptedWorkflowRef.current = "";
@@ -427,7 +415,7 @@ export function useTelegramSystemBotPostFlow<
         );
       return true;
     } catch (caught) {
-      if (!isLastStart() || ownerLeft()) return false;
+      if (start !== startRef.current) return false;
       setImportStatus("idle");
       setNotListening(
         axios.isAxiosError(caught) &&
@@ -497,16 +485,8 @@ export function useTelegramSystemBotPostFlow<
 
   /** The user took another post: whatever this import still brings is ignored, even if the server cannot be told. */
   const dropImport = useCallback(() => {
-    const ownKey = ownImport ? keyRef.current : undefined;
-    nextPostImportStart(ownKey || pollInstanceId.current);
+    startRef.current += 1;
     const current = workflowIdRef.current;
-    // Another tab or a closed window may have stored an import of this owner that this window has not taken yet.
-    const stored = ownKey && window.localStorage.getItem(ownKey);
-    if (ownKey && stored && stored !== current) {
-      window.localStorage.removeItem(ownKey);
-      window.localStorage.removeItem(`${ownKey}:owner`);
-      void telegramSystemBotApi.cancelPostImport(stored).catch(() => undefined);
-    }
     if (current) {
       publishPollTerminal(
         keyRef.current,
@@ -519,7 +499,7 @@ export function useTelegramSystemBotPostFlow<
     }
     setImportStatus("idle");
     setError("");
-  }, [clearWorkflow, ownImport]);
+  }, [clearWorkflow]);
 
   const send = useCallback(
     async (draftOverride?: TelegramSystemBotPostDraft) => {

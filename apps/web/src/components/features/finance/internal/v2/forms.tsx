@@ -18,9 +18,10 @@ import { Amount, nativeBalance } from "./accounts";
 import { Direction } from "./direction";
 import { categoryNames } from "./names";
 import styles from "./forms.module.css";
+import { channelName } from "@/lib/channel-name";
 
 export type MoneyKind = "expense" | "income" | "transfer";
-export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; transfer?: Partial<TransferFormValues> };
+export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; transfer?: Partial<TransferFormValues>; chosen?: { from: boolean; to: boolean }; transactionChosen?: boolean };
 /** Set when the form is one tab of the "Finance" window: `values` start the form, `leave` takes them to another tab. */
 export type MoneyTab = { values: MoneyValues; leave: (kind: MoneyKind, values: MoneyValues) => void };
 
@@ -124,6 +125,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   const { t } = useI18n();
   const { initial, accounts, members, onSubmit, saving, onClose } = props;
   const f = useTransactionForm({ ...props, draft: tab?.values.transaction });
+  const [transactionChosen, setTransactionChosen] = useState(tab?.values.transactionChosen ?? false);
   const { register, watch, setValue, type, formId, errors } = f;
   const nameOf = categoryNames(f.availableCategories, t);
   const income = type === "income";
@@ -153,14 +155,14 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   return <Sheet kind={type} title={title} question={question} onClose={onClose} saving={saving} form={formId}
     // Once a transfer was typed, an expense and an income are its two sides, so they swap values too.
     tabs={tab && <MoneyTabs kind={type} choose={kind => kind === "transfer" || tab.values.transfer
-      ? tab.leave(kind, { ...tab.values, transaction: f.getValues() }) : setValue("type", kind)} />}
+      ? tab.leave(kind, { ...tab.values, transactionChosen, transaction: f.getValues() }) : setValue("type", kind)} />}
     action={initial ? t("moneyForm.save") : action}>
     <form id={formId} onSubmit={f.handleSubmit(value => onSubmit(value))}>
       <MoneyInput label={t("moneyForm.amount")} currency={account?.currency}
         {...register("amount", { valueAsNumber: true, required: true, min: 0.01 })} />
       {!income && !initial && <LowBalance account={account} amount={amount} />}
       <input type="hidden" {...register("accountId", { required: true })} />
-      <Accounts accounts={choices} value={f.accountId} choose={id => change("accountId", id)}
+      <Accounts accounts={choices} value={f.accountId} choose={id => { setTransactionChosen(true); change("accountId", id); }}
         label={income ? t("moneyForm.toAccount") : t("moneyForm.fromAccount")} />
       <fieldset><legend>{income ? t("moneyForm.forWhat") : t("moneyForm.spentOn")}</legend>
         <input type="hidden" {...register("categoryId", { required: true })} />
@@ -178,7 +180,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
         <input type="hidden" {...register("telegramChannelId", { required: f.requiresTelegramChannel })} />
         <SegmentedControl ariaLabel={t("moneyForm.channel")} value={f.telegramChannelId}
           onChange={id => change("telegramChannelId", id === f.telegramChannelId ? "" : id)}
-          options={f.ownChannels.map(c => ({ value: c.id, label: c.title,
+          options={f.ownChannels.map(c => ({ value: c.id, label: channelName(c.title),
             icon: <span className={styles.channel}><NameAvatar name={c.title} photoUrl={c.photoUrl} channel /></span> }))} />
         {!f.requiresTelegramChannel && <small className={styles.hint}>{t("moneyForm.optional")}</small>}
       </fieldset>}
@@ -215,6 +217,8 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
   const firstTo = initial || to ? undefined : start.find(a => a.id !== (from || start[0]?.id))?.id;
   useEffect(() => { if (firstFrom) setValue("fromAccountId", firstFrom); }, [firstFrom, setValue]);
   useEffect(() => { if (firstTo) setValue("toAccountId", firstTo); }, [firstTo, setValue]);
+  // Defaults are useful within the transfer, but must not overwrite an account carried from another tab.
+  const [chosen, setChosen] = useState(tab?.values.chosen ?? { from: false, to: false });
   const different = fromCurrency !== toCurrency;
   // A saved fee or FX conversion is already an explicit receipt.
   const [manualReceipt, setManualReceipt] = useState(Boolean(tab?.values.transfer?.toAmount || initial && (initial.fromCurrency !== initial.toCurrency ||
@@ -226,7 +230,7 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
   return <Sheet kind="transfer" title={t("moneyForm.transfer")} question={t("moneyForm.howMuchMove")}
     onClose={onClose} saving={saving} form={id}
     tabs={tab && <MoneyTabs kind="transfer" choose={kind => tab.leave(kind, { ...tab.values,
-      transfer: { ...getValues(), toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}
+      chosen, transfer: { ...getValues(), toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}
     action={initial ? t("moneyForm.save") : t("moneyForm.doTransfer")}>
     <form id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
       <MoneyInput label={t("moneyForm.amount")} currency={fromCurrency}
@@ -234,10 +238,10 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
       {!initial && <LowBalance account={choices.find(a => a.id === from)} amount={amount} />}
       <input type="hidden" {...register("fromAccountId", { required: true })} />
       <Accounts label={t("moneyForm.fromAccount")} accounts={choices} value={from}
-        choose={key => setValue("fromAccountId", key, { shouldValidate: true })} />
+        choose={key => { setChosen(current => ({ ...current, from: true })); setValue("fromAccountId", key, { shouldValidate: true }); }} />
       <input type="hidden" {...register("toAccountId", { required: true, validate: value => value !== from })} />
       <Accounts label={t("moneyForm.toAccount")} accounts={choices} value={to}
-        choose={key => setValue("toAccountId", key, { shouldValidate: true })} />
+        choose={key => { setChosen(current => ({ ...current, to: true })); setValue("toAccountId", key, { shouldValidate: true }); }} />
       <fieldset><legend>{t("moneyForm.received")}</legend>
         <MoneyInput hidden big={false} label={t("moneyForm.received")} currency={toCurrency}
           placeholder={different ? undefined : t("moneyForm.sameAmount")}

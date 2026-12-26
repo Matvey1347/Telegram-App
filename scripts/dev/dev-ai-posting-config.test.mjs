@@ -14,12 +14,14 @@ import {
   ENV_FILE_CANDIDATES,
   isolatedDatabaseUrl,
   localDevBotProblem,
+  localReadonlyMtprotoEnvironment,
   localSystemBotEnvironment,
   localTestBucketEnvironment,
   localDatabaseTarget,
   persistedLocalSecrets,
   resolveAiPostingPorts,
   scheduledSyncHours,
+  shownSystemBotEnvironment,
 } from "./dev-ai-posting-config.mjs";
 
 test("ports default to a unique pair and honour overrides", () => {
@@ -162,6 +164,9 @@ test("a token that is not surely the dev bot's never opens the transport", () =>
     // The two bots swapped as a whole.
     [{ TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: "123456:BBB", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: `${DEV_BOT_ID}:AAA`, TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: "123456" }, /not the token of the Nexeloq dev bot/u],
     [{ TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: "@me" }, /no Telegram user id/u],
+    // A stand that reads real accounts sends nothing at all.
+    [{ TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: "7700000001" }, /reads real accounts/u],
+    [{ TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: "@name" }, /reads real accounts/u],
   ]) {
     assert.match(localDevBotProblem({ ...devBot, ...change }), reason);
     assert.deepEqual(localSystemBotEnvironment({ ...devBot, ...change }, { NEXELOQ_LOCAL_PREVIEW: "1" }), {});
@@ -231,4 +236,62 @@ test("only an explicit positive number of hours turns the scheduled sync on", ()
   assert.deepEqual(["6", " 12 ", "0.5"].map(hours), [6, 12, 0.5]);
   // 1000 hours do not fit a Node timer, which would then fire all the time.
   for (const wrong of ["", " ", "0", "-6", "6h", "six", "NaN", "Infinity", "0x6", "1000"]) assert.equal(hours(wrong), 0, wrong);
+});
+
+test("only the owner's stand passes the read-only MTProto accounts on, and the transport stays closed", () => {
+  const file = { TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: " 7700000001, @name ,7700000002", TELEGRAM_API_ID: " 123 ", TELEGRAM_API_HASH: "hash" };
+  const preview = { NEXELOQ_LOCAL_PREVIEW: "1" };
+  const mtproto = localReadonlyMtprotoEnvironment(file, preview);
+  assert.deepEqual(mtproto, {
+    TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: "7700000001,7700000002", TELEGRAM_API_ID: "123", TELEGRAM_API_HASH: "hash", CRM_RUNTIME_ENABLED: "true",
+  });
+  for (const [contents, environment] of [
+    [{ ...file, TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: "" }, preview],
+    [{ ...file, TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: "@name" }, preview],
+    [{ TELEGRAM_API_ID: "123", TELEGRAM_API_HASH: "hash" }, preview],
+    [file, {}],
+    [file, { ...preview, NODE_ENV: "production" }],
+    [file, { ...preview, RAILWAY_ENVIRONMENT: "production" }],
+  ]) assert.deepEqual(localReadonlyMtprotoEnvironment(contents, environment), {});
+
+  const common = { ports: { api: 4310, web: 3310 }, databaseUrl: "postgresql://u:p@localhost:5433/x", envFileContents: file, secrets: { jwt: "j", botEncryption: "e" } };
+  const closed = aiPostingEnvironment(common).api;
+  assert.equal(closed.TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS, "");
+  assert.equal(closed.TELEGRAM_API_HASH, "");
+  assert.equal(closed.CRM_RUNTIME_ENABLED, "false");
+  const open = aiPostingEnvironment({ ...common, mtproto }).api;
+  assert.equal(open.TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS, "7700000001,7700000002");
+  assert.equal(open.CRM_RUNTIME_ENABLED, "true");
+  assert.equal(open.TELEGRAM_TRANSPORT_DISABLED, "true");
+  assert.equal(open.TELEGRAM_BOT_RUNTIME_ENVIRONMENT, "LOCAL");
+});
+
+test("only the owner's stand shows the production system bot, and never gets its token", () => {
+  const file = {
+    TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID: " workspace-1 ",
+    TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME: " system_bot ",
+    TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "123456:fixture",
+  };
+  const preview = { NEXELOQ_LOCAL_PREVIEW: "1" };
+  const shownSystemBot = shownSystemBotEnvironment(file, preview);
+  assert.deepEqual(shownSystemBot, {
+    TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID: "workspace-1", TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME: "system_bot",
+  });
+  for (const [contents, environment] of [
+    [{ ...file, TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID: "" }, preview],
+    [{ ...file, TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME: "" }, preview],
+    [file, {}],
+    [file, { ...preview, NODE_ENV: "production" }],
+    [file, { ...preview, RAILWAY_ENVIRONMENT: "production" }],
+  ]) assert.deepEqual(shownSystemBotEnvironment(contents, environment), {});
+
+  const common = { ports: { api: 4310, web: 3310 }, databaseUrl: "postgresql://u:p@localhost:5433/x", envFileContents: file, secrets: { jwt: "j", botEncryption: "e" } };
+  assert.equal(aiPostingEnvironment(common).api.TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID, "");
+  const { api, web } = aiPostingEnvironment({ ...common, shownSystemBot });
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID, "workspace-1");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME, "system_bot");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN, "");
+  assert.equal(api.TELEGRAM_SYSTEM_BOT_ENVIRONMENT, "");
+  assert.equal(api.TELEGRAM_TRANSPORT_DISABLED, "true");
+  assert.ok(!JSON.stringify([api, web]).includes("123456:fixture"));
 });

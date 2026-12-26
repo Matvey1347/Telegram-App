@@ -1,21 +1,37 @@
 import workspaceSettings from "./workspace-settings";
+import workspaceRoles from "./workspace-roles";
 import channelWindows from "./channel-windows";
+import botAds from "./bot-ads";
+import botFinance from "./bot-finance";
+import botPanel from "./bot-panel";
+import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
+import messageTemplates from "./message-templates";
+import publicationSchedules from "./publication-schedules";
 import en from "@/i18n/locales/en/common";
 import money from "./money";
 import agents from "./agents";
+import dealCard from "./deal-card";
 import newSale from "./new-sale";
+import postChoice from "./post-choice";
 import moneyForms from "./money-forms";
 
 const common = {
   ...agents,
   ...newSale,
+  ...postChoice,
+  ...dealCard,
   ...workspaceSettings,
+  ...workspaceRoles,
   "scheduledTasks.inviteName": "Синхронизация ссылок Telegram",
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
   ...channelWindows,
+  ...botAds,
+  ...botFinance,
+  ...botPanel,
+  ...botsV2,
   ...channelsV2,
   "adSale.belowReceived": "Сумма меньше уже полученного — сначала измените поступление.",
   "adSale.unpaidBalance": "Получено {received}, не оплачено {outstanding}",
@@ -47,6 +63,7 @@ const common = {
   "adSale.statsLeadDeals": "Сделок на заявки",
   "adSale.statsAdPlacements": "Рекламных размещений",
   "adSale.uncertain": "Сделка могла быть создана — проверьте список сделок.",
+  "adSale.savedWithoutPost": "Сделка уже сохранена без этого поста, откройте её и добавьте пост.",
   "adSale.viewSales": "Открыть список сделок",
   "adSale.differentSaleNotice": "Здесь можно начать другую сделку. Предыдущая сделка ещё может обрабатываться.",
   "adSale.differentSale": "Начать другую сделку",
@@ -193,6 +210,8 @@ const common = {
   "aiSection.agents": "Агенты",
   ...moneyForms,
   ...crmClients,
+  ...messageTemplates,
+  ...publicationSchedules,
   "crmSales.status.needsReply": "Требует ответа",
   "crmSales.status.waiting": "Ждём ответа клиента",
   "crmSales.status.followUpDue": "Пора связаться",
@@ -201,6 +220,7 @@ const common = {
   "crmSales.status.doNotContact": "Не связываться",
   "crmSales.status.vip": "VIP",
   "crmSales.status.vp": "ВП",
+  "crmSales.status.leads": "Заливы",
   "crmSales.status.humanReview": "Решение менеджера",
   "crmSales.status.none": "Нет активности продаж",
   "crmThread.historyRefreshFailed": "Не удалось обновить историю Telegram.",
@@ -234,30 +254,46 @@ const common = {
   "crmInbox.swipe.delete": "Удалить",
   "crmInbox.select.edit": "Изменить",
   "crmInbox.select.done": "Готово",
+  "crmInbox.select.editShort": "Изм.",
+  "crmInbox.folders.label": "Статусы чатов",
+  "crmInbox.folders.all": "Все",
+  "crmInbox.filter": "Фильтр",
+  "crmInbox.filter.unread": "Непрочитанные",
+  "crmInbox.filter.tag": "Тег",
+  "crmInbox.search": "Поиск",
+  "crmInbox.empty.title": "Все переписки в одном месте",
+  "crmInbox.empty.hint": "Выберите чат, чтобы прочитать или ответить.",
+  "crmInbox.archive.open": "Архив чатов",
+  "crmInbox.archive.back": "Вернуться к чатам",
   "crmInbox.select.count": "Выбрано: {count}",
   "crmInbox.bulk.deleteTitle": "Удалить чаты: {count}",
   "crmInbox.bulk.close": "Закрыть",
   "crmInbox.bulk.retry": "Повторить для неуспешных ({count})",
   "crmInbox.bulk.deleteConfirm": "Удалить чаты: {count}",
   "crmInbox.bulk.progress": "Обработано {done} из {count}…",
-  "crmInbox.bulk.partial": "Не подтверждено чатов: {failed}; остальные не затронуты.",
+  "crmInbox.bulk.partial": "Не удалено чатов: {failed}; остальные не затронуты.",
   "crmInbox.bulk.failed": "ошибка",
-  "crmInbox.bulk.unknown": "результат неизвестен, проверьте позже",
   "crmInbox.bulk.read": "Прочитать",
   "crmInbox.bulk.readAll": "Прочитать все",
   "crmInbox.bulk.readFailed": "Не удалось отметить прочитанными чатов: {count}.",
   "crmInbox.bulk.delete": "Удалить ({count})",
+  "crmInbox.bulk.status": "Статус",
+  "crmInbox.bulk.tag": "Тег",
+  "crmInbox.bulk.applyFailed": "Не удалось изменить чатов: {count}.",
+  "crmInbox.bulk.deleteHidden": "Сейчас не видны в списке:",
   "crmThread.conversationDeleted": "Переписка удалена",
   "crmThread.dismissNotice": "Закрыть уведомление",
-  "crmThread.checkingPeerKind": "Проверяем тип чата…",
-  "crmThread.peerKindUnavailable": "Не удалось определить тип чата в Telegram.",
-  "crmThread.retryPeerKind": "Повторить",
   "crmThread.deleteConversation": "Удалить переписку",
-  "crmThread.deleteConversationBody": "Telegram безвозвратно удалит всю историю чата из этого аккаунта.",
-  "crmThread.deleteConversationForEveryone": "Удалить также у собеседника",
-  "crmThread.deleteConversationUnknown": "Telegram ещё не подтвердил удаление. Проверьте результат операции.",
-  "crmThread.deleteConversationFailed": "Telegram не подтвердил удаление. Попробуйте ещё раз.",
-  "crmThread.checkConversationDeletion": "Проверить удаление",
+  "crmThread.deleteConversationBody": "Переписка удалится из Nexeloq и больше не будет подтягиваться. В Telegram она останется.",
+  "crmThread.deleteConversationFailed": "Не удалось удалить переписку. Попробуйте ещё раз.",
+  "crmBlocked.title": "Удалённые переписки",
+  "crmBlocked.description": "Эти переписки удалены из Nexeloq и больше не подтягиваются. В Telegram они остались.",
+  "crmBlocked.empty": "Удалённых переписок нет.",
+  "crmBlocked.allow": "Разрешить снова",
+  "crmBlocked.allowHint": "Старые сообщения не вернутся, новые начнут приходить.",
+  "crmBlocked.removedAt": "Удалена {date}",
+  "crmBlocked.loadFailed": "Не удалось загрузить список. Попробуйте ещё раз.",
+  "crmBlocked.allowFailed": "Не удалось разрешить переписку. Попробуйте ещё раз.",
   "crmThread.actionPending": "Ждём подтверждения от Telegram…",
   "crmThread.actionNotConfirmed": "Telegram не подтвердил действие. Проверьте результат в переписке.",
   "crmSales.status.automatic": "Автоматически — по сообщениям и напоминаниям",
@@ -492,6 +528,9 @@ const common = {
   "common.loadingTranslations": "Загрузка переводов…",
   "common.closeDialog": "Закрыть диалог",
   "common.deleted": "Удалено.",
+  "common.feedback.created": "Успешно создано.",
+  "common.feedback.saved": "Успешно сохранено.",
+  "common.feedback.deleted": "Успешно удалено.",
   "common.confirmAction": "Подтвердите действие",
   "common.confirm.removeMember.question": "удалить участника {name}",
   "common.confirm.removeMember.label": "Удалить участника",
@@ -631,12 +670,19 @@ const common = {
     "Этого ВП больше нет.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "Этот ВП сейчас изменяется. Повторите через минуту.",
+  "telegramPosts.errors.crossPromotionPendingClosed":
+    "Этот выход уже добавлен или снят. Обновите страницу, чтобы увидеть, что сейчас в ВП.",
+  "telegramPosts.errors.crossPromotionPendingNotFound":
+    "Этого выхода больше нет в ВП. Обновите страницу и проверьте список выходов.",
   "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
     "Не удалось подтвердить удаление в Telegram. ВП сохранён, повторите попытку.",
   "telegramPosts.errors.crossPromotionPlanCancelled":
     "Этот ВП отменён, его больше нельзя редактировать.",
   "telegramPosts.errors.crossPromotionPlanChanged":
     "ВП изменился, пока вы его редактировали. Обновите страницу и повторите.",
+  "telegramPosts.saveReport.moveLimit":
+    "Telegram не перенёс этот пост: его уже переносили слишком много раз. Дождитесь, пока текущие переносы применятся.",
+  "telegramPosts.errors.formatsLoading": "Форматы каналов ещё загружаются. Нажми ещё раз через пару секунд.",
   "telegramPosts.saveReport.partial":
     "Сохранено, но Telegram не подтвердил {failed} из {total} изменений по каналам. Эти слоты остались со старым временем или текстом; сохраните ещё раз, чтобы повторить.",
   "telegramPosts.errors.crossPromotionPlanBusy":

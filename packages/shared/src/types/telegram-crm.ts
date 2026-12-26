@@ -200,6 +200,8 @@ export type CrmContact = {
   displayName: string;
   companyName: string | null;
   telegramUsername: string | null;
+  /** The client's own stored Telegram photo; a linked peer's photo comes first. */
+  photoUrl?: string | null;
   phone: string | null;
   email: string | null;
   website: string | null;
@@ -276,7 +278,7 @@ export type CrmContactDetail = CrmContact & {
 
 export type CrmChatContactContext = Pick<
   CrmContact,
-  "id" | "workspaceId" | "displayName" | "telegramUsername" | "ownerMemberId"
+  "id" | "workspaceId" | "displayName" | "telegramUsername" | "photoUrl" | "ownerMemberId"
 > & {
   peers: CrmPeerSummary[];
   conversationAccounts: CrmAccountSummary[];

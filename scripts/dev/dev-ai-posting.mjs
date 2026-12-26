@@ -7,11 +7,14 @@ import {
   ENV_FILE_CANDIDATES,
   OWNER_DATABASE,
   aiPostingEnvironment,
+  apiBuildStatusFile,
   assertLocalMachine,
   cleanBaseEnvironment,
   isolatedDatabaseUrl,
   localDevBotProblem,
+  localReadonlyMtprotoEnvironment,
   localSystemBotEnvironment,
+  shownSystemBotEnvironment,
   localTestBucketEnvironment,
   persistedLocalSecrets,
   readEnvFile,
@@ -111,6 +114,8 @@ async function main() {
     envFileContents: { ...allEnvFileContents(envFile) },
     testBucket: localTestBucketEnvironment({ ...envFileContents, ...process.env }),
     systemBot: localSystemBotEnvironment(envFileContents, process.env),
+    mtproto: localReadonlyMtprotoEnvironment(envFileContents),
+    shownSystemBot: shownSystemBotEnvironment(envFileContents),
     secrets: persistedLocalSecrets(),
   });
 
@@ -133,7 +138,8 @@ async function main() {
   registerDevLauncher([ports.api, ports.web], process.cwd(), { database: databaseName });
   const apiUrl = `http://127.0.0.1:${ports.api}/api`;
   const startApi = async () => {
-    apiChild = start("API", ["--filter", "api", "dev"], env.api);
+    const status = process.env.NEXELOQ_LOCAL_PREVIEW === "1" ? { API_DEV_STATUS_FILE: apiBuildStatusFile() } : {};
+    apiChild = start("API", ["--filter", "api", "dev"], { ...env.api, ...status });
     await waitForHttpReady(`${apiUrl}/health`);
   };
   await startApi();

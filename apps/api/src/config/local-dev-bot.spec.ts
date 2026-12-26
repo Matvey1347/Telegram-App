@@ -62,6 +62,14 @@ describe('localDevBot', () => {
       { TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: '123' },
     ],
     ['no owner', { TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: '' }],
+    [
+      'a stand that reads MTProto accounts',
+      { TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '7700000001' },
+    ],
+    [
+      'accounts listed wrongly',
+      { TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '@name' },
+    ],
     ['a group as the owner', { TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: '-100' }],
   ])('refuses %s', (_name, change) => {
     expect(localDevBot({ ...stand, ...change })).toBeNull();

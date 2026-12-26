@@ -85,6 +85,7 @@ export function FinanceOverviewEditors({
       {editor.kind === "account" ? (
         <AccountModal
           open
+          v2={v2}
           initial={editor.item}
           currencies={currencies}
           saving={saving}
@@ -130,6 +131,7 @@ export function FinanceOverviewEditors({
       {editor.kind === "category" ? (
         <CategoryModal
           open
+          v2={v2}
           initial={editor.item}
           initialType={categoryType}
           saving={saving}

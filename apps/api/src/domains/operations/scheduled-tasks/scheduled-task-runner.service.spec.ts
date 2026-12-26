@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import { ScheduledTaskRunnerService } from './scheduled-task-runner.service';
+import { ScheduledTaskExecutorService } from './scheduled-task-executor.service';
 
 const scheduledFor = new Date('2026-08-08T10:00:00.000Z');
 const claimTime = new Date('2026-08-08T10:30:00.000Z');
@@ -111,6 +112,45 @@ describe('ScheduledTaskRunnerService', () => {
       events,
     };
   }
+
+  it.each([0, 1])('persists each full sync failure with %i successful channels', async (successful) => {
+    jest.useFakeTimers().setSystemTime(claimTime);
+    const fullSync = { syncWorkspace: jest.fn().mockResolvedValue({
+      summary: `Synced ${successful}/2 channels.`, successful, channelsWithErrors: 2,
+      failures: [
+        { channelId: 'channel-a', channelTitle: 'A', reason: 'FLOOD_WAIT_300 token=secret session=hidden https://t.me/+sensitive' },
+        { channelId: 'channel-b', channelTitle: 'B', reason: 'CHANNEL_PRIVATE' },
+      ],
+    }) };
+    const executor = new ScheduledTaskExecutorService({
+      resolve: jest.fn().mockResolvedValue(fullSync),
+    } as never);
+    const fixture = setup({ execute: jest.fn((context) => executor.executors['telegram.channels.full_sync'](context)) });
+    const result = await fixture.runner.executeScheduledOccurrence(fixture.definition, fixture.config);
+    expect(result?.status).toBe(successful ? 'SUCCESS' : 'FAILED');
+    expect(result?.resultSummary).toContain('channel-a');
+    expect(result?.resultSummary).toContain('channel-b');
+    expect(result?.resultSummary).toContain('FLOOD_WAIT_300');
+    expect(result?.resultSummary).toContain('CHANNEL_PRIVATE');
+    expect(result?.resultSummary).not.toContain('secret');
+    expect(result?.resultSummary).not.toContain('hidden');
+    expect(result?.resultSummary).not.toContain('sensitive');
+    expect(JSON.stringify(fixture.notify.mock.calls[0][0].details)).not.toMatch(/secret|hidden|sensitive/);
+    expect(fixture.prisma.scheduledTaskConfig.updateMany.mock.calls.at(-1)?.[0].data.nextScheduledRunAt).toEqual(new Date('2026-08-08T11:00:00.000Z'));
+    jest.useRealTimers();
+  });
+
+  it('records an empty full sync as successful', async () => {
+    const executor = new ScheduledTaskExecutorService({
+      resolve: jest.fn().mockResolvedValue({ syncWorkspace: async () => ({
+        summary: 'Synced 0/0 channels.', successful: 0, channelsWithErrors: 0, failures: [],
+      }) }),
+    } as never);
+    const fixture = setup({ execute: jest.fn((context) => executor.executors['telegram.channels.full_sync'](context)) });
+    const result = await fixture.runner.executeScheduledOccurrence(fixture.definition, fixture.config);
+    expect(result?.status).toBe('SUCCESS');
+    expect(result?.resultSummary).toBe('Synced 0/0 channels.');
+  });
 
   it('allows only the CAS winner to execute an occurrence', async () => {
     const { runner, definition, config, prisma } = setup({ claimCount: 0 });

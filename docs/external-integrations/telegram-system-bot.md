@@ -114,8 +114,9 @@ rejected until the managed-post content model supports them.
 The Ad Sale quick flow uses the canonical atomic checkout: sale, placement,
 Finance income transaction, payment and allocation are created together with a
 stable idempotency key. Its optional post is placed in the system `advertise`
-group. Formats `1/24`, `2/48`, `3/72` and `No auto-delete` use the existing
-ad-product snapshots. Deletion becomes due exactly 24/48/72 hours after actual
+group. Formats `1/24`, `1/48`, `1/72` and `No auto-delete` use the existing
+ad-product snapshots; every format is one hour on top. The former names `2/48`
+and `3/72` in stored bot steps are read as `1/48` and `1/72`. Deletion becomes due exactly 24/48/72 hours after actual
 publication; posts older than Bot API's deletion window require an available
 MTProto admin source.
 

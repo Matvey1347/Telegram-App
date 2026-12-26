@@ -10,9 +10,10 @@ import type { ChannelActions } from "./channel-menu-v2";
 import { ChannelWindowsV2 } from "./channel-windows-v2";
 import styles from "./channels-v2.module.css";
 import { ConfirmDeleteV2 } from "./confirm-delete-v2";
-import { networkName } from "./network-name";
+import { networkAbout, networkName } from "./network-name";
 import { NetworkFiguresV2 } from "./network-figures-v2";
 import { type ChannelText, useChannelText } from "./use-channel-text";
+import { channelName } from "@/lib/channel-name";
 
 export type NetworkCandidate = { id: string; title: string };
 
@@ -66,17 +67,18 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
   const byId = new Map(channels?.map((channel) => [channel.id, channel]));
   const channel = channelId ? byId.get(channelId) : undefined;
   const members = network.channels.map((channel) => channel.id).join();
+  const about = networkAbout(network, text);
   return (
     <Modal open title={networkName(network, text)} closeLabel={t("Закрыть", "Close")} onClose={onClose}>
       <div className={styles.sheet}>
-        {network.description ? <p className={styles.note}>{network.description}</p> : null}
+        {about ? <p className={styles.note}>{about}</p> : null}
         <h3 className={styles.heading}>{t("Каналы сети", "Network channels")}</h3>
         {network.channels.map((member) => {
           const full = byId.get(member.id);
           const count = member.currentSubscribersCount ?? member.subscribersCount;
           return full
             ? <ChannelRowV2 key={member.id} channel={full} onOpen={({ id }) => setChannelId(id)} />
-            : <ActionRow key={member.id} title={member.title} caption={count == null ? undefined : `${num(count)} ${subscribers(count)}`} href={`/telegram/channels/${member.id}`} />;
+            : <ActionRow key={member.id} title={channelName(member.title)} caption={count == null ? undefined : `${num(count)} ${subscribers(count)}`} href={`/telegram/channels/${member.id}`} />;
         })}
         {network.canEdit && candidates ? (
           <MembersEditor key={`${members}/${network.excludedTelegramChannelIds?.join()}`} network={network} candidates={candidates} text={text} onSave={onSave} saving={saving} />

@@ -3,6 +3,7 @@ import {
   telegramTransportDisabled,
   type DeploymentEnvironment,
 } from './deployment-config';
+import { localReadonlyMtprotoConfigured } from './local-readonly-mtproto';
 
 /**
  * @nexeloq_dev_bot, the only bot a local stand may use. The id is public. It is written here and not only in the env
@@ -31,7 +32,8 @@ function databaseIsLocal(url: string | undefined) {
  * Every condition is needed, and an empty setting refuses:
  * - this process is a local stand: development, a database on this machine, no hosting platform;
  * - the bot plays the LOCAL role, is `DEV_BOT_ID`, is on the given list of dev bots and is not the production bot;
- * - its owner's Telegram ids are given.
+ * - its owner's Telegram ids are given;
+ * - no MTProto accounts are listed for reading: such a stand holds real clients and sends nothing at all.
  */
 export function localDevBot(environment: DeploymentEnvironment = process.env) {
   const token = telegramTransportAllowedBotToken(environment);
@@ -54,7 +56,8 @@ export function localDevBot(environment: DeploymentEnvironment = process.env) {
     !list(environment.TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS).includes(botId) ||
     !productionBotId ||
     productionBotId === botId ||
-    !ownerIds.length
+    !ownerIds.length ||
+    localReadonlyMtprotoConfigured(environment)
   )
     return null;
   return {

@@ -53,6 +53,12 @@ export class ApiStreamError extends Error {
   }
 }
 
+/** The server answered with a refusal; false when its answer was lost on the way. */
+export function isAnsweredRefusal(error: unknown) {
+  if (error instanceof ApiStreamError) return error.status < 500;
+  return error instanceof Error && (error as { answered?: boolean }).answered === true;
+}
+
 function optionalString(value: unknown) {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
@@ -133,8 +139,14 @@ async function streamAction<TResult, TItem = BulkActionResultItem>(
     } else {
       const error = new Error(event.message) as Error & {
         correlationId?: string;
+        answered?: boolean;
+        code?: string;
+        params?: typeof event.params;
       };
       error.correlationId = event.correlationId;
+      error.answered = true;
+      error.code = event.code;
+      error.params = event.params;
       throw error;
     }
   };

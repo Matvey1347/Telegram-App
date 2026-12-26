@@ -10,6 +10,8 @@ import {
   Waypoints,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { FinanceBotHeaderV2 } from "../v2/finance-bot-header-v2";
 import { LoadingState, PageHeader } from "@/components/ui/primitives";
 import {
   financeBotAdminHref,
@@ -42,6 +44,10 @@ const BotAdsSection = dynamic(
   () => import("../ads/bot-ads-section").then((module) => module.BotAdsSection),
   { loading: () => <LoadingState /> },
 );
+const FinanceOverviewV2 = dynamic(
+  () => import("../v2/finance-overview-v2").then((module) => module.FinanceOverviewV2),
+  { loading: () => null },
+);
 const sections: Array<{
   id: FinanceBotSection;
   label: string;
@@ -62,36 +68,47 @@ export function FinanceBotAdmin({
   environment?: "LOCAL" | "PRODUCTION";
   section?: FinanceBotSection;
 }) {
+  const v2 = useIsV2();
   return (
     <AppShell>
-      <Link
-        href="/telegram-bots"
-        className="mb-3 inline-flex items-center gap-2 text-sm text-neutral-300 hover:text-white"
-      >
-        <ChevronLeft size={16} aria-hidden /> Back to bots
-      </Link>
-      <PageHeader
-        title="Finance Bot"
-        subtitle="Subscriptions, users, integrations, and advertising for this bot."
-      />
-      <nav
-        className="mb-5 inline-flex max-w-full overflow-x-auto rounded-lg border border-neutral-700 bg-neutral-900 p-1"
-        aria-label="Finance administration sections"
-      >
-        {sections.map(({ id, label, icon: Icon }) => (
+      {v2 ? (
+        <FinanceBotHeaderV2 botId={botId} environment={environment} section={section} />
+      ) : (
+        <>
           <Link
-            key={id}
-            href={financeBotAdminHref(botId, id, environment)}
-            aria-current={section === id ? "page" : undefined}
-            className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium ${section === id ? "bg-blue-600 text-white hover:bg-blue-500" : "text-neutral-300 hover:bg-neutral-800"}`}
+            href="/telegram-bots"
+            className="mb-3 inline-flex items-center gap-2 text-sm text-neutral-300 hover:text-white"
           >
-            <Icon size={16} aria-hidden />
-            {label}
+            <ChevronLeft size={16} aria-hidden /> Back to bots
           </Link>
-        ))}
-      </nav>
+          <PageHeader
+            title="Finance Bot"
+            subtitle="Subscriptions, users, integrations, and advertising for this bot."
+          />
+          <nav
+            className="mb-5 inline-flex max-w-full overflow-x-auto rounded-lg border border-neutral-700 bg-neutral-900 p-1"
+            aria-label="Finance administration sections"
+          >
+            {sections.map(({ id, label, icon: Icon }) => (
+              <Link
+                key={id}
+                href={financeBotAdminHref(botId, id, environment)}
+                aria-current={section === id ? "page" : undefined}
+                className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium ${section === id ? "bg-blue-600 text-white hover:bg-blue-500" : "text-neutral-300 hover:bg-neutral-800"}`}
+              >
+                <Icon size={16} aria-hidden />
+                {label}
+              </Link>
+            ))}
+          </nav>
+        </>
+      )}
       {section === "overview" ? (
-        <FinanceOverviewSection botId={botId} environment={environment} />
+        v2 ? (
+          <FinanceOverviewV2 botId={botId} environment={environment} />
+        ) : (
+          <FinanceOverviewSection botId={botId} environment={environment} />
+        )
       ) : null}
       {section === "monetization" ? (
         <FinanceMonetizationSection botId={botId} />

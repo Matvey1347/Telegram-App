@@ -1,3 +1,4 @@
+import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
 import { Injectable } from '@nestjs/common';
 import type {
   DisplayMoney,
@@ -49,6 +50,8 @@ const SALE_LIST_SELECT = {
   settlementCurrency: true,
   reservedUntil: true,
   dealKind: true,
+  leadUnitPrice: true,
+  leadCount: true,
   financeSkipped: true,
   sourceTaskId: true,
   sourceAdvertiserActivityId: true,
@@ -102,6 +105,7 @@ const SALE_LIST_SELECT = {
           imageUrl: true,
         },
       },
+      telegramPhotoUrl: true,
       crmPeers: {
         where: { photoUrl: { not: null } },
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -137,6 +141,7 @@ const SALE_LIST_SELECT = {
       deleteAfterHoursSnapshot: true,
       isPermanentSnapshot: true,
       manualPriceReason: true,
+      postPlan: true,
       managedPostId: true,
       telegramPostId: true,
       publishedAt: true,
@@ -368,7 +373,7 @@ export class TelegramAdSalesSaleReadService {
         ? {
             displayName: sale.advertiser.displayName,
             telegramUsername: sale.advertiser.telegramUsername,
-            photoUrl: sale.advertiser.crmPeers?.[0]?.photoUrl ?? null,
+            photoUrl: advertiserPhotoUrl(sale.advertiser),
             avatarPresentation: iconToResolvedEmoji(sale.advertiser.avatarIcon),
           }
         : null,
@@ -385,6 +390,8 @@ export class TelegramAdSalesSaleReadService {
       settlementCurrency: sale.settlementCurrency,
       reservedUntil: sale.reservedUntil?.toISOString() ?? null,
       dealKind: sale.dealKind,
+      leadUnitPrice: sale.leadUnitPrice?.toString() ?? null,
+      leadCount: sale.leadCount ?? null,
       financeSkipped: sale.financeSkipped && activePayments.length === 0,
       sourceTaskId: sale.sourceTaskId,
       sourceAdvertiserActivityId: sale.sourceAdvertiserActivityId,
@@ -516,6 +523,7 @@ export class TelegramAdSalesSaleReadService {
       deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
       isPermanentSnapshot: placement.isPermanentSnapshot,
       manualPriceReason: placement.manualPriceReason,
+      postPlan: placement.postPlan ?? null,
       managedPostId: placement.managedPostId,
       managedPost: placement.managedPost
         ? {

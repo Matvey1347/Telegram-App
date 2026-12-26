@@ -140,4 +140,17 @@ describe('Telegram transport guard', () => {
       createTelegramMtprotoSession({ apiId: '1', apiHash: 'x' }),
     ).rejects.toThrow(ServiceUnavailableException);
   });
+
+  it.each<[string, Record<string, string>]>([
+    ['on a full stand', {}],
+    ['also with no DATABASE_ENV', { DATABASE_ENV: '' }],
+    ['also with a remote database', { DATABASE_URL: 'postgresql://db.example/x' }],
+    ['also when the list has no numeric ids', { TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '@name' }],
+  ])('neither sends nor reads through the dev bot while MTProto accounts are listed, %s', (_name, change) => {
+    // The same stand without the list lets both through.
+    expect(allows(reading, 'sendMessage', '42')).toBe(true);
+    const listed = { ...reading, TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '42', ...change };
+    for (const method of ['sendMessage', 'sendPhoto', 'sendMediaGroup', ...receiving, ...chatting])
+      expect(allows(listed, method, '42')).toBe(false);
+  });
 });

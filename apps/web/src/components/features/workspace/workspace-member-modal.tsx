@@ -203,10 +203,10 @@ export function WorkspaceMemberModal({
               placeholder={text(rolesLoading ? "common.memberForm.loadingRoles" : "common.memberForm.selectRole")}
               options={allowedRoles.map((role) => ({
                 value: role.id,
-                label: roleName(role.name, role.systemKey),
+                label: roleName(role.name),
                 iconPresentation: role.iconPresentation ?? undefined,
                 iconEmoji: role.emoji ?? undefined,
-                iconFallback: roleName(role.name, role.systemKey),
+                iconFallback: roleName(role.name),
               }))}
             />
             {rolesError ? (
