@@ -194,7 +194,7 @@ function CrmThreadSession({
       }}
       composer={
         <>
-          {localManualSend ? <p className="border-t border-neutral-800 px-3 py-2 text-xs text-amber-300">Локальная ручная отправка включена</p> : null}
+          {localManualSend ? <p className="border-t border-neutral-800 px-3 py-2 text-xs text-amber-300">{t("crmClients.thread.localManualSend")}</p> : null}
           {selection ? <CrmMessageActionDialog key={`${selection.kind}:${selection.message.id}`} selection={selection} workspaceId={conversation.workspaceId} accountId={conversation.mtprotoAccountId} pending={chat.pending} blocked={chat.blocked} onExecute={chat.execute} onClose={() => setSelection(null)} /> : null}
           {chat.receipt && chat.receipt.status !== "CONFIRMED" ? <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-neutral-800 px-3 py-2 text-xs">
             <span>{chat.receipt.status === "UNKNOWN" ? "Result unknown. Do not repeat the operation; check its result." : `Operation failed: ${chat.receipt.errorCode ?? "Telegram rejected the action"}`}</span>
