@@ -20,7 +20,7 @@ const planned = (time: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function find(neighbours: unknown[], drafts: unknown[]) {
+function find(neighbours: unknown[], drafts: unknown[], replacing?: string) {
   const findMany = jest
     .fn()
     .mockResolvedValueOnce(neighbours)
@@ -31,7 +31,7 @@ function find(neighbours: unknown[], drafts: unknown[]) {
   };
   return {
     findMany,
-    result: findSlotDrafts(prisma as never, 'ws', 'city', at, at),
+    result: findSlotDrafts(prisma as never, 'ws', 'city', at, replacing, at),
   };
 }
 
@@ -81,6 +81,39 @@ describe('findSlotDrafts', () => {
       status: 'DRAFT',
       adSalePlacements: { none: {} },
       mutualPromotionDelivery: { is: null },
+    });
+  });
+
+  it('counts a failed post waiting for its retry as a neighbour, but not the replaced one', async () => {
+    const { findMany, result } = find(
+      [],
+      [
+        row('words'),
+        row('button', {
+          buttonRows: [
+            [{ text: 'Go', url: 'https://example.com', style: 'default' }],
+          ],
+        }),
+      ],
+      'old',
+    );
+    await expect(result).resolves.toMatchObject({
+      drafts: [{ id: 'words' }],
+      sameTypeSkipped: 0,
+      withButtonsSkipped: 1,
+    });
+    expect(
+      (findMany.mock.calls as { where: unknown }[][])[0][0].where,
+    ).toMatchObject({
+      id: { not: 'old' },
+      AND: [
+        {
+          OR: [
+            { status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] } },
+            { status: 'FAILED', deliveryNextAttemptAt: { not: null } },
+          ],
+        },
+      ],
     });
   });
 });

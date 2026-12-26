@@ -29,6 +29,13 @@ export type AutopilotBotSchedule = {
   publicationSlotId?: string;
   expectedUpdatedAt?: Date;
   exactSlot?: boolean;
+  /** The scheduled post whose exact time this draft takes over. */
+  replaces?: {
+    /** Last step before the transaction: takes the old post out of Telegram. */
+    cancel(source: { sourceId: string }): Promise<unknown>;
+    /** Returns the old post to drafts in the transaction that schedules this one. */
+    toDraft(tx: Prisma.TransactionClient): Promise<unknown>;
+  };
 };
 
 const contentFields = {
@@ -424,15 +431,20 @@ export async function persistLocalManagedPostSchedule(
   recordRevision?: (tx: Prisma.TransactionClient) => Promise<unknown>,
   manualSchedule?: ManualScheduleCommit,
 ) {
+  await autopilotBotSchedule?.replaces?.cancel(source);
   return prisma
     .$transaction(async (tx) => {
-      if (autopilotBotSchedule?.publicationSlotId) {
+      await autopilotBotSchedule?.replaces?.toDraft(tx);
+      if (
+        autopilotBotSchedule?.publicationSlotId ||
+        autopilotBotSchedule?.replaces
+      ) {
         await claimContentPublicationSlot(tx, {
           workspaceId: post.workspaceId,
           channelId: post.telegramChannelId,
           postId: post.id,
           scheduledAt: scheduleAt,
-          publicationSlotId: autopilotBotSchedule.publicationSlotId,
+          publicationSlotId: autopilotBotSchedule.publicationSlotId ?? '',
           exactSlot: autopilotBotSchedule.exactSlot,
         });
       } else if (!autopilotBotSchedule) {

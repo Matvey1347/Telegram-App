@@ -17,4 +17,6 @@ export type TelegramSlotDraftsResult = {
   drafts: TelegramSlotDraft[];
   /** Ready drafts left out: their rubric or format is that of a neighbouring post. */
   sameTypeSkipped: number;
+  /** Ready drafts left out of a replacement: a post with buttons cannot take the time over. */
+  withButtonsSkipped: number;
 };
