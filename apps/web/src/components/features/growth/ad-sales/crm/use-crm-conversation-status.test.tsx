@@ -27,7 +27,7 @@ function setup() {
 
 describe("useCrmConversationStatus", () => {
   it("asks for a choice on a shared contact and cancels without a second write", async () => {
-    const request = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockRejectedValue({ response: { status: 409, data: { code: "CRM_SHARED_CONTACT", peerCount: 3, peerVersion: "a,b,c" } } });
+    const request = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockRejectedValue({ response: { status: 409, data: { code: "CRM_SHARED_CONTACT", details: { peerCount: 3, peerVersion: "a,b,c" } } } });
     const { result } = setup();
     act(() => result.current.mutate("LEADS"));
     await waitFor(() => expect(result.current.sharedChoice?.peerCount).toBe(3));
@@ -37,7 +37,7 @@ describe("useCrmConversationStatus", () => {
   });
   it.each(["PERSON", "ALL"] as const)("sends the confirmed %s choice with the observed membership", async (choice) => {
     const request = vi.spyOn(crmSalesWorkflowApi, "setStatus")
-      .mockRejectedValueOnce({ response: { status: 409, data: { code: "CRM_SHARED_CONTACT", peerCount: 3, peerVersion: "a,b,c" } } })
+      .mockRejectedValueOnce({ response: { status: 409, data: { code: "CRM_SHARED_CONTACT", details: { peerCount: 3, peerVersion: "a,b,c" } } } })
       .mockResolvedValueOnce({ conversationId: "a", contactId: null, manualStatus: "LEADS", attentionStatus: null } as never);
     const { result } = setup();
     act(() => result.current.mutate("LEADS"));

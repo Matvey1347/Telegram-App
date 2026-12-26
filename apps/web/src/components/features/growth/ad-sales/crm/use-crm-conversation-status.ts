@@ -13,10 +13,11 @@ export function useCrmConversationStatus(conversationId: string, contactId?: str
   const client = useQueryClient();
   const [sharedChoice, setSharedChoice] = useState<{ peerCount: number; peerVersion: string; manualStatus: CrmBoardManualStatus | null } | null>(null);
   const readSharedConflict = (error: unknown, manualStatus: CrmBoardManualStatus | null) => {
-    const response = (error as { response?: { status?: number; data?: { code?: string; peerCount?: unknown; peerVersion?: unknown } } })?.response;
+    const response = (error as { response?: { status?: number; data?: { code?: string; details?: { peerCount?: unknown; peerVersion?: unknown } } } })?.response;
     const data = response?.data;
-    if (response?.status !== 409 || data?.code !== "CRM_SHARED_CONTACT" || typeof data.peerCount !== "number" || typeof data.peerVersion !== "string") return false;
-    setSharedChoice({ peerCount: data.peerCount, peerVersion: data.peerVersion, manualStatus });
+    const details = data?.details;
+    if (response?.status !== 409 || data?.code !== "CRM_SHARED_CONTACT" || typeof details?.peerCount !== "number" || typeof details.peerVersion !== "string") return false;
+    setSharedChoice({ peerCount: details.peerCount, peerVersion: details.peerVersion, manualStatus });
     return true;
   };
   const mutation = useMutation({
