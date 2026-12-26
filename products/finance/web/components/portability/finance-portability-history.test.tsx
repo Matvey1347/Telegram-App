@@ -140,4 +140,17 @@ describe("FinancePortabilityHistory", () => {
       await screen.findByText("No imports or exports yet."),
     ).toBeInTheDocument();
   });
+
+  it("explains category preference conflicts when rollback fails", async () => {
+    api.portabilityHistory.mockResolvedValue({ items: [{
+      id: "import-1", operation: "IMPORT", mode: "REPLACE", sourceFileName: null,
+      recordCount: 1, counts: {}, createdAt: "2026-09-14T12:00:00.000Z",
+      canRollback: true, rolledBackAt: null, rollbackOfId: null,
+    }] });
+    api.rollbackImport.mockRejectedValue({ response: { data: { code: "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED" } } });
+    renderHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "Roll back import" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Confirm action" })).getByRole("button", { name: "Roll back import" }));
+    expect(await screen.findByText(/unambiguous match for default categories and merchant mappings/i)).toBeVisible();
+  });
 });

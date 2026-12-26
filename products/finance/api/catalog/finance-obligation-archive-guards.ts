@@ -70,7 +70,7 @@ export async function archiveFinanceAccount(
 }
 
 export async function assertFinanceCategoryArchivable(
-  prisma: PrismaService,
+  prisma: Pick<Prisma.TransactionClient, 'financeRecurringPayment'>,
   profileId: string,
   categoryId: string,
 ) {

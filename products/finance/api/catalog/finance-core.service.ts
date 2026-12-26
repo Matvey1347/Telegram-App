@@ -26,10 +26,15 @@ import {
 } from "@consumer-finance/api/catalog/finance-entity-emoji";
 import { exportFinanceData } from "@consumer-finance/api/catalog/finance-portability";
 import { financeAccountAllocationLockKey } from "@consumer-finance/api/assets/finance-asset-locks";
+import { lockFinancePreferencesAgainstImport } from "@consumer-finance/api/portability/finance-portability-settlements";
 import {
   archiveFinanceAccount,
   assertFinanceCategoryArchivable,
 } from "@consumer-finance/api/catalog/finance-obligation-archive-guards";
+
+async function lockProfileCategoryPreferences(tx: Prisma.TransactionClient, profileId: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "FinanceProfile" WHERE id = ${profileId} FOR UPDATE`);
+}
 
 function categoryView<
   T extends { emoji: string | null; name: string; key: string | null },
@@ -172,70 +177,74 @@ export class FinanceCoreService {
     } catch {
       throw new BadRequestException("Unknown timezone");
     }
-    const defaultCategoryIds = [
-      ...(Object.prototype.hasOwnProperty.call(
-        dto,
-        "defaultExpenseCategoryId",
-      ) && dto.defaultExpenseCategoryId
-        ? [{ id: dto.defaultExpenseCategoryId, type: "EXPENSE" as const }]
-        : []),
-      ...(Object.prototype.hasOwnProperty.call(
-        dto,
-        "defaultIncomeCategoryId",
-      ) && dto.defaultIncomeCategoryId
-        ? [{ id: dto.defaultIncomeCategoryId, type: "INCOME" as const }]
-        : []),
-    ];
-    if (defaultCategoryIds.length) {
-      const validCategories = await this.prisma.financeCategory.findMany({
-        where: {
-          profileId,
-          archivedAt: null,
-          OR: defaultCategoryIds.map(({ id, type }) => ({ id, type })),
-        },
-        select: { id: true, type: true },
-      });
-      const validIds = new Set(
-        validCategories.map(({ id, type }) => `${type}:${id}`),
-      );
-      if (
-        defaultCategoryIds.some(
-          ({ id, type }) => !validIds.has(`${type}:${id}`),
-        )
-      ) {
-        throw new BadRequestException(
-          "Default category must be active and match its transaction type",
-        );
-      }
-    }
-    await this.prisma.financeProfile.update({
-      where: { id: profileId },
-      data: {
-        defaultCurrency: dto.defaultCurrency.toUpperCase(),
-        timezone: dto.timezone,
-        ...(Object.prototype.hasOwnProperty.call(dto, "locale")
-          ? { locale: dto.locale ?? null }
-          : {}),
-        ...(Object.prototype.hasOwnProperty.call(dto, "displayName")
-          ? { displayName: dto.displayName?.trim() || null }
-          : {}),
-        ...(Object.prototype.hasOwnProperty.call(dto, "classifyExpenses")
-          ? { classifyExpenses: dto.classifyExpenses }
-          : {}),
-        ...(Object.prototype.hasOwnProperty.call(dto, "splitExpenses")
-          ? { splitExpenses: dto.splitExpenses }
-          : {}),
+    await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      await lockProfileCategoryPreferences(tx, profileId);
+      const defaultCategoryIds = [
         ...(Object.prototype.hasOwnProperty.call(
           dto,
           "defaultExpenseCategoryId",
-        )
-          ? { defaultExpenseCategoryId: dto.defaultExpenseCategoryId || null }
-          : {}),
-        ...(Object.prototype.hasOwnProperty.call(dto, "defaultIncomeCategoryId")
-          ? { defaultIncomeCategoryId: dto.defaultIncomeCategoryId || null }
-          : {}),
-        onboardingCompletedAt: new Date(),
-      },
+        ) && dto.defaultExpenseCategoryId
+          ? [{ id: dto.defaultExpenseCategoryId, type: "EXPENSE" as const }]
+          : []),
+        ...(Object.prototype.hasOwnProperty.call(
+          dto,
+          "defaultIncomeCategoryId",
+        ) && dto.defaultIncomeCategoryId
+          ? [{ id: dto.defaultIncomeCategoryId, type: "INCOME" as const }]
+          : []),
+      ];
+      if (defaultCategoryIds.length) {
+        const validCategories = await tx.financeCategory.findMany({
+          where: {
+            profileId,
+            archivedAt: null,
+            OR: defaultCategoryIds.map(({ id, type }) => ({ id, type })),
+          },
+          select: { id: true, type: true },
+        });
+        const validIds = new Set(
+          validCategories.map(({ id, type }) => `${type}:${id}`),
+        );
+        if (
+          defaultCategoryIds.some(
+            ({ id, type }) => !validIds.has(`${type}:${id}`),
+          )
+        ) {
+          throw new BadRequestException(
+            "Default category must be active and match its transaction type",
+          );
+        }
+      }
+      await tx.financeProfile.update({
+        where: { id: profileId },
+        data: {
+          defaultCurrency: dto.defaultCurrency.toUpperCase(),
+          timezone: dto.timezone,
+          ...(Object.prototype.hasOwnProperty.call(dto, "locale")
+            ? { locale: dto.locale ?? null }
+            : {}),
+          ...(Object.prototype.hasOwnProperty.call(dto, "displayName")
+            ? { displayName: dto.displayName?.trim() || null }
+            : {}),
+          ...(Object.prototype.hasOwnProperty.call(dto, "classifyExpenses")
+            ? { classifyExpenses: dto.classifyExpenses }
+            : {}),
+          ...(Object.prototype.hasOwnProperty.call(dto, "splitExpenses")
+            ? { splitExpenses: dto.splitExpenses }
+            : {}),
+          ...(Object.prototype.hasOwnProperty.call(
+            dto,
+            "defaultExpenseCategoryId",
+          )
+            ? { defaultExpenseCategoryId: dto.defaultExpenseCategoryId || null }
+            : {}),
+          ...(Object.prototype.hasOwnProperty.call(dto, "defaultIncomeCategoryId")
+            ? { defaultIncomeCategoryId: dto.defaultIncomeCategoryId || null }
+            : {}),
+          onboardingCompletedAt: new Date(),
+        },
+      });
     });
     return this.profile(profileId);
   }
@@ -392,28 +401,119 @@ export class FinanceCoreService {
     dto: CreateFinanceCategoryDto,
     id?: string,
   ) {
-    if (dto.parentId) {
-      const parent = await this.prisma.financeCategory.findFirst({
-        where: {
-          id: dto.parentId,
-          profileId,
-          type: dto.type,
-          archivedAt: null,
-        },
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      if (dto.parentId) {
+        const parent = await tx.financeCategory.findFirst({
+          where: {
+            id: dto.parentId,
+            profileId,
+            type: dto.type,
+            archivedAt: null,
+          },
+        });
+        if (!parent) throw new NotFoundException("Parent category not found");
+      }
+      return tx.financeCategory
+        .create({
+          data: {
+            ...(id ? { id } : {}),
+            profileId,
+            name: dto.name.trim(),
+            emoji: dto.emoji || null,
+            type: dto.type,
+            parentId: dto.parentId || null,
+            key: null,
+            necessity: dto.necessity ?? "UNSPECIFIED",
+          },
+          select: {
+            id: true,
+            parentId: true,
+            name: true,
+            emoji: true,
+            key: true,
+            type: true,
+            necessity: true,
+            archivedAt: true,
+          },
+        })
+        .then(categoryView);
+    });
+  }
+  async updateCategory(
+    profileId: string,
+    id: string,
+    dto: UpdateFinanceCategoryDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      await lockProfileCategoryPreferences(tx, profileId);
+      const existing = await tx.financeCategory.findFirst({
+        where: { id, profileId },
+        select: { id: true, parentId: true, name: true, key: true, type: true },
       });
-      if (!parent) throw new NotFoundException("Parent category not found");
-    }
-    return this.prisma.financeCategory
-      .create({
+      if (!existing) throw new NotFoundException("Finance category not found");
+      if (dto.parentId === id)
+        throw new BadRequestException("Category cannot be its own parent");
+      if (dto.type !== existing.type) {
+        const [transactions, limits, children, mappings] = await Promise.all([
+          tx.financeTransaction.count({
+            where: { profileId, categoryId: id },
+          }),
+          tx.financeSpendingLimit.count({
+            where: { profileId, categoryId: id },
+          }),
+          tx.financeCategory.count({
+            where: { profileId, parentId: id },
+          }),
+          tx.financeMerchantMapping.count({
+            where: { profileId, categoryId: id },
+          }),
+        ]);
+        if (transactions || limits || children || mappings)
+          throw new ConflictException(
+            "Category type cannot change while it is referenced",
+          );
+      }
+      // ValidationPipe(transform) instantiates the DTO, so omitted fields exist
+      // as own `undefined` properties: only `undefined` means "leave unchanged".
+      const parentId =
+        dto.parentId !== undefined ? dto.parentId : existing.parentId;
+      if (parentId) {
+        const categories = await tx.financeCategory.findMany({
+          where: { profileId },
+          select: { id: true, parentId: true, type: true, archivedAt: true },
+        });
+        const byId = new Map(
+          categories.map((category) => [category.id, category]),
+        );
+        const parent = byId.get(parentId);
+        if (!parent || parent.archivedAt || parent.type !== dto.type)
+          throw new NotFoundException("Parent category not found");
+        let ancestorId = parent.parentId;
+        const visited = new Set<string>();
+        while (ancestorId) {
+          if (ancestorId === id || visited.has(ancestorId))
+            throw new BadRequestException(
+              "Category hierarchy cannot contain a cycle",
+            );
+          visited.add(ancestorId);
+          ancestorId = byId.get(ancestorId)?.parentId || null;
+        }
+      }
+      const categoryUpdate = {
+        where: { id },
         data: {
-          ...(id ? { id } : {}),
-          profileId,
           name: dto.name.trim(),
-          emoji: dto.emoji || null,
           type: dto.type,
-          parentId: dto.parentId || null,
-          key: null,
-          necessity: dto.necessity ?? "UNSPECIFIED",
+          ...(dto.emoji !== undefined ? { emoji: dto.emoji || null } : {}),
+          ...(existing.key && dto.name.trim() !== existing.name
+            ? { key: null }
+            : {}),
+          ...(dto.parentId !== undefined
+            ? { parentId: dto.parentId ?? null }
+            : {}),
+          ...(dto.necessity ? { necessity: dto.necessity } : {}),
         },
         select: {
           id: true,
@@ -425,139 +525,50 @@ export class FinanceCoreService {
           necessity: true,
           archivedAt: true,
         },
-      })
-      .then(categoryView);
-  }
-  async updateCategory(
-    profileId: string,
-    id: string,
-    dto: UpdateFinanceCategoryDto,
-  ) {
-    const existing = await this.prisma.financeCategory.findFirst({
-      where: { id, profileId },
-      select: { id: true, parentId: true, name: true, key: true, type: true },
-    });
-    if (!existing) throw new NotFoundException("Finance category not found");
-    if (dto.parentId === id)
-      throw new BadRequestException("Category cannot be its own parent");
-    if (dto.type !== existing.type) {
-      const [transactions, limits, children, mappings] = await Promise.all([
-        this.prisma.financeTransaction.count({
-          where: { profileId, categoryId: id },
-        }),
-        this.prisma.financeSpendingLimit.count({
-          where: { profileId, categoryId: id },
-        }),
-        this.prisma.financeCategory.count({
-          where: { profileId, parentId: id },
-        }),
-        this.prisma.financeMerchantMapping.count({
-          where: { profileId, categoryId: id },
-        }),
-      ]);
-      if (transactions || limits || children || mappings)
-        throw new ConflictException(
-          "Category type cannot change while it is referenced",
-        );
-    }
-    // ValidationPipe(transform) instantiates the DTO, so omitted fields exist
-    // as own `undefined` properties: only `undefined` means "leave unchanged".
-    const parentId =
-      dto.parentId !== undefined ? dto.parentId : existing.parentId;
-    if (parentId) {
-      const categories = await this.prisma.financeCategory.findMany({
-        where: { profileId },
-        select: { id: true, parentId: true, type: true, archivedAt: true },
-      });
-      const byId = new Map(
-        categories.map((category) => [category.id, category]),
-      );
-      const parent = byId.get(parentId);
-      if (!parent || parent.archivedAt || parent.type !== dto.type)
-        throw new NotFoundException("Parent category not found");
-      let ancestorId = parent.parentId;
-      const visited = new Set<string>();
-      while (ancestorId) {
-        if (ancestorId === id || visited.has(ancestorId))
-          throw new BadRequestException(
-            "Category hierarchy cannot contain a cycle",
-          );
-        visited.add(ancestorId);
-        ancestorId = byId.get(ancestorId)?.parentId || null;
+      } as const;
+      const updated = await tx.financeCategory.update(categoryUpdate);
+      if (dto.necessity && dto.necessity !== "UNSPECIFIED")
+        await tx.financeTransaction.updateMany({
+          where: {
+            profileId,
+            categoryId: id,
+            type: "EXPENSE",
+            purpose: "ORDINARY",
+            deletedAt: null,
+          },
+          data: { necessity: dto.necessity },
+        });
+      if (dto.type !== existing.type) {
+        await tx.financeProfile.updateMany({
+          where: {
+            id: profileId,
+            ...(existing.type === "EXPENSE"
+              ? { defaultExpenseCategoryId: id }
+              : { defaultIncomeCategoryId: id }),
+          },
+          data: {
+            ...(existing.type === "EXPENSE"
+              ? { defaultExpenseCategoryId: null }
+              : {}),
+            ...(existing.type === "INCOME"
+              ? { defaultIncomeCategoryId: null }
+              : {}),
+          },
+        });
       }
-    }
-    const categoryUpdate = {
-      where: { id },
-      data: {
-        name: dto.name.trim(),
-        type: dto.type,
-        ...(dto.emoji !== undefined ? { emoji: dto.emoji || null } : {}),
-        ...(existing.key && dto.name.trim() !== existing.name
-          ? { key: null }
-          : {}),
-        ...(dto.parentId !== undefined
-          ? { parentId: dto.parentId ?? null }
-          : {}),
-        ...(dto.necessity ? { necessity: dto.necessity } : {}),
-      },
-      select: {
-        id: true,
-        parentId: true,
-        name: true,
-        emoji: true,
-        key: true,
-        type: true,
-        necessity: true,
-        archivedAt: true,
-      },
-    } as const;
-    const updateCategory = (tx: Pick<PrismaService, "financeCategory">) =>
-      tx.financeCategory.update(categoryUpdate);
-    const updated = dto.necessity
-      ? await this.prisma.$transaction(async (tx) => {
-          const category = await updateCategory(tx);
-          if (dto.necessity && dto.necessity !== "UNSPECIFIED")
-            await tx.financeTransaction.updateMany({
-              where: {
-                profileId,
-                categoryId: id,
-                type: "EXPENSE",
-                purpose: "ORDINARY",
-                deletedAt: null,
-              },
-              data: { necessity: dto.necessity },
-            });
-          return category;
-        })
-      : await updateCategory(this.prisma);
-    if (dto.type !== existing.type) {
-      await this.prisma.financeProfile.updateMany({
-        where: {
-          id: profileId,
-          ...(existing.type === "EXPENSE"
-            ? { defaultExpenseCategoryId: id }
-            : { defaultIncomeCategoryId: id }),
-        },
-        data: {
-          ...(existing.type === "EXPENSE"
-            ? { defaultExpenseCategoryId: null }
-            : {}),
-          ...(existing.type === "INCOME"
-            ? { defaultIncomeCategoryId: null }
-            : {}),
-        },
-      });
-    }
-    return categoryView(updated);
+      return categoryView(updated);
+    });
   }
   async archiveCategory(profileId: string, id: string) {
-    const category = await this.prisma.financeCategory.findFirst({
-      where: { id, profileId, archivedAt: null },
-      select: { id: true, type: true },
-    });
-    if (!category) throw new NotFoundException("Finance category not found");
-    await assertFinanceCategoryArchivable(this.prisma, profileId, category.id);
     const archived = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      await lockProfileCategoryPreferences(tx, profileId);
+      const category = await tx.financeCategory.findFirst({
+        where: { id, profileId, archivedAt: null },
+        select: { id: true, type: true },
+      });
+      if (!category) throw new NotFoundException("Finance category not found");
+      await assertFinanceCategoryArchivable(tx, profileId, category.id);
       // An archived category is no longer a valid parent. Its direct children
       // remain usable as independent categories instead of retaining a broken link.
       await tx.financeCategory.updateMany({
@@ -600,27 +611,30 @@ export class FinanceCoreService {
   }
 
   async restoreCategory(profileId: string, id: string) {
-    const category = await this.prisma.financeCategory.findFirst({
-      where: { id, profileId, archivedAt: { not: null } },
-      select: { id: true },
+    return this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      const category = await tx.financeCategory.findFirst({
+        where: { id, profileId, archivedAt: { not: null } },
+        select: { id: true },
+      });
+      if (!category) throw new NotFoundException("Finance category not found");
+      return tx.financeCategory
+        .update({
+          where: { id: category.id },
+          data: { archivedAt: null },
+          select: {
+            id: true,
+            parentId: true,
+            name: true,
+            emoji: true,
+            key: true,
+            type: true,
+            necessity: true,
+            archivedAt: true,
+          },
+        })
+        .then(categoryView);
     });
-    if (!category) throw new NotFoundException("Finance category not found");
-    return this.prisma.financeCategory
-      .update({
-        where: { id: category.id },
-        data: { archivedAt: null },
-        select: {
-          id: true,
-          parentId: true,
-          name: true,
-          emoji: true,
-          key: true,
-          type: true,
-          necessity: true,
-          archivedAt: true,
-        },
-      })
-      .then(categoryView);
   }
 
   async upsertLimit(profileId: string, dto: UpsertFinanceLimitDto) {

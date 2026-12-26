@@ -47,6 +47,7 @@ const copy = {
       "This exact file was already imported. Nothing was duplicated.",
     importedRecords: "Imported records",
     importError: "The import could not be completed.",
+    importCategoryPreferencesError: "The file must contain an unambiguous match for default categories and merchant mappings. Check the categories and try again.",
     importProgress: "Import progress",
     portabilityHistory: "Import and export history",
     portabilityHistoryHelp:
@@ -142,6 +143,7 @@ const copy = {
     importDuplicate: "Цей файл уже імпортовано. Дані не дублювалися.",
     importedRecords: "Імпортовано записів",
     importError: "Не вдалося завершити імпорт.",
+    importCategoryPreferencesError: "Файл має містити однозначні відповідники для категорій за замовчуванням і прив'язок продавців. Перевірте категорії та спробуйте ще раз.",
     importProgress: "Прогрес імпорту",
     portabilityHistory: "Історія імпорту та експорту",
     portabilityHistoryHelp:
@@ -238,6 +240,7 @@ const copy = {
     importDuplicate: "Этот файл уже импортирован. Данные не дублировались.",
     importedRecords: "Импортировано записей",
     importError: "Не удалось завершить импорт.",
+    importCategoryPreferencesError: "Файл должен содержать однозначные соответствия для категорий по умолчанию и привязок продавцов. Проверьте категории и повторите попытку.",
     importProgress: "Прогресс импорта",
     portabilityHistory: "История импорта и экспорта",
     portabilityHistoryHelp:

@@ -2,6 +2,11 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { FinanceDebtService } from '@consumer-finance/api/obligations/debts/finance-debt.service';
 
+jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
+  ...jest.requireActual('@consumer-finance/api/portability/finance-portability-settlements'),
+  lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
+}));
+
 const account = {
   id: 'account-1',
   name: 'Card',

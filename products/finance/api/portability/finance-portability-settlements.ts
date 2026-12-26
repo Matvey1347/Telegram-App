@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
   ConsumerFinanceDebtSettlement,
@@ -26,6 +27,17 @@ export async function lockFinanceSettlementAgainstImport(
   await tx.$executeRaw(
     Prisma.sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${profileLockKey(profileId)}, 0))`,
   );
+}
+
+/** Fail promptly while an import holds the exclusive lock, without occupying the shared pool. */
+export async function lockFinancePreferencesAgainstImport(tx: Prisma.TransactionClient, profileId: string) {
+  const rows = await tx.$queryRaw<Array<{ locked: boolean }>>(
+    Prisma.sql`SELECT pg_try_advisory_xact_lock_shared(hashtextextended(${profileLockKey(profileId)}, 0)) AS locked`,
+  );
+  if (!rows[0]?.locked) throw new ConflictException({
+    code: 'FINANCE_IMPORT_IN_PROGRESS',
+    message: 'A Finance import is in progress. Please try again.',
+  });
 }
 
 export function financeSettlementValuations(
