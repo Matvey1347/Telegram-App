@@ -4,7 +4,15 @@ describe('VP period views from cross-promotion plans', () => {
   const from = new Date('2026-12-12T00:00:00Z');
   const to = new Date('2026-12-20T23:59:59.999Z');
   const now = new Date('2026-12-21');
-  const plan = (target: string, placements: Array<[string, string]>) => ({
+  const at = (day: number) => new Date(Date.UTC(2026, 11, day));
+  const plan = (
+    target: string,
+    placements: Array<[string, string]>,
+    status = 'COMPLETED',
+    scheduledAt = at(10),
+  ) => ({
+    status,
+    scheduledAt,
     targets: [{ telegramChannelId: target }],
     placementPostIds: placements.map(([managedPostId, telegramChannelId]) => ({
       managedPostId,
@@ -16,10 +24,12 @@ describe('VP period views from cross-promotion plans', () => {
     publishedAt: Date,
     tp: string | null,
     deleteAt: Date | null = null,
+    telegramRemoteStatus = 'PUBLISHED',
   ) => ({
     id,
     publishedAt,
     deleteAt,
+    telegramRemoteStatus,
     telegramPost: tp ? { id: tp } : null,
   });
   const build = (
@@ -34,7 +44,23 @@ describe('VP period views from cross-promotion plans', () => {
   ) => {
     const asked: string[][] = [];
     const prisma = {
-      crossPromotionPlan: { findMany: jest.fn().mockResolvedValue(plans) },
+      crossPromotionPlan: {
+        // Applies the statuses and the date the real query asks for.
+        findMany: jest.fn(
+          ({
+            where,
+          }: {
+            where: { status: { in: string[] }; scheduledAt: { lte: Date } };
+          }) =>
+            Promise.resolve(
+              (plans as Array<ReturnType<typeof plan>>).filter(
+                (p) =>
+                  where.status.in.includes(p.status) &&
+                  p.scheduledAt <= where.scheduledAt.lte,
+              ),
+            ),
+        ),
+      },
       telegramManagedPost: {
         findMany: jest.fn(({ where }: { where: { id: { in: string[] } } }) => {
           asked.push(where.id.in);
@@ -43,7 +69,10 @@ describe('VP period views from cross-promotion plans', () => {
               (p) =>
                 where.id.in.includes(p.id) &&
                 p.publishedAt <= to &&
-                (p.deleteAt === null || p.deleteAt >= from),
+                // alive: not actually removed (AUTO_DELETED) before the period
+                (p.telegramRemoteStatus !== 'AUTO_DELETED' ||
+                  p.deleteAt === null ||
+                  p.deleteAt >= from),
             ),
           );
         }),
@@ -68,7 +97,6 @@ describe('VP period views from cross-promotion plans', () => {
         readVpPeriodViews(prisma as never, 'w', ['postcard'], from, to, now),
     };
   };
-  const at = (day: number) => new Date(Date.UTC(2026, 11, day));
 
   it('counts posts published in the other channel on both sides of a mutual plan and only those', async () => {
     const t = build(
@@ -136,13 +164,72 @@ describe('VP period views from cross-promotion plans', () => {
         ]),
       ],
       [
-        managed('gone', at(13), 'tp-gone', at(15)),
-        managed('earlier', at(1), 'tp-earlier', at(5)),
+        managed('gone', at(13), 'tp-gone', at(15), 'AUTO_DELETED'),
+        managed('earlier', at(1), 'tp-earlier', at(5), 'AUTO_DELETED'),
       ],
       [{ telegramPostId: 'tp-gone', collectedAt: at(15), viewsCount: 25 }],
     );
     await expect(t.run()).resolves.toMatchObject({ views: 25, reason: null });
     expect(t.asked[0]).toEqual(['gone', 'earlier']);
+  });
+
+  it('counts a post of a plan that is still SCHEDULED and ignores draft and cancelled plans', async () => {
+    const t = build(
+      [
+        plan('postcard', [['m-sched', 'partner']], 'SCHEDULED'),
+        plan('postcard', [['m-draft', 'partner']], 'DRAFT'),
+        plan('postcard', [['m-cancel', 'partner']], 'CANCELLED'),
+      ],
+      [
+        managed('m-sched', at(13), 'tp-sched'),
+        managed('m-draft', at(13), 'tp-draft'),
+        managed('m-cancel', at(13), 'tp-cancel'),
+      ],
+      [
+        { telegramPostId: 'tp-sched', collectedAt: to, viewsCount: 12 },
+        { telegramPostId: 'tp-draft', collectedAt: to, viewsCount: 100 },
+        { telegramPostId: 'tp-cancel', collectedAt: to, viewsCount: 100 },
+      ],
+    );
+    await expect(t.run()).resolves.toMatchObject({ views: 12, postsTotal: 1 });
+    expect(t.asked[0]).toEqual(['m-sched']);
+  });
+
+  it('keeps counting a post whose planned deletion failed and was retried', async () => {
+    // deleteAt passed before the period, but Telegram still has the post.
+    const t = build(
+      [plan('postcard', [['m-stuck', 'partner']])],
+      [managed('m-stuck', at(1), 'tp-stuck', at(5), 'PUBLISHED')],
+      [
+        { telegramPostId: 'tp-stuck', collectedAt: from, viewsCount: 10 },
+        { telegramPostId: 'tp-stuck', collectedAt: to, viewsCount: 90 },
+      ],
+    );
+    await expect(t.run()).resolves.toMatchObject({
+      views: 80,
+      postsCounted: 1,
+    });
+  });
+
+  it('keeps a post removed at an unknown time and counts it as a post without data', async () => {
+    const t = build(
+      [
+        plan('postcard', [
+          ['m-a', 'partner'],
+          ['m-b', 'partner'],
+        ]),
+      ],
+      [
+        managed('m-a', at(10), 'tp-a', null, 'AUTO_DELETED'),
+        managed('m-b', at(13), 'tp-b'),
+      ],
+      [{ telegramPostId: 'tp-b', collectedAt: to, viewsCount: 30 }],
+    );
+    await expect(t.run()).resolves.toMatchObject({
+      views: 30,
+      postsCounted: 1,
+      postsTotal: 2,
+    });
   });
 
   it('ignores a post published after the window and keeps no_posts when nothing is left', async () => {

@@ -98,11 +98,14 @@ export async function readVpPeriodViews(
   )) {
     if (!managed.telegramPost || !managed.publishedAt)
       return missing('missing_post');
+    // Only an actual removal ends the post; a planned or failed one does not.
+    const removedAt =
+      managed.telegramRemoteStatus === 'AUTO_DELETED' ? managed.deleteAt : null;
     if (!posts.has(managed.telegramPost.id))
       posts.set(managed.telegramPost.id, {
         publishedAt: managed.publishedAt,
-        end: managed.deleteAt && managed.deleteAt < to ? managed.deleteAt : to,
-        deleted: managed.deleteAt != null && managed.deleteAt <= to,
+        end: removedAt && removedAt < to ? removedAt : to,
+        deleted: removedAt != null && removedAt <= to,
       });
   }
   if (!posts.size) return missing('no_posts');
