@@ -91,6 +91,10 @@ async function windowFor(
       workspaceId,
       telegramChannelId: channelId,
       leftAt: { gte: reachedAt, lte: until },
+      OR: [
+        { inviteLinkId: { not: null } },
+        { joinSource: { in: ['request', 'link'] } },
+      ],
     },
   });
   // Only members already admitted by the window end belong to the window.

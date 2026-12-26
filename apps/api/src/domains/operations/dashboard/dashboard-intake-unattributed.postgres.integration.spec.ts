@@ -49,7 +49,7 @@ integration('intake with an unattributed admission in PostgreSQL', () => {
             telegramUserId: String(id),
             joinEventId: BigInt(id),
             joinedAt: new Date('2026-12-26T01:00:00Z'),
-            leftAt: null,
+            leftAt: source === 'public' ? new Date('2026-12-26T02:00:00Z') : null,
           },
         });
       }
@@ -66,6 +66,7 @@ integration('intake with an unattributed admission in PostgreSQL', () => {
         accepted: 2,
         left: 1,
         remaining: 1,
+        totalLeft: 1,
       });
     } finally {
       await db.telegramInviteLinkMember.deleteMany({
