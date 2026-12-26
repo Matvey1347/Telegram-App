@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import type { Appearance } from "@/lib/appearance";
 import { AppShell } from "../app-shell";
@@ -35,6 +35,7 @@ function mount(design: string) {
 }
 
 describe("AppShell designs", () => {
+  afterEach(() => { mocks.workspaceId = ""; });
   it("keeps an open page window when the initial workspace loads, and resets it on a workspace switch", () => {
     function Page() {
       const [open, setOpen] = useState(false);
@@ -50,13 +51,12 @@ describe("AppShell designs", () => {
     mocks.workspaceId = "workspace-a";
     rerender(tree());
     expect(screen.getByRole("button", { name: "Saved messages" })).toBe(button);
-    expect(screen.getByRole("dialog", { name: "" })).toHaveTextContent("Saved messages window");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Saved messages window");
     mocks.workspaceId = "workspace-b";
     rerender(tree());
     expect(screen.getByRole("button", { name: "Saved messages" })).not.toBe(button);
     expect(screen.queryByText("Saved messages window")).toBeNull();
     unmount();
-    mocks.workspaceId = "";
   });
   it("renders the classic shell without any part of the new one", () => {
     const { container } = mount("classic");
