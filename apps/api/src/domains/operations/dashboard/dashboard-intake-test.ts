@@ -7,15 +7,21 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 
 /**
  * Test 2 (docs/dashboard/INTAKE_TEST.md): a channel's test starts the moment
- * its INTAKE_SAMPLE-th admission is recorded; the whole test starts when every
- * channel got there. Only admissions after `since` count. Windows are counted
+ * its first admission is recorded and counts every admission since `since`
+ * (the sample is only the target and the completeness threshold); the whole
+ * test starts when every channel has begun. Only admissions after `since` count. Windows are counted
  * from the channel's own moment.
  */
 export const INTAKE_SAMPLE = 100;
 const HOUR = 3_600_000;
-/** Admissions before this moment are history, not part of the test. */
-export const DEFAULT_INTAKE_SINCE = new Date('2026-12-18T00:00:00.000Z');
-export const INTAKE_WINDOWS = { day1: 24 * HOUR, week: 7 * 24 * HOUR } as const;
+/** Confirmed start of the new admission (UTC); earlier admissions are history, not part of the test. */
+export const DEFAULT_INTAKE_SINCE = new Date('2026-12-26T16:29:00.000Z');
+export const INTAKE_WINDOWS = {
+  day1: 24 * HOUR,
+  day2: 48 * HOUR,
+  day3: 72 * HOUR,
+  week: 7 * 24 * HOUR,
+} as const;
 
 /** Default test channels; each entry lists spellings of one channel name. */
 export const DEFAULT_INTAKE_CHANNELS: string[][] = [
@@ -33,7 +39,11 @@ export const normalizeTitle = (value: string) =>
     .replace(/ґ/g, 'г')
     .replace(/[^\p{L}\p{N}]+/gu, '');
 
-type Channel = { id: string; title: string; photoUrl?: string | null };
+type Channel = {
+  id: string;
+  title: string;
+  photoUrl?: string | null;
+};
 
 /** Picks, per name group, the channel whose title contains a spelling (shortest title wins). */
 export function matchIntakeChannels(channels: Channel[], groups: string[][]) {
@@ -58,7 +68,7 @@ async function windowFor(
   prisma: PrismaService,
   workspaceId: string,
   channelId: string,
-  cohort: Array<{ leftAt: Date | null }>,
+  cohort: Array<{ joinedAt: Date; leftAt: Date | null }>,
   reachedAt: Date,
   length: number,
   now: Date,
@@ -75,12 +85,26 @@ async function windowFor(
     _count: { _all: true },
     _sum: { viewsCount: true, reactionsCount: true },
   });
+  // Leaves among everyone who joined through the channel's recorded links, not only the cohort.
+  const totalLeft = await prisma.telegramInviteLinkMember.count({
+    where: {
+      workspaceId,
+      telegramChannelId: channelId,
+      leftAt: { gte: reachedAt, lte: until },
+    },
+  });
+  // Only members already admitted by the window end belong to the window.
+  const seen = cohort.filter((m) => m.joinedAt <= until);
+  const left = seen.filter((m) => m.leftAt && m.leftAt <= until).length;
   return {
     complete: end <= now,
     posts: posts._count._all,
     views: posts._sum.viewsCount,
     reactions: posts._sum.reactionsCount,
-    left: cohort.filter((m) => m.leftAt && m.leftAt <= until).length,
+    left,
+    accepted: seen.length,
+    remaining: seen.length - left,
+    totalLeft,
   };
 }
 
@@ -90,8 +114,9 @@ export async function readIntakeTest(
   channels: Channel[],
   groups: string[][],
   now: Date,
-  since: Date = DEFAULT_INTAKE_SINCE,
+  since?: Date,
 ): Promise<DashboardIntakeTest> {
+  since ??= DEFAULT_INTAKE_SINCE;
   const { matched, missing } = matchIntakeChannels(channels, groups);
   // Requests are admitted through invite links; only a link known to need no
   // approval (createsJoinRequest = false) is a plain join. NULL (unknown)
@@ -100,9 +125,10 @@ export async function readIntakeTest(
     workspaceId,
     telegramChannelId,
     joinedAt: { gte: since },
-    inviteLink: {
-      OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }],
-    },
+    OR: [
+      { inviteLinkId: null },
+      { inviteLink: { OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }] } },
+    ],
   });
   const rows: DashboardIntakeChannel[] = [];
   for (const channel of matched) {
@@ -111,15 +137,15 @@ export async function readIntakeTest(
       prisma.telegramInviteLinkMember.findMany({
         where: memberWhere(channel.id),
         orderBy: [{ joinedAt: 'asc' }, { joinEventId: 'asc' }],
-        take: INTAKE_SAMPLE,
         select: { joinedAt: true, leftAt: true },
       }),
     ]);
+    const first = cohort[0]?.joinedAt ?? null;
     const reached =
       cohort.length >= INTAKE_SAMPLE
         ? cohort[INTAKE_SAMPLE - 1].joinedAt
         : null;
-    const [day1, week] = reached
+    const [day1, day2, day3, week] = first
       ? await Promise.all(
           Object.values(INTAKE_WINDOWS).map((length) =>
             windowFor(
@@ -127,13 +153,13 @@ export async function readIntakeTest(
               workspaceId,
               channel.id,
               cohort,
-              reached,
+              first,
               length,
               now,
             ),
           ),
         )
-      : [null, null];
+      : [null, null, null, null];
     rows.push({
       id: channel.id,
       title: channel.title,
@@ -147,14 +173,25 @@ export async function readIntakeTest(
         : null,
       admitted,
       reachedAt: reached?.toISOString() ?? null,
+      firstAt: first?.toISOString() ?? null,
+      // Far below the sample means the membership journal is not fully read yet.
+      dataComplete: admitted * 2 >= INTAKE_SAMPLE,
       day1,
+      day2,
+      day3,
       week,
     });
   }
-  const times = rows.map((r) => r.reachedAt);
+  const times = rows.map((r) => r.firstAt);
   const startedAt =
     rows.length === groups.length && times.every(Boolean)
       ? (times as string[]).reduce((a, b) => (a > b ? a : b))
       : null;
-  return { sample: INTAKE_SAMPLE, startedAt, channels: rows, missing };
+  return {
+    sample: INTAKE_SAMPLE,
+    since: since.toISOString(),
+    startedAt,
+    channels: rows,
+    missing,
+  };
 }
