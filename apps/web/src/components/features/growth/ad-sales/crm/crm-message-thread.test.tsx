@@ -78,6 +78,20 @@ describe("CrmMessageThread header", () => {
     vi.spyOn(telegramCrmApi, "importHistory").mockResolvedValue({ conversationId: conversation.id, imported: 0, scanned: 0, nextBeforeTelegramMessageId: null, exhausted: true });
   });
 
+  it("shows when local manual sending is enabled", async () => {
+    render(<QueryClientProvider client={new QueryClient()}><CrmMessageThread conversation={conversation} canSendManual localManualSend /></QueryClientProvider>);
+    expect(await screen.findByText("Локальная ручная отправка включена" )).toBeInTheDocument();
+  });
+
+  it("uses the dedicated local route when a person sends in the chat", async () => {
+    const send = vi.spyOn(telegramCrmApi, "sendLocalChatMessage").mockRejectedValue(new Error("unavailable"));
+    render(<QueryClientProvider client={new QueryClient()}><CrmMessageThread conversation={conversation} canSendManual localManualSend /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message text" })).toHaveAttribute("contenteditable", "true"));
+    enterComposerText("Hello from the chat");
+    await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(conversation.id, expect.objectContaining({ text: "Hello from the chat" })));
+  });
+
   it("edits a sent message inline and keeps the original composer draft on Telegram failure and confirmation", async () => {
     const sent = { ...onlyMessage, direction: "OUTBOUND" as const, text: "Sent text",
       contentMetadata: { entities: [{ type: "bold", offset: 0, length: 4 }] } };

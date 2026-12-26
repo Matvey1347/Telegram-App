@@ -243,6 +243,7 @@ export interface TelegramCrmMtprotoHandle {
     options?: { requirePhoto?: boolean },
   ): Promise<TelegramCrmMtprotoPeer>;
   sendText(input: {
+    localManual?: boolean;
     telegramUserId: string;
     telegramAccessHash: string;
     text: string;

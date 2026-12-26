@@ -39,6 +39,7 @@ export type TelegramUserAccount = TelegramInviteLinkAccountPreference & {
   codeLoginUnavailable?: boolean;
   /** Set on a local stand for an account that may sign in there from any state. */
   localStandLogin?: boolean;
+  localCrmManualSend?: boolean;
   lastCheckedAt?: string;
   lastSyncedAt?: string;
   isActive: boolean;

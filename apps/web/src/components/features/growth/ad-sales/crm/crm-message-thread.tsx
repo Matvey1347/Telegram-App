@@ -29,6 +29,7 @@ import { messageEditorMarkup } from "./crm-chat-entities";
 type ThreadProps = {
   conversation: CrmConversationListItem;
   canSendManual: boolean;
+  localManualSend?: boolean;
   sendDisabledReason?: string;
   detailsOpen?: boolean;
   header?: ReactNode;
@@ -48,12 +49,13 @@ export function CrmMessageThread(props: ThreadProps) {
 function CrmThreadSession({
   conversation,
   canSendManual,
+  localManualSend,
   sendDisabledReason,
   detailsOpen = false,
   header,
   accountAvatar,
 }: ThreadProps) {
-  const thread = useCrmThread(conversation);
+  const thread = useCrmThread(conversation, localManualSend);
   const t = useCrmSalesCopy();
   const messages = thread.messages;
   const reactionAssets = useCrmReactionAssets(conversation.workspaceId, conversation.id, messages);
@@ -75,7 +77,7 @@ function CrmThreadSession({
   const copilot = useRef<CrmCopilotHandle>(null);
   const composer = useRef<CrmMessageComposerHandle>(null);
   const [approvalSource, setApprovalSource] = useState<CrmComposerApprovalSource>();
-  const chat = useCrmChatActions(conversation.id, canSendManual);
+  const chat = useCrmChatActions(conversation.id, canSendManual && !localManualSend);
   const [refreshRequested, setRefreshRequested] = useState(false);
   const [edit, setEdit] = useState<{ message: CrmMessageListItem; preview: string } | null>(null);
   const [reply, setReply] = useState<ChatMessage | null>(null);
@@ -101,6 +103,7 @@ function CrmThreadSession({
     markRead: thread.markRead.mutate,
   });
   const capabilities = crmChatCapabilities(canSendManual && !chat.blocked && !thread.unknownSend, chat.capabilities);
+  if (localManualSend) Object.assign(capabilities, { canEdit: false, canDelete: false, canReact: false, canForward: false, canUpload: false, canSendVoice: false });
   const selectAction = (kind: MessageActionSelection["kind"], model: ChatMessage, anchor?: ChatActionAnchor) => {
     const message = thread.messages.find((item) => item.id === model.id);
     if (message) setSelection({ kind, message, anchor });
@@ -164,7 +167,7 @@ function CrmThreadSession({
         thread.query.isFetchingNextPage || thread.importHistory.isPending || thread.refreshRecent.isPending
       }
       onLoadOlder={() => void thread.loadOlder()}
-      retryMessage={(message) => {
+      retryMessage={localManualSend ? undefined : (message) => {
         const failed = thread.messages.find((item) => item.id === message.id);
         if (failed?.clientIdempotencyKey && failed.text) {
           const key = failed.clientIdempotencyKey;
@@ -183,6 +186,7 @@ function CrmThreadSession({
       }}
       composer={
         <>
+          {localManualSend ? <p className="border-t border-neutral-800 px-3 py-2 text-xs text-amber-300">Локальная ручная отправка включена</p> : null}
           {selection ? <CrmMessageActionDialog key={`${selection.kind}:${selection.message.id}`} selection={selection} workspaceId={conversation.workspaceId} accountId={conversation.mtprotoAccountId} pending={chat.pending} blocked={chat.blocked} onExecute={chat.execute} onClose={() => setSelection(null)} /> : null}
           {chat.receipt && chat.receipt.status !== "CONFIRMED" ? <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-neutral-800 px-3 py-2 text-xs">
             <span>{chat.receipt.status === "UNKNOWN" ? "Result unknown. Do not repeat the operation; check its result." : `Operation failed: ${chat.receipt.errorCode ?? "Telegram rejected the action"}`}</span>
@@ -244,7 +248,7 @@ function CrmThreadSession({
                 if (sent) setReply(null);
                 return sent;
               }}
-              extraControls={(hasText) => <><CrmChatMediaControls showVoice={!hasText} capabilities={chat.capabilities} disabled={chat.blocked || thread.send.isPending || thread.unknownSend || !thread.query.isSuccess} onUpload={async (body, signal) => {
+              extraControls={(hasText) => <><CrmChatMediaControls showVoice={!hasText} capabilities={chat.capabilities} disabled={!!localManualSend || chat.blocked || thread.send.isPending || thread.unknownSend || !thread.query.isSuccess} onUpload={async (body, signal) => {
                 if (reply) body.set("replyToMessageId", reply.id);
                 const sent = await chat.upload(body, signal);
                 if (sent) setReply(null);

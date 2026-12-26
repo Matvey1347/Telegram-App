@@ -126,7 +126,7 @@ export class TelegramCrmRuntimeManager
   async withAccountHandle<T>(
     workspaceId: string,
     accountId: string,
-    purpose: 'sync' | 'send' | 'folder-sync',
+    purpose: 'sync' | 'send' | 'folder-sync' | 'local-manual',
     operation: (handle: TelegramCrmMtprotoHandle) => Promise<T>,
   ) {
     await this.ensureRuntimeOwnership();
