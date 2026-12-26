@@ -44,6 +44,18 @@ export const withLabel = (issue, kind, value) => [...names(issue).filter((n) => 
 export const ISSUE_ID_BASE = 20_000;
 const field = (body, key) => new RegExp(`^<!-- ${key}: *(.*?) *-->`, "m").exec(body ?? "")?.[1] ?? null;
 export const taskIdOf = (issue) => Number(field(issue.body, "task")) || ISSUE_ID_BASE + issue.number;
+// PRs opened before the Issue, whose branch and title carry no task id: `<!-- pr: 2624, 2628 -->`.
+const prsNamed = (issue) => (field(issue.body, "pr") ?? "").match(/\d+/g)?.map(Number) ?? [];
+// {[task id]: {open, merged}} for the given Issues; a PR closed without a merge is left out.
+export function prsOf(issues, pulls) {
+  const named = new Map(issues.flatMap((i) => prsNamed(i).map((n) => [n, taskIdOf(i)])));
+  const byTask = new Map(issues.map((i) => [taskIdOf(i), { open: [], merged: [] }]));
+  for (const pr of pulls) {
+    const row = byTask.get(prTaskId({ head: pr.head.ref, title: pr.title }) ?? named.get(pr.number));
+    if (row && (pr.state === "open" || pr.merged_at)) (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha });
+  }
+  return byTask;
+}
 
 const TASK_STATUS = { new: "queued", "in-progress": "in_progress", "needs-owner": "blocked", merged: "accepting", "on-localhost": "accepting", "on-prod": "accepting" };
 export function issueToTask(issue) {

@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { STATUSES, costLabel, costLine, costOf, deployTargets, inQueue, labelSet, labelValue, mergeQueue, nextStatus, prTaskId, reportBody, taskIdOf, toArchive, when, withLabel } from "./issue-queue.mjs";
+import { STATUSES, costLabel, costLine, costOf, deployTargets, inQueue, labelSet, labelValue, mergeQueue, nextStatus, prsOf, reportBody, taskIdOf, toArchive, when, withLabel } from "./issue-queue.mjs";
 import { readConfig } from "./usage-collect.mjs";
 
 const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents");
@@ -124,18 +124,6 @@ function containsIn(versions) {
   };
 }
 
-async function pullRequests(gh, wanted) {
-  const byTask = new Map();
-  for (const pr of await gh.all("/pulls?state=all")) {
-    const id = prTaskId({ head: pr.head.ref, title: pr.title });
-    if (!wanted.has(id) || (pr.state === "closed" && !pr.merged_at)) continue;
-    const row = byTask.get(id) ?? { open: [], merged: [] };
-    (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha });
-    byTask.set(id, row);
-  }
-  return byTask;
-}
-
 async function reviewRounds(gh, prs) {
   let rounds = 0;
   for (const pr of prs) rounds += (await gh.all(`/issues/${pr.number}/comments`, { code: true })).filter((c) => /\b(REQUEST CHANGES|APPROVED?)\b/.test(c.body)).length;
@@ -179,7 +167,7 @@ export async function sync(gh, { dryRun = false } = {}) {
 
   const waiting = issues.filter((i) => i.state === "open" && ["merged", "on-localhost"].includes(labelValue(i, "status")));
   const uncosted = issues.filter((i) => i.state === "closed" && i.state_reason !== "not_planned" && !(state.costs[i.number]?.written && state.costs[i.number].closedAt === i.closed_at) && Date.now() - Date.parse(i.closed_at) < COST_TRY_MS);
-  const prs = waiting.length || uncosted.length ? await pullRequests(gh, new Set([...waiting, ...uncosted].map(taskIdOf))) : new Map();
+  const prs = waiting.length || uncosted.length ? prsOf([...waiting, ...uncosted], await gh.all("/pulls?state=all")) : new Map();
   const contains = containsIn(waiting.length ? await runningVersions() : {});
   for (const issue of waiting) {
     const { open = [], merged = [] } = prs.get(taskIdOf(issue)) ?? {};
