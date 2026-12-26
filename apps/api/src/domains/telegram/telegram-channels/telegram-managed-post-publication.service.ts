@@ -116,10 +116,8 @@ export class TelegramManagedPostPublicationService {
     manualSchedule?: ManualScheduleCommit,
     preserveLocalSchedule = false,
   ) {
-    const manual: [undefined, ManualScheduleCommit | undefined, true] | [undefined, ManualScheduleCommit] | [] =
-      preserveLocalSchedule ? [undefined, manualSchedule, true] : manualSchedule ? [undefined, manualSchedule] : [];
     try {
-      return await this.telegramManagedPostPublisherService.publishManagedPost(
+      const args = [
         workspaceId,
         channelId,
         postId,
@@ -128,8 +126,16 @@ export class TelegramManagedPostPublicationService {
         actorUserId,
         requireTelegramNativeSchedule,
         onRescheduleProgress,
-        ...manual,
-      );
+      ] as const;
+      return preserveLocalSchedule
+        ? await this.telegramManagedPostPublisherService.publishManagedPost(
+            ...args, undefined, manualSchedule, true,
+          )
+        : manualSchedule
+          ? await this.telegramManagedPostPublisherService.publishManagedPost(
+              ...args, undefined, manualSchedule,
+            )
+          : await this.telegramManagedPostPublisherService.publishManagedPost(...args);
     } catch (error) {
       if (error instanceof ScheduleRefusedError) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;

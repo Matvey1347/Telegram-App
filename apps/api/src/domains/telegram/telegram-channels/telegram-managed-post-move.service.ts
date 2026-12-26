@@ -173,8 +173,7 @@ export class TelegramManagedPostMoveService {
     ) {
       const schedule = expected?.restore ?? previousSchedule!;
       try {
-        const scheduledPost =
-          await this.telegramManagedPostPublicationService.publishManagedPost(
+        const args = [
             workspaceId,
             targetTelegramChannelId,
             post.id,
@@ -184,10 +183,12 @@ export class TelegramManagedPostMoveService {
               : 'IMAGES_THEN_TEXT',
             actorUserId,
             keepGroup && schedule.scheduleMode === 'TELEGRAM_NATIVE',
-            ...(keepGroup && schedule.scheduleMode === 'LOCAL'
-              ? [undefined, undefined, true] as const
-              : []),
-          );
+          ] as const;
+        const scheduledPost = keepGroup && schedule.scheduleMode === 'LOCAL'
+          ? await this.telegramManagedPostPublicationService.publishManagedPost(
+              ...args, undefined, undefined, true,
+            )
+          : await this.telegramManagedPostPublicationService.publishManagedPost(...args);
         if (
           keepGroup &&
           (scheduledPost.status !== TelegramManagedPostStatus.SCHEDULED ||
@@ -406,10 +407,10 @@ export class TelegramManagedPostMoveService {
         scheduledPosts.map(({ text }) => text),
       );
       for (const post of scheduledPosts) {
+        if (!post.scheduledAt)
+          throw new ConflictException(`Scheduled post ${post.id} has no verified time.`);
         const times = [post.scheduledAt, post.scheduleTargetAt, ...(post.scheduleIntentTimes ?? [])]
           .filter((time): time is Date => time instanceof Date);
-        if (!times.length)
-          throw new ConflictException(`Scheduled post ${post.id} has no verified time.`);
         for (const time of times) validateScheduleLinks(post, time, targets);
       }
     }

@@ -17,6 +17,7 @@ function setup(
     localNonBot?: boolean;
     changeBeforeMove?: boolean;
     remoteUnknown?: boolean;
+    missingScheduledAt?: boolean;
   } = {},
 ) {
   const rows = [
@@ -27,7 +28,8 @@ function setup(
       status: options.scheduledFirst ? 'SCHEDULED' : 'DRAFT',
       telegramChannelId: 'old',
       groupId: 'group',
-      scheduledAt: options.scheduledFirst ? new Date('2027-01-10T12:00:00Z') : null,
+      scheduledAt: options.scheduledFirst && !options.missingScheduledAt ? new Date('2027-01-10T12:00:00Z') : null,
+      scheduleTargetAt: options.missingScheduledAt ? new Date('2027-01-10T12:00:00Z') : null,
       scheduleMode: options.scheduledFirst ? 'LOCAL' : null,
       botOnlySchedule: Boolean(options.scheduledFirst && !options.localNonBot),
       deliveryClaimOwner: null,
@@ -42,6 +44,7 @@ function setup(
       telegramChannelId: 'old',
       groupId: 'group',
       scheduledAt: null,
+      scheduleTargetAt: null,
       scheduleMode: null as string | null,
       botOnlySchedule: false,
       deliveryClaimOwner: null,
@@ -99,7 +102,7 @@ function setup(
       findFirst: jest.fn().mockResolvedValue({
         id: 'group',
         telegramChannelId: 'old',
-        posts: rows.map(({ id, text, status, scheduledAt, updatedAt }) => ({ id, text, status, scheduledAt, updatedAt })),
+        posts: rows.map(({ id, text, status, scheduledAt, scheduleTargetAt, updatedAt }) => ({ id, text, status, scheduledAt, scheduleTargetAt, updatedAt })),
       }),
       update: jest.fn(() =>
         options.failGroupUpdate
@@ -297,4 +300,14 @@ it('does not retry a schedule with an unknown Telegram outcome', async () => {
   ).rejects.toThrow('first');
   expect(h.publishManagedPost).toHaveBeenCalledTimes(1);
   expect(h.rows[0].telegramChannelId).toBe('new');
+});
+
+it('does not move a scheduled post without an accepted time', async () => {
+  const h = setup({ scheduledFirst: true, missingScheduledAt: true });
+  await expect(
+    h.service.movePostGroup('user', 'group', {
+      targetTelegramChannelId: 'new',
+    }),
+  ).rejects.toThrow('verified time');
+  expect(h.update).not.toHaveBeenCalled();
 });
