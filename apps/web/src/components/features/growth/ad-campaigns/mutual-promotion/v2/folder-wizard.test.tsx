@@ -1,15 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
 import type { Account, TelegramChannel } from "@/lib/api";
-import { telegramChannelNetworksApi } from "@/lib/api";
+import { telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
 import { mutualPromotionFoldersApi } from "@/lib/features/growth/mutual-promotion-folders-api";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { emptyFolderDraft, type ParticipantDraft } from "../mutual-promotion-form-types";
 import { FolderWizard } from "./folder-wizard";
+
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn(), startOperation: vi.fn() }) }));
 
 const channels = ["a", "b"].map((id) => ({ id, title: `Channel ${id}` }) as TelegramChannel);
 const accounts = [{ id: "main", name: "Main", currency: "USD" }, { id: "spare", name: "Spare", currency: "EUR" }] as Account[];
@@ -74,6 +76,25 @@ it("does not let a channel without a tracking link through", async () => {
   await waitFor(() => expect(mutualPromotionFoldersApi.inviteLinkOptions).toHaveBeenCalled());
   await press("Next: 1 channel");
   expect(await screen.findByRole("alert")).toHaveTextContent("No tracking link: Channel a.");
+});
+
+it.each(["Back", "Cancel"])("returns from the new link window with %s and keeps what was entered", async (leave) => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.spyOn(telegramChannelsApi, "inviteLinkAccounts").mockResolvedValue([]);
+  const { user, press, onClose } = open();
+  await user.type(screen.getByLabelText("Title"), "Winter");
+  await press("Next");
+  await user.click(screen.getByRole("checkbox", { name: /Channel a/ }));
+  await user.click(screen.getByText(/^More:/));
+  await press("New, only for this folder: 1");
+  const link = within(screen.getByRole("dialog", { name: "New link" }));
+  await user.click(link.getByRole("button", { name: leave }));
+  expect(screen.queryByRole("dialog", { name: "New link" })).toBeNull();
+  expect(screen.getByRole("checkbox", { name: /Channel a/ })).toBeChecked();
+  await press("Back");
+  expect(screen.getByLabelText("Title")).toHaveValue("Winter");
+  expect(onClose).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
 });
 
 /** A draft left in the classic window, where every channel may have an expense of its own. */

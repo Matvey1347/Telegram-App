@@ -10,9 +10,9 @@ import { adSaleClientLabel } from "./ad-sales-sales-tab";
 import { usePayLeads } from "./use-pay-leads";
 import { PayLeadsWindow } from "./v2/pay-leads-window";
 
-type PayLeadsProps = { channels: { id: string; title: string }[]; onClose: () => void };
+type PayLeadsProps = { channels: { id: string; title: string; photoUrl?: string | null }[]; onClose: () => void };
 
-/** «Оплатили заявки»: one price per lead, a count per unpaid lead deal, one receipt per deal. */
+/** «Оплатили заявки»: the new design pays the deals of one client, the classic one gives one price to any deals. */
 export function PayLeadsModal(props: PayLeadsProps) {
   return useIsV2() ? <PayLeadsWindow {...props} /> : <ClassicPayLeadsModal {...props} />;
 }

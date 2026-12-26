@@ -6,15 +6,27 @@ import { Pencil } from "lucide-react";
 import { Button, CustomSelect, DateInput, TimeInput } from "@/components/ui/primitives";
 import { publicWebEnvironment } from "@/config/public-env";
 import { placementProductLabel } from "./ad-placement-lifecycle";
+import { chosenFormatId } from "./ad-format-choice";
 import { commonAdSaleFormats } from "./ad-sale-placement-draft";
 import { useDealText } from "../use-deal-text";
 import type { PlacementDraft } from "./ad-sales-sale-detail-editors";
 
 export type AdSaleApplyAllChanges = {
   formatName?: string;
+  /** Minutes on top for every placement still ahead. */
+  topMinutes?: number;
   date?: string;
   time?: string;
+  /** Only these placements; every placement without it. */
+  placementIds?: string[];
+  /** The zone the date and time are typed in: every placement moves to that one moment. Without it each keeps its own zone. */
+  timezone?: string;
 };
+
+/** One edit of the shared post reaches every placement only when each of them has its own system post. */
+export const sharesOnePost = (sale: TelegramAdSale) =>
+  sale.placements.length > 1 &&
+  sale.placements.every((placement) => placement.managedPostId && placement.managedPost);
 
 type OperatorPlacementAction = "publish" | "reconcile-published";
 
@@ -51,22 +63,16 @@ export function AdSaleDealPlacementActions({
   );
   const commonSelectedFormat = useMemo(() => {
     const names = sale.placements.map((placement) => {
-      const productId = drafts.find((draft) => draft.id === placement.id)?.telegramAdProductId;
-      const product = productsByChannelId[placement.telegramChannelId]?.find(
-        (item) => item.id === productId,
-      );
+      const products = productsByChannelId[placement.telegramChannelId] ?? [];
+      const chosen = chosenFormatId(drafts.find((draft) => draft.id === placement.id)?.telegramAdProductId ?? "", products);
+      const product = products.find((item) => item.id === chosen);
       return product ? placementProductLabel(placement, product) : "";
     });
     return formats.some((format) => format.name === names[0]) && names.every((name) => name === names[0])
       ? names[0]
       : "";
   }, [drafts, formats, productsByChannelId, sale.placements]);
-  const canEditSharedPost =
-    Boolean(onSharedPost) &&
-    sale.placements.length > 1 &&
-    sale.placements.every(
-      (placement) => placement.managedPostId && placement.managedPost,
-    );
+  const canEditSharedPost = Boolean(onSharedPost) && sharesOnePost(sale);
   if (publicWebEnvironment.liveMode === "operator") {
     const post = firstPlacement?.managedPost;
     if (sale.placements.length !== 1 || !post || !onOperatorAction) return null;

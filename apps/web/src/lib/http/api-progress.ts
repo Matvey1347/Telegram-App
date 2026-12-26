@@ -140,9 +140,13 @@ async function streamAction<TResult, TItem = BulkActionResultItem>(
       const error = new Error(event.message) as Error & {
         correlationId?: string;
         answered?: boolean;
+        code?: string;
+        params?: typeof event.params;
       };
       error.correlationId = event.correlationId;
       error.answered = true;
+      error.code = event.code;
+      error.params = event.params;
       throw error;
     }
   };

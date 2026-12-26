@@ -43,6 +43,8 @@ import { TelegramAdSalesDraftsController } from './telegram-ad-sales-drafts.cont
 
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
+import { TelegramAdvertiserLinksController } from './telegram-advertiser-links.controller';
+import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.service';
 
 @Module({
   imports: [
@@ -61,6 +63,7 @@ import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracki
     TelegramAdSalesCatalogController,
     TelegramAdSalesAnalyticsController,
     TelegramAdSalesCrmController,
+    TelegramAdvertiserLinksController,
     TelegramAdSalesPlacementController,
     TelegramAdSalesController,
   ],
@@ -93,6 +96,7 @@ import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracki
     TelegramBotApiClient,
     TelegramAdSaleBotNotificationService,
     TelegramAdSalesDraftsService,
+    TelegramAdvertiserLinksService,
   ],
   exports: [
     TelegramAdSalesService,

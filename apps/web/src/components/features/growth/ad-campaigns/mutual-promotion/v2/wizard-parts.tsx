@@ -61,10 +61,13 @@ export function Fold({ title, open, children }: { title: string; open?: boolean;
   </details>;
 }
 
-export function Warning({ title, children, action, onAction }: { title: string; children?: ReactNode; action?: string; onAction?: () => void }) {
+export function Warning({ title, children, action, onAction, keep, onKeep }: {
+  title: string; children?: ReactNode; action?: string; onAction?: () => void; keep?: string; onKeep?: () => void;
+}) {
   return <div role="alert" className={styles.warn}>
     <b>{title}</b>{children}
-    {action && <div><button type="button" onClick={onAction}>{action}</button></div>}
+    {action && <div><button type="button" onClick={onAction}>{action}</button>
+      {keep && <button type="button" className="ml-2" onClick={onKeep}>{keep}</button>}</div>}
   </div>;
 }
 
