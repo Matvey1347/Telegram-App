@@ -90,7 +90,7 @@ function setup(overrides: Record<string, unknown> = {}) {
   );
   const scheduledAt = new Date(Date.now() + 60_000);
   const schedule = () =>
-    publication.scheduleManagedPost(
+    publication.scheduleManagedPostForUser(
       'editor',
       'channel',
       post.id,
@@ -113,10 +113,127 @@ function setup(overrides: Record<string, unknown> = {}) {
     prepareRichPhoto,
     sendJournal,
     revisionStore,
+    publisher,
   };
 }
 
 describe('Autopilot Bot API scheduling', () => {
+  it('preserves a LOCAL non-bot-only schedule when a group move requests it', async () => {
+    const h = setup({ scheduleMode: 'LOCAL', botOnlySchedule: false });
+    await expect(
+      h.publisher.publishManagedPost(
+        'workspace',
+        'channel',
+        h.post.id,
+        h.scheduledAt,
+        'IMAGES_THEN_TEXT',
+        'editor',
+        false,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ),
+    ).resolves.toMatchObject({
+      status: 'SCHEDULED',
+      scheduleMode: 'LOCAL',
+      botOnlySchedule: false,
+      sourceType: 'BOT',
+    });
+    expect(h.sendJournal.forPost).not.toHaveBeenCalled();
+  });
+  it('refuses to schedule a local bot post linking to a draft', async () => {
+    const h = setup({ text: '[target](tg-post:target)' });
+    h.postTable.findMany.mockResolvedValue([
+      { id: 'target', title: 'Target draft', status: 'DRAFT' } as never,
+    ]);
+
+    await expect(h.schedule()).rejects.toThrow('Target draft');
+    expect(h.postTable.update).not.toHaveBeenCalled();
+  });
+
+  it.each(['FAILED', 'missing', 'same time', 'later'])(
+    'refuses a local bot post when its target is %s',
+    async (state) => {
+      const h = setup({ text: '[target](tg-post:target)' });
+      const target =
+        state === 'missing'
+          ? []
+          : [
+              {
+                id: 'target',
+                title: 'Target post',
+                status: state === 'FAILED' ? 'FAILED' : 'SCHEDULED',
+                scheduledAt: new Date(
+                  +h.scheduledAt + (state === 'later' ? 1000 : 0),
+                ),
+                scheduleIntentTimes: [],
+              },
+            ];
+      h.postTable.findMany.mockResolvedValue(target);
+      await expect(h.schedule()).rejects.toThrow(
+        state === 'missing' ? 'target' : 'Target post',
+      );
+      expect(h.postTable.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('accepts a local bot post when its target is scheduled earlier', async () => {
+    const h = setup({ text: '[target](tg-post:target)' });
+    h.postTable.findMany.mockResolvedValue([
+      {
+        id: 'target',
+        title: 'Target post',
+        status: 'SCHEDULED',
+        scheduledAt: new Date(+h.scheduledAt - 1000),
+        scheduleIntentTimes: [],
+      } as never,
+    ]);
+    await expect(h.schedule()).resolves.toMatchObject({
+      status: 'SCHEDULED',
+      scheduleMode: 'LOCAL',
+    });
+  });
+
+  it('refuses a missing native target even if its recorded time is earlier', async () => {
+    const h = setup({ text: '[target](tg-post:target)' });
+    h.postTable.findMany.mockResolvedValue([
+      {
+        id: 'target',
+        title: 'Missing target',
+        status: 'SCHEDULED',
+        scheduledAt: new Date(+h.scheduledAt - 1000),
+        telegramRemoteStatus: 'MISSING',
+        scheduleIntentTimes: [],
+      } as never,
+    ]);
+    await expect(h.schedule()).rejects.toThrow('Missing target');
+    expect(h.postTable.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing synchronized Telegram post link', async () => {
+    const h = setup({ text: '[target](tg-post:telegram-post:missing)' });
+    Object.assign(h.prisma, {
+      telegramPost: { findMany: jest.fn().mockResolvedValue([]) },
+    });
+    await expect(h.schedule()).rejects.toThrow('missing');
+    expect(h.postTable.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a published target without a verified Telegram identity', async () => {
+    const h = setup({ text: '[target](tg-post:target)' });
+    h.postTable.findMany.mockResolvedValue([
+      {
+        id: 'target',
+        title: 'Unverified target',
+        status: 'PUBLISHED',
+        telegramIdVerificationStatus: 'UNVERIFIED',
+      } as never,
+    ]);
+    await expect(h.schedule()).rejects.toThrow('Unverified target');
+    expect(h.postTable.update).not.toHaveBeenCalled();
+  });
+
   it('stores the deadline and Bot API source before waking the deadline queue', async () => {
     const h = setup();
     const wake = jest.fn(() =>
@@ -278,6 +395,7 @@ describe('Autopilot Bot API scheduling', () => {
       id: 'channel', title: 'Техніка',
     } as never);
     h.postTable.findFirst
+      .mockResolvedValueOnce(h.post)
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(h.post)
       .mockResolvedValueOnce(null);

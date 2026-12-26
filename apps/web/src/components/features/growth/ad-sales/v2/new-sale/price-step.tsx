@@ -1,14 +1,13 @@
 "use client";
 
 import { Clock, Gift } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
-import { Select } from "@/components/ui/v2/primitives";
+import { AccountField as AccountSelect } from "@/components/ui/v2/account-field";
 import { StepField, StepFold, StepHint, StepSwitch } from "@/components/ui/v2/step-parts";
 import type { Account, TelegramChannel } from "@/lib/api";
-import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
 import { useAdSaleLeadFields } from "../../ad-sale-lead-fields";
@@ -19,17 +18,12 @@ import { dayLabel, isDate, quoteProblem, type NewSale } from "./shared";
 
 /** `expected`: the money has not come yet, so the account may stay unchosen. `unknown`: the one of the draft, which can be taken out also from an empty list. */
 export function AccountField({ accounts, value, invalid, expected, unknown, onChange }: { accounts: Account[]; value: string; invalid?: boolean; expected?: boolean; unknown?: UnknownAccount | null; onChange: (id: string) => void }) {
-  const { t, locale } = useI18n(), label = t(expected ? "newSale.expectedAccount" : "newSale.account");
-  return <StepField label={label} plain invalid={invalid} hint={unknown && t(unknownAccountText(unknown))}>
-    <Select aria-label={label} value={unknown?.id ?? value} onChange={event => onChange(event.target.value)}>
-      {expected && <option value="">{t("newSale.noAccount")}</option>}
-      {unknown && <option value={unknown.id}>{t("newSale.draftAccount")}</option>}
-      {accounts.filter(account => account.isActive).map(account => <option key={account.id} value={account.id}
-        data-icon-url={account.iconPresentation?.type === "image" ? account.iconPresentation.url : undefined}
-        data-icon-emoji={account.iconPresentation?.type === "unicode" ? account.iconPresentation.value : undefined}
-        data-icon-fallback={account.name}>{`${accountDisplayName(account)} (${currencyLabel(account.currency)})`}</option>)}
-    </Select>
-  </StepField>;
+  const { t } = useI18n(), label = t(expected ? "newSale.expectedAccount" : "newSale.account");
+  return <AccountSelect label={label} accounts={accounts.filter(account => account.isActive)} invalid={invalid}
+    hint={unknown && t(unknownAccountText(unknown))} value={unknown?.id ?? value} onChange={onChange}>
+    {expected && <option value="">{t("newSale.noAccount")}</option>}
+    {unknown && <option value={unknown.id}>{t("newSale.draftAccount")}</option>}
+  </AccountSelect>;
 }
 
 /** When the money really arrived; not related to the publication dates. */
@@ -85,17 +79,61 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
   </>;
 }
 
-export function LeadStep({ sale, load, children }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>; children?: ReactNode }) {
+export type ClientChannelPrice = { id: string; leadUnitPrice: string | null; leadCurrency: string | null };
+
+/** Lives with the wizard, including while its lead step is not on screen. */
+export function useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled, load }: {
+  sale: NewSale; channelPrices?: ClientChannelPrice[]; selectedClientChannelId?: string; enabled: boolean;
+  load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
+}) {
+  const { paymentCurrency: currency, selectedAdvertiserId, setLeadPricing } = sale;
+  const allowAuto = sale.leadPricing.source !== "manual" && (!sale.leadPricing.price || sale.leadPricing.source === "channel");
+  const loader = useRef(load), canLoad = Boolean(load);
+  useEffect(() => { loader.current = load; });
+  useEffect(() => {
+    if (!enabled || !allowAuto) return;
+    setLeadPricing(previous => {
+      if (previous.source === "channel" && ((previous.sourceAdvertiserId !== undefined && previous.sourceAdvertiserId !== selectedAdvertiserId) || (previous.currency && previous.currency !== currency)))
+        return { ...previous, price: "", currency: "", sourceAdvertiserId: selectedAdvertiserId };
+      return previous;
+    });
+    if (!channelPrices) return;
+    const priced = channelPrices.filter(channel => channel.leadUnitPrice);
+    if (!priced.length) {
+      if (!canLoad || !selectedAdvertiserId || !currency) return;
+      let active = true;
+      loader.current!(selectedAdvertiserId, currency).then(result => {
+        if (!active) return;
+        setLeadPricing(previous => {
+          if (previous.source === "manual" || previous.price && previous.source !== "channel") return previous;
+          const price = result.unitPrice ?? "";
+          if (previous.price === price && previous.currency === (price ? currency : "") && previous.sourceAdvertiserId === selectedAdvertiserId) return previous;
+          return { ...previous, price, currency: price ? currency : "", source: "channel", sourceAdvertiserId: selectedAdvertiserId };
+        });
+      }).catch(() => undefined);
+      return () => { active = false; };
+    }
+    setLeadPricing(previous => {
+      if (previous.source === "manual" || previous.price && previous.source !== "channel") return previous;
+      const choice = selectedClientChannelId ? channelPrices.find(channel => channel.id === selectedClientChannelId) : priced.length === 1 ? priced[0] : undefined;
+      const price = choice?.leadCurrency === currency ? choice.leadUnitPrice ?? "" : "";
+      if (previous.price === price && previous.currency === (price ? currency : "") && previous.sourceAdvertiserId === selectedAdvertiserId) return previous;
+      return { ...previous, price, currency: price ? currency : "", source: "channel", sourceAdvertiserId: selectedAdvertiserId };
+    });
+  }, [channelPrices, selectedClientChannelId, currency, selectedAdvertiserId, setLeadPricing, enabled, allowAuto, canLoad]);
+}
+
+export function LeadStep({ sale, load, channelPrices, children }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>; channelPrices?: ClientChannelPrice[]; children?: ReactNode }) {
   const { t, locale } = useI18n(), currency = sale.paymentCurrency;
   const { draft, change, total } = useAdSaleLeadFields({ leads: true, pricing: sale.leadPricing, setPricing: sale.setLeadPricing,
-    advertiserId: sale.selectedAdvertiserId, currency, load });
+    advertiserId: sale.selectedAdvertiserId, currency, load: channelPrices ? undefined : load });
   const problem = saleProblem(sale, "lead"), wrongCount = problem === "newSale.problem.lead" && !(Number.isInteger(Number(draft.count)) && Number(draft.count) > 0);
   return <>
     <div className="grid grid-cols-2 gap-x-2">
       <StepField label={t("adSale.pricePerLead")} invalid={Boolean(problem) && !(wrongCount && Number(draft.price.replace(",", ".")) > 0)}><CurrencyAmountInput currency={currency} aria-label={t("adSale.pricePerLead")}
-        inputMode="decimal" value={draft.price} onChange={event => change({ ...draft, price: event.target.value })} /></StepField>
+        inputMode="decimal" value={draft.price} onChange={event => channelPrices ? sale.setLeadPricing(previous => ({ ...previous, price: event.target.value, currency: event.target.value.trim() ? currency : "", source: "manual", sourceAdvertiserId: undefined })) : change({ ...draft, price: event.target.value })} /></StepField>
       <StepField label={t("adSale.leadCount")} invalid={wrongCount}><input aria-label={t("adSale.leadCount")} inputMode="numeric" value={draft.count}
-        onChange={event => change({ ...draft, count: event.target.value })} /></StepField>
+        onChange={event => channelPrices ? sale.setLeadPricing(previous => ({ ...previous, count: event.target.value })) : change({ ...draft, count: event.target.value })} /></StepField>
     </div>
     {total && <output className="block text-right text-[17px] font-[640] tabular-nums">{moneyLabel(total, currency, locale)}</output>}
     <StepHint>{t("newSale.leadHint")}</StepHint>

@@ -12,10 +12,13 @@ import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { TelegramCrmLegacyAuthorizationService } from '../telegram-crm/telegram-crm-legacy-authorization.service';
+import { TelegramAdvertiserChannelChoiceService } from './telegram-advertiser-channel-choice.service';
 import { TelegramAdvertiserChannelsService } from './telegram-advertiser-channels.service';
 import {
+  ChooseTelegramAdvertiserChannelDto,
   CreateTelegramAdvertiserChannelDto,
   UpdateTelegramAdvertiserChannelDto,
+  UpdateChannelLeadPriceDto,
 } from './telegram-advertiser-links.dto';
 
 /** A client's channels; the same CRM rights as the rest of the client. */
@@ -24,6 +27,7 @@ import {
 export class TelegramAdvertiserChannelsController {
   constructor(
     private readonly channels: TelegramAdvertiserChannelsService,
+    private readonly choice: TelegramAdvertiserChannelChoiceService,
     private readonly authorization: TelegramCrmLegacyAuthorizationService,
   ) {}
 
@@ -35,6 +39,24 @@ export class TelegramAdvertiserChannelsController {
   ) {
     await this.authorization.requireReadContact(user.sub, id);
     return this.channels.list(user.sub, id, new Date(), archived === 'true');
+  }
+
+  /** The channels of ours to choose from; also needs the right to accounts. */
+  @Get('options')
+  async options(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.requireEditContact(user.sub, id);
+    return this.choice.options(user.sub);
+  }
+
+  @Post(':channelId/telegram-channel')
+  async choose(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('channelId') channelId: string,
+    @Body() dto: ChooseTelegramAdvertiserChannelDto,
+  ) {
+    await this.authorization.requireEditContact(user.sub, id);
+    return this.choice.choose(user.sub, id, channelId, dto.placementChannelId);
   }
 
   @Post()
@@ -66,6 +88,23 @@ export class TelegramAdvertiserChannelsController {
   ) {
     await this.authorization.requireEditContact(user.sub, id);
     return this.channels.setArchived(user.sub, id, channelId, true);
+  }
+
+  @Patch(':channelId/lead-price')
+  async setLeadPrice(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('channelId') channelId: string,
+    @Body() dto: UpdateChannelLeadPriceDto,
+  ) {
+    await this.authorization.requireEditContact(user.sub, id);
+    return this.channels.setLeadPrice(
+      user.sub,
+      id,
+      channelId,
+      dto.price,
+      dto.currency,
+    );
   }
 
   @Post(':channelId/restore')

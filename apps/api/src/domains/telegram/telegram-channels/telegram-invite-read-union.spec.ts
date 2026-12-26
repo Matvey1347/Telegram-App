@@ -98,6 +98,18 @@ describe('invite links of every connected administrator', () => {
 });
 
 describe('two reads of one link', () => {
+  it('keeps the counter read times when a second source fills missing data', () => {
+    const started = new Date('2026-12-26T10:00:00Z');
+    const finished = new Date('2026-12-26T10:00:01Z');
+    const partial = link('a', 0, { requestedObserved: false });
+    const complete = link('a', 7, { requestedReadStartedAt: started, requestedReadFinishedAt: finished });
+    expect(mergeInviteObservation(partial, complete)).toMatchObject({ requested: 7, requestedReadStartedAt: started, requestedReadFinishedAt: finished });
+  });
+  it('does not turn a guessed revocation into a confirmed one when merging reads', () => {
+    const confirmedActive = link('a', 7, { revoked: false, revokedObserved: true });
+    const guess = link('a', 8, { revoked: true, revokedObserved: false });
+    expect(mergeInviteObservation(confirmedActive, guess)).toMatchObject({ revoked: false, revokedObserved: true });
+  });
   it('keeps a confirmed revocation and returns the same link when nothing is added', () => {
     const guess = link('a', 7, { revokedObserved: false });
     expect(

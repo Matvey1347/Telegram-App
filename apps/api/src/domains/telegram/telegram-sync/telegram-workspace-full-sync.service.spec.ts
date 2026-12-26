@@ -14,6 +14,7 @@ import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegr
 import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
 import { InviteLinkDiscoveryBudget } from './invite-link-discovery-budget';
 import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync.service';
+import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 
 function channel(
   id: string,
@@ -38,6 +39,66 @@ function channel(
 }
 
 describe('TelegramWorkspaceFullSyncService', () => {
+  it('continues to the next channel after a media read times out', async () => {
+    jest.useFakeTimers();
+    try {
+      const mtproto = new TelegramMtprotoClient();
+      jest.spyOn(mtproto as never, 'createClient').mockResolvedValue({
+        getEntity: jest.fn().mockResolvedValue({}),
+        getMessages: jest.fn(() => new Promise(() => {})),
+      } as never);
+      jest
+        .spyOn(mtproto as never, 'closeClient')
+        .mockResolvedValue(undefined as never);
+      const syncNow = jest.fn(async (_user: string, id: string) => {
+        if (id === 'first')
+          await mtproto.downloadChannelMessagesMedia({
+            apiId: '1',
+            apiHash: 'hash',
+            session: 'workspace-timeout',
+            channelRef: '@example',
+            messageIds: ['1'],
+            allowPartial: true,
+          });
+        return { status: 'success' };
+      });
+      const service = new TelegramWorkspaceFullSyncService(
+        {
+          workspace: {
+            findUniqueOrThrow: jest.fn().mockResolvedValue({ name: 'Test' }),
+          },
+          workspaceMember: {
+            findFirst: jest.fn().mockResolvedValue({ userId: 'user' }),
+          },
+          telegramChannel: {
+            findMany: jest
+              .fn()
+              .mockResolvedValue([
+                channel('first', 'First'),
+                channel('second', 'Second'),
+              ]),
+          },
+        } as never,
+        {
+          registerRequestByContextId: jest.fn(),
+          resolve: jest.fn().mockResolvedValue({ syncNow }),
+        } as never,
+        {} as never,
+      );
+      const result = service.syncWorkspace({
+        workspaceId: 'ws',
+        actor: { type: 'MANUAL', userId: 'user' },
+      });
+      await jest.advanceTimersByTimeAsync(180_000);
+      expect((await result).successful).toBe(2);
+      expect(syncNow.mock.calls.map((call) => call[1])).toEqual([
+        'first',
+        'second',
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
   it('reuses canonical channel sync and isolates channel failures', async () => {
     const canonicalSync = jest
       .fn()

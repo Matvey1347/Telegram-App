@@ -5,6 +5,7 @@ import type {
   TelegramAdvertiserLeadPrice,
   TelegramAdvertiserChannel,
   TelegramAdvertiserChannelInput,
+  TelegramPlacementChannelOption,
   TelegramAdvertiserLink,
   TelegramAdvertiserLinkInput,
   TelegramAdvertiserActivity,
@@ -151,6 +152,12 @@ export function createTelegramAdCrmApi(
       (await api.post<TelegramAdvertiserChannel>(advertiserChannels(id), payload, silentFeedbackConfig)).data,
     renameAdvertiserChannel: async (id: string, channelId: string, title: string) =>
       (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}`, { title })).data,
+    setAdvertiserChannelLeadPrice: async (id: string, channelId: string, price: string | null, currency: string | null) =>
+      (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/lead-price`, { price, currency })).data,
+    listAdvertiserChannelOptions: async (id: string) =>
+      (await api.get<TelegramPlacementChannelOption[]>(`${advertiserChannels(id)}/options`)).data,
+    chooseAdvertiserChannel: async (id: string, channelId: string, placementChannelId: string | null) =>
+      (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/telegram-channel`, { placementChannelId }, silentFeedbackConfig)).data,
     archiveAdvertiserChannel: async (id: string, channelId: string) =>
       (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/archive`)).data,
     restoreAdvertiserChannel: async (id: string, channelId: string) =>

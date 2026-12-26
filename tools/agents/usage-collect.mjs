@@ -17,9 +17,12 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { createHash } from "node:crypto";
 import { readCodexQuota } from "./codex-quota-read.mjs";
 import { BOGDAN_RESERVES, DIMA_NIGHT, currentWeeklyReading, effectiveWeeklyReserve, quotaWindowCurrent } from "./limits-policy.mjs";
 import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd, priceStatus } from "./pricing.mjs";
+import { readT3Period, reconcileDaily } from "./usage-reconcile.mjs";
+import { quarantineDailyLedger, readDailyLedger, saveDailyLedger } from "./usage-ledger.mjs";
 
 const HOME = homedir();
 export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config", "nexeloq-agents");
@@ -74,12 +77,23 @@ function walk(dir, test, out = [], depth = 0) {
   return out;
 }
 
-const recent = (sinceMs) => (p) => {
+const isRecentFile = (sinceMs) => (p) => {
   try {
     return statSync(p).mtimeMs >= sinceMs;
   } catch {
     return false;
   }
+};
+
+const dayFormatters = new Map();
+const calendarDay = (timestamp, timeZone) => {
+  const parsed = new Date(timestamp);
+  if (!Number.isFinite(parsed.getTime())) return null;
+  try {
+    if (!dayFormatters.has(timeZone)) dayFormatters.set(timeZone, new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }));
+    return dayFormatters.get(timeZone).format(parsed);
+  }
+  catch { return parsed.toISOString().slice(0, 10); }
 };
 
 const pct = (x) => Number.isFinite(x) && x >= 0 ? x : undefined;
@@ -158,10 +172,10 @@ function codexWindows(primary, secondary, usedKey, minsKey, resetKey) {
 }
 
 // Per ChatGPT account: latest limits and token spend per working directory.
-export function codexSessions(sessionDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
+export function codexSessions(sessionDir, sinceMs, { match = () => true, recentSince = sinceMs, timeZone = "UTC" } = {}) {
   const accounts = {};
   const spend = [];
-  for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
+  for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && match(p) && isRecentFile(sinceMs)(p))) {
     let account = null;
     let cwd = null;
     let total = null;
@@ -176,6 +190,8 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
     let usd = 0;
     let recentUsd = 0;
     let lastPricedTotal = -1;
+    const daily = new Map();
+    const counted = { input: 0, cacheRead: 0, output: 0 };
     const priced = { input: 0, cacheRead: 0, output: 0 };
     for (const { value: j } of jsonLines(file)) {
       const p = j.payload ?? {};
@@ -213,14 +229,23 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
         const cost = priceUsd(model, { input, cacheRead, output }, {
           longContext: input + cacheRead > LONG_CONTEXT_TOKENS, priority,
         });
+        counted.input += input; counted.cacheRead += cacheRead; counted.output += output;
+        const day = calendarDay(j.timestamp, timeZone);
+        if (day && Date.parse(j.timestamp) >= sinceMs) {
+          const name = normalizeModel(model), key = `${day}\0${name}\0${usage.total_tokens}`;
+          const row = daily.get(key) ?? { day, at: j.timestamp, eventKey: usage.total_tokens, model: name, tokens: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd: 0, priceStatus: priceStatus(name) };
+          row.input += input; row.cacheRead += cacheRead; row.output += output;
+          row.tokens += input + cacheRead + output; row.usd += cost;
+          daily.set(key, row);
+        }
         if (cost > 0) {
           usd += cost;
           if (Date.parse(j.timestamp) >= recentSince) recentUsd += cost;
           priced.input += input;
           priced.cacheRead += cacheRead;
           priced.output += output;
-          lastPricedTotal = usage.total_tokens;
         }
+        lastPricedTotal = usage.total_tokens;
       }
       const rl = p.rate_limits;
       if (rl && account && isSubscriptionLimit(rl.limit_id) && newer(j.timestamp, accounts[account]?.observedAt)) {
@@ -239,6 +264,20 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
       const cached = total.cached_input_tokens ?? 0;
       const input = Math.max(0, (total.input_tokens ?? 0) - cached);
       const output = total.output_tokens ?? 0;
+      const day = calendarDay(first, timeZone);
+      const endDay = calendarDay(last, timeZone);
+      if (endDay) {
+        const remaining = { input: input - counted.input, cacheRead: cached - counted.cacheRead, output: output - counted.output };
+        if (Object.values(remaining).every((value) => value >= 0) && Object.values(remaining).some((value) => value > 0)) {
+          const knownDay = day && day === endDay && Date.parse(first) >= sinceMs;
+          const name = normalizeModel(model), key = `${knownDay ? day : "undated"}\0${name}`;
+          const row = daily.get(key) ?? { day: knownDay ? day : null, fromAt: first, toAt: last, ...(knownDay ? {} : { kind: "undated", fromDay: day, toDay: endDay }), model: name, tokens: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, usd: 0, priceStatus: priceStatus(name) };
+          for (const [part, value] of Object.entries(remaining)) row[part] += value;
+          row.tokens += Object.values(remaining).reduce((sum, value) => sum + value, 0);
+          row.usd += priceUsd(name, remaining, { priority });
+          daily.set(key, row);
+        }
+      }
       // Logs may omit individual requests. Estimate only the uncovered tokens;
       // their per-request context lengths cannot be recovered from session totals.
       const cost = priced.input <= input && priced.cacheRead <= cached && priced.output <= output
@@ -263,6 +302,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
         inputTokens: input + cached,
         outputTokens: total.output_tokens ?? 0,
         weighted: input * w.input + cached * w.cacheRead + (total.output_tokens ?? 0) * w.output,
+        daily: [...daily.values()],
       });
     }
   }
@@ -273,14 +313,17 @@ const firstText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x
 
 // Claude Code writes this when the connector tools finish loading.
 const TOOL_LIST = "deferred_tools_delta";
-export function claudeSessions(projectsDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
+export function claudeSessions(projectsDir, sinceMs, { match = () => true, recentSince = sinceMs, timeZone = "UTC" } = {}) {
   const spend = [];
+  const seenAcrossFiles = new Set();
   const w = WEIGHTS.claude;
-  for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && match(p) && recent(sinceMs)(p))) {
+  for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && match(p) && isRecentFile(sinceMs)(p))) {
     const seen = new Set();
     let cwd = null;
     let prompt = "";
     const byModel = new Map();
+    const daily = [];
+    let messageIndex = 0;
     let latestModel = null;
     let latestAt = null;
     // The size of the first request in the file, or of the second one when the list
@@ -309,8 +352,10 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
       }
       if (j.type !== "assistant" || !u) continue;
       const id = j.message.id ?? j.uuid;
-      if (seen.has(id)) continue;
-      seen.add(id);
+      messageIndex++;
+      const requestKey = id ?? null;
+      if (requestKey && (seen.has(requestKey) || seenAcrossFiles.has(requestKey))) continue;
+      if (requestKey) { seen.add(requestKey); seenAcrossFiles.add(requestKey); }
       if (j.timestamp && Date.parse(j.timestamp) < sinceMs) continue;
       const model = normalizeModel(j.message.model);
       if (model === "<synthetic>") continue;
@@ -334,12 +379,17 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
       row.outputTokens += parts.output;
       row.weighted += Object.entries(parts).reduce((sum, [k, v]) => sum + v * w[k], 0);
       const cost = priceUsd(model, parts);
+      const day = calendarDay(j.timestamp, timeZone);
+      if (day) {
+        const identity = createHash("sha256").update(id ? `claude:${id}` : `unidentified:${file}:${messageIndex}`).digest("hex");
+        daily.push({ day, at: j.timestamp, model, ...parts, tokens: Object.values(parts).reduce((sum, value) => sum + value, 0), usd: cost, priceStatus: priceStatus(model), identity, identityUncertain: !id });
+      }
       row.usd += cost;
       if (Date.parse(j.timestamp) >= recentSince) row.recentUsd += cost;
       byModel.set(model, row);
     }
     for (const [model, r] of byModel)
-      if (r.tokens) spend.push({ provider: "claude", session: basename(file, ".jsonl"), account: "claude", cwd, prompt, model, start, ...r, latestContext: model === latestModel });
+      if (r.tokens) spend.push({ provider: "claude", session: createHash("sha256").update(file).digest("hex"), account: "claude", cwd, prompt, model, start, ...r, daily: daily.filter((entry) => entry.model === model), latestContext: model === latestModel });
   }
   return spend;
 }
@@ -348,7 +398,7 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
 // Sub-task branches such as rv-r100o (review of R10.0) carry extra digits, so
 // the longest prefix that is a known task id wins.
 export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegram-App", prompt = "" } = {}) {
-  if (!cwd) return { task: null, role: "other" };
+  if (!cwd) return { task: null, role: "unassigned-dev" };
   const inRepo = cwd.includes(`/${repo}`);
   // The worktree folder is the segment right after `/.t3/worktrees/<repo>/`;
   // a session may have started in a subfolder such as `.../apps/api`.
@@ -563,6 +613,15 @@ export function readT3Spend(home = HOME) {
   }
 }
 
+// Tasks that exist only as GitHub Issues (issues.mjs sync writes their ids). Without
+// them the spend of branch r2700-… would go to task 270, the longest known prefix.
+export function withIssueIds(tasks, dir = STATE_DIR) {
+  let ids = [];
+  try { ids = JSON.parse(readFileSync(join(dir, "issue-queue.json"), "utf8")); } catch {}
+  const known = new Set(tasks.map((t) => t.id));
+  return tasks.length ? [...tasks, ...ids.filter((id) => !known.has(id)).map((id) => ({ id }))] : tasks;
+}
+
 // `base` is an earlier collect() result: its spend is reused as is (reading every
 // transcript takes about half a minute), while limits are read again, so they are
 // the same as after a full read. `recent` therefore ends at base.at: a base serves
@@ -571,14 +630,76 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   // Dollars are kept for the whole history the agents left on disk.
   const since = base ? Date.parse(base.at) - 60_000 : now - 120 * 24 * 3600 * 1000;
   const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
+  const stateDir = home === HOME ? STATE_DIR : join(home, ".config", "nexeloq-agents");
+  let ledger = null, dailyLedgerWritable = true, ledgerIncomplete = false;
+  try { ledger = base?.dailySpend && base?.dailyTimeZone ? { rows: base.dailySpend, timeZone: base.dailyTimeZone, confirmed: base.dailyTimeZoneFinal, incomplete: base.ledgerIncomplete } : readDailyLedger(stateDir); }
+  catch {
+    ledgerIncomplete = true;
+    try { quarantineDailyLedger(stateDir); } catch { dailyLedgerWritable = false; }
+  }
+  try { ledgerIncomplete ||= readdirSync(stateDir).some((name) => name.startsWith("usage-daily.quarantine-")); } catch {}
+  ledgerIncomplete ||= Boolean(ledger?.incomplete);
+  const t3Period = readT3Period(home);
+  const t3PeriodSummary = t3Period && { sinceDay: t3Period.sinceDay, untilDay: t3Period.untilDay, readAt: t3Period.readAt,
+    timeZone: t3Period.timeZone, totalUsd: t3Period.buckets.reduce((sum, bucket) => sum + (bucket.costUsd ?? 0), 0) };
+  const dailyTimeZoneFinal = Boolean(ledger?.confirmed || t3Period);
+  const timeZone = ledger?.confirmed ? ledger.timeZone : t3Period?.timeZone ?? ledger?.timeZone ?? base?.dailyTimeZone ?? "UTC";
+  const rebucket = Boolean(ledger && !ledger.confirmed && t3Period && ledger.timeZone !== timeZone);
   const recentSince = now - RECENT_DAYS * DAY_MS;
-  const codex = codexSessions(join(home, ".codex", "sessions"), since, { recentSince });
+  const dirs = [join(home, ".codex", "sessions"), join(home, ".codex", "archived_sessions")];
+  const selected = new Map();
+  for (const dir of dirs) for (const file of walk(dir, (p) => p.endsWith(".jsonl") && isRecentFile(since)(p))) {
+    const name = basename(file);
+    const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(name)?.[1];
+    const key = id ?? file;
+    const previous = selected.get(key);
+    let size;
+    try { size = statSync(file).size; } catch { continue; }
+    if (!previous || size > previous.size) selected.set(key, { file, size });
+  }
+  const chosen = new Set([...selected.values()].map(({ file }) => file));
+  const scans = dirs.map((dir) => codexSessions(dir, since, { recentSince, timeZone, match: (file) => chosen.has(file) }));
+  const codex = { accounts: {}, spend: scans.flatMap((scan) => scan.spend) };
+  for (const scan of scans) for (const [id, account] of Object.entries(scan.accounts))
+    if (newer(account.observedAt, codex.accounts[id]?.observedAt)) codex.accounts[id] = account;
   for (const [id, prior] of Object.entries(base?.codexAccounts ?? {}))
     if (!newer(codex.accounts[id]?.observedAt, prior.observedAt)) codex.accounts[id] = prior;
-  const spend = base ? [] : [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since, { recentSince })];
+  const spend = base ? [] : [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since, { recentSince, timeZone })];
   const accounts = buildAccounts({ t3, codex, config, codexQuotaReads, now: new Date(now) });
-  const { perTask, coordination, otherProjects, unassignedDev, recent } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks });
-  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), perTask, coordination, otherProjects, unassignedDev, recent };
+  const knownTasks = config.issueQueue ? withIssueIds(tasks) : tasks;
+  const { perTask, coordination, otherProjects, unassignedDev, recent } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks: knownTasks });
+  if (base?.dailySpend && (t3Period?.readAt === base.reconciliation?.readAt || (!t3Period && !base.reconciliation))) {
+    return { ...base, at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads,
+      codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), t3PeriodSummary, dailyLedgerSkip: true };
+  }
+  const prior = rebucket ? [] : base?.dailySpend ?? ledger?.rows ?? readUsageState(join(stateDir, basename(USAGE_FILE)))?.dailySpend ?? [];
+  const retained = new Map(prior.filter((row) => Date.parse(row.kind === "undated" ? row.toDay : row.day) >= now - 121 * DAY_MS).map((row) => [`${row.session}\0${row.day}\0${row.model}`, row]));
+  const undatedKeys = new Map();
+  for (const [key, row] of retained) if (row.kind === "undated") { const keys = undatedKeys.get(row.session) ?? []; keys.push(key); undatedKeys.set(row.session, keys); }
+  const taskIds = knownTasks.length ? new Set(knownTasks.map((task) => task.id)) : null;
+  const prToTask = prMap(knownTasks);
+  const observedSessions = [];
+  for (const session of spend) {
+    const sessionId = createHash("sha256").update(`${session.provider}:${session.session}`).digest("hex");
+    if (session.provider === "codex") { observedSessions.push(sessionId); for (const key of undatedKeys.get(sessionId) ?? []) retained.delete(key); }
+    const { task, role } = classifyCwd(session.cwd, { taskIds, prToTask, prompt: session.prompt });
+    for (const row of session.daily ?? []) {
+      const { identity, eventKey, ...amounts } = row;
+      const id = identity ?? (eventKey == null ? sessionId : createHash("sha256").update(`${sessionId}:${eventKey}`).digest("hex"));
+      const key = `${id}\0${row.day}\0${row.model}`;
+      const old = retained.get(key);
+      if (!old || row.tokens >= old.tokens) retained.set(key, { ...amounts, session: id, provider: session.provider,
+        task: !tasks.length && old?.task != null ? old.task : task, role: !tasks.length && old?.task != null ? old.role : role });
+    }
+  }
+  const dailySpend = [...retained.values()];
+  const preliminary = (rebucket ? ledger.rows : ledger?.preliminary ?? []).filter((row) => Date.parse(row.kind === "undated" ? row.toDay : row.day) >= now - 119 * DAY_MS);
+  const totals = (rows) => { const result = new Map(); for (const row of rows) { const key = `${row.session}\0${row.model}`; result.set(key, (result.get(key) ?? 0) + row.tokens); } return result; };
+  const currentTotals = totals(dailySpend), preliminaryTotals = totals(preliminary);
+  const incomplete = [...preliminaryTotals].some(([key, tokens]) => (currentTotals.get(key) ?? 0) < tokens);
+  const reconciliationError = ledgerIncomplete ? "История расходов неполна: повреждённые данные сохранены в карантине" : !t3Period ? "Нет сводки T3 за 90 дней" : t3Period.timeZone !== timeZone ? "Часовой пояс сводки T3 отличается от сохранённой истории" : incomplete ? "Предварительная история неполна: часть журналов не удалось пересчитать" : null;
+  const reconciliation = reconciliationError ? null : { ...reconcileDaily(dailySpend, t3Period), localReadAt: new Date(now).toISOString() };
+  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), t3PeriodSummary, dailySpend, observedSessions, dailyTimeZone: timeZone, dailyTimeZoneFinal, dailyLedgerWritable, dailyLedgerSkip: Boolean(base), ledgerIncomplete, preliminaryIncomplete: incomplete, reconciliationError, reconciliation, perTask, coordination, otherProjects, unassignedDev, recent };
 }
 
 // A fresh read is opt-in per exact profile. A failed read is retained as an
@@ -614,6 +735,22 @@ export function readUsageState(file = USAGE_FILE) {
 // for day-over-day deltas; the history keeps the last 500 runs.
 export function saveUsageState(state, dir = STATE_DIR) {
   mkdirSync(dir, { recursive: true });
+  if (state.dailyLedgerSkip && state.dailySpend) {
+    state = { ...state };
+    delete state.dailySpend;
+    delete state.observedSessions;
+  } else if (state.dailyLedgerWritable !== false && state.dailySpend && state.dailyTimeZone) {
+    try {
+      saveDailyLedger(dir, state.dailySpend, state.dailyTimeZone, state.dailyTimeZoneFinal, state.ledgerIncomplete, state.observedSessions, state.at, state.preliminaryIncomplete);
+      state = { ...state };
+      delete state.dailySpend;
+      delete state.observedSessions;
+    }
+    catch {
+      try { readDailyLedger(dir); } catch { try { quarantineDailyLedger(dir); } catch {} }
+      state = { ...state, reconciliation: null, reconciliationError: "История расходов неполна: сохранение не удалось", ledgerIncomplete: true };
+    }
+  }
   writeFileSync(join(dir, basename(USAGE_FILE)), `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
   const line = JSON.stringify({
     at: state.at,

@@ -117,6 +117,7 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         { provide: PrismaService, useValue: fakePrisma },
         scoped(TelegramChannelsService, (a) => ({
           scheduleManagedPost: spy('schedule', () => a),
+          scheduleManagedPostForUser: spy('schedule', () => a),
           scheduleManagedPostsBatch: spy('batch', () => a),
           schedulePostGroupSequence: spy('sequence', () => a),
           publishPostGroup: spy('publishAll', () => a),

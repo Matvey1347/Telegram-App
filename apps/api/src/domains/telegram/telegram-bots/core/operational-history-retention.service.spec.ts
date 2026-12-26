@@ -41,6 +41,14 @@ function history() {
 }
 
 describe('OperationalHistoryRetentionService', () => {
+  it('removes expired bot invite events in bounded date-ordered batches', async () => {
+    const empty = { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() };
+    const events = { findMany: jest.fn().mockResolvedValueOnce([{ id: 'expired' }]).mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 1 }) };
+    const service = new OperationalHistoryRetentionService({ telegramBotUpdateLog: empty, telegramBotDelivery: empty, scheduledTaskRun: empty, telegramSystemBotUpdateLog: empty, systemBotLinkToken: empty, telegramBotInviteEvent: events } as never);
+    await service.cleanup(now);
+    expect(events.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { occurredAt: { lt: new Date(now.getTime() - 7 * 86400_000) } }, orderBy: { occurredAt: 'asc' }, take: 1000 }));
+    expect(events.deleteMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: { in: ['expired'] } }) }));
+  });
   it('limits each pass, drains on the next pass and preserves unfinished history', async () => {
     const updates = history();
     const empty = {
@@ -53,6 +61,7 @@ describe('OperationalHistoryRetentionService', () => {
       scheduledTaskRun: empty,
       telegramSystemBotUpdateLog: empty,
       systemBotLinkToken: empty,
+      telegramBotInviteEvent: empty,
     } as any);
 
     expect((await service.cleanup(now)).updateLogs).toBe(500);
@@ -82,6 +91,7 @@ describe('OperationalHistoryRetentionService', () => {
       scheduledTaskRun: empty,
       telegramSystemBotUpdateLog: empty,
       systemBotLinkToken: empty,
+      telegramBotInviteEvent: empty,
     } as any);
     expect((await service.cleanup(now)).updateLogs).toBe(499);
     expect(updates.records.find(({ id }) => id === 'old-0')).toBeDefined();
@@ -100,6 +110,7 @@ describe('OperationalHistoryRetentionService', () => {
       scheduledTaskRun: tasks,
       telegramSystemBotUpdateLog: empty(),
       systemBotLinkToken: empty(),
+      telegramBotInviteEvent: empty(),
     } as any);
     await service.cleanup(now);
     expect(deliveries.findMany).toHaveBeenCalledWith({
@@ -137,6 +148,7 @@ describe('OperationalHistoryRetentionService', () => {
         scheduledTaskRun: deleted,
         telegramSystemBotUpdateLog: deleted,
         systemBotLinkToken: link,
+        telegramBotInviteEvent: deleted,
       } as any;
       return { link, service: new OperationalHistoryRetentionService(prisma) };
     };
@@ -182,6 +194,7 @@ describe('OperationalHistoryRetentionService', () => {
         telegramBotDelivery: noop,
         scheduledTaskRun: noop,
         telegramSystemBotUpdateLog: noop,
+        telegramBotInviteEvent: noop,
         systemBotLinkToken: {
           findMany: jest.fn(async ({ where, orderBy, take }: any) =>
             table

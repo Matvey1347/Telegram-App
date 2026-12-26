@@ -187,6 +187,9 @@ export type DashboardPostcardEvidence = {
     viewsEstimated: boolean;
     viewsEstimateHours: number | null;
     viewsReason: string | null;
+    /** Posts the views sum is made of and all posts of the period; fewer counted means a partial sum. */
+    viewsPostsCounted?: number | null;
+    viewsPostsTotal?: number | null;
     leadsReason: string | null;
     leftReason: string | null;
     currency: string;
@@ -211,6 +214,11 @@ export type DashboardPostcardEvidence = {
     vpLeft: number | null;
     vpRequests: number | null;
     vpViews: number | null;
+    /** Fewer counted than total means `vpViews` is a partial sum. */
+    vpViewsPostsCounted?: number | null;
+    vpViewsPostsTotal?: number | null;
+    /** The sum uses a snapshot away from a period boundary. */
+    vpViewsEstimated?: boolean;
     funnel: DashboardPostcardFunnel;
   }>;
 };
