@@ -488,6 +488,20 @@ it("changes channel and week and sends a custom workspace time to the same menu"
   expect(menu.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringContaining("create-channel=sea&create-at=2026-12-28T15%3A17"));
 });
 
+it("names the channels of the week without emoji, like the rest of the board", async () => {
+  reads.dashboardCalendar.mockResolvedValue({ publications: [], placements: [], adSlotsByChannel: { city: [slot("18:30")] } });
+  reads.occurrences.mockResolvedValue([]);
+  show({ channels: [{ id: "city", title: "🏙 City" }, { id: "sea", title: "Sea 🌊" }] as never });
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByRole("button", { name: /18:30.*free/ })).toHaveAccessibleName(/^City,/);
+  fireEvent.click(week.getByRole("button", { name: "Channel" }));
+  expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+    expect.stringMatching(/City$/), expect.stringMatching(/Sea$/),
+  ]);
+  expect(screen.queryByText(/🏙|🌊/)).toBeNull();
+});
+
 it("marks coverage carried from Sunday only until the promised top ends and respects creation rights", async () => {
   access.isOwner = false;
   reads.dashboardCalendar.mockResolvedValue({
