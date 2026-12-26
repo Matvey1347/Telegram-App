@@ -150,7 +150,7 @@ export function promotionReview({ copy, form, modeOf, channels, networks, produc
         [say("Ссылка", "Link"), links(target, say("не выбрана", "not chosen"))] as const,
       ],
     }));
-  const contact = form.contact.trim(), partnerName = partner?.username ?? partner?.name ?? contact;
+  const contact = form.contact.trim(), partnerName = partner?.username || partner?.name || contact;
   const kind: ReviewBlock[] = direct
     ? [{ title: say("Взаимопиар", "Mutual promotion"), rows: [[say("Партнёр", "Partner"),
       <SummaryValue key="partner" icon={<SummaryAvatar name={partnerName} url={partner?.photoUrl} />}>{partnerName}</SummaryValue>]] }]

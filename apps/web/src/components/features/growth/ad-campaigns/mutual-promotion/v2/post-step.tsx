@@ -32,7 +32,7 @@ export function PostStep({ post, mode, channel, bot, target, onMode, onPost }: {
   return <div>
     <div role="radiogroup" className={styles.group}>
       {options.map(({ value, icon: Icon, tone, title, hint }) => <PickRow key={value} role="radio" aria-checked={mode === value}
-        left={<RowIcon tone={tone}><Icon size={20} /></RowIcon>} title={title} caption={hint} right={<span className={styles.dot} />} onClick={() => onMode(value)} />)}
+        left={<RowIcon tone={tone}><Icon size={20} /></RowIcon>} title={title} caption={hint} right={<span className={styles.dot} />} onClick={() => { setEditing(false); onMode(value); }} />)}
     </div>
     {bot.error && <p role="alert" className={styles.warn}>{bot.error}</p>}
     {mode === "bot" && !ready && <div className="mb-3"><BotButton bot={bot} target={target} className="w-full" /></div>}
@@ -44,8 +44,10 @@ export function PostStep({ post, mode, channel, bot, target, onMode, onPost }: {
         text={post.text} plainText={post.plainText} formattedHtml={post.formattedHtml} imageUrls={post.imageUrls}
         mediaItems={post.mediaItems} buttonRows={post.buttonRows} />
       <Button variant="secondary" onClick={() => setEditing(true)}>{say("Редактировать", "Edit")}</Button>
-      {editing && <PostEditorDialog title={say("Редактировать пост", "Edit post")} post={post} channel={channel}
-        bot={bot} target={target} showBot={false} onChange={onPost} onClose={() => setEditing(false)} />}
+      <BotButton bot={bot} target={target} />
+      <SendToMeButton bot={bot} post={post} />
     </div>}
+    {mode === "bot" && editing && <PostEditorDialog title={say("Редактировать пост", "Edit post")} post={post} channel={channel}
+        bot={bot} target={target} showBot={false} onChange={onPost} onClose={() => setEditing(false)} />}
   </div>;
 }

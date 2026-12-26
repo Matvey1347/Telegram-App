@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps, ReactElement } from "react";
+import { useState, type ComponentProps, type ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { telegramAdSalesApi, telegramPublicationSchedulesApi, type Promo, type TelegramChannel, type TelegramInviteLinkOption } from "@/lib/api";
@@ -105,21 +105,28 @@ it("shows and removes a separate link that is still sent after only its channel 
 
 
 it("previews an imported post without an editor until Edit is pressed", async () => {
-  const post = { ...emptyCrossPromotionPost(), text: "Imported text" };
+  function ImportedPost() {
+    const [post, setPost] = useState({ ...emptyCrossPromotionPost(), text: "Imported text" });
+    return <PostStep post={post} mode="bot" bot={bot} target="inbound" onMode={vi.fn()} onPost={setPost} />;
+  }
   const user = userEvent.setup();
   show(
     <I18nProvider initialLocale="en">
       <ToastProvider>
-        <PostStep post={post} mode="bot" bot={bot} target="inbound" onMode={vi.fn()} onPost={vi.fn()} />
+        <ImportedPost />
       </ToastProvider>
     </I18nProvider>,
   );
   expect(screen.getByText("Imported text")).toBeVisible();
+  expect(screen.getByRole("button", { name: "From the bot" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Send to me in the bot" })).toBeVisible();
   expect(screen.queryByPlaceholderText("Write or edit the Telegram post…")).not.toBeInTheDocument();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   await user.click(screen.getByRole("button", { name: "Edit" }));
-  expect(screen.getByPlaceholderText("Write or edit the Telegram post…")).toBeVisible();
+  const editor = screen.getByPlaceholderText("Write or edit the Telegram post…");
+  await user.clear(editor);
+  expect(editor).toBeVisible();
   expect(screen.queryByText("Choose files")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Add media" }));
   expect(screen.getByText("Choose files")).toBeVisible();
