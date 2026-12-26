@@ -89,7 +89,8 @@ export async function readChannelAccess(
           row.telegramChatId &&
           channel.telegramChatId?.replace(/^-100/, '') === row.telegramChatId,
       );
-    const names = row.links.map((link) => usernameOf(link.url));
+    // A closed channel has no name, and neither does an invite: that is no match.
+    const names = row.links.flatMap((link) => usernameOf(link.url) ?? []);
     const place =
       ours || ownId
         ? undefined
@@ -102,8 +103,10 @@ export async function readChannelAccess(
                 item.id ===
                 only(
                   placements
-                    .filter((other) =>
-                      names.includes(other.username?.toLowerCase()),
+                    .filter(
+                      (other) =>
+                        other.username &&
+                        names.includes(other.username.toLowerCase()),
                     )
                     .map((other) => other.id),
                 ),

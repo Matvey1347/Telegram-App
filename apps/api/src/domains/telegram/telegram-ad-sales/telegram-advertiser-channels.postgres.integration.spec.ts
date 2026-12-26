@@ -608,6 +608,31 @@ function browserAnswer(error: unknown): unknown {
       });
   };
 
+  it('does not take a closed channel of ours for the one behind an unknown invite', async () => {
+    const dima = await client();
+    await placement('100830', null, [
+      { id: (await signedIn()).id, type: 'MTPROTO', links: true },
+    ]);
+    await add(dima, 'Closed', 't.me/+UnknownInvite');
+    expect(await accessOf(dima)).toEqual({ state: 'unknown', through: [] });
+    // Its known chat still tells it, and a known invite still tells one of ours.
+    await db.telegramAdvertiserChannel.updateMany({
+      where: { workspaceId, advertiserId: dima },
+      data: { telegramChatId: '100830' },
+    });
+    expect(await accessOf(dima)).toMatchObject({ state: 'links' });
+    const invite = `https://t.me/+${randomUUID()}`;
+    const other = await client();
+    await add(other, 'Ours', invite);
+    const own = await ownChannel('-100829', [invite]);
+    const [known] = await channels.list('user', other);
+    expect(known).toMatchObject({
+      telegramChannelId: own.id,
+      access: { state: 'none' },
+    });
+    await db.telegramPlacementChannel.deleteMany({ where: { workspaceId } });
+  });
+
   it("has access to a client's channel through our account or the system bot, without making it ours", async () => {
     const dima = await client();
     const username = `place_${randomUUID().slice(0, 8)}`;

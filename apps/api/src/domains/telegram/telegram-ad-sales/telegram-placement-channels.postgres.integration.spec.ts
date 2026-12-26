@@ -284,6 +284,15 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     expect(await listed()).toEqual([['529', 'MTPROTO:true']]);
   });
 
+  it('does not lose closed channels because of an own one with an empty name', async () => {
+    const { id } = await account();
+    await db.telegramChannel.create({
+      data: { workspaceId, title: 'Ours', username: '@' },
+    });
+    await scan(id, [scanned('707')]);
+    expect(await listed()).toEqual([['707', 'MTPROTO:true']]);
+  });
+
   it('leaves a channel out the moment it becomes ours, and drops it at the next read', async () => {
     const { id } = await account();
     await scan(id, [scanned('530')]);
