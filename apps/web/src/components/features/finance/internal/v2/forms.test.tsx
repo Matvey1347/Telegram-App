@@ -148,6 +148,30 @@ it("keeps the zero a sum below one starts with and names the currency next to th
   await waitFor(() => expect(submit.mock.calls[0]?.[0]).toMatchObject({ amount: 0.5 }));
 });
 
+it("accepts a decimal amount beginning with the separator", () => {
+  render(<RecordTransfer open accounts={accounts} onSubmit={vi.fn()} onClose={vi.fn()} />);
+  const amount = screen.getByRole("textbox", { name: "Amount" });
+  expect(amount).toHaveAttribute("inputmode", "decimal");
+  fireEvent.change(amount, { target: { value: "." } });
+  expect(amount).toHaveValue(".");
+  fireEvent.change(amount, { target: { value: ".5" } });
+  expect(amount).toHaveValue(".5");
+  expect(screen.getByRole("textbox", { name: "Received" })).toHaveValue("0.5");
+});
+
+it("keeps a leading decimal comma and shows the automatic receipt in Russian", () => {
+  renderPlain(<I18nProvider initialLocale="ru" preloadedCatalogs={{ common: ruCommon }}>
+    <RecordTransfer open accounts={accounts} onSubmit={vi.fn()} onClose={vi.fn()} />
+  </I18nProvider>);
+  const [sent, received] = screen.getAllByRole("textbox", { name: /Сумма|Сколько пришло/ });
+  expect(sent).toHaveAttribute("inputmode", "decimal");
+  fireEvent.change(sent, { target: { value: "," } });
+  expect(sent).toHaveValue(",");
+  fireEvent.change(sent, { target: { value: ",5" } });
+  expect(sent).toHaveValue(",5");
+  expect(received).toHaveValue("0,5");
+});
+
 it("names the currency of both sums of a transfer", () => {
   render(<RecordTransfer open accounts={[accounts[0], { ...accounts[1], currency: "UAH" }]} onSubmit={vi.fn()} onClose={vi.fn()} />);
   choose("Bank", "From account");
