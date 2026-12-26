@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { UserRound } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type {
   CrmContactDetail,
   CrmContactListItem,
@@ -102,6 +103,7 @@ function CrmContactDetailActionModal({
 }: Props & { action: Exclude<CrmContactAction, "conversations"> }) {
   const t = useContactInfoText();
   const i18n = useOptionalI18n();
+  const v2 = useIsV2();
   const actionLabel = action === "info" ? (i18n?.t("crmClients.card.info") ?? "Contact info") : crmContactActionLabels[action];
   const queryClient = useQueryClient();
   const detail = useQuery({
@@ -181,9 +183,10 @@ function CrmContactDetailActionModal({
       onClose={onClose}
       loading={update.isPending || syncTelegram.isPending}
       size={crmContactActionSizes[action]}
+      titleIcon={v2 && headerContact ? null : undefined}
       title={
         headerContact ? (
-          <span className="inline-flex min-w-0 items-center gap-2.5">
+          <span className="flex min-w-0 items-center gap-2.5">
             <TelegramEntityAvatar
               imageUrl={contactAvatarUrl(headerContact)}
               alt=""
@@ -192,9 +195,9 @@ function CrmContactDetailActionModal({
               fallback={<UserRound size={16} aria-hidden="true" />}
             />
             <span className="truncate">
-              {headerContact.displayName.replace(/^@+/, "")} ·{" "}
-              {actionLabel}
+              {headerContact.displayName.replace(/^@+/, "")}
             </span>
+            <span className="-ml-2.5 shrink-0 whitespace-pre"> · {actionLabel}</span>
           </span>
         ) : (
           actionLabel
