@@ -22,6 +22,9 @@
 .caption { display: flex; align-items: center; gap: 12px; color: var(--text-muted); margin-top: 4px; font-size: 13px; font-weight: 400; }
 /* The icon itself, without a plate: one size and one left edge for the whole list. */
 .icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; color: var(--color-neutral-300); }
+.avatar { position: relative; flex: none; }
+.avatar .icon { position: absolute; right: -5px; bottom: -5px; width: 16px; height: 16px; border-radius: 50%; background: var(--nx-paper); }
+.avatar .icon > svg { width: 14px; height: 14px; stroke-width: 2.5; }
 .icon > svg { width: 24px; height: 24px; }
 .icon[data-kind="income"] { color: var(--color-emerald-300); }
 .icon[data-kind="expense"] { color: var(--color-rose-300); }

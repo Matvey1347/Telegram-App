@@ -3,6 +3,7 @@
 import type { TelegramInviteLinkOption } from "@/lib/api";
 import { FormField } from "@/components/ui/primitives";
 import { TelegramInviteLinkSelect } from "./telegram-invite-link-select";
+import { TelegramInviteLinkCreateInline } from "./telegram-invite-link-create-inline";
 
 export function ChannelInviteLinkSelectField({
   label,
@@ -16,7 +17,11 @@ export function ChannelInviteLinkSelectField({
   onOpen,
   onChange,
   onCreate,
+  channelId,
+  onLinkCreated,
 }: {
+  channelId?: string;
+  onLinkCreated?: (link: TelegramInviteLinkOption) => void;
   label: string;
   required?: boolean;
   value: string;
@@ -41,6 +46,7 @@ export function ChannelInviteLinkSelectField({
         placeholder={placeholder}
         onCreate={onCreate}
       />
+      {channelId && <TelegramInviteLinkCreateInline channelId={channelId} onCreated={(link) => { onLinkCreated?.(link); onChange(link.id); }} />}
       {helpText ? <p className="text-xs text-neutral-500">{helpText}</p> : null}
     </FormField>
   );

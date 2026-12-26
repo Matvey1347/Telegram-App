@@ -20,7 +20,7 @@ export function CrmSalesControls({ conversationId, compact = false, menuOpen, on
   const t = useCrmSalesCopy();
   const workflow = useCrmSalesWorkflow(conversationId);
   const leads = useCrmStatusColumns().some(({ key }) => key === "LEADS");
-  const statuses = CRM_MANUAL_SALES_STATUSES.filter((status) => leads || status !== "LEADS");
+  const statuses = CRM_MANUAL_SALES_STATUSES.filter((status) => status !== "VIP" && (leads || status !== "LEADS"));
   const [modal, setModal] = useState<"status" | "schedule" | "reschedule" | "snooze" | null>(null);
   const data = workflow.data;
   const canEdit = Boolean(data?.canEdit);
@@ -28,7 +28,7 @@ export function CrmSalesControls({ conversationId, compact = false, menuOpen, on
   const reminder = data?.nextFollowUp;
   const statusControl = <div className="space-y-2">
     <span className="block text-xs text-neutral-400">{t("crmSales.salesStatus")}</span>
-    <CustomSelect ariaLabel={t("crmSales.salesStatus")} value={data?.manualStatus && (leads || data.manualStatus !== "LEADS") ? data.manualStatus : ""} searchable={false}
+    <CustomSelect ariaLabel={t("crmSales.salesStatus")} value={data?.manualStatus && statuses.some((status) => status === data.manualStatus) ? data.manualStatus : ""} searchable={false}
       className="[&_button]:min-h-11" dropdownClassName="[&_button]:min-h-11"
       disabled={!canEdit || workflow.pending} onChange={(value) => { if (canEdit && !workflow.pending) workflow.mutation.mutate({ kind: "status", input: { manualStatus: (value || null) as CrmManualSalesStatus | null } }, { onSuccess: () => setModal(null) }); }}
       options={[{ value: "", label: t("crmSales.status.automatic") }, ...statuses.map((status) => ({ value: status, label: salesStatusLabel(status, t) }))]} />

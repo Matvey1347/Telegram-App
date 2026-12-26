@@ -2,6 +2,23 @@ import { BadRequestException } from '@nestjs/common';
 import { TelegramChannelLifecycleService } from './telegram-channel-lifecycle.service';
 
 describe('TelegramChannelLifecycleService system groups', () => {
+  it('removes unattributed memberships when a channel is deleted', async () => {
+    const tx = {
+      telegramAdSalePlacement: { findFirst: jest.fn().mockResolvedValue(null) },
+      adCampaign: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
+      promo: { deleteMany: jest.fn() },
+      telegramInviteLinkMember: { deleteMany: jest.fn() },
+      telegramInviteLink: { deleteMany: jest.fn() },
+      telegramChannel: { delete: jest.fn() },
+    };
+    const service = new TelegramChannelLifecycleService(
+      { $transaction: (work: (client: typeof tx) => unknown) => work(tx) } as never,
+      {} as never, { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
+      {} as never, {} as never, { findOne: jest.fn().mockResolvedValue({ id: 'channel-1' }) } as never, {} as never,
+    );
+    await service.remove('user-1', 'channel-1');
+    expect(tx.telegramInviteLinkMember.deleteMany).toHaveBeenCalledWith({ where: { workspaceId: 'workspace-1', telegramChannelId: 'channel-1' } });
+  });
   it('prevents hard deletion from cascading advertising payment allocations', async () => {
     const tx = {
       telegramAdSalePlacement: {

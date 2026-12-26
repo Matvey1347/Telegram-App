@@ -1,6 +1,7 @@
 "use client";
 
 import { formatDateTime } from "@/lib/date-format";
+import { SYSTEM_BRAND } from "@/lib/app-brand";
 import {
   Line,
   LineChart,
@@ -11,6 +12,7 @@ import {
 } from "recharts";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import { useWindowText } from "./use-window-text";
 import {
   type InviteLinkHistoryPoint,
   type InviteLinkHistorySummary,
@@ -25,6 +27,7 @@ function formatNumber(value: unknown) {
 }
 
 function creatorLabel(link: TelegramInviteLink) {
+  if (link.creatorIsSystemBot) return "Nexeloq";
   return (
     link.creatorMember?.user.name ||
     [link.creatorFirstName, link.creatorLastName].filter(Boolean).join(" ") ||
@@ -190,10 +193,11 @@ export function InviteLinkPreviewCard({
   history?: TelegramInviteLinkHistory | null;
   showHistoryPreview?: boolean;
 }) {
+  const { say } = useWindowText();
   const joinedCount = Number(link.joinedCount || 0);
   const requestedCount = Number(link.requestedCount || 0);
-  const joinedUnknown = link.joinedObserved !== undefined && !link.joinedObserved && !link.joinedObservedAt && !link.lastSyncedAt;
-  const requestedUnknown = link.requestedObserved !== undefined && !link.requestedObserved && !link.requestedObservedAt && !link.lastSyncedAt;
+  const joinedUnknown = joinedCount === 0 && link.joinedObserved !== undefined && !link.joinedObserved && !link.joinedObservedAt && !link.lastSyncedAt;
+  const requestedUnknown = requestedCount === 0 && link.requestedObserved !== undefined && !link.requestedObserved && !link.requestedObservedAt && !link.lastSyncedAt;
   const showJoined = joinedCount > 0 || joinedUnknown || link.joinedObserved === false;
   const showRequested = requestedCount > 0 || requestedUnknown || link.requestedObserved === false;
   const showSingleZero = !showJoined && !showRequested;
@@ -222,7 +226,7 @@ export function InviteLinkPreviewCard({
             ) : null}
           </div>
           <div className="mt-1.5 flex items-center gap-2.5">
-            {link.creatorMember ? (
+            {link.creatorMember && !link.creatorIsSystemBot ? (
               <IconAvatar
                 icon={link.creatorMember.avatarPresentation}
                 label={link.creatorMember.user.name}
@@ -230,8 +234,8 @@ export function InviteLinkPreviewCard({
               />
             ) : (
               <TelegramEntityAvatar
-                imageUrl={link.creatorPhotoUrl ?? undefined}
-                kind="person"
+                imageUrl={link.creatorPhotoUrl ?? (link.creatorIsSystemBot ? SYSTEM_BRAND.v2Mark : undefined)}
+                kind={link.creatorIsSystemBot ? "bot" : "person"}
                 alt={
                   link.creatorFirstName ||
                   link.creatorUsername ||
@@ -287,7 +291,7 @@ export function InviteLinkPreviewCard({
                   <p className="text-base font-semibold leading-none">
                     {joinedUnknown ? "—" : formatNumber(joinedCount)}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">joined{link.joinedObserved === false && !joinedUnknown ? " (last known)" : ""}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">joined{link.joinedObserved === false && !joinedUnknown ? ` (${say("channelWindows.inviteUnconfirmed")})` : ""}</p>
                 </div>
               ) : null}
               {showRequested ? (
@@ -296,7 +300,7 @@ export function InviteLinkPreviewCard({
                     {requestedUnknown ? "—" : formatNumber(requestedCount)}
                   </p>
                   <p className="mt-0.5 whitespace-nowrap text-[11px] text-slate-400">
-                    pending requests{link.requestedObserved === false && !requestedUnknown ? " (last known)" : ""}
+                    pending requests{link.requestedObserved === false && !requestedUnknown ? ` (${say("channelWindows.inviteUnconfirmed")})` : ""}
                   </p>
                 </div>
               ) : null}

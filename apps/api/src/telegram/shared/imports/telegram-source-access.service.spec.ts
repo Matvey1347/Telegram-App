@@ -6,6 +6,20 @@ import {
 } from '@api/telegram/shared/imports/telegram-source-access.service';
 
 describe('TelegramSourceAccessService publishing capabilities', () => {
+  it('updates bot access only for changed permissions or an expired freshness timestamp', async () => {
+    const now = new Date('2026-12-26T10:00:00Z');
+    const permissions = { canPostMessages: true, canEditMessages: false, canDeleteMessages: false, canInviteUsers: true, canManageInviteLinks: true, canViewStats: false };
+    const findUnique = jest.fn().mockResolvedValue({ role: 'ADMIN', ...permissions, lastCheckedAt: now });
+    const upsert = jest.fn().mockResolvedValue({});
+    const service = new TelegramSourceAccessService({ telegramChannelSourceAccess: { findUnique, upsert } } as never);
+    const input = { workspaceId: 'w', channelId: 'c', sourceId: TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID, sourceType: TelegramSourceType.BOT, role: 'ADMIN', permissions, rawPermissions: {} } as const;
+    await service.upsertAccessIfChanged(input, now);
+    expect(upsert).not.toHaveBeenCalled();
+    await service.upsertAccessIfChanged({ ...input, permissions: { ...permissions, canInviteUsers: false } }, now);
+    expect(upsert).toHaveBeenCalledTimes(1);
+    await service.upsertAccessIfChanged(input, new Date(now.getTime() + 31 * 60_000));
+    expect(upsert).toHaveBeenCalledTimes(2);
+  });
   it('keeps the built-in production bot available for advertising posts with inline buttons', async () => {
     const prisma = {
       telegramChannelSourceAccess: {

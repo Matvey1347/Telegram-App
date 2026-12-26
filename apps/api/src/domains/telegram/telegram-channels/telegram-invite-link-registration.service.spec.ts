@@ -80,6 +80,10 @@ describe('TelegramInviteLinkRegistrationService', () => {
     const inviteCreator = {
       create: jest.fn().mockResolvedValue(overrides?.remote ?? remote),
     };
+    const botInviteCreator = {
+      create: jest.fn().mockResolvedValue({ ...remote, creatorFirstName: 'Nexeloq' }),
+      account: jest.fn().mockResolvedValue(null),
+    };
     const sourceAccess = {
       scoreSource: jest.fn().mockReturnValue(0),
       sourcesForChannel: jest.fn().mockResolvedValue([
@@ -100,6 +104,7 @@ describe('TelegramInviteLinkRegistrationService', () => {
         attribution as never,
         inviteSync as never,
         sourceAccess as never,
+        botInviteCreator as never,
       ),
       prisma,
       access,
@@ -107,8 +112,50 @@ describe('TelegramInviteLinkRegistrationService', () => {
       inviteCreator,
       inviteSync,
       sourceAccess,
+      botInviteCreator,
     };
   }
+
+  it('creates and persists the link with Nexeloq when the system bot is selected', async () => {
+    const { service, botInviteCreator, inviteCreator, inviteSync } = createService();
+    const result = await service.create('user-1', 'channel-1', {
+      title: 'Bot invite', mtprotoAccountId: 'system-bot-production', requestNeeded: true,
+    });
+    expect(botInviteCreator.create).toHaveBeenCalledWith('workspace-1', channel, expect.objectContaining({ title: 'Bot invite' }));
+    expect(inviteCreator.create).not.toHaveBeenCalled();
+    expect(inviteSync.persistInviteLinkFromRemote).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceId: 'workspace-1', channelId: 'channel-1', link: expect.objectContaining({ creatorFirstName: 'Nexeloq' }),
+    }));
+    expect(result.creatorFirstName).toBe('Nexeloq');
+  });
+
+  it('includes Nexeloq and its permission state in available creators', async () => {
+    const { service, botInviteCreator } = createService();
+    botInviteCreator.account.mockResolvedValue({ sourceId: 'system-bot-production', displayName: 'Nexeloq', avatarUrl: null, role: 'ADMIN', canCreate: false, unavailableReason: 'Grant permission' });
+    await expect(service.accounts('user-1', 'channel-1', true)).resolves.toEqual([
+      expect.objectContaining({ sourceId: 'system-bot-production', canCreate: false }),
+    ]);
+    await expect(service.accounts('user-1', 'channel-1')).resolves.toEqual([]);
+  });
+
+  it('does not use the system bot as an MTProto reader when registering an existing link', async () => {
+    const { service, sourceAccess, botInviteCreator, access, mtproto } = createService();
+    sourceAccess.sourcesForChannel.mockResolvedValue([]);
+    botInviteCreator.account.mockResolvedValue({ sourceId: 'system-bot-production', displayName: 'Nexeloq', avatarUrl: null, role: 'ADMIN', canCreate: true });
+    await expect(service.register('user-1', 'channel-1', 'https://t.me/+valid')).rejects.toThrow(/Connect the channel owner/);
+    expect(access.connectedAccount).not.toHaveBeenCalled();
+    expect(mtproto.getChannelInviteLink).not.toHaveBeenCalled();
+  });
+
+  it('keeps a partial MTProto reading without attempting the bot as a reader', async () => {
+    const { service, prisma, botInviteCreator, access, mtproto } = createService();
+    prisma.telegramInviteLink.findMany.mockResolvedValue([{ url: remote.url, name: remote.title, creatorTelegramUserId: '42' }]);
+    botInviteCreator.account.mockResolvedValue({ sourceId: 'system-bot-production', displayName: 'Nexeloq', avatarUrl: null, role: 'ADMIN', canCreate: true });
+    mtproto.getChannelInviteLink.mockResolvedValue({ ...remote, usageObserved: false });
+    await expect(service.register('user-1', 'channel-1', remote.url)).resolves.toMatchObject({ currentJoinedCount: null });
+    expect(access.connectedAccount).toHaveBeenCalledTimes(1);
+    expect(access.connectedAccount).not.toHaveBeenCalledWith('workspace-1', 'channel-1', 'system-bot-production');
+  });
 
   it('offers the verified new owner and excludes old and mismatched accounts', async () => {
     const { service, prisma, access, mtproto } = createService();
@@ -367,6 +414,7 @@ describe('TelegramInviteLinkRegistrationService', () => {
       name: 'Legacy link',
       url: 'https://t.me/+valid',
       creatorTelegramUserId: '42',
+      creatorIsSystemBot: false,
       creatorUsername: 'owner',
       creatorFirstName: 'Owner',
       creatorLastName: null,

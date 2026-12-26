@@ -350,6 +350,15 @@ describe('validateFinanceImportDocument', () => {
     );
   });
 
+  it('accepts a historical payment on the account used before the subscription changed', () => {
+    const document = completeDocument();
+    document.data.transactions!.push({
+      ref: 'subscription-history', accountRef: 'cash', recurringPaymentRef: 'subscription',
+      type: 'EXPENSE', amount: '190', occurredAt: '2026-09-05T09:00:00.000Z',
+    });
+    expect(validateFinanceImportDocument(document)).toEqual(document);
+  });
+
   it('accepts subscription history links and rejects a non-expense history row', () => {
     const valid = completeDocument();
     valid.data.transactions!.push({
