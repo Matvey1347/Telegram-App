@@ -26,6 +26,25 @@ function setup() {
 }
 
 describe("useCrmConversationStatus", () => {
+  it("asks for a choice on a shared contact and cancels without a second write", async () => {
+    const request = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockRejectedValue({ response: { status: 409, data: { code: "CRM_SHARED_CONTACT", details: { peerCount: 3, peerVersion: "a,b,c" } } } });
+    const { result } = setup();
+    act(() => result.current.mutate("LEADS"));
+    await waitFor(() => expect(result.current.sharedChoice?.peerCount).toBe(3));
+    act(() => result.current.cancelSharedChoice());
+    expect(result.current.sharedChoice).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it.each(["PERSON", "ALL"] as const)("sends the confirmed %s choice with the observed membership", async (choice) => {
+    const request = vi.spyOn(crmSalesWorkflowApi, "setStatus")
+      .mockRejectedValueOnce({ response: { status: 409, data: { code: "CRM_SHARED_CONTACT", details: { peerCount: 3, peerVersion: "a,b,c" } } } })
+      .mockResolvedValueOnce({ conversationId: "a", contactId: null, manualStatus: "LEADS", attentionStatus: null } as never);
+    const { result } = setup();
+    act(() => result.current.mutate("LEADS"));
+    await waitFor(() => expect(result.current.sharedChoice?.peerCount).toBe(3));
+    act(() => result.current.confirmSharedChoice(choice));
+    await waitFor(() => expect(request).toHaveBeenLastCalledWith("a", { manualStatus: "LEADS", sharedChoice: choice, peerVersion: "a,b,c" }));
+  });
   it("shows the new status before the server answers", async () => {
     let finish!: (value: never) => void;
     vi.spyOn(crmSalesWorkflowApi, "setStatus").mockReturnValue(new Promise((resolve) => { finish = resolve as never; }));

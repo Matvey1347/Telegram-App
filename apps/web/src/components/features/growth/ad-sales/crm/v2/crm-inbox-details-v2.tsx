@@ -15,6 +15,7 @@ import { clientChannelsKey, failureOf } from "../crm-client-link-text";
 import { CrmClientLinks } from "../crm-client-links";
 import { CrmContactTagsEditor } from "../crm-contact-tags-editor";
 import { CrmInboxPurchases } from "../crm-inbox-purchases";
+import { CrmSharedStatusDialog } from "../crm-shared-status-dialog";
 import { useCrmSalesCopy } from "../crm-sales-copy";
 import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "../crm-tag-presentation";
 import { useCreateCrmClient } from "../use-create-crm-client";
@@ -97,10 +98,10 @@ function StatusRow({ conversationId, contact, item, canEdit }: { conversationId:
   const [open, setOpen] = useState(false);
   // While the server answers, the chosen status is shown even if the chat has already left the open list.
   const current = statusColumn(columns, move.isPending ? move.variables ?? "UNCLASSIFIED" : item?.clientStatus ?? deriveCrmBoardStatus(contact))!;
-  return <Row label={t("crmDetails.status")} open={open} onToggle={canEdit ? () => setOpen(!open) : undefined}
+  return <><Row label={t("crmDetails.status")} open={open} onToggle={canEdit ? () => setOpen(!open) : undefined}
     value={<>
       <span className="flex items-center gap-1.5"><current.Icon size={15} aria-hidden className={current.iconClass} />{t(`crmClients.status.${current.key}`)}</span>
-      {move.isError && <span role="alert" className="block text-xs text-rose-300">{t("crmDetails.statusFailed")}</span>}
+      {move.isError && !move.sharedChoice && <span role="alert" className="block text-xs text-rose-300">{t("crmDetails.statusFailed")}</span>}
     </>}>
     <div className="grid gap-0.5">
       {crmBulkStatuses.filter(({ key }) => columns.some((column) => column.key === key)).map(({ key, manualStatus, Icon, iconClass }) => <button key={key} type="button"
@@ -108,7 +109,8 @@ function StatusRow({ conversationId, contact, item, canEdit }: { conversationId:
         className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-left hover:bg-neutral-800 aria-pressed:bg-neutral-800 aria-pressed:font-medium lg:min-h-8">
         <Icon size={15} aria-hidden className={iconClass} />{t(`crmClients.status.${key}`)}</button>)}
     </div>
-  </Row>;
+  </Row><CrmSharedStatusDialog count={move.sharedChoice?.peerCount ?? null} pending={move.isPending} error={move.sharedChoiceError}
+    onClose={move.cancelSharedChoice} onChoose={move.confirmSharedChoice} /></>;
 }
 
 function TagsRow({ conversationId, contact, canEdit }: { conversationId: string; contact: CrmContactDetail; canEdit: boolean }) {

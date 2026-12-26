@@ -68,7 +68,7 @@ export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = 
     : undefined;
   return (
     <>
-      {move.isError && <ErrorState text={t("crmClients.status.moveFailed")} />}
+      {move.isError && <ErrorState text={t((move.error as { response?: { data?: { code?: string } } })?.response?.data?.code === "CRM_SHARED_CONTACT" ? "crmDetails.sharedBoardBlocked" : "crmClients.status.moveFailed")} />}
       {view === "cards" ? <div data-crm-list className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {contacts.map((contact) => <div key={contact.id}>{renderCard(contact, requestMove(contact))}</div>)}
       </div> : <div className="grid snap-x auto-cols-[min(85vw,19rem)] grid-flow-col gap-3 overflow-x-auto pb-3">

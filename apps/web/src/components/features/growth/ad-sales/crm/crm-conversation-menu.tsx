@@ -16,6 +16,7 @@ import { useCrmSalesCopy } from "./crm-sales-copy";
 import { CrmMoveStatusMenu } from "./crm-move-status-menu";
 import { useCrmConversationArchive } from "./use-crm-conversation-archive";
 import { useCrmConversationStatus } from "./use-crm-conversation-status";
+import { CrmSharedStatusDialog } from "./crm-shared-status-dialog";
 
 const muteOptions = [
   { seconds: 3600, label: "На 1 час" },
@@ -85,8 +86,8 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   const muted = ((settings.data ? settings.data.muteUntil : muteUntil) ?? 0) > openedAt / 1000;
   const left = Math.max(8, Math.min(point.x, window.innerWidth - 264));
   const top = Math.max(8, Math.min(point.y, window.innerHeight - Math.min(360, window.innerHeight * 0.7) - 8));
-  return createPortal(<div className="fixed z-[70]" style={{ left, top }}>
-    <ActionMenu label="Действия с чатом" open hideTrigger onOpenChange={(open) => { if (!open) onDismiss(); }}
+  return createPortal(<>{!move.sharedChoice && <div className="fixed z-[70]" style={{ left, top }}>
+    <ActionMenu label="Действия с чатом" open hideTrigger onOpenChange={(open) => { if (!open && !move.sharedChoice) onDismiss(); }}
       menuClassName="absolute left-0 top-0 z-[70] max-h-[70dvh] w-64 max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-900 p-1.5 shadow-xl">
       <div onClick={(event) => event.stopPropagation()}>
         <ActionMenuItem icon={<CheckCheck size={16} />} disabled={!canEdit || markRead.isPending} onClick={() => markRead.mutate()}>Отметить прочитанным</ActionMenuItem>
@@ -117,10 +118,11 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
           {t("crmThread.deleteConversation")}
         </ActionMenuItem>}
         {archive.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось изменить архив чата.</p>}
-        {move.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось изменить статус.</p>}
+        {move.isError && !move.sharedChoice && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось изменить статус.</p>}
         {markRead.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось отметить чат прочитанным в Telegram.</p>}
         {notifications.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Telegram не подтвердил изменение уведомлений.</p>}
       </div>
     </ActionMenu>
-  </div>, document.body);
+  </div>}<CrmSharedStatusDialog count={move.sharedChoice?.peerCount ?? null} pending={move.isPending} error={move.sharedChoiceError}
+    onClose={move.cancelSharedChoice} onChoose={move.confirmSharedChoice} /></>, document.body);
 }

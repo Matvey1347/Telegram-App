@@ -37,6 +37,7 @@ function setup(manualStatus: CrmManualSalesStatus | null = null, own = false) {
     id: 'conversation-current',
     workspaceId: 'workspace-current',
     contactId: contact.id,
+    telegramCrmPeerId: 'peer-a',
     state: 'ACTIVE',
     manualSalesStatus: null as CrmManualSalesStatus | null,
     lastInboundAt: now,
@@ -44,12 +45,16 @@ function setup(manualStatus: CrmManualSalesStatus | null = null, own = false) {
     contact,
   };
   const prisma = {
+    telegramCrmPeer: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
     telegramCrmConversation: {
       findFirst: jest.fn().mockResolvedValue(row),
       update: jest.fn(async ({ data }) => Object.assign(row, data)),
+      updateMany: jest.fn(),
     },
     telegramAdvertiser: {
       findFirst: jest.fn().mockResolvedValue(contact),
+      create: jest.fn(),
+      updateMany: jest.fn(),
       update: jest
         .fn()
         .mockImplementation(
@@ -61,6 +66,8 @@ function setup(manualStatus: CrmManualSalesStatus | null = null, own = false) {
         ),
     },
     telegramAdvertiserActivity: { create: jest.fn().mockResolvedValue({}) },
+    telegramAdvertiserTagAssignment: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() },
+    telegramAdvertiserContact: { updateMany: jest.fn() },
     $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
   };
@@ -233,6 +240,47 @@ describe('TelegramCrmSalesWorkflowService', () => {
     await expect(service.setStatus('user-current', row.id, { manualStatus: 'INTERESTED' }))
       .rejects.toThrow('Restore the conversation before changing its status');
     expect(prisma.telegramAdvertiser.update).not.toHaveBeenCalled();
+  });
+
+  it('requires an explicit choice before changing a shared contact status', async () => {
+    const { service, prisma, row } = setup();
+    prisma.telegramCrmPeer.findMany.mockResolvedValue([{ id: 'peer-a' }, { id: 'peer-b' }, { id: 'peer-c' }]);
+    await expect(service.setStatus('user-current', row.id, { manualStatus: 'LEADS' })).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.telegramAdvertiser.update).not.toHaveBeenCalled();
+  });
+
+  it('updates all peers only after an explicit choice and rejects a stale choice', async () => {
+    const { service, prisma, row } = setup();
+    prisma.telegramCrmPeer.findMany.mockResolvedValue([{ id: 'peer-a' }, { id: 'peer-b' }, { id: 'peer-c' }]);
+    await expect(service.setStatus('user-current', row.id, { manualStatus: 'LEADS', sharedChoice: 'ALL', peerVersion: 'peer-a,peer-b' } as never)).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.telegramAdvertiser.update).not.toHaveBeenCalled();
+    await service.setStatus('user-current', row.id, { manualStatus: 'LEADS', sharedChoice: 'ALL', peerVersion: 'peer-a,peer-b,peer-c' } as never);
+    expect(prisma.telegramAdvertiser.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ manualSalesStatus: 'LEADS' }) }));
+  });
+
+  it('updates a client with several conversations for the same peer without splitting it', async () => {
+    const { service, prisma, row } = setup();
+    prisma.telegramCrmPeer.findMany.mockResolvedValue([{ id: 'peer-a' }]);
+    await service.setStatus('user-current', row.id, { manualStatus: 'LEADS' });
+    expect(prisma.telegramAdvertiser.create).not.toHaveBeenCalled();
+    expect(prisma.telegramAdvertiser.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves one selected peer and its dialogs to a new contact, copying tags and leaving the old status intact', async () => {
+    const { service, prisma, row, contact } = setup('INTERESTED');
+    prisma.telegramCrmPeer.findMany.mockResolvedValue([
+      { id: 'peer-a', telegramUserId: '1', username: 'one', firstName: 'Example', lastName: null, photoUrl: null },
+      { id: 'peer-b', telegramUserId: '2', username: 'two', firstName: 'Example', lastName: null, photoUrl: null },
+      { id: 'peer-c', telegramUserId: '3', username: 'three', firstName: 'Example', lastName: null, photoUrl: null },
+    ]);
+    prisma.telegramAdvertiser.create.mockResolvedValue({ ...contact, id: 'new-contact', manualSalesStatus: 'LEADS', salesStatusChangedAt: now });
+    prisma.telegramAdvertiserTagAssignment.findMany.mockResolvedValue([{ tagId: 'tag-1' }]);
+    await service.setStatus('user-current', row.id, { manualStatus: 'LEADS', sharedChoice: 'PERSON', peerVersion: 'peer-a,peer-b,peer-c' } as never);
+    expect(prisma.telegramAdvertiser.update).not.toHaveBeenCalled();
+    expect(contact.manualSalesStatus).toBe('INTERESTED');
+    expect(prisma.telegramCrmPeer.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'peer-a', contactId: contact.id }), data: { contactId: 'new-contact' } }));
+    expect(prisma.telegramCrmConversation.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ telegramCrmPeerId: 'peer-a', contactId: contact.id }), data: { contactId: 'new-contact' } }));
+    expect(prisma.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith(expect.objectContaining({ data: [expect.objectContaining({ tagId: 'tag-1', advertiserId: 'new-contact' })] }));
   });
 
   it('writes one meaningful manual decision and event with exact workspace ownership', async () => {
