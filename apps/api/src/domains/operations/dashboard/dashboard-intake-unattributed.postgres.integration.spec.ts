@@ -35,16 +35,24 @@ integration('intake with an unattributed admission in PostgreSQL', () => {
           leftAt: new Date('2026-12-26T02:00:00Z'),
         },
       });
-      await db.telegramInviteLinkMember.create({ data: {
-        workspaceId: workspace.id, telegramChannelId: channel.id, inviteLinkId: null,
-        joinSource: 'link', telegramUserId: '10123', joinEventId: 10123n,
-        joinedAt: new Date('2026-12-26T01:00:00Z'), leftAt: null,
-      } });
-      await db.telegramInviteLinkMember.create({ data: {
-        workspaceId: workspace.id, telegramChannelId: channel.id, inviteLinkId: null,
-        joinSource: 'public', telegramUserId: '10124', joinEventId: 10124n,
-        joinedAt: new Date('2026-12-26T01:00:00Z'), leftAt: new Date('2026-12-26T02:00:00Z'),
-      } });
+      for (const [id, source] of [
+        [10123, 'link'],
+        [10124, 'public'],
+        [10125, null],
+      ] as const) {
+        await db.telegramInviteLinkMember.create({
+          data: {
+            workspaceId: workspace.id,
+            telegramChannelId: channel.id,
+            inviteLinkId: null,
+            joinSource: source,
+            telegramUserId: String(id),
+            joinEventId: BigInt(id),
+            joinedAt: new Date('2026-12-26T01:00:00Z'),
+            leftAt: source === 'public' ? new Date('2026-12-26T02:00:00Z') : null,
+          },
+        });
+      }
       const result = await readIntakeTest(
         db as never,
         workspace.id,
