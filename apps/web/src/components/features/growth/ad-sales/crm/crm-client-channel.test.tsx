@@ -165,4 +165,22 @@ describe("the client's channels", () => {
     press("Restore Gone");
     await waitFor(() => expect(api.restoreAdvertiserChannel).toHaveBeenCalledWith("client-1", "gone"));
   });
+
+  it("puts the name from the invite page into the field, never over a typed one", async () => {
+    const refuse = (suggestedTitle: string | null) => ({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED", params: { suggestedTitle } } } });
+    api.createAdvertiserChannel.mockRejectedValueOnce(refuse("<b>Books</b>")).mockRejectedValueOnce(refuse(null)).mockRejectedValueOnce(refuse("Third"));
+    show();
+    await screen.findByText("Cooking");
+    type("Link to the channel", "t.me/+first");
+    press("Add channel");
+    expect(await screen.findByLabelText("Channel name")).toHaveValue("<b>Books</b>");
+    // Another link: the suggestion for the first one goes away.
+    type("Link to the channel", "t.me/+second");
+    press("Add channel");
+    expect(await screen.findByLabelText("Channel name")).toHaveValue("");
+    type("Channel name", "Mine");
+    type("Link to the channel", "t.me/+third");
+    press("Add channel");
+    expect(await screen.findByLabelText("Channel name")).toHaveValue("Mine");
+  });
 });

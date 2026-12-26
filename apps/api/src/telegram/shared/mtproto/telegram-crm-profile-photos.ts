@@ -8,6 +8,19 @@ const DOWNLOAD_CONCURRENCY = 4;
 const PHOTO_TIMEOUT_MS = 2400;
 const FAILURE_TTL_MS = 5 * 60_000;
 
+/** A small avatar kept in the row itself. Unreadable or oversized bytes are "no photo". */
+export async function telegramAvatarDataUrl(bytes: Buffer) {
+  if (!bytes.length || bytes.length > 256 * 1024) return undefined;
+  const image = await sharp(bytes, { limitInputPixels: 1024 * 1024 })
+    .rotate()
+    .resize(96, 96, { fit: 'cover', withoutEnlargement: true })
+    .webp({ quality: 78 })
+    .toBuffer()
+    .catch(() => undefined);
+  if (!image || image.length > 6 * 1024) return undefined;
+  return `data:image/webp;base64,${image.toString('base64')}`;
+}
+
 export class TelegramCrmProfilePhotos {
   private readonly cache = new Map<
     string,
@@ -123,16 +136,6 @@ export class TelegramCrmProfilePhotos {
       }),
       { dcId: photo.dcId, signal, requestTimeout: 2000 },
     );
-    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 256 * 1024)
-      return undefined;
-    // Unreadable bytes are "no photo"; only the Telegram request itself may fail.
-    const image = await sharp(bytes, { limitInputPixels: 1024 * 1024 })
-      .rotate()
-      .resize(96, 96, { fit: 'cover', withoutEnlargement: true })
-      .webp({ quality: 78 })
-      .toBuffer()
-      .catch(() => undefined);
-    if (!image || image.length > 6 * 1024) return undefined;
-    return `data:image/webp;base64,${image.toString('base64')}`;
+    return Buffer.isBuffer(bytes) ? telegramAvatarDataUrl(bytes) : undefined;
   }
 }
