@@ -21,6 +21,7 @@ import newSale from "./new-sale";
 import postChoice from "./post-choice";
 
 const common = {
+  "common.selectAnotherDate": "Select another date",
   ...agents,
   ...newSale,
   ...postChoice,
