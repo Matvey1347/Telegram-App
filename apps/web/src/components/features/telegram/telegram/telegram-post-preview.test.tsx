@@ -71,6 +71,7 @@ describe("TelegramPostPreview", () => {
     );
     const messages = container.querySelectorAll(".telegram-message");
     expect(messages.length).toBeGreaterThan(1);
+    expect(container.querySelector(".telegram-message-forward")).toBeNull();
     const button = screen.getByRole("button", { name: "Open" });
     expect(messages[messages.length - 1]).toContainElement(button);
     expect(button.closest(".telegram-message-bubble")).toBeNull();

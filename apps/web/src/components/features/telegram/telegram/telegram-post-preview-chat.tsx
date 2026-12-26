@@ -1,6 +1,5 @@
 "use client";
 
-import { Forward } from "lucide-react";
 import type { ReactNode } from "react";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
 import { useI18n } from "@/providers/i18n-provider";
@@ -64,9 +63,6 @@ export function TelegramPreviewMessage({
       <div className="telegram-message-shell">
         <div className="telegram-message-bubble">{children}</div>
       </div>
-      <span className="telegram-message-forward" aria-hidden="true">
-        <Forward size={17} />
-      </span>
       {below}
     </div>
   );

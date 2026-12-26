@@ -160,8 +160,8 @@ export function PromoCard({
   ) : null;
 
   const header = (
-    <div className="flex items-start gap-1.5">
-      <div className="telegram-preview-header flex min-w-0 max-w-full items-center gap-2 rounded-2xl py-1 pl-1 pr-3">
+    <div className="telegram-preview-header flex w-full items-center gap-1.5 rounded-2xl p-1">
+      <div className="flex min-w-0 flex-1 items-center gap-2 pr-2">
         {owner ? (
           <span className="shrink-0" title={owner.name}>
             <TelegramEntityAvatar
@@ -182,11 +182,7 @@ export function PromoCard({
           {promo.title}
         </p>
       </div>
-      {hasMenu ? (
-        <div className="telegram-preview-header ml-auto shrink-0 rounded-full">
-          {menu}
-        </div>
-      ) : null}
+      {menu ? <div className="shrink-0">{menu}</div> : null}
     </div>
   );
 
