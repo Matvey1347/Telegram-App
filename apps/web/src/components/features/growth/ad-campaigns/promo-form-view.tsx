@@ -141,7 +141,7 @@ export function PromoFormView(props: {
         ) : null}
         {!p.botAds ? (
           <>
-            <div className="grid gap-3">
+            <div className={leads ? "grid gap-3 sm:grid-cols-2 sm:items-start" : "grid gap-3"}>
               {v2 && (p.isClient || p.isLeads) ? (
                 <FormField
                   label={
@@ -215,7 +215,6 @@ export function PromoFormView(props: {
                 <PromoLeadTypesField
                   value={p.leadTypes}
                   onChange={p.onLeadTypesChange}
-                  pinned={Boolean(p.client)}
                 />
               ) : null}
             </div>
