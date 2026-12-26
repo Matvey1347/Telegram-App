@@ -659,6 +659,30 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('refuses to send a sale again with a post the saved one does not have', async () => {
+    const { service, prisma, salesService } = setup();
+    const dto = checkoutDto();
+    prisma.telegramAdSale.findFirst.mockResolvedValue({ id: 'sale-1' });
+    const saved = {
+      id: 'sale-1',
+      status: 'RESERVED',
+      settlementCurrency: dto.settlementCurrency,
+      placements: dto.placements.map((item) => ({ ...item, telegramPostId: null })),
+      payments: [{ ...dto.payment, notes: null, status: 'ACTIVE' }],
+    };
+    salesService.getSale.mockResolvedValue(saved);
+    // The first request went out without a post and its answer was lost.
+    const chosen = dto.placements.map((item, index) => index ? item : { ...item, telegramPostId: 'post-1' });
+    await expect(service.create('user-1', { ...dto, placements: chosen })).rejects.toMatchObject({
+      response: { code: 'AD_SALE_SAVED_WITHOUT_THIS_POST' },
+    });
+    // The same sale sent again is still the saved one.
+    await expect(
+      service.create('user-1', { ...dto, placements: dto.placements.map((item) => ({ ...item, telegramPostId: null })) }),
+    ).resolves.toBe(saved);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('allocates exact decimal remainders without rounding up over the receipt', async () => {
     const { service, tx } = setup();
     const dto = checkoutDto();

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { CrmAdSaleLauncher } from "./crm-ad-sale-launcher";
 
 const checkout = vi.hoisted(() => vi.fn());
@@ -36,11 +37,11 @@ vi.mock("../ad-sales-checkout-dialogs", () => ({
 
 beforeEach(() => { checkout.mockReset(); sessionStorage.clear(); localStorage.removeItem("selected-workspace-id"); });
 
-function renderLauncher() {
+function renderLauncher(locale: "en" | "ru" = "en") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(client, "invalidateQueries").mockImplementation(() => new Promise(() => {}));
   const onClose = vi.fn();
-  const view = render(<QueryClientProvider client={client}><CrmAdSaleLauncher open onClose={onClose} /></QueryClientProvider>);
+  const view = render(<I18nProvider initialLocale={locale}><QueryClientProvider client={client}><CrmAdSaleLauncher open onClose={onClose} /></QueryClientProvider></I18nProvider>);
   return { client, onClose, unmount: view.unmount };
 }
 
@@ -81,4 +82,17 @@ it("reuses the uncertain attempt after remount and clears it on success", async 
   await waitFor(() => expect(second.onClose).toHaveBeenCalledOnce());
   expect(checkout.mock.calls[1][0].payment.idempotencyKey).toBe(key);
   expect(sessionStorage.getItem("telegram-ad-sale:checkout-attempt:default")).toBeNull();
+});
+
+it.each([
+  ["ru", "Сделка уже сохранена без этого поста, откройте её и добавьте пост."],
+  ["en", "The deal is already saved without this post. Open it and add the post."],
+] as const)("says that the deal is saved without the chosen post, and keeps its key: %s", async (locale, text) => {
+  checkout.mockRejectedValue(Object.assign(new Error("server text"), { code: "AD_SALE_SAVED_WITHOUT_THIS_POST" }));
+  const { onClose } = renderLauncher(locale);
+  fireEvent.click(await screen.findByRole("button", { name: "Create sale" }));
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+  // With a new key the next try would make a second deal.
+  expect(sessionStorage.getItem("telegram-ad-sale:checkout-attempt:default")).toBe(checkout.mock.calls[0][0].payment.idempotencyKey);
 });

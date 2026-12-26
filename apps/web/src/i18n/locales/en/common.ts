@@ -69,6 +69,7 @@ const common = {
   "adSale.statsLeadDeals": "Lead deals",
   "adSale.statsAdPlacements": "Ad placements",
   "adSale.uncertain": "The sale may have been created. Check the sales list.",
+  "adSale.savedWithoutPost": "The deal is already saved without this post. Open it and add the post.",
   "adSale.viewSales": "View sales",
   "adSale.differentSaleNotice": "Only start a different sale here. The earlier sale may still be processing.",
   "adSale.differentSale": "Start a different sale",

@@ -90,6 +90,22 @@ export async function findCheckoutReplayId(
   return payment?.telegramAdSaleId ?? null;
 }
 
+/** The post the request names is the one the saved placement has. A written one is only made after
+ * the sale is saved, so a repeat may still have to make it. A request without a post says nothing:
+ * the post may have been linked since. */
+function samePost(
+  saved: TelegramAdSale['placements'][number],
+  requested: CheckoutIntent['placements'][number],
+): boolean {
+  if (requested.telegramPostId)
+    return saved.telegramPostId === requested.telegramPostId;
+  return !(
+    requested.managedPostDraft &&
+    saved.telegramPostId &&
+    !saved.managedPostId
+  );
+}
+
 export function assertCheckoutReplayMatches(
   sale: TelegramAdSale,
   dto: CheckoutIntent,
@@ -101,13 +117,17 @@ export function assertCheckoutReplayMatches(
   const legacyPrices = checkoutAgreedPrices(dto, {
     enforceMinimumShare: false,
   });
-  const placementsMatchPrices = (expected: number[]): boolean => {
+  const placementsMatchPrices = (
+    expected: number[],
+    withPosts: boolean,
+  ): boolean => {
     const remaining = [...sale.placements];
     return (
       dto.placements.length === remaining.length &&
       dto.placements.every((requested, index) => {
         const match = remaining.findIndex(
           (saved) =>
+            (!withPosts || samePost(saved, requested)) &&
             saved.telegramChannelId === requested.telegramChannelId &&
             new Date(saved.scheduledAt).getTime() ===
               new Date(requested.scheduledAt).getTime() &&
@@ -138,8 +158,9 @@ export function assertCheckoutReplayMatches(
     );
   };
   // One whole allocation variant must match, never a per-placement mix.
-  const placementsMatch =
-    placementsMatchPrices(prices) || placementsMatchPrices(legacyPrices);
+  const placementsMatch = (withPosts: boolean) =>
+    placementsMatchPrices(prices, withPosts) ||
+    placementsMatchPrices(legacyPrices, withPosts);
   const payments = sale.payments ?? [];
   const existing = payments.find((payment) => payment.idempotencyKey === key);
   const paymentMatches = dto.payment
@@ -159,11 +180,18 @@ export function assertCheckoutReplayMatches(
       (dto.externalChannelOwner?.trim() || null) ||
     (dto.advertiserId && sale.advertiserId !== dto.advertiserId) ||
     sale.status === 'CANCELLED' ||
-    !placementsMatch ||
+    !placementsMatch(false) ||
     !paymentMatches
   ) {
     throw new ConflictException(
       'Checkout idempotency key already belongs to a different or edited sale. Reload the existing deal.',
     );
+  }
+  if (!placementsMatch(true)) {
+    throw new ConflictException({
+      code: 'AD_SALE_SAVED_WITHOUT_THIS_POST',
+      message:
+        'The deal is already saved without this post. Open it and add the post.',
+    });
   }
 }

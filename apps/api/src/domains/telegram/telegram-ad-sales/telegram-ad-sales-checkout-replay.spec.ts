@@ -125,7 +125,7 @@ describe('checkout replay price allocation (#342)', () => {
     ['a deal without a choice and without a post', { postPlan: null }, { postPlan: 'LATER' }, false],
     ['a managed post linked meanwhile', { postPlan: null, managedPostId: 'post' }, { postPlan: 'LATER' }, true],
     ['a published post linked meanwhile', { postPlan: null, telegramPostId: 'post' }, { postPlan: 'LATER' }, true],
-    ['a choice sent together with a post', { postPlan: null }, { postPlan: 'LATER', telegramPostId: 'post' }, true],
+    ['a choice sent together with a post', { postPlan: null, telegramPostId: 'post' }, { postPlan: 'LATER', telegramPostId: 'post' }, true],
     ['an older client that does not send it', { postPlan: 'LATER' }, {}, true],
     ['an older deal and an older client', {}, {}, true],
   ])('compares the plan of the post: %s (#9938)', (_name, saved, requested, matches) => {
@@ -135,5 +135,33 @@ describe('checkout replay price allocation (#342)', () => {
     const replay = () => assertCheckoutReplayMatches(deal as never, intent as never, 'k');
     if (matches) expect(replay).not.toThrow();
     else expect(replay).toThrow(ConflictException);
+  });
+
+  // The answer to the first request was lost, a post was chosen, and the sale was sent again.
+  it.each([
+    ['a post chosen after the deal was saved without one', {}, { telegramPostId: 'a' }, false],
+    ['a post chosen after "add later"', { postPlan: 'LATER' }, { telegramPostId: 'a' }, false],
+    ['another post', { telegramPostId: 'a' }, { telegramPostId: 'b' }, false],
+    ['a written post over a published one', { telegramPostId: 'a' }, { managedPostDraft: { text: 'Ad' } }, false],
+    ['the same post', { telegramPostId: 'a' }, { telegramPostId: 'a' }, true],
+    ['a written post that is still to be made', {}, { managedPostDraft: { text: 'Ad' } }, true],
+    ['a written post that went out', { managedPostId: 'm', telegramPostId: 'a' }, { managedPostDraft: { text: 'Ad' } }, true],
+    ['no post in either', {}, {}, true],
+  ])('compares the posts of the placements: %s', (_name, saved, requested, matches) => {
+    const deal = sale([0.01, 0.01]) as { placements: object[] }, intent = dto() as { placements: object[] };
+    Object.assign(deal.placements[1], saved);
+    Object.assign(intent.placements[1], requested);
+    const replay = () => assertCheckoutReplayMatches(deal as never, intent as never, 'k');
+    if (matches) return expect(replay).not.toThrow();
+    expect(replay).toThrow(expect.objectContaining({
+      status: 409,
+      response: expect.objectContaining({ code: 'AD_SALE_SAVED_WITHOUT_THIS_POST' }),
+    }));
+  });
+
+  it('names the post only when nothing else differs', () => {
+    const intent = dto() as { placements: object[] };
+    Object.assign(intent.placements[1], { telegramPostId: 'a', currency: 'EUR' });
+    expect(() => assertCheckoutReplayMatches(sale([0.01, 0.01]), intent as never, 'k')).toThrow(/different or edited sale/);
   });
 });
