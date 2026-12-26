@@ -661,6 +661,10 @@ const common = {
     "Этого ВП больше нет.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "Этот ВП сейчас изменяется. Повторите через минуту.",
+  "telegramPosts.errors.crossPromotionPendingClosed":
+    "Этот выход уже добавлен или снят. Обновите страницу, чтобы увидеть, что сейчас в ВП.",
+  "telegramPosts.errors.crossPromotionPendingNotFound":
+    "Этого выхода больше нет в ВП. Обновите страницу и проверьте список выходов.",
   "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
     "Не удалось подтвердить удаление в Telegram. ВП сохранён, повторите попытку.",
   "telegramPosts.errors.crossPromotionPlanCancelled":
