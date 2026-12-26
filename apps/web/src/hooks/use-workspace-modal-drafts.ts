@@ -47,6 +47,7 @@ type DraftOptions<T> = {
   legacyKeys?: string[];
   onRestore: (value: T, draft?: WorkspaceFormDraft<T>) => void;
   isMeaningful: (value: T) => boolean;
+  mergeStored?: (value: T, stored: T) => T;
   preview?: WorkspaceDraftPreview;
   previewFor?: (value: T) => WorkspaceDraftPreview | undefined;
 };
@@ -129,6 +130,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     legacyKeys,
     onRestore,
     isMeaningful,
+    mergeStored,
     preview,
     previewFor,
   } = options;
@@ -216,13 +218,15 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
       currentGeneration !== generationRef.current
     )
       return;
+    const stored = mergeStored && readWorkspaceModalDrafts(window.localStorage, config).find(draft => draft.id === currentDraft.id);
+    const merged = stored ? mergeStored!(value, stored.form) : value;
     const candidate = {
       ...currentDraft,
       schemaVersion,
-      form: value,
+      form: merged,
       preview: resolvedPreview,
     };
-    if (latestRef.current.isMeaningful(value)) {
+    if (latestRef.current.isMeaningful(merged)) {
       writeWorkspaceModalDraft(window.localStorage, config, candidate);
     } else {
       removeWorkspaceModalDraft(window.localStorage, config, currentDraft.id);
@@ -232,6 +236,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     currentDraft,
     currentGeneration,
     enabled,
+    mergeStored,
     open,
     resolvedPreview,
     schemaVersion,
@@ -289,7 +294,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
    * id `to` (the server saved over that draft) keeps what was typed in it, under an id of its own.
    * Tells what happened to the draft on the screen, and the id that other copy has now.
    */
-  const renameDraft = useCallback((from: string, to: string, linked: (form: T) => T, unlinked: (form: T) => T, retain?: (form: T) => boolean) => {
+  const renameDraft = useCallback((from: string, to: string, linked: (form: T) => T, unlinked: (form: T) => T, retain?: (form: T) => boolean, persistCurrent = false) => {
     if (!enabled) return undefined;
     const current = currentRef.current;
     const find = (id: string) => readWorkspaceModalDrafts(window.localStorage, config).find((draft) => draft.id === id);
@@ -320,6 +325,8 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
         removeWorkspaceModalDraft(window.localStorage, config, stored.id);
         setPendingDrafts(list => list.filter(item => item.id !== stored.id));
       } else move(stored, to, form);
+    } else if (persistCurrent && current?.id === from) {
+      writeWorkspaceModalDraft(window.localStorage, config, { ...current, id: to, form: linked(latestRef.current.value) });
     }
     if (current?.id === from) {
       if (from !== to) rename(current, to);
@@ -349,20 +356,23 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
 
   const showDraftPicker = useCallback(() => {
     if (!enabled || !currentDraft) return;
-    if (latestRef.current.isMeaningful(value)) {
+    const stored = mergeStored && readWorkspaceModalDrafts(window.localStorage, config).find(draft => draft.id === currentDraft.id);
+    const merged = stored ? mergeStored!(value, stored.form) : value;
+    if (latestRef.current.isMeaningful(merged)) {
       writeWorkspaceModalDraft(window.localStorage, config, {
         ...currentDraft,
-        form: value,
+        form: merged,
         preview: latestRef.current.previewFor?.(value) ?? preview,
       });
     }
     readyRef.current = false;
     setPendingDrafts(readWorkspaceModalDrafts(window.localStorage, config));
-  }, [config, currentDraft, enabled, preview, value]);
+  }, [config, currentDraft, enabled, mergeStored, preview, value]);
 
   return {
     pendingDrafts,
     currentDraft,
+    storedDraft: (id: string) => readWorkspaceModalDrafts(window.localStorage, config).find(draft => draft.id === id),
     continueDraft,
     deleteDraft,
     createNewDraft: startCleanDraft,

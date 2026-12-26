@@ -2,6 +2,7 @@ import type {
   BulkActionResult,
   BulkActionResultItem,
   StreamEvent,
+  StreamErrorEvent,
 } from "@telegram-system/shared";
 import { apiBaseUrl, beginApiRequest } from "./api-client";
 import { fetchApiStream } from "./production-confirmation";
@@ -34,6 +35,8 @@ export class ApiStreamError extends Error {
   readonly code?: string;
   readonly details?: string;
   readonly correlationId?: string;
+  readonly afterProgress: boolean;
+  readonly params?: StreamErrorEvent["params"];
 
   constructor(
     message: string,
@@ -42,6 +45,8 @@ export class ApiStreamError extends Error {
       code?: string;
       details?: string;
       correlationId?: string;
+      afterProgress?: boolean;
+      params?: StreamErrorEvent["params"];
     },
   ) {
     super(message);
@@ -50,6 +55,8 @@ export class ApiStreamError extends Error {
     this.code = init.code;
     this.details = init.details;
     this.correlationId = init.correlationId;
+    this.afterProgress = init.afterProgress ?? false;
+    this.params = init.params;
   }
 }
 
@@ -127,16 +134,21 @@ async function streamAction<TResult, TItem = BulkActionResultItem>(
   const decoder = new TextDecoder();
   let buffer = "";
   let completed: TResult | null = null;
+  let progressed = false;
   const consumeLine = (line: string) => {
     if (!line.trim()) return;
     const event = JSON.parse(line) as StreamEvent<TResult, TItem>;
     if (event.type === "progress") {
+      progressed = true;
       onProgress(event.item, event.current, event.total);
     } else if (event.type === "heartbeat") {
       options?.onHeartbeat?.();
     } else if (event.type === "complete") {
       completed = event.result;
     } else {
+      if (typeof event.status === "number") {
+        throw new ApiStreamError(event.message || "Stream action failed", { status: event.status, code: event.code, params: event.params, correlationId: event.correlationId, afterProgress: progressed });
+      }
       const error = new Error(event.message) as Error & {
         correlationId?: string;
         answered?: boolean;

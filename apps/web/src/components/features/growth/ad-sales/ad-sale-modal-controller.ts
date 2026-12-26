@@ -92,7 +92,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     currentDraft,
     restoreDraft,
     setCheckoutKey,
-    continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, isMeaningfulDraft, deleteDraft, createNewDraft,
+    continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, isMeaningfulDraft, storedDraftKey, deleteDraft, createNewDraft,
     showDraftPicker,
   } = useAdSaleModalSession(options, {
     postMode,
@@ -486,7 +486,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,
     productsByChannelId,
-    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, isMeaningfulDraft, deleteDraft,
+    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, isMeaningfulDraft, storedDraftKey, deleteDraft,
     createNewDraft, showDraftPicker, currentDraft, setCheckoutKey, restoreDraft, clearCurrentDraft,
   };
 }

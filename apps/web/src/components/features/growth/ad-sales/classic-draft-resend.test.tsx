@@ -45,8 +45,8 @@ vi.mock("@/lib/api", async original => {
 /** Records the deal under its key first, as the API does, and only then answers or loses the answer. */
 const checkout = vi.fn(async (_url: unknown, options?: RequestInit) => {
   const sent = JSON.parse(String(options?.body)) as Sent, key = sent.payment.idempotencyKey, known = deals().get(key);
-  if (server.refuse) return new Response(JSON.stringify({ message: "The slot is taken" }), { status: 400 });
-  if (known && sent.rejectReplay) return new Response(JSON.stringify({ code: "AD_SALE_CHECKOUT_KEY_USED", message: "Key used" }), { status: 409 });
+  if (server.refuse) return new Response(`${JSON.stringify({ type: "error", status: 400, code: "BAD_REQUEST", message: "The slot is taken" })}\n`);
+  if (known && sent.rejectReplay) return new Response(`${JSON.stringify({ type: "error", status: 409, code: "AD_SALE_CHECKOUT_KEY_USED", message: "Key used" })}\n`);
   const deal = known ?? { id: `sale-${deals().size + 1}`, sent };
   deals().set(key, deal);
   if (server.loseAnswers) throw new TypeError("Failed to fetch");
@@ -62,8 +62,8 @@ function Page({ onClose, slot }: { onClose: () => void; slot: boolean }) {
     settings={{ primaryCurrency: "UAH" }} workspaceTimezone="UTC" adSaleSeedSlot={slot ? seed : null} submitAdSale={submitAdSale} submitting={submitting} />;
 }
 /** A tab of its own: the drafts of the browser are shared, the session is not. */
-function openTab(design: "classic" | "v2", slot = false) {
-  sessionStorage.clear();
+function openTab(design: "classic" | "v2", slot = false, newSession = true) {
+  if (newSession) sessionStorage.clear();
   const onClose = vi.fn(), client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const view = renderWithI18n(<AppearanceProvider initialAppearance={{ design, theme: "light" }}><QueryClientProvider client={client}><Page onClose={onClose} slot={slot} /></QueryClientProvider></AppearanceProvider>);
   return { ...view, onClose };
@@ -120,6 +120,26 @@ it("does not record a second sale when a lost classic submission is continued in
   expect(sold()).toEqual(["@newclient"]);
 });
 
+it("keeps a key written by another tab while the same draft is already open", async () => {
+  const first = openTab("classic", true);
+  await type("@same");
+  await waitFor(() => expect(local()).toHaveLength(1));
+  first.unmount();
+  openTab("classic", true);
+  await press("Continue draft @same");
+  const storageKey = "telegram-ad-sales:draft:workspace-1";
+  const saved = JSON.parse(localStorage.getItem(storageKey)!);
+  saved.drafts[0].form.checkoutKey = "other-tab-key";
+  localStorage.setItem(storageKey, JSON.stringify(saved));
+  server.deals.set("other-tab-key", { id: "sale-1", sent: { advertiserTelegram: "@same", placements: [] } });
+  await type("@same_changed");
+  await waitFor(() => expect(local()[0].form.advertiserContact).toBe("@same_changed"));
+  expect(local()[0].form.checkoutKey).toBe("other-tab-key");
+  await press("Create sale");
+  await screen.findByRole("button", { name: "Start a different sale" });
+  expect(deals().size).toBe(1);
+});
+
 it("lets the seller start another sale when the server refuses a previously used key", async () => {
   const first = openTab("classic", true);
   await sendFromClassic("@first");
@@ -150,6 +170,26 @@ it("does not give a new draft the key of a different draft after a refusal", asy
   await type("@second");
   await press("Create sale");
   await waitFor(() => expect(sold()).toEqual(["@first", "@second"]));
+});
+
+it("does not reuse a refused draft key after the window is reopened in the same tab", async () => {
+  const first = openTab("classic", true);
+  await sendFromClassic("@first");
+  first.unmount();
+  server.deals.clear();
+  const second = openTab("classic", true);
+  await press("Continue draft @first");
+  server.refuse = true;
+  await press("Create sale");
+  expect(await screen.findAllByText("The slot is taken")).not.toHaveLength(0);
+  second.unmount();
+  server.refuse = false;
+  openTab("classic", true, false);
+  await press("Create new");
+  await type("@second");
+  await press("Create sale");
+  await waitFor(() => expect(sold()).toEqual(["@second"]));
+  expect([...deals().keys()][0]).not.toBe(local()[0].form.checkoutKey);
 });
 
 it.each(["after «Save draft»", "without «Save draft»"])("records a sale once when the classic window lost its answer and the draft is sent from the new window of another tab %s", async how => {

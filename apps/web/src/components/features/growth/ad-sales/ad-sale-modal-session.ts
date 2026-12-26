@@ -346,6 +346,7 @@ export function useAdSaleModalSession(
     normalize: normalizeAdSaleModalDraft,
     onRestore: restoreDraft,
     isMeaningful: isMeaningfulDraft,
+    mergeStored: (form, stored) => stored.checkoutKey ? { ...form, checkoutKey: stored.checkoutKey } : form,
     previewFor: (draft) => ({
       title: draft.advertiserContact || "Unfinished Ad Sale draft",
       subtitle: draft.externalSale ? draft.externalChannelOwner || "External channels" : `${draft.selectedChannelIds.length || draft.placements.length} channels`,
@@ -452,11 +453,12 @@ export function useAdSaleModalSession(
         setSavedDraftId(undefined);
       }
     },
-    /** The key the draft `id` was sent under, on the screen or not by now; without one the draft goes out under a key of its own again. */
     isMeaningfulDraft,
+    storedDraftKey: (id: string) => drafts.storedDraft(id)?.form.checkoutKey,
+    /** The key the draft `id` was sent under, on the screen or not by now. */
     setDraftKey: (id: string, key: string | undefined, emptySnapshot?: AdSaleModalDraft) => {
       const sent = drafts.renameDraft(id, id, form => ({ ...form, checkoutKey: key }), form => form,
-        emptySnapshot ? form => JSON.stringify(form) !== JSON.stringify(emptySnapshot) : undefined);
+        emptySnapshot ? form => hasMeaningfulAdSaleDraft(form, emptySnapshot) : undefined, Boolean(key));
       if (sent?.onScreen) setCheckoutKey(key);
     },
     deleteDraft: drafts.deleteDraft,
