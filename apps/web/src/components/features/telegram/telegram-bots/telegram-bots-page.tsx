@@ -23,6 +23,7 @@ import {
   reconcileTelegramBotCache,
   removeTelegramBotFromCache,
 } from "@/lib/features/telegram/telegram-bot-cache";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
 import { TelegramBotCard } from "./telegram-bot-card";
 import { ConfiguredBotCards } from "./configured-bot-cards";
@@ -52,6 +53,8 @@ function errorMessage(error: unknown, fallback: string) {
 export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" }) {
   const router = useRouter();
   const v2 = useIsV2();
+  const locale = useOptionalI18n()?.locale;
+  const ru = v2 && locale === "ru";
   const qc = useQueryClient();
   const support = useTelegramSupport();
   const [product, setProduct] = useState<SupportProduct>();
@@ -85,10 +88,10 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
       reconcileTelegramBotCache(qc, bot);
       void invalidateTelegramAccessQueries(qc, { includeBots: false });
       setCreateOpen(false);
-      pushToast("Bot connected and channel access synced.", "success");
+      pushToast((ru ? "Бот подключён, доступ к каналам синхронизирован." : "Bot connected and channel access synced."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to connect bot."), "error"),
+      pushToast(errorMessage(error, (ru ? "Не удалось подключить бота." : "Failed to connect bot.")), "error"),
   });
   const checkMutation = useMutation({
     mutationFn: ({
@@ -100,10 +103,10 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
     }) => telegramBotsApi.checkRuntime(id, environment),
     onSuccess: (bot) => {
       reconcileTelegramBotCache(qc, bot);
-      pushToast("Bot links and runtime status refreshed.", "success");
+      pushToast((ru ? "Связи и состояние бота обновлены." : "Bot links and runtime status refreshed."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to refresh bot."), "error"),
+      pushToast(errorMessage(error, (ru ? "Не удалось обновить состояние бота." : "Failed to refresh bot.")), "error"),
   });
   const runtimeTokenMutation = useMutation({
     mutationFn: ({
@@ -123,10 +126,10 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
     onSuccess: (bot) => {
       reconcileTelegramBotCache(qc, bot);
       setRuntimeConfig(null);
-      pushToast("Runtime token verified and saved.", "success");
+      pushToast((ru ? "Токен бота проверен и сохранён." : "Runtime token verified and saved."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to save runtime token."), "error"),
+      pushToast(errorMessage(error, (ru ? "Не удалось сохранить токен бота." : "Failed to save runtime token.")), "error"),
   });
   const profileMutation = useMutation({
     mutationFn: ({
@@ -148,11 +151,11 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
     onSuccess: (bot) => {
       reconcileTelegramBotCache(qc, bot);
       setProfileConfig(null);
-      pushToast("Bot branding updated.", "success");
+      pushToast((ru ? "Профиль бота обновлён." : "Bot branding updated."), "success");
     },
     onError: (error: unknown) =>
       pushToast(
-        errorMessage(error, "Failed to update Telegram profile."),
+        errorMessage(error, (ru ? "Не удалось обновить профиль Telegram." : "Failed to update Telegram profile.")),
         "error",
       ),
   });
@@ -167,10 +170,10 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
     onSuccess: (bot) => {
       reconcileTelegramBotCache(qc, bot);
       setDeleteConfirmation(null);
-      pushToast("Runtime removed.", "success");
+      pushToast((ru ? "Бот удалён из среды." : "Runtime removed."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to remove runtime."), "error"),
+      pushToast(errorMessage(error, (ru ? "Не удалось удалить бота из среды." : "Failed to remove runtime.")), "error"),
   });
   const deleteMutation = useMutation({
     mutationFn: (id: string) => telegramBotsApi.remove(id),
@@ -178,10 +181,10 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
       removeTelegramBotFromCache(qc, botId);
       void invalidateTelegramAccessQueries(qc, { includeBots: false });
       setDeleteConfirmation(null);
-      pushToast("Bot deleted.", "success");
+      pushToast((ru ? "Бот удалён." : "Bot deleted."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to delete bot."), "error"),
+      pushToast(errorMessage(error, (ru ? "Не удалось удалить бота." : "Failed to delete bot.")), "error"),
   });
   const switchMutation = useMutation({
     mutationFn: ({
@@ -198,10 +201,10 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
       reconcileTelegramBotCache(qc, bot);
       void invalidateTelegramAccessQueries(qc, { includeBots: false });
       setSwitching(null);
-      pushToast("Bot runtime updated.", "success");
+      pushToast((ru ? "Приложение бота обновлено." : "Bot runtime updated."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to update bot runtime."), "error"),
+      pushToast(errorMessage(error, (ru ? "Не удалось обновить приложение бота." : "Failed to update bot runtime.")), "error"),
   });
 
   const managedBots = bots.filter((bot) => bot.applicationType === "FINANCE");
@@ -239,6 +242,7 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
     deleteConfirmation ||
     deleteChoice ? (
       <TelegramBotActionModalsLazy
+        ru={ru}
         createOpen={createOpen}
         createSaving={createMutation.isPending}
         onCreateClose={() => setCreateOpen(false)}
