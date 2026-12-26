@@ -26,7 +26,7 @@ function formatNumber(value: unknown) {
 }
 
 function creatorLabel(link: TelegramInviteLink) {
-  if (link.creatorFirstName === "Nexeloq") return "Nexeloq";
+  if (link.creatorIsSystemBot) return "Nexeloq";
   return (
     link.creatorMember?.user.name ||
     [link.creatorFirstName, link.creatorLastName].filter(Boolean).join(" ") ||
@@ -224,7 +224,7 @@ export function InviteLinkPreviewCard({
             ) : null}
           </div>
           <div className="mt-1.5 flex items-center gap-2.5">
-            {link.creatorMember && link.creatorFirstName !== "Nexeloq" ? (
+            {link.creatorMember && !link.creatorIsSystemBot ? (
               <IconAvatar
                 icon={link.creatorMember.avatarPresentation}
                 label={link.creatorMember.user.name}
@@ -232,8 +232,8 @@ export function InviteLinkPreviewCard({
               />
             ) : (
               <TelegramEntityAvatar
-                imageUrl={link.creatorPhotoUrl ?? (link.creatorFirstName === "Nexeloq" ? SYSTEM_BRAND.v2Mark : undefined)}
-                kind={link.creatorFirstName === "Nexeloq" ? "bot" : "person"}
+                imageUrl={link.creatorPhotoUrl ?? (link.creatorIsSystemBot ? SYSTEM_BRAND.v2Mark : undefined)}
+                kind={link.creatorIsSystemBot ? "bot" : "person"}
                 alt={
                   link.creatorFirstName ||
                   link.creatorUsername ||

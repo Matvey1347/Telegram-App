@@ -1,16 +1,18 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { TelegramInviteLinkCreateInline } from "./telegram-invite-link-create-inline";
 
 const mocks = vi.hoisted(() => ({
   sources: vi.fn(),
   createInviteLink: vi.fn(),
+  listLinks: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
+  getAllTelegramChannelInviteLinks: mocks.listLinks,
   telegramChannelsApi: {
     inviteLinkAccounts: mocks.sources,
     createInviteLink: mocks.createInviteLink,
@@ -30,8 +32,40 @@ beforeAll(() => {
   }
   vi.stubGlobal("ResizeObserver", ResizeObserverMock);
 });
+beforeEach(() => { sessionStorage.clear(); vi.clearAllMocks(); });
 
 describe("TelegramInviteLinkCreateInline", () => {
+  it.each([undefined, 502])("keeps creation blocked after an ambiguous response (%s), even after reopening", async (status) => {
+    mocks.sources.mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", canCreate: true }]);
+    mocks.createInviteLink.mockRejectedValueOnce(Object.assign(new Error("network"), { isAxiosError: true, ...(status ? { response: { status, data: {} } } : {}) }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = (open: boolean) => <QueryClientProvider client={client}><TelegramInviteLinkCreateInline channelId="ambiguous-channel" open={open} onCreated={vi.fn()} /></QueryClientProvider>;
+    const { rerender } = render(view(true));
+    fireEvent.change(screen.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "Link" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Create and select" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Create and select" }));
+    expect(await screen.findByText(/The link may have been created/)).toBeVisible();
+    rerender(view(false));
+    rerender(view(true));
+    expect(screen.getByRole("button", { name: "Create and select" })).toBeDisabled();
+    mocks.listLinks.mockResolvedValueOnce([{ id: "known", name: "Known", url: "https://t.me/+known" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh and review links" }));
+    expect(await screen.findByText(/https:\/\/t.me\/\+known/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Link is absent, create again" }));
+    expect(screen.getByRole("button", { name: "Create and select" })).toBeEnabled();
+  });
+  it("allows retry after an explicit Telegram refusal", async () => {
+    mocks.sources.mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", canCreate: true }]);
+    mocks.createInviteLink.mockRejectedValueOnce(Object.assign(new Error("denied"), { isAxiosError: true, response: { status: 400, data: {} } }));
+    render(<QueryClientProvider client={new QueryClient()}><TelegramInviteLinkCreateInline channelId="denied-channel" open onCreated={vi.fn()} /></QueryClientProvider>);
+    fireEvent.change(screen.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "Link" } });
+    const submit = screen.getByRole("button", { name: "Create and select" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    await waitFor(() => expect(mocks.createInviteLink).toHaveBeenCalledOnce());
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(screen.queryByText(/The link may have been created/)).toBeNull();
+  });
   it("prevents a blind retry when Telegram may already have created the link", async () => {
     mocks.sources.mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", avatarUrl: null, canCreate: true }]);
     mocks.createInviteLink.mockRejectedValueOnce(Object.assign(new Error("conflict"), { isAxiosError: true, response: { status: 409, data: { code: "INVITE_CREATION_UNKNOWN", details: { url: "https://t.me/+known" } } } }));

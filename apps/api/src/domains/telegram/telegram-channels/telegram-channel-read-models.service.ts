@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   createPaginatedResponse,
@@ -15,6 +15,7 @@ import { TelegramInvitePersistenceService } from './telegram-invite-persistence.
 import { TelegramInviteMembershipService } from './telegram-invite-membership.service';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { hydrateTelegramInviteCreatorProfiles } from '@api/telegram/shared/invites/telegram-invite-creator-profile';
+import { TelegramSystemBotConfigService } from '../telegram-system-bot/telegram-system-bot-config.service';
 
 @Injectable()
 export class TelegramChannelReadModelsService {
@@ -28,7 +29,13 @@ export class TelegramChannelReadModelsService {
     private readonly telegramInvitePersistenceService: TelegramInvitePersistenceService,
     private readonly telegramChannelCatalogService: TelegramChannelCatalogService,
     private readonly telegramInviteMembershipService: TelegramInviteMembershipService,
+    @Optional() private readonly botConfig?: TelegramSystemBotConfigService,
   ) {}
+
+  private isSystemBot(creatorTelegramUserId: string | null | undefined) {
+    const botId = this.botConfig?.productionToken?.split(':')[0];
+    return Boolean(botId && /^\d+$/.test(botId) && creatorTelegramUserId === botId);
+  }
 
   async inviteLinks(
     userId: string,
@@ -82,6 +89,7 @@ export class TelegramChannelReadModelsService {
     return createPaginatedResponse(
       items.map((link) => ({
         ...link,
+        creatorIsSystemBot: this.isSystemBot(link.creatorTelegramUserId),
         membership: membership.get(link.id) ?? null,
         isPublicForChannel: link.id === channel.publicInviteLinkId,
         isDefaultForChannel: link.id === channel.defaultInviteLinkId,
@@ -197,6 +205,7 @@ export class TelegramChannelReadModelsService {
     // unnecessarily expensive for channels with many invite links.
     return hydratedLinks.map((link) => ({
       ...link,
+      creatorIsSystemBot: this.isSystemBot(link.creatorTelegramUserId),
       isPublicForChannel: link.id === channel.publicInviteLinkId,
       isDefaultForChannel: link.id === channel.defaultInviteLinkId,
       isDefaultForBot: link.id === channel.botInviteLinkId,

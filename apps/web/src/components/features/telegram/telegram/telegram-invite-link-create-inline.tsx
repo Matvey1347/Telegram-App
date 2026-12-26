@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Slider from "@radix-ui/react-slider";
 import { CirclePlus } from "lucide-react";
 import type { TelegramInviteLink, TelegramInviteLinkOption } from "@/lib/api";
-import { apiErrorMessage, telegramChannelsApi } from "@/lib/api";
+import { apiErrorMessage, getAllTelegramChannelInviteLinks, telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { SYSTEM_BRAND } from "@/lib/app-brand";
 import { IntegerInput } from "@/components/ui/integer-input";
@@ -30,6 +30,13 @@ const timeLimitPresets = [
   { label: null, milliseconds: null },
 ] as const;
 const userLimitPresets = [1, 10, 50, 100, null] as const;
+const unknownKey = (channelId: string) => ["invite-creation-unknown", channelId] as const;
+const storageKey = (channelId: string) => `invite-creation-unknown:${channelId}`;
+function ambiguous(error: unknown) {
+  if (!axios.isAxiosError(error)) return false;
+  const status = error.response?.status;
+  return !error.response || (status !== undefined && status >= 500) || error.response.data?.code === "INVITE_CREATION_UNKNOWN";
+}
 
 function localDateParts(date: Date) {
   const pad = (value: number) => String(value).padStart(2, "0");
@@ -124,14 +131,30 @@ export function TelegramInviteLinkCreateInline({
   const open = controlledOpen ?? uncontrolledOpen;
   const [accountId, setAccountId] = useState("");
   const setOpen = (next: boolean) => {
-    if (!next) { setAccountId(""); setUnknownCreation(null); }
+    if (!next) setAccountId("");
     if (controlledOpen === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);
   };
   const [title, setTitle] = useState(initialTitle);
   const [requestNeeded, setRequestNeeded] = useState(true);
   const [monthlyFeeEnabled, setMonthlyFeeEnabled] = useState(false);
-  const [unknownCreation, setUnknownCreation] = useState<{ url?: string } | null>(null);
+  const unknownQuery = useQuery<{ url?: string } | null>({
+    queryKey: unknownKey(channelId), enabled: false, gcTime: Infinity,
+    queryFn: async () => null,
+    initialData: () => {
+      try { return JSON.parse(sessionStorage.getItem(storageKey(channelId)) || "null"); } catch { return null; }
+    },
+  });
+  const unknownCreation = unknownQuery.data;
+  const [reviewed, setReviewed] = useState(false);
+  const [reviewLinks, setReviewLinks] = useState<TelegramInviteLinkOption[] | null>(null);
+  const activeChannel = useRef(channelId);
+  activeChannel.current = channelId;
+  useEffect(() => { setReviewed(false); setReviewLinks(null); }, [channelId]);
+  const setUnknownCreation = (id: string, value: { url?: string } | null) => {
+    queryClient.setQueryData(unknownKey(id), value);
+    try { if (value) sessionStorage.setItem(storageKey(id), JSON.stringify(value)); else sessionStorage.removeItem(storageKey(id)); } catch { /* cache still protects this session */ }
+  };
   const [monthlyFeeStars, setMonthlyFeeStars] = useState("");
   const [timeLimitPreset, setTimeLimitPreset] = useState(3);
   const [expiryDate, setExpiryDate] = useState("");
@@ -164,10 +187,11 @@ export function TelegramInviteLinkCreateInline({
       creatorPhotoUrl?: string | null;
     }) =>
       telegramChannelsApi.createInviteLink(submission.channelId, submission.request),
-    onError: (error) => {
-      if (!axios.isAxiosError(error) || error.response?.data?.code !== "INVITE_CREATION_UNKNOWN") return;
-      const url = error.response.data.details?.url;
-      setUnknownCreation({ ...(typeof url === "string" && /^https:\/\/t\.me\/\+[a-zA-Z0-9_-]+$/.test(url) ? { url } : {}) });
+    onError: (error, submission) => {
+      if (!ambiguous(error)) return;
+      const url = axios.isAxiosError(error) ? error.response?.data?.details?.url : undefined;
+      setReviewed(false); setReviewLinks(null);
+      setUnknownCreation(submission.channelId, { ...(typeof url === "string" && /^https:\/\/t\.me\/\+[a-zA-Z0-9_-]+$/.test(url) ? { url } : {}) });
     },
     onSuccess: (link, submission) => {
       // During rolling upgrades the create endpoint can omit presentation.
@@ -177,6 +201,7 @@ export function TelegramInviteLinkCreateInline({
         name: link.name || submission.request.title,
         creatorUsername: link.creatorUsername ?? submission.creatorUsername,
         creatorPhotoUrl: link.creatorPhotoUrl ?? submission.creatorPhotoUrl ?? null,
+        creatorIsSystemBot: link.creatorIsSystemBot ?? submission.request.mtprotoAccountId === "system-bot-production",
       };
       queryClient.setQueryData<TelegramInviteLinkOption[]>(
         telegramChannelKeys.inviteLinkInitial(
@@ -221,7 +246,7 @@ export function TelegramInviteLinkCreateInline({
     };
     void createAction.run(() => create.mutateAsync(submission), {
       rethrow: true,
-      errorMessage: (error) => axios.isAxiosError(error) && error.response?.data?.code === "INVITE_CREATION_UNKNOWN"
+      errorMessage: (error) => ambiguous(error)
         ? ""
         : error instanceof Error && !axios.isAxiosError(error) ? error.message : apiErrorMessage(error),
     }).catch(() => undefined);
@@ -396,6 +421,13 @@ export function TelegramInviteLinkCreateInline({
         <div role="alert" className="space-y-1 text-sm text-amber-300">
           <p>{say("channelWindows.newLink.unknown")}</p>
           {unknownCreation.url ? <p className="break-all">{unknownCreation.url}</p> : null}
+          <Button type="button" variant="secondary" onClick={() => {
+            setReviewed(false);
+            const requestedChannel = channelId;
+            void getAllTelegramChannelInviteLinks(channelId).then((links) => { if (activeChannel.current === requestedChannel) { setReviewLinks(links); setReviewed(true); } }).catch(() => { if (activeChannel.current === requestedChannel) setReviewLinks(null); });
+          }}>{say("channelWindows.newLink.reviewLinks")}</Button>
+          {reviewLinks && <ul>{reviewLinks.map((link) => <li key={link.id} className="break-all">{link.name || link.url}: {link.url}</li>)}</ul>}
+          {reviewed && <Button type="button" variant="secondary" onClick={() => { setUnknownCreation(channelId, null); setReviewed(false); setReviewLinks(null); }}>{say("channelWindows.newLink.retryConfirmed")}</Button>}
         </div>
       ) : null}
       {create.isError && !unknownCreation ? (

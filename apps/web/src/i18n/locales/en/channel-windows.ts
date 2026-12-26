@@ -276,6 +276,8 @@ const channelWindows = {
   "channelWindows.newLink.botCheckFailed": "Could not check Nexeloq permissions. Try again.",
   "channelWindows.newLink.botLimitApproval": "A link with join requests cannot have a user limit.",
   "channelWindows.newLink.unknown": "The link may have been created. Check the list of links before trying again.",
+  "channelWindows.newLink.reviewLinks": "Refresh and review links",
+  "channelWindows.newLink.retryConfirmed": "Link is absent, create again",
   "channelWindows.newLink.owner": "Channel owner",
   "channelWindows.newLink.manager": "Can manage invite links",
   "channelWindows.newLink.approval": "Request admin approval",

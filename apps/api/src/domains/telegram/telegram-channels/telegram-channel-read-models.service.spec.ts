@@ -49,6 +49,7 @@ describe('TelegramChannelReadModelsService', () => {
         }),
       } as never,
       { statsForLinks } as never,
+      { productionToken: '42:dummy' } as never,
     );
 
     const result = await service.inviteLinks('user-1', 'channel-1');
@@ -65,6 +66,7 @@ describe('TelegramChannelReadModelsService', () => {
     expect(result.items[0]).toEqual(
       expect.objectContaining({
         creatorPhotoUrl: 'https://cdn.test/owner.jpg',
+        creatorIsSystemBot: true,
         isPublicForChannel: true,
         isDefaultForChannel: true,
         isDefaultForBot: true,
@@ -116,6 +118,7 @@ describe('TelegramChannelReadModelsService', () => {
         }),
       } as never,
       {} as never,
+      { productionToken: '99:dummy' } as never,
     );
 
     const result = await service.inviteLinksForSelect('user-1', 'channel-1', {
@@ -140,6 +143,7 @@ describe('TelegramChannelReadModelsService', () => {
       expect.objectContaining({
         id: 'default-link',
         creatorPhotoUrl: 'https://cdn.test/owner.jpg',
+        creatorIsSystemBot: false,
         isPublicForChannel: true,
         isDefaultForChannel: true,
       }),

@@ -7,12 +7,14 @@ export function TelegramInviteLinkCreatorAvatar({
   photoUrl,
   memberAvatar,
   label,
+  isSystemBot = false,
 }: {
   photoUrl?: string | null;
   memberAvatar?: ResolvedEmoji | null;
   label: string;
+  isSystemBot?: boolean;
 }) {
-  if (label === SYSTEM_BRAND.name) {
+  if (isSystemBot) {
     return <TelegramEntityAvatar imageUrl={photoUrl || SYSTEM_BRAND.v2Mark} kind="bot" size="xs" alt={label} />;
   }
   const emojiFallback = /\p{Extended_Pictographic}/u.test(label) ? (
