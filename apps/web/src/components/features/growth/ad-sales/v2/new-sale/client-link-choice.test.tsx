@@ -87,19 +87,25 @@ describe("the client's link of a leads deal", () => {
   });
 
   it("moves an own link with its publication and forgets it when that is not certain", () => {
-    const at = (channelId: string, day: number) => ({ key: `${channelId}:${day}`, channelId });
+    const at = (channelId: string, day: number) => ({ key: `placement:${channelId}:${day}`, channelId });
     const own = (links: Record<string, string>, before: ReturnType<typeof at>[], after: ReturnType<typeof at>[], ids = ["c1", "c2"]) =>
       followOwnLinks({ ...chosen, own: links }, before, after, ids).own;
-    expect(own({ "c2:1": "b" }, [at("c1", 1), at("c2", 1)], [at("c1", 1), at("c1", 2), at("c2", 1), at("c2", 2)])).toEqual({ "c2:1": "b", "c2:2": "b" });
-    expect(own({ "c2:1": "b", "c2:2": "b" }, [at("c2", 1), at("c2", 2)], [at("c2", 2)])).toEqual({ "c2:2": "b" });
+    expect(own({ "placement:c2:1": "b" }, [at("c1", 1), at("c2", 1)], [at("c1", 1), at("c1", 2), at("c2", 1), at("c2", 2)])).toEqual({ "placement:c2:1": "b", "placement:c2:2": "b" });
+    expect(own({ "placement:c2:1": "b", "placement:c2:2": "b" }, [at("c2", 1), at("c2", 2)], [at("c2", 2)])).toEqual({ "placement:c2:2": "b" });
     // No day for a moment: the link waits, unless the channel itself is gone.
-    expect(own({ "c2:1": "b" }, [at("c2", 1)], [])).toEqual({ "c2:1": "b" });
-    expect(own({ "c2:1": "b" }, [at("c2", 1)], [at("c2", 3)])).toEqual({ "c2:3": "b" });
-    expect(own({ "c2:1": "b" }, [at("c2", 1)], [], ["c1"])).toEqual({});
+    expect(own({ "placement:c2:1": "b" }, [at("c2", 1)], [])).toEqual({ "placement:c2:1": "b" });
+    expect(own({ "placement:c2:1": "b" }, [at("c2", 1)], [at("c2", 3)])).toEqual({ "placement:c2:3": "b" });
+    expect(own({ "placement:c2:1": "b" }, [at("c2", 1)], [], ["c1"])).toEqual({});
     // Several days with different links, or one without: nobody knows which goes to the new day.
-    expect(own({ "c2:1": "b", "c2:2": "a" }, [at("c2", 1), at("c2", 2)], [at("c2", 3)])).toEqual({});
-    expect(own({ "c2:1": "b" }, [at("c2", 1), at("c2", 2)], [at("c2", 1), at("c2", 2), at("c2", 3)])).toEqual({ "c2:1": "b" });
-    const same = { ...chosen, own: { "c2:1": "b" } };
+    expect(own({ "placement:c2:1": "b", "placement:c2:2": "a" }, [at("c2", 1), at("c2", 2)], [at("c2", 3)])).toEqual({});
+    expect(own({ "placement:c2:1": "b" }, [at("c2", 1), at("c2", 2)], [at("c2", 1), at("c2", 2), at("c2", 3)])).toEqual({ "placement:c2:1": "b" });
+    expect(own({ "placement:c2:1": "b" }, [at("c2", 1), at("c2", 2)], [])).toEqual({});
+    // A draft opened without a day: the window has not seen the publication, or has shown another one before.
+    expect(own({ "placement:c2:1": "b" }, [], [])).toEqual({ "placement:c2:1": "b" });
+    expect(own({ "placement:c2:1": "b" }, [], [at("c1", 3), at("c2", 3)])).toEqual({ "placement:c2:3": "b" });
+    expect(own({ "placement:c2:1": "b" }, [at("c2", 9)], [])).toEqual({ "placement:c2:1": "b" });
+    expect(own({ "placement:c2:1": "b" }, [], [], ["c1"])).toEqual({});
+    const same = { ...chosen, own: { "placement:c2:1": "b" } };
     expect(followOwnLinks(same, [at("c2", 1)], [at("c2", 1)], ["c2"])).toBe(same);
   });
 

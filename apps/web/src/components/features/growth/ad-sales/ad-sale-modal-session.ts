@@ -273,11 +273,8 @@ export function useAdSaleModalSession(
       setSelectedNetworkId(draft.selectedNetworkId);
       setSelectedChannelIds(draft.selectedChannelIds);
       setPlacementDateRange(draft.placementDateRange);
-      setPlacementDates(
-        draft.placementDates?.length
-          ? draft.placementDates
-          : [draft.placementDateRange.from].filter(Boolean),
-      );
+      // Days that were all taken off stay so: putting one back would change the draft that is only looked at.
+      setPlacementDates(draft.placementDates ?? [draft.placementDateRange.from].filter(Boolean));
       setDayChosen(draft.dayChosen ?? true);
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
