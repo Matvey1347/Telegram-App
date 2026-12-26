@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Ban, Banknote, Bot, CalendarCheck, CalendarClock, Clock, FileClock, FileText, Gift, Megaphone, Tag, UserPlus, UserRound, Users, Wallet } from "lucide-react";
+import { Ban, Banknote, Bot, CalendarCheck, CalendarClock, Clock, FileClock, FileText, Gift, Link2, Megaphone, Tag, UserPlus, UserRound, Users, Wallet } from "lucide-react";
 import type { TelegramAdvertiser } from "@telegram-system/shared";
 import type { Account, ResolvedEmoji, TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
@@ -8,6 +8,7 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import type { useI18n } from "@/providers/i18n-provider";
 import { formatLabel } from "../../ad-format-choice";
+import { ownLinkCount } from "../../ad-sale-client-link";
 import { adSaleOriginOptions } from "../../ad-sale-origin";
 import { payLeadsSummary } from "../../pay-leads-model";
 import type { SalePlacementDraft } from "../../ad-sale-types";
@@ -52,6 +53,8 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
     adProductLabel(formatLabel(sale.productsByChannelId[item.channelId]?.find(product => product.id === item.productId)?.name ?? "", item.topMinutes), i18n.locale === "ru"),
   ].filter(Boolean).join(" · ")))];
   const lead = payLeadsSummary(sale.leadPricing.price, { lead: sale.leadPricing.count });
+  const link = sale.clientLink && sale.clientLink.advertiserId === sale.selectedAdvertiserId ? sale.clientLink : null;
+  const ownLinks = link ? ownLinkCount(link, sale.placements.map(item => item.key)) : 0;
   const account = accounts.find(item => item.id === sale.accountId);
   // Without a post a placement is either left without one on purpose, or gets it later: also when nothing was chosen.
   const total = sale.placements.length, given = sale.placements.filter(item => item.telegramPostId || hasPlacementPostContent(item.managedPostDraft));
@@ -83,7 +86,9 @@ export function saleSummary({ sale, i18n, accounts, channels, networks, timezone
         : sellerNote ? [[t("newSale.seller"), named(<SummaryIcon Icon={UserRound} />, sellerNote)] as const] : [])],
     lead: [[t("adSale.pricePerLead"), named(<SummaryIcon Icon={Tag} />, sale.leadPricing.price ? money(Number(sale.leadPricing.price.replace(",", "."))) : "—")],
       [t("adSale.leadCount"), named(<SummaryIcon Icon={Users} />, sale.leadPricing.count || "—")],
-      ...(lead.invalid ? [] : [[t("newSale.total"), named(<SummaryIcon Icon={Banknote} />, money(Number(lead.total)))] as const])],
+      ...(lead.invalid ? [] : [[t("newSale.total"), named(<SummaryIcon Icon={Banknote} />, money(Number(lead.total)))] as const]),
+      ...(link && (link.linkId || ownLinks) ? [[t("newSale.link.title"), named(<SummaryIcon Icon={Link2} />,
+        [link.linkId ? channelName(link.label) : t("newSale.link.none"), ownLinks ? t("newSale.link.ownCount", { count: ownLinks }) : ""].filter(Boolean).join(" · "))] as const] : [])],
     owner: [[t("newSale.owner"), sale.externalChannelOwner.trim() && named(<SummaryAvatar channel name={sale.externalChannelOwner.trim()} />, sale.externalChannelOwner)]],
     where: [[t("newSale.channelsLabel"), named(network?.iconPresentation ? <SummaryEmoji icon={network.iconPresentation} name={network.name} />
       : <SummaryChannels channels={chosen} />, where)]],
