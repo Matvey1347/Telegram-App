@@ -72,7 +72,7 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
     <Modal open title={networkName(network, text)} closeLabel={t("Закрыть", "Close")} onClose={onClose}>
       <div className={styles.sheet}>
         {about ? <p className={styles.note}>{about}</p> : null}
-        {network.canEdit ? (
+        {network.canEdit && typeof network.isDefaultForVp === "boolean" ? (
           <Button variant={network.isDefaultForVp ? "primary" : "secondary"} aria-pressed={Boolean(network.isDefaultForVp)} loading={saving}
             onClick={() => onSave(network, { isDefaultForVp: !network.isDefaultForVp })}>
             {t("Сеть по умолчанию для ВП", "Default network for mutual promotions")}

@@ -77,7 +77,7 @@ export function CrossPromotionPlanModal({
   initial,
   mode = "create",
   channels,
-  networks,
+  networks, networkOptionsState,
   loading,
   saving,
   onClose,
@@ -102,6 +102,7 @@ export function CrossPromotionPlanModal({
   mode?: CrossPromotionModalMode;
   channels: TelegramChannel[];
   networks: TelegramChannelNetworkOption[];
+  networkOptionsState?: "refreshing" | "unavailable";
   loading: boolean;
   saving: boolean;
   onClose: () => void;
@@ -138,7 +139,7 @@ export function CrossPromotionPlanModal({
   const background = initial && initial.status !== "DRAFT" ? null : backgroundSession;
   const v2 = useIsV2();
   const state = useCrossPromotionDraftState({
-    publisherDefaults: v2 ? { loading, networks, channels } : undefined,
+    publisherDefaults: v2 ? { loading, networks, channels, networkOptionsState } : undefined,
     open,
     initial,
     kind,
@@ -173,7 +174,6 @@ export function CrossPromotionPlanModal({
     draftValue,
     drafts,
   } = state;
-  // New promotions and saved drafts are step by step; a promotion that went to Telegram keeps the full editor.
   const wizard = v2 && (!initial || canSaveCrossPromotionDraft(initial, mode));
   const wizardForm = promotionForm(state, kind);
   const [botFlowTarget, setBotFlowTarget] = useState("post");
@@ -683,7 +683,7 @@ export function CrossPromotionPlanModal({
         drafts={drafts}
         meaningful={state.meaningful}
         timezone={timezone}
-        loading={loading || (!initial && !drafts.currentDraft)}
+        loading={loading || state.waitingForDefaultNetwork || (!initial && !drafts.currentDraft)}
         channels={ownChannels}
         networks={ownNetworks}
         products={productsByChannelId}

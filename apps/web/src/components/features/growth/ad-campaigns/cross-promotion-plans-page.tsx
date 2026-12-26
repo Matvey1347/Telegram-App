@@ -496,8 +496,9 @@ function CrossPromotionPlansContent({
         slot={slot}
         mode={editingPlan ? "edit" : "create"}
         channels={channelsQuery.data ?? []}
-        networks={networksQuery.isError ? [] : networksQuery.data ?? []}
-        loading={channelsQuery.isLoading || networksLoading}
+        networks={networksQuery.data ?? []}
+        networkOptionsState={networksLoading ? "refreshing" : networksQuery.isError ? "unavailable" : undefined}
+        loading={channelsQuery.isLoading}
         saving={
           saveMutation.isPending ||
           updateDetailsMutation.isPending ||

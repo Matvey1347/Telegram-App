@@ -45,8 +45,9 @@ export function PromotionCreateWindow({ slot, onClose, first = "DIRECT_MUTUAL" }
           slot={slot}
           mode="create"
           channels={channelsQuery.data ?? []}
-          networks={networksQuery.isError ? [] : networksQuery.data ?? []}
-          loading={channelsQuery.isLoading || networksLoading}
+          networks={networksQuery.data ?? []}
+          networkOptionsState={networksLoading ? "refreshing" : networksQuery.isError ? "unavailable" : undefined}
+          loading={channelsQuery.isLoading}
           saving={saveMutation.isPending}
           onClose={onClose}
           onSubmit={(payload, workspaceId) => runPlanAction(() => saveMutation.mutateAsync({ payload, workspaceId, plan: null }))}

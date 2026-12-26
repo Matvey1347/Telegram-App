@@ -48,18 +48,23 @@ beforeEach(() => {
 let clock = 0;
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null = null, hosted = false, networks: TelegramChannelNetworkOption[] = [], slot?: CreateSlot) {
+function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null = null, hosted = false, networks: TelegramChannelNetworkOption[] = [], slot?: CreateSlot, networkOptionsState?: "refreshing" | "unavailable") {
   const spies = {
     onSubmit: vi.fn<(payload: CreateCrossPromotionPlanPayload) => Promise<unknown>>().mockResolvedValue({}),
     onSaveDraft: vi.fn().mockResolvedValue({}), onClose: vi.fn(), onKind: vi.fn(),
   };
-  renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    {hosted ? <BackgroundModalProvider><BackgroundModalMount id="workspace-a:vp" open onClose={spies.onClose}>
-      <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={networks} slot={slot} loading={false} saving={false} {...spies} />
-    </BackgroundModalMount></BackgroundModalProvider> :
-      <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={networks} slot={slot} loading={false} saving={false} {...spies} />}
-  </QueryClientProvider>);
-  return spies;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const window = (state: typeof networkOptionsState, options: TelegramChannelNetworkOption[]) => {
+    const modal = <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"}
+      channels={channels} networks={options} networkOptionsState={state} slot={slot} loading={false} saving={false} {...spies} />;
+    return <QueryClientProvider client={client}>
+      {hosted ? <BackgroundModalProvider><BackgroundModalMount id="workspace-a:vp" open onClose={spies.onClose}>
+        {modal}
+      </BackgroundModalMount></BackgroundModalProvider> : modal}
+    </QueryClientProvider>;
+  };
+  const rendered = renderWithI18n(window(networkOptionsState, networks));
+  return { ...spies, refreshNetworks: (options: TelegramChannelNetworkOption[]) => rendered.rerender(window(undefined, options)) };
 }
 const next = (user: UserEvent, name: RegExp | string = "Next") => user.click(screen.getByRole("button", { name }));
 /** My channels of the partner post are picked in their own dialog on the last step. */
@@ -81,7 +86,11 @@ const localDay = (at: string | number) => new Date(at).toLocaleDateString("en-CA
 
 it("starts a new mutual promotion with the available channels of the default network", async () => {
   const user = userEvent.setup();
-  open("DIRECT_MUTUAL", null, false, [
+  const { refreshNetworks } = open("DIRECT_MUTUAL", null, false, [
+    { id: "stale", name: "Stale", isDefaultForVp: true, channels: [{ id: "c" }] },
+  ], undefined, "refreshing");
+  expect(screen.queryByLabelText("Partner")).not.toBeInTheDocument();
+  refreshNetworks([
     { id: "default", name: "Default", isDefaultForVp: true, channels: [{ id: "a" }, { id: "b" }, { id: "gone" }] },
   ]);
   await user.type(await screen.findByLabelText("Partner"), "@new_partner");
@@ -102,7 +111,7 @@ it("keeps the publisher explicitly chosen in the calendar", async () => {
   const user = userEvent.setup();
   open("DIRECT_MUTUAL", null, false, [
     { id: "n", name: "Default", isDefaultForVp: true, channels: [{ id: "a" }, { id: "b" }] },
-  ], { channelId: "c", at: "2030-01-11T11:00:00Z" });
+  ], { channelId: "c", at: "2030-01-11T11:00:00Z" }, "refreshing");
   await user.type(await screen.findByLabelText("Partner"), "@new_partner");
   await next(user);
   await addPromo(user, "a");
@@ -111,6 +120,38 @@ it("keeps the publisher explicitly chosen in the calendar", async () => {
   expect(screen.getByRole("checkbox", { name: "Channel c" })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Channel a" })).not.toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Channel b" })).not.toBeChecked();
+});
+
+it("keeps cached networks available without applying a stale default after a refresh fails", async () => {
+  const user = userEvent.setup();
+  open("DIRECT_MUTUAL", null, false, [
+    { id: "n", name: "Cached network", isDefaultForVp: true, channels: [{ id: "a" }, { id: "b" }] },
+  ], undefined, "unavailable");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "c");
+  await next(user);
+  await user.click(screen.getByRole("button", { name: /Choose my channels/ }));
+  expect(screen.getByRole("checkbox", { name: "Channel a" })).not.toBeChecked();
+  const cached = screen.getByRole("button", { name: /Cached network/ });
+  await user.click(cached);
+  expect(screen.getByRole("checkbox", { name: "Channel a" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Channel b" })).toBeChecked();
+});
+
+it("opens a saved server draft while the network options refresh", async () => {
+  const publicationPost = {
+    ...last.publicationPost,
+    formDraft: {
+      title: "", publisherIds: ["a"], partnerContact: "@saved_partner",
+      date: "2030-01-11", time: "12:00", post: emptyCrossPromotionPost(),
+    },
+  };
+  const draft: CrossPromotionPlan = { ...last, status: "DRAFT", placementPostIds: [], publicationPost };
+  open("DIRECT_MUTUAL", draft, false, [
+    { id: "n", name: "Cached network", isDefaultForVp: true, channels: [{ id: "b" }] },
+  ], undefined, "refreshing");
+  await waitFor(() => expect(screen.getByLabelText("Partner")).toHaveValue("@saved_partner"));
 });
 
 it("repeats the last promotion and saves it as a draft while the partner post is missing", async () => {

@@ -58,6 +58,7 @@ export function useCrossPromotionDraftState({
   initialDraftId?: string | null;
   publisherDefaults?: {
     loading: boolean;
+    networkOptionsState?: "refreshing" | "unavailable";
     networks: readonly TelegramChannelNetworkOption[];
     channels: readonly TelegramChannel[];
   };
@@ -324,10 +325,12 @@ export function useCrossPromotionDraftState({
     };
     setters[field](after);
   };
+  const canSeedDefaultNetwork = kind === "DIRECT_MUTUAL" && !initial && !initialDraftId && !slot?.channelId;
+  const waitingForDefaultNetwork = canSeedDefaultNetwork && publisherDefaults?.networkOptionsState === "refreshing";
   const emptyDraft = useCallback((): CrossPromotionModalDraft => {
     const instant = slot?.channelId ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
     const day = slot?.channelId === null ? slot.day : channelLocalDateKey(instant, timezone);
-    const network = kind === "DIRECT_MUTUAL" && !slot?.channelId
+    const network = canSeedDefaultNetwork && !publisherDefaults?.networkOptionsState
       ? publisherDefaults?.networks.find((option) => option.isDefaultForVp)
       : undefined;
     const available = network && new Set(publisherDefaults?.channels
@@ -357,14 +360,14 @@ export function useCrossPromotionDraftState({
       importedChannels: [],
     };
     return slot || defaultPublisherIds.length ? { ...empty, openedWith: empty } : empty;
-  }, [slot, timezone, kind, publisherDefaults]);
+  }, [slot, timezone, canSeedDefaultNetwork, publisherDefaults]);
   const background = useOptionalBackgroundModal();
   const drafts = useWorkspaceModalDrafts<CrossPromotionModalDraft>({
     namespace: promotionDraftNamespace(kind),
     workspaceId: background?.workspaceId || selectedWorkspaceDraftScope(),
     schemaVersion: 1,
     initialDraftId,
-    open: open && !meQuery.isLoading && !publisherDefaults?.loading,
+    open: open && !meQuery.isLoading && !publisherDefaults?.loading && !waitingForDefaultNetwork,
     enabled: !initial,
     value: storedValue,
     preview: { title: title || "Untitled placement", icon: iconPresentation },
@@ -375,6 +378,7 @@ export function useCrossPromotionDraftState({
   });
 
   return {
+    waitingForDefaultNetwork,
     iconId,
     setIconId,
     iconPresentation,
