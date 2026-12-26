@@ -13,7 +13,7 @@ import type {
 } from "@telegram-system/shared";
 import type { Account } from "@/lib/api";
 import type { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
-import { channelLocalDateKey, channelLocalTime, toNumber } from "@/lib/features/growth/telegram-ad-sales";
+import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import type { AdSaleLeadPricing } from "./ad-sale-lead-fields";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
@@ -173,6 +173,7 @@ export function useAdSaleModalSession(
             ),
           )
         : "",
+      priceTyped: false,
     };
   }, [
     accounts,
@@ -186,12 +187,16 @@ export function useAdSaleModalSession(
     trackSellerChoice,
   ]);
 
+  /** The key the sale goes out under. It is part of the draft, so every copy of the draft sends it under the same one. */
+  const [checkoutKey, setCheckoutKey] = useState<string>();
+
   const restoreDraft = useCallback(
     (
       draft: AdSaleModalDraft,
       storedDraft?: WorkspaceFormDraft<AdSaleModalDraft>,
     ) => {
       initialDraftRef.current = storedDraft ? null : draft;
+      setCheckoutKey(draft.checkoutKey);
       setLeads(draft.leads ?? false);
       setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
       setExternalSale(draft.externalSale ?? false);
@@ -226,10 +231,7 @@ export function useAdSaleModalSession(
       setDayChosen(draft.dayChosen ?? true);
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
-      // A total nobody typed is not restored: it follows the list prices again.
-      const listTotal = draft.placements.reduce((sum, item) => sum + toNumber(item.recommendedPrice), 0);
-      if (Math.round(toNumber(draft.networkTotalPrice) * 100) !== Math.round(listTotal * 100))
-        networkPricing.setTotalPrice(draft.networkTotalPrice);
+      networkPricing.restoreTotal(draft);
       networkPricing.setMode(draft.networkPricingMode);
       setSubmissionError("");
       setPublishedPostsByPlacement({});
@@ -259,8 +261,11 @@ export function useAdSaleModalSession(
       placements,
       networkPricingMode: networkPricing.mode,
       networkTotalPrice: networkPricing.totalPrice,
+      priceTyped: networkPricing.typed,
+      ...(checkoutKey ? { checkoutKey } : {}),
     }),
     [
+      checkoutKey,
       leads, leadPricing, externalSale, externalChannelOwner, externalAmount,
       accountId, paymentDate, paymentTime,
       advertiserContact,
@@ -271,6 +276,7 @@ export function useAdSaleModalSession(
       channelSelectionMode,
       networkPricing.mode,
       networkPricing.totalPrice,
+      networkPricing.typed,
       placementDateRange,
       placementDates,
       dayChosen,
@@ -371,6 +377,7 @@ export function useAdSaleModalSession(
     postsLoadingByPlacement,
     setPostsLoadingByPlacement,
     currentDraft,
+    setCheckoutKey,
     restoreDraft,
     clearCurrentDraft: drafts.clearCurrentDraft,
     continueDraft: drafts.continueDraft,

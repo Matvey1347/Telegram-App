@@ -678,6 +678,9 @@ const common = {
     "Этот ВП отменён, его больше нельзя редактировать.",
   "telegramPosts.errors.crossPromotionPlanChanged":
     "ВП изменился, пока вы его редактировали. Обновите страницу и повторите.",
+  "telegramPosts.saveReport.moveLimit":
+    "Telegram не перенёс этот пост: его уже переносили слишком много раз. Дождитесь, пока текущие переносы применятся.",
+  "telegramPosts.errors.formatsLoading": "Форматы каналов ещё загружаются. Нажми ещё раз через пару секунд.",
   "telegramPosts.saveReport.partial":
     "Сохранено, но Telegram не подтвердил {failed} из {total} изменений по каналам. Эти слоты остались со старым временем или текстом; сохраните ещё раз, чтобы повторить.",
   "telegramPosts.errors.crossPromotionPlanBusy":

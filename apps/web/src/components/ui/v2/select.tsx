@@ -22,11 +22,13 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
   const options = Children.toArray(props.children).filter(isValidElement<Option>).map(({ props: p }, index) => {
     const label = Children.toArray(p.children).join("");
     const meta = p["data-option-meta"];
+    // A shorter text for the closed field; the list keeps the full one.
+    const short = p["data-selected-label"];
     // `data-icon` is the saved icon itself: an emoji, a custom emoji or a picture. It never reaches the DOM.
     const saved = p["data-icon"] as unknown as ResolvedEmoji | null | undefined;
     const icon = saved ? <IconAvatar icon={saved} size="xs" plain bordered={false} decorative /> :
       <OptionIcon iconEmoji={p["data-icon-emoji"]} iconUrl={p["data-icon-url"]} fallback={p["data-icon-fallback"]} />;
-    return { index, label, meta, icon, value: String(p.value ?? label), disabled: p.disabled, hidden: p.hidden };
+    return { index, label, short, meta, icon, value: String(p.value ?? label), disabled: p.disabled, hidden: p.hidden };
   });
   const [value, setValue] = useState(String(props.defaultValue ?? options[0]?.value ?? ""));
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
@@ -69,7 +71,7 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
           e.preventDefault(); setEdge(e.key); open(e.currentTarget);
         }
       }}>
-      {trigger ?? <>{selected?.icon}<span className="truncate">{selected?.label || current || ui.select}</span><ChevronDown size={18} /></>}
+      {trigger ?? <>{selected?.icon}<span className="truncate" title={selected?.short && selected.label}>{selected?.short || selected?.label || current || ui.select}</span><ChevronDown size={18} /></>}
     </button>
     {props.name && <input type="hidden" name={props.name} value={current} disabled={props.disabled} />}
     {anchor && createPortal(<Modal open title={name} onClose={close} anchor={anchor}>

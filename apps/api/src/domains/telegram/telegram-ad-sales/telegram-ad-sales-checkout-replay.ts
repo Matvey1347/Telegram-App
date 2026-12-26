@@ -1,6 +1,10 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { TelegramAdSale } from '@telegram-system/shared';
-import { allocateTelegramAdSalesTotalPrice } from '@telegram-system/shared';
+import {
+  AD_SALE_CHECKOUT_KEY_USED,
+  AD_SALE_SAVED_WITHOUT_THIS_POST,
+  allocateTelegramAdSalesTotalPrice,
+} from '@telegram-system/shared';
 import { decimal } from './domain/decimal';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
@@ -123,6 +127,42 @@ function canPair(fits: number[][]): boolean {
   return fits.every((_, requested) => pair(requested, new Set()));
 }
 
+/** The deal recorded under a checkout key, and which of its placements will go
+ * out with a post. Keys of later payments are not checkout keys. */
+export async function findCheckoutAttempt(
+  prisma: PrismaService,
+  workspaceId: string,
+  key: string,
+) {
+  const sale = await prisma.telegramAdSale.findFirst({
+    where: { workspaceId, idempotencyKey: key },
+    select: {
+      id: true,
+      createdByUserId: true,
+      placements: {
+        select: {
+          telegramChannelId: true,
+          scheduledAt: true,
+          managedPostId: true,
+          status: true,
+        },
+      },
+    },
+  });
+  if (!sale) return null;
+  return {
+    saleId: sale.id,
+    createdByUserId: sale.createdByUserId,
+    placements: sale.placements.map((item) => ({
+      channelId: item.telegramChannelId,
+      scheduledAt: item.scheduledAt.toISOString(),
+      postReady:
+        item.managedPostId !== null &&
+        ['SCHEDULED', 'PUBLISHED', 'COMPLETED'].includes(item.status),
+    })),
+  };
+}
+
 export function assertCheckoutReplayMatches(
   sale: TelegramAdSale,
   dto: CheckoutIntent,
@@ -183,23 +223,35 @@ export function assertCheckoutReplayMatches(
           new Date(dto.payment.paidAt).getTime()) &&
       existing.notes === (dto.payment.notes?.trim() || null)
     : sale.financeSkipped === true && !payments.length;
+  // The agreed leads and their price are not in the placements: a leads deal is priced only by them.
+  const leadsMatch =
+    dto.dealKind !== 'LEADS' ||
+    ((sale.leadCount ?? null) === (dto.leadCount ?? null) &&
+      (sale.leadUnitPrice == null
+        ? dto.leadUnitPrice === undefined
+        : dto.leadUnitPrice !== undefined &&
+          decimal(sale.leadUnitPrice).equals(dto.leadUnitPrice)));
   if (
+    dto.rejectReplay ||
     (sale.dealKind ?? 'PLACEMENT') !== (dto.dealKind ?? 'PLACEMENT') ||
     sale.settlementCurrency !== dto.settlementCurrency ||
     (sale.externalChannelOwner ?? null) !==
       (dto.externalChannelOwner?.trim() || null) ||
     (dto.advertiserId && sale.advertiserId !== dto.advertiserId) ||
     sale.status === 'CANCELLED' ||
+    !leadsMatch ||
     !placementsMatch(false) ||
     !paymentMatches
   ) {
-    throw new ConflictException(
-      'Checkout idempotency key already belongs to a different or edited sale. Reload the existing deal.',
-    );
+    throw new ConflictException({
+      code: AD_SALE_CHECKOUT_KEY_USED,
+      message:
+        'Checkout idempotency key already belongs to a different or edited sale. Reload the existing deal.',
+    });
   }
   if (!placementsMatch(true)) {
     throw new ConflictException({
-      code: 'AD_SALE_SAVED_WITHOUT_THIS_POST',
+      code: AD_SALE_SAVED_WITHOUT_THIS_POST,
       message:
         'The deal is already saved without this post. Open it and add the post.',
     });

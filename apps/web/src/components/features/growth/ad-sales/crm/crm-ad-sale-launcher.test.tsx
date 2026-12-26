@@ -2,10 +2,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { AdSalePostFailure } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { CrmAdSaleLauncher } from "./crm-ad-sale-launcher";
 
-const checkout = vi.hoisted(() => vi.fn());
+const { checkout, failed } = vi.hoisted(() => ({ checkout: vi.fn(), failed: vi.fn() }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", () => ({
   withQuietApiFeedback: (action: () => Promise<unknown>) => action(),
@@ -28,8 +29,8 @@ vi.mock("../ad-sales-checkout-dialogs", () => ({
       <button disabled={submitting} onClick={() => void submitAdSale({
         advertiserName: "Client", origin: "DIRECT", financeSkipped: false,
         accountId: "account", paymentAmount: 180, paymentCurrency: "UAH",
-        paymentPaidAt: "2026-12-17T19:00:00Z", placements: [],
-      }).then(() => setAdSaleModalOpen(false)).catch((reason: Error) => setError(reason.message))}>Create sale</button>
+        paymentPaidAt: "2026-12-17T19:00:00Z", placements: [], rejectReplay: true,
+      }).then(() => setAdSaleModalOpen(false)).catch((reason: Error) => { failed(reason); setError(reason.message); })}>Create sale</button>
       {submitting && <span>Loading</span>}{error && <span>{error}</span>}
     </div> : <span>Closed</span>;
   },
@@ -95,4 +96,15 @@ it.each([
   expect(onClose).not.toHaveBeenCalled();
   // With a new key the next try would make a second deal.
   expect(sessionStorage.getItem("telegram-ad-sale:checkout-attempt:default")).toBe(checkout.mock.calls[0][0].payment.idempotencyKey);
+});
+
+it("passes on that a repeat is not expected, and tells a sale without its post from a failed one", async () => {
+  checkout.mockResolvedValue({ sale: { id: "sale-1", placements: [] }, failures: [{ message: "The bot is not an admin" }] });
+  const { onClose } = renderLauncher();
+  fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
+  await screen.findByText("The bot is not an admin");
+  expect(checkout.mock.calls[0][0]).toMatchObject({ rejectReplay: true });
+  expect(failed.mock.lastCall![0]).toBeInstanceOf(AdSalePostFailure);
+  expect(failed.mock.lastCall![0]).toMatchObject({ reason: "The bot is not an admin" });
+  expect(onClose).not.toHaveBeenCalled();
 });
