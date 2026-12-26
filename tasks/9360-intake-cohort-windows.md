@@ -1,10 +1,10 @@
 ---
-id: 9351
+id: 9360
 title: Тест впуска — окна 24/48/72, отток когорты и общий, оставшиеся
 project: nexeloq
 stage: 1
 status: in_progress
-order: 9351
+order: 9360
 depends: [9350]
 links: поручение владельца 2026-12-26 по тесту впуска
 origin: owner
