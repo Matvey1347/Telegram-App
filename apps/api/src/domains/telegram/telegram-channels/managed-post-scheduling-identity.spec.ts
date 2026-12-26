@@ -231,6 +231,9 @@ describe('Telegram managed post scheduled identity', () => {
     ];
     const prisma = {
       telegramManagedPost: {
+        findFirst: jest.fn(({ where }: { where: { id: string } }) =>
+          Promise.resolve({ id: where.id, text: null }),
+        ),
         findMany: jest
           .fn()
           .mockResolvedValueOnce(posts)
@@ -284,6 +287,9 @@ describe('Telegram managed post scheduled identity', () => {
     ];
     const prisma = {
       telegramManagedPost: {
+        findFirst: jest.fn(({ where }: { where: { id: string } }) =>
+          Promise.resolve({ id: where.id, text: null }),
+        ),
         findMany: jest
           .fn()
           .mockResolvedValueOnce(posts)

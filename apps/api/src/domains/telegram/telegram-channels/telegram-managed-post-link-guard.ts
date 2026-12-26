@@ -143,6 +143,28 @@ export async function assertScheduleLinks(
   validateScheduleLinks(post, scheduledAt, targets);
 }
 
+/** Re-read user-action inputs just before the publisher can change a schedule. */
+export async function assertLiveScheduleLinks(
+  prisma: PrismaService,
+  workspaceId: string,
+  channelId: string,
+  postId: string,
+  scheduledAt: Date,
+) {
+  const post = await prisma.telegramManagedPost.findFirst({
+    where: { id: postId, workspaceId, telegramChannelId: channelId },
+    select: { id: true, text: true },
+  });
+  if (!post) throw new ConflictException('Post changed before scheduling.');
+  await assertScheduleLinks(prisma, workspaceId, post, scheduledAt);
+  await assertNoScheduledLinkDependants(
+    prisma,
+    workspaceId,
+    postId,
+    scheduledAt,
+  );
+}
+
 /** Run before a user action can invalidate an accepted schedule. */
 export async function assertNoScheduledLinkDependants(
   prisma: PrismaService,

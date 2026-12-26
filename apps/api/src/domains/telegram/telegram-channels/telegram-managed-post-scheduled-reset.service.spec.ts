@@ -1347,4 +1347,65 @@ describe('TelegramManagedPostScheduledResetService', () => {
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it('does not cancel a target when a scheduled post links to it', async () => {
+    const target = {
+      ...scheduledPost('target'),
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const source = {
+      ...scheduledPost('source'),
+      text: '[target](tg-post:target)',
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const { service, cancellation, prisma } = harness({
+      posts: [target, source],
+    });
+    const result = await service.resetChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+      ['target'],
+    );
+    expect(result.results[0].reason).toContain('source');
+    expect(cancellation.cancelScheduledManagedPost).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not cancel the selected target if cancelling its dependent fails', async () => {
+    const target = {
+      ...scheduledPost('target'),
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const source = {
+      ...scheduledPost('source'),
+      text: '[target](tg-post:target)',
+      remoteImportKey: null,
+      telegramMessageIds: [],
+    };
+    const { service, cancellation, prisma } = harness({
+      posts: [target, source],
+    });
+    cancellation.cancelScheduledManagedPost.mockRejectedValue(
+      new Error('source cancellation failed'),
+    );
+    const result = await service.resetChannelScheduledPosts(
+      'user-1',
+      'channel-1',
+      ['target', 'source'],
+    );
+    expect(result.results.map((item) => item.postId)).toEqual([
+      'source',
+      'target',
+    ]);
+    expect(cancellation.cancelScheduledManagedPost).toHaveBeenCalledTimes(1);
+    expect(cancellation.cancelScheduledManagedPost).toHaveBeenCalledWith(
+      'workspace-1',
+      expect.objectContaining({ id: 'source' }),
+    );
+    expect(result.results[1].reason).toContain('source');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });

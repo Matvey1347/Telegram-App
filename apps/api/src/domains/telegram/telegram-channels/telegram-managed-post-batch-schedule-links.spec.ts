@@ -62,6 +62,17 @@ function setup(failSource = false, extra = 0) {
           )
           .map((row) => ({ ...row })),
       );
+    if (where.text?.contains)
+      return Promise.resolve(
+        rows
+          .filter(
+            (row) =>
+              row.status === 'SCHEDULED' &&
+              row.id !== where.id?.not &&
+              row.text.includes(where.text.contains),
+          )
+          .map((row) => ({ ...row })),
+      );
     return Promise.resolve([]);
   });
   const findFirst = jest.fn(({ where }: { where: { id: string } }) =>
@@ -173,12 +184,10 @@ it('rejects a group schedule when its target remains a draft', async () => {
   const prisma = {
     ...h.prisma,
     postGroup: {
-      findFirst: jest
-        .fn()
-        .mockResolvedValue({
-          telegramChannelId: 'channel',
-          posts: [h.rows[1]],
-        }),
+      findFirst: jest.fn().mockResolvedValue({
+        telegramChannelId: 'channel',
+        posts: [h.rows[1]],
+      }),
     },
   };
   const service = new TelegramManagedPostGroupBulkService(
@@ -239,6 +248,46 @@ it('moves a dependent first and validates both requested times through the real 
   expect(h.rows.find((row) => row.id === 'source')?.scheduledAt).toEqual(
     at(13),
   );
+});
+
+it('rechecks the target immediately before scheduling a dependent', async () => {
+  const h = setup();
+  const original = h.findMany.getMockImplementation()!;
+  let targetReads = 0;
+  h.findMany.mockImplementation((input) => {
+    if (
+      input.where.id?.in?.length === 1 &&
+      input.where.id.in[0] === 'target' &&
+      ++targetReads === 2
+    )
+      h.rows[0].status = 'DRAFT';
+    return original(input);
+  });
+  const result = await h.service.scheduleManagedPostsBatch('user', 'channel', {
+    items: [h.items[1]],
+  });
+  expect(result.results[0].success).toBe(false);
+  expect(h.updates).not.toContain('source');
+});
+
+it('rejects a post that links to itself without changing its schedule', async () => {
+  const h = setup();
+  h.rows[0].text = '[self](tg-post:target)';
+  const result = await h.service.scheduleManagedPostsBatch('user', 'channel', {
+    items: [h.items[0]],
+  });
+  expect(result.results[0].success).toBe(false);
+  expect(h.updates).not.toContain('target');
+});
+
+it('rejects both sides of a dependency cycle without changing either schedule', async () => {
+  const h = setup();
+  h.rows[0].text = '[source](tg-post:source)';
+  const result = await h.service.scheduleManagedPostsBatch('user', 'channel', {
+    items: h.items,
+  });
+  expect(result.results.every((item) => !item.success)).toBe(true);
+  expect(h.updates).toEqual([]);
 });
 
 it('keeps the target at its old time if the dependent fails', async () => {
@@ -316,6 +365,6 @@ it('uses a bounded number of link reads for a larger batch', async () => {
   await large.service.scheduleManagedPostsBatch('user', 'channel', {
     items: large.items,
   });
-  expect(linkReads(small)).toBe(2);
-  expect(linkReads(large)).toBe(2);
+  expect(linkReads(small)).toBe(3);
+  expect(linkReads(large)).toBe(3);
 });

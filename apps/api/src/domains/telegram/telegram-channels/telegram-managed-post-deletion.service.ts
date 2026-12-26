@@ -15,6 +15,7 @@ import { TelegramManagedPostReconciliationService } from './telegram-managed-pos
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
+import { assertNoScheduledLinkDependants } from './telegram-managed-post-link-guard';
 import {
   loadBatchDependants,
   orderByDependants,
@@ -228,6 +229,11 @@ export class TelegramManagedPostDeletionService {
       }
       const previousStatus = post.status;
       try {
+        await assertNoScheduledLinkDependants(
+          this.prisma,
+          workspaceId,
+          post.id,
+        );
         let cancellation: string | undefined;
         if (
           post.status === TelegramManagedPostStatus.SCHEDULED &&
@@ -239,6 +245,15 @@ export class TelegramManagedPostDeletionService {
               post,
             );
         }
+        if (
+          post.status === TelegramManagedPostStatus.SCHEDULED &&
+          post.telegramScheduledMessageIds.length
+        )
+          await assertNoScheduledLinkDependants(
+            this.prisma,
+            workspaceId,
+            post.id,
+          );
         await this.prisma.$transaction(async (tx) => {
           await this.telegramManagedPostRevisionStore.createManagedPostRevision(
             tx,

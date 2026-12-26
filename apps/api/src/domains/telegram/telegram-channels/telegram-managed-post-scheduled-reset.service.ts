@@ -13,6 +13,11 @@ import { telegramChannelNotFound } from './telegram-posts.errors';
 import { ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
+import {
+  loadBatchDependants,
+  orderByDependants,
+} from './telegram-managed-post-batch-links';
+import { assertNoScheduledLinkDependants } from './telegram-managed-post-link-guard';
 
 @Injectable()
 export class TelegramManagedPostScheduledResetService {
@@ -91,7 +96,10 @@ export class TelegramManagedPostScheduledResetService {
       postIds: [],
       results: [],
     };
-    for (const postId of selected) {
+    const dependants = selected.length
+      ? await loadBatchDependants(this.prisma, workspaceId, selected)
+      : new Map();
+    for (const postId of orderByDependants(selected, dependants)) {
       const post = byId.get(postId);
       const localOnly =
         post?.scheduleMode === 'LOCAL' &&
@@ -115,6 +123,7 @@ export class TelegramManagedPostScheduledResetService {
       }
       let remoteDeletedCount = 0;
       try {
+        await assertNoScheduledLinkDependants(this.prisma, workspaceId, postId);
         const owner = native
           ? await this.publication.cancelScheduledManagedPost(workspaceId, post)
           : null;
@@ -125,6 +134,12 @@ export class TelegramManagedPostScheduledResetService {
             ? post.telegramScheduledMessageIds.length
             : 0;
         result.remoteScheduledDeletedCount += remoteDeletedCount;
+        if (native)
+          await assertNoScheduledLinkDependants(
+            this.prisma,
+            workspaceId,
+            postId,
+          );
         await this.prisma.$transaction(async (tx) => {
           const updated = await tx.telegramManagedPost.updateMany({
             where: {

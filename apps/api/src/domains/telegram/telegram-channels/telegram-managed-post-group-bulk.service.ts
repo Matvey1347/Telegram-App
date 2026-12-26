@@ -21,6 +21,10 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
+  assertLiveScheduleLinks,
+  assertNoScheduledLinkDependants,
+} from './telegram-managed-post-link-guard';
+import {
   loadBatchDependants,
   orderByDependants,
   remainingDependants,
@@ -264,6 +268,11 @@ export class TelegramManagedPostGroupBulkService {
         continue;
       }
       try {
+        await assertNoScheduledLinkDependants(
+          this.prisma,
+          workspaceId,
+          post.id,
+        );
         let cancellation: string | undefined;
         if (previousStatus === TelegramManagedPostStatus.SCHEDULED) {
           cancellation =
@@ -272,6 +281,12 @@ export class TelegramManagedPostGroupBulkService {
               post,
             );
         }
+        if (previousStatus === TelegramManagedPostStatus.SCHEDULED)
+          await assertNoScheduledLinkDependants(
+            this.prisma,
+            workspaceId,
+            post.id,
+          );
         await this.prisma.telegramManagedPost.update({
           where: {
             id: post.id,
@@ -446,6 +461,13 @@ export class TelegramManagedPostGroupBulkService {
       const previousStatus = post.status;
       try {
         batch.validate(post, scheduledAt);
+        await assertLiveScheduleLinks(
+          this.prisma,
+          workspaceId,
+          group.telegramChannelId,
+          post.id,
+          scheduledAt,
+        );
         const scheduled =
           await this.telegramManagedPostPublicationService.publishManagedPost(
             workspaceId,

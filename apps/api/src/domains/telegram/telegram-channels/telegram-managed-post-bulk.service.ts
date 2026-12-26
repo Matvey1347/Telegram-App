@@ -22,6 +22,7 @@ import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revisi
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import { prepareBatchScheduleLinks } from './telegram-managed-post-batch-schedule-links';
+import { assertLiveScheduleLinks } from './telegram-managed-post-link-guard';
 
 @Injectable()
 export class TelegramManagedPostBulkService {
@@ -258,6 +259,13 @@ export class TelegramManagedPostBulkService {
         continue;
       }
       try {
+        await assertLiveScheduleLinks(
+          this.prisma,
+          workspaceId,
+          channelId,
+          post.id,
+          scheduledAt,
+        );
         const scheduled =
           await this.telegramManagedPostPublicationService.publishManagedPost(
             workspaceId,
