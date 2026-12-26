@@ -3,7 +3,7 @@ id: 10061
 title: "Боковая панель чата CRM v2: статус, теги и каналы клиента строками с «Изменить»"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 10061
 depends: []
 links:

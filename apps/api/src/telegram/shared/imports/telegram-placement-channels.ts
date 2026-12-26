@@ -23,7 +23,9 @@ async function ownChannels(db: Prisma.TransactionClient, workspaceId: string) {
   for (const row of rows) {
     const id = normalizeTelegramChannelId(row.telegramChatId);
     if (id) ids.add(id);
-    else if (row.username) usernames.add(bareUsername(row.username));
+    // An empty name would hide every channel of ours that has none.
+    else if (bareUsername(row.username))
+      usernames.add(bareUsername(row.username));
   }
   return (channel: { telegramChatId: string; username?: string | null }) =>
     ids.has(channel.telegramChatId) ||

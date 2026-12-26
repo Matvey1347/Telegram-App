@@ -64,6 +64,9 @@ function present(row: ChannelRow, now: Date, known?: ChannelAccess) {
     photoUrl: row.photoUrl ?? known?.photoUrl ?? null,
     telegramChannelId: known?.telegramChannelId ?? row.telegramChannelId,
     access: known?.access,
+    // One of ours is known by the link itself, nobody chose it.
+    chosen: Boolean(row.telegramChatId && !row.telegramChannelId),
+    chosenTitle: known?.chosenTitle ?? null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     lastUsedAt: usage.lastUsedAt?.toISOString() ?? null,
     plannedAt: usage.plannedAt?.toISOString() ?? null,
@@ -211,15 +214,32 @@ export class TelegramAdvertiserChannelsService {
     });
   }
 
+  /** Says which chat it is; a channel recognised as ours is not touched. */
+  async setChat(
+    userId: string,
+    advertiserId: string,
+    id: string,
+    telegramChatId: string | null,
+  ) {
+    return this.write(
+      userId,
+      advertiserId,
+      id,
+      { telegramChatId },
+      { telegramChannelId: null },
+    );
+  }
+
   private async write(
     userId: string,
     advertiserId: string,
     id: string,
-    data: { title?: string; archivedAt?: Date | null },
+    data: Prisma.TelegramAdvertiserChannelUpdateManyMutationInput,
+    only: Prisma.TelegramAdvertiserChannelWhereInput = {},
   ) {
     const client = await this.client(userId, advertiserId);
     const { count } = await this.prisma.telegramAdvertiserChannel.updateMany({
-      where: { id, ...client },
+      where: { ...only, id, ...client },
       data,
     });
     if (!count) throw new NotFoundException('Channel not found');

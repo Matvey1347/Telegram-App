@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CLIENT_CHANNEL_NAME_REQUIRED } from "@telegram-system/shared";
+import { CLIENT_CHANNEL_NAME_REQUIRED, CLIENT_CHANNEL_TAKEN } from "@telegram-system/shared";
 import en from "@/i18n/locales/en/crm-clients";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
@@ -54,7 +54,7 @@ export function useClientChange(advertiserId: string) {
   const errorKey: LinkTextKey | null = !change.isError || nameNeeded(change.error)
     ? null
     : failure?.status === 409
-      ? "crmClients.links.duplicate"
+      ? failure.data?.message === CLIENT_CHANNEL_TAKEN ? "crmClients.channels.taken" : "crmClients.links.duplicate"
       : failure?.status !== 400
         ? "crmClients.links.failed"
         : failure.data?.message === "Rename the channel itself"
