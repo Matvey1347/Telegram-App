@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import type { DashboardComparison, DashboardTheoryOutcome } from "@telegram-system/shared";
-import { IconAvatar } from "@/components/icons/icon-avatar";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
 import { Button, Modal, StatusPill } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -11,25 +10,23 @@ import { useTheoryReportItems } from "../dashboard-theory-period-report";
 import { useDashboardTheories, useIntakeTest } from "../use-dashboard-theories";
 import { IntakeChannels } from "./analytics-intake";
 import styles from "./analytics-v2.module.css";
-import { channelName } from "@/lib/channel-name";
 
-/** Running tests. Dates, results by network and finished tests are in the detailed view. */
-export function AnalyticsTests({ evidence, period, onDetails }: {
+/** Running tests: the main figures first, everything else is folded. */
+export function AnalyticsTests({ evidence, period }: {
   evidence?: DashboardComparison["postcardTheory"];
   period: DashboardPeriod;
-  onDetails: () => void;
 }) {
   const ru = useOptionalI18n()?.locale === "ru";
   return (
     <section className={styles.block}>
       <h2>{ru ? "Тесты" : "Tests"}</h2>
-      <IntakeCard ru={ru} onDetails={onDetails} />
+      <IntakeCard ru={ru} />
       <TheoryCard ru={ru} evidence={evidence} period={period} />
     </section>
   );
 }
 
-function IntakeCard({ ru, onDetails }: { ru: boolean; onDetails: () => void }) {
+function IntakeCard({ ru }: { ru: boolean }) {
   const { data, isLoading, isError, refetch } = useIntakeTest();
   if (isLoading) return <Skeleton className="h-40 w-full" />;
   if (isError)
@@ -39,9 +36,17 @@ function IntakeCard({ ru, onDetails }: { ru: boolean; onDetails: () => void }) {
     <div className={styles.card}>
       <h3>{ru ? `Тест: впуск ${data.sample} заявок` : `Test: admit ${data.sample} requests`}</h3>
       <IntakeChannels data={data} ru={ru} />
-      {data.channels.some((channel) => channel.firstAt) &&
-        <button type="button" className={styles.more} onClick={onDetails}>{ru ? "Сравнить результаты" : "Compare the results"}</button>}
     </div>
+  );
+}
+
+function Figures({ items }: { items: ReturnType<typeof useTheoryReportItems> }) {
+  return (
+    <dl className={styles.rows}>
+      {items.map(({ label, value, detail }) => (
+        <div key={label}><dt>{label}</dt><dd>{value}{detail && <small className="block">{detail}</small>}</dd></div>
+      ))}
+    </dl>
   );
 }
 
@@ -72,11 +77,13 @@ function TheoryCard({ ru, evidence, period }: { ru: boolean; evidence?: Dashboar
                 ? "Считать пока нечего: ни одного поста ВП за эти дни. После первого поста появятся просмотры, заявки, отписки и цены."
                 : "Nothing to count yet: no cross-promotion posts in these days. Views, requests, unsubscribes and prices appear after the first post."}
             </p>
-            : <dl className={styles.rows}>
-              {items.map(({ label, value, detail }) => (
-                <div key={label}><dt>{label}</dt><dd>{value}{detail && <small className="block">{detail}</small>}</dd></div>
-              ))}
-            </dl>)}
+            : <>
+              <Figures items={items.filter((item) => item.main)} />
+              <details className={styles.fold}>
+                <summary>{ru ? "Расходы и цены" : "Spending and prices"}</summary>
+                <Figures items={items.filter((item) => !item.main)} />
+              </details>
+            </>)}
       {!selected.endedOn && query.data?.canManage && <div className={styles.verdict}>
         <Button variant="secondary" disabled={busy} onClick={() => setVerdict("SUCCESS")}>
           {ru ? "Успешно" : "Successful"}

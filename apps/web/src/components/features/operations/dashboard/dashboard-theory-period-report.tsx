@@ -81,12 +81,14 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
   const items = [
     {
       label: ru ? "Просмотры" : "Views",
+      main: true,
       value: report?.views == null ? null : number(report.views),
       reason: report?.viewsReason,
       detail: [partial, approximation].filter(Boolean).join(" · ") || null,
     },
     {
       label: ru ? "Заявки" : "Leads",
+      main: true,
       value: report?.leads == null ? null : number(report.leads),
       reason: report?.leadsReason,
     },
@@ -97,6 +99,7 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
     },
     {
       label: ru ? "Отписались с ВП" : "Unsubscribed from cross-promotion",
+      main: true,
       value: report?.left == null ? null : number(report.left),
       reason: report?.leftReason,
     },
@@ -116,7 +119,7 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
       reason: partial ? "partial_views" : "ratio",
     },
   ];
-  return items.map(({ label, value, reason, detail }) => ({ label, value: value ?? missing(reason), detail }));
+  return items.map(({ label, value, reason, detail, main }) => ({ label, main: Boolean(main), value: value ?? missing(reason), detail }));
 }
 
 export function TheoryPeriodReport({

@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { ArrowLeft, Check, Table2 } from "lucide-react";
+import { Check } from "lucide-react";
 import { CardMenuAction } from "@/components/ui/card-actions-menu";
 import { DateRangeInput, ErrorState, Skeleton } from "@/components/ui/primitives";
-import { Button, PageHeader } from "@/components/ui/v2/primitives";
+import { PageHeader } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { type DashboardPeriodState, useDashboardComparison, useDashboardPeriod, useDashboardSummary } from "../use-dashboard-summary";
 import { AnalyticsResult, AnalyticsSplits } from "./analytics-money";
@@ -12,11 +11,10 @@ import { AnalyticsBotRequests, AnalyticsChannelRanking } from "./analytics-reque
 import { AnalyticsTests } from "./analytics-tests";
 import styles from "./analytics-v2.module.css";
 
-/** The period and the detailed view (every classic block, passed as children) sit under "⋯". */
-export function AnalyticsV2({ children }: { children: (range: DashboardPeriodState) => ReactNode }) {
+/** The period sits under "⋯". The classic blocks stay in the classic design only. */
+export function AnalyticsV2() {
   const ru = useOptionalI18n()?.locale === "ru";
   const range = useDashboardPeriod();
-  const [details, setDetails] = useState(false);
   const { mode, setMode, custom, setCustom } = range;
   const labels = {
     week: ru ? "Текущая неделя" : "Current week",
@@ -28,24 +26,16 @@ export function AnalyticsV2({ children }: { children: (range: DashboardPeriodSta
       <PageHeader
         title={ru ? "Аналитика" : "Analytics"}
         menu={{
-          label: ru ? "Период и подробности" : "Period and details",
-          children: <>
-            {(["week", "month", "custom"] as const).map((key) => (
-              <CardMenuAction
-                key={key}
-                label={labels[key]}
-                icon={<Check size={16} aria-hidden className={key === mode ? "" : "invisible"} />}
-                aria-current={key === mode}
-                onClick={() => setMode(key)}
-              />
-            ))}
+          label: ru ? "Период" : "Period",
+          children: (["week", "month", "custom"] as const).map((key) => (
             <CardMenuAction
-              label={ru ? "Подробные данные" : "Detailed data"}
-              icon={<Table2 size={16} aria-hidden />}
-              aria-current={details}
-              onClick={() => setDetails(true)}
+              key={key}
+              label={labels[key]}
+              icon={<Check size={16} aria-hidden className={key === mode ? "" : "invisible"} />}
+              aria-current={key === mode}
+              onClick={() => setMode(key)}
             />
-          </>,
+          )),
         }}
         filter={mode === "month" ? undefined : { label: labels[mode], clear: () => setMode("month") }}
       />
@@ -58,18 +48,12 @@ export function AnalyticsV2({ children }: { children: (range: DashboardPeriodSta
           />
         </div>
       )}
-      {details ? <>
-        <Button variant="secondary" className="mt-3" onClick={() => setDetails(false)}>
-          <ArrowLeft size={16} aria-hidden />{ru ? "К аналитике" : "Back to analytics"}
-        </Button>
-        {/* Four cards in a row are narrow next to the v2 menu: the headline must not break inside a number. */}
-        <div className="xl:[&_.text-4xl]:text-[30px]">{children(range)}</div>
-      </> : <Overview range={range} onDetails={() => setDetails(true)} />}
+      <Overview range={range} />
     </div>
   );
 }
 
-function Overview({ range, onDetails }: { range: DashboardPeriodState; onDetails: () => void }) {
+function Overview({ range }: { range: DashboardPeriodState }) {
   const ru = useOptionalI18n()?.locale === "ru";
   const summary = useDashboardSummary(range);
   const comparison = useDashboardComparison(range);
@@ -84,7 +68,7 @@ function Overview({ range, onDetails }: { range: DashboardPeriodState; onDetails
         />}
         {summary.data && <AnalyticsResult data={summary.data} comparison={comparison.data} />}
         {mix && <AnalyticsSplits mix={mix} />}
-        <AnalyticsTests evidence={comparison.data?.postcardTheory} period={range.period} onDetails={onDetails} />
+        <AnalyticsTests evidence={comparison.data?.postcardTheory} period={range.period} />
       </div>
       <div className={styles.column}>
         {comparison.isLoading && <><Skeleton className="h-32 w-full" /><Skeleton className="h-64 w-full" /></>}
