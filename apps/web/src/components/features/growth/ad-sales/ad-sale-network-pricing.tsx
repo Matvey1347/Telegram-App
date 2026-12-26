@@ -161,10 +161,14 @@ export function useAdSaleNetworkPricing({
     (mode === "total" && total <= 0) ||
     placements.some((item) => isPricelessFormat(item.productId) && toNumber(item.agreedPrice) <= 0);
 
-  const writeTotal = (value: string, edited: boolean) => {
+  const storeTotal = (value: string, edited: boolean) => {
     setTotalEdited(edited);
     setMode("total");
     setTypedTotal(value);
+  };
+
+  const writeTotal = (value: string, edited: boolean) => {
+    storeTotal(value, edited);
     // For one channel, the total is the placement price. Previously this
     // field changed only the allocation target, leaving the actual placement
     // at its old quote; the mismatch correctly disabled Create sale but gave
@@ -194,11 +198,12 @@ export function useAdSaleNetworkPricing({
     setTotalPrice: (value: string) => writeTotal(value, true),
     /** The window's own total, not a typed one. */
     suggestTotal: (value: string) => writeTotal(value, false),
+    /** Only the total: the placements restored with it already carry their prices, and `placements` here are still the ones they replace. */
     restoreTotal: (draft: { networkTotalPrice: string; priceTyped?: boolean; placements: SalePlacementDraft[] }) => {
-      if (ownTotal) return writeTotal(draft.networkTotalPrice, draft.priceTyped ?? true);
+      if (ownTotal) return storeTotal(draft.networkTotalPrice, draft.priceTyped ?? true);
       // A total nobody typed is not restored: it follows the list prices again.
       const listed = draft.placements.reduce((sum, item) => sum + toNumber(item.recommendedPrice), 0);
-      if (Math.round(toNumber(draft.networkTotalPrice) * 100) !== Math.round(listed * 100)) writeTotal(draft.networkTotalPrice, true);
+      if (Math.round(toNumber(draft.networkTotalPrice) * 100) !== Math.round(listed * 100)) storeTotal(draft.networkTotalPrice, true);
     },
     setMode,
   };

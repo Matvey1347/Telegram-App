@@ -1991,3 +1991,22 @@ it("keeps the prices of single placements from a draft", async () => {
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => item.agreedPrice)).toEqual([77, 210]);
 });
+
+it.each([["typed", "200", true, [80, 120]], ["of the price list", "250", false, [100, 150]]])("keeps every placement of a draft restored over an open slot, with a total %s", async (_, networkTotalPrice, priceTyped, prices) => {
+  const placement = (date: string, time: string, productId: string, price: number) => ({ ...savedPlacement("channel-1", productId), key: `placement:channel-1:${date}`, date, time,
+    agreedPrice: String(price), agreedPriceManuallyEdited: true });
+  const { props } = renderSale({ ...slot, savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], postMode: "none", networkPricingMode: "total", networkTotalPrice, priceTyped,
+    placementDates: ["2026-06-16", "2026-06-17"], placementDateRange: { from: "2026-06-16", to: "2026-06-17" },
+    placements: [placement("2026-06-16", "15:10", "a-24", prices[0]), placement("2026-06-17", "19:20", "a-48", prices[1])] }) });
+  // The slot has already put its own placement into the window.
+  await waitFor(() => expect(button("Sold by")).toHaveTextContent("Sam"));
+  await openSaved();
+  await next();
+  await priced(networkTotalPrice);
+  await next(); await next(); await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const sent = vi.mocked(props.onSubmit).mock.calls[0][0];
+  expect(sent.paymentAmount).toBe(Number(networkTotalPrice));
+  expect(sent.placements.map(item => [item.scheduledAt, item.productId, item.agreedPrice, item.managedPostDraft])).toEqual([
+    ["2026-06-16T15:10:00.000Z", "a-24", prices[0], null], ["2026-06-17T19:20:00.000Z", "a-48", prices[1], null]]);
+});
