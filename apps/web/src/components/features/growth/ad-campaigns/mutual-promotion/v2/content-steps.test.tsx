@@ -5,6 +5,8 @@ import type { ComponentProps, ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { telegramAdSalesApi, telegramPublicationSchedulesApi, type Promo, type TelegramChannel, type TelegramInviteLinkOption } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
+import { ToastProvider } from "@/providers/toast-provider";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import { CreativeStep } from "./creative-step";
 import type { WizardBot } from "./post-dialogs";
@@ -105,7 +107,13 @@ it("shows and removes a separate link that is still sent after only its channel 
 it("previews an imported post without an editor until Edit is pressed", async () => {
   const post = { ...emptyCrossPromotionPost(), text: "Imported text" };
   const user = userEvent.setup();
-  show(<PostStep post={post} mode="bot" bot={bot} target="inbound" onMode={vi.fn()} onPost={vi.fn()} />);
+  show(
+    <I18nProvider initialLocale="en">
+      <ToastProvider>
+        <PostStep post={post} mode="bot" bot={bot} target="inbound" onMode={vi.fn()} onPost={vi.fn()} />
+      </ToastProvider>
+    </I18nProvider>,
+  );
   expect(screen.getByText("Imported text")).toBeVisible();
   expect(screen.queryByPlaceholderText("Write or edit the Telegram post…")).not.toBeInTheDocument();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
