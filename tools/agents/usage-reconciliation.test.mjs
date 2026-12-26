@@ -241,6 +241,19 @@ test("a collection without the task list preserves known review attribution", ()
   assert.equal(next.dailySpend[0].role, "review");
 });
 
+test("a session with no working directory is unassigned rather than another project", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-unassigned-"));
+  const dir = join(home, ".codex", "sessions"); mkdirSync(dir, { recursive: true });
+  const timestamp = "2026-12-11T09:00:00Z";
+  const lines = [{ type: "session_meta", timestamp, payload: { timestamp } },
+    { type: "turn_context", timestamp, payload: { model: "gpt-6.2-sol" } },
+    { type: "event_msg", timestamp, payload: { type: "token_count", info: { last_token_usage: { input_tokens: 1000, output_tokens: 0 }, total_token_usage: { input_tokens: 1000, output_tokens: 0, total_tokens: 1000 } } } }];
+  writeFileSync(join(dir, "rollout-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl"), lines.map(JSON.stringify).join("\n"));
+  const state = collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") });
+  assert.equal(state.unassignedDev.tokens, 1000);
+  assert.equal(state.otherProjects.tokens, 0);
+});
+
 test("Claude messages copied into another session file are counted once", () => {
   const home = mkdtempSync(join(tmpdir(), "usage-claude-copy-"));
   const dir = join(home, ".claude", "projects", "project"); mkdirSync(dir, { recursive: true });

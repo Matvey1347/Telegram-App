@@ -398,7 +398,7 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
 // Sub-task branches such as rv-r100o (review of R10.0) carry extra digits, so
 // the longest prefix that is a known task id wins.
 export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegram-App", prompt = "" } = {}) {
-  if (!cwd) return { task: null, role: "other" };
+  if (!cwd) return { task: null, role: "unassigned-dev" };
   const inRepo = cwd.includes(`/${repo}`);
   // The worktree folder is the segment right after `/.t3/worktrees/<repo>/`;
   // a session may have started in a subfolder such as `.../apps/api`.
