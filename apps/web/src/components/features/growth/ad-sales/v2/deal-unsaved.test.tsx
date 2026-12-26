@@ -261,6 +261,32 @@ describe("nothing typed is lost without a question", () => {
     expect(props.onClose).toHaveBeenCalledOnce();
   });
 
+  it("does not show an external-change warning when the saved deal arrives before saving finishes", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const view = open(deal, { onSave: vi.fn(() => pending) });
+    edit("When");
+    fireEvent.click(button(/^News/));
+    type("Time", "11:00");
+    save();
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+    view.update({ sale: { ...deal, updatedAt: "2" } as TelegramAdSale });
+    expect(screen.queryByText(/This deal was updated elsewhere/)).toBeNull();
+    await act(async () => finish());
+  });
+
+  it("does not show an external-change warning while recording a payment", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const view = open(deal, { onCreatePayment: vi.fn(() => pending) });
+    fireEvent.click(button("Record payment"));
+    fireEvent.click(button("Record payment"));
+    await waitFor(() => expect(props.onCreatePayment).toHaveBeenCalledOnce());
+    view.update({ sale: { ...deal, updatedAt: "2" } as TelegramAdSale });
+    expect(screen.queryByText(/This deal was updated elsewhere/)).toBeNull();
+    await act(async () => finish());
+  });
+
   it("suggests the new sum of the deal when the payment was only opened", async () => {
     const view = open(deal, { onCreatePayment: vi.fn(async () => undefined) });
     fireEvent.click(button("Record payment"));
