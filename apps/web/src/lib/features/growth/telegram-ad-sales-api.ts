@@ -71,7 +71,7 @@ export function createTelegramAdSalesApi({
   streamProgressAction,
 }: TelegramAdSalesApiDeps) {
   return {
-    ...createTelegramAdCrmApi(api, getPaginated),
+    ...createTelegramAdCrmApi(api, getPaginated, silentFeedbackConfig),
     getWorkspaceSettings: async () =>
       (
         await api.get<TelegramAdSalesWorkspaceSettings>(

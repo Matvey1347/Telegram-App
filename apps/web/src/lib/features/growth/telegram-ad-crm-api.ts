@@ -1,8 +1,10 @@
-import type { AxiosInstance } from "axios";
+import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type {
   TelegramAdCrmAdvertiserListItem,
   TelegramAdvertiser,
   TelegramAdvertiserLeadPrice,
+  TelegramAdvertiserChannel,
+  TelegramAdvertiserChannelInput,
   TelegramAdvertiserLink,
   TelegramAdvertiserLinkInput,
   TelegramAdvertiserActivity,
@@ -15,12 +17,15 @@ import type {
 } from "@telegram-system/shared";
 import type { PaginatedResponse, PaginationParams } from "../../api-types";
 
+const advertiserChannels = (id: string) => `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/channels`;
+
 export function createTelegramAdCrmApi(
   api: AxiosInstance,
   getPaginated: <T>(
     path: string,
     params?: Record<string, unknown>,
   ) => Promise<PaginatedResponse<T>>,
+  silentFeedbackConfig?: AxiosRequestConfig,
 ) {
   return {
     listCrmAdvertisers: async (
@@ -135,6 +140,21 @@ export function createTelegramAdCrmApi(
           `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}/restore`,
         )
       ).data,
+    listAdvertiserChannels: async (id: string, archived = false) =>
+      (
+        await api.get<TelegramAdvertiserChannel[]>(advertiserChannels(id), {
+          params: archived ? { archived } : undefined,
+        })
+      ).data,
+    // "Name the channel" is a step of the form, which shows every refusal itself.
+    createAdvertiserChannel: async (id: string, payload: TelegramAdvertiserChannelInput) =>
+      (await api.post<TelegramAdvertiserChannel>(advertiserChannels(id), payload, silentFeedbackConfig)).data,
+    renameAdvertiserChannel: async (id: string, channelId: string, title: string) =>
+      (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}`, { title })).data,
+    archiveAdvertiserChannel: async (id: string, channelId: string) =>
+      (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/archive`)).data,
+    restoreAdvertiserChannel: async (id: string, channelId: string) =>
+      (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/restore`)).data,
     addAdvertiserContact: async (
       id: string,
       payload: Record<string, unknown>,

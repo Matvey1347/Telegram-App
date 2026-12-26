@@ -6,6 +6,7 @@ import { CrmClientLinks } from "./crm-client-links";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  channels: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
   archive: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appe
 
 vi.mock("@/lib/api", () => ({
   telegramAdSalesApi: {
+    listAdvertiserChannels: mocks.channels,
     listAdvertiserLinks: mocks.list,
     createAdvertiserLink: mocks.create,
     updateAdvertiserLink: mocks.update,
@@ -53,6 +55,8 @@ describe("CrmClientLinks", () => {
     vi.resetAllMocks();
     vi.unstubAllEnvs();
     design.value = "v2";
+    // An API without channels: the links stay one list.
+    mocks.channels.mockRejectedValue({ response: { status: 404 } });
     mocks.list.mockResolvedValue([
       link({}),
       link({
@@ -115,8 +119,6 @@ describe("CrmClientLinks", () => {
     await waitFor(() =>
       expect(mocks.update).toHaveBeenCalledWith("client-1", "link-1", {
         channelName: "Recipes",
-        url: "t.me/cooking",
-        addedOn: "2026-12-01",
       }),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Archive Travel" }));
