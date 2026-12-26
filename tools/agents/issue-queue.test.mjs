@@ -3,7 +3,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { costLabel, costLine, costOf, deployTargets, issueToTask, mergeQueue, nextStatus, prsOf, reportBody, toArchive, withLabel } from "./issue-queue.mjs";
+import { costLabel, costLine, costOf, deployTargets, issueToTask, mergeQueue, nextStatus, prsOf, reportBody, toArchive, withLabel, withNamedTask } from "./issue-queue.mjs";
+import { plan } from "./dispatch.mjs";
 import { advance, markStarted, writeCost } from "./issues.mjs";
 import { classifyCwd, withIssueIds } from "./usage-collect.mjs";
 
@@ -168,4 +169,12 @@ test("a PR belongs to an Issue by the pr marker, then by its task id", () => {
   ]);
   assert.deepEqual(got.get(10069), { open: [{ number: 2602, sha: "s2602" }], merged: [] });
   assert.deepEqual(got.get(20002), { open: [], merged: [{ number: 2624, sha: "s2624" }] });
+});
+
+test("an open PR named by an Issue keeps the dispatcher from building it again", () => {
+  const tasks = [issueToTask({ number: 5, title: "Promo", state: "open", author_association: "OWNER", labels: ["queue", "status:new"], body: "<!-- pr: 2624 -->" })];
+  const pull = { number: 2624, title: "Task 42 promo", head: "t3/promo" };
+  const builds = (prs) => plan({ tasks, threads: [], prs }).launch.filter((l) => l.lane === "build").map((l) => l.task.id);
+  assert.deepEqual(builds([pull]), [20005]);
+  assert.deepEqual(builds(withNamedTask([pull], tasks)), []);
 });

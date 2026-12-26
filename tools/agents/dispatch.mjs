@@ -18,7 +18,7 @@ import { overBudget } from "./token-budget.mjs";
 import { collect, readConfig } from "./usage-collect.mjs";
 import { weeklyPace } from "./limits-policy.mjs";
 import { join } from "node:path";
-import { TITLE_ID, prTaskId } from "./issue-queue.mjs";
+import { TITLE_ID, prTaskId, withNamedTask } from "./issue-queue.mjs";
 
 export { prTaskId };
 
@@ -362,7 +362,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
     return;
   }
   let prs;
-  try { prs = await openPullRequests(github()); } catch (e) {
+  try { prs = withNamedTask(await openPullRequests(github()), tasks); } catch (e) {
     console.log(JSON.stringify({ at: new Date().toISOString(), reason: "github", error: String(e.message).slice(0, 120), launched: [] }));
     return;
   }

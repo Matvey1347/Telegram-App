@@ -46,6 +46,11 @@ const field = (body, key) => new RegExp(`^<!-- ${key}: *(.*?) *-->`, "m").exec(b
 export const taskIdOf = (issue) => Number(field(issue.body, "task")) || ISSUE_ID_BASE + issue.number;
 // PRs whose branch carries no task id, or the id of another task: `<!-- pr: 2624, 2628 -->`.
 const prsNamed = (issue) => (field(issue.body, "pr") ?? "").match(/\d+/g)?.map(Number) ?? [];
+// Open PRs for the dispatcher, each with the task whose Issue names it.
+export function withNamedTask(pulls, tasks) {
+  const named = new Map(tasks.filter((t) => t.issue).flatMap((t) => prsNamed(t).map((n) => [n, t.id])));
+  return pulls.map((pr) => (named.has(pr.number) ? { ...pr, taskId: named.get(pr.number) } : pr));
+}
 // {[task id]: {open, merged}} for the given Issues; a PR closed without a merge is left out.
 export function prsOf(issues, pulls) {
   const named = new Map(issues.flatMap((i) => prsNamed(i).map((n) => [n, taskIdOf(i)])));
@@ -93,6 +98,7 @@ export function mergeQueue(issues, fileTasks) {
 // a prefix such as t3/), or a title starting with R<id>/V<id>.
 export const TITLE_ID = /^(?:R|V|Task |Задача )(\d+)\b/;
 export function prTaskId(pr) {
+  if (pr.taskId) return pr.taskId;
   const head = /^(?:[\w.-]+\/)?(?:r|v|task-|verify-)(\d+)-/i.exec(pr.head ?? "")?.[1];
   return Number(head ?? TITLE_ID.exec(pr.title ?? "")?.[1]) || null;
 }
