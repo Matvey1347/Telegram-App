@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,13 +9,14 @@ import { configuredBotsApi } from "@/lib/features/telegram/configured-bots-api";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { TelegramBotsPage } from "../telegram-bots-page";
 
-vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
+const { mode, pushToast } = vi.hoisted(() => ({ mode: { v2: true }, pushToast: vi.fn() }));
+vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => mode.v2 }));
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/telegram-bots" }));
-vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
+vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast }) }));
 vi.mock("../telegram-support-inbox", () => ({
   useTelegramSupport: () => ({ data: [
     { product: "GROSHLY", configured: true, open: 3, needsReply: 1 },
@@ -73,6 +74,8 @@ function renderPage(ru = false) {
 describe("Telegram bots in v2", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    mode.v2 = true;
+    pushToast.mockClear();
     vi.spyOn(botBillingApi, "overview").mockResolvedValue({
       analytics: {
         registeredUsers: 40, paidUsers: 10, grantedUsers: 2, freeUsers: 28, activeSubscriptions: 9,
@@ -93,6 +96,31 @@ describe("Telegram bots in v2", () => {
         ],
       },
     });
+  });
+
+  it("routes Russian locale to v2 actions and keeps classic dialogs English", async () => {
+    vi.spyOn(telegramBotsApi, "checkRuntime").mockResolvedValue(bot("access", "NONE", "Access bot"));
+    const view = renderPage(true);
+    await userEvent.click(screen.getByRole("button", { name: "Подключить бота" }));
+    expect(await screen.findByText("Подключить Telegram-бота")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Отмена" }));
+    await userEvent.click(within(await card("Access bot")).getByRole("button", { name: "Действия: Access bot" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Проверить связь" }));
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith("Связи и состояние бота обновлены.", "success"));
+    view.unmount();
+    mode.v2 = false;
+    renderPage(true);
+    await userEvent.click(await screen.findByRole("button", { name: "Connect bot" }));
+    expect(await screen.findByText("Connect Telegram bot")).toBeInTheDocument();
+  });
+
+  it("shows a Russian error when the server rejects a bot connection", async () => {
+    vi.spyOn(telegramBotsApi, "create").mockRejectedValue({ response: { data: { message: "This Telegram bot is already connected to this workspace" } } });
+    renderPage(true);
+    await userEvent.click(screen.getByRole("button", { name: "Подключить бота" }));
+    await userEvent.type(await screen.findByPlaceholderText("123456:ABC..."), "123456:example");
+    await userEvent.click(screen.getByRole("button", { name: "Подключить" }));
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith("Этот Telegram-бот уже подключён к рабочему пространству.", "error"));
   });
 
   it("shows every bot as a card with its figures at once, without tokens", async () => {
