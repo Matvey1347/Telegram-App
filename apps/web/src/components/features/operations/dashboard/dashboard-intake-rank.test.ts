@@ -10,7 +10,9 @@ const win = (
   reactions: number | null,
   left: number,
   complete = true,
-): DashboardIntakeWindow => ({ complete, posts: 3, views, reactions, left });
+): DashboardIntakeWindow => ({
+  complete, posts: 3, views, reactions, left, accepted: 100, remaining: 100 - left, totalLeft: left,
+});
 const ch = (
   id: string,
   day1: DashboardIntakeWindow | null,
@@ -20,8 +22,12 @@ const ch = (
   title: id,
   avatarPresentation: null,
   admitted: 100,
+  dataComplete: true,
+  firstAt: day1 ? "2026-12-01T00:00:00.000Z" : null,
   reachedAt: day1 ? "2026-12-01T00:00:00.000Z" : null,
   day1,
+  day2: null,
+  day3: null,
   week,
 });
 
