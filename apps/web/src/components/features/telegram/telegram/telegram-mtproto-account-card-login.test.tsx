@@ -89,10 +89,17 @@ describe("signing a Telegram account in from its card", () => {
   it("says at once that the server is closed for the account, instead of login buttons", () => {
     card({ loginClosedReason: "transport_closed" });
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Telegram на этом сервере закрыт",
+      "Подключение здесь недоступно.",
     );
     expect(screen.queryByRole("button", { name: "Войти по QR" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Войти по коду" })).toBeNull();
+  });
+
+  it("keeps the real status and error visible when sign-in is unavailable", () => {
+    card({ status: "error", loginClosedReason: "transport_closed", lastErrorMessage: "Session expired" });
+    expect(screen.getByText("Статус: ошибка")).toBeInTheDocument();
+    expect(screen.getByText("Session expired")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Подключить" })).not.toBeInTheDocument();
   });
 
   it("offers only QR where the copy keeps no phone", () => {
@@ -113,7 +120,9 @@ describe("signing a Telegram account in from its card", () => {
       localStandLogin: true,
       codeLoginUnavailable: true,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Войти по QR" }));
+    expect(screen.getByText("Статус: не подключён")).toBeInTheDocument();
+    expect(screen.queryByText("Аккаунт ещё не подключён")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Подключить" }));
     expect(actions.onRefreshQr).toHaveBeenCalledTimes(1);
   });
 

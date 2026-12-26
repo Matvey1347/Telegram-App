@@ -14,6 +14,15 @@ function touch(target: Element, type: string) {
   fireEvent(target, Object.assign(new Event(type, { bubbles: true }), { pointerType: "touch", isPrimary: true, clientX: 5, clientY: 5 }));
 }
 
+it("keeps unread counts visible but neutral when a chat is muted", () => {
+  render(<ConversationList items={[
+    { ...items[0], muted: true, unreadCount: 18 },
+    items[1],
+  ]} onSelect={vi.fn()} />);
+  expect(screen.getByLabelText("18 unread")).toHaveClass("bg-neutral-700", "text-neutral-300");
+  expect(screen.getByLabelText("2 unread")).toHaveClass("bg-blue-500");
+});
+
 it("renders checkable rows and toggles them instead of opening the chat", () => {
   const onSelect = vi.fn();
   const onToggle = vi.fn();

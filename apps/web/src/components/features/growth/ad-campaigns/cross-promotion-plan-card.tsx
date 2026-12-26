@@ -22,6 +22,7 @@ export function CrossPromotionPlanCard({
   onSendToBot,
   sendingToBot,
   onOpenPromo,
+  v2 = false,
 }: {
   plan: CrossPromotionPlan;
   onEdit: (plan: CrossPromotionPlan) => void;
@@ -30,6 +31,7 @@ export function CrossPromotionPlanCard({
   onSendToBot?: (plan: CrossPromotionPlan) => void;
   sendingToBot?: boolean;
   onOpenPromo?: (promoId: string) => void;
+  v2?: boolean;
 }) {
   const workspaceTimezone = useWorkspaceTimezone();
   const i18n = useOptionalI18n();
@@ -73,7 +75,8 @@ export function CrossPromotionPlanCard({
     : splitPublisherViews(publisherViews, plan.targetResults);
 
   const channelList = publishingChannels.length ? (
-    <TelegramChannelAvatarList channels={publishingChannels} ariaLabel={`My channels: ${publishingChannels.length}`} />
+    <TelegramChannelAvatarList channels={publishingChannels} ariaLabel={v2 ? `${i18n?.t("ads.channels") ?? "Channels"}: ${publishingChannels.length}` : `My channels: ${publishingChannels.length}`}
+      countLabel={v2 ? `${i18n?.t("ads.channels") ?? "Channels"}: ${publishingChannels.length}` : undefined} />
   ) : null;
 
   return (
@@ -92,7 +95,7 @@ export function CrossPromotionPlanCard({
           : "flex items-start justify-between gap-3"
         }>
           <div className={ownPromotion ? "contents" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"}>
-            <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+            <div className={`flex w-full min-w-0 items-center gap-2 sm:w-auto ${v2 ? "flex-wrap" : ""}`}>
               {showPartnerAvatar ? (
                 <TelegramEntityAvatar
                   imageUrl={partnerPhotoUrl}
@@ -104,8 +107,9 @@ export function CrossPromotionPlanCard({
               ) : (
                 <IconAvatar icon={plan.iconPresentation} label={plan.title} size="xs" className="shrink-0 rounded-full" />
               )}
-              <h2 className="min-w-0 truncate font-semibold text-white" title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
+              <h2 className={`${v2 ? "min-w-[7rem] flex-1" : "min-w-0"} truncate font-semibold text-white`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
               <PromotionTypeBadge kind={plan.kind} />
+              {v2 && !ownPromotion && channelList && <div className="pointer-events-auto shrink-0 whitespace-nowrap">{channelList}</div>}
             </div>
             {displayTitle ? null : <time
               dateTime={cardScheduledAt}
@@ -148,7 +152,7 @@ export function CrossPromotionPlanCard({
             </div>
           </div>
         </div>
-        {!ownPromotion && ((plan.advertiser && !displayTitle) || channelList) ? (
+        {!ownPromotion && ((plan.advertiser && !displayTitle) || (!v2 && channelList)) ? (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             {plan.advertiser && !displayTitle ? (
               <div className="flex min-w-0 items-center gap-2">
@@ -161,7 +165,7 @@ export function CrossPromotionPlanCard({
                 <span className="truncate text-xs text-neutral-200">{advertiser.label}</span>
               </div>
             ) : null}
-            {channelList}
+            {!v2 && channelList}
           </div>
         ) : null}
         {postsKept ? (
@@ -193,7 +197,7 @@ export function CrossPromotionPlanCard({
       ) : null}
 
       {plan.targetResults.length ? (
-        <div className="pointer-events-none relative mx-3 mt-2 divide-y divide-neutral-800 overflow-hidden rounded-lg border border-neutral-800 bg-black/20">
+        <div data-promotion-results className="pointer-events-none relative mx-3 mt-2 divide-y divide-neutral-800 overflow-hidden rounded-lg border border-neutral-800 bg-black/20" style={v2 ? { background: "transparent", border: 0 } : undefined}>
           {plan.targetResults.map((target, index) => (
             <div
               key={`target:${target.telegramChannelId}:${target.inviteLinkId}`}
