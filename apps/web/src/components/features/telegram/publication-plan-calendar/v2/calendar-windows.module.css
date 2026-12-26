@@ -13,6 +13,7 @@
 .arrow { flex:none; color:var(--color-neutral-500); }
 .link { flex:none; min-height:44px; font-size:14px; font-weight:560; color:var(--color-blue-300); }
 .alert { margin-bottom:12px; padding:12px 14px; border-radius:14px; background:var(--color-rose-950); color:var(--color-rose-300); font-size:14px; }
+.alert[data-past=true] { background:var(--color-neutral-950); color:var(--color-neutral-300); }
 .alert b { display:block; }
 .facts { margin-top:12px; }
 .facts>div { display:flex; justify-content:space-between; gap:16px; min-height:44px; padding:11px 0; border-top:1px solid var(--nx-line); font-size:14.5px; }

@@ -9,6 +9,7 @@ function setup() {
       findFirst: jest.fn().mockResolvedValue({
         id: 'bot-1',
         workspaceId: 'workspace-1',
+        applicationType: 'FINANCE',
       }),
     },
     telegramBotRuntimeInstance: {
@@ -24,7 +25,7 @@ function setup() {
     },
     botSubscriptionPlan: { findMany: jest.fn().mockResolvedValue([]) },
     botCoupon: { findMany: jest.fn().mockResolvedValue([]) },
-    botSubscription: { findMany: jest.fn() },
+    botSubscription: { findMany: jest.fn().mockResolvedValue([]) },
     telegramBotUser: {
       count: jest.fn().mockResolvedValue(250),
       findMany: jest.fn().mockResolvedValue([]),
@@ -139,6 +140,62 @@ describe('BotBillingService overview', () => {
 });
 
 describe('BotBillingService user support', () => {
+  it('does not present a revoked lifetime gift as active', async () => {
+    const { prisma, service } = setup();
+    prisma.telegramBotUser.findMany.mockResolvedValue([{
+      id: 'u1', telegramUserId: '42', firstName: 'Test', lastName: null, username: null, languageCode: 'en',
+      firstSeenAt: new Date(), lastInteractionAt: new Date(), runtimeInstance: { id: 'runtime', environment: 'LOCAL' }, financeProfiles: [],
+      billingSubscriptions: [{ id: 'paid', status: 'ACTIVE', source: 'STRIPE', currentPeriodEnd: new Date('2030-01-01'), plan: { id: 'p1', name: 'Ultimate', code: 'ULTIMATE' } }],
+    }]);
+    const result = await service.users('owner-1', 'bot-1', { environment: 'LOCAL' });
+    expect(result.items[0].subscription?.id).toBe('paid');
+    expect(result.items[0].lifetimeGift).toBeNull();
+  });
+  it('shows an active lifetime gift even when a newer subscription exists', async () => {
+    const { prisma, service } = setup();
+    const gift = { id: 'gift', telegramBotUserId: 'u1', status: 'ACTIVE', source: 'GIFT', currentPeriodEnd: null, plan: { id: 'p1', name: 'Ultimate', code: 'ULTIMATE' } };
+    prisma.telegramBotUser.findMany.mockResolvedValue([{
+      id: 'u1', telegramUserId: '42', firstName: 'Test', lastName: null, username: null, languageCode: 'en',
+      firstSeenAt: new Date(), lastInteractionAt: new Date(), runtimeInstance: { id: 'runtime', environment: 'LOCAL' },
+      financeProfiles: [], billingSubscriptions: [{ ...gift, id: 'newer', source: 'STRIPE' }],
+    }]);
+    prisma.botSubscription.findMany.mockResolvedValue([gift]);
+    const result = await service.users('owner-1', 'bot-1', { environment: 'LOCAL' });
+    expect(result.items[0].lifetimeGift).toMatchObject({ id: 'gift', source: 'GIFT', currentPeriodEnd: null });
+    expect(result.items[0].subscription?.id).toBe('newer');
+  });
+  it('refuses another gift when a lifetime gift is already active', async () => {
+    const { prisma, service } = setup();
+    const tx = {
+      $queryRaw: jest.fn(),
+      botSubscriptionGrant: { findUnique: jest.fn().mockResolvedValue(null) },
+      botSubscription: { findFirst: jest.fn().mockResolvedValue({ id: 'gift-1' }), create: jest.fn() },
+    };
+    Object.assign(prisma.telegramBotUser, { findFirst: jest.fn().mockResolvedValue({ id: 'telegram-user-1' }) });
+    Object.assign(prisma.botSubscriptionPlan, { findFirst: jest.fn().mockResolvedValue({ id: 'plan-1' }) });
+    Object.assign(prisma, { $transaction: (fn: (value: typeof tx) => unknown) => fn(tx) });
+
+    await expect(service.grant('owner-1', 'bot-1', {
+      telegramBotUserId: 'telegram-user-1', planId: 'plan-1', source: 'GIFT', reason: 'gift', idempotencyKey: 'key-2',
+    })).rejects.toThrow(/lifetime gift/i);
+    expect(tx.botSubscription.create).not.toHaveBeenCalled();
+  });
+  it('returns the original gift for a retried idempotency key', async () => {
+    const { prisma, service } = setup();
+    const subscription = { id: 'gift-1', workspaceId: 'workspace-1', botIntegrationId: 'bot-1', telegramBotUserId: 'telegram-user-1' };
+    const tx = {
+      $queryRaw: jest.fn(),
+      botSubscriptionGrant: { findUnique: jest.fn().mockResolvedValue({ subscription }) },
+      botSubscription: { findFirst: jest.fn(), create: jest.fn() },
+    };
+    Object.assign(prisma.telegramBotUser, { findFirst: jest.fn().mockResolvedValue({ id: 'telegram-user-1' }) });
+    Object.assign(prisma.botSubscriptionPlan, { findFirst: jest.fn().mockResolvedValue({ id: 'plan-1' }) });
+    Object.assign(prisma, { $transaction: (fn: (value: typeof tx) => unknown) => fn(tx) });
+    await expect(service.grant('owner-1', 'bot-1', {
+      telegramBotUserId: 'telegram-user-1', planId: 'plan-1', source: 'GIFT', reason: 'gift', idempotencyKey: 'key-1',
+    })).resolves.toEqual(subscription);
+    expect(tx.botSubscription.create).not.toHaveBeenCalled();
+  });
   it('lists free and paid users from only the selected runtime', async () => {
     const { prisma, service } = setup();
     prisma.telegramBotUser.findMany.mockResolvedValue([

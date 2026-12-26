@@ -1,7 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import "@/components/ui/v2/dialog-test";
 import { CalendarViews, type ViewProps } from "./calendar-views";
-import { combineCalendar, type Event, type Slot } from "./calendar-data";
+import { weekSpans } from "./calendar-spans";
+import { calendarDays, combineCalendar, type Event, type Slot } from "./calendar-data";
 
 const day = "2030-01-02", next = "2030-01-03";
 const channels = ["a","b","c"].map(id=>({id,title:"Channel "+id,photoUrl:"/"+id+".jpg"}));
@@ -20,13 +22,33 @@ const show = (events: Event[], more: Partial<ViewProps> = {}, slots: Slot[] = []
 const card = (name: RegExp) => screen.getByRole("button",{name});
 const pictures = (node: HTMLElement) => [...node.querySelectorAll("img")].map(i=>i.getAttribute("src"));
 
-it("shows a VP in each of its days with the day number and the result of the whole VP",()=>{
-  show([vp(day,1,2),vp(next,2,2)]);
+it("draws a VP on neighbouring days as one bar with one result",()=>{
+  const open = vi.fn();
+  show([vp(day,1,2),{...vp(next,2,2),time:"13:00"}],{open});
+  const bar = card(/Partner/);
+  expect(bar).toHaveAttribute("data-days","2");
+  expect(bar).toHaveTextContent(/12:00 · 13:00Partner.*ВП 1–2\/2.*29,2 тыс\..*22 заявки.*5 подп\./);
+  expect(pictures(bar)).toEqual(["/partner.jpg","/a.jpg"]);
+  fireEvent.click(bar);
+  fireEvent.click(card(/3 января, 13:00/));
+  expect(open).toHaveBeenCalledWith([expect.objectContaining({id:next})]);
+});
+
+it("keeps apart the days of a VP with a gap and shows its result once",()=>{
+  const far = "2030-01-05";
+  show([],{days:calendarDays("week",day),data:combineCalendar([vp(day,1,2),vp(far,2,2)],[],"UTC")});
   const cards = screen.getAllByRole("button",{name:/Partner/});
   expect(cards).toHaveLength(2);
-  expect(cards[0]).toHaveTextContent(/12:00Partner.*ВП 1\/2.*29,2 тыс\..*22 заявки.*5 подп\./);
-  expect(cards[1]).toHaveTextContent(/ВП 2\/2.*29,2 тыс\..*22 заявки.*5 подп\./);
-  expect(pictures(cards[0])).toEqual(["/partner.jpg","/a.jpg"]);
+  expect(cards[0]).toHaveTextContent(/ВП 1\/2.*22 заявки/);
+  expect(cards[1]).toHaveTextContent(/ВП 2\/2/);
+  expect(cards[1]).not.toHaveTextContent(/заяв|подп|тыс/);
+});
+
+it("lays two VPs that share a day in rows of their own",()=>{
+  const other = (d: string, i: number) => ({...vp(d,i,2),id:"o"+d,title:"Other",crossPromotionPlanId:"other",publicationId:"o"+d});
+  const { spans, lanes } = weekSpans([[[[vp(day,1,2)]],[[other(day,1)]]],[[[vp(next,2,2)]],[[other(next,2)]]]]);
+  expect(lanes).toBe(2);
+  expect(spans.map(x=>[x.from,x.days,x.lane])).toEqual([[0,2,0],[0,2,1]]);
 });
 
 it("groups releases by VP on each workspace date, even across a UTC day boundary", () => {
@@ -35,10 +57,20 @@ it("groups releases by VP on each workspace date, even across a UTC day boundary
     scheduledAt: day + "T21:30:00Z", channelId: "b", observedSubscribers: 0 };
   const last = { ...vp(next, 2, 2), scheduledAt: day + "T22:30:00Z", observedSubscribers: 0 };
   show([], { data: combineCalendar([first, second, last], [], "Europe/Kyiv") });
-  const cards = screen.getAllByRole("button", { name: /Partner/ });
-  expect(cards).toHaveLength(2);
-  expect(cards[0]).toHaveTextContent(/23:00 · 23:30.*ВП 1\/2.*0 подп\./);
-  expect(cards[1]).toHaveTextContent(/00:30.*ВП 2\/2.*0 подп\./);
+  expect(card(/Partner/)).toHaveTextContent(/23:00 · 23:30 · 00:30.*ВП 1–2\/2.*0 подп\./);
+});
+
+it("flags an overlap or a broken format only ahead",()=>{
+  const placement = {violation:true} as NonNullable<Event["placement"]>;
+  const events = [vp(day,1,1),{...vp(day,1,1),id:"twin",publicationId:"twin",crossPromotionPlanId:"twin"},ad("b",{placement})];
+  const data = combineCalendar(events,[],"UTC");
+  const {unmount} = show([],{data});
+  expect(screen.getAllByRole("img",{name:/Топ пересекается|Формат нарушен/})).toHaveLength(3);
+  expect(screen.getAllByRole("button",{name:/Partner/})[0]).toHaveAttribute("data-alert","true");
+  unmount();
+  show([],{data,now:Date.parse(next)});
+  expect(screen.queryByRole("img",{name:/Топ пересекается|Формат нарушен/})).toBeNull();
+  for (const tile of screen.getAllByRole("button",{name:/Partner|Shop/})) expect(tile).toHaveAttribute("data-alert","false");
 });
 
 it("writes nothing for a result that has not been observed and no day number for a single day",()=>{

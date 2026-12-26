@@ -91,65 +91,11 @@ describe("v2 Analytics", () => {
     expect(await block("Capital contributions")).toHaveTextContent(/200 \$.*Investments50 \$ 25%.*Reinvestments150 \$ 75%/);
   });
 
-  it("says who invested how much for all time and leads to the team", async () => {
-    investors({ Ann: 1000.5, Bob: 2000, Eve: 0, Hid: 500 }, { hidden: ["Hid"] });
+  it("does not show who invested how much on the first screen and puts the tests under the capital", async () => {
     show();
-    const row = await screen.findByRole("link", { name: /Who invested how much/ });
-    expect(row).toHaveAttribute("href", "/workspace-members");
-    expect(row).toHaveTextContent(/all time3,000\.5 \$/);
-    expect(within(row).getByRole("img", { name: "Bob, Ann" })).toBeVisible();
-  });
-
-  it("adds up the amounts the team page shows in the chosen currency", async () => {
-    investors({ Ann: 10, Bob: 20 }, { shown: (total) => ({ amount: String(total * 41.5), currency: "UAH" }) });
-    show();
-    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent(/all time1,245 ₴/);
-  });
-
-  it.each([["0.015", "0.04"], ["0.014", "0.02"], ["18102.385", "36,204.78"], ["1.004999999999999", "2"]])("rounds each investor's %s like the team page before adding", async (amount, total) => {
-    investors({ Ann: 1, Bob: 1 }, { shown: () => ({ amount, currency: "UAH" }) });
-    show();
-    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent(`all time${total} ₴`);
-  });
-
-  it("converts each investor's yuan like the team page before rounding", async () => {
-    investors({ Ann: 1, Bob: 1 }, { shown: () => ({ amount: "0.014", currency: "CNY" }) });
-    show();
-    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveTextContent("all time0.16 ₴");
-  });
-
-  it("keeps /new when the investors row opens the team page", async () => {
-    investors({ Ann: 1000 });
-    show(<NewDesignNavigation active>{page}</NewDesignNavigation>);
-    expect(await screen.findByRole("link", { name: /Who invested how much/ })).toHaveAttribute("href", "/new/workspace-members");
-  });
-
-  it("does not ask for the investors for a role that may only add finance records", async () => {
-    investors({ Ann: 1000 });
-    show(page, ["dashboard.view", "finance.create"]);
     await block("Capital contributions");
+    expect(screen.queryByText(/Who invested how much/)).toBeNull();
     expect(memberFinanceApi.summaries).not.toHaveBeenCalled();
-    expect(workspaceMembersApi.list).not.toHaveBeenCalled();
-    expect(screen.queryByText("Who invested how much")).toBeNull();
-  });
-
-  it("hides investors that were loaded before finance.view was taken away", async () => {
-    investors({ Ann: 1000 });
-    const client = newClient();
-    const before = show(page, ["dashboard.view", "finance.view"], client);
-    await screen.findByText("Who invested how much");
-    before.unmount();
-    show(page, ["dashboard.view", "finance.create"], client);
-    await block("Capital contributions");
-    expect(screen.queryByText("Who invested how much")).toBeNull();
-  });
-
-  it("keeps cents and says when the investors fail to load", async () => {
-    vi.mocked(getDashboardSummary).mockResolvedValue(summary([300.25, 700, 50, 150]));
-    vi.mocked(memberFinanceApi.summaries).mockRejectedValue(new Error("offline"));
-    show();
-    expect(await block("All spending")).toHaveTextContent(/1,000\.25 \$.*300\.25 \$/);
-    expect(await screen.findByText("Could not load who invested how much")).toBeVisible();
   });
 
   it("shows no shares when a part is negative or there is nothing to split", async () => {
