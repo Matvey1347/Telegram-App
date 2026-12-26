@@ -577,6 +577,52 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
     }
   });
 
+  it.each([
+    ['records one receipt after a cancelled write', 1, 0, true],
+    ['returns the receipt of the competing request that commits just after', 1, 100, true],
+    ['does not return the receipt of another amount under the same key', 1, 99, false],
+    ['leaves no money behind when every write is cancelled', 3, 0, false],
+  ])('%s, when there is nothing to replay yet', async (_name, cancelled, competing, recorded) => {
+    const { workspaceId, user, account, sale, placement, paidAt, marker, operationSet, cleanup } = await fixture();
+    try {
+      const dto = {
+        accountId: account.id, amount: 100, currency: 'PLN', paidAt: paidAt.toISOString(),
+        allocations: [{ placementId: placement.id, amount: 100 }], idempotencyKey: marker,
+      };
+      let writes = 0, lookups = 0;
+      // What PostgreSQL does to the loser of two serializable writes, also before the winner has committed.
+      const client = db.$extends({
+        query: {
+          telegramAdSalePayment: {
+            async findFirst({ args, query }) {
+              const found = await query(args);
+              lookups += 1;
+              if (competing && lookups === 2) 
+                await createPayment(operationSet(second), user.id, sale.id, {
+                  ...dto, amount: competing, allocations: [{ placementId: placement.id, amount: competing }],
+                });
+              return found;
+            },
+            async create({ args, query }) {
+              writes += 1;
+              if (writes <= cancelled)
+                throw new Prisma.PrismaClientKnownRequestError('write conflict', { code: 'P2034', clientVersion: 'test' });
+              return query(args);
+            },
+          },
+        },
+      }) as unknown as PrismaClient;
+      const request = createPayment(operationSet(client), user.id, sale.id, dto);
+      if (recorded) await expect(request).resolves.toHaveProperty('id');
+      else await expect(request).rejects.toBeInstanceOf(ConflictException);
+      const count = recorded || competing ? 1 : 0;
+      expect(await db.telegramAdSalePayment.count({ where: { workspaceId } })).toBe(count);
+      expect(await db.transaction.count({ where: { workspaceId } })).toBe(count);
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('admits one idempotent receipt and atomically resolves a competing note edit and reversal', async () => {
     const {
       workspaceId,

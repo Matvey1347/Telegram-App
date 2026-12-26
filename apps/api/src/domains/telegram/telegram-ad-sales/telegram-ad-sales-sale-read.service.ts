@@ -141,6 +141,7 @@ const SALE_LIST_SELECT = {
       deleteAfterHoursSnapshot: true,
       isPermanentSnapshot: true,
       manualPriceReason: true,
+      postPlan: true,
       managedPostId: true,
       telegramPostId: true,
       publishedAt: true,
@@ -522,6 +523,7 @@ export class TelegramAdSalesSaleReadService {
       deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
       isPermanentSnapshot: placement.isPermanentSnapshot,
       manualPriceReason: placement.manualPriceReason,
+      postPlan: placement.postPlan ?? null,
       managedPostId: placement.managedPostId,
       managedPost: placement.managedPost
         ? {

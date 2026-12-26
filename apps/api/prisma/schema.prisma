@@ -229,6 +229,11 @@ enum TelegramAdPlacementStatus {
   MISSED
 }
 
+enum TelegramAdPlacementPostPlan {
+  LATER
+  NONE
+}
+
 enum TelegramAdSalePaymentStatus {
   ACTIVE
   VOIDED
@@ -2921,6 +2926,8 @@ model TelegramAdSalePlacement {
   deleteAfterHoursSnapshot   Int?
   isPermanentSnapshot        Boolean                   @default(false)
   manualPriceReason          String?
+  /// Chosen while there is no post: LATER asks for one, NONE does not. Null on older placements and once a post is linked.
+  postPlan                   TelegramAdPlacementPostPlan?
   managedPostId              String?
   /// The leads creative its post was copied from.
   promoId                    String?

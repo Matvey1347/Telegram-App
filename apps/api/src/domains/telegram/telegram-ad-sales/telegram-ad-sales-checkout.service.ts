@@ -650,6 +650,7 @@ export class TelegramAdSalesCheckoutService {
                 ...terms,
                 manualPriceReason: input.manualPriceReason?.trim() || null,
                 telegramPostId: input.telegramPostId ?? null,
+                postPlan: input.telegramPostId ? null : input.postPlan ?? null,
                 advertiserLinkId: input.advertiserLinkId || null,
                 promoId: input.promoId || null,
                 publishedAt: linkedPublishedAt,
