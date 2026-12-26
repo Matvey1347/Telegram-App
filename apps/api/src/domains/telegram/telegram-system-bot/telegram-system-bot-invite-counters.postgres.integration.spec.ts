@@ -57,6 +57,12 @@ integration('bot invite counters and owner snapshots', () => {
     });
   });
 
+  it('keeps the known zero requests confirmed for direct-join links', async () => {
+    const created = await db.telegramInviteLink.create({ data: { workspaceId, telegramChannelId: channelId, url, name: 'Test', creatorTelegramUserId: botId, createsJoinRequest: false, requestedCount: 0, requestedObserved: true, botEventsInitializedAt: new Date() } });
+    await service.record({ ...event(51, new Date()), kind: 'JOIN' });
+    expect(await db.telegramInviteLink.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({ joinedCount: 1, requestedCount: 0, requestedObserved: true });
+  });
+
   it('creates a link and applies an earlier event atomically only once', async () => {
     await service.record(event(3, new Date(Date.now() - 3_000)));
     const saved = await service.upsertSnapshot({

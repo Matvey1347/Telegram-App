@@ -173,12 +173,13 @@ export class TelegramBotInviteCountersService {
             joinedCount: joined,
             requestedCount: requested,
             ...(hasRequest ||
-            event.kind === 'JOIN' ||
-            this.inReadWindow(
-              row,
-              link.requestedReadStartedAt,
-              link.requestedObservedAt,
-            )
+            (link.createsJoinRequest &&
+              (event.kind === 'JOIN' ||
+                this.inReadWindow(
+                  row,
+                  link.requestedReadStartedAt,
+                  link.requestedObservedAt,
+                )))
               ? { requestedObserved: false }
               : {}),
             ...(hasJoin ||
