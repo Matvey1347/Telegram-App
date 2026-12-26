@@ -236,6 +236,7 @@ describe.each(["classic", "v2"] as const)("paying the debt of a partly paid lead
     firstSends.mockImplementationOnce(async () => undefined);
     first.send();
     await waitFor(() => expect(first.card.queryByLabelText("Amount (USD)")).toBeNull());
+    await first.card.findByRole("button", { name: "Record payment" });
     first.add();
     fireEvent.change(first.amount(), { target: { value: "2" } });
     first.send();
