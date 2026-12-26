@@ -44,6 +44,9 @@ import { CampaignCreativeSelect } from "./campaign-creative-select";
 import { accountAdCampaignSelectOption } from "./ad-campaign-view-options";
 import { AdFormSkeleton } from "./ad-form-skeleton";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { useAppearance } from "@/providers/appearance-provider";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import type { TranslationKey } from "@/i18n/catalog";
 
 type CampaignSubmission = Omit<
   CampaignValues,
@@ -192,6 +195,9 @@ export function CampaignModal({
   loading?: boolean;
   submitting?: boolean;
 }) {
+  const v2 = useAppearance().appearance.design === "v2";
+  const i18n = useOptionalI18n();
+  const tr = (key: TranslationKey, fallback: string) => (v2 ? i18n?.t(key) : undefined) ?? fallback;
   const {
     register,
     handleSubmit,
@@ -308,9 +314,9 @@ export function CampaignModal({
         !loading && (initial || !campaignDrafts.pendingDrafts.length) ? (
           <div className="flex justify-end gap-2">
             <Button variant="secondary" type="button" disabled={submitting} onClick={onClose}>
-              Cancel
+              {tr("common.cancel", "Cancel")}
             </Button>
-            <Button type="submit" form="campaign-form" loading={submitting} disabled={Boolean(initial?.id && (windowsQuery.isLoading || windowsQuery.isError))}>Save</Button>
+            <Button type="submit" form="campaign-form" loading={submitting} disabled={Boolean(initial?.id && (windowsQuery.isLoading || windowsQuery.isError))}>{tr("common.save", "Save")}</Button>
           </div>
         ) : undefined
       }
@@ -318,9 +324,10 @@ export function CampaignModal({
       {loading ? <AdFormSkeleton /> : null}
       {!loading && !initial && campaignDrafts.pendingDrafts.length ? (
         <ModalDraftPicker
-          drafts={campaignDrafts.pendingDrafts}
+          drafts={campaignDrafts.pendingDrafts.map((draft) => v2 && draft.preview?.title === "Unfinished ad campaign" ? { ...draft, preview: { ...draft.preview, title: tr("ads.unfinished_campaign", "Unfinished ad campaign") } } : draft)}
+          ru={v2 && i18n?.locale === "ru"}
           titleFor={(draft) =>
-            draft.customTitle?.trim() || "Unfinished ad campaign"
+            draft.customTitle?.trim() || tr("ads.unfinished_campaign", "Unfinished ad campaign")
           }
           onContinue={campaignDrafts.continueDraft}
           onDelete={campaignDrafts.deleteDraft}
@@ -359,24 +366,24 @@ export function CampaignModal({
         >
           <FormField label={
             <span className="inline-flex items-center gap-1.5">
-              Custom title
+              {tr("ads.campaign_custom_title", "Custom title")}
               <Tooltip align="left" content={
                 <span className="block max-w-64 whitespace-normal">
-                  Optional. Use [date] to insert the campaign date automatically.
-                  {customTitleValue?.trim() ? <> Preview: {resolveTitleTemplate(customTitleValue, { date: selectedDate || formatLocalDate(new Date()) })}</> : null}
+                  {tr("ads.campaign_title_help", "Optional. Use [date] to insert the campaign date automatically.")}
+                  {customTitleValue?.trim() ? <> {tr("ads.campaign_title_preview", "Preview")}: {resolveTitleTemplate(customTitleValue, { date: selectedDate || formatLocalDate(new Date()) })}</> : null}
                 </span>
               }>
-                <button type="button" aria-label="Custom title help" className="inline-flex text-neutral-400 hover:text-white"><CircleHelp size={15} /></button>
+                <button type="button" aria-label={tr("ads.campaign_title_help", "Custom title help")} className="inline-flex text-neutral-400 hover:text-white"><CircleHelp size={15} /></button>
               </Tooltip>
             </span>
           }>
             <Input
-              placeholder="[date] // custom campaign name"
+              placeholder={tr("ads.campaign_title_placeholder", "[date] // custom campaign name")}
               {...register("customTitle")}
             />
           </FormField>
           <div className="grid min-w-0 gap-3 sm:grid-cols-3">
-            <FormField label="Member">
+            <FormField label={tr("ads.promo_field_member", "Member")}>
               <MemberSelect
                 value={watch("assignedMemberId") ?? null}
                 onChange={(value) =>
@@ -388,9 +395,9 @@ export function CampaignModal({
               />
             </FormField>
             <FormField
-              label="Own Telegram Channel"
+              label={tr("ads.campaign_channel", "Own Telegram Channel")}
               required
-              error={errors.telegramChannelId ? "Required field" : undefined}
+              error={errors.telegramChannelId ? tr("ads.campaign_required", "Required field") : undefined}
             >
               <CustomSelect
                 value={selectedChannelId}
@@ -402,7 +409,7 @@ export function CampaignModal({
                   setArray("promoIds", []);
                   setArray("inviteLinkIds", []);
                 }}
-                placeholder="Select"
+                placeholder={tr("common.select", "Select")}
                 options={ownChannels.map((channel) => ({
                   value: channel.id,
                   label: channel.title,
@@ -414,16 +421,18 @@ export function CampaignModal({
                 }))}
               />
             </FormField>
-            <div className="min-w-0"><FormField label="Promos">
+            <div className="min-w-0"><FormField label={tr("ads.campaign_promos", "Promos")}>
               <PromoPicker multiple
                 value={selectedPromoIds}
                 onChange={(value) => setArray("promoIds", value)}
                 promos={[...(initial?.promos ?? (initial?.promo ? [initial.promo] : [])).filter((promo) => !promo.telegramChannelId || promo.telegramChannelId === selectedChannelId), ...(promos ?? [])]}
-                placeholder="Select promos"
+                placeholder={tr("ads.campaign_select_promos", "Select promos")}
               />
             </FormField></div>
-            <div className="min-w-0 sm:col-span-3"><FormField label="Invite Links">
+            <div className="min-w-0 sm:col-span-3"><FormField label={tr("ads.campaign_invite_links", "Invite Links")}>
               <CampaignInviteLinksSelect
+                loadingLabel={tr("ads.campaign_loading_links", "Loading invite links…")}
+                placeholder={tr("ads.campaign_select_links", "Select invite links")}
                 channelId={selectedChannelId}
                 campaignId={initial?.id}
                 value={selectedInviteLinkIds}
@@ -440,7 +449,7 @@ export function CampaignModal({
             </FormField></div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Account">
+            <FormField label={tr("ads.campaign_account", "Account")}>
               <CustomSelect
                 value={watch("accountId")}
                 onChange={(value) =>
@@ -449,22 +458,22 @@ export function CampaignModal({
                     shouldDirty: true,
                   })
                 }
-                placeholder="Select account"
+                placeholder={tr("ads.campaign_select_account", "Select account")}
                 options={(accounts || []).map(accountAdCampaignSelectOption)}
               />
             </FormField>
-            <FormField label="Amount">
+            <FormField label={tr("ads.campaign_amount", "Amount")}>
               <CurrencyAmountInput
                 type="number"
                 step="0.01"
-                placeholder="Add later"
+                placeholder={tr("ads.campaign_add_later", "Add later")}
                 currency={accounts?.find((account) => account.id === watch("accountId"))?.currency}
                 {...register("price", { valueAsNumber: true })}
               />
             </FormField>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Date">
+            <FormField label={tr("ads.campaign_date", "Date")}>
               <DateInput
                 name="date"
                 value={selectedDate || ""}
@@ -473,11 +482,13 @@ export function CampaignModal({
                 }
               />
             </FormField>
-            <FormField label="Notes">
+            <FormField label={tr("ads.campaign_notes", "Notes")}>
               <Textarea rows={1} {...register("notes")} />
             </FormField>
-            <FormField label="Creative">
+            <FormField label={tr("ads.campaign_creative", "Creative")}>
               <CampaignCreativeSelect
+                noCreativeLabel={tr("ads.campaign_no_creative", "No creative")}
+                creativeLabel={tr("ads.campaign_creative", "Creative")}
                 value={watch("workspaceCreativeId") ?? null}
                 onChange={(id) => setValue("workspaceCreativeId", id, { shouldDirty: true })}
               />
@@ -488,7 +499,7 @@ export function CampaignModal({
             {...register("telegramChannelId", { required: true })}
           />
           <input type="hidden" {...register("accountId")} />
-          {windowsQuery.isError && <p role="alert" className="text-sm text-red-400">Не удалось загрузить даты ссылок. Закройте окно и попробуйте снова.</p>}
+          {windowsQuery.isError && <p role="alert" className="text-sm text-red-400">{tr("ads.campaign_links_error", "Не удалось загрузить даты ссылок. Закройте окно и попробуйте снова.")}</p>}
         </form>
       ) : null}
     </Modal>

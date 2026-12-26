@@ -7,13 +7,17 @@ import { useWorkspaceCreativeOptions } from "@/hooks/use-workspace-creative-opti
 export function CampaignCreativeSelect({
   value,
   onChange,
+  noCreativeLabel = "No creative",
+  creativeLabel = "Creative",
 }: {
   value: string | null;
   onChange: (value: string | null) => void;
+  noCreativeLabel?: string;
+  creativeLabel?: string;
 }) {
   const { items } = useWorkspaceCreativeOptions();
   const options = [
-    { value: "", label: "No creative" },
+    { value: "", label: noCreativeLabel },
     ...items.map((item) => ({ value: item.id, label: item.title })),
   ];
   return (
@@ -21,8 +25,8 @@ export function CampaignCreativeSelect({
       value={value ?? ""}
       onChange={(next) => onChange(next || null)}
       options={options}
-      placeholder="No creative"
-      ariaLabel="Creative"
+      placeholder={noCreativeLabel}
+      ariaLabel={creativeLabel}
     />
   );
 }

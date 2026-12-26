@@ -2,6 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CampaignModal } from "./campaign-form-modal";
+import { I18nProvider } from "@/providers/i18n-provider";
+import ru from "@/i18n/locales/ru/ad-sales/common";
+const look = vi.hoisted(() => ({ design: "classic" }));
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance: { design: look.design, theme: "light" } }),
+}));
 
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => null }));
 vi.mock("./promo-picker", () => ({ PromoPicker: () => null, usePromoChoices: () => ({ data: [] }) }));
@@ -73,4 +79,16 @@ describe("CampaignModal saving state", () => {
     expect(title.value).toBe("My campaign");
     expect(screen.queryByRole("status")).toBeNull();
   });
+});
+
+it("shows campaign fields and actions in Russian in v2", async () => {
+  look.design = "v2";
+  render(<I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": ru }}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <CampaignModal open title="Кампания" channels={channels} initial={initial} onClose={vi.fn()} onSubmit={vi.fn()} />
+    </QueryClientProvider>
+  </I18nProvider>);
+  expect(screen.getByText("Свой Telegram-канал")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Сохранить" })).toBeTruthy();
+  look.design = "classic";
 });
