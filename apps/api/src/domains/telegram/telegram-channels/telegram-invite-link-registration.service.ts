@@ -155,7 +155,10 @@ export class TelegramInviteLinkRegistrationService {
     let verified: TelegramInviteLinkAccount[] = [];
     if (!complete && (knownInvite || (!remote && refused))) {
       verified = await this.accounts(userId, channelId);
-      const alternates = verified.filter((account) => !candidates.includes(account.sourceId));
+      const alternates = verified.filter((account) =>
+        account.sourceId !== TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID &&
+        !candidates.includes(account.sourceId),
+      );
       for (const alternate of alternates) {
         if (await tryAccount(alternate.sourceId)) break;
       }

@@ -135,6 +135,15 @@ describe('TelegramInviteLinkRegistrationService', () => {
     await expect(service.accounts('user-1', 'channel-1')).resolves.toEqual([]);
   });
 
+  it('does not use the system bot as an MTProto reader when registering an existing link', async () => {
+    const { service, sourceAccess, botInviteCreator, access, mtproto } = createService();
+    sourceAccess.sourcesForChannel.mockResolvedValue([]);
+    botInviteCreator.account.mockResolvedValue({ sourceId: 'system-bot-production', displayName: 'Nexeloq', avatarUrl: null, role: 'ADMIN', canCreate: true });
+    await expect(service.register('user-1', 'channel-1', 'https://t.me/+valid')).rejects.toBeInstanceOf(BadRequestException);
+    expect(access.connectedAccount).not.toHaveBeenCalled();
+    expect(mtproto.getChannelInviteLink).not.toHaveBeenCalled();
+  });
+
   it('offers the verified new owner and excludes old and mismatched accounts', async () => {
     const { service, prisma, access, mtproto } = createService();
     prisma.telegramUserAccountIntegration.findMany.mockResolvedValue([
