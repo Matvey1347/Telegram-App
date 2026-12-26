@@ -123,6 +123,7 @@ export async function advertiserSearch(
       workspaceId,
       archivedAt: null,
       ...(ownerMemberId ? { ownerMemberId } : {}),
+      ...(query.manualSalesStatus ? { manualSalesStatus: query.manualSalesStatus } : {}),
       OR: [
         { displayName: { contains: search, mode: 'insensitive' } },
         { companyName: { contains: search, mode: 'insensitive' } },

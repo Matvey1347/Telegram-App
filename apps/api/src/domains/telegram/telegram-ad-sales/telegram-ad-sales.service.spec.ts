@@ -550,6 +550,35 @@ describe('TelegramAdSalesService', () => {
     );
   });
 
+  it('limits CRM defaults to LEADS and searches all CRM statuses when no filter is given', async () => {
+    const { service, prisma } = createService();
+    prisma.telegramAdvertiser.findMany.mockResolvedValue([]);
+
+    await service.advertiserSearch(
+      'user-1',
+      { q: '', limit: 20, manualSalesStatus: 'LEADS' },
+      'member-1',
+    );
+    expect(prisma.telegramAdvertiser.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: expect.any(String),
+          archivedAt: null,
+          ownerMemberId: 'member-1',
+          manualSalesStatus: 'LEADS',
+        }),
+        take: 20,
+      }),
+    );
+
+    await service.advertiserSearch('user-1', { q: 'VIP', limit: 20 });
+    const [search] = prisma.telegramAdvertiser.findMany.mock.lastCall!;
+    expect(search.where).not.toHaveProperty('manualSalesStatus');
+    expect(search.where.OR).toContainEqual({
+      displayName: { contains: 'VIP', mode: 'insensitive' },
+    });
+  });
+
   it('hydrates sale-list metrics from the managed post Telegram message', async () => {
     const { service, prisma } = createService();
     const sale = makeSale({

@@ -31,6 +31,8 @@ import type { TranslationKey } from "@/i18n/catalog";
 
 const searchClients = (query: string) =>
   telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 });
+const loadLeadClients = () =>
+  telegramAdSalesApi.searchAdvertisers({ q: "", limit: 20, manualSalesStatus: "LEADS" });
 import { PromoLinkReplace } from "./promo-link-replace";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
 import { PromoLeadTypesField } from "./promo-lead-types-field";
@@ -151,6 +153,7 @@ export function PromoFormView(props: {
                   <CrmClientField
                     existingOnly={{
                       emptyLabel: tr("ads.promo_no_client", "No client"),
+                      loadDefaultClients: p.isLeads ? loadLeadClients : undefined,
                       searchPlaceholder: tr(
                         "ads.promo_client_search",
                         "Search clients",
