@@ -104,6 +104,7 @@ function AiUsageView({
     <AiMonthlyLimit
       key={workspaceId}
       workspaceId={workspaceId}
+      inModal={v2 && !!query.data}
       reached={query.data?.budgets.some(
         ({ scope, period: span, exhausted }) =>
           scope === "WORKSPACE" && span === "MONTH" && exhausted,
