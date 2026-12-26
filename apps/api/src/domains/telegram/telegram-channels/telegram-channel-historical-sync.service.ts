@@ -10,6 +10,8 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
+import { addLinksOfOtherAdmins } from './telegram-invite-read-union';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { HistoricalSyncDto } from './dto';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -202,6 +204,7 @@ export class TelegramChannelHistoricalSyncService {
           >(),
         }
       : null;
+    let inviteReadError: Error | undefined;
     const historical = await this.mtprotoClient.getChannelHistorical({
       ...this.telegramChannelAccessService.accountCredentials(account),
       channel: channelReference,
@@ -265,6 +268,16 @@ export class TelegramChannelHistoricalSyncService {
             });
           }
         : undefined,
+    }).catch((error: unknown) => {
+      // Another administrator may still read the links this account could not.
+      if (!dto.syncInviteLinks || dto.syncPosts) throw error;
+      inviteReadError = error instanceof Error ? error : new Error('Invite links could not be read');
+      return {
+        channel: undefined, inviteLinks: [], inviteLinksDetailed: [], inviteLinksUnavailable: false,
+        inviteLinkWarnings: [getTelegramFloodWaitSeconds(error) ? 'FLOOD_WAIT' : 'INVITE_READ_TIMEOUT'],
+        inviteLinksScope: 'PARTIAL_ADMINS' as const, inviteLinksExpectedTotal: null,
+        pendingJoinRequestsCount: null, dailyStats: [],
+      };
     });
     await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
       onProgress,
@@ -303,6 +316,12 @@ export class TelegramChannelHistoricalSyncService {
           }
         : null;
       if (remote && liveInviteLinkSync) {
+        const answered = await addLinksOfOtherAdmins(
+          { sources: this.sourceAccessService, access: this.telegramChannelAccessService, telegram: this.mtprotoClient },
+          { workspaceId, channelId, accountId: account.id, channel: channelReference,
+            createdFrom: channel.inviteLinksSyncFrom ?? null, remote },
+        );
+        if (inviteReadError && !answered) throw inviteReadError;
         for (const [index, link] of remote.links.entries()) {
           if (liveInviteLinkSync.processedUrls.has(link.url)) continue;
           liveInviteLinkSync.processedUrls.add(link.url);

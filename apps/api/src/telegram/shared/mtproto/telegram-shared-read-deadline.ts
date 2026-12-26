@@ -6,6 +6,8 @@ const activeReads = new Map<string, symbol>();
 const floodWaits = new Map<string, number>();
 const cooldowns = new Map<string, number>();
 const RETRY_COOLDOWN_MS = 5_000;
+/** Long enough for one whole read of the same account to finish or expire. */
+export const SHARED_INVITE_READ_WAIT_MS = 70_000;
 
 export async function withSharedTelegramReadDeadline<
   TClient extends object,
@@ -13,6 +15,8 @@ export async function withSharedTelegramReadDeadline<
 >(input: {
   key: string;
   timeoutMs: number;
+  /** Queue behind another read of this account instead of refusing at once. */
+  waitMs?: number;
   label: string;
   create(): Promise<TClient>;
   close(client: TClient): Promise<void>;
@@ -21,6 +25,13 @@ export async function withSharedTelegramReadDeadline<
   onTimeout?(): TResult | undefined;
 }): Promise<TResult> {
   const key = createHash('sha256').update(input.key).digest('hex');
+  const queuedUntil = Date.now() + (input.waitMs ?? 0);
+  while (
+    (activeReads.has(key) || (cooldowns.get(key) ?? 0) > Date.now()) &&
+    (floodWaits.get(key) ?? 0) <= Date.now() &&
+    Date.now() < queuedUntil
+  )
+    await new Promise((resolve) => setTimeout(resolve, 100));
   if (activeReads.has(key))
     throw new Error(`${input.label} already in progress`);
   const waitUntil = floodWaits.get(key) ?? 0;
@@ -65,11 +76,12 @@ export async function withSharedTelegramReadDeadline<
             if (!(result instanceof Promise)) return result;
             return result.catch((error: unknown) => {
               const seconds = getTelegramFloodWaitSeconds(error);
-              if (seconds && !expired) {
-                floodError =
-                  error instanceof Error
-                    ? error
-                    : new Error(`FLOOD_WAIT_${seconds}`);
+              if (seconds) {
+                if (!expired)
+                  floodError =
+                    error instanceof Error
+                      ? error
+                      : new Error(`FLOOD_WAIT_${seconds}`);
                 floodWaits.set(key, Date.now() + seconds * 1000);
               }
               throw error;

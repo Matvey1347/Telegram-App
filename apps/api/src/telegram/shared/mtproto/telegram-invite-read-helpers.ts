@@ -1,8 +1,9 @@
 import { readInviteMembershipEvents } from '../invites/telegram-invite-membership-reader';
+import type { TelegramClient } from 'telegram';
 import type { StoredTelegramChannelReference } from './telegram-mtproto-client-types';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
-import { withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
+import { SHARED_INVITE_READ_WAIT_MS, withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 
 type Context = {
   createClient: TelegramMtprotoClient['createClient'];
@@ -39,6 +40,7 @@ export function readChannelInviteMembership(
   return withSharedTelegramReadDeadline({
     key: params.session,
     timeoutMs: 60_000,
+    waitMs: SHARED_INVITE_READ_WAIT_MS,
     label: 'Telegram invite membership read',
     create: () => context.createClient(params),
     close: (client) => context.closeClient(client),
@@ -59,4 +61,37 @@ export function readChannelInviteMembership(
       );
     },
   });
+}
+
+/** Background invite reads share the pooled connection; interactive ones own it. */
+export async function runInviteRead<T>(
+  context: Pick<Context, 'createClient' | 'closeClient'>,
+  params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    sharedInviteRead?: boolean;
+  },
+  read: {
+    timeoutMs: number;
+    label: string;
+    run(client: TelegramClient, ensureActive?: () => void): Promise<T>;
+    onTimeout?(): T | undefined;
+    onFloodWait?(result: T, error: Error): T;
+  },
+): Promise<T> {
+  if (params.sharedInviteRead)
+    return withSharedTelegramReadDeadline({
+      ...read,
+      key: params.session,
+      waitMs: SHARED_INVITE_READ_WAIT_MS,
+      create: () => context.createClient(params),
+      close: (client) => context.closeClient(client),
+    });
+  const client = await context.createClient(params);
+  try {
+    return await read.run(client);
+  } finally {
+    await context.closeClient(client);
+  }
 }

@@ -1,5 +1,5 @@
 import { TELEGRAM_DIALOG_SCAN_LIMIT } from './telegram-dialog-scan-limit';
-import { withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
+import { SHARED_INVITE_READ_WAIT_MS, withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import type { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
 import {
   BadRequestException,
@@ -638,7 +638,7 @@ export class TelegramMtprotoChannelResolution {
     };
     if (params.sharedInviteRead) {
       return withSharedTelegramReadDeadline({
-        key: params.session, timeoutMs: 30_000, label: 'Telegram channel lookup',
+        key: params.session, timeoutMs: 30_000, waitMs: SHARED_INVITE_READ_WAIT_MS, label: 'Telegram channel lookup',
         create: () => this.context.createClient(params),
         close: (client) => this.context.closeClient(client),
         run,

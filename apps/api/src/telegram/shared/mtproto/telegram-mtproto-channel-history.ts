@@ -5,7 +5,7 @@ import {
   type TelegramHistoryCutoff,
 } from './telegram-history-cutoff';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
-import { withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
+import { SHARED_INVITE_READ_WAIT_MS, withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import { BadRequestException } from '@nestjs/common';
 import { Api, TelegramClient } from 'telegram';
 import { HTMLParser } from 'telegram/extensions/html';
@@ -194,6 +194,7 @@ export class TelegramMtprotoChannelHistory {
     return params.syncInviteLinks
       ? withSharedTelegramReadDeadline({
           ...read,
+          waitMs: SHARED_INVITE_READ_WAIT_MS,
           onTimeout: () =>
             params.syncPosts === false && collected.length
               ? {

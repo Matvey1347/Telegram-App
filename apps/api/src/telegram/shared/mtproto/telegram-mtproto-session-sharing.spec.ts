@@ -95,6 +95,68 @@ describe('MTProto factory shared physical connection', () => {
     jest.useRealTimers();
   });
 
+  it('releases a stalled read of one tracked link so a cancellation can run', async () => {
+    jest.useFakeTimers();
+    const physical = fakeClient();
+    physical.getEntity.mockReturnValue(new Promise(() => undefined));
+    physical.getInputEntity.mockReturnValue(new Promise(() => undefined));
+    const isolated = fakeClient();
+    jest
+      .mocked(TelegramClient)
+      .mockImplementationOnce(() => physical as never)
+      .mockImplementationOnce(() => isolated as never);
+    const telegram = new TelegramMtprotoClient();
+    const credentials = config('stalled-tracked-link');
+    const read = expect(
+      telegram.getChannelInviteLink({
+        ...credentials,
+        channel: { username: 'example' },
+        inviteLink: 'https://t.me/+abcdefghijk',
+        sharedInviteRead: true,
+      }),
+    ).rejects.toThrow('timed out');
+    await jest.advanceTimersByTimeAsync(30_000);
+    await read;
+    const beforeDelete = jest
+      .fn()
+      .mockRejectedValue(new Error('fence reached'));
+    await expect(
+      telegram.deleteScheduledPost({
+        ...credentials,
+        channelRef: '@example',
+        messageIds: ['1'],
+        beforeDelete,
+      }),
+    ).rejects.toThrow('fence reached');
+    jest.useRealTimers();
+  });
+
+  it('queues a second invite read of the account behind the first', async () => {
+    jest.useFakeTimers();
+    const first = deferred<string>();
+    const input = {
+      key: 'queued-read',
+      timeoutMs: 60_000,
+      waitMs: 70_000,
+      label: 'read',
+      create: async () => ({}),
+      close: async () => undefined,
+    };
+    const one = withSharedTelegramReadDeadline({
+      ...input,
+      run: () => first.promise,
+    });
+    const run = jest.fn(async () => 'two');
+    const two = withSharedTelegramReadDeadline({ ...input, run });
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(run).not.toHaveBeenCalled();
+    first.resolve('one');
+    await jest.advanceTimersByTimeAsync(200);
+    await expect(one).resolves.toBe('one');
+    await expect(two).resolves.toBe('two');
+    jest.useRealTimers();
+  });
+
   it('keeps already read invite links when a later page hits FLOOD_WAIT', async () => {
     const physical = fakeClient();
     const self = new Api.User({ id: returnBigInt(101), self: true });

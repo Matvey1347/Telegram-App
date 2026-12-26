@@ -174,8 +174,7 @@ export class TelegramInviteLinksAutoSyncService {
             (maps ??= this.attribution.buildInviteAttributionMaps(workspaceId)),
         );
         if (
-          this.budget.recordFloodWait(accountId, ...remote.warnings) ||
-          remote.warnings.includes('INVITE_READ_TIMEOUT')
+          this.budget.recordFloodWait(accountId, ...remote.warnings)
         ) {
           // Cut short by a rate limit: links found are kept, the rest waits.
           counts.deferred += 1;
@@ -198,7 +197,7 @@ export class TelegramInviteLinksAutoSyncService {
           accountId !== undefined &&
           (this.budget.recordFloodWait(accountId, error) ||
             (error instanceof Error &&
-              /already in progress|temporarily unavailable after timeout|timed out/.test(
+              /already in progress|temporarily unavailable after timeout/.test(
                 error.message,
               )));
         counts[limited ? 'deferred' : 'failed'] += 1;
