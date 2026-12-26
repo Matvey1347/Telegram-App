@@ -142,6 +142,15 @@ it("answers the dragged scrollbar, but not a jump to the quoted message", () => 
   expect(onLoadOlder).toHaveBeenCalledTimes(1);
 });
 
+it("does not carry a mouse press into a later keyboard focus move", () => {
+  const { onLoadOlder, history, scrollTo } = setup();
+  fireEvent.pointerDown(history);
+  fireEvent.pointerUp(history);
+  fireEvent.keyDown(history, { key: "Tab" });
+  scrollTo(150);
+  expect(onLoadOlder).not.toHaveBeenCalled();
+});
+
 it("keeps the reader on the same message when a portion arrives above", () => {
   const { history, update } = setup({ top: 100 });
   let added = 0;
