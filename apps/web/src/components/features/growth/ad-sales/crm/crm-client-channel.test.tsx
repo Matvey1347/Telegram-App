@@ -60,12 +60,26 @@ describe("the client's channels", () => {
   });
 
   it.each([
+    ["links", "We have access", "Through @our_admin, the Nexeloq bot"],
+    ["none", "No access", "Links cannot be read"],
+    ["unknown", "Access not checked", "Not found among the channels we administer"],
+  ] as const)("tells whether we can get the links, and through whom: %s", async (state, status, hint) => {
+    const through = state === "links" ? [{ kind: "account" as const, name: "@our_admin" }, { kind: "systemBot" as const, name: null }] : [];
+    api.listAdvertiserChannels.mockResolvedValue([channel({ access: { state, through } })]);
+    show();
+    const line = (await screen.findByText(status)).parentElement;
+    expect(line).toHaveTextContent(`${status} · ${hint}`);
+    expect(line).not.toHaveTextContent("Our channel");
+  });
+
+  it.each([
     ["own", "Our channel in Nexeloq"],
     [null, "Access not checked"],
-  ])("never says there is no access: %s", async (telegramChannelId, text) => {
+  ])("claims no rights an earlier API did not send: %s", async (telegramChannelId, text) => {
     api.listAdvertiserChannels.mockResolvedValue([channel({ telegramChannelId })]);
     show();
     expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/We have access|No access/)).toBeNull();
   });
 
   it("adds a channel by its link alone", async () => {
