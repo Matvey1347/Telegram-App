@@ -27,6 +27,37 @@ test("obsolete preliminary rows stop blocking reconciliation after they expire",
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "usage-daily.json"))).preliminary, []);
 });
 
+test("saving prunes expired rows and unused session versions using the newest observation", () => {
+  const dir = mkdtempSync(join(tmpdir(), "usage-retention-"));
+  const latest = "2026-12-12T00:00:00Z";
+  const day = (offset) => new Date(Date.parse(latest) - offset * 86_400_000).toISOString().slice(0, 10);
+  const row = (session, offset, extra = {}) => ({ session, day: day(offset), model: "m", tokens: 1, ...extra });
+  writeFileSync(join(dir, "usage-daily.json"), JSON.stringify({ timeZone: "UTC", confirmed: true, observedAt: latest,
+    rows: [row("expired", 122), row("recent", 120), row("undated-old", 0, { kind: "undated", toDay: day(122) }), row("undated-new", 0, { kind: "undated", toDay: day(120) })],
+    sessionVersions: { expired: latest, recent: latest, "undated-old": latest, "undated-new": latest, observed: latest } }));
+  saveUsageState({ at: "2026-12-10T00:00:00Z", accounts: [], dailySpend: [], observedSessions: ["observed"], dailyTimeZone: "UTC", dailyTimeZoneFinal: true }, dir);
+  const ledger = JSON.parse(readFileSync(join(dir, "usage-daily.json"), "utf8"));
+  assert.deepEqual(ledger.rows.map((entry) => entry.session).sort(), ["recent", "undated-new"]);
+  assert.deepEqual(Object.keys(ledger.sessionVersions).sort(), ["observed", "recent", "undated-new"]);
+});
+
+test("a writer waits more than one second for a live lock and saves its row", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "usage-wait-lock-"));
+  const holderCode = `import { writeFileSync, renameSync } from "node:fs"; import { join } from "node:path";
+    const dir = process.argv[1], file = join(dir, "usage-daily.lock.1"), temp = join(dir, "released.tmp");
+    writeFileSync(file, JSON.stringify({ pid: process.pid })); process.stdout.write("ready\\n");
+    setTimeout(() => { writeFileSync(temp, JSON.stringify({ pid: process.pid, released: true })); renameSync(temp, file); }, 1600);`;
+  const writerCode = `import { saveUsageState } from ${JSON.stringify(new URL("./usage-collect.mjs", import.meta.url).href)};
+    saveUsageState({ at: "2026-12-12T00:00:00Z", accounts: [], dailyTimeZone: "UTC", dailyTimeZoneFinal: true,
+      dailySpend: [{ session: "waited", day: "2026-12-11", model: "m", tokens: 1 }] }, process.argv[1]);`;
+  const holder = spawn(process.execPath, ["--input-type=module", "-e", holderCode, dir], { stdio: ["ignore", "pipe", "ignore"] });
+  await new Promise((resolve, reject) => { holder.stdout.once("data", resolve); holder.once("error", reject); });
+  const writer = spawn(process.execPath, ["--input-type=module", "-e", writerCode, dir], { stdio: "ignore" });
+  const [holderCodeResult, writerCodeResult] = await Promise.all([holder, writer].map((child) => new Promise((resolve, reject) => { child.once("exit", resolve); child.once("error", reject); })));
+  assert.equal(holderCodeResult, 0); assert.equal(writerCodeResult, 0);
+  assert.equal(JSON.parse(readFileSync(join(dir, "usage-daily.json"), "utf8")).rows[0].session, "waited");
+});
+
 test("collect includes archived sessions once when a copy remains active", () => {
   const home = mkdtempSync(join(tmpdir(), "usage-archive-"));
   const active = join(home, ".codex", "sessions");

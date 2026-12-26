@@ -18,8 +18,9 @@ function withDailyLock(dir, action) {
   const prefix = "usage-daily.lock.";
   const numbers = () => readdirSync(dir).filter((entry) => /^usage-daily\.lock\.\d+$/.test(entry)).map((entry) => Number(entry.slice(prefix.length))).filter(Number.isSafeInteger);
   let owned;
-  for (let attempt = 0; ; attempt++) {
-    if (attempt >= 100) throw new Error("Daily usage ledger is busy");
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    if (Date.now() >= deadline) throw new Error("Daily usage ledger is busy");
     const current = Math.max(0, ...numbers());
     let free = current === 0;
     if (current) {
@@ -43,7 +44,10 @@ function withDailyLock(dir, action) {
       owned = file;
       for (const n of numbers()) if (n < candidate) rmSync(join(dir, `${prefix}${n}`), { force: true });
       break;
-    } catch (error) { if (error.code !== "EEXIST") throw error; }
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
     finally { rmSync(temporary, { force: true }); }
   }
   try { return action(); }
@@ -82,6 +86,14 @@ export function saveDailyLedger(dir, rows, timeZone, confirmed = true, incomplet
       if (!old || row.tokens >= old.tokens) merged.set(key(row), old?.task != null && row.task == null ? { ...row, task: old.task, role: old.role } : row);
     }
     for (const session of freshSessions) versions[session] = observedAt;
+    const latest = Math.max(Date.parse(previous?.observedAt) || 0, Date.parse(observedAt) || 0);
+    if (latest) for (const [rowKey, row] of merged) {
+      const date = Date.parse(row.kind === "undated" ? row.toDay : row.day);
+      if (Number.isFinite(date) && date < latest - 121 * 86_400_000) merged.delete(rowKey);
+    }
+    const retainedSessions = new Set([...merged.values()].map((row) => row.session));
+    for (const session of observedSessions) retainedSessions.add(session);
+    for (const session of Object.keys(versions)) if (!retainedSessions.has(session)) delete versions[session];
     temporary = join(dir, `.usage-daily-${randomUUID()}.tmp`);
     const stale = previous?.observedAt && observedAt < previous.observedAt;
     const preliminary = stale ? previous.preliminary ?? [] : preliminaryIncomplete ? (rebucket ? previous.rows : previous?.preliminary ?? []).filter((row) => Date.parse(row.kind === "undated" ? row.toDay : row.day) >= Date.parse(observedAt) - 119 * 86_400_000) : [];
