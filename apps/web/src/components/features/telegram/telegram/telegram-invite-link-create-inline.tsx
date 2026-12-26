@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import axios from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Slider from "@radix-ui/react-slider";
 import { CirclePlus } from "lucide-react";
 import type { TelegramInviteLink, TelegramInviteLinkOption } from "@/lib/api";
-import { telegramChannelsApi } from "@/lib/api";
+import { apiErrorMessage, telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { SYSTEM_BRAND } from "@/lib/app-brand";
 import { IntegerInput } from "@/components/ui/integer-input";
@@ -123,13 +124,14 @@ export function TelegramInviteLinkCreateInline({
   const open = controlledOpen ?? uncontrolledOpen;
   const [accountId, setAccountId] = useState("");
   const setOpen = (next: boolean) => {
-    if (!next) setAccountId("");
+    if (!next) { setAccountId(""); setUnknownCreation(null); }
     if (controlledOpen === undefined) setUncontrolledOpen(next);
     onOpenChange?.(next);
   };
   const [title, setTitle] = useState(initialTitle);
   const [requestNeeded, setRequestNeeded] = useState(true);
   const [monthlyFeeEnabled, setMonthlyFeeEnabled] = useState(false);
+  const [unknownCreation, setUnknownCreation] = useState<{ url?: string } | null>(null);
   const [monthlyFeeStars, setMonthlyFeeStars] = useState("");
   const [timeLimitPreset, setTimeLimitPreset] = useState(3);
   const [expiryDate, setExpiryDate] = useState("");
@@ -154,6 +156,7 @@ export function TelegramInviteLinkCreateInline({
       account.unavailableCode === "checkFailed" ? say("channelWindows.newLink.botCheckFailed") : account.unavailableReason;
   const createAction = useModalAction();
   const create = useMutation({
+    retry: false,
     mutationFn: (submission: {
       channelId: string;
       request: Parameters<typeof telegramChannelsApi.createInviteLink>[1];
@@ -161,6 +164,11 @@ export function TelegramInviteLinkCreateInline({
       creatorPhotoUrl?: string | null;
     }) =>
       telegramChannelsApi.createInviteLink(submission.channelId, submission.request),
+    onError: (error) => {
+      if (!axios.isAxiosError(error) || error.response?.data?.code !== "INVITE_CREATION_UNKNOWN") return;
+      const url = error.response.data.details?.url;
+      setUnknownCreation({ ...(typeof url === "string" && /^https:\/\/t\.me\/\+[a-zA-Z0-9_-]+$/.test(url) ? { url } : {}) });
+    },
     onSuccess: (link, submission) => {
       // During rolling upgrades the create endpoint can omit presentation.
       // Use the submitted actor even if the account query changed in flight.
@@ -191,7 +199,7 @@ export function TelegramInviteLinkCreateInline({
     onPendingChange?.(pending);
   }, [pending, onPendingChange]);
   function submit() {
-    if (!selectedAccount || (isSystemBot && requestNeeded && userLimitPreset < 4)) return;
+    if (!selectedAccount || unknownCreation || (isSystemBot && requestNeeded && userLimitPreset < 4)) return;
     const submission = {
       channelId,
       creatorUsername: selectedAccount.displayName.replace(/^@/, ""),
@@ -211,7 +219,12 @@ export function TelegramInviteLinkCreateInline({
           : {}),
       },
     };
-    void createAction.run(() => create.mutateAsync(submission), { rethrow: true }).catch(() => undefined);
+    void createAction.run(() => create.mutateAsync(submission), {
+      rethrow: true,
+      errorMessage: (error) => axios.isAxiosError(error) && error.response?.data?.code === "INVITE_CREATION_UNKNOWN"
+        ? ""
+        : error instanceof Error && !axios.isAxiosError(error) ? error.message : apiErrorMessage(error),
+    }).catch(() => undefined);
   }
 
   if (!open && controlledOpen === undefined) {
@@ -379,7 +392,13 @@ export function TelegramInviteLinkCreateInline({
       {!sources.isLoading && !sources.isError && !accounts.length ? (
         <FormError message={say("channelWindows.newLink.noAccount")} />
       ) : null}
-      {create.isError ? (
+      {unknownCreation ? (
+        <div role="alert" className="space-y-1 text-sm text-amber-300">
+          <p>{say("channelWindows.newLink.unknown")}</p>
+          {unknownCreation.url ? <p className="break-all">{unknownCreation.url}</p> : null}
+        </div>
+      ) : null}
+      {create.isError && !unknownCreation ? (
         <FormError message={say("channelWindows.newLink.failed")} />
       ) : null}
       <div className="flex justify-end gap-2">
@@ -397,6 +416,7 @@ export function TelegramInviteLinkCreateInline({
           disabled={
             !title.trim() ||
             !selectedAccount ||
+            Boolean(unknownCreation) ||
             Boolean(isSystemBot && requestNeeded && userLimitPreset < 4) ||
             hasInvalidEnabledNumber ||
             (timeLimitPreset < 3 && (!expiryDate || !expiryTime))

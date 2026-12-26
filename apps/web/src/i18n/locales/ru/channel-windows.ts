@@ -276,6 +276,7 @@ const channelWindows = {
   "channelWindows.newLink.botUnavailable": "Недоступен",
   "channelWindows.newLink.botCheckFailed": "Не удалось проверить права Nexeloq. Попробуйте ещё раз.",
   "channelWindows.newLink.botLimitApproval": "Для ссылки с заявками нельзя ограничить число людей.",
+  "channelWindows.newLink.unknown": "Ссылка могла быть создана. Проверьте список ссылок перед повтором.",
   "channelWindows.newLink.owner": "Владелец канала",
   "channelWindows.newLink.manager": "Может управлять ссылками",
   "channelWindows.newLink.approval": "Вступление по заявке",

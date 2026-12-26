@@ -32,6 +32,18 @@ beforeAll(() => {
 });
 
 describe("TelegramInviteLinkCreateInline", () => {
+  it("prevents a blind retry when Telegram may already have created the link", async () => {
+    mocks.sources.mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", avatarUrl: null, canCreate: true }]);
+    mocks.createInviteLink.mockRejectedValueOnce(Object.assign(new Error("conflict"), { isAxiosError: true, response: { status: 409, data: { code: "INVITE_CREATION_UNKNOWN", details: { url: "https://t.me/+known" } } } }));
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}><TelegramInviteLinkCreateInline channelId="channel-1" open onCreated={vi.fn()} /></QueryClientProvider>);
+    fireEvent.change(screen.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "Link" } });
+    const submit = screen.getByRole("button", { name: "Create and select" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    expect(await screen.findByText(/The link may have been created/)).toBeVisible();
+    expect(submit).toBeDisabled();
+    expect(screen.getByText("https://t.me/+known")).toBeVisible();
+  });
   it("disables paid links for Nexeloq and submits the bot as creator", async () => {
     mocks.sources.mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", avatarUrl: null, canCreate: true }]);
     mocks.createInviteLink.mockResolvedValueOnce({ id: "bot-link", name: "Link", url: "https://t.me/+new", creatorFirstName: "Nexeloq" });
