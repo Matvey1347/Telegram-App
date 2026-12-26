@@ -185,4 +185,10 @@ describe("streamProgressAction successful and mid-stream behaviour", () => {
     expect(error.afterProgress).toBe(true);
     expect(error.params).toEqual({ field: "post" });
   });
+
+  it("retains the answered marker for a server error sent inside the stream", async () => {
+    fetchApiStreamMock.mockResolvedValue(ndjsonResponse([{ type: "error", status: 500, code: "FAILED", message: "Failed" }]));
+    const error = await runAction().catch((caught: unknown) => caught);
+    expect(isAnsweredRefusal(error)).toBe(true);
+  });
 });

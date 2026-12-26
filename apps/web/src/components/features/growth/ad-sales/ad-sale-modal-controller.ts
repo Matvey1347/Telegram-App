@@ -384,7 +384,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
       const derivedAdvertiserName =
         selectedAdvertiser?.displayName || normalizedContact || "Direct sale";
       const payload: Parameters<AdSaleModalProps["onSubmit"]>[0] = {
-        rejectReplay,
+        ...(rejectReplay ? { rejectReplay: true } : {}),
         ...(externalSale ? { externalChannelOwner: externalChannelOwner.trim() } : {}),
         advertiserId: selectedAdvertiserId,
         createAdvertiser: !selectedAdvertiserId && hasAdvertiserDetails,

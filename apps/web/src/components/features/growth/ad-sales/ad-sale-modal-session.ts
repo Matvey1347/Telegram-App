@@ -359,7 +359,7 @@ export function useAdSaleModalSession(
     normalize: normalizeAdSaleModalDraft,
     onRestore: restoreDraft,
     isMeaningful: isMeaningfulDraft,
-    mergeStored: (form, stored) => stored.checkoutKey ? { ...form, checkoutKey: stored.checkoutKey } : form,
+    mergeStored: (form, stored) => !form.checkoutKey && stored.checkoutKey ? { ...form, checkoutKey: stored.checkoutKey } : form,
     previewFor: (draft) => ({
       title: draft.advertiserContact || "Unfinished Ad Sale draft",
       subtitle: draft.externalSale ? draft.externalChannelOwner || "External channels" : `${draft.selectedChannelIds.length || draft.placements.length} channels`,

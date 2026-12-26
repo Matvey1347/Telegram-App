@@ -36,6 +36,7 @@ export class ApiStreamError extends Error {
   readonly details?: string;
   readonly correlationId?: string;
   readonly afterProgress: boolean;
+  readonly answered: boolean;
   readonly params?: StreamErrorEvent["params"];
 
   constructor(
@@ -46,6 +47,7 @@ export class ApiStreamError extends Error {
       details?: string;
       correlationId?: string;
       afterProgress?: boolean;
+      answered?: boolean;
       params?: StreamErrorEvent["params"];
     },
   ) {
@@ -56,13 +58,14 @@ export class ApiStreamError extends Error {
     this.details = init.details;
     this.correlationId = init.correlationId;
     this.afterProgress = init.afterProgress ?? false;
+    this.answered = init.answered ?? false;
     this.params = init.params;
   }
 }
 
 /** The server answered with a refusal; false when its answer was lost on the way. */
 export function isAnsweredRefusal(error: unknown) {
-  if (error instanceof ApiStreamError) return error.status < 500;
+  if (error instanceof ApiStreamError) return error.status < 500 || error.answered;
   return error instanceof Error && (error as { answered?: boolean }).answered === true;
 }
 
@@ -147,7 +150,7 @@ async function streamAction<TResult, TItem = BulkActionResultItem>(
       completed = event.result;
     } else {
       if (typeof event.status === "number") {
-        throw new ApiStreamError(event.message || "Stream action failed", { status: event.status, code: event.code, params: event.params, correlationId: event.correlationId, afterProgress: progressed });
+        throw new ApiStreamError(event.message || "Stream action failed", { status: event.status, code: event.code, params: event.params, correlationId: event.correlationId, afterProgress: progressed, answered: true });
       }
       const error = new Error(event.message) as Error & {
         correlationId?: string;
