@@ -37,5 +37,5 @@ export type TelegramInviteLinkAccount = TelegramInviteLinkAccountPreference & {
   role: "OWNER" | "ADMIN";
   canCreate?: boolean;
   unavailableReason?: string;
-  unavailableCode?: "permission" | "checkFailed";
+  unavailableCode?: "permission" | "checkFailed" | "botMissing";
 };

@@ -274,6 +274,10 @@ describe('TelegramMtprotoClient import resolution', () => {
       creatorPhotoUrl: 'data:image/jpeg;base64,emoji-avatar',
       usage: 3,
       requested: 1,
+      joinedReadStartedAt: expect.any(Date),
+      joinedReadFinishedAt: expect.any(Date),
+      requestedReadStartedAt: expect.any(Date),
+      requestedReadFinishedAt: expect.any(Date),
       permanent: true,
       joinedWithinPeriod: 1,
       pendingWithinPeriod: 1,
@@ -288,7 +292,7 @@ describe('TelegramMtprotoClient import resolution', () => {
       apiId: '1', apiHash: 'hash', session: 'session',
       channel: { telegramChatId: '123456', telegramAccessHash: '7' },
       inviteLink: 'https://t.me/+legacy', preferLivePending: true,
-    })).resolves.toMatchObject({ requested: 3, requestedObserved: true });
+    })).resolves.toMatchObject({ requested: 3, requestedObserved: true, requestedReadStartedAt: expect.any(Date), requestedReadFinishedAt: expect.any(Date) });
     const previousInvoke = fakeClient.invoke.getMockImplementation()!;
     fakeClient.invoke.mockImplementation((request: unknown) => {
       if (
