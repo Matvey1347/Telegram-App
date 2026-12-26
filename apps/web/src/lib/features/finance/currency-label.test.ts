@@ -36,6 +36,18 @@ describe("hryvnia wording (owner, 24.12.2026)", () => {
     expect(formatFinanceAmount(12400.5, "USD", undefined, "en")).toBe("12,400.50 $");
     expect(formatFinanceAmount(-1300, "UAH", undefined, "ru")).toMatch(/^-1\s300 ₴$/);
   });
+
+  it("hides an empty fraction only when the amount is whole at the currency's own precision", () => {
+    const number = (value: number, currency: string) => formatFinanceAmount(value, currency, undefined, "en").split(" ")[0];
+    expect(number(1.001, "KWD")).toBe("1.001");
+    expect(number(0.001, "KWD")).toBe("0.001");
+    expect(number(1, "KWD")).toBe("1");
+    expect(number(200, "UAH")).toBe("200");
+    expect(number(1050.82, "UAH")).toBe("1,050.82");
+    expect(number(200, "USD")).toBe("200");
+    expect(number(1050.82, "USD")).toBe("1,050.82");
+    expect(number(1500, "JPY")).toBe("1,500");
+  });
 });
 
 describe("a stored or typed amount given as a string", () => {

@@ -184,7 +184,7 @@ export function DashboardChannelRating({
                             "Dashboard-wide request price / channel CPA target",
                           )}
                       : {row.raw.actualRequestPrice ?? row.raw.requestPrice ?? "—"} /{" "}
-                      {row.raw.targetCpa == null ? "—" : moneyLabel(row.raw.targetCpa, data.currency)}.{" "}
+                      {row.raw.targetCpa == null ? "—" : moneyLabel(String(row.raw.targetCpa), data.currency)}.{" "}
                       {row.raw.actualRequestPrice == null &&
                         text(
                           "По каналу нет измеренной цены заявки: рекламы с приходом за период нет.",

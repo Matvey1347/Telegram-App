@@ -334,13 +334,15 @@ export function formatFinanceAmount(
   signDisplay?: Intl.NumberFormatOptions["signDisplay"],
   locale?: string,
 ) {
-  const whole = Math.round(Math.abs(value) * 100) % 100 === 0;
-  const number = new Intl.NumberFormat(locale === "ru" || locale === "en" ? locale : undefined, {
-    style: "currency",
-    currency,
-    signDisplay,
-    ...(whole && { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
-  })
+  const language = locale === "ru" || locale === "en" ? locale : undefined;
+  const options = { style: "currency", currency, signDisplay } as const;
+  const full = new Intl.NumberFormat(language, options);
+  // Whole at the currency's own precision: KWD has three decimals, JPY none.
+  const scale = 10 ** (full.resolvedOptions().maximumFractionDigits ?? 2);
+  const whole = Math.round(Math.abs(value) * scale) % scale === 0;
+  const number = (whole
+    ? new Intl.NumberFormat(language, { ...options, minimumFractionDigits: 0, maximumFractionDigits: 0 })
+    : full)
     .formatToParts(value)
     .filter((part) => part.type !== "currency" && part.type !== "literal")
     .map((part) => part.value)
