@@ -113,10 +113,23 @@ function setup(overrides: Record<string, unknown> = {}) {
     prepareRichPhoto,
     sendJournal,
     revisionStore,
+    publisher,
   };
 }
 
 describe('Autopilot Bot API scheduling', () => {
+  it('preserves a LOCAL non-bot-only schedule when a group move requests it', async () => {
+    const h = setup({ scheduleMode: 'LOCAL', botOnlySchedule: false });
+    await expect(
+      h.publisher.publishManagedPost('workspace', 'channel', h.post.id, h.scheduledAt, 'IMAGES_THEN_TEXT', 'editor', false, undefined, undefined, undefined, true),
+    ).resolves.toMatchObject({
+      status: 'SCHEDULED',
+      scheduleMode: 'LOCAL',
+      botOnlySchedule: false,
+      sourceType: 'BOT',
+    });
+    expect(h.sendJournal.forPost).not.toHaveBeenCalled();
+  });
   it('refuses to schedule a local bot post linking to a draft', async () => {
     const h = setup({ text: '[target](tg-post:target)' });
     h.postTable.findMany.mockResolvedValue([

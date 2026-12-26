@@ -65,6 +65,7 @@ export class TelegramManagedPostPublicationService {
       message?: string,
     ) => void,
     manualSchedule?: ManualScheduleCommit,
+    preserveLocalSchedule = false,
   ) {
     await requireNonBatchManagedPosts(this.prisma, {
       workspaceId,
@@ -81,6 +82,7 @@ export class TelegramManagedPostPublicationService {
       requireTelegramNativeSchedule,
       onRescheduleProgress,
       manualSchedule,
+      preserveLocalSchedule,
     );
   }
 
@@ -112,9 +114,10 @@ export class TelegramManagedPostPublicationService {
       message?: string,
     ) => void,
     manualSchedule?: ManualScheduleCommit,
+    preserveLocalSchedule = false,
   ) {
-    const manual: [autopilot?: undefined, commit?: ManualScheduleCommit] =
-      manualSchedule ? [undefined, manualSchedule] : [];
+    const manual: [undefined, ManualScheduleCommit | undefined, true] | [undefined, ManualScheduleCommit] | [] =
+      preserveLocalSchedule ? [undefined, manualSchedule, true] : manualSchedule ? [undefined, manualSchedule] : [];
     try {
       return await this.telegramManagedPostPublisherService.publishManagedPost(
         workspaceId,
