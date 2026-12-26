@@ -109,6 +109,7 @@ export type BotBillingUserPage = {
     lastInteractionAt: string;
     profile: { id: string; locale: string; defaultCurrency: string; timezone: string; onboardingCompleted: boolean } | null;
     subscription: { id: string; status: BotSubscriptionStatus; source: BotSubscriptionSource; currentPeriodEnd: string | null; plan: { id: string; name: string; code: string } | null } | null;
+    lifetimeGift?: { id: string; status: BotSubscriptionStatus; source: BotSubscriptionSource; currentPeriodEnd: null; plan: { id: string; name: string; code: string } | null } | null;
   }>;
   nextCursor: string | null;
 };

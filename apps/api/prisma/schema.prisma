@@ -4394,6 +4394,7 @@ model TelegramBotInviteEvent {
 
   @@unique([botId, updateId, channelId])
   @@index([channelId, url, occurredAt])
+  @@index([channelId, url, telegramUserId, kind, occurredAt], map: "TelegramBotInviteEvent_channelId_url_user_kind_date_idx")
   @@index([occurredAt])
 }
 

@@ -1,4 +1,3 @@
-import { countInviteLinkJoinsInPeriod } from './telegram-mtproto-invite-period';
 import type { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
 import type { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite-admin-reader';
 import type { TelegramMtprotoAccounts } from './telegram-mtproto-account';
@@ -13,7 +12,7 @@ import {
   normalizeTelegramUsername,
   parseTelegramImportInput,
 } from '@api/telegram/shared/imports/telegram-import.helpers';
-import { livePending, readInviteImporterCount } from '@api/telegram/shared/mtproto/telegram-pending-join-requests';
+import { inviteReadTimes, livePending, readInviteImporterCount, timedInviteRead } from '@api/telegram/shared/mtproto/telegram-pending-join-requests';
 import {
   type ImportableTelegramEntity,
   type StoredTelegramChannelReference,
@@ -24,7 +23,7 @@ import {
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
 import { unwrapExportedChatInvite } from './telegram-mtproto-values';
 
-export type Dependencies = {
+type Dependencies = {
   asImportableTelegramEntity: TelegramMtprotoChannelResolution['asImportableTelegramEntity'];
   closeClient: TelegramMtprotoClient['closeClient'];
   collectInviteLinksForAdmin: TelegramMtprotoClient['collectInviteLinksForAdmin'];
@@ -553,16 +552,14 @@ export class TelegramMtprotoInviteLinks {
     }
     const run = async (client: TelegramClient): Promise<TelegramInviteLinksResult['links'][number]> => {
       let resolved = await this.context.resolveStoredChannel(client, params.channel);
-      let exportedStartedAt: Date | undefined;
-      let exportedFinishedAt: Date | undefined;
+      let exportedStartedAt: Date | undefined, exportedFinishedAt: Date | undefined;
       const fetchInvite = async () => {
-        exportedStartedAt = new Date();
-        const result = await this.context.withTimeout(
+        const result = await timedInviteRead(() => this.context.withTimeout(
           client.invoke(new Api.messages.GetExportedChatInvite({ peer: resolved.peer, link: parsed.inviteLink })),
           this.context.telegramResolveTimeoutMs, 'Telegram invite-link lookup',
-        );
-        exportedFinishedAt = new Date();
-        return result;
+        ));
+        exportedStartedAt = result.startedAt; exportedFinishedAt = result.finishedAt;
+        return result.value;
       };
       let response: unknown;
       try {
@@ -583,13 +580,10 @@ export class TelegramMtprotoInviteLinks {
           const run = <T>(request: Promise<T>) => this.context.withTimeout(
             request, this.context.telegramResolveTimeoutMs, 'Telegram invite-link importer lookup',
           );
-          const read = async (requested: boolean) => {
-            const startedAt = new Date();
-            const value = await readInviteImporterCount(client, peer, requested, run, parsed.inviteLink);
-            return { value, startedAt, finishedAt: new Date() };
-          };
+          const read = (requested: boolean) => timedInviteRead(() =>
+            readInviteImporterCount(client, peer, requested, run, parsed.inviteLink));
           const period = (requested: boolean) => params.joinedFrom
-            ? countInviteLinkJoinsInPeriod(this.context, {
+            ? this.countInviteLinkJoinsInPeriod({
                 client, peer, inviteLink: parsed.inviteLink,
                 from: params.joinedFrom, until: params.joinedUntil ?? new Date(), requested,
               })
@@ -606,8 +600,7 @@ export class TelegramMtprotoInviteLinks {
               usage: usage ?? 0, requested: requested ?? 0,
               usageObserved: usage != null, requestedObserved: requested != null || !known.requestNeeded,
               joinedReadStartedAt: usageRead.startedAt, joinedReadFinishedAt: usageRead.finishedAt,
-              requestedReadStartedAt: requestedRead?.startedAt ?? (!known.requestNeeded ? usageRead.startedAt : undefined),
-              requestedReadFinishedAt: requestedRead?.finishedAt ?? (!known.requestNeeded ? usageRead.finishedAt : undefined),
+              requestedReadStartedAt: requestedRead?.startedAt ?? (!known.requestNeeded ? usageRead.startedAt : undefined), requestedReadFinishedAt: requestedRead?.finishedAt ?? (!known.requestNeeded ? usageRead.finishedAt : undefined),
               joinedWithinPeriod, pendingWithinPeriod,
             };
           }
@@ -644,7 +637,7 @@ export class TelegramMtprotoInviteLinks {
         ? await this.context.getInviteCreatorWithDetails(client, creator)
         : undefined;
       const joinedWithinPeriod = params.joinedFrom
-        ? await countInviteLinkJoinsInPeriod(this.context, {
+        ? await this.countInviteLinkJoinsInPeriod({
             client,
             peer: resolved.peer,
             inviteLink: parsed.inviteLink,
@@ -655,7 +648,7 @@ export class TelegramMtprotoInviteLinks {
 
       const pendingWithinPeriod =
         params.joinedFrom && params.includePendingSince
-          ? await countInviteLinkJoinsInPeriod(this.context, {
+          ? await this.countInviteLinkJoinsInPeriod({
               client,
               peer: resolved.peer,
               inviteLink: parsed.inviteLink,
@@ -668,11 +661,8 @@ export class TelegramMtprotoInviteLinks {
       const runCount = <T>(request: Promise<T>) => this.context.withTimeout(
         request, this.context.telegramResolveTimeoutMs, 'Telegram invite-link counter lookup',
       );
-      const timedCount = async (requested: boolean) => {
-        const startedAt = new Date();
-        const value = await readInviteImporterCount(client, resolved.peer, requested, runCount, url);
-        return { value, startedAt, finishedAt: new Date() };
-      };
+      const timedCount = (requested: boolean) => timedInviteRead(() =>
+        readInviteImporterCount(client, resolved.peer, requested, runCount, url));
       const exportedUsage = this.context.toFiniteNumber(invite.usage);
       const liveUsage = exportedUsage == null ? await timedCount(false) : null;
       const usage = exportedUsage ?? liveUsage?.value ?? null;
@@ -706,10 +696,7 @@ export class TelegramMtprotoInviteLinks {
         requested: requested ?? 0,
         usageObserved: usage != null,
         requestedObserved: requested != null,
-        joinedReadStartedAt: liveUsage?.startedAt ?? exportedStartedAt,
-        joinedReadFinishedAt: liveUsage?.finishedAt ?? exportedFinishedAt,
-        requestedReadStartedAt: liveRequested?.startedAt ?? exportedStartedAt,
-        requestedReadFinishedAt: liveRequested?.finishedAt ?? exportedFinishedAt,
+        ...inviteReadTimes(liveUsage, liveRequested, { startedAt: exportedStartedAt, finishedAt: exportedFinishedAt }),
         requestNeeded: Boolean(invite.requestNeeded),
         permanent: Boolean(invite.permanent),
         revoked: Boolean(invite.revoked),
@@ -723,6 +710,90 @@ export class TelegramMtprotoInviteLinks {
       timeoutMs: 30_000, label: 'Telegram invite-link read', run,
     });
   }
+  private async countInviteLinkJoinsInPeriod(params: {
+    client: TelegramClient;
+    peer: Api.TypeInputPeer;
+    inviteLink: string;
+    from: Date;
+    until: Date;
+    requested?: boolean;
+  }): Promise<number | null> {
+    const limit = 100;
+    let offsetDate = 0;
+    let offsetUser: Api.TypeInputUser = new Api.InputUserEmpty();
+    let count = 0;
+    const seen = new Set<string>();
+    let previousCursor = '';
 
+    try {
+      for (let page = 0; page < this.context.maxInviteLinkPages; page += 1) {
+        const response = (await this.context.withTimeout(
+          params.client.invoke(
+            new Api.messages.GetChatInviteImporters({
+              peer: params.peer,
+              link: params.inviteLink,
+              requested: params.requested === true,
+              offsetDate,
+              offsetUser,
+              limit,
+            }),
+          ),
+          this.context.telegramResolveTimeoutMs,
+          'Telegram invite-link importers lookup',
+        )) as {
+          count?: number;
+          importers?: Array<{ date?: unknown; userId?: unknown }>;
+          users?: unknown[];
+        };
+        const { importers, count: total } = response;
+        if (
+          !Array.isArray(importers) ||
+          typeof total !== 'number' ||
+          !Number.isSafeInteger(total) ||
+          total < 0
+        )
+          return null;
+        let previousDate = offsetDate || Number.POSITIVE_INFINITY;
+        let reachedBeforePeriod = false;
+        for (const importer of importers) {
+          const joinedAt = this.context.toTelegramDate(importer.date);
+          const userId = this.context.toBigInt(importer.userId)?.toString();
+          if (
+            !joinedAt ||
+            !userId ||
+            seen.has(userId) ||
+            joinedAt.getTime() / 1000 > previousDate
+          )
+            return null;
+          seen.add(userId);
+          previousDate = joinedAt.getTime() / 1000;
+          if (joinedAt < params.from) reachedBeforePeriod = true;
+          else if (joinedAt < params.until) count += 1;
+        }
+        if (seen.size > total) return null;
+        if (reachedBeforePeriod || seen.size === total) return count;
+        if (!importers.length) return null;
 
+        const last = importers[importers.length - 1];
+        const lastUserId = this.context.toBigInt(last.userId)?.toString();
+        const lastUser = (response.users ?? []).find(
+          (user): user is Api.User =>
+            user instanceof Api.User && String(user.id) === lastUserId,
+        );
+        const nextOffsetDate = this.context.toFiniteNumber(last.date) ?? 0;
+        const nextCursor = `${nextOffsetDate}:${lastUserId ?? ''}`;
+        if (!lastUser || nextCursor === previousCursor) return null;
+        offsetDate = nextOffsetDate;
+        offsetUser = await this.context.resolveInviteAdminInputUser({
+          client: params.client,
+          user: lastUser,
+          selfUserId: null,
+        });
+        previousCursor = nextCursor;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
 }

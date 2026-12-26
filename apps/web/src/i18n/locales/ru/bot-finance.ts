@@ -48,6 +48,8 @@ const botFinance = {
   "botFinance.saveProfile": "Сохранить профиль",
   "botFinance.resetOnboarding": "Начать знакомство заново",
   "botFinance.giftTitle": "Подарить подписку",
+  "botFinance.lifetimeGift": "{plan} · пожизненный подарок. Пока подарок действует, повторно подарить подписку нельзя.",
+  "botFinance.lifetimeGiftConflict": "У пользователя уже есть действующий пожизненный подарок. Закройте и снова откройте карточку, чтобы увидеть его.",
   "botFinance.plan": "Тариф",
   "botFinance.selectPlan": "Выберите тариф",
   "botFinance.duration": "Срок доступа",

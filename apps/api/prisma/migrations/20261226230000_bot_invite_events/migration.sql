@@ -1,3 +1,5 @@
+SET LOCAL lock_timeout = '2s';
+
 ALTER TABLE "TelegramInviteLink"
   ADD COLUMN "joinedReadStartedAt" TIMESTAMP(3),
   ADD COLUMN "requestedReadStartedAt" TIMESTAMP(3),
@@ -19,4 +21,5 @@ CREATE TABLE "TelegramBotInviteEvent" (
 );
 CREATE UNIQUE INDEX "TelegramBotInviteEvent_botId_updateId_channelId_key" ON "TelegramBotInviteEvent"("botId", "updateId", "channelId");
 CREATE INDEX "TelegramBotInviteEvent_channelId_url_occurredAt_idx" ON "TelegramBotInviteEvent"("channelId", "url", "occurredAt");
+CREATE INDEX "TelegramBotInviteEvent_channelId_url_user_kind_date_idx" ON "TelegramBotInviteEvent"("channelId", "url", "telegramUserId", "kind", "occurredAt");
 CREATE INDEX "TelegramBotInviteEvent_occurredAt_idx" ON "TelegramBotInviteEvent"("occurredAt");

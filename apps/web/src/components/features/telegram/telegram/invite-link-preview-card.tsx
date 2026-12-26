@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import { useWindowText } from "./use-window-text";
 import {
   type InviteLinkHistoryPoint,
   type InviteLinkHistorySummary,
@@ -192,6 +193,7 @@ export function InviteLinkPreviewCard({
   history?: TelegramInviteLinkHistory | null;
   showHistoryPreview?: boolean;
 }) {
+  const { say } = useWindowText();
   const joinedCount = Number(link.joinedCount || 0);
   const requestedCount = Number(link.requestedCount || 0);
   const joinedUnknown = joinedCount === 0 && link.joinedObserved !== undefined && !link.joinedObserved && !link.joinedObservedAt && !link.lastSyncedAt;
@@ -289,7 +291,7 @@ export function InviteLinkPreviewCard({
                   <p className="text-base font-semibold leading-none">
                     {joinedUnknown ? "—" : formatNumber(joinedCount)}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">joined{link.joinedObserved === false && !joinedUnknown ? " (unconfirmed)" : ""}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">joined{link.joinedObserved === false && !joinedUnknown ? ` (${say("channelWindows.inviteUnconfirmed")})` : ""}</p>
                 </div>
               ) : null}
               {showRequested ? (
@@ -298,7 +300,7 @@ export function InviteLinkPreviewCard({
                     {requestedUnknown ? "—" : formatNumber(requestedCount)}
                   </p>
                   <p className="mt-0.5 whitespace-nowrap text-[11px] text-slate-400">
-                    pending requests{link.requestedObserved === false && !requestedUnknown ? " (unconfirmed)" : ""}
+                    pending requests{link.requestedObserved === false && !requestedUnknown ? ` (${say("channelWindows.inviteUnconfirmed")})` : ""}
                   </p>
                 </div>
               ) : null}

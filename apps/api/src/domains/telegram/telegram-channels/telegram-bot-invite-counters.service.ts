@@ -5,6 +5,7 @@ import {
   type TelegramInviteLink,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { normalizeTelegramInviteLink } from '@telegram-system/shared/telegram-invite-link';
 
 const RETENTION_MS = 7 * 86_400_000;
 type InviteEvent = {
@@ -116,7 +117,6 @@ export class TelegramBotInviteCountersService {
     event: InviteEvent,
     channels?: Array<{ id: string; workspaceId: string }>,
   ) {
-    if (event.occurredAt.getTime() < Date.now() - RETENTION_MS) return false;
     const targets =
       channels ??
       (await this.prisma.telegramChannel.findMany({
@@ -125,89 +125,180 @@ export class TelegramBotInviteCountersService {
         },
         select: { id: true, workspaceId: true },
       }));
-    if (!targets.length) return false;
-    return this.prisma.$transaction(async (tx) => {
-      await this.lockKey(tx, event.chatId, event.url);
-      const inserted = await tx.telegramBotInviteEvent.createManyAndReturn({
-        data: targets.map((channel) => ({
-          ...event,
-          updateId: BigInt(event.updateId),
-          channelId: channel.id,
-          workspaceId: channel.workspaceId,
-        })),
-        skipDuplicates: true,
-      });
-      if (!inserted.length) return false;
-      const links = await tx.telegramInviteLink.findMany({
-        where: {
-          creatorTelegramUserId: event.botId,
-          url: {
-            in: [
-              event.url,
-              event.url.replace('https://t.me/+', 'https://t.me/joinchat/'),
-            ],
-          },
-          OR: inserted.map((row) => ({
-            workspaceId: row.workspaceId,
-            telegramChannelId: row.channelId,
-          })),
-        },
-        select: { id: true, telegramChannelId: true },
-        orderBy: { id: 'asc' },
-      });
-      for (const { id, telegramChannelId } of links) {
-        const link = await this.lockLink(tx, id);
-        if (!link.botEventsInitializedAt) {
-          await this.initialize(tx, link, event.url);
-          continue;
-        }
-        const row = inserted.find(
-          (value) => value.channelId === telegramChannelId,
-        )!;
-        const { joined, requested, hasRequest, hasJoin } = this.counts(link, [
-          row,
-        ]);
-        await tx.telegramInviteLink.update({
-          where: { id },
-          data: {
-            joinedCount: joined,
-            requestedCount: requested,
-            ...(hasRequest ||
-            (link.createsJoinRequest &&
-              (event.kind === 'JOIN' ||
-                this.inReadWindow(
-                  row,
-                  link.requestedReadStartedAt,
-                  link.requestedObservedAt,
-                )))
-              ? { requestedObserved: false }
-              : {}),
-            ...(hasJoin ||
-            (event.kind === 'JOIN' &&
-              this.inReadWindow(
-                row,
-                link.joinedReadStartedAt,
-                link.joinedObservedAt,
-              ))
-              ? { joinedObserved: false }
-              : {}),
-          },
-        });
-      }
-      return true;
+    return (await this.recordBatch([{ event, channels: targets }]))[0];
+  }
+
+  async recordBatch(
+    batch: Array<{
+      event: InviteEvent;
+      channels: Array<{ id: string; workspaceId: string }>;
+    }>,
+  ) {
+    const results = batch.map(() => false);
+    // Group by link so each transaction takes only one advisory lock.
+    const groups = new Map<string, number[]>();
+    batch.forEach(({ event, channels }, index) => {
+      if (
+        !channels.length ||
+        event.occurredAt.getTime() < Date.now() - RETENTION_MS
+      )
+        return;
+      const key = JSON.stringify([event.chatId, event.url, event.botId]);
+      const group = groups.get(key) ?? [];
+      group.push(index);
+      groups.set(key, group);
     });
+    for (const indices of groups.values()) {
+      const first = batch[indices[0]].event;
+      await this.prisma.$transaction(async (tx) => {
+        await this.lockKey(tx, first.chatId, first.url);
+        const inserted = await tx.telegramBotInviteEvent.createManyAndReturn({
+          data: indices.flatMap((index) => {
+            const { event, channels } = batch[index];
+            return channels.map((channel) => ({
+              ...event,
+              updateId: BigInt(event.updateId),
+              channelId: channel.id,
+              workspaceId: channel.workspaceId,
+            }));
+          }),
+          skipDuplicates: true,
+        });
+        if (!inserted.length) return;
+        for (const index of indices)
+          results[index] = inserted.some(
+            (row) =>
+              row.botId === batch[index].event.botId &&
+              row.updateId === BigInt(batch[index].event.updateId),
+          );
+        const links = await tx.telegramInviteLink.findMany({
+          where: {
+            creatorTelegramUserId: first.botId,
+            url: {
+              in: [
+                first.url,
+                first.url.replace('https://t.me/+', 'https://t.me/joinchat/'),
+              ],
+            },
+            OR: inserted.map((row) => ({
+              workspaceId: row.workspaceId,
+              telegramChannelId: row.channelId,
+            })),
+          },
+          select: { id: true, telegramChannelId: true },
+          orderBy: { id: 'asc' },
+        });
+        for (const { id, telegramChannelId } of links) {
+          const link = await this.lockLink(tx, id);
+          if (!link.botEventsInitializedAt) {
+            await this.initialize(tx, link, first.url);
+            continue;
+          }
+          const rows = inserted
+            .filter((row) => row.channelId === telegramChannelId)
+            .sort(
+              (a, b) =>
+                a.occurredAt.getTime() - b.occurredAt.getTime() ||
+                (a.updateId < b.updateId
+                  ? -1
+                  : a.updateId > b.updateId
+                    ? 1
+                    : 0),
+            );
+          const requestUsers = rows
+            .filter((row) => row.kind === 'REQUEST')
+            .map((row) => row.telegramUserId);
+          const joins = requestUsers.length
+            ? await tx.telegramBotInviteEvent.findMany({
+                where: {
+                  channelId: telegramChannelId,
+                  url: first.url,
+                  telegramUserId: { in: requestUsers },
+                  kind: 'JOIN',
+                },
+                select: {
+                  telegramUserId: true,
+                  occurredAt: true,
+                  updateId: true,
+                },
+              })
+            : [];
+          const laterJoin = (row: TelegramBotInviteEvent) =>
+            row.kind === 'REQUEST' &&
+            joins.some(
+              (join) =>
+                join.telegramUserId === row.telegramUserId &&
+                (join.occurredAt > row.occurredAt ||
+                  (join.occurredAt.getTime() === row.occurredAt.getTime() &&
+                    join.updateId > row.updateId)),
+            );
+          const insertedJoins = new Set(
+            rows
+              .filter((row) => row.kind === 'JOIN')
+              .map((row) => row.updateId.toString()),
+          );
+          const { joined, requested, hasRequest, hasJoin } = this.counts(
+            link,
+            rows.filter(
+              (row) =>
+                !laterJoin(row) ||
+                joins.some(
+                  (join) =>
+                    join.telegramUserId === row.telegramUserId &&
+                    insertedJoins.has(join.updateId.toString()),
+                ),
+            ),
+          );
+          await tx.telegramInviteLink.update({
+            where: { id },
+            data: {
+              joinedCount: joined,
+              requestedCount: requested,
+              ...(hasRequest ||
+              (link.createsJoinRequest && rows.some(
+                (row) =>
+                  laterJoin(row) ||
+                  row.kind === 'JOIN' ||
+                  this.inReadWindow(
+                    row,
+                    link.requestedReadStartedAt,
+                    link.requestedObservedAt,
+                  ),
+              ))
+                ? { requestedObserved: false }
+                : {}),
+              ...(hasJoin ||
+              rows.some(
+                (row) =>
+                  row.kind === 'JOIN' &&
+                  this.inReadWindow(
+                    row,
+                    link.joinedReadStartedAt,
+                    link.joinedObservedAt,
+                  ),
+              )
+                ? { joinedObserved: false }
+                : {}),
+            },
+          });
+        }
+      });
+    }
+    return results;
   }
 
   async applyPending(id: string, chatId: string, url: string) {
+    const canonical = normalizeTelegramInviteLink(url) ?? url;
     return this.prisma.$transaction(async (tx) => {
-      await this.lockKey(tx, chatId, url);
-      return this.initialize(tx, await this.lockLink(tx, id), url);
+      await this.lockKey(tx, chatId, canonical);
+      return this.initialize(tx, await this.lockLink(tx, id), canonical);
     });
   }
 
   async upsertSnapshot(params: UpsertSnapshot) {
+    const canonical = normalizeTelegramInviteLink(params.url) ?? params.url;
     return this.prisma.$transaction(async (tx) => {
-      await this.lockKey(tx, params.chatId, params.url);
+      await this.lockKey(tx, params.chatId, canonical);
       const metadata = { ...params.update };
       delete metadata.joinedCount;
       delete metadata.requestedCount;
@@ -216,6 +307,14 @@ export class TelegramBotInviteCountersService {
       delete metadata.joinedObservedAt;
       delete metadata.requestedObservedAt;
       delete metadata.lastSyncedAt;
+      const create = { ...params.create };
+      delete create.joinedCount;
+      delete create.requestedCount;
+      delete create.joinedObserved;
+      delete create.requestedObserved;
+      delete create.joinedObservedAt;
+      delete create.requestedObservedAt;
+      delete create.lastSyncedAt;
       let link = await tx.telegramInviteLink.upsert({
         where: {
           workspaceId_telegramChannelId_url: {
@@ -224,15 +323,10 @@ export class TelegramBotInviteCountersService {
             url: params.url,
           },
         },
-        create: {
-          ...params.create,
-          ...(params.joined ? { joinedCount: 0, joinedObservedAt: null, joinedObserved: false } : {}),
-          ...(params.requested ? { requestedCount: 0, requestedObservedAt: null, requestedObserved: false } : {}),
-          ...(params.joined || params.requested ? { lastSyncedAt: null } : {}),
-        },
+        create,
         update: metadata,
       });
-      link = await this.initialize(tx, link, params.url);
+      link = await this.initialize(tx, link, canonical);
       const valid = (
         snapshot: Snapshot | null | undefined,
         previous: Date | null,
@@ -270,7 +364,7 @@ export class TelegramBotInviteCountersService {
       const events = await tx.telegramBotInviteEvent.findMany({
         where: {
           channelId: params.channelId,
-          url: params.url,
+          url: canonical,
           occurredAt: { gte: new Date(earliest) },
         },
         orderBy: [{ occurredAt: 'asc' }, { updateId: 'asc' }],
@@ -347,8 +441,9 @@ export class TelegramBotInviteCountersService {
   ) {
     if (!snapshot || snapshot.finishedAt.getTime() < Date.now() - RETENTION_MS)
       return;
+    const canonical = normalizeTelegramInviteLink(url) ?? url;
     return this.prisma.$transaction(async (tx) => {
-      await this.lockKey(tx, chatId, url);
+      await this.lockKey(tx, chatId, canonical);
       if (
         snapshot.startedAt > snapshot.finishedAt ||
         snapshot.startedAt.getTime() < Date.now() - RETENTION_MS
@@ -363,7 +458,7 @@ export class TelegramBotInviteCountersService {
       const events = await tx.telegramBotInviteEvent.findMany({
         where: {
           channelId: link.telegramChannelId,
-          url,
+          url: canonical,
           occurredAt: {
             gte: new Date(
               Math.floor(snapshot.startedAt.getTime() / 1000) * 1000,
@@ -394,20 +489,5 @@ export class TelegramBotInviteCountersService {
         },
       });
     });
-  }
-
-  async cleanup(now = new Date(), limit = 1000) {
-    const cutoff = new Date(now.getTime() - RETENTION_MS);
-    const rows = await this.prisma.telegramBotInviteEvent.findMany({
-      where: { occurredAt: { lt: cutoff } },
-      orderBy: { occurredAt: 'asc' },
-      select: { id: true },
-      take: limit,
-    });
-    if (rows.length)
-      await this.prisma.telegramBotInviteEvent.deleteMany({
-        where: { id: { in: rows.map((row) => row.id) } },
-      });
-    return rows.length;
   }
 }
