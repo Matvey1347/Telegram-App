@@ -175,30 +175,34 @@ test("--status lists conflicting branches apart from the merged ones and exits 2
   assert.match(status.stdout, /влито: feat-ok;/u);
   assert.match(status.stdout, /!!! {3}feat-bad: с 20\S+, файлы: a\.txt/u);
   assert.equal(readFileSync(join(worktree, "a.txt"), "utf8"), "main\n");
-  assert.match(preview("--status").stdout, /!!! {3}feat-bad: с 20\S+, файлы: a\.txt/u);
+  put(worktree, "untracked.txt", "owner\n");
+  put(worktree, "a.txt", "edited by owner\n");
+  const dirty = preview("--status");
+  assert.equal(dirty.status, 2);
+  assert.match(dirty.stdout, /!!! {3}feat-bad: с 20\S+, файлы: a\.txt/u);
+  assert.match(dirty.stdout, /незакоммиченные.*untracked\.txt/u);
+  assert.equal(readFileSync(join(worktree, "untracked.txt"), "utf8"), "owner\n");
+  assert.equal(readFileSync(join(worktree, "a.txt"), "utf8"), "edited by owner\n");
 });
 
-test("a kept preview is reported once by --refresh, always by --status, and cleared by --reset", { concurrency: true }, async () => {
+test("branch conflicts do not hold main and status clears after reconciliation", { concurrency: true }, async () => {
   const { worktree, preview, push, state } = await previewFixture();
   push("feat-old", "a.txt", "old\n");
   push("feat-a", "a.txt", "old\n");
   push("feat-b", "packages/shared/src/index.ts", "b\n");
   for (const name of ["feat-old", "feat-a", "feat-b"]) assert.equal(preview(name).status, 0);
-  const head = run(worktree, "rev-parse", "HEAD");
   push("main", "a.txt", "old\n");
   push("main", "a.txt", "later\n");
   run(worktree, "push", "origin", "--delete", "feat-old");
   push("feat-a", "packages/shared/src/index.ts", "a says\n");
   push("feat-b", "packages/shared/src/index.ts", "b says\n");
-  const kept = /!!! ПРЕВЬЮ ОСТАВЛЕНО ПРЕЖНИМ[^]*feat-b: конфликт с feat-a \(packages\/shared\/src\/index\.ts\)/u;
-  assert.match(preview("--refresh").stdout, kept);
-  assert.doesNotMatch(preview("--refresh").stdout, /!!!/u);
-  assert.equal(run(worktree, "rev-parse", "HEAD"), head);
-  const status = preview("--status");
-  assert.equal(status.status, 2);
-  assert.match(status.stdout, kept);
-  assert.equal(preview("--reset").status, 0);
+  assert.equal(preview("--refresh").status, 0);
+  assert.equal(readFileSync(join(worktree, "a.txt"), "utf8"), "later\n");
   assert.equal(state().held, undefined);
+  assert.equal(preview("--status").status, 2);
+  assert.match(preview("--status").stdout, /feat-b:.*packages\/shared\/src\/index\.ts/u);
+  push("feat-b", "packages/shared/src/index.ts", "a says\n");
+  assert.equal(preview("--refresh").status, 0);
   assert.equal(preview("--status").status, 0);
 });
 

@@ -165,29 +165,6 @@ function holdsRewrittenVersion(cwd, head, { target, ref }) {
   return Boolean(oldTip) && !isAncestor(cwd, oldTip, ref);
 }
 
-/**
- * Some version of the branch is visible in `head`. A tracked branch without a
- * conflict marker always is: it is listed only after a merge, and a rebuild
- * never drops it. The marker remembers it; for markers written before `onStand`
- * existed, look for the branch's own merge or commits that main does not have.
- */
-function isInPreview(cwd, head, { target, ref }) {
-  if (!target.conflict || target.conflict.onStand || mergedTips(cwd, head, target).length > 0) return true;
-  const shared = ref && git(cwd, ["merge-base", ref, head], { allowFail: true }).out;
-  return Boolean(shared) && !isAncestor(cwd, shared, MAIN);
-}
-
-/** What a branch lost by a rebuild has to be reconciled with: origin/main first, else the branches merged before it. */
-function blockedBy(cwd, entry, entries) {
-  const label = targetLabel(entry.target);
-  if (!entry.result) return { label, with: [], files: [] };
-  const conflictsWith = (ref) => planMerge(cwd, ref, entry.ref, label).status === "conflict";
-  const others = () => entries.slice(0, entries.indexOf(entry))
-    .filter((other) => other.result && other.result.status !== "conflict" && conflictsWith(other.ref))
-    .map((other) => targetLabel(other.target));
-  return { label, with: conflictsWith(MAIN) ? ["origin/main"] : others(), files: entry.result.conflicts };
-}
-
 /** Loud lines about a preview kept on its previous commit because a rebuild would drop branches from it. */
 export function heldLines({ held }) {
   if (!held) return [];
@@ -202,8 +179,7 @@ export function heldLines({ held }) {
 
 /**
  * The target with its conflict marker set (the time of the first conflict is
- * kept) or cleared. `onStand`: an older version was visible when the conflict
- * began, and stays so, because a rebuild that would drop it is discarded.
+ * kept) or cleared. `onStand` records that an older version remains visible.
  */
 export function markConflict({ conflict: previous, ...target }, files, now = new Date(), removed = false) {
   if (!files) return target;
@@ -219,8 +195,7 @@ export function markConflict({ conflict: previous, ...target }, files, now = new
  * is rebuilt from origin/main plus the tracked branches when main cannot be
  * merged on top of what it holds (typically a squash-merged branch whose later
  * changes differ) or when it holds a rewritten version of a conflicting branch.
- * A branch conflicting with main is removed from the stand and retried. Other
- * losses still hold the previous preview until they can be reconciled.
+ * Conflicting or unavailable branches are retried without holding main back.
  * Everything is built aside; the worktree only ever moves to the final result.
  */
 export function refreshPreview(cwd, { held, ...state }, { now = new Date() } = {}) {
@@ -235,7 +210,7 @@ export function refreshPreview(cwd, { held, ...state }, { now = new Date() } = {
       ref = fetchTarget(cwd, target);
     } catch (error) {
       notes.push(`${targetLabel(target)}: ${error.message}; ветка оставлена в списке`);
-      tracked.push({ target, ref: null });
+      tracked.push({ target, ref: mergedTips(cwd, before, target)[0] ?? null, unavailable: true });
       continue;
     }
     if (!ref) notes.push(`${targetLabel(target)}: ветки больше нет (влита в main?), убрана из превью`);
@@ -259,22 +234,14 @@ export function refreshPreview(cwd, { held, ...state }, { now = new Date() } = {
     rebuilt = "в превью была старая версия переписанной ветки";
     plan = mergeTracked(main);
   }
-  const lost = rebuilt
-    ? plan.entries.filter((entry) => (!entry.result || entry.result.status === "conflict") && isInPreview(cwd, before, entry) &&
-      (!entry.result || !blockedBy(cwd, entry, plan.entries).with.includes("origin/main")))
-    : [];
-  if (lost.length) {
-    const blocked = lost.map((entry) => blockedBy(cwd, entry, plan.entries));
-    const next = { ...state, refs: tracked.map(({ target }) => target), held: { since: held?.since ?? now.toISOString(), blocked } };
-    // Reported once per conflict: the same branches against the same counterparts stay silent.
-    const key = (value) => JSON.stringify(value?.blocked.map((entry) => [entry.label, entry.with]));
-    if (key(held) !== key(next.held)) notes.push(...heldLines(next));
-    return { state: next, files: [], notes };
-  }
   switchTo(cwd, before, plan.head);
   if (rebuilt) notes.push(`превью пересобрано с нуля из origin/main (${rebuilt})`);
   if (held) notes.push("превью снова обновляется с origin/main");
-  const refs = plan.entries.map(({ target, result }) => {
+  const refs = plan.entries.map(({ target, result, unavailable }) => {
+    if (unavailable) {
+      const marked = markConflict(target, result?.status === "conflict" ? result.conflicts : [], now, rebuilt && (!result || result.status === "conflict"));
+      return { ...marked, conflict: { ...marked.conflict, unavailable: true } };
+    }
     if (!result) return target;
     if (result.status === "conflict") {
       if (!target.conflict) notes.push(`${targetLabel(target)}: конфликт (${result.conflicts.join(", ")}), ${rebuilt ? "снята со стенда, " : ""}осталась в списке и повторится при каждом обновлении`);

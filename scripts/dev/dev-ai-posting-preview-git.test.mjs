@@ -248,7 +248,7 @@ test("main wins over a conflicting branch, which returns after reconciliation; o
   assert.deepEqual(["a.txt", "b.txt"].map((name) => readFileSync(join(preview, name), "utf8")), ["from a\n", "from b\n"]);
 });
 
-test("a branch that cannot be fetched during a rebuild is not lost from the stand either", () => {
+test("main advances on fetch failure while the cached branch is retried and preserved", () => {
   const { preview, state, head } = heldFixture();
   // Only origin/main answers from now on: feat-a would conflict, feat-b is unreachable.
   const hook = join(mkdtempSync(join(tmpdir(), "preview-bin-")), "git");
@@ -256,10 +256,18 @@ test("a branch that cannot be fetched during a rebuild is not lost from the stan
   writeFileSync(hook, `#!/bin/sh\ncase "$*" in *refs/heads/feat-b*) exit 128;; esac\nexec ${realGit} "$@"\n`, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${dirname(hook)}${delimiter}${path}`;
-  let result;
-  try { result = refreshPreview(preview, state); } finally { process.env.PATH = path; }
-  assert.equal(run(preview, "rev-parse", "HEAD"), head);
-  assert.deepEqual(result.state.held.blocked.map((entry) => entry.label), ["feat-b"]);
+  let result, repeated;
+  try {
+    result = refreshPreview(preview, state);
+    repeated = refreshPreview(preview, result.state);
+  } finally { process.env.PATH = path; }
+  assert.equal(repeated.state.refs[1].conflict.unavailable, true);
+  assert.notEqual(run(preview, "rev-parse", "HEAD"), head);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "from main\n");
+  assert.equal(readFileSync(join(preview, "b.txt"), "utf8"), "from b\n");
+  assert.equal(result.state.refs[1].conflict.unavailable, true);
+  const recovered = refreshPreview(preview, result.state);
+  assert.equal(recovered.state.refs[1].conflict, undefined);
 });
 
 test("a rewritten branch whose new version conflicts with main is removed", () => {
@@ -278,7 +286,7 @@ test("a rewritten branch whose new version conflicts with main is removed", () =
   assert.deepEqual(result.state.refs[0].conflict.files, ["b.txt"]);
 });
 
-test("two branches of the stand that only conflict with each other after a rebuild name each other", () => {
+test("branches conflicting with each other do not hold main and recover after reconciliation", () => {
   const { agent, preview, branch } = fixture();
   branch("feat-a", "a.txt", "from a\n");
   branch("feat-b", "b.txt", "from b\n");
@@ -291,8 +299,14 @@ test("two branches of the stand that only conflict with each other after a rebui
   run(agent, "push", "origin", "--delete", "feat-old");
   branch("feat-a", "b.txt", "a says\n"); branch("feat-b", "b.txt", "b says\n");
   const result = refreshPreview(preview, { refs });
-  assert.equal(run(preview, "rev-parse", "HEAD"), head);
-  assert.deepEqual(result.state.held.blocked, [{ label: "feat-b", with: ["feat-a"], files: ["b.txt"] }]);
+  assert.notEqual(run(preview, "rev-parse", "HEAD"), head);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "later\n");
+  assert.deepEqual(result.state.refs[1].conflict.files, ["b.txt"]);
+  const repeated = refreshPreview(preview, result.state);
+  assert.deepEqual(repeated.state.refs[1].conflict.files, ["b.txt"]);
+  branch("feat-b", "b.txt", "a says\n");
+  const recovered = refreshPreview(preview, repeated.state);
+  assert.equal(recovered.state.refs[1].conflict, undefined);
   assert.deepEqual(result.state.refs.map((target) => target.name), ["feat-a", "feat-b"], "a branch that is gone is not a loss");
 });
 
@@ -355,8 +369,10 @@ test("a fetch that fails for an existing branch does not mean the branch is gone
   run(agent, "checkout", "feat-b"); writeFileSync(join(agent, "b.txt"), "b v2\n"); run(agent, "commit", "-am", "v2"); run(agent, "push", "origin", "feat-b");
   writeFileSync(join(preview, ".git/refs/remotes/origin/feat-b.lock"), "");
   const result = refreshPreview(preview, state);
-  assert.equal(run(preview, "rev-parse", "HEAD"), head);
-  assert.deepEqual(result.state.refs, state.refs);
+  assert.notEqual(run(preview, "rev-parse", "HEAD"), head);
+  assert.deepEqual(result.state.refs.map((ref) => ref.name), ["feat-a", "feat-b"]);
+  assert.equal(result.state.refs[1].conflict.unavailable, true);
+  assert.equal(readFileSync(join(preview, "b.txt"), "utf8"), "from b\n");
   assert.match(result.notes.join("\n"), /feat-b: .*оставлена в списке/u);
 });
 
