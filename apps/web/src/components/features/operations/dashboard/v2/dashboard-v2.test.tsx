@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDashboardComparison, getDashboardSummary, type DashboardSummary } from "@/lib/api";
 import AnalyticsRoute from "@/app/(internal)/(operations)/analytics/page";
@@ -82,26 +82,12 @@ describe("v2 Today", () => {
 });
 
 describe("v2 Analytics", () => {
-  it.each(["Current week", "Current month", "Custom period"])("keeps every classic block with the same figures in the detailed view: %s", async (period) => {
-    design.v2 = false;
-    const classic = show(<DashboardPage />);
-    fireEvent.click(screen.getByRole("button", { name: period }));
-    await waitFor(() => expect(classic.container).toHaveTextContent("777"));
-    await screen.findByText("Could not load period comparison");
-    const blocks = classic.container.lastElementChild!.textContent;
-    classic.unmount();
-
+  it("opens no classic blocks and offers only the period in the menu", async () => {
     design.v2 = true;
-    const analytics = show(<AnalyticsRoute />);
-    for (const item of [period, "Detailed data"]) {
-      fireEvent.click(screen.getByRole("button", { name: "Period and details" }));
-      fireEvent.click(screen.getByRole("menuitem", { name: item }));
-    }
-    await waitFor(() => expect(analytics.container).toHaveTextContent("777"));
-    await screen.findByText("Could not load period comparison");
-    expect(analytics.container.firstElementChild!.lastElementChild!.textContent).toBe(blocks);
-    expect(blocks).toContain("Tests block");
-    fireEvent.click(screen.getByRole("button", { name: "Back to analytics" }));
-    expect(screen.getByRole("heading", { name: "All spending" })).toBeVisible();
+    show(<AnalyticsRoute />);
+    expect(await screen.findByRole("heading", { name: "All spending" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Period" }));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Current week", "Current month", "Custom period"]);
+    expect(screen.queryByText("Tests block")).toBeNull();
   });
 });

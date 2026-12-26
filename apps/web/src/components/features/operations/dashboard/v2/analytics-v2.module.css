@@ -57,9 +57,15 @@
 .more:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
 
 .intakeChannel { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--nx-line); }
-.intakeChannel > h4 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 640; }
-.intakeChannel > h4 > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.intakeChannel > h4 > b { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.intakeChannel > summary, .fold > summary { cursor: pointer; }
+.intakeChannel > summary { list-style: none; }
+.intakeChannel > summary::-webkit-details-marker { display: none; }
+.intakeChannel > summary:focus-visible, .fold > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+.intakeChannel small { display: block; padding-left: 32px; color: var(--color-neutral-500); font-size: 13px; font-variant-numeric: tabular-nums; }
+.intakeHead { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 640; }
+.intakeHead > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.intakeHead > b { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.fold > summary { min-height: 34px; padding-top: 6px; color: var(--color-neutral-500); font-size: 14px; }
 .intakeTable { width: 100%; margin-top: 8px; font-size: 14px; font-variant-numeric: tabular-nums; border-collapse: collapse; }
 .intakeTable th, .intakeTable td { padding: 4px 0; text-align: right; font-weight: 560; }
 .intakeTable thead th { color: var(--color-neutral-500); font-size: 12px; font-weight: 560; }

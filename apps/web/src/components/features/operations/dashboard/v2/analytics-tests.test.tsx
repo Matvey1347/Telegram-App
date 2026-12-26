@@ -1,6 +1,6 @@
 import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DashboardIntakeTest, DashboardPostcardEvidence, DashboardTheoryTest } from "@telegram-system/shared";
 import { completeDashboardTheory, getDashboardIntakeTest, getDashboardTheories, getDashboardTheoryEvidence, reopenDashboardTheory } from "@/lib/api";
@@ -24,11 +24,10 @@ const intake = (reachedAt: string | null) => ({
 const evidence = (viewsReason: string | null, views: number | null = null) =>
   ({ channels: [], periodReport: { views, viewsReason, currency: "USD" } }) as unknown as DashboardPostcardEvidence;
 
-const onDetails = vi.fn();
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}>
-    <AnalyticsTests period={{ dateFrom: "2026-12-01", dateTo: "2026-12-31" }} onDetails={onDetails} />
+    <AnalyticsTests period={{ dateFrom: "2026-12-01", dateTo: "2026-12-31" }} />
   </QueryClientProvider>);
 }
 
@@ -45,8 +44,7 @@ it("shows both running tests and says there is nothing to count before the first
   show();
   expect(await screen.findByText("Test: admit 100 requests")).toBeVisible();
   expect(getDashboardIntakeTest).toHaveBeenCalledWith({ since: "2026-12-26T16:29:00.000Z" });
-  expect(screen.getByText("accepted 40")).toBeVisible();
-  expect(screen.queryByText(/of 100/)).toBeNull();
+  expect(screen.getByText("no one accepted yet")).toBeVisible();
   expect(await screen.findByText("Dec 12 – today, running")).toBeVisible();
   expect(await screen.findByText(/Nothing to count yet/)).toBeVisible();
   expect(screen.queryByText("Compare the results")).toBeNull();
@@ -60,18 +58,31 @@ it("says the data is incomplete instead of showing the recorded number as accept
   expect(screen.queryByText("accepted 1")).toBeNull();
 });
 
-it("shows accepted, left, remaining, views and reactions by 24/48/72 hours", async () => {
+it("folds a channel to what stayed of the accepted and opens the 24/48/72 hours", async () => {
   const data = intake("2026-12-26T16:40:00.000Z");
   const win = (n: number) => ({ complete: n < 3, posts: 1, views: 100 * n, reactions: n, left: n, accepted: 99, remaining: 99 - n, totalLeft: n + 10 });
   vi.mocked(getDashboardIntakeTest).mockResolvedValue({ ...data, channels: [{ ...data.channels[0], admitted: 99, day1: win(1), day2: win(2), day3: win(3) }] });
   show();
-  expect(await screen.findByText("accepted 99")).toBeVisible();
+  expect(await screen.findByText("96 of 99 stayed")).toBeVisible();
+  expect(screen.getByText("left 3 · views 300")).toBeVisible();
+  const channel = screen.getByText("96 of 99 stayed").closest("details")!;
+  expect(channel).not.toHaveAttribute("open");
+  channel.open = true;
   expect(screen.getByRole("columnheader", { name: "24 h" })).toBeVisible();
   expect(screen.getByRole("columnheader", { name: "72 h (running)" })).toBeVisible();
   expect(screen.getByRole("row", { name: /Accepted 99 99 99/ })).toBeVisible();
   expect(screen.getByRole("row", { name: /Left from tracked joins 11 12 13/ })).toBeVisible();
   expect(screen.getByRole("row", { name: /Remaining 98 97 96/ })).toBeVisible();
   expect(screen.getByRole("row", { name: /Views 100 200 300/ })).toBeVisible();
+});
+
+it("says that the figures of a finished week are the result of seven days", async () => {
+  const data = intake("2026-12-26T16:40:00.000Z");
+  const week = { complete: true, posts: 1, views: 700, reactions: 1, left: 9, accepted: 99, remaining: 90, totalLeft: 9 };
+  vi.mocked(getDashboardIntakeTest).mockResolvedValue({ ...data, channels: [{ ...data.channels[0], admitted: 120, week }] });
+  show();
+  expect(await screen.findByText("90 of 99 stayed")).toBeVisible();
+  expect(screen.getByText("left 9 · views 700 · result of 7 days")).toBeVisible();
 });
 
 it("shows the requests from cross-promotion even when the posts of the period are not found", async () => {
@@ -99,7 +110,10 @@ it("says the views are a partial sum and does not price a view against partial v
     { channels: [], periodReport: { views: 20, viewsReason: null, viewsPostsCounted: 2, viewsPostsTotal: 3, leads: 7, left: 2, cost: 100, costPerView: null, currency: "USD" } } as unknown as DashboardPostcardEvidence);
   show();
   expect(await screen.findByText(/from 2 of 3 posts, 1 have no views/)).toBeVisible();
-  expect(screen.getAllByText(/views are not counted for every post/).length).toBe(2);
+  const prices = screen.getByText("Spending and prices").closest("details")!;
+  expect(prices).not.toHaveAttribute("open");
+  expect(within(prices).getAllByText(/views are not counted for every post/).length).toBe(2);
+  expect(within(prices).queryByText("Leads")).toBeNull();
 });
 
 it("lists the figures once there are posts and explains the missing ones", async () => {
@@ -135,13 +149,6 @@ it("gives a member without the right no verdict buttons and says when saving fai
   show();
   await screen.findByText("Dec 12 – today, running");
   expect(screen.queryByRole("button", { name: "Successful" })).toBeNull();
-});
-
-it("leads to the comparison when every channel took its requests", async () => {
-  vi.mocked(getDashboardIntakeTest).mockResolvedValue(intake("2026-12-20T10:00:00.000Z"));
-  show();
-  fireEvent.click(await screen.findByRole("button", { name: "Compare the results" }));
-  expect(onDetails).toHaveBeenCalledOnce();
 });
 
 it("ends the test on the day of the confirmation when the page stayed open over midnight", async () => {

@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardComparison, DisplayMoney } from "@telegram-system/shared";
 import { getDashboardComparison, getDashboardSummary, memberFinanceApi, workspaceMembersApi, type DashboardSummary, type WorkspaceInfo, type WorkspaceMember } from "@/lib/api";
 import type { MemberFinanceSummary } from "@/lib/api-types/core";
-import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
 import { AnalyticsV2 } from "./analytics-v2";
 import { requestsText } from "./analytics-money";
@@ -55,7 +54,7 @@ function investors(amounts: Record<string, number>, { hidden = [] as string[], s
   })) as unknown as MemberFinanceSummary[]);
 }
 
-const page = <AnalyticsV2>{() => <p>Classic blocks</p>}</AnalyticsV2>;
+const page = <AnalyticsV2 />;
 function show(node: ReactNode = page, permissionKeys = ["dashboard.view", "finance.view"], client = newClient()) {
   const access = { isOwner: false, featureIds: ["dashboard", "finance", "members"], permissionKeys };
   const workspace = { id: "w1", name: "W", role: "member", access } as unknown as WorkspaceInfo;
@@ -77,12 +76,14 @@ beforeEach(() => {
 });
 
 describe("v2 Analytics", () => {
-  it("opens with the result and what it is made of, not with the classic blocks", async () => {
+  it("opens with the result and what it is made of and offers no classic detailed view", async () => {
     show();
     const card = await screen.findByRole("region", { name: "Revenue minus expenses" });
     await within(card).findByText("Unsubscribes");
     expect(card).toHaveTextContent(/−600 \$.*earned400 \$.*Expenses1,000 \$.*Unsubscribes1,500.*To win people back100 requests, 200 \$/);
-    expect(screen.queryByText("Classic blocks")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Period" }));
+    expect(await screen.findByText("Current week")).toBeVisible();
+    expect(screen.queryByText("Detailed data")).toBeNull();
   });
 
   it("splits spending and capital with shares", async () => {
