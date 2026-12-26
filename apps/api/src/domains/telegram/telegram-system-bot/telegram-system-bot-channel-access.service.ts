@@ -19,7 +19,6 @@ import { TelegramSystemBotConfigService } from './telegram-system-bot-config.ser
 import { compactSystemBotInlineKeyboard } from './telegram-system-bot-inline-keyboard';
 import { formatSystemBotDate } from './telegram-system-bot-menu';
 import { storedTelegramIconText } from '@api/telegram/shared/bot/telegram-bot-icon-source';
-import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { TelegramBotInviteCreatorService } from '../telegram-channels/telegram-bot-invite-creator.service';
 
 type MembershipUpdate = {

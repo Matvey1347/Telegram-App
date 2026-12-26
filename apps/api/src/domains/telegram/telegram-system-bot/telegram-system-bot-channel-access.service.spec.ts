@@ -57,20 +57,38 @@ describe('TelegramSystemBotChannelAccessService', () => {
       upsertAccess: jest.fn().mockResolvedValue(undefined),
       upsertAccessIfChanged: jest.fn().mockResolvedValue(undefined),
     } as any;
+    const botInviteCreator = { invalidate: jest.fn() };
     return {
       service: new TelegramSystemBotChannelAccessService(
         prisma,
         api,
         config,
         sourceAccess,
-        { invalidate: jest.fn() } as never,
+        botInviteCreator as never,
       ),
       prisma,
       api,
       config,
       sourceAccess,
+      botInviteCreator,
     };
   }
+
+  it('updates own bot rights and clears invite cache even if placement access cannot be saved', async () => {
+    const { service, prisma, api, config, sourceAccess, botInviteCreator } = harness();
+    config.environment = 'PRODUCTION';
+    api.getMe.mockResolvedValue({ id: 8 });
+    prisma.telegramChannel.findMany.mockResolvedValue([{ id: 'channel-1', workspaceId: 'workspace-1', title: 'News' }]);
+    prisma.telegramPlacementChannel.findMany.mockRejectedValue(new Error('placement storage unavailable'));
+    await expect(service.handleMyChatMember({
+      chat: { id: -1001234567890, type: 'channel' },
+      old_chat_member: { status: 'administrator', user: { id: 8 } },
+      new_chat_member: { status: 'administrator', user: { id: 8 }, can_invite_users: false },
+    })).resolves.toBeUndefined();
+    expect(botInviteCreator.invalidate).toHaveBeenCalledWith('workspace-1', 'channel-1');
+    expect(sourceAccess.upsertAccess).toHaveBeenCalledWith(expect.objectContaining({ channelId: 'channel-1', sourceId: 'system-bot-production' }));
+    expect(prisma.telegramPlacementChannel.findMany).toHaveBeenCalled();
+  });
 
   it('lists only compact own-channel actions for the workspace', async () => {
     const { service, prisma, api } = harness();

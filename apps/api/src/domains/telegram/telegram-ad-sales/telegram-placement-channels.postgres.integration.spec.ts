@@ -315,6 +315,7 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
       { getMe: () => Promise.resolve({ id: 7 }) } as never,
       { token: 'x', environment: 'LOCAL' } as never,
       new TelegramSourceAccessService(db as never),
+      { invalidate: () => undefined } as never,
     );
   const botRights = (chat: string, from: string, status: string) =>
     bot().handleMyChatMember({
