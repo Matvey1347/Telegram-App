@@ -45,12 +45,26 @@ export type TelegramAdvertiserChannel = {
     state: "links" | "none" | "unknown";
     through: { kind: "account" | "bot" | "systemBot"; name: string | null }[];
   };
+  /** A person said which of the channels we administer it is. An older API does not send it. */
+  chosen?: boolean;
   archivedAt: string | null;
   /** Over all of its links, archived ones too. */
   lastUsedAt: string | null;
   plannedAt: string | null;
   links: TelegramAdvertiserLink[];
 };
+
+/** A channel we administer that is not ours: a client's channel may turn out to be it. */
+export type TelegramPlacementChannelOption = {
+  id: string;
+  title: string;
+  username: string | null;
+  /** Somebody of ours has the right to its invite links. */
+  canManageInviteLinks: boolean;
+};
+
+/** The `message` of the 409 answer: another channel of the client is already this one. */
+export const CLIENT_CHANNEL_TAKEN = "The client already has this channel";
 
 /**
  * Sent as `code` of the 422 answer: the person has to name the channel. The

@@ -136,8 +136,18 @@ export async function readChannelAccess(
   );
 }
 
-/** A switched-off bot or a signed-out account has rights only on paper. */
-async function workingSources(
+/** An account that can really be used, whatever rights it once had. */
+export const workingAccount = {
+  isActive: true,
+  status: 'connected',
+  sessionEncrypted: { not: null },
+} satisfies Prisma.TelegramUserAccountIntegrationWhereInput;
+
+/**
+ * Those of the sources with the right to links that can use it: a switched-off
+ * bot or a signed-out account has rights only on paper.
+ */
+export async function workingSources(
   db: Prisma.TransactionClient,
   workspaceId: string,
   sources: Source[],
@@ -160,9 +170,7 @@ async function workingSources(
   const accounts = await db.telegramUserAccountIntegration.findMany({
     where: {
       workspaceId,
-      isActive: true,
-      status: 'connected',
-      sessionEncrypted: { not: null },
+      ...workingAccount,
       id: { in: ids('MTPROTO') },
     },
     select: {
