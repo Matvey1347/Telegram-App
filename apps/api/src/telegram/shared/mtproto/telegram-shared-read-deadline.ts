@@ -18,7 +18,7 @@ export async function withSharedTelegramReadDeadline<
   /** Queue behind another read of this account instead of refusing at once. */
   waitMs?: number;
   label: string;
-  create(): Promise<TClient>;
+  create(signal: AbortSignal): Promise<TClient>;
   close(client: TClient): Promise<void>;
   run(client: TClient, ensureActive: () => void): Promise<TResult>;
   onFloodWait?(result: TResult, error: Error): TResult;
@@ -49,6 +49,7 @@ export async function withSharedTelegramReadDeadline<
   let client: TClient | undefined;
   let closed = false;
   let closing: Promise<void> | undefined;
+  const acquiring = new AbortController();
   const timeoutError = () =>
     new Error(`${input.label} timed out after ${input.timeoutMs}ms`);
   const ensureActive = () => {
@@ -63,7 +64,7 @@ export async function withSharedTelegramReadDeadline<
   };
   const operation = (async () => {
     try {
-      client = await input.create();
+      client = await input.create(acquiring.signal);
       ensureActive();
       const guarded = new Proxy(client, {
         get(target, property) {
@@ -103,6 +104,7 @@ export async function withSharedTelegramReadDeadline<
       new Promise<TResult>((resolve, reject) => {
         timer = setTimeout(() => {
           expired = true;
+          if (!client) acquiring.abort();
           cooldowns.set(key, Date.now() + RETRY_COOLDOWN_MS);
           void release()?.catch(() => undefined);
           const partial = input.onTimeout?.();

@@ -54,23 +54,27 @@ export class B2ObjectStorageService {
 
   async persistImmutableMedia(
     images: ImmutableMedia[],
+    signal?: AbortSignal,
   ): Promise<ImmutableImageUploadResult> {
-    return this.persistImmutableObjects(images, 'post-media');
+    return this.persistImmutableObjects(images, 'post-media', signal);
   }
 
   private async persistImmutableObjects(
     images: ImmutableMedia[],
     folder: 'post-images' | 'post-media',
+    signal?: AbortSignal,
   ): Promise<ImmutableImageUploadResult> {
     if (!images.length) return { urls: [], uploaded: 0, reused: 0 };
     const local = localObjectStorageDirectory(this.config);
-    const context = local ? null : await this.context();
+    signal?.throwIfAborted();
+    const context = local ? null : await this.context(signal);
     const operation = new Map<
       string,
       Promise<{ url: string; uploaded: boolean }>
     >();
     const results: Array<{ url: string; uploaded: boolean }> = [];
     for (let offset = 0; offset < images.length; offset += 4) {
+      signal?.throwIfAborted();
       await Promise.all(
         images.slice(offset, offset + 4).map(async (image, localIndex) => {
           const mimeType = image.mimeType.toLowerCase().split(';', 1)[0].trim();
@@ -85,7 +89,7 @@ export class B2ObjectStorageService {
           let pending = operation.get(hash);
           if (!pending) {
             pending = context
-              ? this.persistOne(context, key, image.bytes, mimeType)
+              ? this.persistOne(context, key, image.bytes, mimeType, signal)
               : Promise.resolve(
                   persistLocalObject(this.config, key, image.bytes) ??
                     this.missingConfiguration(),
@@ -109,14 +113,16 @@ export class B2ObjectStorageService {
     key: string,
     bytes: Buffer,
     mimeType: string,
+    signal?: AbortSignal,
   ) {
-    if (await this.objectExists(context, key)) {
+    if (await this.objectExists(context, key, signal)) {
       return { url: this.publicUrl(context, key), uploaded: false };
     }
     for (let attempt = 0; attempt < 5; attempt++) {
       const uploadUrlResponse = await fetch(
         `${context.apiUrl}/b2api/v2/b2_get_upload_url`,
         {
+          signal,
           method: 'POST',
           headers: {
             Authorization: context.authorizationToken,
@@ -135,6 +141,7 @@ export class B2ObjectStorageService {
         authorizationToken: string;
       };
       const upload = await fetch(destination.uploadUrl, {
+        signal,
         method: 'POST',
         headers: {
           Authorization: destination.authorizationToken,
@@ -179,10 +186,10 @@ export class B2ObjectStorageService {
           retryAfter && /^\d+$/u.test(retryAfter)
             ? Math.min(Number(retryAfter) * 1_000, 2_000)
             : 250 * 2 ** attempt + randomInt(150);
-        await delay(delayMs);
+        await delay(delayMs, undefined, { signal });
       }
       // Resolve uncertain upload outcomes before taking a fresh upload URL.
-      if (await this.objectExists(context, key))
+      if (await this.objectExists(context, key, signal))
         return { url: this.publicUrl(context, key), uploaded: true };
     }
     throw new InternalServerErrorException(
@@ -190,10 +197,15 @@ export class B2ObjectStorageService {
     );
   }
 
-  private async objectExists(context: B2Context, key: string) {
+  private async objectExists(
+    context: B2Context,
+    key: string,
+    signal?: AbortSignal,
+  ) {
     const response = await fetch(
       `${context.apiUrl}/b2api/v2/b2_list_file_names`,
       {
+        signal,
         method: 'POST',
         headers: {
           Authorization: context.authorizationToken,
@@ -224,7 +236,7 @@ export class B2ObjectStorageService {
     );
   }
 
-  private async context(): Promise<B2Context> {
+  private async context(signal?: AbortSignal): Promise<B2Context> {
     const keyId = this.config.get<string>('B2_KEY_ID')?.trim();
     const appKey = this.config.get<string>('B2_APP_KEY')?.trim();
     const bucketName = this.config.get<string>('B2_BUCKET_NAME')?.trim();
@@ -237,6 +249,7 @@ export class B2ObjectStorageService {
     const authorization = await fetch(
       'https://api.backblazeb2.com/b2api/v2/b2_authorize_account',
       {
+        signal,
         headers: {
           Authorization: `Basic ${Buffer.from(`${keyId}:${appKey}`).toString('base64')}`,
         },
@@ -254,6 +267,7 @@ export class B2ObjectStorageService {
       downloadUrl: string;
     };
     const buckets = await fetch(`${auth.apiUrl}/b2api/v2/b2_list_buckets`, {
+      signal,
       method: 'POST',
       headers: {
         Authorization: auth.authorizationToken,

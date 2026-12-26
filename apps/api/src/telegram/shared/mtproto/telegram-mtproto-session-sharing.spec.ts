@@ -58,6 +58,37 @@ const config = (session: string) => ({
 });
 
 describe('MTProto factory shared physical connection', () => {
+  it('lets a publication finish while a stalled media reader releases its borrower', async () => {
+    jest.useFakeTimers();
+    try {
+      const physical = fakeClient();
+      physical.getEntity.mockResolvedValue({});
+      physical.getMessages.mockReturnValue(new Promise(() => undefined));
+      const send = deferred<string>();
+      physical.invoke.mockReturnValue(send.promise);
+      jest
+        .mocked(TelegramClient)
+        .mockImplementationOnce(() => physical as never);
+      const credentials = config('stalled-media-with-publication');
+      const publisher = await createTelegramMtprotoSession(credentials);
+      const publishing = publisher.invoke({} as never);
+      const read = new TelegramMtprotoClient().downloadChannelMessagesMedia({
+        ...credentials,
+        channelRef: '@example',
+        messageIds: ['1'],
+      });
+      await jest.advanceTimersByTimeAsync(180_000);
+      expect(await read).toEqual([]);
+      expect(physical.destroy).not.toHaveBeenCalled();
+      send.resolve('published');
+      await expect(publishing).resolves.toBe('published');
+      await closeTelegramMtprotoSession(publisher);
+      expect(physical.destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('releases a stalled invite discovery borrower when its deadline expires', async () => {
     jest.useFakeTimers();
     const physical = fakeClient();
