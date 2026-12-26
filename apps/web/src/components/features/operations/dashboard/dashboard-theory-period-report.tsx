@@ -62,7 +62,9 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
       ? `Данные с ${result.availableFrom ?? "—"} по ${result.through ?? "—"}; полных дней с данными: ${result.observedDays} из ${result.expectedDays}.${result.periodComplete ? "" : " Текущий день не включён."}`
       : `Data from ${result.availableFrom ?? "—"} through ${result.through ?? "—"}; ${result.observedDays} of ${result.expectedDays} complete days have data.${result.periodComplete ? "" : " Today is excluded."}`;
     const balance = result.coverageComplete && result.pending != null && result.departures != null && result.admitted != null && result.knownLinks === result.totalLinks
-      ? (ru ? `Если впустить всех ожидающих, это не больше ${number(result.pending)} человек против ${number(result.departures)} отписок.` : `If everyone waiting is admitted, that is at most ${number(result.pending)} people against ${number(result.departures)} departures.`)
+      ? (ru
+        ? `${result.admitted === 0 ? "Впущенных пока нет, отписки ВП пока не покрыты." : `Впущено ${number(result.admitted)}.`} Если впустить ещё и всех ожидающих, это не больше ${number(result.pending + result.admitted)} человек против ${number(result.departures)} отписок.`
+        : `${result.admitted === 0 ? "No one has been admitted yet, so departures are not yet covered." : `${number(result.admitted)} admitted.`} If everyone waiting is also admitted, that is at most ${number(result.pending + result.admitted)} people against ${number(result.departures)} departures.`)
       : (ru ? "Нет данных для сравнения: наблюдения неполные." : "No comparison available: observations are incomplete.");
     return [
       { label: ru ? "Отписались" : "Unsubscribed", value: result.departures == null ? unknown : number(result.departures), detail: daysDetail },
