@@ -19,7 +19,7 @@ import {
 
 export class CrmSalesStatusDto {
   @ValidateIf((_object, value: unknown) => value !== null)
-  @IsIn(CRM_MANUAL_SALES_STATUSES)
+  @IsIn(CRM_MANUAL_SALES_STATUSES.filter((status) => status !== 'VIP'))
   manualStatus!: CrmManualSalesStatus | null;
 }
 export class CrmScheduleFollowUpDto {

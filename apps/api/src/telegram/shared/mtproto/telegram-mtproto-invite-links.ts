@@ -600,7 +600,7 @@ export class TelegramMtprotoInviteLinks {
               usage: usage ?? 0, requested: requested ?? 0,
               usageObserved: usage != null, requestedObserved: requested != null || !known.requestNeeded,
               joinedReadStartedAt: usageRead.startedAt, joinedReadFinishedAt: usageRead.finishedAt,
-              requestedReadStartedAt: requestedRead?.startedAt, requestedReadFinishedAt: requestedRead?.finishedAt,
+              requestedReadStartedAt: requestedRead?.startedAt ?? (!known.requestNeeded ? usageRead.startedAt : undefined), requestedReadFinishedAt: requestedRead?.finishedAt ?? (!known.requestNeeded ? usageRead.finishedAt : undefined),
               joinedWithinPeriod, pendingWithinPeriod,
             };
           }
