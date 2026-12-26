@@ -20,6 +20,12 @@ export type PlacementManagedPostDraft = {
   imageUrls: string[];
   mediaItems?: TelegramPostMediaItem[];
   buttonRows: TelegramPostButtonRows;
+  /** The «Заливы» creative this post was copied from; never sent as part of the post. */
+  promoId?: string;
+  /** The buyer and link the creative was copied for; never sent. */
+  creativeFor?: string;
+  /** The address of that link: the post must lead there. Never sent. */
+  creativeLink?: string;
   /**
    * A new address was asked for `link` and is not in the post yet: typed but not accepted, or to be created for a channel.
    * It is a part of the post, so only an answer or another post ends it. The v2 sale window sets it; it is never sent.
