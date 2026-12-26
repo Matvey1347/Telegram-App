@@ -27,6 +27,8 @@ export type PromoFormPayload = {
   mediaItems: TelegramPostMediaItem[];
   buttonRows: TelegramPostButtonRows;
   isClient?: boolean;
+  isLeads?: boolean;
+  leadTypes?: string[];
 };
 
 export type PromoModalDraft = {
@@ -35,6 +37,8 @@ export type PromoModalDraft = {
   channelId: string;
   client?: PromoClient | null;
   isClient: boolean;
+  isLeads?: boolean;
+  leadTypes?: string[];
   title: string;
   post: ReusablePromoPost;
 };
@@ -46,12 +50,17 @@ export const emptyPromoPost = (): ReusablePromoPost => ({
   buttonRows: [],
 });
 
-export const emptyPromoModalDraft = (isClient = false): PromoModalDraft => ({
+export const emptyPromoModalDraft = (
+  isClient = false,
+  isLeads = false,
+): PromoModalDraft => ({
   iconId: null,
   assignedMemberId: null,
   channelId: "",
   client: null,
   isClient,
+  isLeads,
+  leadTypes: [],
   title: "",
   post: emptyPromoPost(),
 });
@@ -63,6 +72,7 @@ export function isMeaningfulPromoModalDraft(draft: PromoModalDraft) {
     draft.assignedMemberId ||
     draft.channelId ||
     draft.client ||
+    draft.leadTypes?.length ||
     hasPromoPostContent(draft.post),
   );
 }
@@ -73,11 +83,17 @@ export function isMeaningfulPromoModalDraft(draft: PromoModalDraft) {
  */
 export function promoPayloadOwner(input: {
   isClient: boolean;
+  isLeads?: boolean;
+  leadTypes?: string[];
   channelId: string;
   client: PromoClient | null;
-  initial?: Pick<Promo, "isClient" | "telegramChannelId" | "advertiserId">;
+  initial?: Pick<
+    Promo,
+    "isClient" | "isLeads" | "telegramChannelId" | "advertiserId"
+  >;
 }) {
-  const clientId = input.isClient ? input.client?.id : undefined;
+  const clientId =
+    input.isClient || input.isLeads ? input.client?.id : undefined;
   // The web is released before the API, which refuses fields it does not know:
   // the client is sent only when there is one, or a saved one has to be cleared.
   const advertiser = clientId
@@ -85,13 +101,24 @@ export function promoPayloadOwner(input: {
     : input.initial?.advertiserId
       ? { advertiserId: null }
       : {};
+  // The same for the «Заливы» fields: only a leads creative carries them.
+  const leads = input.isLeads
+    ? { isLeads: true, leadTypes: input.leadTypes ?? [] }
+    : input.initial?.isLeads
+      ? { isLeads: false }
+      : {};
   if (!input.isClient)
-    return { telegramChannelId: input.channelId || null, ...advertiser };
+    return {
+      telegramChannelId: input.channelId || null,
+      ...advertiser,
+      ...leads,
+    };
   return {
     telegramChannelId: input.initial?.isClient
       ? (input.initial.telegramChannelId ?? null)
       : null,
     ...advertiser,
+    ...leads,
   };
 }
 
@@ -137,6 +164,8 @@ export function normalizePromoModalDraft(
     channelId: draft.channelId ?? "",
     client: draft.client?.id ? draft.client : null,
     isClient: draft.isClient === true,
+    isLeads: draft.isLeads === true,
+    leadTypes: draft.leadTypes ?? [],
     title: draft.title,
     post: {
       ...emptyPromoPost(),

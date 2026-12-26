@@ -21,7 +21,8 @@ import { CrmBulkEditActions } from "./crm-bulk-edit-actions";
 import { CrmBulkDeleteDialog } from "./crm-bulk-delete-dialog";
 import type { ConversationSwipeActions } from "@/components/chat/conversation-swipe-row";
 import { CrmInboxPreview } from "./crm-inbox-preview";
-import { crmStatusColumns, crmStatusTone } from "./crm-status-presentation";
+import { crmStatusTone } from "./crm-status-presentation";
+import { useCrmStatusColumns } from "./use-crm-status-columns";
 import { keepDesign } from "@/lib/new-design-url";
 import { crmMessagesOptions, reconcileDeletedConversation } from "@/lib/features/growth/crm-chat-cache";
 import { getCrmInboxFacets } from "@/lib/features/growth/crm-inbox-api";
@@ -130,7 +131,8 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     if (item) setChosen((current) => new Map(current).set(id, item));
     pick(id);
   };
-  const chatItems = useMemo(() => items.map(toChatConversation), [items]);
+  const columns = useCrmStatusColumns();
+  const chatItems = useMemo(() => items.map((item) => toChatConversation(item, columns)), [items, columns]);
   const detail = useQuery({
     queryKey: telegramCrmKeys.conversationDetail(conversationId ?? "none"),
     queryFn: ({ signal }) => telegramCrmApi.getConversation(conversationId!, signal),
@@ -211,7 +213,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   return <div ref={viewport} className={styles.inbox} data-selected={Boolean(conversationId)} data-v2={v2 || undefined}>
     {(!v2 || regionalControls) && <div className={styles.toolbar}>
       {!v2 && <div className={styles.statusBar} role="group" aria-label="Статусы клиентов">
-        {[{ key: undefined, label: "Все", compactLabel: "Все", Icon: Inbox, iconClass: "" }, ...crmStatusColumns].map(({ key, label, Icon, iconClass, ...option }) => (
+        {[{ key: undefined, label: "Все", compactLabel: "Все", Icon: Inbox, iconClass: "" }, ...columns].map(({ key, label, Icon, iconClass, ...option }) => (
           <InboxStatusButton key={key ?? "all"} label={label}
             compactLabel={"compactLabel" in option ? option.compactLabel : undefined}
             count={(key ? facets.data?.statuses[key] : facets.data?.total) ?? (facets.isError ? "—" : "…")}

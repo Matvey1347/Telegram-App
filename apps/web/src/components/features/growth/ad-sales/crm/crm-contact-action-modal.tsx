@@ -32,6 +32,7 @@ import { LeadContactPreparations } from "./leads/lead-contact-preparations";
 import { CrmContactDeals } from "./crm-contact-deals";
 import { CrmContactInfoForm } from "./crm-contact-info-form";
 import { CrmContactChannels } from "./crm-contact-channels";
+import { CrmClientLinks } from "./crm-client-links";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmContactTasks } from "./crm-contact-tasks";
 import { crmPermissions } from "./crm-permissions";
@@ -302,6 +303,7 @@ function ContactActionContent({
         peerUsername={contact.peers[0]?.username}
         initialChannels={contact.contactChannels}
       />
+      <CrmClientLinks advertiserId={contact.id} canEdit={canEdit} />
       <CrmContactInfoForm
         contact={contact}
         canEdit={canEdit}

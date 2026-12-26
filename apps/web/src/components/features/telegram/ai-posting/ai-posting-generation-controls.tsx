@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 import { RotateCw } from "lucide-react";
 import { Button, Card } from "@/components/ui/primitives";
 import { IntegerInput } from "@/components/ui/integer-input";
+import { useAppearance } from "@/providers/appearance-provider";
+import { useI18n } from "@/providers/i18n-provider";
 
 export function AiPostingGenerationControls({
   requestedCount,
@@ -23,6 +25,9 @@ export function AiPostingGenerationControls({
   onGenerate: () => void;
   historyAction?: ReactNode;
 }) {
+  const { t } = useI18n();
+  // The new design shows only the field; its name is still read aloud.
+  const v2 = useAppearance().appearance.design === "v2";
   return (
     <>
       <Card className="@container flex flex-wrap items-center justify-between gap-3 bg-neutral-900/60">
@@ -31,11 +36,11 @@ export function AiPostingGenerationControls({
             Тестирование AI Posting
           </h2>
         </div>
-        <div className="flex w-full flex-nowrap items-end gap-2">
+        <div className={`flex w-full flex-nowrap gap-2 ${v2 ? "items-center" : "items-end"}`}>
           <label className="w-16 min-w-0 shrink-0 text-xs text-neutral-400">
-            Число постов
+            {v2 ? null : "Число постов"}
             <IntegerInput
-              aria-label="Число публикаций"
+              aria-label={t("telegram.posts.aiPosting.requestedCount")}
               min={1}
               max={MAX_TELEGRAM_AI_POSTING_BATCH_SIZE}
               value={requestedCount}

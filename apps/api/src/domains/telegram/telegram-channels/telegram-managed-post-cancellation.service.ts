@@ -7,6 +7,7 @@ import type { TelegramChannelsSupportService } from './telegram-channels-support
 import type { TelegramManagedPostGroupPresentationService } from './telegram-managed-post-group-presentation.service';
 import type { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import type { TelegramPostGroupsService } from './telegram-post-groups.service';
+import type { NativeCancellationReplacement } from './telegram-managed-post-replacement-recovery';
 import { managedPostNotFound } from './telegram-posts.errors';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import {
@@ -52,6 +53,7 @@ export class ManagedPostCancellationService {
     post: NativeCancellationPost,
     eligibility?: Prisma.TelegramManagedPostWhereInput,
     conversion?: NativeCancellationBotConversion,
+    replacement?: NativeCancellationReplacement,
   ) {
     const { prisma, mtprotoClient, access, logger } = this.deps;
     return cancelNativeManagedPost(
@@ -60,6 +62,7 @@ export class ManagedPostCancellationService {
       post,
       eligibility,
       conversion,
+      replacement,
     );
   }
 

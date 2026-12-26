@@ -44,7 +44,6 @@ export function DealFinanceTransaction({
   freeDeal = false,
   refundsPaidDeal = false,
   onFreeDeal,
-  hideAdd = false,
 }: {
   sale: TelegramAdSale;
   payments: PaymentDraft[];
@@ -65,8 +64,6 @@ export function DealFinanceTransaction({
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
-  /** The card already has its own «Record payment» button. */
-  hideAdd?: boolean;
 }) {
   const { t } = useDealText();
   const dealCurrency = sale.settlementCurrency;
@@ -132,7 +129,7 @@ export function DealFinanceTransaction({
         />
         </div>
       </div>
-      {canAdd && !showNew && !hideAdd ? (
+      {canAdd && !showNew ? (
         <Button type="button" className="mt-4 w-full" onClick={() => {
           onAdding(true);
           if (!open) onToggle();

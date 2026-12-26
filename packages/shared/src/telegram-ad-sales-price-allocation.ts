@@ -23,7 +23,9 @@ export function allocateTelegramAdSalesTotalPrice(
   const totalMinorUnits = Math.round(total * 100);
   if (
     !Number.isSafeInteger(totalMinorUnits) ||
-    Math.abs(total * 100 - totalMinorUnits) > 1e-7
+    // The float error grows with the amount: 9999999.97 * 100 is already off by more than 1e-7.
+    Math.abs(total * 100 - totalMinorUnits) >
+      Math.max(1e-7, totalMinorUnits * 2 * Number.EPSILON)
   ) {
     throw new Error("Total price must have at most two decimal places");
   }

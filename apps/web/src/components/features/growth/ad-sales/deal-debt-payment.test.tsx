@@ -6,8 +6,12 @@ import type { Account, TelegramChannel } from "@/lib/api";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
+import "@/components/ui/v2/dialog-test";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
+vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
+vi.mock("./v2/use-deal-overlaps", () => ({ useDealOverlaps: () => new Map() }));
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => <p>Seller field</p> }));
 vi.mock("@/components/features/growth/crm/crm-client-field", () => ({ CrmClientField: () => <p>Client field</p> }));
 
@@ -22,30 +26,38 @@ const owing = {
     allocations: [{ telegramAdSalePlacementId: "p", amount: "8", currency: "USD" }] }],
 } as unknown as TelegramAdSale;
 
-function open(design: "classic" | "v2", patch: Partial<TelegramAdSale> = {}, onCreatePayment = vi.fn(async (...sent: unknown[]): Promise<void> => void sent)) {
+type Design = "classic" | "v2";
+type Sent = { idempotencyKey: string };
+
+function open(design: Design, patch: Partial<TelegramAdSale> = {}, onCreatePayment = vi.fn(async (...sent: unknown[]): Promise<void> => void sent), onPayLeads?: () => void) {
   const sale = { ...owing, ...patch } as TelegramAdSale;
   const onSave = vi.fn(async () => undefined);
-  const { unmount } = render(<AppearanceProvider initialAppearance={{ design, theme: "light" }}><I18nProvider initialLocale="en">
-    <QueryClientProvider client={new QueryClient()}><ToastProvider><SaleDetailsModal
-      open sale={sale} onClose={vi.fn()} accounts={[{ id: "usd", name: "Card", currency: "USD", isActive: true }] as unknown as Account[]}
+  const client = new QueryClient();
+  const card = (shown: TelegramAdSale) => <AppearanceProvider initialAppearance={{ design, theme: "light" }}><I18nProvider initialLocale="en">
+    <QueryClientProvider client={client}><ToastProvider><SaleDetailsModal
+      open sale={shown} onClose={vi.fn()} accounts={[{ id: "usd", name: "Card", currency: "USD", isActive: true }] as unknown as Account[]}
       channels={[{ id: "c", title: "Channel" }] as unknown as TelegramChannel[]} productsByChannelId={{ c: [] }}
       settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn(async () => undefined)}
-      onDeletePayment={vi.fn(async () => undefined)} onCreatePayment={onCreatePayment}
+      onDeletePayment={vi.fn(async () => undefined)} onCreatePayment={onCreatePayment} onPayLeads={onPayLeads}
     /></ToastProvider></QueryClientProvider>
-  </I18nProvider></AppearanceProvider>);
-  return { sale, onCreatePayment, onSave, unmount };
+  </I18nProvider></AppearanceProvider>;
+  const { rerender, unmount } = render(card(sale));
+  return { sale, onCreatePayment, onSave, unmount, refresh: (next: Partial<TelegramAdSale>) => rerender(card({ ...sale, ...next } as TelegramAdSale)) };
 }
 
-/** Closes the form, opens it minutes later and sends again: the server must get the very same request. */
-async function repeatsTheSameRequest(onCreatePayment: ReturnType<typeof open>["onCreatePayment"]) {
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  vi.setSystemTime(Date.now() + 5 * 60_000);
-  fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-  fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
-  await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(2));
-  expect(onCreatePayment.mock.calls[1][1]).toEqual(onCreatePayment.mock.calls[0][1]);
-  expect((onCreatePayment.mock.calls[0][1] as { idempotencyKey: string }).idempotencyKey).toEqual(expect.any(String));
-}
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const amount = () => screen.getByLabelText("Amount (USD)");
+const type = (value: string) => fireEvent.change(amount(), { target: { value } });
+const add = () => click("Record payment");
+const send = (design: Design) => click(design === "v2" ? "Record payment" : "Create transaction");
+const leave = (design: Design) => click(design === "v2" ? "Back" : "Cancel");
+const warning = () => screen.queryByText(/will not be recorded twice/);
+const failing = (cause: Error) => vi.fn((...sent: unknown[]) => { void sent; return Promise.reject<void>(cause); });
+const answer = (status: number) => Object.assign(new Error(`Answer ${status}`), { response: { status } });
+const sentIn = (mock: ReturnType<typeof open>["onCreatePayment"], call: number) => mock.mock.calls[call][1] as Sent;
+/** The deal once the server has recorded that receipt of 1 USD. */
+const listing = ({ idempotencyKey }: Sent) => ({ updatedAt: "2", totalPaidAmount: "9", outstandingAmount: "3",
+  payments: [...owing.payments!, { ...owing.payments![0], id: "pay-2", amount: "1", idempotencyKey, allocations: [] }] });
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -53,13 +65,13 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
-describe("paying the debt of a partly paid deal", () => {
-  it.each(["classic", "v2"] as const)("records a second receipt for what is left and keeps the first (%s)", async (design) => {
+describe.each(["classic", "v2"] as const)("paying the debt of a partly paid leads deal (%s)", (design) => {
+  it("records a second receipt for what is left and keeps the first", async () => {
     const { sale, onCreatePayment, onSave } = open(design);
-    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+    add();
     // Only the new receipt is on screen: the recorded one cannot be rewritten by mistake.
-    expect(screen.getByLabelText("Amount (USD)")).toHaveValue("4");
-    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    expect(amount()).toHaveValue("4");
+    send(design);
     await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(1));
     expect(onCreatePayment).toHaveBeenCalledWith(sale, expect.objectContaining({
       accountId: "usd", amount: 4, currency: "USD", allocations: [{ placementId: "p", amount: 4 }],
@@ -67,73 +79,136 @@ describe("paying the debt of a partly paid deal", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it.each(["classic", "v2"] as const)("still edits the recorded receipt, and cancelling the new one closes it (%s)", (design) => {
-    open(design);
-    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByLabelText("Amount (USD)")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Edit transaction" }));
-    expect(screen.getByLabelText("Amount (USD)")).toHaveValue("8");
-  });
-
-  it.each(["classic", "v2"] as const)("cannot send the same money twice when the answer is slow or lost (%s)", async (design) => {
-    let lose: (reason: Error) => void = () => undefined;
-    const slow = vi.fn((...sent: unknown[]) => new Promise<void>((_, reject) => { void sent; lose = reject; }));
-    const { onCreatePayment } = open(design, {}, slow);
-    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
-    // Closing or switching the block now would drop the form while its money is on the way.
-    for (const name of ["Edit transaction", "Delete transaction", "Cancel", "Saving…"]) {
-      expect(screen.getByRole("button", { name })).toBeDisabled();
-    }
-    lose(new Error("Response lost"));
+  it("repeats the very same request after a lost answer, also when the form was left for minutes", async () => {
+    const { onCreatePayment } = open(design, {}, failing(new Error("Response lost")));
+    add();
+    send(design);
     expect(await screen.findByText("Response lost")).toBeInTheDocument();
-    await repeatsTheSameRequest(onCreatePayment);
+    expect(warning()).toBeInTheDocument();
+    leave(design);
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    add();
+    send(design);
+    await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(2));
+    expect(sentIn(onCreatePayment, 1)).toEqual(sentIn(onCreatePayment, 0));
+    expect(sentIn(onCreatePayment, 0).idempotencyKey).toEqual(expect.any(String));
   });
 
-  it.each(["classic", "v2"] as const)("repeats a part payment as it was sent after the whole card was closed mid-request (%s)", async (design) => {
+  it("repeats a part payment as it was sent after the whole card was closed mid-request", async () => {
     const { onCreatePayment, unmount } = open(design, {}, vi.fn((...sent: unknown[]) => new Promise<void>(() => void sent)));
-    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-    fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "1.5" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    add();
+    type("1.5");
+    send(design);
     await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(1));
     unmount();
     vi.setSystemTime(Date.now() + 5 * 60_000);
     open(design, {}, onCreatePayment);
-    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-    expect(screen.getByLabelText("Amount (USD)")).toHaveValue("1.5");
-    expect(screen.getByText(/will not be recorded twice/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    add();
+    expect(amount()).toHaveValue("1.5");
+    expect(warning()).toBeInTheDocument();
+    send(design);
     await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(2));
-    expect(onCreatePayment.mock.calls[1][1]).toEqual(onCreatePayment.mock.calls[0][1]);
+    expect(sentIn(onCreatePayment, 1)).toEqual(sentIn(onCreatePayment, 0));
   });
 
-  it("starts a new payment once the deal lists the unanswered one, or the server refused it", async () => {
-    const refused = vi.fn((...sent: unknown[]) => { void sent; return Promise.reject<void>(Object.assign(new Error("Refused"), { response: { status: 400 } })); });
-    const first = open("v2", {}, refused);
-    const key = (call: number) => (refused.mock.calls[call][1] as { idempotencyKey: string }).idempotencyKey;
-    const send = () => fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
-    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-    send();
-    await screen.findByText("Refused");
-    send();
-    await waitFor(() => expect(refused).toHaveBeenCalledTimes(2));
-    expect(key(1)).not.toBe(key(0));
-    await screen.findByText("Refused");
-    first.unmount();
-
-    const lost = open("v2", {}, vi.fn((...sent: unknown[]) => { void sent; return Promise.reject<void>(new Error("Response lost")); }));
-    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-    fireEvent.change(screen.getByLabelText("Amount (USD)"), { target: { value: "1" } });
-    send();
+  it("starts a new payment once the reopened deal lists the unanswered one", async () => {
+    const { onCreatePayment, unmount } = open(design, {}, failing(new Error("Response lost")));
+    add();
+    type("1");
+    send(design);
     await screen.findByText("Response lost");
-    lost.unmount();
-    const sent = lost.onCreatePayment.mock.calls[0][1] as { idempotencyKey: string };
-    const recorded = { ...owing.payments![0], id: "pay-2", amount: "1", idempotencyKey: sent.idempotencyKey, allocations: [] };
-    open("v2", { totalPaidAmount: "9", outstandingAmount: "3", payments: [...owing.payments!, recorded] });
-    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
-    expect(screen.getByLabelText("Amount (USD)")).toHaveValue("3");
-    expect(screen.queryByText(/will not be recorded twice/)).not.toBeInTheDocument();
+    unmount();
+    open(design, listing(sentIn(onCreatePayment, 0)));
+    add();
+    expect(amount()).toHaveValue("3");
+    expect(warning()).not.toBeInTheDocument();
+  });
+
+  it("starts a new payment after a refusal, but keeps the unanswered one when the server did not look at it", async () => {
+    const { onCreatePayment } = open(design, {}, failing(answer(400)));
+    const again = async (cause: Error, calls: number) => {
+      onCreatePayment.mockImplementation(failing(cause));
+      send(design);
+      await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(calls));
+      await screen.findByText(cause.message);
+      return sentIn(onCreatePayment, calls - 1).idempotencyKey;
+    };
+    add();
+    const refused = await again(answer(400), 1);
+    expect(warning()).not.toBeInTheDocument();
+    const lost = await again(answer(504), 2);
+    expect(lost).not.toBe(refused);
+    // Signed out, then a conflict: the receipt of the lost answer may still be recorded.
+    expect(await again(answer(401), 3)).toBe(lost);
+    expect(await again(answer(409), 4)).toBe(lost);
+    expect(warning()).toBeInTheDocument();
+  });
+
+  it("does not call a receipt sent when the card stopped it", async () => {
+    const { onCreatePayment, refresh, unmount } = open(design);
+    add();
+    type("1");
+    refresh({ updatedAt: "2", outstandingAmount: "4" });
+    send(design);
+    expect(await screen.findByText("Reload the latest deal before creating a payment.")).toBeInTheDocument();
+    expect(onCreatePayment).not.toHaveBeenCalled();
+    expect(warning()).not.toBeInTheDocument();
+    unmount();
+    open(design);
+    add();
+    expect(amount()).toHaveValue("4");
+  });
+});
+
+describe("the receipt form of each window", () => {
+  it("locks the classic block while the money is on the way", () => {
+    open("classic", {}, vi.fn((...sent: unknown[]) => new Promise<void>(() => void sent)));
+    add();
+    send("classic");
+    // Closing or switching the block now would drop the form.
+    for (const name of ["Edit transaction", "Delete transaction", "Cancel", "Saving…"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+  });
+
+  it("still edits the recorded receipt in the classic block, and cancelling the new one closes it", () => {
+    open("classic");
+    add();
+    leave("classic");
+    expect(screen.queryByLabelText("Amount (USD)")).not.toBeInTheDocument();
+    click("Edit transaction");
+    expect(amount()).toHaveValue("8");
+  });
+
+  it("pays the debt from the v2 payment screen when the first screen offers «Leads paid»", async () => {
+    const onPayLeads = vi.fn();
+    const { onCreatePayment } = open("v2", {}, undefined, onPayLeads);
+    click("Edit: Payment");
+    click("One more payment");
+    expect(amount()).toHaveValue("4");
+    send("v2");
+    await waitFor(() => expect(onCreatePayment).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ amount: 4 })));
+    expect(onPayLeads).not.toHaveBeenCalled();
+  });
+
+  it("empties the v2 form, which stays open, when the reloaded deal lists the unanswered receipt", async () => {
+    const { onCreatePayment, refresh } = open("v2", {}, failing(new Error("Response lost")));
+    add();
+    type("1");
+    send("v2");
+    await screen.findByText("Response lost");
+    refresh(listing(sentIn(onCreatePayment, 0)));
+    click(/^Reload latest deal/);
+    // Back on the first screen, with the form kept behind it. The typed sum is paid already: sent again under a new key
+    // it would be a second payment.
+    add();
+    await waitFor(() => expect(amount()).toHaveValue("3"));
+    expect(warning()).not.toBeInTheDocument();
+    expect(screen.queryByText("Response lost")).not.toBeInTheDocument();
+    send("v2");
+    await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(2));
+    expect(sentIn(onCreatePayment, 1)).toMatchObject({ amount: 3 });
+    expect(sentIn(onCreatePayment, 1).idempotencyKey).not.toBe(sentIn(onCreatePayment, 0).idempotencyKey);
   });
 
   it.each([

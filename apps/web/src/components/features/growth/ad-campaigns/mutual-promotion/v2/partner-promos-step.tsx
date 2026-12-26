@@ -1,5 +1,6 @@
 "use client";
 
+import { channelName } from "@/lib/channel-name";
 import { Clock, Eye, Link2, Megaphone, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import type { CrossPromotionTargetInput, TelegramSystemBotPostDraft } from "@telegram-system/shared";
@@ -58,7 +59,7 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
       const post = own.on ? ownReady ? say("Свой пост", "Own post") : say("Свой пост ещё не написан", "The own post is not written yet")
         : promo?.title ?? (target.promoId ? "…" : say("Пост не выбран", "No post chosen"));
       return <section key={channel.id} className={styles.exit}>
-        <header><Avatar channel small name={channel.title} photoUrl={channel.photoUrl} /><b>{channel.title}</b>
+        <header><Avatar channel small name={channel.title} photoUrl={channel.photoUrl} /><b>{channelName(channel.title)}</b>
           <button type="button" className={`${styles.link} !text-rose-300`} aria-label={`${say("Убрать", "Remove")}: ${channel.title}`}
             onClick={() => onRemove(channel.id)}>{say("Убрать", "Remove")}</button></header>
         <PickRow left={promo?.iconPresentation ? <IconAvatar icon={promo.iconPresentation} label={promo.title} size="sm" decorative /> : megaphone}
@@ -81,11 +82,11 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
       <Plus size={18} aria-hidden />{say("Новая ссылка каждому каналу", "A new link for every channel")}: {targets.length}</button>}
 
     {adding && <Modal open title={say("Какой канал рекламирует партнёр?", "Which channel does the partner advertise?")} onClose={() => setAdding(false)} closeLabel={back}>
-      {free.map((channel) => <PickRow key={channel.id} left={<Avatar channel name={channel.title} photoUrl={channel.photoUrl} />} title={channel.title}
+      {free.map((channel) => <PickRow key={channel.id} left={<Avatar channel name={channel.title} photoUrl={channel.photoUrl} />} title={channelName(channel.title)}
         onClick={() => { onAdd(channel.id); setAdding(false); setPosting(channel.id); }} />)}
     </Modal>}
     {postChannel && <Modal open title={say("Пост для партнёра", "The post for the partner")} onClose={() => setPosting("")} closeLabel={back}>
-      <p className={styles.hint}>{postChannel.title}</p>
+      <p className={styles.hint}>{channelName(postChannel.title)}</p>
       <PickRow left={<RowIcon tone="bg-sky-950 text-sky-300"><Pencil size={20} /></RowIcon>} title={say("Создать пост", "Create a post")}
         caption={say("написать здесь или переслать боту", "write it here or forward it to the bot")}
         onClick={() => { setPosting(""); setWriting(true); }} />

@@ -8,7 +8,7 @@ import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { useDealText } from "../use-deal-text";
 import type { PaymentDraft } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
-import { clearPendingReceipt, isRefused, keepPendingReceipt, readPendingReceipt, receiptToSend } from "./pending-receipt";
+import { isRecorded, keepPendingReceipt, pendingAfterFailure, readPendingReceipt, receiptToSend } from "./pending-receipt";
 import type { RegisterPaymentPayload } from "./register-payment-form";
 
 /** The draft of a new payment: what is left of the deal, now, on the first active account of its currency. */
@@ -23,23 +23,38 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
   const { t } = useDealText();
   const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
   const preferredAccount = matchingAccounts.find((account) => account.isActive);
-  const initialAmount = toNumber(
+  // After money in another currency the server's remainder mixes the two, so nothing is suggested.
+  const mixed = (sale.payments ?? []).some((item) => item.status !== "VOIDED" && item.currency !== sale.settlementCurrency);
+  const initialAmount = mixed ? 0 : toNumber(
     sale.outstandingAmount || sale.totalAgreedAmount,
   );
-  // A receipt sent earlier without a clear answer comes back as it was sent.
-  const [unconfirmed] = useState(() => readPendingReceipt(sale));
-  const paidAt = unconfirmed ? new Date(unconfirmed.paidAt) : new Date();
-  const [payment, setPayment] = useState<PaymentDraft>({
-    id: "new-payment",
-    accountId: unconfirmed?.accountId ?? preferredAccount?.id ?? "",
-    amount: String((unconfirmed?.amount ?? initialAmount) || ""),
-    currency: unconfirmed?.currency ?? preferredAccount?.currency ?? defaultCurrency,
-    paidDate: channelLocalDateKey(paidAt, paymentTimezone),
-    paidTime: channelLocalTime(paidAt, paymentTimezone),
-    notes: unconfirmed?.notes ?? "",
-  });
+  const draftOf = (sent: RegisterPaymentPayload | null): PaymentDraft => {
+    const paidAt = sent ? new Date(sent.paidAt) : new Date();
+    return {
+      id: "new-payment",
+      accountId: sent?.accountId ?? preferredAccount?.id ?? "",
+      amount: sent ? String(sent.amount) : "",
+      currency: sent?.currency ?? preferredAccount?.currency ?? defaultCurrency,
+      paidDate: channelLocalDateKey(paidAt, paymentTimezone),
+      paidTime: channelLocalTime(paidAt, paymentTimezone),
+      notes: sent?.notes ?? "",
+    };
+  };
+  // A payment sent without a clear answer comes back as it was sent, also in a card opened again.
+  const [unconfirmed, setUnconfirmed] = useState(() => readPendingReceipt(sale));
+  const [draft, setDraft] = useState(() => draftOf(unconfirmed));
+  // Until a sum is typed, the suggested one follows the deal.
+  const [amountTyped, setAmountTyped] = useState(unconfirmed !== null);
+  const payment = amountTyped ? draft : { ...draft, amount: initialAmount ? String(initialAmount) : "" };
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  // The deal was read again and lists that payment: what is typed here is already paid, so the form starts anew.
+  if (unconfirmed && isRecorded(sale, unconfirmed)) {
+    setUnconfirmed(null);
+    setDraft(draftOf(null));
+    setAmountTyped(false);
+    setError("");
+  }
   const amount = toNumber(payment.amount);
   const allocation = useMemo(
     () =>
@@ -72,21 +87,26 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
     }
     setSubmitting(true);
     setError("");
+    const before = unconfirmed ?? readPendingReceipt(sale);
+    const payload = receiptToSend(before, {
+      accountId: payment.accountId,
+      amount,
+      currency: payment.currency,
+      paidAt: paidAt.toISOString(),
+      notes: payment.notes.trim() || undefined,
+      allocations: allocation.allocations,
+    });
+    const keep = (pending: RegisterPaymentPayload | null) => {
+      keepPendingReceipt(sale.id, pending);
+      setUnconfirmed(pending);
+    };
     try {
-      const payload = receiptToSend(readPendingReceipt(sale), {
-        accountId: payment.accountId,
-        amount,
-        currency: payment.currency,
-        paidAt: paidAt.toISOString(),
-        notes: payment.notes.trim() || undefined,
-        allocations: allocation.allocations,
-      });
       // Written before the request: whatever happens to the card now, the repeat is the same payment.
-      keepPendingReceipt(sale.id, payload);
+      keep(payload);
       await onSubmit(payload);
-      clearPendingReceipt(sale.id);
+      keep(null);
     } catch (cause) {
-      if (isRefused(cause)) clearPendingReceipt(sale.id);
+      keep(pendingAfterFailure(cause, before, payload));
       setError(
         cause instanceof Error
           ? cause.message
@@ -98,7 +118,10 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
   };
   return {
     payment, amount, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit,
-    unconfirmed: unconfirmed !== null,
-    change: (patch: Partial<PaymentDraft>) => setPayment((current) => ({ ...current, ...patch })),
+    unconfirmed: unconfirmed !== null && !isBusy,
+    change: (patch: Partial<PaymentDraft>) => {
+      if (patch.amount !== undefined) setAmountTyped(true);
+      setDraft((current) => ({ ...current, ...patch }));
+    },
   };
 }

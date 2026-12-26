@@ -32,6 +32,7 @@ import {
   placementSettingsFromStored,
   type CrossPromotionModalDraft,
   type AdditionalCrossPromotionPublisherPost,
+  type MainPublication,
 } from "./cross-promotion-plan-draft";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
 
@@ -77,8 +78,7 @@ export function useCrossPromotionDraftState({
   >([]);
   const [date, setDate] = useState("");
   const [partnerDate, setPartnerDate] = useState("");
-  /** Not saved with the draft: it only tells a late upload whether its publication is still first. */
-  const [mainPublicationId, setMainPublicationId] = useState<string>();
+  const [mainPublication, setMainPublication] = useState<MainPublication>();
   const [time, setTime] = useState("10:00");
   /** A form started from nothing: its time is a placeholder until a person chooses one. Never true for anything saved. */
   const [timeOpen, setTimeOpen] = useState(false);
@@ -122,6 +122,7 @@ export function useCrossPromotionDraftState({
       setTargets(draft.targets);
       setPost(draft.post);
       setAdditionalPublisherPosts(draft.additionalPublisherPosts ?? []);
+      setMainPublication(draft.mainPublication);
       setDate(draft.date);
       setPartnerDate(draft.partnerDate ?? draft.date);
       setTime(draft.time);
@@ -218,6 +219,7 @@ export function useCrossPromotionDraftState({
           ),
         })),
       );
+      setMainPublication(undefined);
       setDate(channelLocalDateKey(instant, timezone));
       setPartnerDate(channelLocalDateKey(partnerInstant, timezone));
       setTime(channelLocalTime(instant, timezone));
@@ -255,6 +257,7 @@ export function useCrossPromotionDraftState({
       targets,
       post,
       additionalPublisherPosts,
+      mainPublication,
       date,
       partnerDate,
       time,
@@ -268,6 +271,7 @@ export function useCrossPromotionDraftState({
       date,
       iconId,
       importedChannels,
+      mainPublication,
       outboundMode,
       outboundPost,
       partnerAdvertiserId,
@@ -385,8 +389,8 @@ export function useCrossPromotionDraftState({
     date,
     setDate,
     partnerDate,
-    mainPublicationId,
-    setMainPublicationId,
+    mainPublication,
+    setMainPublication,
     setPartnerDate,
     time,
     setTime,
