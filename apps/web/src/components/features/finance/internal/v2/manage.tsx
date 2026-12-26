@@ -85,7 +85,7 @@ export function TransfersWindow({ model: m, onClose }: Props) {
 export function Categories({ model: m }: { model: FinanceOverview }) {
   const { t } = useI18n();
   const [chosen, choose] = useState<TransactionCategory>();
-  const [type, select] = useState<"expense" | "income">("expense");
+  const { categoryType: type, setCategoryType: select } = m;
   const groups = [["expense", t("money.expenses")], ["income", t("money.incomes")]] as const;
   const items = (m.categories ?? []).filter(item => item.type === type);
   const edit = (item: TransactionCategory) => m.setEditor({ kind: "category", item });
@@ -94,7 +94,6 @@ export function Categories({ model: m }: { model: FinanceOverview }) {
       <SectionTabs label={t("money.categories")} tabs={groups.map(([id, label]) => ({
         id, label, active: id === type, onSelect: () => select(id),
       }))} action={<AddButton label={t("common.add")} onClick={() => {
-        m.setCategoryType(type);
         m.setEditor({ kind: "category" });
       }} />} />
       <State query={m.currentCategories} empty={!items.length} />

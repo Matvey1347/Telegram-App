@@ -442,3 +442,14 @@ it("explains the result with the same month figures as Overview", async () => {
   await waitFor(() => expect(how).toHaveTextContent("Result−50 $"));
   expect(how).toHaveTextContent("All expenses−150 $");
 });
+
+it("follows the category type chosen in the creation form", async () => {
+  openMoney("categories");
+  fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+  const dialog = await screen.findByRole("dialog", { name: "Create category" });
+  fireEvent.change(dialog.querySelector('input[name="name"]')!, { target: { value: "Bonus" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Expense" }));  fireEvent.click(await screen.findByRole("option", { name: "Income" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(transactionCategoriesApi.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Bonus", type: "income" })));
+  expect(await screen.findByRole("region", { name: "Income" })).toBeVisible();
+});
