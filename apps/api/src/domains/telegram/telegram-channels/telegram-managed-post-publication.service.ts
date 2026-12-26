@@ -254,6 +254,28 @@ export class TelegramManagedPostPublicationService {
     );
   }
 
+  scheduleManagedPostForUser(
+    userId: string,
+    channelId: string,
+    postId: string,
+    dto: ScheduleTelegramManagedPostDto,
+    onProgress?: (
+      item: { stage: string; message?: string },
+      current: number,
+      total: number,
+    ) => void,
+    autopilotScheduleViaBot = false,
+  ) {
+    return this.scheduling.scheduleManagedPostForUser(
+      userId,
+      channelId,
+      postId,
+      dto,
+      onProgress,
+      autopilotScheduleViaBot,
+    );
+  }
+
   /**
    * Read-only reconciliation of a native schedule whose instant has passed.
    * Never sends, schedules or deletes anything: it only reports whether the
@@ -330,6 +352,22 @@ export class TelegramManagedPostPublicationService {
     expectedScheduledAt?: Date,
   ) {
     return this.cancellation.returnManagedPostToDraft(
+      userId,
+      channelId,
+      postId,
+      onlyIfMissing,
+      expectedScheduledAt,
+    );
+  }
+
+  returnManagedPostToDraftForUser(
+    userId: string,
+    channelId: string,
+    postId: string,
+    onlyIfMissing = false,
+    expectedScheduledAt?: Date,
+  ) {
+    return this.cancellation.returnManagedPostToDraftForUser(
       userId,
       channelId,
       postId,

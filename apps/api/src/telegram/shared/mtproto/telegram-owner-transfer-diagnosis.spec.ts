@@ -386,6 +386,28 @@ describe('Owner transfer diagnosis — regression coverage', () => {
   });
 });
 
+it('chooses a publishing owner over a non-publishing administrator for invite links', async () => {
+  const prisma = { telegramChannel: { findFirst: async () => ({ inviteOwnerProbeAfterId: null }) },
+    telegramUserAccountIntegration: { findMany: jest.fn().mockResolvedValue([]) } };
+  const catalog = new TelegramSourceAccessService(prisma as never);
+  jest.spyOn(catalog, 'sourcesForChannel').mockResolvedValue([
+    { sourceId: 'admin', sourceType: 'MTPROTO', mtprotoPublishingEnabled: false,
+      ...catalog.normalizeMtprotoPermissions({ adminRights: { inviteUsers: true } }) },
+    { sourceId: 'owner', sourceType: 'MTPROTO', mtprotoPublishingEnabled: true,
+      ...catalog.normalizeMtprotoPermissions({ isCreator: true }) },
+  ] as never);
+  const access = new TelegramChannelAccessService(prisma as never, {} as never, {
+    getPublicChannelInfo: async ({ session }: { session: string }) => ({ kind: 'channel', telegramChatId: '423',
+      isCreator: session === 'owner', adminRights: { inviteUsers: true } }),
+  } as never, catalog, {} as never, {} as never, {} as never, { normalizeChatId: String } as never);
+  jest.spyOn(access, 'connectedAccount').mockImplementation(async (_w, _c, id) =>
+    ({ id, mtprotoPublishingEnabled: id === 'owner' }) as never);
+  jest.spyOn(access, 'accountCredentials').mockImplementation((account) =>
+    ({ apiId: '1', apiHash: 'fixture', session: (account as unknown as { id: string }).id }));
+  await expect(access.verifiedSyncAccount('w', { id: 'c', username: null, telegramChatId: '423' },
+    TelegramChannelDataType.INVITE_LINKS)).resolves.toMatchObject({ id: 'owner' });
+});
+
 it('prefers an unrecorded verified creator over a still eligible former owner unless pinned', async () => {
   const prisma = {
     telegramChannel: { findFirst: async () => ({ inviteOwnerProbeAfterId: null }) },
@@ -413,14 +435,14 @@ it('prefers an unrecorded verified creator over a still eligible former owner un
   await expect(sync()).resolves.toMatchObject({ id: 'new' });
   expect(write).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'new', role: 'OWNER' }));
   expect(prisma.telegramUserAccountIntegration.findMany).toHaveBeenCalledWith(expect.objectContaining({
-    take: 3, where: expect.objectContaining({ workspaceId: 'w', mtprotoPublishingEnabled: false }),
+    take: 3, where: expect.objectContaining({ workspaceId: 'w' }),
   }));
-  // A publishing flag can change after the candidate query.
+  // A newly publishing owner remains usable with the shared-read protection.
   jest.mocked(access.connectedAccount).mockImplementation(async (_w, _c, id) =>
     ({ id, mtprotoPublishingEnabled: id === 'new' }) as never);
   lookup.mockClear();
-  await expect(sync()).resolves.toMatchObject({ id: 'old' });
-  expect(lookup).toHaveBeenCalledTimes(1);
+  await expect(sync()).resolves.toMatchObject({ id: 'new' });
+  expect(lookup).toHaveBeenCalledTimes(2);
 });
 
 it('uses the matching full Telegram channel for a role probe, ignoring stale or unrelated entities', async () => {
@@ -482,7 +504,7 @@ it('reaches an older unrecorded owner behind two admins and two unrelated recent
   })) as never);
   const write = jest.spyOn(catalog, 'upsertAccess').mockResolvedValue({} as never);
   const probe = jest.fn(async ({ session }) => {
-    if (session.startsWith('recent')) throw new Error('CHANNEL_PRIVATE');
+    if (session.startsWith('recent') || session === 'publisher') throw new Error('CHANNEL_PRIVATE');
     return { kind: 'channel', telegramChatId: '423', isCreator: session === 'owner', adminRights: { inviteUsers: true } };
   });
   const pass = async () => {
@@ -498,8 +520,8 @@ it('reaches an older unrecorded owner behind two admins and two unrelated recent
     }, TelegramChannelDataType.INVITE_LINKS);
     return { selected: result.id, probes: probe.mock.calls.map(([input]) => input.session) };
   };
-  await expect(pass()).resolves.toEqual({ selected: 'admin1', probes: ['admin1', 'admin2', 'recent1', 'recent2'] });
-  await expect(pass()).resolves.toEqual({ selected: 'owner', probes: ['admin1', 'admin2', 'owner'] });
+  await expect(pass()).resolves.toEqual({ selected: 'admin1', probes: ['admin1', 'admin2', 'publisher', 'recent1'] });
+  await expect(pass()).resolves.toEqual({ selected: 'owner', probes: ['admin1', 'admin2', 'recent2', 'owner'] });
   expect(write).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'owner', role: 'OWNER' }));
-  expect(after).toBeNull();
+  expect(after).toBe('owner');
 });

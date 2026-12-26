@@ -1,3 +1,4 @@
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 import { Injectable } from '@nestjs/common';
 import { buildCampaignFunnel, retainedAfterAdmission, totalApplications } from '../campaign-funnel';
 import { applyCreativeBenchmarks, evaluateCreativePerformance } from '../creative-performance';
@@ -106,6 +107,7 @@ const CAMPAIGN_LIST_SELECT = {
       isRevoked: true,
       lastSyncedAt: true,
       creatorUsername: true,
+      creatorTelegramUserId: true,
       creatorFirstName: true,
       creatorLastName: true,
       creatorPhotoUrl: true,
@@ -377,6 +379,7 @@ export class AdCampaignListReadService {
       subscribers,
     };
     const { presentationIcon, ...channel } = row.telegramChannel;
+    const selectedInvite = row.inviteLinks.find((link) => link.id === row.telegramInviteLinkId) ?? row.inviteLinks[0] ?? null;
     return {
       ...row,
       telegramChannel: {
@@ -397,10 +400,8 @@ export class AdCampaignListReadService {
       promos,
       promoId: promos[0]?.id ?? row.promoId,
       promoIds: promos.map((promo) => promo.id),
-      telegramInviteLink:
-        row.inviteLinks.find((link) => link.id === row.telegramInviteLinkId) ??
-        row.inviteLinks[0] ??
-        null,
+      telegramInviteLink: selectedInvite && { ...selectedInvite, creatorIsSystemBot: isProductionBotInviteCreator(selectedInvite.creatorTelegramUserId) },
+      inviteLinks: row.inviteLinks.map((link) => ({ ...link, creatorIsSystemBot: isProductionBotInviteCreator(link.creatorTelegramUserId) })),
       inviteLinkIds: row.inviteLinks.map((link) => link.id),
       ownTelegramChannelId: row.telegramChannelId,
       costAmount,

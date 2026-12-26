@@ -1,3 +1,4 @@
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 function inviteLinkHistoryPoints<
   T extends { syncedAt: Date; joinedCount: number; requestedCount: number },
 >(rows: T[]) {
@@ -76,6 +77,7 @@ export function buildHypothesisInviteLinkHistoryPayload(
         url: string;
         joinedCount: number;
         requestedCount?: number | null;
+        creatorTelegramUserId?: string | null;
         isRevoked?: boolean | null;
       }>;
     }>;
@@ -92,6 +94,7 @@ export function buildHypothesisInviteLinkHistoryPayload(
   const flattenedInviteLinks = hypothesis.campaigns.flatMap((campaign) =>
     campaign.inviteLinks.map((link) => ({
       ...link,
+      creatorIsSystemBot: isProductionBotInviteCreator(link.creatorTelegramUserId),
       adCampaignId: campaign.id,
       telegramChannelId: campaign.telegramChannelId,
       requestedCount: Number(link.requestedCount ?? 0),

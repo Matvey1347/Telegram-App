@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, withLock, CLAUDE_BURN_UNTIL, criticalArgs } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, rememberStarted, startedIssues, withStarted, withLock, CLAUDE_BURN_UNTIL, criticalArgs } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -352,4 +352,32 @@ test("saveState replaces the file atomically and leaves no temporary file", () =
   saveState(file, { a: 2 });
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { a: 2 });
   assert.deepEqual(readdirSync(dir), ["state.json"]);
+});
+
+test("an Issue task waits for the deploy before verification and gets Issue commands", () => {
+  const tasks = [t(1, "accepting", { issue: 2700, waitDeploy: true }), t(2, "accepting", { issue: 2701, issueRef: "o/tasks#2701", area: "crm" }), t(3, "queued", { depends: [1] })];
+  const { launch } = plan({ tasks, threads: [], load: 1 });
+  assert.deepEqual(launch.map((l) => `${l.lane}:${l.task.id}`).sort(), ["build:3", "verify:2"]);
+  assert.match(brief("verify", tasks[1], "abc"), /issues\.mjs close 2701/);
+  assert.match(brief("build", tasks[1], "abc", 1), /areas\/crm\.md[\s\S]*status 2701 merged/);
+  assert.match(brief("build", tasks[1], "abc"), /Refs o\/tasks#2701/);
+  assert.equal(brief("build", tasks[1], "abc", 1).match(/ИСТОЧНИК/g).length, 1);
+  assert.doesNotMatch(brief("build", t(4, "queued"), "abc"), /issues\.mjs/);
+});
+
+test("a queued Issue with a live thread gets its label again", () => {
+  const tasks = [t(1, "queued", { issue: 11 }), t(2, "queued", { issue: 12 }), t(3, "queued", { issue: 13 }), t(4, "blocked", { issue: 14 }), t(5, "queued")];
+  const threads = [{ title: "R2 · x", status: "running" }, { title: "R3 · x", status: "completed" }, { title: "R4 · x", status: "running" }];
+  assert.deepEqual(startedIssues({ tasks, threads }), [12]);
+});
+
+test("a started Issue gets no second executor in any lane while its label is still new, even after the cooldown", () => {
+  const state = {};
+  const saved = [];
+  const tasks = [t(20001, "queued", { issue: 1 }), t(20002, "queued", { issue: 2 })];
+  launchAll({ launch: [{ lane: "build", task: tasks[0] }], state, now: () => 1000, save: (s) => saved.push(structuredClone(s)),
+    start: ({ task }) => { rememberStarted(state, task.issue); return { started: true }; } });
+  assert.deepEqual(saved[0]["issues:started"], [1], "saved together with the launch");
+  const { launch } = plan({ tasks: withStarted(tasks, state), threads: [], state, now: 1000 + LIMITS.cooldownMs * 10, load: 1 });
+  assert.deepEqual(launch.map((l) => `${l.lane}:${l.task.id}`).sort(), ["build:20002"]);
 });

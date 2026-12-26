@@ -24,6 +24,7 @@ import { useCrmChatActions } from "./use-crm-chat-actions";
 import type { ChatActionAnchor, ChatMessage } from "@/components/chat/types";
 import { CrmQuickForwardRecipients } from "./crm-forward-recipients";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { messageEditorMarkup } from "./crm-chat-entities";
 
 type ThreadProps = {
@@ -55,6 +56,7 @@ function CrmThreadSession({
 }: ThreadProps) {
   const thread = useCrmThread(conversation);
   const t = useCrmSalesCopy();
+  const v2 = useIsV2();
   const messages = thread.messages;
   const reactionAssets = useCrmReactionAssets(conversation.workspaceId, conversation.id, messages);
   const originals = useMemo(() => {
@@ -156,7 +158,7 @@ function CrmThreadSession({
         </>
       }
       loading={thread.query.isLoading}
-      error={Boolean(thread.query.error)}
+      error={Boolean(thread.query.error) && !(v2 && thread.query.isFetchNextPageError)}
       onRetry={() => void thread.query.refetch()}
       emptyText={t("crmClients.thread.empty")}
       hasOlder={thread.hasOlder}
@@ -164,6 +166,12 @@ function CrmThreadSession({
         thread.query.isFetchingNextPage || thread.importHistory.isPending || thread.refreshRecent.isPending
       }
       onLoadOlder={() => void thread.loadOlder()}
+      olderOnScroll={v2 ? {
+        pending: thread.query.isFetchingNextPage || thread.importHistory.isPending,
+        failed: thread.query.isFetchNextPageError || thread.importHistory.isError,
+        label: t("crmThread.older"), loadingLabel: t("crmThread.olderLoading"),
+        failedLabel: t("crmThread.olderFailed"), retryLabel: t("crmThread.retryHistory"),
+      } : undefined}
       retryMessage={(message) => {
         const failed = thread.messages.find((item) => item.id === message.id);
         if (failed?.clientIdempotencyKey && failed.text) {
@@ -193,7 +201,7 @@ function CrmThreadSession({
             void thread.checkSend.mutateAsync().then((result) => { if (result && key) composer.current?.clearSent(key); }).catch(() => undefined);
           }}>Check send result</Button><Button variant="secondary" disabled={thread.refreshRecent.isPending} onClick={() => { setRefreshRequested(true); thread.refreshRecent.mutate(undefined); }}>Refresh Telegram history</Button></div> : null}
           {reply && !edit ? <div className="flex items-center gap-2 border-t border-blue-800 px-3 py-2 text-xs text-blue-200"><span className="min-w-0 flex-1 truncate">Reply: {reply.text || "Attachment"}</span><Button variant="secondary" onClick={() => setReply(null)} disabled={thread.send.isPending}>Cancel reply</Button></div> : null}
-          {thread.importHistory.error ? (
+          {thread.importHistory.error && !v2 ? (
             <div role="alert" className="px-3 py-2 text-xs text-rose-300">
               Telegram history could not be loaded. Use Load older to retry.
             </div>

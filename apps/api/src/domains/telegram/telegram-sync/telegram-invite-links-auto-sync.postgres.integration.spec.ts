@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramInviteLinksAutoSyncService } from './telegram-invite-links-auto-sync.service';
+import { TelegramInviteMembershipService } from '../telegram-channels/telegram-invite-membership.service';
 import {
   INVITE_DISCOVERY_LIMITS,
   InviteLinkDiscoveryBudget,
@@ -38,12 +39,12 @@ integration('Invite-link discovery with real PostgreSQL', () => {
     revoked: false,
   });
 
-  function service(prisma: PrismaClient) {
+  function service(prisma: PrismaClient, accountPublishing = false) {
     const instance = new TelegramInviteLinksAutoSyncService(
       prisma as never,
       {
         bestMtprotoAccountId: () => Promise.resolve(accountId),
-        connectedAccount: () => Promise.resolve({ id: accountId, mtprotoPublishingEnabled: false }),
+        connectedAccount: () => Promise.resolve({ id: accountId, mtprotoPublishingEnabled: accountPublishing }),
         accountCredentials: () => ({}),
         mtprotoChannelReference: () => ({}),
       } as never,
@@ -156,6 +157,7 @@ integration('Invite-link discovery with real PostgreSQL', () => {
 
   afterEach(async () => {
     if (workspaceId) {
+      await db.telegramInviteLinkMember.deleteMany({ where: { workspaceId } });
       await db.telegramInviteLink.deleteMany({ where: { workspaceId } });
       await db.telegramChannelSourceAccess.deleteMany({
         where: { workspaceId },
@@ -166,6 +168,35 @@ integration('Invite-link discovery with real PostgreSQL', () => {
       });
       await db.workspace.deleteMany({ where: { id: workspaceId } });
     }
+  });
+
+  it('stores unknown joins and their departures once across journal replays', async () => {
+    const ledger = new TelegramInviteMembershipService(db as never);
+    const at = new Date('2026-12-26T16:30:00Z');
+    const events = [
+      { kind: 'join' as const, eventId: '100', userId: '101', at, link: null, source: 'request' as const },
+      { kind: 'join' as const, eventId: '101', userId: '102', at, link: 'https://t.me/+unknown', source: 'link' as const },
+      { kind: 'leave' as const, eventId: '102', userId: '101', at },
+    ];
+    await ledger.record(workspaceId, channelId, events);
+    await ledger.record(workspaceId, channelId, events);
+    const rows = await db.telegramInviteLinkMember.findMany({ where: { workspaceId }, orderBy: { joinEventId: 'asc' } });
+    expect(rows.map((row) => [row.inviteLinkId, row.leftEventId])).toEqual([[null, 102n], [null, null]]);
+  });
+
+  it('updates an unknown full link on replay and removes members when their channel is deleted', async () => {
+    const ledger = new TelegramInviteMembershipService(db as never);
+    const at = new Date('2026-12-26T16:30:00Z');
+    const events = [
+      { kind: 'join' as const, eventId: '200', userId: '200', at, link: 'https://t.me/+later', source: 'link' as const },
+      { kind: 'join' as const, eventId: '201', userId: '201', at, link: null, source: 'request' as const },
+    ];
+    await ledger.record(workspaceId, channelId, events);
+    const link = await db.telegramInviteLink.create({ data: { workspaceId, telegramChannelId: channelId, name: 'Later', url: 'https://t.me/+later' } });
+    await ledger.record(workspaceId, channelId, events);
+    expect(await db.telegramInviteLinkMember.findFirst({ where: { workspaceId, joinEventId: 200n } })).toMatchObject({ inviteLinkId: link.id });
+    await db.telegramChannel.delete({ where: { id: channelId } });
+    expect(await db.telegramInviteLinkMember.count({ where: { workspaceId } })).toBe(0);
   });
 
   afterAll(async () => {
@@ -186,6 +217,14 @@ integration('Invite-link discovery with real PostgreSQL', () => {
     expect(await counters('https://t.me/+fresh')).toEqual([
       { joinedCount: 5, requestedCount: 7, name: 'External fresh' },
     ]);
+  });
+
+  it('discovers links when the connected account is used for publication', async () => {
+    await db.telegramUserAccountIntegration.update({ where: { id: accountId }, data: { mtprotoPublishingEnabled: true } });
+    await db.telegramChannelSourceAccess.updateMany({ where: { workspaceId, channelId, sourceId: accountId }, data: { role: 'OWNER' } });
+    const result = await service(db, true).syncWorkspace(workspaceId);
+    expect(result.details).toMatchObject({ complete: 1, failed: 0 });
+    expect(await counters('https://t.me/+fresh')).toHaveLength(1);
   });
 
   it('leaves a row inserted by another connection after the lookup untouched', async () => {

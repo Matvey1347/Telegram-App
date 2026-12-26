@@ -17,6 +17,8 @@ import {
 
 const mocks = vi.hoisted(() => ({
   registerInviteLink: vi.fn(),
+  inviteLinkAccounts: vi.fn(),
+  createInviteLink: vi.fn(),
   getAllInviteLinks: vi.fn(),
   getInitialInviteLink: vi.fn(),
   startOperation: vi.fn(),
@@ -35,6 +37,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
     telegramChannelsApi: {
       ...actual.telegramChannelsApi,
       registerInviteLink: mocks.registerInviteLink,
+      inviteLinkAccounts: mocks.inviteLinkAccounts,
+      createInviteLink: mocks.createInviteLink,
       updateQuiet: mocks.updateQuiet,
     },
   };
@@ -111,6 +115,9 @@ function renderModal(
 describe("ChannelPresentationSettingsModal", () => {
   beforeEach(() => {
     mocks.registerInviteLink.mockReset();
+    mocks.inviteLinkAccounts.mockReset().mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", canCreate: true }]);
+    mocks.createInviteLink.mockReset().mockResolvedValue({ id: "new-bot-link", telegramChannelId: "channel-1", name: "Settings link", url: "https://t.me/+newbot" });
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     mocks.getAllInviteLinks.mockReset().mockResolvedValue([]);
     mocks.getInitialInviteLink.mockReset().mockResolvedValue([]);
     mocks.startOperation.mockReset().mockReturnValue({
@@ -121,6 +128,17 @@ describe("ChannelPresentationSettingsModal", () => {
     mocks.fail.mockReset();
     mocks.updateQuiet.mockReset().mockResolvedValue({ id: "channel-1" });
     mocks.pushToast.mockReset();
+  });
+
+  it("creates a channel setting link through Nexeloq and selects it", async () => {
+    const { onDraftChange } = renderModal();
+    fireEvent.click(screen.getAllByRole("button", { name: "Create a new invite link" })[0]);
+    fireEvent.change(screen.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "Settings link" } });
+    const create = screen.getByRole("button", { name: "Create and select" });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    await waitFor(() => expect(mocks.createInviteLink).toHaveBeenCalledWith("channel-1", expect.objectContaining({ mtprotoAccountId: "system-bot-production" })));
+    await waitFor(() => expect(onDraftChange).toHaveBeenCalledWith({ publicInviteLinkId: "new-bot-link" }));
   });
 
   it("edits the short channel description in Appearance", () => {

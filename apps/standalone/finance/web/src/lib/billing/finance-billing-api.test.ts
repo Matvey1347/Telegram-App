@@ -7,6 +7,10 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-planning-api", () => ({
 }));
 
 describe("Groshly billing", () => {
+  it("keeps Ultimate as the displayed plan while retaining paid access", async () => {
+    api.billing.mockResolvedValue({ current: { tier: "ULTIMATE" }, subscriptions: [], paymentHistory: [], providers: [], plans: [] });
+    expect(await financeBillingApi.get("finance-bot")).toMatchObject({ tier: "PLUS", displayTier: "Ultimate" });
+  });
   it("uses the signed-in consumer's catalog and sends the server price to Stripe Checkout", async () => {
     api.billing.mockResolvedValue({
       current: { tier: "FREE" },

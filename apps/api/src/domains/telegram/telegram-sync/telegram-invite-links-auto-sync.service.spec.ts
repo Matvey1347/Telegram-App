@@ -167,6 +167,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         [{ telegramChatId: string | null }]
       >((value) => ({ telegramChatId: value.telegramChatId })),
       verifiedSyncAccount: jest.fn(),
+      sourcesForChannel: jest.fn().mockResolvedValue([]),
     };
     const mtproto = {
       getAllChannelInviteLinks: jest
@@ -206,6 +207,46 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   const row = (url: string, telegramChannelId = 'channel-a'): CatalogRow => ({
     url,
     telegramChannelId,
+  });
+
+  it.each([
+    ['fails', new Error('CHANNEL_PRIVATE')],
+    ['is rate limited', new Error('FLOOD_WAIT_300')],
+    ['sees only own links', remote([['own']], 'PARTIAL_ADMINS')],
+  ])('reads the other administrators when the first %s', async (_case, first) => {
+    const { service, access, mtproto, catalog } = setup([channel('channel-a')], []);
+    access.connectedAccount.mockImplementation(
+      (_w: string, _c: string, id: string) => Promise.resolve({ id }),
+    );
+    access.accountCredentials.mockImplementation((account: unknown) => account);
+    access.sourcesForChannel.mockResolvedValue(
+      ['account-1', 'broken', 'account-2'].map((sourceId) => ({
+        sourceId,
+        role: 'ADMIN',
+        sourceType: 'MTPROTO',
+        permissions: { canManageInviteLinks: true },
+      })),
+    );
+    mtproto.getAllChannelInviteLinks.mockImplementation(({ id }: { id: string }) => {
+      if (id === 'account-2')
+        return Promise.resolve(remote([['other']], 'PARTIAL_ADMINS'));
+      return id === 'broken' || first instanceof Error
+        ? Promise.reject(first instanceof Error ? first : new Error('broken'))
+        : Promise.resolve(first);
+    });
+    await service.syncWorkspace('workspace-1').catch(() => undefined);
+    expect(catalog.map(({ url }) => url)).toEqual([
+      ...(first instanceof Error ? [] : ['https://t.me/+own']),
+      'https://t.me/+other',
+    ]);
+  });
+
+  it('discovers links through a connected publishing account', async () => {
+    const { service, access, mtproto } = setup([channel('channel-a')], []);
+    access.connectedAccount.mockResolvedValue({ id: 'account-1', mtprotoPublishingEnabled: true });
+    const result = await service.syncWorkspace('workspace-1');
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+    expect(result.details).toMatchObject({ complete: 1, failed: 0 });
   });
 
   it('adds only links the catalog does not have, as Telegram reports them', async () => {
@@ -251,7 +292,6 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       'workspace-1',
       'channel-a',
       TelegramChannelDataType.INVITE_LINKS,
-      { excludePublishingAccounts: true },
     );
     expect(access.connectedAccount).toHaveBeenCalledWith(
       'workspace-1',
@@ -264,6 +304,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       channels: 1,
       selected: 1,
       remaining: 0,
+      withoutLink: 0,
       complete: 1,
       partial: 0,
       deferred: 0,
@@ -509,6 +550,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     const result = await service.syncWorkspace('workspace-1');
 
     expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+    expect(mtproto.getChannelInviteMembershipEvents).not.toHaveBeenCalled();
     expect(result.summary).toBe(
       'Checked invite links of 0/2 channels; 1 new links, 2 deferred by rate limit.',
     );
@@ -640,6 +682,32 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     );
   });
 
+  it('reports unattributed joins in the result and diagnostic log without URLs', async () => {
+    const { mtproto, membership, service } = setup([channel('channel-a')], []);
+    mtproto.getChannelInviteMembershipEvents.mockResolvedValue({
+      events: [], newestEventId: '7', truncated: false,
+      diagnostics: { pages: 2, events: 101, actions: { ChannelAdminLogEventActionParticipantJoinByRequest: 101 } },
+    });
+    membership.record.mockResolvedValue({ withoutLink: 1, shortened: 2, unknown: 3, saved: 4 });
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => {});
+    const result = await service.syncWorkspace('workspace-1');
+    expect(result.summary).toContain('1 without link');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ChannelAdminLogEventActionParticipantJoinByRequest'));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('https://');
+  });
+
+  it('does not log a successful empty journal read as a warning', async () => {
+    const { mtproto, membership, service } = setup([channel('channel-a')], []);
+    mtproto.getChannelInviteMembershipEvents.mockResolvedValue({
+      events: [], newestEventId: null, truncated: false,
+      diagnostics: { pages: 1, events: 0, actions: {} },
+    });
+    membership.record.mockResolvedValue({ withoutLink: 0, shortened: 0, unknown: 0, saved: 0 });
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => {});
+    await service.syncWorkspace('workspace-1');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('does not move the saved position when the read was cut short, and records what it read', async () => {
     const { prisma, mtproto, membership, service } = setup(
       [channel('channel-a')],
@@ -657,6 +725,19 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         data: { inviteMembershipLastEventId: expect.anything() },
       }),
     );
+  });
+
+  it('continues reading other channels if a deleted channel rejects a membership write', async () => {
+    const { prisma, mtproto, membership, service } = setup([channel('channel-a'), channel('channel-b')], []);
+    mtproto.getChannelInviteMembershipEvents.mockResolvedValue({
+      events: [], newestEventId: '9', truncated: false,
+      diagnostics: { pages: 1, events: 0, actions: {} },
+    });
+    membership.record.mockRejectedValueOnce(new Error('foreign key constraint')).mockResolvedValueOnce({ withoutLink: 0, shortened: 0, unknown: 0, saved: 0 });
+    await service.syncWorkspace('workspace-1');
+    expect(membership.record).toHaveBeenCalledTimes(2);
+    expect(prisma.telegramChannel.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'channel-a', workspaceId: 'workspace-1' }, data: { inviteMembershipLastEventId: 9n } }));
+    expect(prisma.telegramChannel.updateMany).toHaveBeenCalledWith({ where: { id: 'channel-b', workspaceId: 'workspace-1' }, data: { inviteMembershipLastEventId: 9n } });
   });
 
   it('resumes after the saved position', async () => {

@@ -19,7 +19,7 @@ describe("bulk chat actions", () => {
 
   it("offers only the statuses a person sets, with no status as a way to unsort", () => {
     expect(crmBulkStatuses.map(({ key, manualStatus }) => [key, manualStatus])).toEqual([
-      ["VIP", "VIP"], ["VP", "VP"], ["LEADS", "LEADS"], ["UNCLASSIFIED", null], ["INTERESTED", "INTERESTED"], ["CLOSED", "CLOSED"], ["HUMAN_REVIEW", "HUMAN_REVIEW"],
+      ["VP", "VP"], ["LEADS", "LEADS"], ["UNCLASSIFIED", null], ["INTERESTED", "INTERESTED"], ["CLOSED", "CLOSED"], ["HUMAN_REVIEW", "HUMAN_REVIEW"],
     ]);
   });
 
@@ -27,10 +27,10 @@ describe("bulk chat actions", () => {
     const setStatus = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockResolvedValue({} as never);
     await bulkArchive(true)(chat("a"));
     await bulkArchive(false)(chat("b"));
-    await bulkStatus("VIP")(chat("c"));
+    await bulkStatus("VP")(chat("c"));
     await bulkStatus(null)(chat("d"));
     expect(vi.mocked(setCrmConversationArchive).mock.calls).toEqual([["a", true], ["b", false]]);
-    expect(setStatus.mock.calls).toEqual([["c", { manualStatus: "VIP" }], ["d", { manualStatus: null }]]);
+    expect(setStatus.mock.calls).toEqual([["c", { manualStatus: "VP" }], ["d", { manualStatus: null }]]);
   });
 
   it("adds a tag on the server instead of rewriting the tags the list remembered", async () => {

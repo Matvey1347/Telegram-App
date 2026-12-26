@@ -1,14 +1,18 @@
 "use client";
 
 import { Fragment, useMemo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { LoaderCircle, RotateCcw } from "lucide-react";
 import { Button, ErrorState } from "@/components/ui/primitives";
 import colors from "./telegram-chat-colors.module.css";
 import { MessageBubble } from "./message-bubble";
 import type { ChatCapabilities, ChatMessage, ChatMessageActions } from "./types";
+import { useOlderOnScroll } from "./use-older-on-scroll";
 
 function defaultDayLabel(day: Date) {
   return day.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 }
+
+const olderChip = "pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-xs text-neutral-300 shadow-md";
 
 export function ChatThread({
   header,
@@ -27,6 +31,7 @@ export function ChatThread({
   onLoadOlder,
   hasOlder = false,
   loadingOlder = false,
+  olderOnScroll,
   emptyText = "No messages yet.",
   threadId,
   onNearBottomChange,
@@ -47,6 +52,8 @@ export function ChatThread({
   onLoadOlder?: () => void;
   hasOlder?: boolean;
   loadingOlder?: boolean;
+  /** Older messages load as the reader scrolls up, instead of the button above the thread. */
+  olderOnScroll?: { pending: boolean; failed: boolean; label: string; loadingLabel: string; failedLabel: string; retryLabel: string };
   emptyText?: string;
   threadId?: string;
   onNearBottomChange?: (nearBottom: boolean, visibleMessageIds: string[]) => void;
@@ -55,6 +62,15 @@ export function ChatThread({
   const [activeActionsId, setActiveActionsId] = useState<string | null>(null);
   const nearBottomRef = useRef(true);
   const reportedNearBottomRef = useRef<string | undefined>(undefined);
+  const older = useOlderOnScroll({ enabled: Boolean(olderOnScroll && onLoadOlder), element: scrollRef, hasOlder,
+    busy: loadingOlder, failed: Boolean(olderOnScroll?.failed), onLoad: onLoadOlder, messages, threadId });
+  const { addedAbove, release: releaseScroll } = older;
+  const askOlder = () => {
+    // The pressed button gives way to the loader, so the keyboard stays in the thread.
+    scrollRef.current?.focus({ preventScroll: true });
+    onLoadOlder?.();
+  };
+  const automatic = Boolean(olderOnScroll);
   const reportNearBottom = useCallback((nearBottom: boolean, element: HTMLDivElement | null) => {
     nearBottomRef.current = nearBottom;
     if (!onNearBottomChange) return;
@@ -109,12 +125,12 @@ export function ChatThread({
     const changedThread = previous.threadId !== threadId;
     if (changedThread || !previous.lastId || (previous.lastId !== last.id && (nearBottomRef.current || last.direction === "outgoing"))) {
       element.scrollTop = element.scrollHeight;
-    } else if (previous.firstId !== firstId && previous.lastId === last.id) {
-      element.scrollTop += Math.max(0, element.scrollHeight - previous.height);
+    } else if (previous.firstId !== firstId && (automatic || previous.lastId === last.id)) {
+      element.scrollTop += automatic ? addedAbove() : Math.max(0, element.scrollHeight - previous.height);
     }
     previousRef.current = { threadId, firstId, lastId: last.id, height: element.scrollHeight };
     reportNearBottom(element.scrollHeight - element.scrollTop - element.clientHeight < 80, element);
-  }, [messages, threadId, reportNearBottom]);
+  }, [messages, threadId, reportNearBottom, automatic, addedAbove]);
 
   const groups = useMemo(() => {
     const result: ChatMessage[][] = [];
@@ -135,18 +151,28 @@ export function ChatThread({
       {header ? <header className={`shrink-0 border-b px-3 py-2 md:px-4 ${presentation === "telegram" ? colors.chrome : "border-neutral-800 bg-neutral-900/95"}`}>{header}</header> : null}
       <div className={`relative flex min-h-0 flex-1 flex-col ${presentation === "telegram" ? colors.wallpaper : ""}`}>
       {historyOverlay ? <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3">{historyOverlay}</div> : null}
+      {olderOnScroll && hasOlder ? <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3">
+        {olderOnScroll.pending ? <span role="status" className={olderChip}><LoaderCircle size={14} aria-hidden className="animate-spin" />{olderOnScroll.loadingLabel}</span>
+          : olderOnScroll.failed ? <span role="alert" className={olderChip}>{olderOnScroll.failedLabel}
+            <button type="button" className="inline-flex min-h-11 lg:min-h-8 items-center gap-1 font-medium text-blue-300" disabled={loadingOlder} onClick={askOlder}><RotateCcw size={14} aria-hidden />{olderOnScroll.retryLabel}</button>
+          </span>
+          // Nothing to scroll: the wheel and a swipe still work, the keyboard gets a button that shows itself on focus.
+          : older.short ? <button type="button" className={`${olderChip} min-h-8 sr-only focus:not-sr-only focus:!px-3`} disabled={loadingOlder} onClick={askOlder}>{olderOnScroll.label}</button> : null}
+      </div> : null}
       <div
         ref={scrollRef}
         role="region"
         aria-label="Message history"
         tabIndex={0}
+        {...older.handlers}
         onScroll={(event) => {
+          older.handlers?.onScroll();
           const element = event.currentTarget;
           reportNearBottom(element.scrollHeight - element.scrollTop - element.clientHeight < 80, element);
         }}
         className="app-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-4 md:px-5"
       >
-        {hasOlder && onLoadOlder ? <div className="mb-4 text-center"><Button variant="secondary" disabled={loadingOlder} onClick={onLoadOlder}>{loadingOlder ? "Loading…" : "Load older messages"}</Button></div> : null}
+        {!olderOnScroll && hasOlder && onLoadOlder ? <div className="mb-4 text-center"><Button variant="secondary" disabled={loadingOlder} onClick={onLoadOlder}>{loadingOlder ? "Loading…" : "Load older messages"}</Button></div> : null}
         {loading && !messages.length ? <p role="status" className="py-12 text-center text-sm text-neutral-400">Loading messages…</p> : null}
         {error && <ErrorState text="Messages could not be loaded." onRetry={onRetry} />}
         {!loading && !error && !messages.length ? <p role="status" className="py-12 text-center text-sm text-neutral-400">{emptyText}</p> : null}
@@ -165,7 +191,7 @@ export function ChatThread({
                 capabilities={capabilities}
                 actions={{ ...actions, onJumpToReply: (id) => {
                   const original = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []).find((item) => item.dataset.messageId === id);
-                  if (original) { original.scrollIntoView({ block: "center", behavior: "smooth" }); original.tabIndex = -1; original.focus({ preventScroll: true }); return true; }
+                  if (original) { releaseScroll(); original.scrollIntoView({ block: "center", behavior: "smooth" }); original.tabIndex = -1; original.focus({ preventScroll: true }); return true; }
                   if (!actions?.onJumpToReply) return false;
                   actions.onJumpToReply(id);
                   return true;
