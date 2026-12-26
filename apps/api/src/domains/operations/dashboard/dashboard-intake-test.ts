@@ -68,7 +68,7 @@ async function windowFor(
   prisma: PrismaService,
   workspaceId: string,
   channelId: string,
-  cohort: Array<{ leftAt: Date | null }>,
+  cohort: Array<{ joinedAt: Date; leftAt: Date | null }>,
   reachedAt: Date,
   length: number,
   now: Date,
@@ -85,7 +85,7 @@ async function windowFor(
     _count: { _all: true },
     _sum: { viewsCount: true, reactionsCount: true },
   });
-  // Channel-wide leave count: any member of any link, not only the cohort.
+  // Leaves among everyone who joined through the channel's recorded links, not only the cohort.
   const totalLeft = await prisma.telegramInviteLinkMember.count({
     where: {
       workspaceId,
@@ -93,15 +93,17 @@ async function windowFor(
       leftAt: { gte: reachedAt, lte: until },
     },
   });
-  const left = cohort.filter((m) => m.leftAt && m.leftAt <= until).length;
+  // Only members already admitted by the window end belong to the window.
+  const seen = cohort.filter((m) => m.joinedAt <= until);
+  const left = seen.filter((m) => m.leftAt && m.leftAt <= until).length;
   return {
     complete: end <= now,
     posts: posts._count._all,
     views: posts._sum.viewsCount,
     reactions: posts._sum.reactionsCount,
     left,
-    accepted: cohort.length,
-    remaining: cohort.length - left,
+    accepted: seen.length,
+    remaining: seen.length - left,
     totalLeft,
   };
 }

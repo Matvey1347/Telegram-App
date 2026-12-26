@@ -218,6 +218,41 @@ describe('readIntakeTest', () => {
   });
 });
 
+describe('window boundaries', () => {
+  it('counts only members admitted by the window end', async () => {
+    const db = {
+      telegramInviteLinkMember: {
+        count: jest.fn(() => Promise.resolve(0)),
+        findMany: jest.fn(() =>
+          Promise.resolve([
+            { joinedAt: at(0), leftAt: null },
+            { joinedAt: at(30), leftAt: at(40) },
+          ]),
+        ),
+      },
+      telegramPost: {
+        aggregate: jest.fn(() =>
+          Promise.resolve({
+            _count: { _all: 0 },
+            _sum: { viewsCount: null, reactionsCount: null },
+          }),
+        ),
+      },
+    } as never;
+    const r = await readIntakeTest(
+      db,
+      'w',
+      [{ id: 'a', title: 'Прийом дня' }],
+      [DEFAULT_INTAKE_CHANNELS[0]],
+      at(24 * 20),
+    );
+    const c = r.channels[0];
+    expect(c.day1).toMatchObject({ accepted: 1, left: 0, remaining: 1 });
+    expect(c.day2).toMatchObject({ accepted: 2, left: 1, remaining: 1 });
+    expect(c.day3).toMatchObject({ accepted: 2, left: 1, remaining: 1 });
+  });
+});
+
 describe('explicit intake start', () => {
   it('prefers the query over the environment and ignores invalid values', () => {
     const prev = process.env.INTAKE_TEST_SINCE;
