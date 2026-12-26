@@ -63,6 +63,25 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
   );
 }
 
+/** Whether we can get the channel's links, and through whom; Telegram is not asked. */
+function ChannelAccess({ channel: { access, telegramChannelId } }: { channel: TelegramAdvertiserChannel }) {
+  const { t } = useLinkText();
+  const own = telegramChannelId ? t("crmClients.channels.own") : null;
+  // An API released earlier knows only whether the channel is ours.
+  if (!access && own) return <p className="text-xs text-neutral-500">{own}</p>;
+  const names = access?.through.map((item) => item.name ?? t("crmClients.channels.systemBot")).join(", ");
+  const [status, hint, tone] = access?.state === "links"
+    ? [t("crmClients.channels.accessLinks"), t("crmClients.channels.accessThrough", { names: names ?? "" }), "text-emerald-300"]
+    : access?.state === "none"
+      ? [t("crmClients.channels.accessNone"), t("crmClients.channels.accessNoneHint"), "text-amber-200"]
+      : [t("crmClients.channels.accessUnknown"), t("crmClients.channels.accessUnknownHint"), "text-neutral-300"];
+  return (
+    <p className="break-words text-xs text-neutral-500">
+      <span className={tone}>{status}</span> · {hint}{own ? ` · ${own}` : null}
+    </p>
+  );
+}
+
 export function ClientChannelCard({ channel, canEdit, archived }: { channel: TelegramAdvertiserChannel; canEdit: boolean; archived: boolean }) {
   const { t } = useLinkText();
   const { id, advertiserId } = channel;
@@ -90,9 +109,7 @@ export function ClientChannelCard({ channel, canEdit, archived }: { channel: Tel
               <Button type="button" variant="secondary" onClick={() => setTitle(null)}>{t("crmClients.links.cancel")}</Button>
             </form>
           )}
-          <p className="text-xs text-neutral-500">
-            {t(channel.telegramChannelId ? "crmClients.channels.own" : "crmClients.channels.accessUnknown")}
-          </p>
+          <ChannelAccess channel={channel} />
           <LinkUsage lastUsedAt={channel.lastUsedAt} plannedAt={channel.plannedAt} />
         </div>
         {canEdit && !archived && title === null ? (
