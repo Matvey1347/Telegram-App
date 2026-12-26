@@ -27,6 +27,7 @@ import {
 } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useCrmContactPages } from "./use-crm-contact-pages";
 import { useCrmTagCreation } from "./crm-tag-creation";
 import { crmPermissions } from "./crm-permissions";
 import {
@@ -192,20 +193,7 @@ export function CrmContactList({
     }),
     [deferredSearch, displayCurrency, segment, tagIds],
   );
-  const query = useQuery({
-    queryKey: telegramCrmKeys.contactList(params),
-    queryFn: async ({ signal }) => {
-      const first = await telegramCrmApi.listContacts(params, signal);
-      const contacts = new Map(first.items.map((contact) => [contact.id, contact]));
-      for (let page = 2; page <= first.pagination.totalPages; page += 1) {
-        const next = await telegramCrmApi.listContacts({ ...params, page }, signal);
-        for (const contact of next.items) contacts.set(contact.id, contact);
-        if (page >= next.pagination.totalPages) break;
-      }
-      return { ...first, items: [...contacts.values()] };
-    },
-    staleTime: 60_000,
-  });
+  const query = useCrmContactPages(params);
   // Warm this tiny catalog while the list is visible. The Tags modal can then
   // open from the card's already-loaded tags without a loading screen.
   useQuery({
@@ -222,11 +210,8 @@ export function CrmContactList({
     }
     return result;
   }, [chatPreviews, openChatIds, query.data?.items]);
-  // Keep previous data for pagination, but make a tag-filter transition
-  // explicit: old cards must not look like they match the newly chosen tag.
-  const showContactsSkeleton =
-    query.isLoading ||
-    ((tagIds.length > 0 || segment !== "ALL") && query.isFetching);
+  // Old cards must not look like they match the newly chosen tag or group.
+  const showContactsSkeleton = query.isLoading || ((tagIds.length > 0 || segment !== "ALL") && query.isPlaceholderData);
   const downloadExport = async () => {
     if (exporting) return;
     setExporting(true);
@@ -350,14 +335,16 @@ export function CrmContactList({
         </div>
       )}
       {exportError ? <p className="mb-3 text-sm text-rose-300">{exportError}</p> : null}
+      {query.loadingPages ? <p role="status">{t("crmClients.list.loadingMore")}</p> : null}
+      {query.pagesError ? <ErrorState text={t("crmClients.list.failed")} onRetry={() => void query.retryPages()} /> : null}
       {showContactsSkeleton ? <CrmContactsSkeleton count={12} /> : null}
       {query.error && !query.data && <ErrorState text={t("crmClients.list.failed")} onRetry={() => void query.refetch()} />}
       {!showContactsSkeleton && !query.error && !query.data?.items.length ? (
         <EmptyState text={t("crmClients.list.empty")} />
       ) : null}
       {!showContactsSkeleton && query.data?.items.length ? (
-        <div aria-label={t("crmClients.list.label")}>
-          <CrmStatusBoard view={view} contacts={query.data.items} canSend={permissions.canSendManual} renderCard={(contact, moveStatus) => {
+        <div aria-label={t("crmClients.list.label")} aria-busy={query.loadingPages}>
+          <CrmStatusBoard incomplete={query.loadingPages || Boolean(query.pagesError)} view={view} contacts={query.data.items} canSend={permissions.canSendManual} renderCard={(contact, moveStatus) => {
               const canEdit =
                 !contact.isUnassignedClient &&
                 (permissions.canEditAll ||
