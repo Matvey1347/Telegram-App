@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
@@ -24,6 +20,12 @@ import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
+import {
+  loadBatchDependants,
+  orderByDependants,
+  remainingDependants,
+} from './telegram-managed-post-batch-links';
+import { prepareBatchScheduleLinks } from './telegram-managed-post-batch-schedule-links';
 import {
   postGroupNotFound,
   telegramPostsBadRequest,
@@ -222,16 +224,41 @@ export class TelegramManagedPostGroupBulkService {
         'TELEGRAM_POST_INVALID_SCHEDULE',
         'Post group is empty',
       );
+    const dependants = await loadBatchDependants(
+      this.prisma,
+      workspaceId,
+      group.posts.map((post) => post.id),
+    );
+    const byId = new Map(group.posts.map((post) => [post.id, post]));
+    const orderedPosts = orderByDependants(
+      group.posts.map((post) => post.id),
+      dependants,
+    ).map((id) => byId.get(id)!);
+    const completed = new Set<string>();
     const total = group.posts.length;
     const results: BulkActionResultItem[] = [];
 
-    for (const [offset, post] of group.posts.entries()) {
+    for (const [offset, post] of orderedPosts.entries()) {
       const index = offset + 1;
       const previousStatus = post.status;
       if (previousStatus === TelegramManagedPostStatus.DRAFT) {
         await this.appendBulkResult(
           results,
           this.skippedBulkItem(post, index, total, 'already a draft'),
+          onProgress,
+        );
+        continue;
+      }
+      const links = remainingDependants(post.id, dependants, completed);
+      if (links.length) {
+        await this.appendBulkResult(
+          results,
+          this.skippedBulkItem(
+            post,
+            index,
+            total,
+            `Scheduled posts link to this post: ${links.map(({ title, id }) => `"${title}" (${id})`).join(', ')}.`,
+          ),
           onProgress,
         );
         continue;
@@ -276,6 +303,7 @@ export class TelegramManagedPostGroupBulkService {
             lastError: null,
           },
         });
+        completed.add(post.id);
         await this.appendBulkResult(
           results,
           {
@@ -384,8 +412,25 @@ export class TelegramManagedPostGroupBulkService {
     const total = group.posts.length;
     const results: BulkActionResultItem[] = [];
 
-    for (const [offset, post] of group.posts.entries()) {
-      const index = offset + 1;
+    const batch = await prepareBatchScheduleLinks(
+      this.prisma,
+      workspaceId,
+      selectedPosts,
+      selectedPosts.map((post) => ({
+        postId: post.id,
+        scheduledAt: scheduleByPostId.get(post.id)!,
+      })),
+    );
+    const byId = new Map(
+      group.posts.map((post, index) => [post.id, { post, index: index + 1 }]),
+    );
+    const ordered = [
+      ...batch.ordered.map(({ postId }) => byId.get(postId)!),
+      ...group.posts.flatMap((post, index) =>
+        scheduleByPostId.has(post.id) ? [] : [{ post, index: index + 1 }],
+      ),
+    ];
+    for (const { post, index } of ordered) {
       const scheduledAt = scheduleByPostId.get(post.id);
       if (!scheduledAt) {
         const reason =
@@ -400,6 +445,7 @@ export class TelegramManagedPostGroupBulkService {
       }
       const previousStatus = post.status;
       try {
+        batch.validate(post, scheduledAt);
         const scheduled =
           await this.telegramManagedPostPublicationService.publishManagedPost(
             workspaceId,
@@ -411,6 +457,7 @@ export class TelegramManagedPostGroupBulkService {
               : 'IMAGES_THEN_TEXT',
             userId,
           );
+        batch.markScheduled(post, scheduled);
         await this.appendBulkResult(
           results,
           {

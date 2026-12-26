@@ -21,6 +21,10 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
 import { verifyMissingNativeDraft } from './telegram-managed-post-missing-draft';
 import { rollbackDeletionWhere } from './telegram-managed-post-rollback-deletion';
+import {
+  loadBatchDependants,
+  orderByDependants,
+} from './telegram-managed-post-batch-links';
 import { assertNoScheduledLinkDependants } from './telegram-managed-post-link-guard';
 import {
   nonBatchPost,
@@ -341,7 +345,17 @@ export class TelegramManagedPostMoveService {
       );
     }
     const originalChannelId = group.telegramChannelId;
-
+    const ids = group.posts.map((post) => post.id);
+    const selected = new Set(ids);
+    const dependants = await loadBatchDependants(this.prisma, workspaceId, ids);
+    const outside = [...dependants.values()]
+      .flat()
+      .filter((post) => !selected.has(post.id));
+    if (outside.length)
+      throw new ConflictException(
+        `Scheduled posts link to this group: ${outside.map(({ title, id }) => `"${title}" (${id})`).join(', ')}.`,
+      );
+    const ordered = orderByDependants(ids, dependants);
     const rawResults: Array<{
       postId: string;
       title: string;
@@ -352,27 +366,14 @@ export class TelegramManagedPostMoveService {
       error?: string;
     }> = [];
     const movedPostIds: string[] = [];
-    for (const [index, post] of group.posts.entries()) {
-      const moved = await this.moveManagedPostInternal(
-        workspaceId,
-        post.id,
-        targetChannel.id,
-        true,
-        userId,
-      );
-      rawResults.push(moved.result);
-      await onProgress?.(
-        this.moveBulkResultItem(moved.result, index + 1, group.posts.length),
-        index + 1,
-        group.posts.length,
-      );
-      if (moved.result.success) {
-        movedPostIds.push(post.id);
-        continue;
-      }
-
-      const rollbackFailures: string[] = [];
-      for (const movedPostId of movedPostIds.reverse()) {
+    const rollback = async (
+      moveError: string,
+      uncertainPostId?: string,
+    ): Promise<never> => {
+      const rollbackFailures: string[] = uncertainPostId
+        ? [`${uncertainPostId}: move state could not be verified`]
+        : [];
+      for (const movedPostId of [...movedPostIds].reverse()) {
         try {
           const rolledBack = await this.moveManagedPostInternal(
             workspaceId,
@@ -381,28 +382,65 @@ export class TelegramManagedPostMoveService {
             true,
             userId,
           );
-          if (!rolledBack.result.success) {
+          if (!rolledBack.result.success)
             rollbackFailures.push(
               `${rolledBack.result.title}: ${rolledBack.result.error || 'rollback failed'}`,
             );
-          }
         } catch (error) {
           rollbackFailures.push(
             `${movedPostId}: ${error instanceof Error ? error.message : 'rollback failed'}`,
           );
         }
       }
-
-      const moveError = moved.result.error || 'Could not move post';
-      if (rollbackFailures.length) {
+      if (rollbackFailures.length)
         throw new InternalServerErrorException(
           `Could not move group. ${moveError}. Rollback also failed for: ${rollbackFailures.join('; ')}`,
         );
-      }
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_PUBLISH_FAILED',
         `Could not move group. ${moveError}. The group was left in the original channel.`,
       );
+    };
+    for (const [index, postId] of ordered.entries()) {
+      try {
+        const moved = await this.moveManagedPostInternal(
+          workspaceId,
+          postId,
+          targetChannel.id,
+          true,
+          userId,
+        );
+        if (moved.result.success) movedPostIds.push(postId);
+        rawResults.push(moved.result);
+        await onProgress?.(
+          this.moveBulkResultItem(moved.result, index + 1, group.posts.length),
+          index + 1,
+          group.posts.length,
+        );
+        if (!moved.result.success)
+          throw new Error(moved.result.error || 'Could not move post');
+      } catch (error) {
+        let uncertainPostId: string | undefined;
+        if (!movedPostIds.includes(postId)) {
+          try {
+            const current = await this.prisma.telegramManagedPost.findFirst({
+              where: { id: postId, workspaceId },
+              select: { telegramChannelId: true },
+            });
+            if (!current) uncertainPostId = postId;
+            else if (current.telegramChannelId === targetChannel.id)
+              movedPostIds.push(postId);
+            else if (current.telegramChannelId !== originalChannelId)
+              uncertainPostId = postId;
+          } catch {
+            uncertainPostId = postId;
+          }
+        }
+        await rollback(
+          error instanceof Error ? error.message : 'Could not move post',
+          uncertainPostId,
+        );
+      }
     }
     await this.prisma.postGroup.update({
       where: { id: group.id },
