@@ -32,6 +32,8 @@ export type TelegramAdvertiserChannel = {
   id: string;
   advertiserId: string;
   title: string;
+  leadUnitPrice?: string | null;
+  leadCurrency?: string | null;
   photoUrl: string | null;
   /** The same channel in our own list, when it is there. */
   telegramChannelId: string | null;
