@@ -296,6 +296,8 @@ export type TelegramAdSale = {
   settlementCurrency: string;
   reservedUntil: string | null;
   financeSkipped: boolean;
+  /** The account the money of an unpaid deal is expected on; it may be archived or gone. */
+  expectedAccountId?: string | null;
   sourceTaskId?: string | null;
   sourceAdvertiserActivityId?: string | null;
   createdByUserId: string | null;

@@ -70,6 +70,10 @@ export type TelegramAdSaleCheckoutRequest = {
   };
   /** Creates the reservation without a Finance payment or transaction. */
   financeSkipped?: boolean;
+  /** «Оплата будет позже»: the deal keeps its price and waits for the whole payment; no Finance transaction. */
+  paymentLater?: boolean;
+  /** Where the money of a deal paid later is expected; optional and changeable. */
+  expectedAccountId?: string | null;
   /** Required by paymentless checkout retries. */
   idempotencyKey?: string;
   /** The same request was not sent before, so a sale already recorded under its key is refused, not returned. */
