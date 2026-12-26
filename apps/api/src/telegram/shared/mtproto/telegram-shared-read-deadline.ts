@@ -2,9 +2,12 @@ import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 
 /** Bounds maintenance reads without aborting a pooled publishing connection. */
 const activeReads = new Set<string>();
-const floodWaits = new Map<string, { until: number; error: unknown }>();
+const floodWaits = new Map<string, { until: number; error: Error }>();
 
-export async function withSharedTelegramReadDeadline<TClient extends object, TResult>(input: {
+export async function withSharedTelegramReadDeadline<
+  TClient extends object,
+  TResult,
+>(input: {
   key: string;
   timeoutMs: number;
   label: string;
@@ -12,15 +15,17 @@ export async function withSharedTelegramReadDeadline<TClient extends object, TRe
   close(client: TClient): Promise<void>;
   run(client: TClient): Promise<TResult>;
 }): Promise<TResult> {
-  if (activeReads.has(input.key)) throw new Error(`${input.label} already in progress`);
+  if (activeReads.has(input.key))
+    throw new Error(`${input.label} already in progress`);
   const previousWait = floodWaits.get(input.key);
   if (previousWait && previousWait.until > Date.now()) throw previousWait.error;
   floodWaits.delete(input.key);
   activeReads.add(input.key);
   let expired = false;
-  let floodError: unknown;
+  let floodError: Error | undefined;
   let timer: NodeJS.Timeout | undefined;
-  const timeoutError = () => new Error(`${input.label} timed out after ${input.timeoutMs}ms`);
+  const timeoutError = () =>
+    new Error(`${input.label} timed out after ${input.timeoutMs}ms`);
   const operation = (async () => {
     let client: TClient | undefined;
     try {
@@ -38,8 +43,14 @@ export async function withSharedTelegramReadDeadline<TClient extends object, TRe
             return result.catch((error: unknown) => {
               const seconds = getTelegramFloodWaitSeconds(error);
               if (seconds) {
-                floodError = error;
-                floodWaits.set(input.key, { until: Date.now() + seconds * 1000, error });
+                floodError =
+                  error instanceof Error
+                    ? error
+                    : new Error(`FLOOD_WAIT_${seconds}`);
+                floodWaits.set(input.key, {
+                  until: Date.now() + seconds * 1000,
+                  error: floodError,
+                });
               }
               throw error;
             });
@@ -50,15 +61,21 @@ export async function withSharedTelegramReadDeadline<TClient extends object, TRe
       if (floodError) throw floodError;
       return result;
     } finally {
-      try { if (client) await input.close(client); }
-      finally { activeReads.delete(input.key); }
+      try {
+        if (client) await input.close(client);
+      } finally {
+        activeReads.delete(input.key);
+      }
     }
   })();
   try {
     return await Promise.race([
       operation,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => { expired = true; reject(timeoutError()); }, input.timeoutMs);
+        timer = setTimeout(() => {
+          expired = true;
+          reject(timeoutError());
+        }, input.timeoutMs);
         timer.unref?.();
       }),
     ]);
