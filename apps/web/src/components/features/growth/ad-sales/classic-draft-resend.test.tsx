@@ -206,6 +206,16 @@ it.each(["is lost", "is a refusal"])("keeps the key with the draft that was sent
   await waitFor(() => expect(local().map(draft => [draft.form.advertiserContact, draft.form.checkoutKey]).sort()).toEqual([["@other_sale", undefined], ["@sent_sale", answer === "is lost" ? key : undefined]]));
 });
 
+it.each(["refused", "recorded"])("leaves no draft of a form nobody answered when its sale is %s", async outcome => {
+  openTab("classic", true);
+  server.refuse = outcome === "refused";
+  await press("Create sale");
+  await waitFor(() => expect(checkout).toHaveBeenCalled());
+  if (server.refuse) expect(await screen.findAllByText("The slot is taken")).not.toHaveLength(0);
+  else await waitFor(() => expect(deals().size).toBe(1));
+  await waitFor(() => expect(local()).toEqual([]));
+});
+
 it("removes the draft and its copy when the sale is recorded", async () => {
   openTab("classic", true);
   await type("@newclient");
