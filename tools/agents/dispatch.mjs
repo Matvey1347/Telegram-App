@@ -35,15 +35,11 @@ export const criticalArgs = (task) => isCritical(task) ? ["--critical"] : [];
 // only for these classes; everything else closes after local acceptance and a smoke check.
 export const needsProdAcceptance = (task) =>
   /публикац|расписан|claim|клейм|транспорт|телеграм|telegram|(?:^|[^а-я])бот|mtproto|webhook|вебхук|миграц|бэкфил|backfill|деньг|валют|сделк|платеж|платёж|баланс|долг|деплой|deploy|railway|инфраструктур|cron|переменн|реклам|planning|schedul|payment|billing|invoice|интеграци|не воспроизвод/i.test(`${task.title ?? ""} ${task.body ?? ""}`);
-// Owner 2026-12-20: spend Codex limits harder. A retried task (attempts >= 1)
-// stays on Codex with a stronger model tier and a rewritten brief; only the
-// second retry goes to Claude.
+// Build retries use a stronger tier; verify stays standard, including retries.
 export const tierFor = (lane, task, critical = isCritical(task), attempts = 0) =>
   lane === "verify" ? "standard" : critical ? "critical" : attempts >= 1 ? "complex" : Number(task.estimate) <= 1 ? "quick" : "standard";
 
-// Owner 2026-12-20: Codex limits are much bigger than Claude's; only every
-// fourth non-critical first launch prefers Claude, a first retry stays on
-// Codex (stronger tier, see tierFor), the second retry goes to Claude.
+// The router ignores this preference for standard, including verify retries.
 // Owner 2026-12-22: the Claude weekly limit is doubled and resets by 25.12, so use it up first.
 export const CLAUDE_BURN_UNTIL = Date.parse("2026-12-25T00:00:00Z");
 export const preferFor = (index, critical, attempts = 0, now = Date.now(), pace = null) =>

@@ -66,9 +66,15 @@ test("launch passes options as separate CLI arguments only for an allowed pair",
 });
 
 test("review preserves provider separation and critical escalation", () => {
-  assert.equal(models({ tier: "review", author: "claude" })[0], "gpt-6.1-terra");
-  assert.equal(models({ tier: "review", author: "claude", critical: true })[0], "gpt-6.1-terra");
-  assert.equal(models({ tier: "review", author: "codex" })[0], "claude-opus-5-6");
+  for (const critical of [false, true]) {
+    const effort = critical ? "high" : "medium";
+    for (const author of ["claude", "codex"]) {
+      const terra = ["gpt-6.1-terra", `reasoningEffort=${effort}`];
+      const opus = ["claude-opus-5-6", `effort=${effort}`];
+      assert.deepEqual(routeCandidates({ tier: "review", author, critical }).map(({ model, option }) => [model, option]),
+        author === "claude" ? [terra, opus] : [opus, terra]);
+    }
+  }
 });
 
 test("Astra trial requires a live Pro quota and stays within the daily cap", () => {
