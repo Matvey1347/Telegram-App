@@ -272,4 +272,3 @@ test("Claude usage without a stable message identifier makes the reconciliation 
   assert.equal(reconciliation.models["claude-opus-5-5"].uncertain, true);
   assert.equal(reconciliation.uncertainTokens, 110);
 });
-
