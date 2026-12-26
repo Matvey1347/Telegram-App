@@ -318,6 +318,7 @@ export function siteSignature({ tasks, spend, merges = [] }) {
     totals(spend.unassignedDev),
     totals(spend.otherProjects),
     spend.reconciliationError ?? null,
+    spend.t3Period && [spend.t3Period.sinceDay, spend.t3Period.untilDay, cents(spend.t3Period.totalUsd)],
     spend.reconciliation && [spend.reconciliation.sinceDay, spend.reconciliation.untilDay,
       ...["tasksUsd", "coordinationUsd", "unassignedUsd", "otherUsd", "undatedUsd", "missingUsd", "excessUsd"].map((key) => cents(spend.reconciliation[key])),
       spend.reconciliation.incomplete, spend.reconciliation.uncertainTokens,

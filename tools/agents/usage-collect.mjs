@@ -631,6 +631,8 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   try { ledgerIncomplete ||= readdirSync(stateDir).some((name) => name.startsWith("usage-daily.quarantine-")); } catch {}
   ledgerIncomplete ||= Boolean(ledger?.incomplete);
   const t3Period = readT3Period(home);
+  const t3PeriodSummary = t3Period && { sinceDay: t3Period.sinceDay, untilDay: t3Period.untilDay, readAt: t3Period.readAt,
+    timeZone: t3Period.timeZone, totalUsd: t3Period.buckets.reduce((sum, bucket) => sum + (bucket.costUsd ?? 0), 0) };
   const dailyTimeZoneFinal = Boolean(ledger?.confirmed || t3Period);
   const timeZone = ledger?.confirmed ? ledger.timeZone : t3Period?.timeZone ?? ledger?.timeZone ?? base?.dailyTimeZone ?? "UTC";
   const rebucket = Boolean(ledger && !ledger.confirmed && t3Period && ledger.timeZone !== timeZone);
@@ -658,7 +660,7 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   const { perTask, coordination, otherProjects, unassignedDev, recent } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks });
   if (base?.dailySpend && (t3Period?.readAt === base.reconciliation?.readAt || (!t3Period && !base.reconciliation))) {
     return { ...base, at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads,
-      codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), dailyLedgerSkip: true };
+      codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), t3PeriodSummary, dailyLedgerSkip: true };
   }
   const prior = rebucket ? [] : base?.dailySpend ?? ledger?.rows ?? readUsageState(join(stateDir, basename(USAGE_FILE)))?.dailySpend ?? [];
   const retained = new Map(prior.filter((row) => Date.parse(row.kind === "undated" ? row.toDay : row.day) >= now - 121 * DAY_MS).map((row) => [`${row.session}\0${row.day}\0${row.model}`, row]));
@@ -686,7 +688,7 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   const currentTotals = totals(dailySpend), preliminaryTotals = totals(preliminary);
   const incomplete = [...preliminaryTotals].some(([key, tokens]) => (currentTotals.get(key) ?? 0) < tokens);
   const reconciliationError = ledgerIncomplete ? "История расходов неполна: повреждённые данные сохранены в карантине" : !t3Period ? "Нет сводки T3 за 90 дней" : t3Period.timeZone !== timeZone ? "Часовой пояс сводки T3 отличается от сохранённой истории" : incomplete ? "Предварительная история неполна: часть журналов не удалось пересчитать" : null;
-  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), dailySpend, observedSessions, dailyTimeZone: timeZone, dailyTimeZoneFinal, dailyLedgerWritable, dailyLedgerSkip: Boolean(base), ledgerIncomplete, reconciliationError, reconciliation: reconciliationError ? null : reconcileDaily(dailySpend, t3Period), perTask, coordination, otherProjects, unassignedDev, recent };
+  return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), t3PeriodSummary, dailySpend, observedSessions, dailyTimeZone: timeZone, dailyTimeZoneFinal, dailyLedgerWritable, dailyLedgerSkip: Boolean(base), ledgerIncomplete, reconciliationError, reconciliation: reconciliationError ? null : reconcileDaily(dailySpend, t3Period), perTask, coordination, otherProjects, unassignedDev, recent };
 }
 
 // A fresh read is opt-in per exact profile. A failed read is retained as an

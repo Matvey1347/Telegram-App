@@ -92,6 +92,16 @@ test("spend summary separates attributable and T3-only amounts and reports unkno
   assert.match(view, /unpriced-example[^]*70[^]*без цены/);
 });
 
+test("the 90-day T3 total remains visible when local reconciliation is unavailable", async () => {
+  const data = structuredClone(snapshot);
+  data.spend.reconciliation = null;
+  data.spend.reconciliationError = "История расходов неполна";
+  data.spend.t3Period = { sinceDay: "2026-09-14", untilDay: "2026-12-12", totalUsd: 42, readAt: "2026-12-12T12:00:00Z" };
+  const view = await render("#spend", "#view", "innerHTML", data);
+  assert.match(view, /Всего T3[^]*\$42/);
+  assert.match(view, /История расходов неполна/);
+});
+
 test("site and digest built from one snapshot show the same total and status counts", async () => {
   const { renderOwnerDigest } = await import("./digest-html.mjs");
   const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
