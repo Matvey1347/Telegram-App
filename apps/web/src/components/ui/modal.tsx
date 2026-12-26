@@ -41,6 +41,7 @@ export function Modal({
   open: boolean;
   onClose: () => void;
   title: ReactNode;
+  /** `null` leaves the icon out: the title already starts with a picture of its own. */
   titleIcon?: ReactNode;
   headerAction?: ReactNode;
   leadingHeaderAction?: ReactNode;
@@ -68,7 +69,7 @@ export function Modal({
     () => null,
   );
   const portalTarget = nativeContainer ?? detectedPortalTarget;
-  const resolvedTitleIcon = titleIcon ?? featureModalIconForTitle(title);
+  const resolvedTitleIcon = titleIcon === undefined ? featureModalIconForTitle(title) : titleIcon;
 
   // While an action is running the modal cannot be dismissed, so a save in
   // flight is never abandoned half way.
@@ -166,12 +167,14 @@ export function Modal({
                 {leadingHeaderAction}
               </fieldset>
             ) : null}
-            <span
-              data-modal-title-icon="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-800/70 bg-blue-950/40 text-blue-300"
-            >
-              {resolvedTitleIcon}
-            </span>
+            {resolvedTitleIcon === null ? null : (
+              <span
+                data-modal-title-icon="true"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-800/70 bg-blue-950/40 text-blue-300"
+              >
+                {resolvedTitleIcon}
+              </span>
+            )}
             <h3
               id={titleId}
               className={`min-w-0 flex-1 font-semibold leading-snug sm:text-xl ${compactTitle ? "truncate text-xs min-[340px]:text-sm" : "text-base"}`}
