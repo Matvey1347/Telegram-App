@@ -104,8 +104,23 @@ it("shows the linked post as before, and nothing about a post to a member who ca
   expect(screen.queryByRole("region", { name: "Пост" })).toBeNull();
 });
 
-it("still tells that one of several placements did not go out", () => {
-  open("ru", { ...deal, placements: [placement, { ...placement, id: "q", status: "MISSED" }] } as unknown as TelegramAdSale);
-  expect(review("Когда")).toHaveTextContent(/Сейчас\s*не вышло: 1/);
-  expect(review("Где")).not.toHaveTextContent(/забронировано|не вышло/);
+const posted = { managedPostId: "m", managedPost: { id: "m", title: "Пост", status: "SCHEDULED" } };
+const failed = { managedPostId: "f", managedPost: { id: "f", title: "Пост", status: "FAILED", lastError: "Forbidden" } };
+it.each([
+  ["a deal cancelled whole", [{ status: "CANCELLED" }, { status: "CANCELLED" }], "отменено: 2"],
+  ["a cancelled deal with one placement", [{ status: "CANCELLED" }], "отменено"],
+  ["one out and one waiting", [{ status: "PUBLISHED", publishedAt: "2030-03-01T10:00:00.000Z", telegramPostId: "t" }, posted], "опубликовано: 1, запланировано: 1"],
+  ["a refused post apart from a missed run", [failed, { status: "MISSED" }, {}], "публикация не удалась: 1, не вышло: 1"],
+  ["only the refused post when the rest is booked", [failed, {}], "публикация не удалась: 1"],
+])("tells the states of %s", (_, placements, told) => {
+  open("ru", { ...deal, placements: placements.map((state, i) => ({ ...placement, id: `p${i}`, ...state })) } as unknown as TelegramAdSale);
+  const rows = [...review("Когда").children].map((row) => row.textContent);
+  expect(rows).toContain(`Сейчас${told}`);
+  expect(read()).not.toContain("забронировано");
+});
+
+it("has no «Сейчас» while every one of several placements is only booked", () => {
+  open("ru", { ...deal, placements: [placement, { ...placement, id: "q" }] } as unknown as TelegramAdSale);
+  expect(review("Когда")).toHaveTextContent("Выход");
+  expect(review("Когда")).not.toHaveTextContent("Сейчас");
 });

@@ -30,7 +30,8 @@ export function groupDeals(sales: TelegramAdSaleListItem[], now: number) {
 
 const isDeleted = (placement: Placement) =>
   Boolean(placement.deletedAt) || placement.managedPost?.telegramRemoteStatus === "AUTO_DELETED";
-const hasFailed = (placement: Placement) =>
+/** Telegram or the server refused the post; a run that was simply missed has no error. */
+export const hasFailed = (placement: Placement) =>
   !placement.publishedAt && Boolean(placement.managedPost?.status === "FAILED" || placement.managedPost?.lastError);
 
 /** The run the line is about: today's one for a deal under "Today", else the first. */
