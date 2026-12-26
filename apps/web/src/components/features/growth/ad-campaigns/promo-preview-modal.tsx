@@ -1,6 +1,6 @@
 "use client";
 
-import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
+import { PromotionPostEntry } from "./promotion-post-entry";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Modal } from "@/components/ui/primitives";
 import type { Promo } from "@/lib/api";
@@ -96,10 +96,12 @@ export function PromoPreviewModal({
     >
       {promo ? (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(260px,0.75fr)_minmax(0,1.25fr)]">
-          <TelegramPostPreview
+          <PromotionPostEntry
+            mode="preview"
+            compact={false}
             channelTitle={promo.telegramChannel?.title || "Telegram channel"}
             channelPhotoUrl={promo.telegramChannel?.photoUrl}
-            {...promoPreviewPost(promo)}
+            draft={promoPreviewPost(promo)}
           />
           <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/25 p-4">
             <div className="flex items-start gap-3">

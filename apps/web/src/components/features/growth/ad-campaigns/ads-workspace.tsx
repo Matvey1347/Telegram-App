@@ -551,7 +551,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       />
       <PromoFormModal
         open={promoFormOpen}
-        title={editingPromo ? "Edit Promo" : "Create Promo"}
+        title={t(editingPromo ? "ads.promo_edit_title" : "ads.promo_create_title")}
         initial={editingPromo ?? undefined}
         defaultIsClient={promoTab === "client"}
         defaultIsLeads={promoTab === "leads"}
