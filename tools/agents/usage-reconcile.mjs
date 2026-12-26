@@ -71,6 +71,7 @@ export function reconcileDaily(rows, t3) {
     result.missingUsd += row.missingUsd;
     result.excessUsd += row.excessUsd;
   }
+  result.t3TotalUsd = Object.values(models).reduce((sum, row) => sum + (row.t3Usd ?? 0), 0);
   result.totalUsd = result.tasksUsd + result.coordinationUsd + result.unassignedUsd + result.otherUsd + result.undatedUsd + result.missingUsd;
   return result;
 }
