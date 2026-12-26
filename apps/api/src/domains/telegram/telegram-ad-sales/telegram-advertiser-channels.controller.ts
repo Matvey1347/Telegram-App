@@ -98,7 +98,13 @@ export class TelegramAdvertiserChannelsController {
     @Body() dto: UpdateChannelLeadPriceDto,
   ) {
     await this.authorization.requireEditContact(user.sub, id);
-    return this.channels.setLeadPrice(user.sub, id, channelId, dto.price, dto.currency);
+    return this.channels.setLeadPrice(
+      user.sub,
+      id,
+      channelId,
+      dto.price,
+      dto.currency,
+    );
   }
 
   @Post(':channelId/restore')

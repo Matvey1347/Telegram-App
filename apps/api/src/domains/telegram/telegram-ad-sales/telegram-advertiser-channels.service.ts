@@ -207,12 +207,33 @@ export class TelegramAdvertiserChannelsService {
     return this.write(userId, advertiserId, id, { title: channelTitle(name) });
   }
 
-  async setLeadPrice(userId: string, advertiserId: string, id: string, price: string | null, currency: string | null) {
-    if (price === null && currency === null) return this.write(userId, advertiserId, id, { leadUnitPrice: null, leadCurrency: null });
-    if (!price || !currency || !/^[A-Z]{3}$/.test(currency) || !/^\d{1,13}(?:\.\d{1,2})?$/.test(price) || new Prisma.Decimal(price).lte(0)) {
-      throw new UnprocessableEntityException('Enter a positive price and currency');
+  async setLeadPrice(
+    userId: string,
+    advertiserId: string,
+    id: string,
+    price: string | null,
+    currency: string | null,
+  ) {
+    if (price === null && currency === null)
+      return this.write(userId, advertiserId, id, {
+        leadUnitPrice: null,
+        leadCurrency: null,
+      });
+    if (
+      !price ||
+      !currency ||
+      !/^[A-Z]{3}$/.test(currency) ||
+      !/^\d{1,13}(?:\.\d{1,2})?$/.test(price) ||
+      new Prisma.Decimal(price).lte(0)
+    ) {
+      throw new UnprocessableEntityException(
+        'Enter a positive price and currency',
+      );
     }
-    return this.write(userId, advertiserId, id, { leadUnitPrice: new Prisma.Decimal(price), leadCurrency: currency });
+    return this.write(userId, advertiserId, id, {
+      leadUnitPrice: new Prisma.Decimal(price),
+      leadCurrency: currency,
+    });
   }
 
   async setArchived(

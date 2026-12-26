@@ -2,7 +2,7 @@
 
 import { FileClock } from "lucide-react";
 import Link from "@/components/navigation/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { forgetOwnPostImports } from "@/hooks/telegram-post-import-poll-coordinator";
 import { withBotPost } from "@/components/features/telegram/post-choice/post-value";
@@ -105,12 +105,14 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     queryKey: [...clientChannelsKey(sale.selectedAdvertiserId ?? ""), false],
     queryFn: () => telegramAdSalesApi.listAdvertiserChannels(sale.selectedAdvertiserId!, false),
     enabled: suggests && sale.leads && Boolean(sale.selectedAdvertiserId),
+    placeholderData: undefined,
   });
+  const channelRows = sale.selectedAdvertiserId && !clientChannels.isPlaceholderData ? clientChannels.data : undefined;
   const clientChoice = sale.clientLink?.advertiserId === sale.selectedAdvertiserId ? sale.clientLink : null;
   const chosenIds = clientChoice ? (sale.placements.length ? sale.placements.map(placement => placementLinkId(clientChoice, sale.selectedAdvertiserId, placement.key, sale.placements.length)) : [clientChoice.linkId]).filter(Boolean) : [];
-  const chosenChannels = new Set(chosenIds.map(id => clientChannels.data?.find(channel => channel.links.some(link => link.id === id))?.id ?? "missing"));
+  const chosenChannels = new Set(chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? "missing"));
   const selectedClientChannelId = chosenChannels.size === 1 ? [...chosenChannels][0] : chosenChannels.size > 1 ? "missing" : undefined;
-  const channelPrices = clientChannels.data?.map(channel => ({ id: channel.id, leadUnitPrice: channel.leadUnitPrice ?? null, leadCurrency: channel.leadCurrency ?? null }));
+  const channelPrices = useMemo(() => channelRows?.map(channel => ({ id: channel.id, leadUnitPrice: channel.leadUnitPrice ?? null, leadCurrency: channel.leadCurrency ?? null })), [channelRows]);
   useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled: suggests && sale.leads && !locked && !held });
   const times = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates: saleDays(sale), timezone, enabled: suggests });
   useSuggestedTime({ sale, times, enabled: suggests && !locked && !held });

@@ -56,7 +56,8 @@ describe("Ad Sale draft normalization", () => {
   });
 
   it("keeps whether a lead price came from a client channel in a draft", () => {
-    expect(normalizeAdSaleModalDraft({ ...baseDraft, leadPrice: "5", leadPriceSource: "channel" })).toMatchObject({ leadPriceSource: "channel" });
+    expect(normalizeAdSaleModalDraft({ ...baseDraft, leadPrice: "5", leadPriceSource: "channel", leadPriceAdvertiserId: "client" }))
+      .toMatchObject({ leadPriceSource: "channel", leadPriceAdvertiserId: "client" });
   });
 
   it.each([

@@ -50,7 +50,11 @@ export class UpdateTelegramAdvertiserChannelDto {
 
 export class UpdateChannelLeadPriceDto {
   @ValidateIf((dto: UpdateChannelLeadPriceDto) => dto.price !== null)
-  @IsString() @MaxLength(25) price!: string | null;
+  @IsString()
+  @MaxLength(25)
+  price!: string | null;
   @ValidateIf((dto: UpdateChannelLeadPriceDto) => dto.currency !== null)
-  @IsString() @MaxLength(3) currency!: string | null;
+  @IsString()
+  @MaxLength(3)
+  currency!: string | null;
 }

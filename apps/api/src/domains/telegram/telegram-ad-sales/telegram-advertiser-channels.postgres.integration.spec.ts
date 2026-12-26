@@ -137,12 +137,29 @@ function browserAnswer(error: unknown): unknown {
   it('does not reprice a created deal when the client channel price changes', async () => {
     const advertiserId = await client();
     const channel = await add(advertiserId, 'Leads', 't.me/+LeadPrice');
-    await channels.setLeadPrice('user', advertiserId, channel.id, '12.5', 'UAH');
-    const sale = await db.telegramAdSale.create({ data: { workspaceId, advertiserId,
-      advertiserName: 'Synthetic client', settlementCurrency: 'UAH', status: 'CONFIRMED',
-      dealKind: 'LEADS', leadUnitPrice: '12.5', leadCount: 2 } });
+    await channels.setLeadPrice(
+      'user',
+      advertiserId,
+      channel.id,
+      '12.5',
+      'UAH',
+    );
+    const sale = await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserId,
+        advertiserName: 'Synthetic client',
+        settlementCurrency: 'UAH',
+        status: 'CONFIRMED',
+        dealKind: 'LEADS',
+        leadUnitPrice: '12.5',
+        leadCount: 2,
+      },
+    });
     await channels.setLeadPrice('user', advertiserId, channel.id, '20', 'UAH');
-    const saved = await db.telegramAdSale.findUniqueOrThrow({ where: { id: sale.id } });
+    const saved = await db.telegramAdSale.findUniqueOrThrow({
+      where: { id: sale.id },
+    });
     expect(saved.leadUnitPrice?.toString()).toBe('12.5');
   });
 
@@ -212,7 +229,10 @@ function browserAnswer(error: unknown): unknown {
     await merge(source, target);
 
     const rows = await channels.list('user', target);
-    expect(rows.find((row) => row.id === chatKept.id)).toMatchObject({ leadUnitPrice: '12.5', leadCurrency: 'UAH' });
+    expect(rows.find((row) => row.id === chatKept.id)).toMatchObject({
+      leadUnitPrice: '12.5',
+      leadCurrency: 'UAH',
+    });
     expect(
       rows
         .map((row) => [row.title, row.links.map((link) => link.url).sort()])

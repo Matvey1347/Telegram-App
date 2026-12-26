@@ -41,7 +41,8 @@ export async function moveClientChannels(
       telegramChannelId: twin.telegramChannelId ?? row.telegramChannelId,
       photoUrl: twin.photoUrl ?? row.photoUrl,
       leadUnitPrice: twin.leadUnitPrice ?? row.leadUnitPrice,
-      leadCurrency: twin.leadUnitPrice === null ? row.leadCurrency : twin.leadCurrency,
+      leadCurrency:
+        twin.leadUnitPrice === null ? row.leadCurrency : twin.leadCurrency,
       archivedAt: row.archivedAt ? twin.archivedAt : null,
     };
     await tx.telegramAdvertiserChannel.update({

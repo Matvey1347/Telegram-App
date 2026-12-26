@@ -8,6 +8,7 @@ import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt, markAdSaleCheckou
 import { saveAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { ApiStreamError } from "@/lib/http/api-progress";
 import { AppearanceProvider } from "@/providers/appearance-provider";
+import { createAppQueryClient } from "@/providers/query-provider";
 import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { adFormatRequest } from "../../ad-format-choice";
 import { renderWithI18n, TestI18nProvider } from "@/test/render-with-i18n";
@@ -41,7 +42,7 @@ const product = (id: string, name: string, price: string) =>
   ({ id, name, currency: "UAH", defaultPricingMode: "CPM", defaultCpm: "100", minimumPrice: price, estimatedViews: 100, estimatedPrice: price });
 const products = { "channel-1": [product("a-24", "1/24", "100"), product("a-48", "1/48", "150")], "channel-2": [product("b-24", "1/24", "300")] };
 
-function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "v2", newAddress = false) {
+function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "v2", newAddress = false, clientOverride?: QueryClient) {
   const props: Props = {
     open: true, onClose: vi.fn(),
     accounts: [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }, { id: "account-2", name: "Cash", currency: "UAH", isActive: true }] as never,
@@ -55,7 +56,7 @@ function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "
     }) })) as never,
     onSearchAdvertisers: vi.fn().mockResolvedValue([]), onSubmit: vi.fn().mockResolvedValue({ sale: {} }), ...overrides,
   };
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = clientOverride ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (more: Partial<Props> = {}) => <AppearanceProvider initialAppearance={{ design, theme: "light" }}><NewDesignNavigation active={newAddress}><QueryClientProvider client={client}><AdSaleModal {...props} {...more} /></QueryClientProvider></NewDesignNavigation></AppearanceProvider>;
   const view = renderWithI18n(tree());
   return { ...view, props, client, change: (more: Partial<Props>) => view.rerender(tree(more)) };
@@ -381,6 +382,57 @@ it("updates the automatic price on review when the client is changed there", asy
   await next("Done"); await question("Review");
   await next("Record the sale");
   await waitFor(() => expect(vi.mocked(props.onSubmit).mock.calls[0]?.[0]).toMatchObject({ advertiserId: "older", leadUnitPrice: 20 }));
+});
+
+it("does not submit the previous client's price while the next client's channels are loading or fail", async () => {
+  let fail: (reason: Error) => void = () => undefined;
+  api.listAdvertiserChannels.mockImplementation((id: string) => id === "latest"
+    ? Promise.resolve([{ id: "a", leadUnitPrice: "10", leadCurrency: "UAH", links: [] }])
+    : new Promise((_, reject) => { fail = reject; }));
+  const user = userEvent.setup(), queryClient = createAppQueryClient();
+  queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
+  const { props } = renderSale({ initialChannelId: "channel-1" }, "v2", false, queryClient);
+  const recent = await screen.findByRole("region", { name: "Recent buyers" });
+  await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("10"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "2" } });
+  await next(); await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Add later/ }));
+  await next(); await question("Review");
+  await user.click(button("Edit Client")); vi.advanceTimersByTime(400);
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Older/ }));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Client" })).toHaveValue("Older"));
+  await next("Done"); await question("Review");
+  await next("Record the sale");
+  expect(props.onSubmit).not.toHaveBeenCalled();
+  await act(async () => fail(new Error("offline")));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue(""));
+  expect(props.onSubmit).not.toHaveBeenCalled();
+});
+
+it("does not carry an automatic price to a newly typed client with the app query cache", async () => {
+  api.listAdvertiserChannels.mockResolvedValue([{ id: "a", leadUnitPrice: "10", leadCurrency: "UAH", links: [] }]);
+  const user = userEvent.setup(), queryClient = createAppQueryClient();
+  queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
+  const { props } = renderSale({ initialChannelId: "channel-1" }, "v2", false, queryClient);
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("10"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "2" } });
+  await next(); await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Add later/ }));
+  await next(); await question("Review");
+  await user.click(button("Edit Client")); vi.advanceTimersByTime(400);
+  fireEvent.change(screen.getByRole("textbox", { name: "Client" }), { target: { value: "Brand New Client" } });
+  await next("Done"); await question("Review");
+  await next("Record the sale");
+  expect(props.onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("");
 });
 
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {

@@ -128,7 +128,7 @@ it("does not reinterpret a channel price in a different deal currency", async ()
 
 it("keeps a resumed or possibly sent price while suggestions are held or the channel request is loading", async () => {
   function Form() {
-    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "10", count: "2", currency: "UAH", source: "channel" });
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "10", count: "2", currency: "UAH", source: "channel", sourceAdvertiserId: "client" });
     const [enabled, setEnabled] = useState(false), [loaded, setLoaded] = useState(false);
     const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: "client", advertiserContact: "" } as unknown as NewSale;
     return <><button onClick={() => setEnabled(true)}>Release</button><button onClick={() => setLoaded(true)}>Load</button><button onClick={() => setLoaded(false)}>Loading</button>
@@ -146,16 +146,30 @@ it("keeps a resumed or possibly sent price while suggestions are held or the cha
   await waitFor(() => expect(field).toHaveValue("20"));
 });
 
-it("clears the previous client's automatic price while the next client's channels are loading", async () => {
+it.each(["b", null])("clears the previous client's automatic price while client %s is loading", async nextClient => {
   function Form() {
-    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "10", count: "2", currency: "UAH", source: "channel" });
-    const [client, setClient] = useState("a");
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "10", count: "2", currency: "UAH", source: "channel", sourceAdvertiserId: "a" });
+    const [client, setClient] = useState<string | null>("a");
     const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: client, advertiserContact: "" } as unknown as NewSale;
-    return <><button onClick={() => setClient("b")}>Other client</button><ChannelLead sale={sale} channelPrices={undefined} /></>;
+    return <><button onClick={() => setClient(nextClient)}>Other client</button><ChannelLead sale={sale} channelPrices={undefined} /></>;
   }
   renderWithI18n(<Form />);
   fireEvent.click(screen.getByText("Other client"));
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue(""));
+});
+
+it("keeps an automatic price belonging to a restored client when channel loading fails", async () => {
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "" });
+    const [client, setClient] = useState<string | null>(null), [enabled, setEnabled] = useState(false);
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: client, advertiserContact: "" } as unknown as NewSale;
+    return <><button onClick={() => { setClient("client"); setLeadPricing({ price: "10", count: "2", currency: "UAH", source: "channel", sourceAdvertiserId: "client" }); }}>Restore</button>
+      <button onClick={() => setEnabled(true)}>Release</button><ChannelLead sale={sale} enabled={enabled} channelPrices={undefined} /></>;
+  }
+  renderWithI18n(<Form />);
+  fireEvent.click(screen.getByText("Restore"));
+  fireEvent.click(screen.getByText("Release"));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("10"));
 });
 
 it("asks for the sum when the price list has no price for the format", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock, Gift } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { AccountField as AccountSelect } from "@/components/ui/v2/account-field";
@@ -86,20 +86,19 @@ export function useChannelLeadPrice({ sale, channelPrices, selectedClientChannel
   sale: NewSale; channelPrices?: ClientChannelPrice[]; selectedClientChannelId?: string; enabled: boolean;
 }) {
   const { paymentCurrency: currency, selectedAdvertiserId, setLeadPricing } = sale;
-  const previousClient = useRef(selectedAdvertiserId);
   useEffect(() => {
     if (!enabled) return;
-    const changed = previousClient.current !== selectedAdvertiserId;
-    previousClient.current = selectedAdvertiserId;
-    if (changed) setLeadPricing(previous => previous.source === "channel" ? { ...previous, price: "", currency: "" } : previous);
-    if (!channelPrices) return;
-    const priced = channelPrices.filter(channel => channel.leadUnitPrice);
-    const choice = selectedClientChannelId ? channelPrices.find(channel => channel.id === selectedClientChannelId) : priced.length === 1 ? priced[0] : undefined;
-    const price = choice?.leadCurrency === currency ? choice.leadUnitPrice ?? "" : "";
     setLeadPricing(previous => {
       if (previous.source === "manual" || previous.price && previous.source !== "channel") return previous;
-      if (previous.price === price && previous.currency === (price ? currency : "")) return previous;
-      return { ...previous, price, currency: price ? currency : "", source: "channel" };
+      if (!channelPrices) {
+        return previous.source === "channel" && previous.sourceAdvertiserId !== undefined && previous.sourceAdvertiserId !== selectedAdvertiserId
+          ? { ...previous, price: "", currency: "", sourceAdvertiserId: selectedAdvertiserId } : previous;
+      }
+      const priced = channelPrices.filter(channel => channel.leadUnitPrice);
+      const choice = selectedClientChannelId ? channelPrices.find(channel => channel.id === selectedClientChannelId) : priced.length === 1 ? priced[0] : undefined;
+      const price = choice?.leadCurrency === currency ? choice.leadUnitPrice ?? "" : "";
+      if (previous.price === price && previous.currency === (price ? currency : "") && previous.sourceAdvertiserId === selectedAdvertiserId) return previous;
+      return { ...previous, price, currency: price ? currency : "", source: "channel", sourceAdvertiserId: selectedAdvertiserId };
     });
   }, [channelPrices, selectedClientChannelId, currency, selectedAdvertiserId, setLeadPricing, enabled]);
 }
@@ -112,7 +111,7 @@ export function LeadStep({ sale, load, channelPrices, children }: { sale: NewSal
   return <>
     <div className="grid grid-cols-2 gap-x-2">
       <StepField label={t("adSale.pricePerLead")} invalid={Boolean(problem) && !(wrongCount && Number(draft.price.replace(",", ".")) > 0)}><CurrencyAmountInput currency={currency} aria-label={t("adSale.pricePerLead")}
-        inputMode="decimal" value={draft.price} onChange={event => channelPrices ? sale.setLeadPricing(previous => ({ ...previous, price: event.target.value, currency: event.target.value.trim() ? currency : "", source: "manual" })) : change({ ...draft, price: event.target.value })} /></StepField>
+        inputMode="decimal" value={draft.price} onChange={event => channelPrices ? sale.setLeadPricing(previous => ({ ...previous, price: event.target.value, currency: event.target.value.trim() ? currency : "", source: "manual", sourceAdvertiserId: undefined })) : change({ ...draft, price: event.target.value })} /></StepField>
       <StepField label={t("adSale.leadCount")} invalid={wrongCount}><input aria-label={t("adSale.leadCount")} inputMode="numeric" value={draft.count}
         onChange={event => channelPrices ? sale.setLeadPricing(previous => ({ ...previous, count: event.target.value })) : change({ ...draft, count: event.target.value })} /></StepField>
     </div>
