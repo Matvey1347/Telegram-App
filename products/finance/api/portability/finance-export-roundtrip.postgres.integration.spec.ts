@@ -16,7 +16,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
 (connection ? describe : describe.skip)(
   "Finance export and rollback on isolated PostgreSQL",
   () => {
-    it.each(['exact', 'legacy', 'ambiguous', 'missing', 'concurrent', 'concurrent-merchant'])("preserves category preferences and recurring history: %s", async (caseName) => {
+    it.each(['exact', 'legacy', 'legacy-raw', 'v1', 'ambiguous', 'missing', 'concurrent', 'concurrent-merchant'])("preserves category preferences and recurring history: %s", async (caseName) => {
       const url = new URL(connection!);
       const scratchDatabase = /^\/finance_debt_qa_[a-zA-Z0-9_]+$/.test(
         url.pathname,
@@ -172,6 +172,11 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
         if (caseName === 'missing') {
           exported.data.categories = exported.data.categories!.filter((row) => row.name !== 'Groceries');
         }
+        const importDocument = caseName === 'v1' ? {
+          ...exported,
+          version: 1,
+          data: Object.fromEntries(Object.entries(exported.data).filter(([key]) => !['debts', 'debtGrowths', 'debtSettlementHistory'].includes(key))),
+        } : exported;
         const rate = {
           available: true,
           rate: 1,
@@ -259,7 +264,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
         }
         const applied = await importer.import(
           profile.id,
-          { ...exported, mode: "REPLACE" },
+          { ...importDocument, mode: "REPLACE" },
           () => undefined,
           new AbortController().signal,
         );
@@ -286,10 +291,10 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
         }
         expect(await history()).toEqual([["Old", "New", "5"]]);
         expect(await categoryPreferences()).toEqual({ mappingIsValid: true, defaultIsValid: true, incomeDefaultIsValid: true });
-        if (caseName === 'legacy') {
+        if (caseName === 'legacy' || caseName === 'legacy-raw') {
           const receipt = await db.financeDataImportReceipt.findUniqueOrThrow({ where: { id: applied.importId } });
           const stored = financeRollbackContents(await decodeFinanceRollbackSnapshot(receipt.rollbackSnapshot!));
-          const legacy = await encodeFinanceRollbackSnapshot(stored.document as never, stored.commandProof);
+          const legacy = await encodeFinanceRollbackSnapshot(stored.document as never, caseName === 'legacy-raw' ? undefined : stored.commandProof);
           await db.financeDataImportReceipt.update({ where: { id: applied.importId }, data: { rollbackSnapshot: Buffer.from(legacy) } });
         }
         if (caseName === 'exact') {
