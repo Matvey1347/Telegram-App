@@ -103,14 +103,14 @@ export class TelegramInviteMembershipService {
           workspaceId,
           telegramChannelId: channelId,
           telegramUserId: { in: [...new Set(leaves.map(({ userId }) => userId))] },
-          leftAt: null,
         },
         orderBy: { joinEventId: 'asc' },
-        select: { id: true, joinEventId: true, telegramUserId: true },
+        select: { id: true, joinEventId: true, telegramUserId: true, leftEventId: true, leftAt: true },
       });
       for (const row of stored) {
         const list = open.get(row.telegramUserId) ?? [];
-        list.push({ id: row.id, eventId: row.joinEventId, userId: row.telegramUserId });
+        list.push({ id: row.id, eventId: row.joinEventId, userId: row.telegramUserId,
+          ...(row.leftAt ? { closed: { eventId: row.leftEventId ?? 0n, at: row.leftAt } } : {}) });
         open.set(row.telegramUserId, list);
       }
     }
@@ -166,11 +166,11 @@ export class TelegramInviteMembershipService {
         // The latest membership still open before this leave. A replayed old
         // leave finds only memberships joined after it and changes nothing.
         const list = open.get(event.userId) ?? [];
-        const index = list.findLastIndex(
-          (member) => !member.closed && member.eventId < eventId,
+        const member = list.reduce<OpenMember | undefined>(
+          (latest, candidate) => candidate.eventId < eventId && (!latest || candidate.eventId > latest.eventId) ? candidate : latest,
+          undefined,
         );
-        if (index < 0) continue;
-        const member = list[index];
+        if (!member || member.closed) continue;
         member.closed = { eventId, at: event.at };
         if (member.id) closedStored.push(member);
       }

@@ -43,7 +43,7 @@ integration('intake with an unattributed admission in PostgreSQL', () => {
       await db.telegramInviteLinkMember.create({ data: {
         workspaceId: workspace.id, telegramChannelId: channel.id, inviteLinkId: null,
         joinSource: 'public', telegramUserId: '10124', joinEventId: 10124n,
-        joinedAt: new Date('2026-12-26T01:00:00Z'), leftAt: null,
+        joinedAt: new Date('2026-12-26T01:00:00Z'), leftAt: new Date('2026-12-26T02:00:00Z'),
       } });
       const result = await readIntakeTest(
         db as never,
@@ -58,6 +58,7 @@ integration('intake with an unattributed admission in PostgreSQL', () => {
         accepted: 2,
         left: 1,
         remaining: 1,
+        totalLeft: 1,
       });
     } finally {
       await db.telegramInviteLinkMember.deleteMany({

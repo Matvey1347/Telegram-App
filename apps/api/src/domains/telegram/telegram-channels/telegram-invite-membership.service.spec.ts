@@ -175,6 +175,16 @@ describe('TelegramInviteMembershipService', () => {
     expect(rows[0].inviteLinkId).toBeNull();
   });
 
+  it('matches three-dot and legacy-format shortened links', async () => {
+    const { prisma, rows } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', [
+      join(1, '10', 'https://t.me/+AA...'),
+      join(2, '11', 'https://t.me/joinchat/LEG…'),
+    ]);
+    expect(rows.map((row) => row.inviteLinkId)).toEqual(['link-a', 'link-legacy']);
+  });
+
   it('replays an unattributed join and leave without duplicates', async () => {
     const { prisma, rows } = fakePrisma();
     const service = new TelegramInviteMembershipService(prisma as never);
@@ -184,6 +194,15 @@ describe('TelegramInviteMembershipService', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ inviteLinkId: null, leftEventId: 2n });
     expect(replay.saved).toBe(0);
+  });
+
+  it('does not close an older open membership when a later leave is replayed', async () => {
+    const { prisma, rows } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    const events = [join(10, '10', 'https://t.me/+AAA'), join(50, '10', 'https://t.me/+BBB'), leave(60, '10')];
+    await service.record('ws', 'ch', events);
+    await service.record('ws', 'ch', events);
+    expect(rows.map((row) => row.leftEventId)).toEqual([null, 60n]);
   });
 
   it('attributes a replay only after the full link becomes known', async () => {
