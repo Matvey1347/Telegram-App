@@ -440,11 +440,12 @@ export class TelegramMtprotoChannelHistory {
                   )) as { messages?: unknown[] }
                 ).messages ?? [])
               : ((await client.getMessages(entity, { ids })) as any[]);
-          } catch {
+          } catch (error) {
             ensureActive();
             this.context.logger.warn(
               `Telegram media message batch unavailable: count=${chunk.length}`,
             );
+            if (!params.allowPartial) throw error;
             continue;
           }
           const byId = new Map(
@@ -469,12 +470,7 @@ export class TelegramMtprotoChannelHistory {
               this.context.logger.warn(
                 `Telegram media unavailable for message=${messageId}`,
               );
-              if (
-                !params.allowPartial &&
-                error instanceof Error &&
-                error.message.includes('timed out')
-              )
-                throw error;
+              if (!params.allowPartial) throw error;
               continue;
             }
             ensureActive();

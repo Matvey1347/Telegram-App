@@ -8,7 +8,7 @@ import { TelegramRemoteScheduledPostImportService } from './telegram-remote-sche
 const scheduledAt = new Date('2030-01-01T10:00:00Z');
 const channel = { username: null, telegramChatId: '-100123' };
 
-it('retries a timed-out scheduled album and imports both images on the next sync', async () => {
+it.each(['timeout', 'network'])('retries a scheduled album after %s and imports both images', async (failure) => {
   jest.useFakeTimers();
   try {
     const messages = [1, 2].map((id) => ({
@@ -20,7 +20,7 @@ it('retries a timed-out scheduled album and imports both images on the next sync
       downloadMedia: jest.fn((message: { id: number }) =>
         message.id === 1
           ? Promise.resolve(Buffer.from('one'))
-          : new Promise(() => {}),
+          : failure === 'timeout' ? new Promise(() => {}) : Promise.reject(new Error('network error')),
       ),
     };
     const mtproto = new TelegramMtprotoClient();

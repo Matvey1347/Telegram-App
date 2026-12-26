@@ -1521,6 +1521,23 @@ describe('TelegramMtprotoClient QR connection cancellation', () => {
 });
 
 describe('TelegramMtprotoClient media batches', () => {
+  it('rejects a failed message batch when partial results are not allowed', async () => {
+    const service = new TelegramMtprotoClient();
+    jest.spyOn(service as any, 'createClient').mockResolvedValue({
+      getEntity: jest.fn().mockResolvedValue({}),
+      getMessages: jest.fn().mockRejectedValue(new Error('network error')),
+    });
+    jest.spyOn(service as any, 'closeClient').mockResolvedValue(undefined);
+    await expect(
+      service.downloadChannelMessagesMedia({
+        apiId: '1',
+        apiHash: 'hash',
+        session: 'batch-error',
+        channelRef: '@channel',
+        messageIds: ['1'],
+      }),
+    ).rejects.toThrow('network error');
+  });
   it('rejects a partial scheduled album so the complete album can be retried', async () => {
     jest.useFakeTimers();
     try {
@@ -1737,6 +1754,7 @@ describe('TelegramMtprotoClient media batches', () => {
       session: 'session',
       channelRef: '@channel',
       messageIds: ids,
+      allowPartial: true,
     });
 
     expect(telegram.getMessages).toHaveBeenCalledTimes(2);
