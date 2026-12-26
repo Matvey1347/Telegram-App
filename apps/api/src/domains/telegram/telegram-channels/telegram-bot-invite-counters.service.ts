@@ -307,6 +307,14 @@ export class TelegramBotInviteCountersService {
       delete metadata.joinedObservedAt;
       delete metadata.requestedObservedAt;
       delete metadata.lastSyncedAt;
+      const create = { ...params.create };
+      delete create.joinedCount;
+      delete create.requestedCount;
+      delete create.joinedObserved;
+      delete create.requestedObserved;
+      delete create.joinedObservedAt;
+      delete create.requestedObservedAt;
+      delete create.lastSyncedAt;
       let link = await tx.telegramInviteLink.upsert({
         where: {
           workspaceId_telegramChannelId_url: {
@@ -315,7 +323,7 @@ export class TelegramBotInviteCountersService {
             url: params.url,
           },
         },
-        create: params.create,
+        create,
         update: metadata,
       });
       link = await this.initialize(tx, link, canonical);
@@ -481,20 +489,5 @@ export class TelegramBotInviteCountersService {
         },
       });
     });
-  }
-
-  async cleanup(now = new Date(), limit = 1000) {
-    const cutoff = new Date(now.getTime() - RETENTION_MS);
-    const rows = await this.prisma.telegramBotInviteEvent.findMany({
-      where: { occurredAt: { lt: cutoff } },
-      orderBy: { occurredAt: 'asc' },
-      select: { id: true },
-      take: limit,
-    });
-    if (rows.length)
-      await this.prisma.telegramBotInviteEvent.deleteMany({
-        where: { id: { in: rows.map((row) => row.id) } },
-      });
-    return rows.length;
   }
 }

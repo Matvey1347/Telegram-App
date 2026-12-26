@@ -1,3 +1,5 @@
+SET LOCAL lock_timeout = '2s';
+
 ALTER TABLE "TelegramInviteLink"
   ADD COLUMN "joinedReadStartedAt" TIMESTAMP(3),
   ADD COLUMN "requestedReadStartedAt" TIMESTAMP(3),

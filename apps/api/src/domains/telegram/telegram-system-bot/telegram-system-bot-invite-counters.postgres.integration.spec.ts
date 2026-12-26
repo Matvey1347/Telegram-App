@@ -239,6 +239,52 @@ integration('bot invite counters and owner snapshots', () => {
     });
   });
 
+  it('reconciles the first imported snapshot with events during and after its read', async () => {
+    const base = Math.floor(Date.now() / 1000) * 1000;
+    const startedAt = new Date(base - 5_000);
+    const finishedAt = new Date(base - 3_000);
+    await service.record(event(310, new Date(base - 4_000)));
+    await service.record(event(311, new Date(base - 2_000)));
+    const observedAt = new Date(base);
+    const result = await service.upsertSnapshot({
+      workspaceId,
+      channelId,
+      chatId,
+      url,
+      create: {
+        workspaceId,
+        telegramChannelId: channelId,
+        url,
+        name: 'Test',
+        creatorTelegramUserId: botId,
+        createsJoinRequest: true,
+        joinedCount: 2,
+        requestedCount: 10,
+        joinedObserved: true,
+        requestedObserved: true,
+        joinedObservedAt: observedAt,
+        requestedObservedAt: observedAt,
+        lastSyncedAt: observedAt,
+      },
+      update: {},
+      joined: { value: 2, startedAt, finishedAt },
+      requested: { value: 10, startedAt, finishedAt },
+    });
+    expect(result.snapshotWritten).toBe(true);
+    expect(result.link).toMatchObject({
+      joinedCount: 2,
+      requestedCount: 11,
+      requestedObserved: false,
+      joinedReadStartedAt: startedAt,
+      requestedReadStartedAt: startedAt,
+    });
+    expect(
+      await db.telegramInviteLinkSnapshot.count({
+        where: { inviteLinkId: result.link.id },
+      }),
+    ).toBe(1);
+  });
+
   it('creates a link and applies an earlier event atomically only once', async () => {
     await service.record(event(3, new Date(Date.now() - 3_000)));
     const saved = await service.upsertSnapshot({
@@ -574,11 +620,10 @@ integration('bot invite counters and owner snapshots', () => {
     expect(saved.requestedObservedAt).toEqual(finishedAt);
   });
 
-  it('drops old events without changing counters or accepting an expired snapshot', async () => {
+  it('ignores expired events and snapshots without changing counters', async () => {
     const created = await link();
     const current = new Date();
     await service.record(event(20, current));
-    await service.cleanup(new Date(current.getTime() + 8 * 86_400_000));
     await service.applySnapshot(created.id, chatId, url, {
       value: 0,
       startedAt: new Date(current.getTime() - 9 * 86_400_000),
@@ -596,6 +641,6 @@ integration('bot invite counters and owner snapshots', () => {
     ).toBe(1);
     expect(
       await db.telegramBotInviteEvent.count({ where: { chatId, url } }),
-    ).toBe(0);
+    ).toBe(1);
   });
 });
