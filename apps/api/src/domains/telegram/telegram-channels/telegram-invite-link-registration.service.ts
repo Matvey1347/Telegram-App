@@ -123,9 +123,9 @@ export class TelegramInviteLinkRegistrationService {
         remote = {
           ...result,
           ...(result.usageObserved === false && remote && remote.usageObserved !== false
-            ? { usage: remote.usage, usageObserved: true } : {}),
+            ? { usage: remote.usage, usageObserved: true, joinedReadStartedAt: remote.joinedReadStartedAt, joinedReadFinishedAt: remote.joinedReadFinishedAt } : {}),
           ...(result.requestedObserved === false && remote && remote.requestedObserved !== false
-            ? { requested: remote.requested, requestedObserved: true } : {}),
+            ? { requested: remote.requested, requestedObserved: true, requestedReadStartedAt: remote.requestedReadStartedAt, requestedReadFinishedAt: remote.requestedReadFinishedAt } : {}),
           ...(period ? {
             joinedWithinPeriod: result.joinedWithinPeriod ?? remote?.joinedWithinPeriod ?? null,
             pendingWithinPeriod: result.pendingWithinPeriod ?? remote?.pendingWithinPeriod ?? null,
