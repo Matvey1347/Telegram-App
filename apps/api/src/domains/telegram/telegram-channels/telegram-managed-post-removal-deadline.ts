@@ -10,33 +10,38 @@ export type ManagedPostRemovalGuard = {
   removed: (messageIds: number[]) => void;
 };
 
+/** Which of these posts are still to be removed, read at the moment of asking. */
+export type RemovalDueReader = (postIds: string[]) => Promise<string[]>;
+
+/** The term is kept in the post itself. */
+export const dueByOwnTerm =
+  (
+    prisma: Pick<PrismaService, 'telegramManagedPost'>,
+    workspaceId: string,
+    dueAt: Date,
+  ): RemovalDueReader =>
+  async (postIds) => {
+    const due = await prisma.telegramManagedPost.findMany({
+      where: { id: { in: postIds }, workspaceId, deleteAt: { lte: dueAt } },
+      select: { id: true },
+    });
+    return due.map((post) => post.id);
+  };
+
 /**
  * Reads the removal time again while a deletion runs: a person can move it after
- * the posts were chosen. Without `dueAt` the caller deletes regardless of it.
+ * the posts were chosen. Without a reader the caller deletes regardless of it.
  */
 export class ManagedPostRemovalDeadline {
   /** Posts whose removal time was moved. They are neither deleted nor failed. */
   readonly moved = new Set<string>();
 
-  constructor(
-    private readonly prisma: Pick<PrismaService, 'telegramManagedPost'>,
-    private readonly workspaceId: string,
-    private readonly dueAt?: Date,
-  ) {}
+  constructor(private readonly readDue?: RemovalDueReader) {}
 
   async stillDue<T extends { id: string }>(posts: T[]): Promise<T[]> {
-    const { dueAt } = this;
     const chosen = posts.filter((post) => !this.moved.has(post.id));
-    if (!dueAt || !chosen.length) return chosen;
-    const due = await this.prisma.telegramManagedPost.findMany({
-      where: {
-        id: { in: chosen.map((post) => post.id) },
-        workspaceId: this.workspaceId,
-        deleteAt: { lte: dueAt },
-      },
-      select: { id: true },
-    });
-    const dueIds = new Set(due.map((post) => post.id));
+    if (!this.readDue || !chosen.length) return chosen;
+    const dueIds = new Set(await this.readDue(chosen.map((post) => post.id)));
     return chosen.filter((post) => {
       if (!dueIds.has(post.id)) this.moved.add(post.id);
       return dueIds.has(post.id);
