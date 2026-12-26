@@ -452,7 +452,7 @@ describe("ChannelEconomicsSummary", () => {
     expect(screen.getByText("8.000грн")).toBeInTheDocument();
     expect(screen.queryByText("1.695грн")).not.toBeInTheDocument();
     expect(screen.getByText("1/24")).toBeInTheDocument();
-    expect(screen.queryByText("3/72")).not.toBeInTheDocument();
+    expect(screen.queryByText("1/72")).not.toBeInTheDocument();
     expect(screen.getByText("124 views")).toBeInTheDocument();
     expect(screen.getByText("37.2грн")).toBeInTheDocument();
     expect(screen.getByText("37.2грн")).toHaveClass("text-white");
@@ -640,6 +640,12 @@ describe("ChannelEconomicsSummary", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Edit Weekend" }));
     expect(screen.getByDisplayValue("Weekend")).toBeInTheDocument();
+    const topHours = screen.getByText("Hours first").parentElement!.querySelector("input")!;
+    expect(topHours).toBeEnabled();
+    expect(topHours).toHaveValue("2");
+    fireEvent.change(screen.getByDisplayValue("Weekend"), { target: { value: "1/48" } });
+    expect(topHours).toBeDisabled();
+    expect(topHours).toHaveValue("1");
     await userEvent.click(screen.getByRole("button", { name: "New format" }));
     expect(screen.getByRole("button", { name: "Save format" })).toBeDisabled();
   });

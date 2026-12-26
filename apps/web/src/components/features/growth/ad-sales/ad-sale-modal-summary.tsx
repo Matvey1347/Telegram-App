@@ -36,7 +36,8 @@ export function AdSaleModalSummary({
   const visibleScheduleGroups = scheduleGroups ?? (dateLabel
     ? [{ date: dateLabel, time: "Not set" }]
     : []);
-  const formattedAmount = moneyLabel(amount, currency || "UAH");
+  // Without a currency the sum is shown bare, not in one it was not typed in.
+  const formattedAmount = moneyLabel(amount, currency);
   return (
     <aside className="hidden lg:sticky lg:top-2 lg:block lg:rounded-2xl lg:border lg:border-neutral-800 lg:bg-neutral-950/70 lg:p-5">
       <div className="hidden items-center justify-between gap-2 lg:flex">

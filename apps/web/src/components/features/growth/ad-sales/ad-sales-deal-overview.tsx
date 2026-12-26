@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "@/components/navigation/link";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -94,13 +95,16 @@ export type DealOverviewProps = {
   /** Price and count fields of a leads deal; null for a placement deal (then «Sale origin» shows). */
   leadFields: React.ReactNode;
   pricingTotal: string | null;
+  /** The typed price per lead and lead count, while the deal is a leads deal. */
+  leadDraft?: { price: string; count: string };
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
+  /** Where the money of an unpaid deal is expected; absent when there is nothing to expect. */
   expectedAccount?: ExpectedAccount;
   selectedAdvertiserId: string | null;
-  /** The advertiser chosen in this draft, kept by the modal so it outlives the card. */
-  pickedAdvertiser?: import("@telegram-system/shared").TelegramAdvertiser | null;
+  /** The client was chosen, typed or cleared here and waits for «Save». */
+  clientChanged?: boolean;
   selectedClient: { id: string; displayName: string; telegramUsername?: string | null; photoUrl?: string | null } | null;
   onSearchAdvertisers?: (query: string) => Promise<import("@telegram-system/shared").TelegramAdvertiser[]>;
   channels: Map<string, TelegramChannel>;
@@ -119,11 +123,14 @@ export type DealOverviewProps = {
   onSharedPost?: () => void;
   onTogglePayment: () => void;
   onCreatePayment?: (payload: RegisterPaymentPayload) => Promise<void>;
+  /** Opens «Leads paid», where all owed leads of a client are paid at once. */
+  onPayLeads?: () => void;
+  onDeleteSale?: () => Promise<void>;
   onChangeCurrency?: (payload: DealCurrencyChange) => Promise<void>;
   onPayment: (id: string, patch: Partial<PaymentDraft>) => void;
   onDeletePayment?: (id: string) => void;
   onAction: (a: SaleActionKey, placement?: TelegramAdSale["placements"][number]) => Promise<void>;
-  onSave: () => Promise<void>;
+  onSave: () => Promise<boolean | void>;
   saving: boolean;
   error: string;
 };
@@ -135,6 +142,7 @@ export function DealOverview(props: DealOverviewProps) {
   };
   const i18n = useOptionalI18n();
   const publications = useDeletePublications(props.sale, props.onAction);
+  const [addingPayment, setAddingPayment] = useState(false);
   return (
     <div className="min-w-0 space-y-5">
       <section className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/45 p-3 sm:p-4">
@@ -208,6 +216,8 @@ export function DealOverview(props: DealOverviewProps) {
         accounts={props.accounts}
         open={props.paymentOpen}
         onToggle={props.onTogglePayment}
+        adding={addingPayment}
+        onAdding={setAddingPayment}
         onPayment={props.onPayment}
         onCreatePayment={props.onCreatePayment}
         onChangeCurrency={props.onChangeCurrency}

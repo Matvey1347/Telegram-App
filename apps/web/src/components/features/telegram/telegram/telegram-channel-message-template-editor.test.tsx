@@ -4,13 +4,19 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { TelegramChannelMessageTemplateEditor } from "./telegram-channel-message-template-editor";
 
-const { iconPickerSpy } = vi.hoisted(() => ({ iconPickerSpy: vi.fn() }));
+const { iconPickerSpy, design } = vi.hoisted(() => ({
+  iconPickerSpy: vi.fn(),
+  design: { current: "classic" },
+}));
 
 vi.mock("@/components/icons/icon-picker", () => ({
   IconPicker: (props: unknown) => {
     iconPickerSpy(props);
     return <button type="button">Choose emoji</button>;
   },
+}));
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance: { design: design.current, theme: "light" } }),
 }));
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: vi.fn() }),
@@ -167,5 +173,29 @@ describe("TelegramChannelMessageTemplateEditor", () => {
         expect.anything(),
       ),
     );
+  });
+
+  it("takes its look from the window, not from the chosen design", async () => {
+    design.current = "v2";
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <TelegramChannelMessageTemplateEditor
+            channels={[]}
+            networks={[]}
+            onDraftChange={vi.fn()}
+            onClearDraft={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
+
+      expect(screen.getByRole("button", { name: "Save template" })).toBeVisible();
+      expect(screen.getByText(/Add line breaks here/)).toBeVisible();
+      await userEvent.click(screen.getByRole("tab", { name: "Channel info" }));
+      expect(screen.getByText(/Show TgStat only/)).toBeVisible();
+    } finally {
+      design.current = "classic";
+    }
   });
 });

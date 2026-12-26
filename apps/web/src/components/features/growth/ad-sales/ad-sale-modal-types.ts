@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type {
+  TelegramAdPlacementPostPlan,
   TelegramAdProduct,
   TelegramAdQuotePreviewBatchResponse,
   TelegramAdQuotePreviewRequest,
@@ -19,6 +20,8 @@ export type AdSaleModalProps = {
   open: boolean;
   onClose: () => void;
   accounts: Account[];
+  /** The accounts once their list has come; an empty list when it cannot be read. */
+  onLoadAccounts?: () => Promise<Account[]>;
   channels: TelegramChannel[];
   networks: TelegramChannelNetwork[];
   productsByChannelId: Record<string, TelegramAdProduct[]>;
@@ -56,6 +59,8 @@ export type AdSaleModalProps = {
     /** The price stays and waits for its payment; `accountId` is then where the money is expected, if chosen. */
     paymentLater?: boolean;
     accountId?: string;
+    /** The account the seller chose for a sale paid later. It stays the same when `accountId` cannot be sent: a repeat is known by it. */
+    chosenAccountId?: string;
     paymentAmount?: number;
     paymentPaidAt?: string;
     paymentCurrency: string;
@@ -63,6 +68,7 @@ export type AdSaleModalProps = {
     placements: Array<{
       channelId: string;
       productId?: string;
+      topMinutes?: number;
       inventoryOpportunityKey?: string | null;
       scheduledAt: string;
       timezone: string;
@@ -74,6 +80,7 @@ export type AdSaleModalProps = {
       manualPriceReason?: string;
       telegramPostId?: string | null;
       managedPostDraft?: PlacementManagedPostDraft | null;
+      postPlan?: TelegramAdPlacementPostPlan;
       inviteLinkUrl?: string;
     }>;
   }, workspaceId?: string) => Promise<{

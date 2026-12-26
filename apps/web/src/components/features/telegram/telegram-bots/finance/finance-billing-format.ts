@@ -5,8 +5,8 @@ export function formatBillingMoney(
 ) {
   return currency ? formatMinorMoney(amountMinor, currency) : "—";
 }
-export function formatBillingDate(value: string | null | undefined) {
-  return value ? formatDate(value) : "—";
+export function formatBillingDate(value: string | null | undefined, locale?: string) {
+  return value ? formatDate(value, locale) : "—";
 }
 export function toMinorUnits(value: string) {
   const parsed = Number(value.replace(",", "."));

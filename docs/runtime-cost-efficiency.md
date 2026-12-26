@@ -1,5 +1,15 @@
 # Runtime cost efficiency
 
+### Workspace job recovery during deployment (task 10044)
+
+Each API process with registered job kinds checks the queue once a minute for
+ten minutes after bootstrap, in addition to the ordinary event and due-time
+wakes. Ten minutes conservatively covers the stated 5–8 minute Railway rollout;
+the actual process overlap has not been measured. Each empty check performs two
+indexed reads and no write, regardless of workspace or channel count. The series
+then ends, and shutdown cancels it. Atomic claims and leases still prevent two
+processes from taking the same job; a busy admission also wakes the runner.
+
 ### Bot publisher rights pre-check (task 9163)
 
 `TelegramPublisherRightsPrecheckService` runs as its own maintenance task `telegram.managed_posts.rights_precheck` (never a publication lane, never sharing the overdue report's deadline: task 9551) and wakes only when a channel with bot publishers has a local `SCHEDULED` post within 60 minutes. Per bot–channel it calls `getChatMember` (plus `getMe` once per token per pass) at most once per 30 minutes; a fresh `lastCheckedAt` is reused, so idle channels, channels without bot publishers and 100 channels with no near post cost no Telegram call and no write. Due time comes from three bounded reads (local posts inside the horizon, capped at 1000 with a warning when reached; the next post beyond it; the bot rows of channels with a post inside it). A channel is looked at when a post entered the horizon since its last full evaluation or its rights went stale; a network error or an unstored warning retries after 5 minutes, a channel without a chat id after 30 minutes, both in a singleton in process memory, apart from the request-scoped service (a restart only repeats a deduplicated check). The task's extra cost is one `ScheduledTaskConfig` row and one run record per wake. The only write is the existing source-access upsert, plus one notification per post and outcome. Disabled by having no bot publisher rows.
@@ -241,7 +251,6 @@ existing hard cap). Performance recomputation/backfill processes at most 500
 posts per run, in batched database reads and writes, with recent posts refreshed
 at most about once every 20 hours. No AI calls or frontend polling are used.
 
-
 At 100 enabled channels the bounded upper case is 100 Telegram sync calls per
 hour when all channels have due points, plus one settings read, one due-post
 read, one post-count query, one backfill-candidate read, at most 100 channel
@@ -415,7 +424,6 @@ group. No new timers, idle polls or per-channel workers are introduced. A
 channel preview does one scoped read, and a generic example needs no
 channel read. Both use the delivery message format.
 
-
 ### Daily publication check
 
 Once a day a workspace receives a report for its previous local day on the
@@ -504,7 +512,6 @@ bounded indexed snapshot lookups for direct links of overlapping ads within the
 existing batched read. With 100 channels the database request count is unchanged;
 work scales with the linked channels and overlapping placements, without any
 new idle Neon queries or Railway worker.
-
 
 ### AI spending by source
 
@@ -772,7 +779,6 @@ only when a report is sent (one row per post, reserved before the send and
 confirmed after), at most 50 posts and 30 s per pass, 10 s per send. The
 100-channel estimate is bounded by posts per day, not by channels, and an
 unchanged state writes nothing. Retention: rows cascade with their post.
-
 
 ### Publication calendar VP views
 

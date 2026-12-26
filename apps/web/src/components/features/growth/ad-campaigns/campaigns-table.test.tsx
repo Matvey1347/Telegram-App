@@ -81,6 +81,24 @@ describe("AdCampaignsTable admission view analytics", () => {
     expect(card.getByText("CPA")).toBeInTheDocument();
   });
 
+  it("says so when a start date keeps part of the links' people out of the numbers", () => {
+    const link = { id: "link-1", name: "L", url: "https://t.me/+x", joinedCount: 565, requestedCount: 179 };
+    const narrowed = (attributedCount: number, inviteLinkWindows: AdCampaign["inviteLinkWindows"]) => campaign({
+      inviteLinks: [link] as AdCampaign["inviteLinks"],
+      inviteLinkWindows,
+      analytics: {
+        joinedCount: 0, requestedCount: attributedCount, attributedCount,
+        leftCount: 0, netGrowth: 0, costPerJoinedSubscriber: null, costPerNetSubscriber: null,
+      },
+    });
+    const window = { inviteLinkId: "link-1", fromDate: "2026-11-12", currentRequests: true } as never;
+    const { unmount } = renderTable([narrowed(179, [window])]);
+    expect(screen.getByText("Counted since 12.11.2026, total on links 744")).toBeInTheDocument();
+    unmount();
+    renderTable([narrowed(744, [])]);
+    expect(screen.queryByText(/total on links/)).not.toBeInTheDocument();
+  });
+
   it("shows the latest streamed invite-link refresh progress beside the campaign action", () => {
     renderWithProviders(
       <AdCampaignsTable

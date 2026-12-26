@@ -67,6 +67,8 @@ describe("no hand-written currency code in Nexeloq components", () => {
     "features/telegram/telegram/telegram-channel-message-template-price-options.tsx",
   ]);
   const bare = /(?<![=\w])\$?\{[\w.?!]*[cC]urrency(Code)?( \?\? "")?\}/;
+  /** The same code handed to a translated text: `t("…", { currency })`. */
+  const translated = /\bt\([^{]*\{ (from|to|currency)(: [\w.?]*[cC]urrency)?( \}|,)/;
   const files = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory()
@@ -82,7 +84,7 @@ describe("no hand-written currency code in Nexeloq components", () => {
       if (allowed.has(name)) return [];
       return readFileSync(file, "utf8")
         .split("\n")
-        .flatMap((line, index) => (bare.test(line) ? [`${name}:${index + 1}: ${line.trim()}`] : []));
+        .flatMap((line, index) => (bare.test(line) || translated.test(line) ? [`${name}:${index + 1}: ${line.trim()}`] : []));
     });
     expect(found).toEqual([]);
   });

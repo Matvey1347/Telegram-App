@@ -6,6 +6,7 @@ import {
   TelegramManagedPostStatus,
   type TelegramManagedPost,
 } from '@prisma/client';
+import { noReplacementIntent } from './telegram-managed-post-replacement-recovery';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { missingDraftNote } from './telegram-managed-post-missing-draft';
 
@@ -105,6 +106,7 @@ export function returnedToDraftData(onlyIfMissing: boolean) {
     status: TelegramManagedPostStatus.DRAFT,
     deliveryClaimOwner: null,
     deliveryClaimExpiresAt: null,
+    ...noReplacementIntent,
     telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
     scheduledAt: null,
     scheduleMode: null,

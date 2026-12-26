@@ -38,8 +38,60 @@ export type ImportedValue<M extends TelegramSystemBotPostImportMode> =
 export function postImportStorageKey(
   workspaceId: string,
   mode: TelegramSystemBotPostImportMode,
+  /** Set for an import that must never reach, or be replaced by, another owner's. */
+  owner?: string,
 ) {
-  return `telegram-system-bot-post-import:${workspaceId}:${mode}`;
+  const shared = `telegram-system-bot-post-import:${workspaceId}:${mode}`;
+  return owner ? `${shared}:${owner}` : shared;
+}
+
+/** Forgets the stored own imports of `owner` and of its parts ("owner:part"), so they are not restored later. */
+export function forgetOwnPostImports(
+  workspaceId: string,
+  mode: TelegramSystemBotPostImportMode,
+  owner: string,
+) {
+  const own = postImportStorageKey(workspaceId, mode, owner);
+  for (const key of Object.keys(window.localStorage)) {
+    if (key !== own && !key.startsWith(`${own}:`)) continue;
+    const value = window.localStorage.getItem(key);
+    window.localStorage.removeItem(key);
+    if (value && !/:(?:owner|row)$/.test(key))
+      void telegramSystemBotApi.cancelPostImport(value).catch(() => undefined);
+  }
+}
+
+/**
+ * What `from` waits for is waited for by `to` from now on. What `to` waited for goes to `freed`, or is forgotten;
+ * with `same` it was the wait of this very owner, and stays unless `from` has one of its own.
+ */
+export function moveOwnPostImports(
+  workspaceId: string,
+  mode: TelegramSystemBotPostImportMode,
+  { from, to, freed, same }: { from: string; to: string; freed?: string; same: boolean },
+) {
+  if (from === to) return;
+  const stored = (owner: string) => {
+    const base = postImportStorageKey(workspaceId, mode, owner);
+    return Object.keys(window.localStorage).filter(
+      (key) => key === base || key.startsWith(`${base}:`),
+    );
+  };
+  const move = (owner: string, next: string) => {
+    const base = postImportStorageKey(workspaceId, mode, owner);
+    for (const key of stored(owner)) {
+      const value = window.localStorage.getItem(key) ?? "";
+      window.localStorage.removeItem(key);
+      window.localStorage.setItem(
+        postImportStorageKey(workspaceId, mode, next) + key.slice(base.length),
+        key.endsWith(":owner") ? value.replace(owner, next) : value,
+      );
+    }
+  };
+  if (freed) move(to, freed);
+  else if (!same || stored(from).length)
+    forgetOwnPostImports(workspaceId, mode, to);
+  move(from, to);
 }
 
 export function importedValue<M extends TelegramSystemBotPostImportMode>(

@@ -94,6 +94,7 @@ export function PerformanceCell({
   joined,
   pending,
   attributed,
+  narrowed,
   left,
   moneySettings,
   kpiStatus,
@@ -112,6 +113,7 @@ export function PerformanceCell({
   joined: number;
   pending: number;
   attributed: number;
+  narrowed?: { since: string | null; linkTotal: number } | null;
   left: number;
   moneySettings?: Pick<CurrencySettings, "currencyDisplayMode">;
   kpiStatus: AdCampaignKpiStatus;
@@ -219,6 +221,12 @@ export function PerformanceCell({
             {incomplete || pending > 0 ? (
               <p>
                 {t("Pending")} {shownPending == null ? "—" : formatMetric(shownPending)}
+              </p>
+            ) : null}
+            {narrowed ? (
+              <p className="text-amber-200">
+                {narrowed.since ? `${t("Counted since")} ${narrowed.since.split("-").reverse().join(".")}, ` : ""}
+                {t("total on links")} {formatMetric(narrowed.linkTotal)}
               </p>
             ) : null}
           </div>

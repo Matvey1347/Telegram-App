@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   startPostImport: vi.fn(),
   readPostImport: vi.fn(),
   cancelPostImport: vi.fn(),
+  recoverRecentPostImport: vi.fn(),
   sendPostPreview: vi.fn(),
   confirmImportReplacement: vi.fn(),
 }));
@@ -218,6 +219,119 @@ describe("useTelegramSystemBotPostFlow", () => {
     expect(mocks.readPostImport).not.toHaveBeenCalled();
   });
 
+  describe("an import that belongs to one owner only", () => {
+    const base = "telegram-system-bot-post-import:workspace-1:single";
+    const own = (owner: string | undefined, onImported = vi.fn()) =>
+      renderHook(
+        ({ recoveryKey }) =>
+          useTelegramSystemBotPostFlow({
+            mode: "single",
+            workspaceId: "workspace-1",
+            importContext: "Ad sale",
+            ownImport: true,
+            recoveryKey,
+            onImported,
+          }),
+        { initialProps: { recoveryKey: owner } },
+      );
+    const settle = () => act(async () => void (await Promise.resolve()));
+
+    it("keeps the imports of two sales apart, as in two browser tabs", async () => {
+      mocks.startPostImport
+        .mockResolvedValueOnce({ workflowId: "import-a" })
+        .mockResolvedValueOnce({ workflowId: "import-b" });
+      const imported = { a: vi.fn(), b: vi.fn() };
+      const a = own("sale-a", imported.a);
+      const b = own("sale-b", imported.b);
+      await settle();
+      await act(async () => void (await a.result.current.startImport()));
+      await act(async () => void (await b.result.current.startImport()));
+      expect(window.localStorage.getItem(`${base}:sale-a`)).toBe("import-a");
+      expect(window.localStorage.getItem(`${base}:sale-b`)).toBe("import-b");
+      mocks.readPostImport.mockImplementation(async (id: string) => ({
+        ready: true,
+        status: "COMPLETED",
+        drafts: [{ ...draft, text: id }],
+      }));
+      await act(async () => void (await a.result.current.checkImport()));
+      expect(imported.a).toHaveBeenCalledExactlyOnceWith(
+        { ...draft, text: "import-a" },
+        "import-a",
+      );
+      expect(imported.b).not.toHaveBeenCalled();
+      expect(b.result.current.importStatus).toBe("waiting");
+      expect(window.localStorage.getItem(`${base}:sale-b`)).toBe("import-b");
+    });
+
+    it.each(["opens another sale", "opens another sale and comes back", "closes the window", "closes the window and opens it again"])(
+      "gives up a start not answered yet when the user %s",
+      async (what) => {
+        let started!: (value: unknown) => void;
+        mocks.startPostImport.mockReturnValueOnce(
+          new Promise((resolve) => (started = resolve)),
+        );
+        let flow = own("sale-a");
+        await settle();
+        act(() => void flow.result.current.startImport());
+        if (what.startsWith("closes")) flow.unmount();
+        else flow.rerender({ recoveryKey: "sale-b" });
+        await settle();
+        if (what.endsWith("back")) flow.rerender({ recoveryKey: "sale-a" });
+        if (what.endsWith("again")) flow = own("sale-a");
+        await settle();
+        await act(async () => started({ workflowId: "import-a" }));
+
+        expect(mocks.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-a");
+        expect(window.localStorage).toHaveLength(0);
+        if (what !== "closes the window")
+          expect(flow.result.current).toMatchObject({
+            workflowId: "",
+            importStatus: "idle",
+          });
+      },
+    );
+
+    it("keeps an answered import for its owner whatever is done in another sale", async () => {
+      mocks.startPostImport.mockResolvedValueOnce({ workflowId: "import-a" });
+      const flow = own("sale-a");
+      await settle();
+      await act(async () => void (await flow.result.current.startImport()));
+      flow.rerender({ recoveryKey: "sale-b" });
+      await settle();
+      act(() => flow.result.current.dropImport());
+      expect(mocks.cancelPostImport).not.toHaveBeenCalled();
+      flow.rerender({ recoveryKey: "sale-a" });
+      await settle();
+      expect(flow.result.current).toMatchObject({
+        workflowId: "import-a",
+        importStatus: "waiting",
+      });
+    });
+
+    it("never takes a recent post of another owner instead of a missing one", async () => {
+      window.localStorage.setItem(`${base}:sale-a`, "gone");
+      window.localStorage.setItem(`${base}:sale-a:owner`, "sale-a");
+      mocks.readPostImport.mockRejectedValue(
+        Object.assign(new Error("gone"), {
+          isAxiosError: true,
+          response: { status: 404 },
+        }),
+      );
+      const flow = own("sale-a");
+      await settle();
+      await act(async () => void (await flow.result.current.checkImport()));
+      expect(mocks.recoverRecentPostImport).not.toHaveBeenCalled();
+      expect(flow.result.current.error).not.toBe("");
+    });
+
+    it("does not start without an owner", async () => {
+      const flow = own(undefined);
+      await settle();
+      await act(async () => void (await flow.result.current.startImport()));
+      expect(mocks.startPostImport).not.toHaveBeenCalled();
+    });
+  });
+
   it("keeps a workflow recoverable when cancellation fails", async () => {
     mocks.cancelPostImport.mockRejectedValueOnce(new Error("offline"));
     const { result } = renderHook(() =>
@@ -325,6 +439,87 @@ describe("useTelegramSystemBotPostFlow", () => {
     await act(async () => result.current.startImport());
     expect(result.current.error).toMatch(/finish or cancel/i);
     expect(result.current.importStatus).toBe("idle");
+  });
+
+  it("tells a server that does not hear the bot from any other failure", async () => {
+    mocks.startPostImport.mockRejectedValueOnce(
+      Object.assign(new Error("conflict"), {
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: { code: "TELEGRAM_SYSTEM_BOT_NOT_LISTENING" },
+        },
+      }),
+    );
+    const { result } = renderHook(() =>
+      useTelegramSystemBotPostFlow({ mode: "single", workspaceId: "workspace-1" }),
+    );
+    await act(async () => result.current.startImport());
+    expect(result.current).toMatchObject({ notListening: true, importStatus: "idle" });
+    await act(async () => result.current.startImport());
+    expect(result.current.notListening).toBe(false);
+  });
+
+  it("goes on waiting when the user comes back after the first two minutes", async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() =>
+      useTelegramSystemBotPostFlow({ mode: "single", workspaceId: "workspace-1" }),
+    );
+    await act(async () => result.current.startImport());
+    await act(async () => vi.advanceTimersByTimeAsync(180_000));
+    const before = mocks.readPostImport.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.readPostImport).toHaveBeenCalledTimes(before);
+    window.dispatchEvent(new Event("focus"));
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(mocks.readPostImport.mock.calls.length).toBeGreaterThan(before + 1);
+    await act(async () => vi.advanceTimersByTimeAsync(180_000));
+    const after = mocks.readPostImport.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.readPostImport).toHaveBeenCalledTimes(after);
+  });
+
+  it("ignores a post that arrives after the import was dropped, even when the server cannot be told", async () => {
+    let answer!: (result: unknown) => void;
+    mocks.readPostImport.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    mocks.cancelPostImport.mockRejectedValueOnce(new Error("offline"));
+    const onImported = vi.fn();
+    const { result } = renderHook(() =>
+      useTelegramSystemBotPostFlow({ mode: "single", workspaceId: "workspace-1", onImported }),
+    );
+    await act(async () => result.current.startImport());
+    let check!: Promise<boolean>;
+    act(() => {
+      check = result.current.checkImport();
+      result.current.dropImport();
+    });
+    await act(async () => {
+      answer({ ready: true, mode: "single", status: "COMPLETED", drafts: [draft] });
+      await check;
+    });
+    expect(onImported).not.toHaveBeenCalled();
+    expect(mocks.cancelPostImport).toHaveBeenCalledWith("workflow-1");
+    expect(result.current).toMatchObject({ importStatus: "idle", workflowId: "" });
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it("drops an import that is only being started", async () => {
+    let started!: (result: unknown) => void;
+    mocks.startPostImport.mockReturnValueOnce(new Promise((resolve) => (started = resolve)));
+    const { result } = renderHook(() =>
+      useTelegramSystemBotPostFlow({ mode: "single", workspaceId: "workspace-1" }),
+    );
+    let start!: Promise<boolean>;
+    act(() => {
+      start = result.current.startImport();
+    });
+    act(() => result.current.dropImport());
+    await act(async () => {
+      started({ workflowId: "workflow-2", mode: "single" });
+      await start;
+    });
+    expect(mocks.cancelPostImport).toHaveBeenCalledWith("workflow-2");
+    expect(result.current).toMatchObject({ importStatus: "idle", workflowId: "" });
   });
 
   it("confirms replacement and starts a new contextual import", async () => {

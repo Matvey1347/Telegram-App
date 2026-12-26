@@ -106,8 +106,33 @@ describe("Ad Sale draft normalization", () => {
       { placements: [{ ...counted, autoTime: undefined }] }, { placements: [{ ...counted, time: "19:00" }] }, { placements: [{ ...counted, productId: "product-2" }] },
       { placements: [{ ...counted, inviteLinkUrl: "https://t.me/+abc" }] }, { placements: [{ ...counted, telegramPostId: "post-1" }] },
       { placements: [{ ...counted, managedPostDraft: { title: "Ad", text: "Ad", imageUrls: [], buttonRows: [] } }] },
+      // Where the post is, is an answer without any post: "later", "none", "from the bot".
+      ...(["later", "none", "bot"] as const).map(postSource => ({ placements: [{ ...counted, postSource }] })),
+      { placements: [{ ...counted, postCreativeId: "creative-1" }] },
       { networkPricingMode: "per-placement", placements: [{ ...counted, agreedPrice: "150", agreedPriceManuallyEdited: true }] },
     ];
     for (const answer of answersGiven) expect([answer, hasMeaningfulAdSaleDraft({ ...filled, ...answer }, opened)]).toEqual([answer, true]);
+  });
+});
+
+describe("a sale paid later (#9888)", () => {
+  const restored = (more: object) => normalizeAdSaleModalDraft({ ...baseDraft, ...more })!;
+
+  it("opens an older draft as before: neither free nor paid later, and unchanged", () => {
+    expect(restored({})).toMatchObject({ financeSkipped: false, paymentLater: false, accountId: "account-1" });
+    expect(hasMeaningfulAdSaleDraft(restored({}), restored({ paymentLater: false }))).toBe(false);
+  });
+
+  it("keeps the switch and the account, and never both kinds at once", () => {
+    expect(restored({ paymentLater: true, accountId: "account-2" })).toMatchObject({ paymentLater: true, financeSkipped: false, accountId: "account-2" });
+    expect(restored({ paymentLater: true, financeSkipped: true })).toMatchObject({ paymentLater: false, financeSkipped: true });
+  });
+
+  it("counts the switch and its account as answers", () => {
+    const opened = restored({});
+    expect(hasMeaningfulAdSaleDraft({ ...opened, paymentLater: true }, opened)).toBe(true);
+    expect(hasMeaningfulAdSaleDraft({ ...opened, financeSkipped: true }, opened)).toBe(true);
+    const later = restored({ paymentLater: true });
+    expect(hasMeaningfulAdSaleDraft({ ...later, accountId: "" }, later)).toBe(true);
   });
 });

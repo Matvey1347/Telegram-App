@@ -3,11 +3,13 @@
 import type { ReactNode } from "react";
 import Link from "@/components/navigation/link";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { chosenFormat, formatCheck } from "@/components/features/operations/dashboard/v2/day-calendar-model";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { Button, Modal } from "@/components/ui/v2/primitives";
 import { calendarDateKey, calendarDisplayTime } from "../publication-calendar-index";
 import { dealGroupAmount } from "../publication-calendar-deal-groups";
-import { Avatar, EventPill, formatAd, heading, Mosaic, type ViewProps } from "./calendar-views";
+import { Avatar } from "./calendar-avatar";
+import { EventPill, heading, Mosaic, type ViewProps } from "./calendar-views";
 import type { Event } from "./calendar-data";
 import s from "./calendar-windows.module.css";
 import { channelName } from "@/lib/channel-name";
@@ -34,8 +36,9 @@ export function EventDetails({ group, p, close, edit }: {
   const whole = kind==="VP" ? group.every(p.canMove) : group.length===1 && p.canMove(first);
   const broken = group.find(e=>e.placement?.violation)?.placement;
   const amounts = paid(group);
+  const adFormat = (e: Event) => e.placement ? chosenFormat(e.placement,ru) : null;
   const formatOf = (e: Event) => {
-    const format = formatAd(e), top = e.placement?.topMinutes;
+    const format = adFormat(e), top = e.placement?.topMinutes;
     return format && top ? format+(ru?", в топе до ":", on top until ")+calendarDisplayTime(new Date(Date.parse(e.scheduledAt)+top*60000).toISOString(),zone) : format;
   };
   const formats = new Set(group.map(formatOf));
@@ -54,8 +57,7 @@ export function EventDetails({ group, p, close, edit }: {
       <div className="min-w-0"><b>{first.title||title}</b><p>{heading(day,today,ru)}, {first.time}</p><EventPill event={first} ru={ru}/></div>
     </div>}
     {group.some(e=>e.conflict) && <div className={s.alert}><b>{ru?"Топ пересекается":"Overlap"}</b>{ru?"В это же время в канале стоит другой выход":"Another publication is planned in the channel at the same time"}</div>}
-    {broken && <div className={s.alert}><b>{ru?"Формат нарушен":"Format broken"}</b>{broken.reason==="TOP_SHORT" ? (ru?"Пост был в топе меньше обещанного":"The post was on top for less than promised") :
-      broken.reason==="FEED_SHORT" ? (ru?"Пост убрали из ленты раньше обещанного":"The post left the feed earlier than promised") : ""}</div>}
+    {broken && <div className={s.alert}><b>{ru?"Формат нарушен":"Format broken"}</b>{formatCheck(broken,ru).text}</div>}
     {!own && <div className="grid auto-cols-fr grid-flow-col gap-2">
       {whole && <Button onClick={()=>p.move(first,day)}>{moveLabel}</Button>}
       {adSaleId || first.crossPromotionPlanId ?
@@ -67,7 +69,7 @@ export function EventDetails({ group, p, close, edit }: {
       {!own && <h3 className="mt-3 font-[640]">{ru?"Каждый канал отдельно":"Channel by channel"}</h3>}
       {group.map(e=>{
         const text = <span className={s.text}><b>{own ? e.title||title : nameOf(e)}</b>
-          <small>{own ? nameOf(e)+" · "+e.time : <>{formatAd(e)}{!!paid([e]).length && <>, <DisplayMoneyAmounts amounts={paid([e])}/></>}</>}</small></span>;
+          <small>{own ? nameOf(e)+" · "+e.time : <>{adFormat(e)}{!!paid([e]).length && <>, <DisplayMoneyAmounts amounts={paid([e])}/></>}</>}</small></span>;
         return <div key={e.id} className={s.row}>{avatars([e]).map(c=><Avatar key={c.id} channel={c}/>)}
           {own ? <Link className="flex min-h-11 min-w-0 flex-1 items-center" href={postHref(e)}>{text}</Link> : text}
           {p.canMove(e) && <button type="button" className={s.link} aria-label={moveLabel+", "+nameOf(e)} onClick={()=>p.move(e,day)}>{moveLabel}</button>}

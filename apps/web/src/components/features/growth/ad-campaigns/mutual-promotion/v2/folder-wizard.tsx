@@ -158,7 +158,7 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
           {separate.map((item) => {
             const title = channelOf(item.channelId)?.title ?? "—", currency = accounts.find(({ id }) => id === item.accountId)?.currency;
             return <div key={item.channelId} className={styles.group}>
-              <LabelledInput label={[title, currency].filter(Boolean).join(", ")} inputMode="decimal" value={item.amount}
+              <LabelledInput label={[title, currencyLabel(currency)].filter(Boolean).join(", ")} inputMode="decimal" value={item.amount}
                 onChange={(event) => editEach({ amount: event.target.value.replace(",", ".") }, item.channelId)} />
               <Select value={item.accountId} aria-label={`${say("Счёт", "Account")}: ${title}`}
                 onChange={(event) => editEach({ accountId: event.target.value }, item.channelId)}>{accountOptions}</Select>

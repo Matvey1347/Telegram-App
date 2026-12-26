@@ -177,7 +177,8 @@ export class TelegramMtprotoAccounts {
     forceSms = false,
   ) {
     return startTelegramPhoneLogin(apiId, apiHash, phone, forceSms, {
-      createClient: () => this.context.createClient({ apiId, apiHash }),
+      createClient: () =>
+        this.context.createClient({ apiId, apiHash, localStandUse: 'login' }),
       ...this.loginAdapterDependencies(),
     });
   }
@@ -190,7 +191,10 @@ export class TelegramMtprotoAccounts {
   ) {
     return loginWithTelegramQr(apiId, apiHash, signal, onProgress, {
       createClient: (operationSignal) =>
-        this.context.createClient({ apiId, apiHash }, operationSignal),
+        this.context.createClient(
+          { apiId, apiHash, localStandUse: 'login' },
+          operationSignal,
+        ),
       closeClient: (client) => this.context.closeClient(client),
       saveSession: (client) => this.saveSession(client),
       getProfile: (client, user) =>
@@ -212,6 +216,7 @@ export class TelegramMtprotoAccounts {
           apiId: params.apiId,
           apiHash: params.apiHash,
           session,
+          localStandUse: 'login',
         }),
       ...this.loginAdapterDependencies(),
     });
@@ -229,6 +234,7 @@ export class TelegramMtprotoAccounts {
           apiId: params.apiId,
           apiHash: params.apiHash,
           session,
+          localStandUse: 'login',
         }),
       ...this.loginAdapterDependencies(),
     });

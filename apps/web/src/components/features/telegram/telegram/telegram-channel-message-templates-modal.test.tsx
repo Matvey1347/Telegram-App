@@ -325,6 +325,8 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     for (const name of ["Текст", "Каналы", "О канале", "Просмотры", "Цены"])
       expect(screen.getByRole("tab", { name })).toBeVisible();
     expect(screen.getByText("Название (необязательно)")).toBeVisible();
+    // "Эмодзи" is wider than the 40px button: a fixed column let it run into the name label.
+    expect(screen.getByText("Эмодзи").closest("[class*='sm:grid-cols-[auto_minmax(0,1fr)]']")).not.toBeNull();
     expect(screen.getByText("Текст после списка")).toBeVisible();
     expect(screen.getByText(/\{\{total_subscribers\}\} — подписчики/)).toBeVisible();
     expect(screen.queryByText(/line breaks/)).toBeNull();
@@ -343,6 +345,30 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(screen.queryByText(/Show estimated totals/)).toBeNull();
     const emoji = screen.getByRole("button", { name: "Выбрать значок просмотров" });
     expect(emoji.closest("[class*='grid-cols-[auto_minmax(0,1fr)]']")).not.toBeNull();
+  });
+
+  it("draws the default views icon in the new design and keeps a chosen one", async () => {
+    mocks.design = "v2";
+    const user = userEvent.setup();
+    const { unmount } = renderModal({ russian: true });
+    await user.click(await screen.findByText("All Channels"));
+    await user.click(screen.getByRole("tab", { name: "Просмотры" }));
+    const drawn = screen.getByRole("button", { name: "Выбрать значок просмотров" });
+    expect(drawn.querySelector("svg.lucide-eye")).not.toBeNull();
+    expect(drawn.textContent).toBe("");
+    unmount();
+
+    // A chosen Telegram emoji stays itself even when its fallback is the default eye.
+    for (const [viewsEmoji, shown] of [["👀", "👀"], ["![👁](tg://emoji?id=5843474658870960603)", "👁"]]) {
+      mocks.list.mockResolvedValue([{ ...savedTemplate, viewsEmoji }]);
+      const view = renderModal({ russian: true });
+      await user.click(await screen.findByText("All Channels"));
+      await user.click(screen.getByRole("tab", { name: "Просмотры" }));
+      const chosen = screen.getByRole("button", { name: "Выбрать значок просмотров" });
+      expect(chosen.querySelector("svg")).toBeNull();
+      expect(chosen).toHaveTextContent(shown);
+      view.unmount();
+    }
   });
 
   it("speaks Russian on the Prices tab and keeps only the variables hint", async () => {
@@ -475,5 +501,6 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(
       screen.getByRole("button", { name: "Choose views emoji" }).closest(".sm\\:grid-cols-2"),
     ).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Choose views emoji" })).toHaveTextContent("👁");
   });
 });

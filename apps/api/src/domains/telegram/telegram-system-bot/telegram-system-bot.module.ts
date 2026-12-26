@@ -14,6 +14,7 @@ import { TelegramSystemBotController } from './telegram-system-bot.controller';
 import { TelegramSystemBotDomainGatewayService } from './telegram-system-bot-domain-gateway.service';
 import { TelegramSystemBotHandlerService } from './telegram-system-bot-handler.service';
 import { TelegramSystemBotNotificationsService } from './telegram-system-bot-notifications.service';
+import { TelegramSystemBotLocalPollingService } from './telegram-system-bot-local-polling.service';
 import { TelegramSystemBotRuntimeService } from './telegram-system-bot-runtime.service';
 import { TelegramSystemBotFinanceService } from './telegram-system-bot-finance.service';
 import { TelegramSystemBotFinanceHandlerService } from './telegram-system-bot-finance-handler.service';
@@ -53,6 +54,7 @@ import { TelegramSystemBotApiClient } from './telegram-system-bot-icons';
     TelegramSystemBotDomainGatewayService,
     TelegramSystemBotHandlerService,
     TelegramSystemBotRuntimeService,
+    TelegramSystemBotLocalPollingService,
     TelegramSystemBotNotificationsService,
     TelegramSystemBotFinanceService,
     TelegramSystemBotFinanceHandlerService,

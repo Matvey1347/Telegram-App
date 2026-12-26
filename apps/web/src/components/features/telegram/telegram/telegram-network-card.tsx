@@ -358,7 +358,7 @@ export function TelegramNetworkCard({
               settings={moneySettings}
             />
             <FormatPrice
-              label="2/48"
+              label="1/48"
               pricing={pricing.h48}
               currency={pricing.currency}
               settings={moneySettings}
