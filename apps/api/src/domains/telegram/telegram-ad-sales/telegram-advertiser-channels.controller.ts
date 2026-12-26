@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -39,6 +40,13 @@ export class TelegramAdvertiserChannelsController {
   ) {
     await this.authorization.requireReadContact(user.sub, id);
     return this.channels.list(user.sub, id, new Date(), archived === 'true');
+  }
+
+  /** Pictures and subscribers from Telegram's public pages, read apart from the list. */
+  @Get('pages')
+  async pages(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.requireReadContact(user.sub, id);
+    return this.channels.pages(user.sub, id);
   }
 
   /** The channels of ours to choose from; also needs the right to accounts. */
@@ -115,5 +123,15 @@ export class TelegramAdvertiserChannelsController {
   ) {
     await this.authorization.requireEditContact(user.sub, id);
     return this.channels.setArchived(user.sub, id, channelId, false);
+  }
+
+  @Delete(':channelId')
+  async remove(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('channelId') channelId: string,
+  ) {
+    await this.authorization.requireEditContact(user.sub, id);
+    return this.channels.remove(user.sub, id, channelId);
   }
 }

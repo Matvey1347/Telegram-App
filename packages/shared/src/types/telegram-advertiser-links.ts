@@ -58,6 +58,16 @@ export type TelegramAdvertiserChannel = {
   links: TelegramAdvertiserLink[];
 };
 
+/** What Telegram's public page of a client's channel says right now; no account of ours looks there. */
+export type TelegramAdvertiserChannelPage = {
+  channelId: string;
+  photoUrl: string | null;
+  subscribers: number | null;
+};
+
+/** The `message` of the 409 answer to a delete: deals keep the link they advertised, so it can only be archived. */
+export const CLIENT_LINK_USED = "The link is used in deals";
+
 /** A channel we administer that is not ours: a client's channel may turn out to be it. */
 export type TelegramPlacementChannelOption = {
   id: string;
@@ -70,15 +80,12 @@ export type TelegramPlacementChannelOption = {
 /** The `message` of the 409 answer: another channel of the client is already this one. */
 export const CLIENT_CHANNEL_TAKEN = "The client already has this channel";
 
-/**
- * Sent as `code` of the 422 answer: the person has to name the channel. The
- * answer's `params.suggestedTitle` is what the public invite page shows, or null.
- */
+/** Sent as `code` of the 422 answer: Telegram shows no channel by this link, so the person has to name it. */
 export const CLIENT_CHANNEL_NAME_REQUIRED = "CHANNEL_NAME_REQUIRED";
 
 /** A channel is saved together with its first link. */
 export type TelegramAdvertiserChannelInput = {
-  /** Needed unless the link leads to a channel of the workspace. */
+  /** Needed only when Telegram's public page does not name the channel. */
   title?: string;
   url: string;
   linkName?: string | null;

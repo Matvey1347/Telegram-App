@@ -17,6 +17,8 @@ type SelectOption = {
   label: string;
   labelContent?: React.ReactNode;
   meta?: string;
+  /** Other words the option is found by; not shown. */
+  keywords?: string;
   disabled?: boolean;
   disabledReason?: string;
   iconUrl?: string;
@@ -100,7 +102,7 @@ export function CustomSelect({
       Boolean(onCreateOption));
   const filteredOptions = showSearch
     ? options.filter((option) =>
-        `${option.label} ${option.meta ?? ""} ${option.value}`
+        `${option.label} ${option.meta ?? ""} ${option.value} ${option.keywords ?? ""}`
           .toLocaleLowerCase()
           .includes(search.trim().toLocaleLowerCase()),
       )

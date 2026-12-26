@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/primitives";
+import { SegmentedControl } from "@/components/ui/v2/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useAppearance } from "@/providers/appearance-provider";
 import { AddClientChannel, ClientChannelCard } from "./crm-client-channel";
@@ -27,6 +27,15 @@ function ClientLinks({ advertiserId, canEdit }: Props) {
     queryKey: [...clientChannelsKey(advertiserId), archived],
     queryFn: () => telegramAdSalesApi.listAdvertiserChannels(advertiserId, archived),
   });
+  // Telegram's pages are slower than our own list, so the list does not wait for them.
+  const pages = useQuery({
+    queryKey: [...clientChannelsKey(advertiserId), "pages"],
+    queryFn: () => telegramAdSalesApi.listAdvertiserChannelPages(advertiserId),
+    enabled: !archived && Boolean(channels.data?.length),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+  const pageOf = (id: string) => archived || !pages.data ? undefined : pages.data.find((page) => page.channelId === id) ?? null;
   // An API without channels answers 404: its links are shown as one list.
   const plain = failureOf(channels.error)?.status === 404;
   const loading = links.isPending || channels.isPending;
@@ -38,20 +47,19 @@ function ClientLinks({ advertiserId, canEdit }: Props) {
   // A channel's card has only its live links: one archived on its own is listed here, whatever became of its channel.
   const loose = links.data?.filter((link) => !link.channelId || link.archivedAt || (!loading && !cards.has(link.channelId))) ?? [];
   const texts = plain
-    ? { title: "crmClients.links.title", hint: "crmClients.links.hint", empty: "crmClients.links.empty", back: "crmClients.links.hideArchive" } as const
-    : { title: "crmClients.channels.title", hint: "crmClients.channels.hint", empty: "crmClients.channels.empty", back: "crmClients.channels.hideArchive" } as const;
+    ? { title: "crmClients.links.title", hint: "crmClients.links.hint", empty: "crmClients.links.empty" } as const
+    : { title: "crmClients.channels.title", hint: "crmClients.channels.hint", empty: "crmClients.channels.empty" } as const;
 
   return (
     <section className="space-y-3 border-t border-neutral-800 pt-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-white">{t(texts.title)}</h3>
-          <p className="text-xs text-neutral-500">{t(texts.hint)}</p>
-        </div>
-        <Button type="button" variant="secondary" className="h-8 px-2 text-xs" onClick={() => setArchived(!archived)}>
-          {t(archived ? texts.back : "crmClients.links.showArchive")}
-        </Button>
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-white">{t(texts.title)}</h3>
+        <p className="text-xs text-neutral-500">{t(texts.hint)}</p>
       </div>
+      <SegmentedControl tabs ariaLabel={t(texts.title)} value={archived ? "archive" : "active"} onChange={(value) => setArchived(value === "archive")} options={[
+        { value: "active", label: t("crmClients.links.active") },
+        { value: "archive", label: t("crmClients.links.archiveTab") },
+      ]} />
       {loading ? <p className="text-xs text-neutral-500">{t("crmClients.links.loading")}</p> : null}
       {failed ? <p role="alert" className="text-xs text-amber-200">{t("crmClients.links.loadFailed")}</p> : null}
       {!loading && !failed && !cards.size && !loose.length ? (
@@ -60,7 +68,7 @@ function ClientLinks({ advertiserId, canEdit }: Props) {
       {channels.data?.length ? (
         <ul className="space-y-2">
           {channels.data.map((channel) => (
-            <ClientChannelCard key={channel.id} channel={channel} canEdit={canEdit} archived={archived} />
+            <ClientChannelCard key={channel.id} channel={channel} page={pageOf(channel.id)} canEdit={canEdit} archived={archived} />
           ))}
         </ul>
       ) : null}

@@ -710,6 +710,19 @@ describe("CurrencySelect", () => {
     expect(screen.getByRole("button", { name: /🇬🇮.*GIP.*£/u })).toBeTruthy();
     expect(screen.getByRole("button", { name: /🇬🇲.*GMD.*D/u })).toBeTruthy();
   });
+
+  it.each([
+    ["грн", "UAH"], ["гривна", "UAH"], ["гривня", "UAH"], ["Украинская", "UAH"], ["українська", "UAH"], ["UAH", "UAH"], ["₴", "UAH"],
+    ["долл", "USD"], ["доллар", "USD"], ["$", "USD"], ["евро", "EUR"], ["євро", "EUR"], ["€", "EUR"],
+    ["злотый", "PLN"], ["злотий", "PLN"], ["zł", "PLN"], ["руб", "RUB"], ["рубль", "RUB"], ["тенге", "KZT"],
+  ])("finds a currency by the word people use, the usual one first: %s", async (word, code) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<CurrencySelect value="" currencies={Intl.supportedValuesOf("currency")} onChange={onChange} ariaLabel="Currency" />);
+    await user.click(screen.getByRole("button", { name: "Currency" }));
+    await user.type(screen.getByRole("textbox"), `${word}{Enter}`);
+    expect(onChange).toHaveBeenCalledWith(code);
+  });
 });
 
 describe("Tooltip", () => {

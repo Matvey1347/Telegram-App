@@ -70,10 +70,7 @@ describe('choosing a channel: the request', () => {
       {
         resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
       } as never,
-      {
-        read: () => Promise.resolve(null),
-        recall: () => Promise.resolve(null),
-      } as never,
+      { read: () => Promise.resolve(null) } as never,
     );
   });
   afterAll(async () => {

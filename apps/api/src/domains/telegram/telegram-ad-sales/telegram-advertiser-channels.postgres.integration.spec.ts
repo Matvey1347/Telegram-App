@@ -28,10 +28,7 @@ function browserAnswer(error: unknown): unknown {
   let workspaceId: string;
   let links: TelegramAdvertiserLinksService;
   let channels: TelegramAdvertiserChannelsService;
-  const pages = {
-    read: jest.fn().mockResolvedValue(null),
-    recall: jest.fn().mockResolvedValue(null),
-  };
+  const pages = { read: jest.fn().mockResolvedValue(null) };
   const client = async () =>
     (
       await db.telegramAdvertiser.create({
@@ -490,39 +487,157 @@ function browserAnswer(error: unknown): unknown {
     },
   );
 
-  it('suggests the name from the invite page and saves the one the person left', async () => {
+  it('names a channel by its public page at once, with its picture', async () => {
     const dima = await client();
     const hash = randomUUID();
-    pages.read.mockResolvedValueOnce({ title: 'On the page', photoUrl: 'pic' });
+    const page = { title: 'On the page', photoUrl: 'pic', subscribers: 1200 };
+    pages.read.mockResolvedValueOnce(page);
+    const saved = await channels.create('user', dima, {
+      url: `t.me/joinchat/${hash}`,
+    });
+    expect(pages.read).toHaveBeenLastCalledWith(`+${hash}`);
+    expect(saved).toMatchObject({ title: 'On the page', photoUrl: 'pic' });
+    // One entry: the link the channel was added by is its first link.
+    expect(saved.links).toHaveLength(1);
+    expect(await links.list('user', dima)).toEqual([
+      expect.objectContaining({ channelId: saved.id }),
+    ]);
+    pages.read.mockResolvedValueOnce(page);
+    expect(await add(dima, 'Typed', 't.me/books_public')).toMatchObject({
+      title: 'Typed',
+      photoUrl: 'pic',
+    });
+    expect(pages.read).toHaveBeenLastCalledWith('books_public');
+  });
+
+  it('asks for the name when Telegram shows no channel', async () => {
+    const dima = await client();
     const refusal: unknown = await channels
-      .create('user', dima, { url: `t.me/joinchat/${hash}` })
+      .create('user', dima, { url: 't.me/+Revoked' })
       .catch((error: unknown) => error);
     // The answer the browser gets: the shared filter keeps only known fields.
     expect(browserAnswer(refusal)).toMatchObject({
       statusCode: 422,
       code: 'CHANNEL_NAME_REQUIRED',
-      params: { suggestedTitle: 'On the page' },
     });
-    expect(pages.read).toHaveBeenLastCalledWith(hash);
-    pages.read.mockClear();
-    pages.recall.mockResolvedValueOnce({
-      title: 'On the page',
-      photoUrl: 'pic',
-    });
-    const saved = await add(dima, 'Corrected', `t.me/+${hash}`);
-    expect(saved).toMatchObject({ title: 'Corrected', photoUrl: 'pic' });
-    expect(pages.read).not.toHaveBeenCalled();
+    expect(await channels.list('user', dima)).toEqual([]);
   });
 
-  it('asks no page about a public name and does not guess without one', async () => {
+  it('reads what Telegram shows about live channels, past a link that stopped working', async () => {
     const dima = await client();
-    pages.read.mockClear();
-    await expect(
-      channels.create('user', dima, { url: 't.me/somebody_else' }),
-    ).rejects.toMatchObject({
-      response: { params: { suggestedTitle: null } },
+    const shown = await add(dima, 'Shown', 't.me/+Works');
+    await links.create('user', dima, {
+      channelId: shown.id,
+      url: 't.me/+Dead',
+      addedOn: '2099-01-01',
     });
-    expect(pages.read).not.toHaveBeenCalled();
+    await add(dima, 'Hidden', 'example.com/news');
+    const paused = await add(dima, 'Paused', 't.me/+PausedPage');
+    await channels.setArchived('user', dima, paused.id, true);
+    const page = { title: 'x', photoUrl: 'pic', subscribers: 7 };
+    pages.read.mockClear();
+    pages.read.mockImplementation((lead: string) =>
+      Promise.resolve(lead === '+Works' ? page : null),
+    );
+    expect(await channels.pages('user', dima)).toEqual([
+      { channelId: shown.id, photoUrl: 'pic', subscribers: 7 },
+    ]);
+    expect(pages.read.mock.calls).toEqual([['+Dead'], ['+Works']]);
+    pages.read.mockReset().mockResolvedValue(null);
+  });
+
+  it('deletes a channel no deal had, so the same one can be added anew', async () => {
+    const dima = await client();
+    const channel = await add(dima, 'Trial', 't.me/+Again');
+    const extra = await links.create('user', dima, {
+      channelId: channel.id,
+      url: 't.me/+AgainToo',
+    });
+    await links.setArchived('user', dima, extra.id, true);
+    await channels.remove('user', dima, channel.id);
+    expect(await channels.list('user', dima)).toEqual([]);
+    expect(await links.list('user', dima, new Date(), true)).toEqual([]);
+    const again = await add(dima, 'Trial', 't.me/+Again');
+    expect(again.id).not.toBe(channel.id);
+    await links.remove('user', dima, again.links[0].id);
+    expect(await channels.list('user', dima)).toEqual([
+      expect.objectContaining({ id: again.id, links: [] }),
+    ]);
+  });
+
+  it('never deletes what a deal had: the placement keeps its link', async () => {
+    const dima = await client();
+    const channel = await add(dima, 'Sold', 't.me/+Sold');
+    const { id: advertiserLinkId } = channel.links[0];
+    const own = await ownChannel(`-100${Date.now()}`);
+    const { placements } = await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserId: dima,
+        advertiserName: 'Synthetic client',
+        settlementCurrency: 'UAH',
+        // A cancelled deal is history too.
+        status: 'CANCELLED',
+        placements: {
+          create: {
+            workspaceId,
+            telegramChannelId: own.id,
+            advertiserLinkId,
+            scheduledAt: new Date(),
+            timezone: 'Europe/Warsaw',
+            pricingMode: 'FIXED',
+            expectedViews: 0,
+            recommendedPrice: 0,
+            minimumPrice: 0,
+            agreedPrice: 0,
+            currency: 'UAH',
+          },
+        },
+      },
+      select: { placements: { select: { id: true } } },
+    });
+    for (const remove of [
+      () => channels.remove('user', dima, channel.id),
+      () => links.remove('user', dima, advertiserLinkId),
+    ])
+      await expect(remove()).rejects.toThrow('The link is used in deals');
+    expect(await channels.list('user', dima)).toHaveLength(1);
+    expect(
+      await db.telegramAdSalePlacement.findUniqueOrThrow({
+        where: { id: placements[0].id },
+      }),
+    ).toMatchObject({ advertiserLinkId });
+  });
+
+  it("deletes nothing of another client or another workspace's", async () => {
+    const dima = await client();
+    const olya = await client();
+    const channel = await add(dima, 'Dima', 't.me/+NotYours');
+    await expect(channels.remove('user', olya, channel.id)).rejects.toThrow(
+      'Channel not found',
+    );
+    await expect(
+      links.remove('user', olya, channel.links[0].id),
+    ).rejects.toThrow('Link not found');
+    const elsewhere = {
+      resolveWorkspaceIdForUser: () => Promise.resolve('another-workspace'),
+    } as never;
+    const stranger = new TelegramAdvertiserChannelsService(
+      db as never,
+      elsewhere,
+      pages as never,
+    );
+    for (const attempt of [
+      stranger.remove('user', dima, channel.id),
+      stranger.pages('user', dima),
+      new TelegramAdvertiserLinksService(db as never, elsewhere).remove(
+        'user',
+        dima,
+        channel.links[0].id,
+      ),
+    ])
+      await expect(attempt).rejects.toThrow('Client not found');
+    expect(await channels.list('user', dima)).toHaveLength(1);
   });
 
   it('takes one own channel when two carry the same public name', async () => {
