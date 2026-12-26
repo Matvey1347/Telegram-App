@@ -21,6 +21,7 @@ import { adSaleClientName } from "./ad-sale-placement-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementEditorProps, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
+import { ReceiptNotSent } from "./pending-receipt";
 import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
 import { DealDetailsSkeleton, DealOverview, type DealOverviewProps } from "./ad-sales-deal-overview";
@@ -605,8 +606,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     },
     onCreatePayment: props.onCreatePayment
       ? async (payload) => {
-          if (stale) throw new Error(t("dealCard.error.stalePayment"));
-          requireNoDraft();
+          if (stale || dirty) throw new ReceiptNotSent(t(stale ? "dealCard.error.stalePayment" : "dealCard.error.unsaved"));
           await props.onCreatePayment?.(sale, payload);
           setPaymentOpen(false);
           finish();

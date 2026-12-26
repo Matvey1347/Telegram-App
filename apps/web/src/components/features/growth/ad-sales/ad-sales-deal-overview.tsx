@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "@/components/navigation/link";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -138,6 +139,7 @@ export function DealOverview(props: DealOverviewProps) {
   };
   const i18n = useOptionalI18n();
   const publications = useDeletePublications(props.sale, props.onAction);
+  const [addingPayment, setAddingPayment] = useState(false);
   return (
     <div className="min-w-0 space-y-5">
       <section className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/45 p-3 sm:p-4">
@@ -211,6 +213,8 @@ export function DealOverview(props: DealOverviewProps) {
         accounts={props.accounts}
         open={props.paymentOpen}
         onToggle={props.onTogglePayment}
+        adding={addingPayment}
+        onAdding={setAddingPayment}
         onPayment={props.onPayment}
         onCreatePayment={props.onCreatePayment}
         onChangeCurrency={props.onChangeCurrency}

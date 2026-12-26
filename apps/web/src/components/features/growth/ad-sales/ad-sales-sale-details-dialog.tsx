@@ -110,8 +110,8 @@ export function AdSalesSaleDetailsDialog({
           await telegramAdSalesApi.createPayment(sale.id, payload, v2);
           if (v2) pushToast(t("dealCard.pay.recorded"), "success");
         } catch (error) {
-          // The v2 form shows the server's reason itself.
-          throw v2 ? new Error(apiErrorMessage(error)) : error;
+          // The v2 form shows the server's reason itself; whether the money may be recorded is told by the answer behind it.
+          throw v2 ? new Error(apiErrorMessage(error), { cause: error }) : error;
         } finally {
           await refreshSaleAfterMutation(
             sale.id,

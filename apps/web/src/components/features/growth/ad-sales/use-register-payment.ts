@@ -8,6 +8,7 @@ import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { useDealText } from "../use-deal-text";
 import type { PaymentDraft } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
+import { isRecorded, keepPendingReceipt, pendingAfterFailure, readPendingReceipt, wasRecorded } from "./pending-receipt";
 import type { RegisterPaymentPayload } from "./register-payment-form";
 
 /** The draft of a new payment: what is left of the deal, now, on the first active account of its currency. */
@@ -27,22 +28,38 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
   const initialAmount = mixed ? 0 : toNumber(
     sale.outstandingAmount || sale.totalAgreedAmount,
   );
-  const now = new Date();
-  const [draft, setDraft] = useState<PaymentDraft>({
-    id: "new-payment",
-    accountId: preferredAccount?.id ?? "",
-    amount: "",
-    currency: preferredAccount?.currency ?? defaultCurrency,
-    paidDate: channelLocalDateKey(now, paymentTimezone),
-    paidTime: channelLocalTime(now, paymentTimezone),
-    notes: "",
-  });
+  const draftOf = (sent: RegisterPaymentPayload | null): PaymentDraft => {
+    const paidAt = sent ? new Date(sent.paidAt) : new Date();
+    return {
+      id: "new-payment",
+      accountId: sent?.accountId ?? preferredAccount?.id ?? "",
+      amount: sent ? String(sent.amount) : "",
+      currency: sent?.currency ?? preferredAccount?.currency ?? defaultCurrency,
+      paidDate: channelLocalDateKey(paidAt, paymentTimezone),
+      paidTime: channelLocalTime(paidAt, paymentTimezone),
+      notes: sent?.notes ?? "",
+    };
+  };
+  // A payment sent without a clear answer comes back as it was sent, also in a card opened again. Until its outcome
+  // is known nothing else can be sent: a corrected sum could be recorded next to it.
+  const [unconfirmed, setUnconfirmed] = useState(() => readPendingReceipt(sale));
+  const [draft, setDraft] = useState(() => draftOf(unconfirmed));
   // Until a sum is typed, the suggested one follows the deal.
-  const [amountTyped, setAmountTyped] = useState(false);
-  const payment = amountTyped ? draft : { ...draft, amount: initialAmount ? String(initialAmount) : "" };
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [amountTyped, setAmountTyped] = useState(unconfirmed !== null);
+  const payment = unconfirmed ? draftOf(unconfirmed) : amountTyped ? draft : { ...draft, amount: initialAmount ? String(initialAmount) : "" };
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  // What is typed here is already paid.
+  const startAnew = () => {
+    setDraft(draftOf(null));
+    setAmountTyped(false);
+  };
+  // The deal was read again and lists that payment.
+  if (unconfirmed && isRecorded(sale, unconfirmed)) {
+    setUnconfirmed(null);
+    startAnew();
+    setError("");
+  }
   const amount = toNumber(payment.amount);
   const allocation = useMemo(
     () =>
@@ -57,13 +74,12 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
     [amount, sale.placements, sale.settlementCurrency],
   );
   const isBusy = busy || submitting;
-  const blocked = isBusy ||
-    !matchingAccounts.some((account) => account.id === payment.accountId && account.isActive) ||
+  const incomplete = !matchingAccounts.some((account) => account.id === payment.accountId && account.isActive) ||
     payment.currency !== sale.settlementCurrency ||
     amount <= 0 ||
     !payment.paidDate ||
     !payment.paidTime;
-  const submit = async () => {
+  const newReceipt = (): RegisterPaymentPayload | undefined => {
     const paidAt = resolvePaymentTime(payment.paidDate, payment.paidTime, paymentTimezone);
     if (!paidAt) {
       setError(t("dealCard.payment.invalidTime"));
@@ -73,19 +89,39 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
       setError(t("dealCard.error.digits"));
       return;
     }
+    return {
+      accountId: payment.accountId,
+      amount,
+      currency: payment.currency,
+      paidAt: paidAt.toISOString(),
+      notes: payment.notes.trim() || undefined,
+      allocations: allocation.allocations,
+      idempotencyKey: crypto.randomUUID(),
+    };
+  };
+  const submit = async () => {
+    // Sent from another card meanwhile: it is shown first, not sent instead of what is on screen.
+    const elsewhere = unconfirmed ? null : readPendingReceipt(sale);
+    if (elsewhere) {
+      setUnconfirmed(elsewhere);
+      return;
+    }
+    const payload = unconfirmed ?? newReceipt();
+    if (!payload) return;
     setSubmitting(true);
     setError("");
+    const keep = (pending: RegisterPaymentPayload | null) => {
+      keepPendingReceipt(sale.id, pending);
+      setUnconfirmed(pending);
+    };
     try {
-      await onSubmit({
-        idempotencyKey,
-        accountId: payment.accountId,
-        amount,
-        currency: payment.currency,
-        paidAt: paidAt.toISOString(),
-        notes: payment.notes.trim() || undefined,
-        allocations: allocation.allocations,
-      });
+      // Written before the request: whatever happens to the card now, the repeat is the same payment.
+      keep(payload);
+      await onSubmit(payload);
+      keep(null);
     } catch (cause) {
+      keep(pendingAfterFailure(cause, unconfirmed, payload));
+      if (wasRecorded(cause)) startAnew();
       setError(
         cause instanceof Error
           ? cause.message
@@ -96,8 +132,13 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
     }
   };
   return {
-    payment, amount, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit,
+    payment, amount, allocation, matchingAccounts, preferredAccount, isBusy, error, submit,
+    blocked: isBusy || (!unconfirmed && incomplete),
+    /** The fields show a sent payment and cannot be edited. */
+    locked: unconfirmed !== null,
+    unconfirmed: unconfirmed !== null && !isBusy,
     change: (patch: Partial<PaymentDraft>) => {
+      if (unconfirmed) return;
       if (patch.amount !== undefined) setAmountTyped(true);
       setDraft((current) => ({ ...current, ...patch }));
     },

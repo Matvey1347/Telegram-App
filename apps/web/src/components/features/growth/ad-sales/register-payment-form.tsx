@@ -35,18 +35,20 @@ export function RegisterPaymentForm({
   busy?: boolean;
 }) {
   const { t } = useDealText();
-  const { payment, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit, change } =
+  const { payment, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit, change, locked, unconfirmed } =
     useRegisterPayment({ sale, accounts, defaultCurrency, paymentTimezone, busy, onSubmit });
 
   return (
     <div className="space-y-4">
       <p className="text-xs text-neutral-400">{t("dealCard.finance.timeHint", { timezone: paymentTimezone })}</p>
       {!preferredAccount && <p className="text-sm text-amber-300" role="status">{t("dealCard.payment.noAccount", { currency: sale.settlementCurrency })}</p>}
-      <PaymentEditor
-        payment={payment}
-        accounts={matchingAccounts}
-        onChange={change}
-      />
+      <fieldset className="contents" disabled={locked}>
+        <PaymentEditor
+          payment={payment}
+          accounts={matchingAccounts}
+          onChange={change}
+        />
+      </fieldset>
       <div className="rounded-lg border border-sky-900/60 bg-sky-950/25 px-3 py-2.5 text-sm text-sky-100">
         {t("dealCard.payment.split")}
         {allocation.allocations.length ? (
@@ -60,6 +62,7 @@ export function RegisterPaymentForm({
           {t("dealCard.payment.unallocated", { amount: `${allocation.unallocatedAmount} ${payment.currency}` })}
         </p>
       ) : null}
+      {unconfirmed ? <p role="status" className="text-sm text-amber-300">{t("dealCard.payment.unconfirmed")}</p> : null}
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
       <div className="flex justify-end gap-2">
         <Button
