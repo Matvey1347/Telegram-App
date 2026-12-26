@@ -65,6 +65,9 @@ export function TelegramMtprotoAccountCard({
   // A connected account needs no login, so the closed server is not its problem.
   const loginClosed =
     account.status !== "connected" && Boolean(account.loginClosedReason);
+  const localConnect = account.localStandLogin && !sessionRefreshRequired &&
+    (account.status === "disabled" || account.status === "pending" || account.status === "error");
+  const status = localConnect || loginClosed ? "pending" : account.status;
   const fullName = [account.firstName, account.lastName]
     .filter(Boolean)
     .join(" ")
@@ -124,7 +127,7 @@ export function TelegramMtprotoAccountCard({
         {account.status !== "connected" ? (
           <div className="mb-1 mt-3 flex items-center gap-2 text-xs uppercase tracking-wide text-amber-300">
             {say("channelWindows.accountStatus", {
-              status: say(`channelWindows.accountStatus.${account.status}`),
+              status: say(`channelWindows.accountStatus.${status}`),
             })}
           </div>
         ) : null}
@@ -137,7 +140,7 @@ export function TelegramMtprotoAccountCard({
                 : "-",
             })}
           </p>
-          {account.lastErrorMessage ? (
+          {account.lastErrorMessage && !loginClosed && !(localConnect && account.lastErrorMessage === NOT_CONNECTED) ? (
             <p className="text-rose-300">
               {account.lastErrorMessage === NOT_CONNECTED
                 ? say("channelWindows.accountNotConnected")
@@ -153,10 +156,10 @@ export function TelegramMtprotoAccountCard({
 
         {canManage && !loginClosed ? (
           <div className="mt-3 flex flex-wrap gap-2">
-            {account.status === "pending" ||
-            (account.status === "error" && !sessionRefreshRequired) ||
-            // A stand's copy switches every account off.
-            (account.status === "disabled" && account.localStandLogin) ? (
+            {localConnect ? (
+              <Button onClick={onRefreshQr}>{say("channelWindows.accountConnect")}</Button>
+            ) : account.status === "pending" ||
+            (account.status === "error" && !sessionRefreshRequired) ? (
               <>
                 <Button onClick={onRefreshQr}>
                   {say("channelWindows.accountLoginQr")}
