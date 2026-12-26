@@ -17,9 +17,15 @@ import { clientChannelsKey, useClientChange, useLinkText } from "./crm-client-li
  * we administer it is. An API released earlier sends no `chosen` and has no list.
  */
 export function ChannelChoice({ channel }: { channel: TelegramAdvertiserChannel }) {
-  const { chosen, access, telegramChannelId } = channel;
+  const { t } = useLinkText();
+  const { chosen, chosenTitle, access, telegramChannelId } = channel;
   if (telegramChannelId || chosen === undefined || (!chosen && access?.state !== "unknown")) return null;
-  return <Choice channel={channel} />;
+  return (
+    <div className="flex flex-wrap items-center gap-2 empty:hidden">
+      {chosen && chosenTitle ? <p className="min-w-0 break-words text-xs text-neutral-300">{t("crmClients.channels.chosen", { name: channelName(chosenTitle) })}</p> : null}
+      <Choice channel={channel} />
+    </div>
+  );
 }
 
 function Choice({ channel: { id, advertiserId, title, chosen } }: { channel: TelegramAdvertiserChannel }) {
@@ -44,7 +50,7 @@ function Choice({ channel: { id, advertiserId, title, chosen } }: { channel: Tel
       </Button>
     );
   return (
-    <div className="space-y-2">
+    <div className="w-full space-y-2">
       <CustomSelect
         value=""
         ariaLabel={t("crmClients.channels.chooseFor", { name: channelName(title) })}

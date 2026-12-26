@@ -228,13 +228,18 @@ describe('choosing a channel: the request', () => {
   it('tells the access of the chosen channel and forgets it when taken back', async () => {
     await seen(await account(), '201');
     const dima = await client();
-    const { id, chosen, access } = await add(dima, 't.me/+Closed');
+    const { id, chosen, chosenTitle, access } = await add(dima, 't.me/+Closed');
     expect([chosen, access?.state]).toEqual([false, 'unknown']);
     const saved = await all().choose('user', dima, id, await idOf('201'));
     expect([saved.chosen, saved.access?.state]).toEqual([true, 'links']);
     expect(saved.title).toBe('Closed');
     const back = await all().choose('user', dima, id, null);
     expect([back.chosen, back.access?.state]).toEqual([false, 'unknown']);
+    expect([chosenTitle, saved.chosenTitle, back.chosenTitle]).toEqual([
+      null,
+      'Channel 201',
+      null,
+    ]);
   });
 
   it('refuses a channel the person does not see, one of another workspace and one already ours', async () => {
@@ -291,6 +296,18 @@ describe('choosing a channel: the request', () => {
     });
     const [card] = await channels.list('user', dima);
     expect(card.telegramChannelId).toBe(ours.id);
+    expect(card.chosenTitle).toBeNull();
+  });
+
+  it('keeps the choice but not the name once nobody of ours is in the channel', async () => {
+    const source = await account();
+    await seen(source, '551');
+    const dima = await client();
+    const { id } = await add(dima, 't.me/+Closed');
+    await all().choose('user', dima, id, await idOf('551'));
+    await db.telegramPlacementChannel.deleteMany({ where: { workspaceId } });
+    const [card] = await channels.list('user', dima);
+    expect([card.chosen, card.chosenTitle]).toEqual([true, null]);
   });
 
   it('does not touch a card that is already one of ours', async () => {

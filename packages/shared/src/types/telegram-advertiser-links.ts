@@ -47,6 +47,8 @@ export type TelegramAdvertiserChannel = {
   };
   /** A person said which of the channels we administer it is. An older API does not send it. */
   chosen?: boolean;
+  /** What the chosen channel is called in Telegram, while anybody of ours is in it. */
+  chosenTitle?: string | null;
   archivedAt: string | null;
   /** Over all of its links, archived ones too. */
   lastUsedAt: string | null;

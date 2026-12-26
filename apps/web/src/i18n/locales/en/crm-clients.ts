@@ -145,6 +145,7 @@ const crmClients = {
   "crmClients.channels.accessNoneHint": "Links cannot be read: no account or bot of ours may manage them",
   "crmClients.channels.own": "Our channel in Nexeloq",
   "crmClients.channels.choose": "Choose the channel",
+  "crmClients.channels.chosen": "Chosen: {name}",
   "crmClients.channels.change": "Change the channel",
   "crmClients.channels.unchoose": "Remove the choice",
   "crmClients.channels.chooseFor": "Which channel is it: {name}",
