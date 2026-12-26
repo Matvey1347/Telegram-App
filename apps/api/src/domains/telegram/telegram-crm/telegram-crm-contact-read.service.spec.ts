@@ -639,7 +639,10 @@ describe('TelegramCrmContactReadService', () => {
     });
   });
 
-  it('returns workspace-scoped Contact detail with authoritative unread and counts', async () => {
+  it.each([
+    ['only ordinary conversations', 0, false],
+    ['a conversation with scheduled messages', 1, true],
+  ])('returns workspace-scoped Contact detail for a client with %s', async (_name, scheduled, hasScheduledTelegramMessages) => {
     const row = {
       ...contactRow(),
       tags: [{ tag: { id: 'tag-1', name: 'VIP', color: '#ff00ff' } }],
@@ -657,6 +660,7 @@ describe('TelegramCrmContactReadService', () => {
         aggregate: jest.fn().mockResolvedValue({
           _sum: { unreadCount: 6 },
         }),
+        count: jest.fn().mockResolvedValue(scheduled),
       },
       $queryRaw: jest.fn().mockResolvedValue([
         {
@@ -679,6 +683,7 @@ describe('TelegramCrmContactReadService', () => {
 
     expect(result).toMatchObject({
       id: 'contact-1',
+      hasScheduledTelegramMessages,
       unreadCount: 6,
       peers: [{ id: 'peer-1' }],
       conversationAccounts: [
@@ -705,6 +710,13 @@ describe('TelegramCrmContactReadService', () => {
         state: 'ACTIVE',
       },
       _sum: { unreadCount: true },
+    });
+    expect(prisma.telegramCrmConversation.count).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'workspace-1',
+        contactId: 'contact-1',
+        scheduledTelegramMessageIds: { isEmpty: false },
+      },
     });
   });
 

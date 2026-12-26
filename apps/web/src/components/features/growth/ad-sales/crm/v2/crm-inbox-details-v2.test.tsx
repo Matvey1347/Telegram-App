@@ -74,6 +74,15 @@ describe("chat side panel in the new design", () => {
     expect(await row("Статус")).toHaveTextContent("Запланированные");
   });
 
+  it.each([
+    ["only ordinary conversations", false, "Без статуса"],
+    ["messages waiting in Telegram's schedule", true, "Запланированные"],
+  ])("without the chat in the open list, reads the status of a client with %s", async (_name, hasScheduledTelegramMessages, status) => {
+    vi.mocked(telegramCrmApi.getContact).mockResolvedValue({ ...contact, manualSalesStatus: null, hasScheduledTelegramMessages, counts: { conversations: 2 } } as CrmContactDetail);
+    mount();
+    expect(await row("Статус")).toHaveTextContent(status);
+  });
+
   it("opens every tag only on Change and shows an added one in the row", async () => {
     const save = vi.spyOn(telegramCrmApi, "setContactTags").mockResolvedValue([tag("t1", "Постоянный"), tag("t2", "Новый")] as never);
     mount();
