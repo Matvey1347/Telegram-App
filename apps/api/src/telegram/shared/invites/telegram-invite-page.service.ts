@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { cutText } from '@api/common/cut-text';
 import { telegramAvatarDataUrl } from '../mtproto/telegram-crm-profile-photos';
 
 export type TelegramInvitePage = { title: string; photoUrl: string | null };
@@ -39,8 +40,7 @@ export function parseTelegramInvitePage(html: string) {
   const text = decode((block ?? '').replace(/<[^>]*>/g, ''))
     .replace(/[\p{Cc}\s]+/gu, ' ')
     .trim();
-  // Cut by whole characters: half an emoji cannot be stored.
-  const title = [...text].slice(0, 160).join('');
+  const title = cutText(text, 160);
   if (!title) return null;
   const source = /<img class="tgme_page_photo_image" src="([^"]+)"/.exec(
     html,

@@ -10,6 +10,7 @@ import {
   type TelegramAdvertiserChannelInput,
 } from '@telegram-system/shared';
 import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
+import { cutText } from '../../../common/cut-text';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -117,7 +118,7 @@ export class TelegramAdvertiserChannelsService {
       client.workspaceId,
       input.url,
     );
-    const title = (typed ?? own?.title.trim())?.slice(0, 160);
+    const title = cutText(typed ?? own?.title.trim() ?? '', 160);
     const invite = own ? undefined : inviteHashOf(input.url);
     if (!title) {
       const page = invite ? await this.invitePages.read(invite) : null;

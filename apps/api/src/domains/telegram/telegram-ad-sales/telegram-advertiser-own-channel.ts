@@ -8,7 +8,8 @@ export const inviteHashOf = (url: string) =>
 
 /**
  * The workspace's own channel a client's link leads to. Telegram is never asked.
- * A link known at two different channels tells nothing about which one it is.
+ * An invite known at two different channels tells nothing about which one it is;
+ * a public name belongs to one channel, however many rows we keep about it.
  */
 export async function findOwnChannel(
   db: Pick<PrismaClient, 'telegramChannel'>,
@@ -40,7 +41,7 @@ export async function findOwnChannel(
     select: { id: true, title: true, photoUrl: true, telegramChatId: true },
     take: 2,
   });
-  if (!channel || another) return null;
+  if (!channel || (invite && another)) return null;
   return {
     title: channel.title,
     photoUrl: channel.photoUrl,

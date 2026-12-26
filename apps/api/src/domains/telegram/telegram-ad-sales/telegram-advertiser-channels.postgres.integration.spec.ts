@@ -490,6 +490,26 @@ function browserAnswer(error: unknown): unknown {
     expect(pages.read).not.toHaveBeenCalled();
   });
 
+  it('takes one own channel when two carry the same public name', async () => {
+    const dima = await client();
+    const first = await ownChannel('-100721');
+    const second = await ownChannel('-100722');
+    await db.telegramChannel.update({
+      where: { id: second.id },
+      data: { username: first.username },
+    });
+    const saved = await channels.create('user', dima, {
+      url: `t.me/${first.username}`,
+    });
+    expect([first.id, second.id]).toContain(saved.telegramChannelId);
+  });
+
+  it('cuts a long name between characters, never inside an emoji', async () => {
+    const dima = await client();
+    const saved = await add(dima, `${'a'.repeat(159)}🍳tail`, 't.me/+Long');
+    expect(saved.title).toBe(`${'a'.repeat(159)}🍳`);
+  });
+
   it('does not choose between two own channels with the same invite', async () => {
     const dima = await client();
     const invite = `https://t.me/+${randomUUID()}`;
