@@ -21,6 +21,8 @@ export class CrmSalesStatusDto {
   @ValidateIf((_object, value: unknown) => value !== null)
   @IsIn(CRM_MANUAL_SALES_STATUSES.filter((status) => status !== 'VIP'))
   manualStatus!: CrmManualSalesStatus | null;
+  @IsOptional() @IsIn(['ALL', 'PERSON']) sharedChoice?: 'ALL' | 'PERSON';
+  @IsOptional() @IsString() @MaxLength(10000) peerVersion?: string;
 }
 export class CrmScheduleFollowUpDto {
   @IsDateString() at!: string;
