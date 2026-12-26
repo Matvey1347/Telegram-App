@@ -25,7 +25,10 @@ export function DealClientStep(props: DealOverviewProps) {
     const timer = window.setTimeout(() => setQuery(typed), 250);
     return () => window.clearTimeout(timer);
   }, [typed]);
-  const searching = !selectedAdvertiserId && typed.length >= 2;
+  // The name the deal already holds is not a question: only a typed one is looked up and may become a client.
+  // Typed again, the same name is a question too, though there is nothing in it to save.
+  const [touched, setTouched] = useState(false);
+  const searching = (touched || Boolean(props.clientChanged)) && !selectedAdvertiserId && typed.length >= 2;
   const found = useQuery({ queryKey: telegramAdSalesKeys.clientSearch(query), queryFn: () => onSearchAdvertisers!(query),
     enabled: Boolean(onSearchAdvertisers) && searching && query.length >= 2, staleTime: 30_000 });
   const recent = useQuery({ queryKey: telegramAdSalesKeys.recentBuyers(),
@@ -45,7 +48,7 @@ export function DealClientStep(props: DealOverviewProps) {
     <StepField label={t("newSale.client")} hint={searching && query === typed && found.isSuccess && !found.data.length
       ? username ? t("newSale.newClientUsername", { username }) : t("newSale.newClientName", { name: typed }) : undefined}>
       <input value={known?.displayName ?? buyerContact} placeholder={t("newSale.clientPlaceholder")} autoComplete="off"
-        onChange={(event) => { props.onSelectAdvertiser(null); props.onBuyerContact(event.target.value); }} />
+        onChange={(event) => { setTouched(true); props.onSelectAdvertiser(null); props.onBuyerContact(event.target.value); }} />
     </StepField>
     {props.leadFields && <StepGroup>{props.leadFields}</StepGroup>}
     <div className={`mb-2 grid gap-x-2 ${props.leadFields ? "" : "sm:grid-cols-2"}`}>
