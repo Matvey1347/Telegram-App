@@ -1,3 +1,4 @@
+import { BadRequestException, Logger } from '@nestjs/common';
 import type {
   UnsentChanges,
   UnsentEdit,
@@ -26,6 +27,8 @@ export type UnsentChangePorts = {
 };
 
 const TAKEN_OVER = 'The save was taken over by another request';
+const MOVE_TIMES_LIMIT = 'MANAGED_POST_MOVE_TIMES_LIMIT';
+const logger = new Logger('CrossPromotionUnsentChanges');
 const UNCONFIRMED = {
   move: 'Telegram did not confirm the move',
   edit: 'Telegram did not confirm the edit',
@@ -55,8 +58,14 @@ export async function applyUnsentChanges(
     try {
       await step(slot);
       done.push(slot);
-    } catch {
-      report.failed.push({ ...slot, action, error: UNCONFIRMED[action] });
+    } catch (cause) {
+      const response = cause instanceof BadRequestException ? cause.getResponse() : null;
+      const limit = action === 'move' && response && typeof response === 'object' &&
+        'code' in response && response.code === 'TELEGRAM_POST_INVALID_SCHEDULE' &&
+        'params' in response && typeof response.params === 'object' && response.params !== null &&
+        'reason' in response.params && response.params.reason === MOVE_TIMES_LIMIT;
+      if (limit) logger.warn(`Move refused: ${MOVE_TIMES_LIMIT} post=${slot.managedPostId} channel=${slot.telegramChannelId}`);
+      report.failed.push({ ...slot, action, error: limit ? MOVE_TIMES_LIMIT : UNCONFIRMED[action] });
     }
   };
   for (const move of changes.moves)

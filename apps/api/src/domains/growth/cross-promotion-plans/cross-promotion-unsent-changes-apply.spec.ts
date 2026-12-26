@@ -1,4 +1,5 @@
 import { applyUnsentChanges } from './cross-promotion-unsent-changes-apply';
+import { BadRequestException } from '@nestjs/common';
 
 const ref = (telegramChannelId: string, managedPostId: string) => ({
   publicationId: 'next',
@@ -17,6 +18,16 @@ const ports = () => ({
 });
 
 describe('applyUnsentChanges', () => {
+  it('reports the move-times limit separately from an unconfirmed Telegram request', async () => {
+    const p = ports();
+    p.move.mockRejectedValueOnce(new BadRequestException({
+      code: 'TELEGRAM_POST_INVALID_SCHEDULE',
+      params: { reason: 'MANAGED_POST_MOVE_TIMES_LIMIT' },
+    }));
+    const report = await applyUnsentChanges({ moves: [move('c1', 'p1')], edits: [] }, p);
+    expect(report.failed[0]).toMatchObject({ error: 'MANAGED_POST_MOVE_TIMES_LIMIT' });
+  });
+
   it('reports each channel on its own: one refusal does not undo the other', async () => {
     const p = ports();
     p.move.mockRejectedValueOnce(new Error('session=SECRET'));

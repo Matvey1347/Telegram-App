@@ -1,11 +1,12 @@
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan } from "@telegram-system/shared";
 import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import "@/components/ui/v2/dialog-test";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 
 const appearance = vi.hoisted(() => ({ v2: false }));
 vi.mock("@/components/layout/v2/section-tabs", async (importOriginal) => ({
@@ -29,8 +30,10 @@ vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: vi.fn() }),
 }));
 
-function createQueryClient() {
-  return new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+function createQueryClient(formatsReady = true) {
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  if (formatsReady) client.setQueryData(telegramAdSalesKeys.productsByChannels(["own-1"]), {});
+  return client;
 }
 
 it("numbers the mutual-promotion sections and keeps creation actions in the dialog footer", async () => {
@@ -102,8 +105,8 @@ const savedPlan = {
   publicationPost: CrossPromotionPlan["publicationPost"] & { formDraft: unknown };
 };
 
-async function renderSavedPlan(initial: CrossPromotionPlan, onUpdateDetails?: () => Promise<void>) {
-  const client = createQueryClient();
+async function renderSavedPlan(initial: CrossPromotionPlan, onUpdateDetails?: () => Promise<void>, formatsReady = true) {
+  const client = createQueryClient(formatsReady);
   const onSaveDraft = vi.fn().mockResolvedValue(undefined);
   const onSubmit = vi.fn();
   const onClose = vi.fn();
@@ -332,13 +335,12 @@ it.each(["", "Другое"])("Update keeps the stored title when formDraft.titl
 
 // R257: the plan window stays mounted between openings, so the submit lock must
 // be released when the request settles, and must not be released while it runs.
-function renderDraftPlan(onSubmit: (payload: CreateCrossPromotionPlanPayload, workspaceId?: string) => Promise<unknown>, hosted = false) {
-  const client = createQueryClient();
+function renderDraftPlan(onSubmit: (payload: CreateCrossPromotionPlanPayload, workspaceId?: string) => Promise<unknown>, hosted = false, client = createQueryClient(), withFormat = false) {
   const props = {
     kind: savedPlan.kind,
     initial: {
       ...savedPlan,
-      publicationPost: { ...post, text: "Hello", formDraft: { ...formDraft, publisherIds: ["own-1"], post: { ...post, text: "Hello" } } },
+      publicationPost: { ...post, text: "Hello", formDraft: { ...formDraft, publisherIds: ["own-1"], post: { ...post, text: "Hello" }, ...(withFormat ? { publisherSettings: { formatIds: { "own-1": "format-1" }, times: {} } } : {}) } },
     } as never,
     channels: [{ id: "own-1", title: "Own channel" } as never],
     networks: [],
@@ -494,3 +496,76 @@ it("R9872: a direct (calendar) partial save keeps the window open", async () => 
   expect(screen.getByRole("dialog")).toBeVisible();
   expect(screen.getByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
 });
+
+it("explains the move-times limit without suggesting another save", async () => {
+  const onSubmit = vi.fn().mockResolvedValue({ saveReport: { failed: [{ error: "MANAGED_POST_MOVE_TIMES_LIMIT" }] } });
+  renderDraftPlan(onSubmit);
+  await act(async () => {});
+  fireEvent.click(submitButton());
+  expect(await screen.findByText(/moved too many times/i)).toBeVisible();
+  expect(screen.queryByText(/save again to retry/i)).not.toBeInTheDocument();
+});
+
+it("also reports other unconfirmed changes when a move hits the limit", async () => {
+  const onSubmit = vi.fn().mockResolvedValue({ saveReport: { failed: [{ error: "MANAGED_POST_MOVE_TIMES_LIMIT" }, { error: "Telegram did not confirm the edit" }] } });
+  renderDraftPlan(onSubmit);
+  await act(async () => {});
+  fireEvent.click(submitButton());
+  expect(await screen.findByText(/Other channel changes were not confirmed by Telegram/i)).toBeVisible();
+});
+
+it("keeps the deletion deadline when formats arrive after opening the editor", async () => {
+  const client = createQueryClient(false);
+  const onSubmit = vi.fn().mockResolvedValue(undefined);
+  renderDraftPlan(onSubmit, false, client, true);
+  await act(async () => {});
+  fireEvent.click(submitButton());
+  expect(onSubmit).not.toHaveBeenCalled();
+  act(() => client.setQueryData(telegramAdSalesKeys.productsByChannels(["own-1"]), {
+    "own-1": [{ id: "format-1", name: "24 hours", deleteAfterHours: 24 }],
+  }));
+  await waitFor(() => {
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+  const slot = onSubmit.mock.calls[0][0].publicationPost.publisherPublications[0].placements[0];
+  expect(new Date(slot.deleteAt).getTime() - new Date(slot.scheduledAt).getTime()).toBe(24 * 3_600_000);
+});
+
+it("does not save with placeholder formats from the previous channel set", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false, placeholderData: keepPreviousData } } });
+  client.setQueryData(telegramAdSalesKeys.productsByChannels(["own-1"]), { "own-1": [{ id: "f1", name: "24 hours", deleteAfterHours: 24 }] });
+  const onSubmit = vi.fn();
+  const onUpdateDetails = vi.fn();
+  const tree = (id: string) => <QueryClientProvider client={client}>
+    <CrossPromotionPlanModal open kind="DIRECT_MUTUAL" mode="edit" initial={{ ...savedPlan, status: "ACTIVE", publisherChannelIds: [id], publicationPost: { ...post, formDraft: { ...formDraft, publisherIds: [id] } } } as never}
+      channels={[{ id: "own-1", title: "First" } as never, { id: "own-2", title: "Second" } as never]} networks={[]} loading={false} saving={false}
+      onClose={vi.fn()} onSubmit={onSubmit} onSaveDraft={vi.fn()} onUpdateDetails={onUpdateDetails} />
+  </QueryClientProvider>;
+  const view = render(tree("own-1"));
+  await act(async () => {});
+  view.rerender(tree("own-2"));
+  await act(async () => {});
+  fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+  expect(await screen.findByText(/channel formats are still loading/i)).toBeVisible();
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(onUpdateDetails).not.toHaveBeenCalled();
+});
+
+it.each([["classic", false], ["v2", true]] as const)(
+  "does not save a started plan in the %s editor while channel formats are unavailable",
+  async (_design, v2) => {
+    appearance.v2 = v2;
+    const updateDetails = vi.fn().mockResolvedValue(undefined);
+    const { onSubmit } = await renderSavedPlan({
+      ...savedPlan,
+      status: "ACTIVE",
+      publisherChannelIds: ["own-1"],
+      publicationPost: { ...post, formDraft: { ...formDraft, publisherIds: ["own-1"] } },
+    } as never, updateDetails, false);
+    fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+    expect(await screen.findByText(/channel formats are still loading/i)).toBeVisible();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(updateDetails).not.toHaveBeenCalled();
+  },
+);

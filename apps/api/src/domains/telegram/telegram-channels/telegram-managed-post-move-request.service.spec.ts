@@ -135,7 +135,9 @@ describe('TelegramManagedPostMoveRequestService.request', () => {
     const { post, request } = fresh({ scheduleIntentTimes: chain });
     const before = { ...post };
 
-    await expect(request()).rejects.toThrow(BadRequestException);
+    await expect(request()).rejects.toMatchObject({
+      response: { code: 'TELEGRAM_POST_INVALID_SCHEDULE', params: { reason: 'MANAGED_POST_MOVE_TIMES_LIMIT' } },
+    });
     expect(post).toEqual(before);
 
     // Past times no longer count: the same chain an hour later is accepted.
