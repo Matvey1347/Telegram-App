@@ -16,7 +16,7 @@ export const CRM_UNSORTED_STATUS = "UNCLASSIFIED";
  */
 export function crmInboxFolders(allLabel: string, counts?: Record<string, number>): CrmInboxFolder[] {
   const known = crmStatusColumns.filter(({ key }) => key !== CRM_UNSORTED_STATUS && (counts ? key in counts : key !== "LEADS"));
-  const extra = Object.keys(counts ?? {}).filter((key) => key !== CRM_UNSORTED_STATUS && !crmStatusColumns.some((column) => column.key === key));
+  const extra = Object.keys(counts ?? {}).filter((key) => key !== CRM_UNSORTED_STATUS && key !== "VIP" && !crmStatusColumns.some((column) => column.key === key));
   return [
     { key: CRM_UNSORTED_STATUS, label: allLabel, Icon: Inbox },
     ...known.map(({ key, label, Icon, iconClass }) => ({ key, label, Icon, iconClass })),

@@ -257,12 +257,13 @@ describe("CrmInbox", () => {
     expect(button).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("puts VIP and VP immediately before unclassified conversations", async () => {
+  it("does not offer retired VIP and keeps VP before unclassified conversations", async () => {
     renderInbox(null, null);
     await screen.findByRole("button", { name: "Без статуса 2" });
     const toolbar = screen.getByRole("group", { name: "Статусы клиентов" });
-    expect(within(toolbar).getAllByRole("button").slice(1, 4).map((button) => button.getAttribute("aria-label")))
-      .toEqual(["VIP 0", "ВП 0", "Без статуса 2"]);
+    expect(within(toolbar).getAllByRole("button").slice(1, 3).map((button) => button.getAttribute("aria-label")))
+      .toEqual(["ВП 0", "Без статуса 2"]);
+    expect(within(toolbar).queryByRole("button", { name: /VIP/ })).not.toBeInTheDocument();
   });
 
   it("keeps editing tabs open during successive tag and status writes", async () => {
@@ -272,7 +273,7 @@ describe("CrmInbox", () => {
     vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [{ ...listed("bot-actions", "Bot actions"), contact: null,
       peer: { ...conversation.peer, firstName: "Bot actions" } }], nextCursor: null, hasMore: false });
     const status = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockResolvedValue({
-      conversationId: "bot-actions", contactId: null, manualStatus: "VIP", attentionStatus: "VIP",
+      conversationId: "bot-actions", contactId: null, manualStatus: "VP", attentionStatus: "VP",
       canEdit: true, conversationState: "ACTIVE", nextFollowUp: null, nextContactAt: null,
       commercialOutreachAllowed: false, outreachBlockedReason: "UNLINKED",
     });
@@ -287,8 +288,8 @@ describe("CrmInbox", () => {
     expect(setCrmConversationTags).toHaveBeenLastCalledWith("bot-actions", []);
     await userEvent.click(screen.getByRole("menuitem", { name: "Move to status" }));
     const menu = screen.getByRole("menu", { name: "Move to status" });
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "VIP" }));
-    await waitFor(() => expect(status).toHaveBeenCalledWith("bot-actions", { manualStatus: "VIP" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "ВП" }));
+    await waitFor(() => expect(status).toHaveBeenCalledWith("bot-actions", { manualStatus: "VP" }));
     expect(menu).toBeVisible();
     expect(screen.queryByRole("menu", { name: "Назначить теги" })).not.toBeInTheDocument();
   });
@@ -667,8 +668,9 @@ describe("CrmInbox", () => {
     const view = renderInbox();
     await screen.findByText("Exact thread conversation-exact");
     expect(telegramCrmApi.getChatContext).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Показать данные клиента" })).not.toBeInTheDocument();
     await userEvent.click(
-      screen.getByRole("button", { name: "Показать данные клиента" }),
+      screen.getByRole("button", { name: "Открыть профиль" }),
     );
     expect(window.history.pushState).toHaveBeenCalledWith(
       null, "", "/ad-sales/inbox?conversationId=conversation-exact&details=1",
@@ -681,7 +683,7 @@ describe("CrmInbox", () => {
       expect.any(AbortSignal),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Скрыть данные клиента" }),
+      screen.getByRole("button", { name: "Закрыть профиль" }),
     );
     expect(window.history.back).toHaveBeenCalledOnce();
     await waitFor(() =>

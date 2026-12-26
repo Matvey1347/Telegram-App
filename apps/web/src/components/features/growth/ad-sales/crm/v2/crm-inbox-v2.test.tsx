@@ -90,35 +90,37 @@ describe("CrmInbox in the v2 design", () => {
 
   it("switches the list with a folder and searches across every status", async () => {
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: "VIP 15" }));
-    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "VIP" }));
+    const folder = await screen.findByRole("button", { name: "ВП 12" });
+    expect(screen.queryByRole("button", { name: /VIP/ })).not.toBeInTheDocument();
+    fireEvent.click(folder);
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "VP" }));
     fireEvent.change(screen.getByRole("searchbox", { name: "Поиск" }), { target: { value: "anna" } });
     await waitFor(() => expect(requested()).toMatchObject({ search: "anna", clientStatus: undefined }));
-    expect(screen.getByRole("button", { name: "VIP 15" })).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(screen.getByRole("button", { name: "VIP 15" }));
+    expect(screen.getByRole("button", { name: "ВП 12" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: "ВП 12" }));
     expect(screen.getByRole("searchbox", { name: "Поиск" })).toHaveValue("");
-    expect(screen.getByRole("button", { name: "VIP 15" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "ВП 12" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("opens the Archive from a row above the list and returns to the same folder", async () => {
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: "VIP 15" }));
+    fireEvent.click(await screen.findByRole("button", { name: "ВП 12" }));
     fireEvent.click(screen.getByRole("button", { name: "Архив чатов 9" }));
     await waitFor(() => expect(requested()).toMatchObject({ filter: "ARCHIVED", clientStatus: undefined }));
     fireEvent.click(screen.getByRole("button", { name: "Вернуться к чатам" }));
-    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "VIP" }));
+    await waitFor(() => expect(requested()).toMatchObject({ filter: "ALL", clientStatus: "VP" }));
   });
 
   it("keeps the chosen chats while folders change and acts on all of them at once", async () => {
     vi.mocked(listCrmInboxConversations).mockImplementation(async ({ clientStatus }) => ({
-      items: [clientStatus === "VIP" ? chat("v", "Vera") : chat("a", "Anna")], nextCursor: null, hasMore: false,
+      items: [clientStatus === "VP" ? chat("v", "Vera") : chat("a", "Anna")], nextCursor: null, hasMore: false,
     }));
     vi.mocked(setCrmConversationArchive).mockResolvedValue({ state: "ARCHIVED" });
     mount();
     await screen.findByRole("option", { name: /Anna/ });
     fireEvent.click(screen.getByRole("button", { name: "Изм." }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Anna/ }));
-    fireEvent.click(screen.getByRole("button", { name: "VIP 15" }));
+    fireEvent.click(screen.getByRole("button", { name: "ВП 12" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /Vera/ }));
     expect(screen.getByRole("status")).toHaveTextContent("Выбрано: 2");
     fireEvent.click(screen.getByRole("button", { name: "В архив" }));
@@ -128,7 +130,7 @@ describe("CrmInbox in the v2 design", () => {
 
   it("after a partly failed action keeps only the failed chats and lists the ones off screen before deleting", async () => {
     vi.mocked(listCrmInboxConversations).mockImplementation(async ({ clientStatus }) => ({
-      items: clientStatus === "VIP" ? [chat("v", "Vera")] : [chat("a", "Anna"), chat("b", "Boris")], nextCursor: null, hasMore: false,
+      items: clientStatus === "VP" ? [chat("v", "Vera")] : [chat("a", "Anna"), chat("b", "Boris")], nextCursor: null, hasMore: false,
     }));
     vi.mocked(setCrmConversationArchive).mockImplementation(async (id) => {
       if (id === "a") throw new Error("no");
@@ -144,7 +146,7 @@ describe("CrmInbox in the v2 design", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /Boris/ }));
     expect(screen.getByRole("status")).toHaveTextContent("Выбрано: 2");
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Выбрано: 1"));
-    fireEvent.click(screen.getByRole("button", { name: "VIP 15" }));
+    fireEvent.click(screen.getByRole("button", { name: "ВП 12" }));
     await screen.findByRole("checkbox", { name: /Vera/ });
     fireEvent.click(screen.getByRole("button", { name: "Удалить (1)" }));
     const hidden = screen.getByRole("list", { name: "Сейчас не видны в списке:" });

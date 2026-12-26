@@ -51,6 +51,7 @@ export async function readCrmInboxFacets(
       WHERE t."workspaceId" = ${workspaceId} AND t."systemKey" IS NULL
     ), statuses AS (
       SELECT CASE
+        WHEN p.manual = 'VIP' THEN 'UNCLASSIFIED'
         WHEN p.manual::text IN (${Prisma.join(PRIORITY)}) THEN p.manual::text
         WHEN p.manual IN ('CLOSED','DO_NOT_CONTACT') THEN 'CLOSED'
         WHEN EXISTS (SELECT 1 FROM "TelegramCrmConversation" s WHERE s."workspaceId" = ${workspaceId}
@@ -62,7 +63,7 @@ export async function readCrmInboxFacets(
           AND (p.inbound IS NULL OR p.inbound < p.outbound) THEN 'NO_REPLY'
         WHEN p.manual = 'INTERESTED' THEN 'INTERESTED'
         ELSE 'UNCLASSIFIED'
-      END AS key, p.unread,
+      END AS key, p.unread AND p.manual IS DISTINCT FROM 'VIP' AS unread,
       CASE WHEN (p.manual IS NULL OR p.manual = 'INTERESTED')
         AND p.outbound IS NOT NULL
         AND (p.inbound IS NULL OR p.inbound < p.outbound)

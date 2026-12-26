@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Info } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { ErrorState } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { telegramUserAccountsApi } from "@/lib/api";
@@ -77,6 +77,5 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
           {activity && <span className="block truncate text-xs text-[var(--chat-details)]">{activity}</span>}
         </span>
       </button>
-      <button type="button" onClick={onOpenDetails} aria-label={detailsOpen ? "Скрыть данные клиента" : "Показать данные клиента"} aria-expanded={Boolean(detailsOpen)} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--chat-icon)] hover:bg-[var(--chat-icon-hover)]"><Info size={20} /></button>
     </div>} />;
 }

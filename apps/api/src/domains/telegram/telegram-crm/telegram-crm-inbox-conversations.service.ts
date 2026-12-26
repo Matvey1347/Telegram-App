@@ -340,6 +340,10 @@ export class TelegramCrmInboxConversationsService {
       }],
     } } satisfies Prisma.TelegramCrmConversationWhereInput;
     return { OR: [
+      ...(status === 'UNCLASSIFIED' ? [
+        { contact: { manualSalesStatus: 'VIP' as const } },
+        { contactId: null, manualSalesStatus: 'VIP' as const },
+      ] : []),
       classifiedContact,
       {
         contactId: null,

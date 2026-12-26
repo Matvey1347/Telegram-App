@@ -164,7 +164,7 @@ describe('TelegramCrmInboxConversationsService', () => {
     expect(compact.items[0].account).toMatchObject({ id: 'account-current', label: 'Sales', photoUrl: null });
   });
 
-  it.each(['VIP', 'VP', 'LEADS'] as const)('keeps a priority status on an unread bot with scheduled messages', async (manualSalesStatus) => {
+  it.each(['VP', 'LEADS'] as const)('keeps a priority status on an unread bot with scheduled messages', async (manualSalesStatus) => {
     const bot = {
       ...row('bot', time, false),
       manualSalesStatus,
@@ -177,6 +177,23 @@ describe('TelegramCrmInboxConversationsService', () => {
     expect(result.items[0]).toMatchObject({ clientStatus: manualSalesStatus, unreadCount: 2, tags: [{ id: 'tag' }] });
     expect(findMany.mock.calls[0][0].where.AND).toContainEqual({
       OR: [{ contact: { manualSalesStatus } }, { contactId: null, manualSalesStatus }],
+    });
+  });
+
+  it('shows retired VIP chats in All whether or not they are linked to a client', async () => {
+    const linked = row('linked');
+    const bot = row('bot', time, false);
+    const { service, findMany } = setup([
+      { ...linked, contact: { ...linked.contact!, manualSalesStatus: 'VIP' as const } },
+      { ...bot, manualSalesStatus: 'VIP' as const },
+    ]);
+    const result = await service.list('user', { clientStatus: 'UNCLASSIFIED' });
+    expect(result.items.map((item) => item.clientStatus)).toEqual(['UNCLASSIFIED', 'UNCLASSIFIED']);
+    expect(findMany.mock.calls[0][0].where.AND).toContainEqual({
+      OR: expect.arrayContaining([
+        { contact: { manualSalesStatus: 'VIP' } },
+        { contactId: null, manualSalesStatus: 'VIP' },
+      ]),
     });
   });
 
