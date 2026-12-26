@@ -214,9 +214,9 @@ export class TelegramChannelHistoricalSyncService {
     ) => {
       if (!liveInviteLinkSync) return;
       const repeated = liveInviteLinkSync.processedUrls.has(link.url);
-      liveInviteLinkSync.processedUrls.add(link.url);
       // Tracked links are re-read one by one after the list.
       if (trackedUrls.has(link.url)) {
+        liveInviteLinkSync.processedUrls.add(link.url);
         if (!repeated) liveInviteLinkSync.updatedCount += 1;
         return;
       }
@@ -224,6 +224,7 @@ export class TelegramChannelHistoricalSyncService {
         workspaceId, channelId, link, maps: liveInviteLinkSync.maps,
         processedCount, totalLinks, warnings, onProgress, progressStep,
       });
+      liveInviteLinkSync.processedUrls.add(link.url);
       if (!repeated) {
         if (persisted.matchedMember) liveInviteLinkSync.matchedMembersCount += 1;
         if (persisted.unresolved) liveInviteLinkSync.unresolvedCreatorsCount += 1;
@@ -263,7 +264,8 @@ export class TelegramChannelHistoricalSyncService {
         ? async (link, loadedCount, expectedTotal, warnings) => {
             if (liveInviteLinkSync.processedUrls.has(link.url)) return;
             liveInviteLinkSync.loaded.push(link);
-            await saveInviteLink(link, loadedCount, Math.max(expectedTotal, loadedCount), warnings);
+            // A failed write is not a failed read: the link stays unprocessed and is written again below.
+            await saveInviteLink(link, loadedCount, Math.max(expectedTotal, loadedCount), warnings).catch(() => undefined);
           }
         : undefined,
     }).catch((error: unknown) => {

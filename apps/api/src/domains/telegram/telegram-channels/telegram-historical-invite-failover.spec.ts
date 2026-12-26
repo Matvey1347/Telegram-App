@@ -21,6 +21,7 @@ function setup(
     onInviteLinkLoaded: (...args: unknown[]) => Promise<void>;
   }) => Promise<unknown>,
   second: unknown[] | Error,
+  failedWrites = 0,
 ) {
   const saved: Array<Record<string, unknown>> = [];
   const snapshots = jest.fn(async (_: { links: unknown[] }) => undefined);
@@ -68,6 +69,7 @@ function setup(
           requestedObserved?: boolean;
         };
       }) => {
+        if (failedWrites-- > 0) throw new Error('database is unavailable');
         saved.push(row);
         return {
           existing: { adCampaignId: null },
@@ -160,5 +162,29 @@ describe('historical sync through several administrators', () => {
       inviteLinksUnavailable: true,
     });
     expect(h.saved).toEqual([]);
+  });
+
+  const readsTwoLinks = async ({
+    onInviteLinkLoaded,
+  }: {
+    onInviteLinkLoaded: (...args: unknown[]) => Promise<void>;
+  }) => {
+    const own = [link('a'), link('b')];
+    for (const [i, row] of own.entries())
+      await onInviteLinkLoaded(row, i + 1, 2, []);
+    return { inviteLinksDetailed: own, inviteLinksScope: 'PARTIAL_ADMINS' };
+  };
+
+  it('writes a link again when its first write failed', async () => {
+    const h = setup(readsTwoLinks, [link('c')], 1);
+    await expect(h.run(false)).resolves.toMatchObject({ updated: 3 });
+    expect(h.saved.map(({ url }) => url).sort()).toEqual(['a', 'b', 'c']);
+    expect(h.snapshots.mock.calls[0][0].links).toHaveLength(3);
+  });
+
+  it('fails instead of reporting success when a link cannot be written', async () => {
+    const h = setup(readsTwoLinks, [link('c')], 99);
+    await expect(h.run(false)).rejects.toThrow('database is unavailable');
+    expect(h.snapshots).not.toHaveBeenCalled();
   });
 });
