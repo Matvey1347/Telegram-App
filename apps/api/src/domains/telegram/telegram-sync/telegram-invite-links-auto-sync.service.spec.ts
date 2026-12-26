@@ -208,6 +208,14 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     telegramChannelId,
   });
 
+  it('discovers links through a connected publishing account', async () => {
+    const { service, access, mtproto } = setup([channel('channel-a')], []);
+    access.connectedAccount.mockResolvedValue({ id: 'account-1', mtprotoPublishingEnabled: true });
+    const result = await service.syncWorkspace('workspace-1');
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+    expect(result.details).toMatchObject({ complete: 1, failed: 0 });
+  });
+
   it('adds only links the catalog does not have, as Telegram reports them', async () => {
     const { prisma, access, mtproto, attribution, service, catalog } = setup(
       [channel('channel-a', cutoff)],
@@ -251,7 +259,6 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       'workspace-1',
       'channel-a',
       TelegramChannelDataType.INVITE_LINKS,
-      { excludePublishingAccounts: true },
     );
     expect(access.connectedAccount).toHaveBeenCalledWith(
       'workspace-1',

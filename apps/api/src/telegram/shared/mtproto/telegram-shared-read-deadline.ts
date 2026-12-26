@@ -1,5 +1,8 @@
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
+
 /** Bounds maintenance reads without aborting a pooled publishing connection. */
 const activeReads = new Set<string>();
+const floodWaits = new Map<string, { until: number; error: unknown }>();
 
 export async function withSharedTelegramReadDeadline<TClient extends object, TResult>(input: {
   key: string;
@@ -10,8 +13,12 @@ export async function withSharedTelegramReadDeadline<TClient extends object, TRe
   run(client: TClient): Promise<TResult>;
 }): Promise<TResult> {
   if (activeReads.has(input.key)) throw new Error(`${input.label} already in progress`);
+  const previousWait = floodWaits.get(input.key);
+  if (previousWait && previousWait.until > Date.now()) throw previousWait.error;
+  floodWaits.delete(input.key);
   activeReads.add(input.key);
   let expired = false;
+  let floodError: unknown;
   let timer: NodeJS.Timeout | undefined;
   const timeoutError = () => new Error(`${input.label} timed out after ${input.timeoutMs}ms`);
   const operation = (async () => {
@@ -25,14 +32,26 @@ export async function withSharedTelegramReadDeadline<TClient extends object, TRe
           if (typeof value !== 'function') return value;
           return (...args: unknown[]) => {
             if (expired) throw timeoutError();
-            return Reflect.apply(value, target, args);
+            if (floodError) throw floodError;
+            const result: unknown = Reflect.apply(value, target, args);
+            if (!(result instanceof Promise)) return result;
+            return result.catch((error: unknown) => {
+              const seconds = getTelegramFloodWaitSeconds(error);
+              if (seconds) {
+                floodError = error;
+                floodWaits.set(input.key, { until: Date.now() + seconds * 1000, error });
+              }
+              throw error;
+            });
           };
         },
       });
-      return await input.run(guarded);
+      const result = await input.run(guarded);
+      if (floodError) throw floodError;
+      return result;
     } finally {
-      if (client) await input.close(client);
-      activeReads.delete(input.key);
+      try { if (client) await input.close(client); }
+      finally { activeReads.delete(input.key); }
     }
   })();
   try {

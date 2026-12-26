@@ -106,6 +106,23 @@ describe('MTProto factory shared physical connection', () => {
     expect(physical.getMessages).toHaveBeenCalledTimes(1);
     jest.useRealTimers();
   });
+
+  it('stops further invite requests after Telegram reports a flood wait', async () => {
+    const physical = fakeClient();
+    physical.invoke.mockRejectedValueOnce(new Error('FLOOD_WAIT_30'));
+    jest.mocked(TelegramClient).mockImplementation(() => physical as never);
+    const credentials = config('safe-invite-flood');
+    const run = withSharedTelegramReadDeadline({
+      key: credentials.session, timeoutMs: 1000, label: 'invite read',
+      create: () => createTelegramMtprotoSession(credentials), close: closeTelegramMtprotoSession,
+      run: async (client) => {
+        try { await client.invoke({} as never); } catch { /* caller attempts another page */ }
+        return client.invoke({} as never);
+      },
+    });
+    await expect(run).rejects.toThrow('FLOOD_WAIT_30');
+    expect(physical.invoke).toHaveBeenCalledTimes(1);
+  });
   it('serves a short queue read through the CRM connection without disconnecting its update handler', async () => {
     const physical = fakeClient();
     jest.mocked(TelegramClient).mockImplementation(() => physical as never);

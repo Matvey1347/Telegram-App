@@ -43,7 +43,6 @@ export async function inviteLinkAutoSyncChannelWhere(
       workspaceId,
       isActive: true,
       status: TelegramUserAccountStatus.connected,
-      mtprotoPublishingEnabled: false,
       sessionEncrypted: { not: null },
       sessionIv: { not: null },
       sessionAuthTag: { not: null },
@@ -150,9 +149,7 @@ export class TelegramInviteLinksAutoSyncService {
           workspaceId,
           channel.id,
           TelegramChannelDataType.INVITE_LINKS,
-          { excludePublishingAccounts: true },
         );
-        // Never fall back to a posting account the invite selector rejected.
         if (!accountId) throw new Error('No invite-capable account.');
         if (this.budget.deferred(accountId)) {
           counts.deferred += 1;
@@ -163,14 +160,12 @@ export class TelegramInviteLinksAutoSyncService {
           channel.id,
           accountId,
         );
-        if (account.mtprotoPublishingEnabled !== false) {
-          throw new Error('Invite sync cannot use a publishing account.');
-        }
         await this.budget.pace();
         const remote = await this.mtprotoClient.getAllChannelInviteLinks({
           ...this.access.accountCredentials(account),
           channel: this.access.mtprotoChannelReference(channel),
           createdFrom: channel.inviteLinksSyncFrom,
+          sharedInviteRead: true,
         });
         counts.imported += await this.insertMissing(
           workspaceId,
@@ -179,14 +174,15 @@ export class TelegramInviteLinksAutoSyncService {
           () =>
             (maps ??= this.attribution.buildInviteAttributionMaps(workspaceId)),
         );
-        await this.recordMembership(workspaceId, channel, account, accountId);
-        if (remote.scope === 'ALL_ADMINS') {
-          counts.complete += 1;
-          settled = true;
-        } else if (this.budget.recordFloodWait(accountId, ...remote.warnings)) {
+        if (this.budget.recordFloodWait(accountId, ...remote.warnings)) {
           // Cut short by a rate limit: links found are kept, the rest waits.
           counts.deferred += 1;
+        } else if (remote.scope === 'ALL_ADMINS') {
+          await this.recordMembership(workspaceId, channel, account, accountId);
+          counts.complete += 1;
+          settled = true;
         } else {
+          await this.recordMembership(workspaceId, channel, account, accountId);
           // Links found are kept, but the channel's coverage was incomplete.
           counts.partial += 1;
           settled = true;

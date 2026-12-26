@@ -547,6 +547,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     onProgress?: InviteLinksProgressCallback;
     createdFrom?: Date | null;
+    sharedInviteRead?: boolean;
   }) {
     return this.inviteLinks.getAllChannelInviteLinks(params);
   }

@@ -530,11 +530,11 @@ export class TelegramChannelAccessService {
       this.prisma.telegramUserAccountIntegration.findMany({
         where: {
           workspaceId, isActive: true, status: TelegramUserAccountStatus.connected,
-          mtprotoPublishingEnabled: false, sessionEncrypted: { not: null },
+          sessionEncrypted: { not: null },
           sessionIv: { not: null }, sessionAuthTag: { not: null },
           id: { notIn: known },
         },
-        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        orderBy: [{ mtprotoPublishingEnabled: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
         ...(cursor ? { cursor: { id: cursor } } : {}),
         take: 3,
         select: { id: true },
@@ -568,11 +568,17 @@ export class TelegramChannelAccessService {
       this.sourceAccessService.scoreSource(source, dataType) +
       (permission && source.permissions[permission] ? 200 : 0);
     const discoverInvites = !requestedAccountId && dataType === TelegramChannelDataType.INVITE_LINKS;
-    const ranked = sources.sort((a, b) => score(b) - score(a));
+    const ranked = sources.sort((a, b) => {
+      if (discoverInvites) {
+        const owner = Number(b.role === TelegramChannelSourceRole.OWNER) - Number(a.role === TelegramChannelSourceRole.OWNER);
+        if (owner) return owner;
+        const publishing = Number(a.mtprotoPublishingEnabled) - Number(b.mtprotoPublishingEnabled);
+        if (publishing) return publishing;
+      }
+      return score(b) - score(a);
+    });
     // Reserve room for an unrecorded transfer even with many stale rows.
-    const known = discoverInvites
-      ? ranked.filter((source) => source.mtprotoPublishingEnabled === false).slice(0, 2)
-      : ranked;
+    const known = discoverInvites ? ranked.slice(0, 2) : ranked;
     const candidates = requestedAccountId ? [requestedAccountId] : known.map((source) => source.sourceId);
     // Cached source records can lag after a change of channel ownership.
     // A verified admin can still see only their own invites after a transfer.
@@ -588,8 +594,6 @@ export class TelegramChannelAccessService {
       const id = candidates[index];
       try {
         const account = await this.connectedAccount(workspaceId, channel.id, id);
-        // Recheck after selection, before a deadline can invalidate a shared publisher.
-        if (discoverInvites && account.mtprotoPublishingEnabled !== false) continue;
         let observed = accessReads.get(id);
         const needsAccessWrite = !observed;
         if (!observed) {

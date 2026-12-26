@@ -3,6 +3,7 @@ import type { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite
 import type { TelegramMtprotoAccounts } from './telegram-mtproto-account';
 import type { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
 import { BadRequestException } from '@nestjs/common';
+import { withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import { readOwnInviteLinks } from './telegram-mtproto-own-invite-links';
 import { readInviteMembershipEvents } from '../invites/telegram-invite-membership-reader';
 import { Api, TelegramClient } from 'telegram';
@@ -492,9 +493,9 @@ export class TelegramMtprotoInviteLinks {
     onProgress?: InviteLinksProgressCallback;
     /** Skip links created before the channel's configured sync cutoff. */
     createdFrom?: Date | null;
+    sharedInviteRead?: boolean;
   }) {
-    const client = await this.context.createClient(params);
-    try {
+    const run = async (client: TelegramClient) => {
       const resolved = params.channel
         ? await this.context.resolveStoredChannel(client, params.channel)
         : null;
@@ -509,6 +510,17 @@ export class TelegramMtprotoInviteLinks {
         params.createdFrom ?? null,
         resolved?.channel.isCreator,
       );
+    };
+    if (params.sharedInviteRead) {
+      return withSharedTelegramReadDeadline({
+        key: params.session, timeoutMs: 60_000, label: 'Telegram invite discovery',
+        create: () => this.context.createClient(params),
+        close: (client) => this.context.closeClient(client), run,
+      });
+    }
+    const client = await this.context.createClient(params);
+    try {
+      return await run(client);
     } finally {
       await this.context.closeClient(client);
     }
