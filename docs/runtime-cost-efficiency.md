@@ -637,6 +637,17 @@ connected CRM-sync account (the CRM copy still works with the transport
 closed). At 1000 photo-less clients the backlog drains three per two minutes
 of actual use.
 
+### Client channel name from the invite page (task 9940)
+
+`TelegramInvitePageService` has no timer and uses no Telegram account. It runs
+once when a person adds an invite link that is not one of the workspace's own
+channels: one `GET https://t.me/+<code>` and, when the page has a real picture,
+one from Telegram's file hosts. Each takes at most five seconds and 256 KB,
+follows no redirect and is never retried. An answer, a failure too, is kept in
+process memory for ten minutes (200 invites), and a process sends at most twenty
+page requests a minute; above that the person types the name. The stored picture
+is a webp of at most 6 KB. Nothing is logged: the address is the invite.
+
 ### CRM conversation history deletion
 
 Deletion uses the connected Telegram account and runs only after explicit
