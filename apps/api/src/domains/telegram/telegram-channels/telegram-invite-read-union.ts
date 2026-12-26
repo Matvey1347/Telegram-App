@@ -33,9 +33,10 @@ export function mergeInviteObservation(
     other.requestedObserved !== false
       ? { requested: other.requested, requestedObserved: true }
       : {}),
-    ...(!preferred.revoked && other.revoked ? { revoked: true } : {}),
-    ...(preferred.revokedObserved === false && other.revokedObserved !== false
-      ? { revokedObserved: true }
+    ...(other.revokedObserved !== false &&
+    (preferred.revokedObserved === false ||
+      (!preferred.revoked && other.revoked))
+      ? { revoked: other.revoked, revokedObserved: true }
       : {}),
   };
   return Object.keys(added).length ? { ...preferred, ...added } : preferred;

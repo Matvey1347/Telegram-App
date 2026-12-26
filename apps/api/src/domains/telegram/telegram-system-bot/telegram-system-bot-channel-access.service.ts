@@ -19,6 +19,7 @@ import { TelegramSystemBotConfigService } from './telegram-system-bot-config.ser
 import { compactSystemBotInlineKeyboard } from './telegram-system-bot-inline-keyboard';
 import { formatSystemBotDate } from './telegram-system-bot-menu';
 import { storedTelegramIconText } from '@api/telegram/shared/bot/telegram-bot-icon-source';
+import { TelegramBotInviteCreatorService } from '../telegram-channels/telegram-bot-invite-creator.service';
 
 type MembershipUpdate = {
   /** Who changed the bot's rights. */
@@ -52,6 +53,7 @@ export class TelegramSystemBotChannelAccessService {
     private readonly api: TelegramBotApiClient,
     private readonly config: TelegramSystemBotConfigService,
     private readonly sourceAccess: TelegramSourceAccessService,
+    private readonly botInviteCreator: TelegramBotInviteCreatorService,
   ) {}
 
   async list(chatId: string, workspaceId: string) {
@@ -194,11 +196,16 @@ export class TelegramSystemBotChannelAccessService {
     const newAccess = this.sourceAccess.normalizeBotPermissions(
       update.new_chat_member,
     );
+    const rawChatId = String(update.chat.id);
+    const normalizedChatId = normalizeTelegramChannelId(rawChatId);
     const channels = await this.prisma.telegramChannel.findMany({
       where: {
         archivedAt: null,
         OR: [
-          { telegramChatId: String(update.chat.id) },
+          { telegramChatId: rawChatId },
+          ...(normalizedChatId && normalizedChatId !== rawChatId
+            ? [{ telegramChatId: normalizedChatId }]
+            : []),
           ...(update.chat.username
             ? [{ username: update.chat.username.replace(/^@/, '') }]
             : []),
@@ -207,6 +214,9 @@ export class TelegramSystemBotChannelAccessService {
       select: { id: true, workspaceId: true, title: true },
     });
     for (const channel of channels) {
+      if (this.config.environment === 'PRODUCTION') {
+        this.botInviteCreator.invalidate(channel.workspaceId, channel.id);
+      }
       await this.persistAccess(
         channel,
         newAccess,

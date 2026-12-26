@@ -107,6 +107,41 @@ export class TelegramSourceAccessService {
     });
   }
 
+  async upsertAccessIfChanged(input: AccessInput, checkedAt = new Date()) {
+    const previous = await this.prisma.telegramChannelSourceAccess.findUnique({
+      where: {
+        channelId_sourceId_sourceType: {
+          channelId: input.channelId,
+          sourceId: input.sourceId,
+          sourceType: input.sourceType,
+        },
+      },
+      select: {
+        role: true,
+        canPostMessages: true,
+        canEditMessages: true,
+        canDeleteMessages: true,
+        canInviteUsers: true,
+        canManageInviteLinks: true,
+        canViewStats: true,
+        lastCheckedAt: true,
+      },
+    });
+    const unchanged =
+      previous?.role === input.role &&
+      (Object.keys(input.permissions) as Array<keyof TelegramSourcePermissions>).every(
+        (key) => previous[key] === input.permissions[key],
+      );
+    // Publishing prechecks use lastCheckedAt; refresh it at most every 30 minutes.
+    if (
+      unchanged &&
+      previous?.lastCheckedAt &&
+      checkedAt.getTime() - previous.lastCheckedAt.getTime() < 30 * 60_000
+    )
+      return;
+    await this.upsertAccess(input, this.prisma, checkedAt);
+  }
+
   async recordDataSource(input: AttributionInput) {
     // This is a current source-status signal, not an unbounded success log.
     // Keep an audit row only when the observable status changes; errors are

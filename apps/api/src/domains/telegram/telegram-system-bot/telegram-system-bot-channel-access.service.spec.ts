@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-argument -- focused Prisma and Telegram adapter doubles */
 import { TelegramChannelSourceRole } from '@prisma/client';
 import { TelegramSystemBotChannelAccessService } from './telegram-system-bot-channel-access.service';
+import { TelegramBotInviteCreatorService } from '../telegram-channels/telegram-bot-invite-creator.service';
 
 describe('TelegramSystemBotChannelAccessService', () => {
   const permissions = {
@@ -54,20 +55,40 @@ describe('TelegramSystemBotChannelAccessService', () => {
         permissions,
       })),
       upsertAccess: jest.fn().mockResolvedValue(undefined),
+      upsertAccessIfChanged: jest.fn().mockResolvedValue(undefined),
     } as any;
+    const botInviteCreator = { invalidate: jest.fn() };
     return {
       service: new TelegramSystemBotChannelAccessService(
         prisma,
         api,
         config,
         sourceAccess,
+        botInviteCreator as never,
       ),
       prisma,
       api,
       config,
       sourceAccess,
+      botInviteCreator,
     };
   }
+
+  it('updates own bot rights and clears invite cache even if placement access cannot be saved', async () => {
+    const { service, prisma, api, config, sourceAccess, botInviteCreator } = harness();
+    config.environment = 'PRODUCTION';
+    api.getMe.mockResolvedValue({ id: 8 });
+    prisma.telegramChannel.findMany.mockResolvedValue([{ id: 'channel-1', workspaceId: 'workspace-1', title: 'News' }]);
+    prisma.telegramPlacementChannel.findMany.mockRejectedValue(new Error('placement storage unavailable'));
+    await expect(service.handleMyChatMember({
+      chat: { id: -1001234567890, type: 'channel' },
+      old_chat_member: { status: 'administrator', user: { id: 8 } },
+      new_chat_member: { status: 'administrator', user: { id: 8 }, can_invite_users: false },
+    })).resolves.toBeUndefined();
+    expect(botInviteCreator.invalidate).toHaveBeenCalledWith('workspace-1', 'channel-1');
+    expect(sourceAccess.upsertAccess).toHaveBeenCalledWith(expect.objectContaining({ channelId: 'channel-1', sourceId: 'system-bot-production' }));
+    expect(prisma.telegramPlacementChannel.findMany).toHaveBeenCalled();
+  });
 
   it('lists only compact own-channel actions for the workspace', async () => {
     const { service, prisma, api } = harness();
@@ -260,6 +281,31 @@ describe('TelegramSystemBotChannelAccessService', () => {
     );
   });
 
+  it.each(['1234567890', '-1001234567890'])(
+    'updates bot permissions for stored channel id %s',
+    async (storedId) => {
+      const { service, prisma, api, sourceAccess } = harness();
+      api.getMe.mockResolvedValue({ id: 8 });
+      prisma.telegramChannel.findMany.mockImplementation(({ where }) =>
+        where.OR.some((condition: { telegramChatId?: string }) =>
+          condition.telegramChatId === storedId,
+        )
+          ? [{ id: 'channel-1', workspaceId: 'workspace-1', title: 'News' }]
+          : [],
+      );
+
+      await service.handleMyChatMember({
+        chat: { id: -1001234567890, type: 'channel' },
+        old_chat_member: { status: 'administrator', user: { id: 8 } },
+        new_chat_member: { status: 'administrator', user: { id: 8 } },
+      });
+
+      expect(sourceAccess.upsertAccess).toHaveBeenCalledWith(
+        expect.objectContaining({ channelId: 'channel-1' }),
+      );
+    },
+  );
+
   it('does not notify when the bot was already an administrator', async () => {
     const { service, prisma, api } = harness();
     api.getMe.mockResolvedValue({ id: 7 });
@@ -275,5 +321,26 @@ describe('TelegramSystemBotChannelAccessService', () => {
 
     expect(prisma.telegramSystemBotConnection.findMany).not.toHaveBeenCalled();
     expect(api.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('refreshes cached invite permission after it changes to %s', async (allowed) => {
+    const { prisma, api, config, sourceAccess } = harness();
+    config.environment = 'PRODUCTION';
+    config.token = 'production-token';
+    config.productionToken = 'production-token';
+    api.getMe.mockResolvedValue({ id: 8 });
+    api.getChatMember.mockResolvedValueOnce({ status: 'administrator', can_invite_users: !allowed })
+      .mockResolvedValueOnce({ status: 'administrator', can_invite_users: allowed });
+    const creator = new TelegramBotInviteCreatorService(api, config, sourceAccess);
+    const channel = { id: 'channel-1', workspaceId: 'workspace-1', title: 'News', telegramChatId: '1234567890', username: null };
+    prisma.telegramChannel.findMany.mockResolvedValue([channel]);
+    const handler = new TelegramSystemBotChannelAccessService(prisma, api, config, sourceAccess, creator);
+    expect((await creator.account('workspace-1', channel)).canCreate).toBe(!allowed);
+    await handler.handleMyChatMember({
+      chat: { id: -1001234567890, type: 'channel' },
+      old_chat_member: { status: 'administrator', user: { id: 8 }, can_invite_users: !allowed },
+      new_chat_member: { status: 'administrator', user: { id: 8 }, can_invite_users: allowed },
+    });
+    expect((await creator.account('workspace-1', channel)).canCreate).toBe(allowed);
   });
 });

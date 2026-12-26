@@ -22,7 +22,7 @@ class RegisterTelegramChannelInviteLinkDto {
 }
 
 class CreateTelegramChannelInviteLinkDto {
-  @IsString() @MaxLength(32) title!: string;
+  @IsString() @MaxLength(256) title!: string;
   @IsOptional() @IsString() mtprotoAccountId?: string;
   @IsOptional() @IsBoolean() requestNeeded?: boolean;
   @IsOptional() @IsISO8601() expiresAt?: string;
