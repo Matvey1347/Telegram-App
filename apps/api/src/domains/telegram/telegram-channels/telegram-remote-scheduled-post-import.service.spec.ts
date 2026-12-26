@@ -8,6 +8,118 @@ import { TelegramRemoteScheduledPostImportService } from './telegram-remote-sche
 const scheduledAt = new Date('2030-01-01T10:00:00Z');
 const channel = { username: null, telegramChatId: '-100123' };
 
+it('retries a timed-out scheduled album and imports both images on the next sync', async () => {
+  jest.useFakeTimers();
+  try {
+    const messages = [1, 2].map((id) => ({
+      id,
+      media: { className: 'MessageMediaPhoto' },
+    }));
+    const telegram = {
+      invoke: jest.fn().mockResolvedValue({ messages }),
+      downloadMedia: jest.fn((message: { id: number }) =>
+        message.id === 1
+          ? Promise.resolve(Buffer.from('one'))
+          : new Promise(() => {}),
+      ),
+    };
+    const mtproto = new TelegramMtprotoClient();
+    jest
+      .spyOn(mtproto as never, 'createClient')
+      .mockResolvedValue(telegram as never);
+    jest
+      .spyOn(mtproto as never, 'closeClient')
+      .mockResolvedValue(undefined as never);
+    jest
+      .spyOn(mtproto as never, 'resolveStoredChannel')
+      .mockResolvedValue({ entity: {}, peer: {} } as never);
+    jest.spyOn(mtproto, 'getScheduledHistory').mockResolvedValue(
+      messages.map(({ id }) => ({
+        id: String(id),
+        groupedId: 'album',
+        date: scheduledAt.toISOString(),
+        text: '',
+        html: '',
+        hasMedia: true,
+        mediaKind: 'MessageMediaPhoto',
+      })),
+    );
+    const create = jest.fn(({ data }: { data: object }) =>
+      Promise.resolve({ id: 'post', ...data }),
+    );
+    const findMany = jest.fn().mockResolvedValue([]);
+    const update = jest.fn().mockResolvedValue({ id: 'post' });
+    const prisma = {
+      telegramManagedPost: {
+        create,
+        findMany,
+        update,
+        count: jest.fn().mockResolvedValue(0),
+      },
+      telegramManagedPostLegacyWithdrawal: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      $transaction: jest.fn((run: (tx: unknown) => unknown) => run(prisma)),
+    };
+    const service = new TelegramRemoteScheduledPostImportService(
+      prisma as never,
+      mtproto,
+      { info: jest.fn() } as never,
+      { ensurePostGroupSystemColumnsAvailable: jest.fn() } as never,
+      {
+        accountCredentials: () => ({
+          apiId: '1',
+          apiHash: 'h',
+          session: 'album-retry',
+        }),
+        mtprotoChannelReference: () => channel,
+      } as never,
+      { sameImageUrls: () => false } as never,
+      {
+        ensureTelegramImportedSystemGroup: () => ({ id: 'group' }),
+        normalizePostGroupNumbering: jest.fn(),
+      } as never,
+      {
+        persistImmutableImages: (items: { bytes: Buffer }[]) =>
+          Promise.resolve({
+            urls: items.map(
+              (item) => `https://cdn.test/${item.bytes.toString()}`,
+            ),
+          }),
+      } as never,
+    );
+    const input = {
+      workspaceId: 'ws',
+      channelId: 'channel',
+      channel,
+      assignedMemberId: 'member',
+      account: { id: 'account' } as never,
+    };
+    const first = service.syncRemoteScheduledManagedPosts(input);
+    await jest.advanceTimersByTimeAsync(120_000);
+    await first;
+    const imported = (await create.mock.results[0].value) as {
+      imageUrls: string[];
+    };
+    expect(imported.imageUrls).toEqual([]);
+    findMany.mockResolvedValueOnce([imported]);
+    telegram.downloadMedia.mockImplementation((message) =>
+      Promise.resolve(Buffer.from(message.id === 1 ? 'one' : 'two')),
+    );
+    await service.syncRemoteScheduledManagedPosts(input);
+    const calls = update.mock.calls as unknown[][];
+    const written = calls[0]?.[0] as { data: { imageUrls: string[] } };
+    expect(written.data.imageUrls).toEqual([
+      'https://cdn.test/one',
+      'https://cdn.test/two',
+    ]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('imports a scheduled photo with its media and cancels exactly that message', async () => {
   const scheduled = {
     id: 41,

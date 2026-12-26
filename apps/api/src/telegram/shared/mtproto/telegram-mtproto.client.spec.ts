@@ -1521,7 +1521,43 @@ describe('TelegramMtprotoClient QR connection cancellation', () => {
 });
 
 describe('TelegramMtprotoClient media batches', () => {
-  it('queues media reads for the same account instead of refusing the second channel', async () => {
+  it('rejects a partial scheduled album so the complete album can be retried', async () => {
+    jest.useFakeTimers();
+    try {
+      const service = new TelegramMtprotoClient();
+      const telegram = {
+        getEntity: jest.fn().mockResolvedValue({}),
+        invoke: jest.fn().mockResolvedValue({
+          messages: [1, 2].map((id) => ({
+            id,
+            media: { className: 'MessageMediaPhoto' },
+          })),
+        }),
+        downloadMedia: jest.fn((message: { id: number }) =>
+          message.id === 1
+            ? Promise.resolve(Buffer.from('first'))
+            : new Promise(() => {}),
+        ),
+      };
+      jest.spyOn(service as any, 'createClient').mockResolvedValue(telegram);
+      jest.spyOn(service as any, 'closeClient').mockResolvedValue(undefined);
+      const result = expect(
+        service.downloadChannelMessagesMedia({
+          apiId: '1',
+          apiHash: 'hash',
+          session: 'scheduled-partial',
+          channelRef: '@channel',
+          messageIds: ['1', '2'],
+          scheduled: true,
+        }),
+      ).rejects.toThrow('timed out');
+      await jest.advanceTimersByTimeAsync(120_000);
+      await result;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  it('allows media reads for the same account to run concurrently', async () => {
     jest.useFakeTimers();
     try {
       const service = new TelegramMtprotoClient();
@@ -1551,7 +1587,7 @@ describe('TelegramMtprotoClient media batches', () => {
       await jest.advanceTimersByTimeAsync(1);
       const second = service.downloadChannelMessagesMedia(input);
       await jest.advanceTimersByTimeAsync(1_000);
-      expect(telegram.getMessages).toHaveBeenCalledTimes(1);
+      expect(telegram.getMessages).toHaveBeenCalledTimes(2);
       finish([]);
       await jest.advanceTimersByTimeAsync(200);
       expect(await first).toEqual([]);
@@ -1586,6 +1622,7 @@ describe('TelegramMtprotoClient media batches', () => {
         apiId: '1',
         apiHash: 'hash',
         session: 'partial-overall-timeout',
+        allowPartial: true,
         channelRef: '@channel',
         messageIds: ['1', '2', '3', '4'],
       });
@@ -1597,6 +1634,7 @@ describe('TelegramMtprotoClient media batches', () => {
           mimeType: 'image/jpeg',
         },
       ]);
+      expect(jest.getTimerCount()).toBe(0);
     } finally {
       jest.useRealTimers();
     }
@@ -1618,6 +1656,7 @@ describe('TelegramMtprotoClient media batches', () => {
         apiId: '1',
         apiHash: 'hash',
         session: 'lookup-timeout-test',
+        allowPartial: true,
         channelRef: '@channel',
         messageIds: ['1'],
       });
@@ -1653,6 +1692,7 @@ describe('TelegramMtprotoClient media batches', () => {
         apiId: '1',
         apiHash: 'hash',
         session: 'media-timeout-test',
+        allowPartial: true,
         channelRef: '@channel',
         messageIds: ['1', '2'],
       });

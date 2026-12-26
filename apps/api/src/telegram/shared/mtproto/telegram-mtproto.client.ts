@@ -767,6 +767,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     scheduled?: boolean;
+    allowPartial?: boolean;
   }) {
     return this.channelHistory.downloadChannelMessagesMedia(params);
   }

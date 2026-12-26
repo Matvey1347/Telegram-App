@@ -1,5 +1,6 @@
 import { TelegramChannelsService } from './telegram-channels.service';
 import type { TelegramPostMetricsService } from './telegram-post-metrics.service';
+import { B2ObjectStorageService } from '../../../common/object-storage/b2-object-storage.service';
 import {
   createTelegramChannelsTestHarness,
   type TelegramChannelsTestHarness,
@@ -239,10 +240,17 @@ describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
   });
 
   it('saves post metrics when the media storage deadline expires', async () => {
-    const controller = new AbortController();
-    const timeout = jest
-      .spyOn(AbortSignal, 'timeout')
-      .mockReturnValue(controller.signal);
+    jest.useFakeTimers();
+    let lateResponse!: (response: Response) => void;
+    const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(
+      (_input, init) =>
+        new Promise((resolve, reject) => {
+          lateResponse = resolve;
+          init?.signal?.addEventListener('abort', () =>
+            reject(new Error('aborted')),
+          );
+        }),
+    );
     try {
       prisma.telegramPost.findMany.mockResolvedValueOnce([]);
       prisma.telegramPost.create.mockResolvedValueOnce({ id: 'post-timeout' });
@@ -253,16 +261,18 @@ describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
           mimeType: 'image/jpeg',
         },
       ]);
-      const upload = jest.fn((_items, signal: AbortSignal) => {
-        expect(signal).toBe(controller.signal);
-        controller.abort();
-        return Promise.reject(new Error('timeout'));
-      });
-      service['objectStorage'] = { persistImmutableMedia: upload };
+      service['objectStorage'] = new B2ObjectStorageService({
+        get: (name: string) =>
+          ({
+            B2_KEY_ID: 'key',
+            B2_APP_KEY: 'secret',
+            B2_BUCKET_NAME: 'bucket',
+          })[name],
+      } as never);
       service['recalculateDailyStatsFromPosts'] = jest.fn();
       const save =
         service.persistPostMetrics as TelegramPostMetricsService['persistPostMetrics'];
-      await save.call(
+      const saving = save.call(
         service,
         'workspace-1',
         'channel-1',
@@ -282,8 +292,10 @@ describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
           credentials: { apiId: '1', apiHash: 'hash', session: 'session' },
           channel: { username: 'channel', telegramChatId: null },
         },
-      );
-      expect(upload).toHaveBeenCalledTimes(1);
+      ) as Promise<unknown>;
+      await jest.advanceTimersByTimeAsync(30_000);
+      await saving;
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       const calls = prisma.telegramPost.create.mock.calls as unknown[][];
       const created = calls[0]?.[0];
       const data = (
@@ -291,8 +303,13 @@ describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
       ).data;
       expect(data.viewsCount).toBe(10);
       expect(data.imageUrls).toEqual([]);
+      lateResponse({ ok: true } as Response);
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(prisma.telegramPost.create).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     } finally {
-      timeout.mockRestore();
+      fetchMock.mockRestore();
+      jest.useRealTimers();
     }
   });
 

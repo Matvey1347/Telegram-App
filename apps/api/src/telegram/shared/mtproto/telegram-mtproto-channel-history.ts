@@ -392,6 +392,7 @@ export class TelegramMtprotoChannelHistory {
     messageIds: string[];
     /** Scheduled messages have their own id space; published history must not be read for them. */
     scheduled?: boolean;
+    allowPartial?: boolean;
   }) {
     const uniqueMessageIds = [...new Set(params.messageIds)];
     if (uniqueMessageIds.length > 100)
@@ -404,18 +405,19 @@ export class TelegramMtprotoChannelHistory {
       buffer: Buffer;
       mimeType: string;
     }> = [];
+    const expiresAt = Date.now() + 180_000;
     return withSharedTelegramReadDeadline({
       key: params.session,
       timeoutMs: 180_000,
-      waitMs: 185_000,
+      isolated: true,
       label: 'Telegram media read',
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       onTimeout: () => {
         this.context.logger.warn('Telegram media read timed out');
-        return media.slice();
+        return params.allowPartial ? media.slice() : undefined;
       },
-      run: async (client, ensureActive) => {
+      run: async (client, ensureActive, signal) => {
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel)
           : null;
@@ -458,14 +460,21 @@ export class TelegramMtprotoChannelHistory {
             try {
               downloaded = await waitTelegramOperationWithTimeout(
                 client.downloadMedia(message, {}),
-                120_000,
+                Math.max(1, Math.min(120_000, expiresAt - Date.now())),
                 'Telegram media download',
+                signal,
               );
-            } catch {
+            } catch (error) {
               ensureActive();
               this.context.logger.warn(
                 `Telegram media unavailable for message=${messageId}`,
               );
+              if (
+                !params.allowPartial &&
+                error instanceof Error &&
+                error.message.includes('timed out')
+              )
+                throw error;
               continue;
             }
             ensureActive();

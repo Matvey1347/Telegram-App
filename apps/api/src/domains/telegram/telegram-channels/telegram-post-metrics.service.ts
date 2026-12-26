@@ -341,13 +341,20 @@ export class TelegramPostMetricsService {
             await this.mtprotoClient.downloadChannelMessagesMedia({
               ...mediaContext.credentials,
               channel: mediaContext.channel,
+              allowPartial: true,
               messageIds: batch.map((post) => String(post.telegramMessageId)),
             });
           const supportedMedia = downloaded.filter((item) =>
             isSupportedImmutableMediaMimeType(item.mimeType),
           );
           let persisted = 0;
-          const storageSignal = AbortSignal.timeout(30_000);
+          const storageController = new AbortController();
+          const storageSignal = storageController.signal;
+          const storageTimer = setTimeout(
+            () => storageController.abort(),
+            30_000,
+          );
+          storageTimer.unref?.();
           try {
             const stored = await this.objectStorage.persistImmutableMedia(
               supportedMedia.map((item) => ({
@@ -381,6 +388,8 @@ export class TelegramPostMetricsService {
                 );
               }
             }
+          } finally {
+            clearTimeout(storageTimer);
           }
           imageUrlsFailed += batch.length - persisted;
         } catch {
