@@ -10,6 +10,7 @@ export const AREAS = {
 export const STATUSES = {
   new: ["Новая, ждёт свободного исполнителя", "d4c5f9"], "in-progress": ["В работе", "fbca04"],
   "needs-owner": ["Ждёт ответа владельца", "d93f0b"], merged: ["Код в main, ждёт стенда и прода", "bfd4f2"],
+  backlog: ["Отложено, диспетчер не запускает", "e4e669"],
   "on-localhost": ["Есть на localhost", "1d76db"], "on-prod": ["Есть на проде, идёт проверка", "0e8a16"],
 };
 export const PRIORITIES = { high: ["Срочно", "b60205"], normal: ["Обычный", "ededed"], low: ["Не срочно", "f9f9f9"] };
@@ -22,6 +23,7 @@ export function labelSet() {
     ...Object.entries(PRIORITIES).map(([k, [d, color]]) => ({ name: `priority:${k}`, description: d, color })),
     ...Object.entries(COSTS).map(([k, d]) => ({ name: `cost:${k}`, description: `Стоимость: ${d}`, color: "fef2c0" })),
     { name: "queue", description: "Правка из общей очереди", color: "5319e7" },
+    { name: "manual", description: "Делает отдельный чат, диспетчер не запускает", color: "f7c6c7" },
     { name: "archived", description: `Сделано давно (закрыто больше ${ARCHIVE_DAYS} дней назад)`, color: "cfd3d7" },
     { name: "report", description: "Отчёт, пишет скрипт", color: "0052cc" },
   ];
@@ -53,7 +55,8 @@ export function issueToTask(issue) {
     id: taskIdOf(issue), issue: issue.number, issueRef: `${/github\.com\/([^/]+\/[^/]+)\/issues/.exec(issue.html_url ?? "")?.[1] ?? ""}#${issue.number}`, title: issue.title, area, body,
     project: area === "groshly" ? "groshly" : "nexeloq", stage: 1,
     order: { high: 0, normal: 1, low: 2 }[labelValue(issue, "priority")] ?? 1,
-    status: issue.state === "closed" ? "done" : TASK_STATUS[status] ?? "blocked",
+    // "manual": a separate chat works on it, so the dispatcher leaves it alone.
+    status: issue.state === "closed" ? "done" : names(issue).includes("manual") ? "blocked" : TASK_STATUS[status] ?? "blocked",
     // Nothing to verify until the code has reached production.
     waitDeploy: issue.state === "open" && ["merged", "on-localhost"].includes(status),
     depends: ids.map(Number), links: "", estimate: 2, origin: "owner",
@@ -151,7 +154,7 @@ export function reportBody({ issues, times = {}, costs = {}, missing = [], repo,
     "## На localhost", table(by("on-localhost"), "Ничего."),
     "## Код готов, ждёт localhost", list(by("merged"), "Ничего."),
     "## В работе", list(by("in-progress"), "Ничего."),
-    `## В очереди: ${by("new").length}`,
+    `## В очереди: ${by("new").length}`, `## Отложено: ${by("backlog").length}`,
     "## Самые дорогие", expensive.length
       ? ["| Правка | Стоимость | Ревью и координация |", "|---|---|---|", ...expensive.map((i) => `| #${i.number} ${cell(i.title)} | ${usd(costs[i.number].total)} | ${share(costs[i.number])} |`)].join("\n")
       : "Нет данных.",

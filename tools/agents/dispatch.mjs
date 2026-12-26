@@ -312,9 +312,9 @@ export function startedIssues({ tasks, threads }) {
 }
 
 // state["issues:started"]: Issues whose executor has started and whose label is not
-// written yet. Until then the plan sees them as in progress, never as new work.
+// written yet. Until it is, no lane starts another executor for them.
 export const rememberStarted = (state, issue) => { state["issues:started"] = [...new Set([...(state["issues:started"] ?? []), issue])]; };
-export const withStarted = (tasks, state) => tasks.map((t) => (t.status === "queued" && state["issues:started"]?.includes(t.issue) ? { ...t, status: "in_progress" } : t));
+export const withStarted = (tasks, state) => tasks.map((t) => (t.status === "queued" && state["issues:started"]?.includes(t.issue) ? { ...t, status: "blocked" } : t));
 
 // Marks started Issues and, every 10 minutes, runs the deploy, cost and report sync.
 // A GitHub error here only delays a label or the report, never a launch.

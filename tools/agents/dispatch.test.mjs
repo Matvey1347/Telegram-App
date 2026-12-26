@@ -371,7 +371,7 @@ test("a queued Issue with a live thread gets its label again", () => {
   assert.deepEqual(startedIssues({ tasks, threads }), [12]);
 });
 
-test("a started Issue is not built again while its label is still new, even after the cooldown", () => {
+test("a started Issue gets no second executor in any lane while its label is still new, even after the cooldown", () => {
   const state = {};
   const saved = [];
   const tasks = [t(20001, "queued", { issue: 1 }), t(20002, "queued", { issue: 2 })];
@@ -379,5 +379,5 @@ test("a started Issue is not built again while its label is still new, even afte
     start: ({ task }) => { rememberStarted(state, task.issue); return { started: true }; } });
   assert.deepEqual(saved[0]["issues:started"], [1], "saved together with the launch");
   const { launch } = plan({ tasks: withStarted(tasks, state), threads: [], state, now: 1000 + LIMITS.cooldownMs * 10, load: 1 });
-  assert.deepEqual(launch.map((l) => `${l.lane}:${l.task.id}`).sort(), ["build:20002", "finish:20001"]);
+  assert.deepEqual(launch.map((l) => `${l.lane}:${l.task.id}`).sort(), ["build:20002"]);
 });

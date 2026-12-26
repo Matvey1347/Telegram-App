@@ -29,6 +29,8 @@ test("two Issues for one task are an error", () => {
 
 test("an Issue without a status or outside the queue never starts", () => {
   assert.equal(issueToTask(issue(3, "", { labels: ["queue"] })).status, "blocked");
+  assert.equal(issueToTask(issue(6, "backlog")).status, "blocked");
+  assert.equal(issueToTask(issue(7, "in-progress", { labels: ["queue", "manual", "status:in-progress"] })).status, "blocked");
   assert.equal(mergeQueue([{ number: 4, title: "x", state: "open", author_association: "OWNER", labels: ["bug"] }, issue(5, "new", { author_association: "NONE" })], []).tasks.length, 0);
 });
 
