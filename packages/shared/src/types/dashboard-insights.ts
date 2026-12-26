@@ -187,6 +187,9 @@ export type DashboardPostcardEvidence = {
     viewsEstimated: boolean;
     viewsEstimateHours: number | null;
     viewsReason: string | null;
+    /** Posts the views sum is made of and all posts of the period; fewer counted means a partial sum. */
+    viewsPostsCounted?: number | null;
+    viewsPostsTotal?: number | null;
     leadsReason: string | null;
     leftReason: string | null;
     currency: string;

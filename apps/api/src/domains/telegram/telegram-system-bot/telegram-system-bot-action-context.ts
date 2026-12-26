@@ -3,9 +3,12 @@ import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import type { TelegramSystemBotIncomingMessage } from './telegram-system-bot-forwarded-content.parser';
 import { systemBotCommandFor } from './telegram-system-bot-menu';
 import { normalizeAppLocale } from '@telegram-system/shared';
+import type { InviteEventPayload } from './telegram-system-bot-invite-filter';
 
 export type TelegramSystemBotUpdate = {
   update_id?: number | string;
+  chat_member?: InviteEventPayload;
+  chat_join_request?: InviteEventPayload;
   message?: TelegramSystemBotIncomingMessage & {
     chat?: { id?: number | string; type?: string; title?: string };
     from?: {
