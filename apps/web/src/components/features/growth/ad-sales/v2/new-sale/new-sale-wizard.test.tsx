@@ -120,6 +120,9 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   await waitFor(() => expect(button("Sold by")).toHaveTextContent("Sam"));
   expect(button("Origin")).toHaveTextContent("Repeat");
   expect(button("What was sold")).toHaveTextContent("My channels");
+  const clientRow = screen.getByRole("textbox", { name: /Client/ }).closest(".grid");
+  expect(clientRow).toContainElement(button("What was sold"));
+  expect(clientRow).not.toContainElement(button("Sold by"));
   // The number of past deals is in the list, not said twice.
   expect(screen.queryByText(/Bought before/)).toBeNull();
   await next();

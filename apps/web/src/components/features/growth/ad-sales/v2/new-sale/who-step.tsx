@@ -59,21 +59,22 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
           if (value === "leads") sale.setExternalSale(false);
         }} />
     </div>
-    <StepField label={t("newSale.client")} invalid={Boolean(saleProblem(sale, "who"))}>
-      <input value={known?.displayName ?? contact} placeholder={t(externalSale ? "newSale.clientAnyPlaceholder" : "newSale.clientPlaceholder")}
-        autoComplete="off" onChange={event => search.type(event.target.value)} />
-    </StepField>
-    {hint && <div className="-mt-1 mb-2"><StepHint>{hint}</StepHint></div>}
-    {/* Under the client at once: on a phone two lines (what sold and origin, then the seller), on a computer one line. */}
-    <div className={`grid grid-cols-2 gap-x-2 ${leads ? "" : "sm:grid-cols-3"}`}>
-      {!leads && <StepField label={t("newSale.whatSold")} plain>
+    <div className="grid grid-cols-2 gap-x-2">
+      <StepField label={t("newSale.client")} invalid={Boolean(saleProblem(sale, "who"))}>
+        <input value={known?.displayName ?? contact} placeholder={t(externalSale ? "newSale.clientAnyPlaceholder" : "newSale.clientPlaceholder")}
+          autoComplete="off" onChange={event => search.type(event.target.value)} />
+      </StepField>
+      {leads ? seller : <StepField label={t("newSale.whatSold")} plain>
         <Select aria-label={t("newSale.whatSold")} value={externalSale ? "external" : "own"}
           onChange={event => { onEdit(); sale.setExternalSale(event.target.value === "external"); }}>
           <option value="own">{t("newSale.ownChannels")}</option>
           <option value="external">{t("newSale.externalChannels")}</option>
         </Select>
       </StepField>}
-      {!leads && <StepField label={t("newSale.originLabel")} plain>
+    </div>
+    {hint && <div className="-mt-1 mb-2"><StepHint>{hint}</StepHint></div>}
+    {!leads && <div className="grid grid-cols-2 gap-x-2">
+      <StepField label={t("newSale.originLabel")} plain>
         <Select aria-label={t("newSale.originLabel")} value={sale.saleOrigin} onChange={event => {
           originTouchedRef.current = true;
           onEdit();
@@ -83,9 +84,9 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
             data-selected-label={option.value === "DIRECT" || option.value === "DIRECT_EXTERNAL" || option.value === "COLLABORATOR_PRO" ? t(`newSale.originShort.${option.value}`) : undefined}>
             {t(`newSale.origin.${option.value}`)}</option>)}
         </Select>
-      </StepField>}
-      <div className={leads ? "col-span-2" : "col-span-2 sm:col-span-1"}>{seller}</div>
-    </div>
+      </StepField>
+      {seller}
+    </div>}
     {(search.loading || (!search.searching && recent.isPending)) && <StepHint>{t("common.loading")}</StepHint>}
     {clients.length > 0 && <div className="mt-3"><StepGroup title={t(search.searching ? "newSale.similar" : "newSale.recent")}>
       {clients.map(client => <StepRow key={client.id} avatar={<StepAvatar name={client.displayName} url={client.photoUrl} />}

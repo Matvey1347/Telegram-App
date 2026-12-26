@@ -28,8 +28,8 @@ const deal = (id: string, client: string, channel: string, more = {}) => ({ id, 
   placements: [{ telegramChannelId: channel, scheduledAt: "2026-06-15T09:00:00.000Z", timezone: "UTC" }], ...more });
 const onClose = vi.fn();
 const channels = [{ id: "c1", title: "🌸 City" }, { id: "c2", title: "Garden 🌳" }, { id: "c3", title: "River" }];
-const page = () => <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}>
-  <QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={channels} onClose={onClose} /></QueryClientProvider>
+const page = (client = new QueryClient()) => <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}>
+  <QueryClientProvider client={client}><PayLeadsModal channels={channels} onClose={onClose} /></QueryClientProvider>
 </AppearanceProvider>;
 const open = () => renderWithI18n(page());
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -255,4 +255,26 @@ it("marks the payment date itself when the date is wrong", async () => {
   expect(date).toHaveAccessibleDescription("Check the date");
   expect(date.closest("[data-invalid]")).not.toBeNull();
   expect(screen.getByLabelText("Payment time")).toBeValid();
+});
+
+it("shows only the empty message when there are no leads deals", async () => {
+  api.listSalesPage.mockResolvedValue({ items: [] });
+  open();
+  expect(await screen.findByText("No deals for leads yet.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Record leads payment" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+});
+
+it("keeps the draft confirmation when the selected client's deals disappear", async () => {
+  const client = new QueryClient();
+  renderWithI18n(page(client));
+  await choose("Bob");
+
+  api.listSalesPage.mockResolvedValue({ items: [] });
+  await client.invalidateQueries();
+  expect(await screen.findByText("No deals for leads yet.")).toBeVisible();
+
+  fireEvent.click(button("Cancel"));
+  expect(button("Continue editing")).toBeVisible();
+  expect(onClose).not.toHaveBeenCalled();
 });
