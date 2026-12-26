@@ -26,6 +26,7 @@ import {
 } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { InviteCreationAccessLost, TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
 import { TelegramBotInviteCreatorService } from './telegram-bot-invite-creator.service';
+import { inviteCreationUnknown } from '@api/telegram/shared/invites/telegram-invite-creation-unknown';
 
 @Injectable()
 export class TelegramInviteLinkRegistrationService {
@@ -387,17 +388,25 @@ export class TelegramInviteLinkRegistrationService {
       }
     }
     if (!remote) throw new InviteCreationAccessLost();
-    const maps = await this.attribution.buildInviteAttributionMaps(workspaceId);
-    const persisted = await this.inviteSync.persistInviteLinkFromRemote({
-      workspaceId,
-      channelId,
-      link: remote,
-      maps,
-      processedCount: 1,
-      totalLinks: 1,
-      warnings: [],
-      progressStep: { current: 1, total: 1 },
-    });
+    let persisted: Awaited<ReturnType<TelegramInviteSyncService['persistInviteLinkFromRemote']>>;
+    try {
+      const maps = await this.attribution.buildInviteAttributionMaps(workspaceId);
+      persisted = await this.inviteSync.persistInviteLinkFromRemote({
+        workspaceId,
+        channelId,
+        link: remote,
+        maps,
+        processedCount: 1,
+        totalLinks: 1,
+        warnings: [],
+        progressStep: { current: 1, total: 1 },
+      });
+    } catch (error) {
+      if (requestedAccountId === TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID) {
+        throw inviteCreationUnknown(remote.url);
+      }
+      throw error;
+    }
     // The compact persistence result only has counters and identifiers. The
     // caller is an invite-link selector, so return the display fields already
     // available from the MTProto create response instead of forcing it to

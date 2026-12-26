@@ -15,6 +15,7 @@ import { compactSystemBotInlineKeyboard } from './telegram-system-bot-inline-key
 import { formatSystemBotDate } from './telegram-system-bot-menu';
 import { storedTelegramIconText } from '@api/telegram/shared/bot/telegram-bot-icon-source';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
+import { TelegramBotInviteCreatorService } from '../telegram-channels/telegram-bot-invite-creator.service';
 
 type MembershipUpdate = {
   chat?: {
@@ -46,6 +47,7 @@ export class TelegramSystemBotChannelAccessService {
     private readonly api: TelegramBotApiClient,
     private readonly config: TelegramSystemBotConfigService,
     private readonly sourceAccess: TelegramSourceAccessService,
+    private readonly botInviteCreator: TelegramBotInviteCreatorService,
   ) {}
 
   async list(chatId: string, workspaceId: string) {
@@ -206,6 +208,9 @@ export class TelegramSystemBotChannelAccessService {
       select: { id: true, workspaceId: true, title: true },
     });
     for (const channel of channels) {
+      if (this.config.environment === 'PRODUCTION') {
+        this.botInviteCreator.invalidate(channel.workspaceId, channel.id);
+      }
       await this.persistAccess(
         channel,
         newAccess,

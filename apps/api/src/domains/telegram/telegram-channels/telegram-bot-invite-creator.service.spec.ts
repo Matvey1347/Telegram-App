@@ -25,7 +25,7 @@ describe('TelegramBotInviteCreatorService', () => {
         role: 'ADMIN',
         permissions: { canInviteUsers: true },
       }),
-      upsertAccess: jest.fn().mockResolvedValue(undefined),
+      upsertAccessIfChanged: jest.fn().mockResolvedValue(undefined),
     };
     return {
       api,
@@ -102,7 +102,7 @@ describe('TelegramBotInviteCreatorService', () => {
     api.createChatInviteLink.mockRejectedValue(new Error('response lost'));
     await expect(
       service.create('workspace', channel, { title: 'Link' }),
-    ).rejects.toThrow('response lost');
+    ).rejects.toThrow('may have been created');
     expect(api.createChatInviteLink).toHaveBeenCalledTimes(1);
   });
 

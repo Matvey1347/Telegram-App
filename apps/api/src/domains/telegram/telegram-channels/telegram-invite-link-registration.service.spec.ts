@@ -139,9 +139,19 @@ describe('TelegramInviteLinkRegistrationService', () => {
     const { service, sourceAccess, botInviteCreator, access, mtproto } = createService();
     sourceAccess.sourcesForChannel.mockResolvedValue([]);
     botInviteCreator.account.mockResolvedValue({ sourceId: 'system-bot-production', displayName: 'Nexeloq', avatarUrl: null, role: 'ADMIN', canCreate: true });
-    await expect(service.register('user-1', 'channel-1', 'https://t.me/+valid')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.register('user-1', 'channel-1', 'https://t.me/+valid')).rejects.toThrow(/Connect the channel owner/);
     expect(access.connectedAccount).not.toHaveBeenCalled();
     expect(mtproto.getChannelInviteLink).not.toHaveBeenCalled();
+  });
+
+  it('keeps a partial MTProto reading without attempting the bot as a reader', async () => {
+    const { service, prisma, botInviteCreator, access, mtproto } = createService();
+    prisma.telegramInviteLink.findMany.mockResolvedValue([{ url: remote.url, name: remote.title, creatorTelegramUserId: '42' }]);
+    botInviteCreator.account.mockResolvedValue({ sourceId: 'system-bot-production', displayName: 'Nexeloq', avatarUrl: null, role: 'ADMIN', canCreate: true });
+    mtproto.getChannelInviteLink.mockResolvedValue({ ...remote, usageObserved: false });
+    await expect(service.register('user-1', 'channel-1', remote.url)).resolves.toMatchObject({ currentJoinedCount: null });
+    expect(access.connectedAccount).toHaveBeenCalledTimes(1);
+    expect(access.connectedAccount).not.toHaveBeenCalledWith('workspace-1', 'channel-1', 'system-bot-production');
   });
 
   it('offers the verified new owner and excludes old and mismatched accounts', async () => {

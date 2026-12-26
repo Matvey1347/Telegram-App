@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
+import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.types';
+import { inviteCreationUnknown } from '@api/telegram/shared/invites/telegram-invite-creation-unknown';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import {
   TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
@@ -32,6 +34,10 @@ export class TelegramBotInviteCreatorService {
     private readonly config: TelegramSystemBotConfigService,
     private readonly access: TelegramSourceAccessService,
   ) {}
+
+  invalidate(workspaceId: string, channelId: string) {
+    this.permissionsCache.delete(`${workspaceId}:${channelId}`);
+  }
 
   async account(workspaceId: string, channel: Channel) {
     const key = `${workspaceId}:${channel.id}`;
@@ -85,7 +91,7 @@ export class TelegramBotInviteCreatorService {
     const bot = await this.api.getMe(token);
     const raw = await this.api.getChatMember(token, chatId, String(bot.id));
     const normalized = this.access.normalizeBotPermissions(raw);
-    await this.access.upsertAccess({
+    await this.access.upsertAccessIfChanged({
       workspaceId,
       channelId: channel.id,
       sourceId: TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
@@ -125,17 +131,26 @@ export class TelegramBotInviteCreatorService {
       );
     }
     const requestNeeded = input.requestNeeded !== false;
-    const link = await this.api.createChatInviteLink(token, {
-      chat_id: chatId,
-      name: Array.from(input.title).slice(0, 32).join(''),
-      creates_join_request: requestNeeded,
-      ...(input.expiresAt
-        ? { expire_date: Math.floor(input.expiresAt.getTime() / 1000) }
-        : {}),
-      ...(!requestNeeded && input.usageLimit
-        ? { member_limit: input.usageLimit }
-        : {}),
-    });
+    let link: { invite_link: string };
+    try {
+      link = await this.api.createChatInviteLink(token, {
+        chat_id: chatId,
+        name: Array.from(input.title).slice(0, 32).join(''),
+        creates_join_request: requestNeeded,
+        ...(input.expiresAt
+          ? { expire_date: Math.floor(input.expiresAt.getTime() / 1000) }
+          : {}),
+        ...(!requestNeeded && input.usageLimit
+          ? { member_limit: input.usageLimit }
+          : {}),
+      });
+      if (!link?.invite_link) throw inviteCreationUnknown();
+    } catch (error) {
+      if (error instanceof TelegramBotApiError && error.explicitRejected) {
+        throw new BadRequestException(error.message);
+      }
+      throw inviteCreationUnknown();
+    }
     return {
       url: link.invite_link,
       title: input.title,
