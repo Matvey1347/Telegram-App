@@ -9,7 +9,10 @@ import {
   TelegramSourceType,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import type { TelegramInviteLinksResult } from '@api/telegram/shared/mtproto/telegram-invite-links.types';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
+import { addLinksOfOtherAdmins } from './telegram-invite-read-union';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { HistoricalSyncDto } from './dto';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -188,6 +191,7 @@ export class TelegramChannelHistoricalSyncService {
           unresolvedCreatorsCount: 0,
           affectedCampaignIds: new Set<string>(),
           processedUrls: new Set<string>(),
+          loaded: [] as TelegramInviteLinksResult['links'],
           syncedAt: new Date(),
           persistedLinksById: new Map<
             string,
@@ -202,6 +206,44 @@ export class TelegramChannelHistoricalSyncService {
           >(),
         }
       : null;
+    const saveInviteLink = async (
+      link: TelegramInviteLinksResult['links'][number],
+      processedCount: number,
+      totalLinks: number,
+      warnings: string[],
+    ) => {
+      if (!liveInviteLinkSync) return;
+      const repeated = liveInviteLinkSync.processedUrls.has(link.url);
+      // Tracked links are re-read one by one after the list.
+      if (trackedUrls.has(link.url)) {
+        liveInviteLinkSync.processedUrls.add(link.url);
+        if (!repeated) liveInviteLinkSync.updatedCount += 1;
+        return;
+      }
+      const persisted = await this.telegramInviteSyncService.persistInviteLinkFromRemote({
+        workspaceId, channelId, link, maps: liveInviteLinkSync.maps,
+        processedCount, totalLinks, warnings, onProgress, progressStep,
+      });
+      liveInviteLinkSync.processedUrls.add(link.url);
+      if (!repeated) {
+        if (persisted.matchedMember) liveInviteLinkSync.matchedMembersCount += 1;
+        if (persisted.unresolved) liveInviteLinkSync.unresolvedCreatorsCount += 1;
+        if (persisted.existing) liveInviteLinkSync.updatedCount += 1;
+        else liveInviteLinkSync.importedCount += 1;
+      }
+      for (const campaignId of [persisted.existing?.adCampaignId, persisted.upserted.adCampaignId])
+        if (campaignId) liveInviteLinkSync.affectedCampaignIds.add(campaignId);
+      if (persisted.joinedObservation == null && persisted.requestedObservation == null) return;
+      liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
+        id: persisted.upserted.id,
+        telegramChannelId: persisted.upserted.telegramChannelId,
+        adCampaignId: persisted.upserted.adCampaignId ?? null,
+        joinedCount: persisted.joinedObservation,
+        requestedCount: persisted.requestedObservation,
+        isRevoked: Boolean(persisted.upserted.isRevoked),
+      });
+    };
+    let inviteReadError: Error | undefined;
     const historical = await this.mtprotoClient.getChannelHistorical({
       ...this.telegramChannelAccessService.accountCredentials(account),
       channel: channelReference,
@@ -221,50 +263,21 @@ export class TelegramChannelHistoricalSyncService {
       onInviteLinkLoaded: liveInviteLinkSync
         ? async (link, loadedCount, expectedTotal, warnings) => {
             if (liveInviteLinkSync.processedUrls.has(link.url)) return;
-            liveInviteLinkSync.processedUrls.add(link.url);
-            if (trackedUrls.has(link.url)) { liveInviteLinkSync.updatedCount += 1; return; }
-            const persisted =
-              await this.telegramInviteSyncService.persistInviteLinkFromRemote({
-                workspaceId,
-                channelId,
-                link,
-                maps: liveInviteLinkSync.maps,
-                processedCount: loadedCount,
-                totalLinks: Math.max(expectedTotal, loadedCount),
-                warnings,
-                onProgress,
-                progressStep,
-              });
-            if (persisted.matchedMember)
-              liveInviteLinkSync.matchedMembersCount += 1;
-            if (persisted.unresolved) {
-              liveInviteLinkSync.unresolvedCreatorsCount += 1;
-            }
-            if (persisted.existing) {
-              liveInviteLinkSync.updatedCount += 1;
-              if (persisted.existing.adCampaignId) {
-                liveInviteLinkSync.affectedCampaignIds.add(
-                  persisted.existing.adCampaignId,
-                );
-              }
-            } else {
-              liveInviteLinkSync.importedCount += 1;
-            }
-            if (persisted.upserted.adCampaignId) {
-              liveInviteLinkSync.affectedCampaignIds.add(
-                persisted.upserted.adCampaignId,
-              );
-            }
-            if (persisted.joinedObservation != null || persisted.requestedObservation != null) liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
-              id: persisted.upserted.id,
-              telegramChannelId: persisted.upserted.telegramChannelId,
-              adCampaignId: persisted.upserted.adCampaignId ?? null,
-              joinedCount: persisted.joinedObservation,
-              requestedCount: persisted.requestedObservation,
-              isRevoked: Boolean(persisted.upserted.isRevoked),
-            });
+            liveInviteLinkSync.loaded.push(link);
+            // A failed write is not a failed read: the link stays unprocessed and is written again below.
+            await saveInviteLink(link, loadedCount, Math.max(expectedTotal, loadedCount), warnings).catch(() => undefined);
           }
         : undefined,
+    }).catch((error: unknown) => {
+      // Another administrator may still read the links this account could not.
+      if (!dto.syncInviteLinks) throw error;
+      inviteReadError = error instanceof Error ? error : new Error('Invite links could not be read');
+      return {
+        channel: undefined, inviteLinks: [], inviteLinksDetailed: liveInviteLinkSync?.loaded ?? [], inviteLinksUnavailable: false,
+        inviteLinkWarnings: [getTelegramFloodWaitSeconds(error) ? 'FLOOD_WAIT' : 'INVITE_READ_TIMEOUT'],
+        inviteLinksScope: 'PARTIAL_ADMINS' as const, inviteLinksExpectedTotal: null,
+        pendingJoinRequestsCount: null, dailyStats: [],
+      };
     });
     await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
       onProgress,
@@ -285,6 +298,28 @@ export class TelegramChannelHistoricalSyncService {
     let inviteResult: Awaited<
       ReturnType<TelegramInviteSyncService['syncChannelInviteLinks']>
     > | null = null;
+    // Posts were read but the links were not: other administrators may read them.
+    const remote: TelegramInviteLinksResult | null =
+      historical.inviteLinksDetailed || historical.inviteLinksUnavailable
+        ? {
+            scope: historical.inviteLinksUnavailable ? 'PARTIAL_ADMINS' : historical.inviteLinksScope ?? 'ALL_ADMINS',
+            expectedTotalLinks: historical.inviteLinksExpectedTotal ?? null,
+            pendingJoinRequestsCount: historical.pendingJoinRequestsCount,
+            admins: [],
+            links: historical.inviteLinksDetailed ?? liveInviteLinkSync?.loaded ?? [],
+            warnings: historical.inviteLinkWarnings ?? [],
+          }
+        : null;
+    const ownRead = new Map(remote?.links.map((link) => [link.url, link]));
+    if (dto.syncInviteLinks && remote) {
+      const answered = await addLinksOfOtherAdmins(
+        { sources: this.sourceAccessService, access: this.telegramChannelAccessService, telegram: this.mtprotoClient },
+        { workspaceId, channelId, accountId: account.id, channel: channelReference,
+          createdFrom: channel.inviteLinksSyncFrom ?? null, remote },
+      );
+      if (inviteReadError && !answered) throw inviteReadError;
+      if (answered) historical.inviteLinksUnavailable = false;
+    }
     if (dto.syncInviteLinks && !historical.inviteLinksUnavailable) {
       await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
         onProgress,
@@ -292,61 +327,11 @@ export class TelegramChannelHistoricalSyncService {
         progressStep.total,
         'Matching invite link creators and saving invite links',
       );
-      const remote = historical?.inviteLinksDetailed
-        ? {
-            scope: historical.inviteLinksScope ?? 'ALL_ADMINS',
-            expectedTotalLinks: historical.inviteLinksExpectedTotal ?? null,
-            pendingJoinRequestsCount: historical.pendingJoinRequestsCount,
-            admins: [],
-            links: historical.inviteLinksDetailed,
-            warnings: historical.inviteLinkWarnings ?? [],
-          }
-        : null;
       if (remote && liveInviteLinkSync) {
         for (const [index, link] of remote.links.entries()) {
-          if (liveInviteLinkSync.processedUrls.has(link.url)) continue;
-          liveInviteLinkSync.processedUrls.add(link.url);
-          if (trackedUrls.has(link.url)) { liveInviteLinkSync.updatedCount += 1; continue; }
-          const persisted =
-            await this.telegramInviteSyncService.persistInviteLinkFromRemote({
-              workspaceId,
-              channelId,
-              link,
-              maps: liveInviteLinkSync.maps,
-              processedCount: index + 1,
-              totalLinks: remote.links.length,
-              warnings: remote.warnings,
-              onProgress,
-              progressStep,
-            });
-          if (persisted.matchedMember)
-            liveInviteLinkSync.matchedMembersCount += 1;
-          if (persisted.unresolved) {
-            liveInviteLinkSync.unresolvedCreatorsCount += 1;
-          }
-          if (persisted.existing) {
-            liveInviteLinkSync.updatedCount += 1;
-            if (persisted.existing.adCampaignId) {
-              liveInviteLinkSync.affectedCampaignIds.add(
-                persisted.existing.adCampaignId,
-              );
-            }
-          } else {
-            liveInviteLinkSync.importedCount += 1;
-          }
-          if (persisted.upserted.adCampaignId) {
-            liveInviteLinkSync.affectedCampaignIds.add(
-              persisted.upserted.adCampaignId,
-            );
-          }
-          if (persisted.joinedObservation != null || persisted.requestedObservation != null) liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
-            id: persisted.upserted.id,
-            telegramChannelId: persisted.upserted.telegramChannelId,
-            adCampaignId: persisted.upserted.adCampaignId ?? null,
-            joinedCount: persisted.joinedObservation,
-            requestedCount: persisted.requestedObservation,
-            isRevoked: Boolean(persisted.upserted.isRevoked),
-          });
+          // Written while loading, and no other administrator added to it.
+          if (liveInviteLinkSync.processedUrls.has(link.url) && ownRead.get(link.url) === link) continue;
+          await saveInviteLink(link, index + 1, remote.links.length, remote.warnings);
         }
         await this.telegramInviteSnapshotStore.persistInviteLinkSnapshots({
           workspaceId,
@@ -385,6 +370,8 @@ export class TelegramChannelHistoricalSyncService {
       imported = inviteResult.imported;
       updated = inviteResult.updated;
     }
+    // The links are saved, but the posts of this combined read were not loaded.
+    if (inviteReadError && dto.syncPosts) throw inviteReadError;
     let postsUpdated = 0;
     if (dto.syncPosts) {
       await this.telegramChannelsSupportService.notifyDetailedTaskProgress(

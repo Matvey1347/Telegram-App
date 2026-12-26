@@ -9,6 +9,8 @@ import {
   type TelegramAdvertiserChannel,
   type TelegramAdvertiserChannelInput,
 } from '@telegram-system/shared';
+import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
+import { cutText } from '../../../common/cut-text';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -23,7 +25,10 @@ import {
   refuseSavedLink,
   saveLink,
 } from './telegram-advertiser-link-values';
-import { findOwnChannel } from './telegram-advertiser-own-channel';
+import {
+  findOwnChannel,
+  inviteHashOf,
+} from './telegram-advertiser-own-channel';
 
 const channelSelect = {
   id: true,
@@ -65,16 +70,13 @@ function present(row: ChannelRow, now: Date) {
   return { channel, usage };
 }
 
-const taken = (error: unknown) =>
-  error instanceof Prisma.PrismaClientKnownRequestError &&
-  error.code === 'P2002';
-
 /** The channels a client advertises; the caller has already checked CRM access. */
 @Injectable()
 export class TelegramAdvertiserChannelsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
+    private readonly invitePages: TelegramInvitePageService,
   ) {}
 
   /** The channel advertised longest ago comes first, as its links do. */
@@ -116,20 +118,30 @@ export class TelegramAdvertiserChannelsService {
       client.workspaceId,
       input.url,
     );
-    const title = (typed ?? own?.title.trim())?.slice(0, 160);
-    if (!title)
+    const title = cutText(typed ?? own?.title.trim() ?? '', 160);
+    const invite = own ? undefined : inviteHashOf(input.url);
+    if (!title) {
+      const page = invite ? await this.invitePages.read(invite) : null;
       throw new UnprocessableEntityException({
         statusCode: 422,
         code: CLIENT_CHANNEL_NAME_REQUIRED,
         message: 'Channel name is required',
+        // `params` reaches the browser; other extra fields are dropped.
+        params: { suggestedTitle: page?.title ?? null },
       });
+    }
+    // The picture seen when the name was suggested; nothing is asked again.
+    const page = invite ? await this.invitePages.recall(invite) : null;
     const known = {
-      photoUrl: own?.photoUrl,
+      photoUrl: own?.photoUrl ?? page?.photoUrl,
       telegramChatId: own?.telegramChatId,
       telegramChannelId: own?.telegramChannelId,
     };
-    const save = () =>
-      this.prisma.$transaction(async (tx) => {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // Links added at the same moment wait here, and the later one finds the
+        // channel of the first even when its chat is not known.
+        await tx.$queryRaw`SELECT "id" FROM "TelegramAdvertiser" WHERE "id" = ${advertiserId} FOR NO KEY UPDATE`;
         const same = own
           ? await tx.telegramAdvertiserChannel.findFirst({
               where: {
@@ -166,12 +178,6 @@ export class TelegramAdvertiserChannelsService {
           addedOn: input.addedOn,
         });
         return this.one(tx, client, id);
-      });
-    try {
-      return await save().catch((error: unknown) => {
-        // Another link to this chat has just made its channel: go into it.
-        if (own && taken(error)) return save();
-        throw error;
       });
     } catch (error) {
       throw linkError(error);

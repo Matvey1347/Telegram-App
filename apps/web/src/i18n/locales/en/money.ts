@@ -72,8 +72,6 @@ const money = {
   "money.transfer": "Transfer",
   "money.deleteTransfer": "Delete transfer",
   "money.transferParts": "amounts, accounts, date",
-  "money.addExpenseCategory": "+ Expense category",
-  "money.addIncomeCategory": "+ Income category",
   "money.system": "system",
   "money.deleteCategory": "Delete category",
   "money.categoryParts": "name, icon, type",

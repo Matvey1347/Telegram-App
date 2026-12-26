@@ -48,4 +48,3 @@
 .figures > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 4px 0; }
 .figures dt { color: var(--color-neutral-300); }
 .figures dd { font-weight: 620; text-align: right; }
-.add { width: 100%; min-height: 50px; margin-top: 12px; border-radius: 12px; font-size: 15px; font-weight: 580; background: color-mix(in srgb, var(--surface), var(--nx-line) 50%); }

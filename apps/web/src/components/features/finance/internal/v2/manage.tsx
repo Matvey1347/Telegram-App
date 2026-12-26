@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { SegmentedControl } from "@/components/ui/v2/primitives";
+import { SectionTabs } from "@/components/layout/v2/section-tabs";
+import { AddButton, SegmentedControl } from "@/components/ui/v2/primitives";
 import type { Account, TransactionCategory, Transfer } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useI18n } from "@/providers/i18n-provider";
@@ -11,7 +12,7 @@ import { dayLabel } from "./day-label";
 import { Direction } from "./direction";
 import { FilterChips } from "./filters";
 import { categoryName } from "./names";
-import { Detail, EntityIcon, Figures, Heading, Window, WindowRow } from "./window";
+import { Detail, EntityIcon, Figures, Window, WindowRow } from "./window";
 import styles from "./money.module.css";
 
 type Props = { model: FinanceOverview; onClose: () => void };
@@ -84,21 +85,22 @@ export function TransfersWindow({ model: m, onClose }: Props) {
 export function Categories({ model: m }: { model: FinanceOverview }) {
   const { t } = useI18n();
   const [chosen, choose] = useState<TransactionCategory>();
-  const groups = [["expense", t("money.expenses"), t("money.addExpenseCategory")], ["income", t("money.incomes"), t("money.addIncomeCategory")]] as const;
+  const { categoryType: type, setCategoryType: select } = m;
+  const groups = [["expense", t("money.expenses")], ["income", t("money.incomes")]] as const;
+  const items = (m.categories ?? []).filter(item => item.type === type);
   const edit = (item: TransactionCategory) => m.setEditor({ kind: "category", item });
   return <>
-    {(m.currentCategories.error || m.currentCategories.isLoading) && <State query={m.currentCategories} empty={false} />}
-    {groups.map(([type, title, add]) => {
-      const items = (m.categories ?? []).filter(item => item.type === type);
-      return <section key={type} aria-label={title}>
-        <Heading>{title}</Heading>
-        {!m.currentCategories.error && !m.currentCategories.isLoading && <State query={m.currentCategories} empty={!items.length} />}
-        {items.map(item => <WindowRow key={item.id} title={categoryName(item, t)} onClick={() => item.isSystem ? edit(item) : choose(item)}
-          icon={<EntityIcon label={categoryName(item, t)} icon={item.iconPresentation} />}
-          value={item.isSystem ? <span className="text-[13px] font-medium">{t("money.system")}</span> : undefined} />)}
-        <button type="button" className={styles.add} onClick={() => { m.setCategoryType(type); m.setEditor({ kind: "category" }); }}>{add}</button>
-      </section>;
-    })}
+    <section aria-label={type === "expense" ? t("money.expenses") : t("money.incomes")}>
+      <SectionTabs label={t("money.categories")} tabs={groups.map(([id, label]) => ({
+        id, label, active: id === type, onSelect: () => select(id),
+      }))} action={<AddButton label={t("common.add")} onClick={() => {
+        m.setEditor({ kind: "category" });
+      }} />} />
+      <State query={m.currentCategories} empty={!items.length} />
+      {items.map(item => <WindowRow key={item.id} title={categoryName(item, t)} onClick={() => item.isSystem ? edit(item) : choose(item)}
+        icon={<EntityIcon label={categoryName(item, t)} icon={item.iconPresentation} />}
+        value={item.isSystem ? <span className="rounded-full border border-neutral-600 px-2 py-0.5 text-xs font-medium">{t("money.system")}</span> : undefined} />)}
+    </section>
     {chosen && <Detail title={chosen.name} onClose={() => choose(undefined)}
       remove={{ label: t("money.deleteCategory"), onClick: () => m.setDeleting({ kind: "category", item: chosen }) }}
       edit={{ caption: t("money.categoryParts"), onClick: () => edit(chosen) }} />}

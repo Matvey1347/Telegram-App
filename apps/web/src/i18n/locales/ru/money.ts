@@ -74,8 +74,6 @@ const money: Record<keyof typeof en, string> = {
   "money.transfer": "Перевод",
   "money.deleteTransfer": "Удалить перевод",
   "money.transferParts": "сумма, счета, дата",
-  "money.addExpenseCategory": "+ Категория расходов",
-  "money.addIncomeCategory": "+ Категория доходов",
   "money.system": "системная",
   "money.deleteCategory": "Удалить категорию",
   "money.categoryParts": "название, значок, тип",

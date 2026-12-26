@@ -1,6 +1,6 @@
 import { Direction } from "./direction";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { MoreVertical, Plus, SlidersHorizontal } from "lucide-react";
+import { Plus, SlidersHorizontal } from "lucide-react";
 import { SectionTabs } from "@/components/layout/v2/section-tabs";
 import { AddButton, Button, PageHeader } from "@/components/ui/v2/primitives";
 import { useI18n } from "@/providers/i18n-provider";
@@ -36,7 +36,6 @@ export function Money({ model, saleWindow }: { model: FinanceOverview } & Intern
   // An address the page no longer has (`#manage`, `#analytics`) opens the first tab.
   const tab = TABS.includes(wanted) ? wanted : TABS[0];
   const ledger = tab === "transactions";
-  const show = (id: string) => switchTo(`${tab}/${id}`);
   // Closing a window is not a step to come back to.
   const hide = () => {
     if (editor) { if (!saving) setEditor(null); return; }
@@ -78,16 +77,14 @@ export function Money({ model, saleWindow }: { model: FinanceOverview } & Intern
     close();
     go(id);
   };
-  const transfersRow = <WindowRow title={t("money.allTransfers")} onClick={() => show("transfers")} />;
   return <div className={styles.page}>
-    <PageHeader title={title} action={ledger ? <>
+    <PageHeader title={title} action={ledger && <>
       <AddButton label={t("common.add")} onClick={() => setOpened("cash")} />
       <button type="button" className="nx-more grid place-items-center" aria-haspopup="dialog"
         aria-label={t("common.filters")} title={t("common.filters")} onClick={() => setOpened("more")}>
         <SlidersHorizontal size={20} aria-hidden />
       </button>
-    </> : <button type="button" className="nx-more grid place-items-center" aria-haspopup="dialog"
-      aria-label={t("money.more")} onClick={() => setOpened("more")}><MoreVertical size={20} /></button>} />
+    </>} />
     <SectionTabs label={title} tabs={TABS.map((id, i) => ({ id, label: names[i], active: id === tab, onSelect: () => switchTo(id) }))} />
     {tab === "accounts" && <BalanceHero scope={model.accountScope} />}
     {tab === "accounts" && <Button className="w-full !min-h-[50px] !font-semibold" onClick={() => setOpened("cash")}><Plus size={20} />{record}</Button>}
@@ -99,12 +96,9 @@ export function Money({ model, saleWindow }: { model: FinanceOverview } & Intern
         setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind });
       }} />)}
     </Window>}
-    {opened === "more" && (ledger ? <FilterWindow model={model} onClose={close}>{transfersRow}</FilterWindow> :
-      <Window title={title} onClose={close}>
-        {transfersRow}
-        <WindowRow title={t("money.how")} onClick={() => show("result")} />
-        <div className="mt-3"><WindowRow title={actions[2][1]} onClick={() => { close(); setEditor({ kind: "transfer" }); }} /></div>
-      </Window>)}
+    {ledger && opened === "more" && <FilterWindow model={model} onClose={close}>
+      <WindowRow title={t("money.allTransfers")} onClick={() => switchTo("transactions/transfers")} />
+    </FilterWindow>}
     {second === "transfers" && <TransfersWindow model={model} onClose={hide} />}
     {second === "result" && <HowResult onClose={hide} />}
   </div>;
