@@ -141,7 +141,7 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   await user.click(await screen.findByRole("option", { name: /Cash/ }));
   await next();
   await question("Where is the post?");
-  expect(screen.getByRole("switch", { name: "No post" })).not.toBeChecked();
+  expect(screen.getByRole("radio", { name: /From the bot/ })).toBeChecked();
   await next();
   await question("Review");
   expect(screen.getByText("Local: 2 channels")).toBeVisible();
@@ -157,7 +157,7 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
 });
 
-it("sends exactly what the classic window sends for the same answers", async () => {
+it("sends what the classic window sends for the same answers, and only adds that the post comes later", async () => {
   api.availability.mockResolvedValue({ slots: [] });
   schedule.occurrencesByChannels.mockResolvedValue({});
   const seed = { initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" };
@@ -190,8 +190,9 @@ it("sends exactly what the classic window sends for the same answers", async () 
   await question("Review");
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
-  // Besides, a first sending asks the server to refuse a key that already has a deal.
-  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual({ ...vi.mocked(classic.props.onSubmit).mock.calls[0][0], rejectReplay: true });
+  // Besides, a first sending asks the server to refuse a key that already has a deal, and says what each placement has instead of a post.
+  const old = vi.mocked(classic.props.onSubmit).mock.calls[0][0];
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual({ ...old, rejectReplay: true, placements: old.placements.map(item => ({ ...item, postPlan: "LATER" })) });
 });
 
 it("sells one hour on top unless another time is chosen, at the price of the format", async () => {
@@ -383,10 +384,71 @@ it("sends no post when the sale is made without one, and keeps the published pos
   const second = renderSale({ savedDrafts: saved("individual") });
   await openSaved();
   await toPost("100");
-  fireEvent.click(screen.getByRole("switch", { name: "No post" }));
+  fireEvent.click(button("Remove"));
+  fireEvent.click(screen.getByRole("radio", { name: /No post/ }));
   await next(); await next("Record the sale");
   await waitFor(() => expect(second.props.onSubmit).toHaveBeenCalledOnce());
-  expect(vi.mocked(second.props.onSubmit).mock.calls[0][0].placements).toEqual([expect.objectContaining({ telegramPostId: null, managedPostDraft: null })]);
+  expect(vi.mocked(second.props.onSubmit).mock.calls[0][0].placements).toEqual([expect.objectContaining({ telegramPostId: null, managedPostDraft: null, postPlan: "NONE" })]);
+});
+
+it.each([["Add later", "LATER"], ["No post", "NONE"]])("sends %s as it was chosen, also after the draft is opened again", async (name, postPlan) => {
+  const open = () => renderSale({ initialChannelId: "channel-1" });
+  const first = open();
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@first" } });
+  await atPrice(); await next();
+  await question("Where is the post?");
+  fireEvent.click(screen.getByRole("radio", { name: /Write here/ }));
+  fireEvent.change(screen.getByPlaceholderText("Post text"), { target: { value: "My words" } });
+  fireEvent.click(screen.getByRole("radio", { name: new RegExp(name) }));
+  await next(); await question("Review");
+  expect(screen.getByText(name)).toBeVisible();
+  first.unmount();
+  const { props } = open();
+  await continueDraft("@first"); await timesKnown(); await toPost("100");
+  expect(screen.getByRole("radio", { name: new RegExp(name) })).toBeChecked();
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(props)).toEqual([expect.objectContaining({ postPlan, managedPostDraft: null })]);
+  expect(JSON.stringify(sentPlacements(props))).not.toContain("My words");
+});
+
+it("records every placement that got no post as added later, and never sends a post together with the plan", async () => {
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@first" } });
+  await atPrice(); await next();
+  await question("Where is the post?");
+  // Next asks for nothing here.
+  await next(); await question("Review");
+  expect(screen.getByText("Add later")).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(props)).toEqual([expect.objectContaining({ postPlan: "LATER", managedPostDraft: null, telegramPostId: null })]);
+  cleanup();
+
+  const some = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "individual", networkPricingMode: "total", networkTotalPrice: "100",
+    placements: [savedPlacement("channel-1", "a-24", "Own post"), { ...savedPlacement("channel-2", "b-24"), postSource: "write" }] }) });
+  await openSaved();
+  await toPost("100"); await next(); await question("Review");
+  expect(screen.getByText("Post added: 1 of 2")).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(some.props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(some.props).map(item => [item.managedPostDraft?.text, item.postPlan])).toEqual([["Own post", undefined], [undefined, "LATER"]]);
+});
+
+it("records different answers for the placements of a sale whose time has passed", async () => {
+  const past = (channelId: string, productId: string) => ({ ...savedPlacement(channelId, productId), date: "2026-06-10" });
+  const { props } = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "shared", networkPricingMode: "total", networkTotalPrice: "100",
+    placementDates: ["2026-06-10"], placementDateRange: { from: "2026-06-10", to: "2026-06-10" }, placements: [past("channel-1", "a-24"), past("channel-2", "b-24")] }) });
+  await openSaved();
+  await toPost("100");
+  fireEvent.click(screen.getByRole("button", { name: /City.*Add later/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /No post/ }));
+  await next(); await question("Review");
+  expect(screen.getByText(/^No post: City/)).toBeVisible();
+  expect(screen.getByText(/^Add later: News/)).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(props).map(item => [item.channelId, item.postPlan])).toEqual([["channel-1", "NONE"], ["channel-2", "LATER"]]);
 });
 
 it("keeps /new in the link to the deal of an earlier checkout that got through", async () => {
@@ -1152,7 +1214,7 @@ it("puts a post that came after Back into the placements as they are then, and c
 });
 
 const IMPORT = "telegram-system-bot-post-import:workspace-1:single";
-const storedImports = () => Object.keys(localStorage).filter(key => key.startsWith(IMPORT) && !key.endsWith(":owner")).map(key => localStorage.getItem(key));
+const storedImports = () => Object.keys(localStorage).filter(key => key.startsWith(IMPORT) && !/:(owner|row)$/.test(key)).map(key => localStorage.getItem(key));
 const toWaiting = async (client: string) => {
   fireEvent.change(await screen.findByRole("textbox", { name: /Client/ }), { target: { value: client } });
   await atPrice(); await next();
@@ -1358,7 +1420,7 @@ it("says in the review where the post came from: the last one chosen", async () 
   await user.click(await screen.findByRole("option", { name: "Best one" }));
   await next("Done"); await question("Review");
   expect(screen.queryByText("From the bot")).toBeNull();
-  expect(screen.getByText("Post added")).toBeVisible();
+  expect(screen.getByText("Saved creative")).toBeVisible();
 });
 
 const ad = (scheduledAt: string, state = "AVAILABLE") => ({ slotId: scheduledAt, kind: "AD", state, time: scheduledAt.slice(11, 16), timezone: "UTC", scheduledAt: `${scheduledAt}:00.000Z` });
@@ -1592,6 +1654,34 @@ it("keeps the answers changed after a sale that got through, and makes a second 
   await next("Record the sale");
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
   expect(server.paid()).toEqual([400, 500]);
+});
+
+it.each([["no post", () => fireEvent.click(screen.getByRole("radio", { name: /No post/ }))],
+  ["a post written here", () => { fireEvent.click(screen.getByRole("radio", { name: /Write here/ })); fireEvent.change(screen.getByPlaceholderText("Post text"), { target: { value: "My words" } }); }],
+])("keeps %s chosen after a sale with a lost answer, says that the deal has the earlier one, and makes no second deal", async (_, choose) => {
+  const server = saleServer();
+  const { props } = renderSale({ onSubmit: server.onSubmit, initialChannelId: "channel-1" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@first" } });
+  await atPrice(); await next();
+  await question("Where is the post?");
+  await next(); await question("Review");
+  server.link = "silent";
+  await next("Record the sale");
+  await alertSays("The server did not answer");
+  server.link = "ok";
+  fireEvent.click(button("Back"));
+  await question("Where is the post?");
+  choose();
+  await next(); await question("Review");
+  for (let press = 0; press < 2; press++) {
+    await next("Try again");
+    await alertSays("already recorded with the earlier answers");
+    await waitFor(() => expect(button("Try again")).toBeEnabled());
+  }
+  expect(screen.getByRole("link", { name: "Open the deal" })).toHaveAttribute("href", "/ad-sales/sales?saleId=sale-1");
+  expect(props.onClose).not.toHaveBeenCalled();
+  expect(server.onSubmit).toHaveBeenCalledOnce();
+  expect([...server.deals.values()].map(deal => deal.sent.placements.map(item => item.postPlan))).toEqual([["LATER"]]);
 });
 
 it("does not call a sale done while its post is not scheduled, and the next press schedules it", async () => {

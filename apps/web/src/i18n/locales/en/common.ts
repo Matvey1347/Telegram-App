@@ -18,10 +18,12 @@ import navigation from "./common-navigation";
 import agents from "./agents";
 import dealCard from "./deal-card";
 import newSale from "./new-sale";
+import postChoice from "./post-choice";
 
 const common = {
   ...agents,
   ...newSale,
+  ...postChoice,
   ...dealCard,
   ...workspaceSettings,
   ...workspaceRoles,

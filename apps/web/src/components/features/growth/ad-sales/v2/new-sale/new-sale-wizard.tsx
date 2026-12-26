@@ -5,6 +5,8 @@ import Link from "@/components/navigation/link";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { forgetOwnPostImports } from "@/hooks/telegram-post-import-poll-coordinator";
+import { withBotPost } from "@/components/features/telegram/post-choice/post-value";
+import { usePostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
 import { StepField, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { Button } from "@/components/ui/v2/primitives";
 import { StepWindow, type WindowStep } from "@/components/ui/v2/step-window";
@@ -20,10 +22,9 @@ import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-m
 import { normalizeAdSaleModalDraft, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
 import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
-import { saleImportOwner, useAdSaleSharedPost } from "../../use-ad-sale-shared-post";
-import { restorePosts } from "./kept-posts";
-import { PostStep, type PostChoice } from "./post-step";
+import { PostStep } from "./post-step";
 import { LeadStep, PriceStep } from "./price-step";
+import { ALL_PLACEMENTS, postValue, restorePosts, saleImportOwner, withPostValue } from "./sale-post";
 import { saleProblem, type SaleStepId } from "./sale-problems";
 import { saleSummary } from "./sale-summary";
 import { counted, quoteProblem } from "./shared";
@@ -43,8 +44,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const i18n = useI18n(), { t } = i18n;
   const background = useOptionalBackgroundModal(), workspaceId = background?.workspaceId || undefined;
   const attempt = useCheckoutAttempt(props);
-  const sale = useAdSaleModalController({ ...props, onSubmit: attempt.onSubmit }, { clientByName: true, everyFeed: true, timeByDay: true, ownTotal: true });
-  const [choice, setChoice] = useState<PostChoice | null>(null);
+  const sale = useAdSaleModalController({ ...props, onSubmit: attempt.onSubmit }, { clientByName: true, everyFeed: true, timeByDay: true, asksForPost: true, ownTotal: true });
   const [savedDraftId, setSavedDraftId] = useState<string>();
   const [viewingSaved, setViewingSaved] = useState(false);
   // Whether the suggestions of a resumed draft must wait: a deal may already exist by its key.
@@ -56,17 +56,22 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const [sending, setSending] = useState(false);
   const onEdit = () => setEdited(true);
   const originTouchedRef = useRef(false), creating = useRef(false);
-  // A post asked from the bot is waited for on every question, also after "Back": it stays the last choice of the post,
-  // because another one can be made only on its own step, and that gives the import up. It fills in the placements as
-  // they are when it comes and changes nothing else in them. It belongs to the draft that asked for it: another draft
-  // never gets it, it waits until its own one is opened again, and is given up when that one is recorded or deleted.
-  const post = useAdSaleSharedPost({
-    placements: sale.placements, setPlacements: sale.setPlacements, workspaceId: props.systemBotWorkspaceId, systemBotUsername: props.systemBotUsername, draftId: sale.draftId,
-    enabled: open && !sale.externalSale && !sale.pendingDrafts.length, onImported: () => { setChoice("bot"); sale.setPostMode("shared"); },
+  // A post asked from the bot is waited for on every question, also after "Back". It fills in the placements as they are
+  // when it comes and changes nothing else in them. It belongs to the draft that asked for it: another draft never gets
+  // it, it waits until its own one is opened again, and is given up when that one is recorded or deleted.
+  const { placements, setPlacements } = sale;
+  const bot = usePostChoiceBot({
+    workspaceId: props.systemBotWorkspaceId, botUsername: props.systemBotUsername, connected: props.systemBotConnected, context: "Ad sale",
+    scope: sale.draftId && saleImportOwner(sale.draftId), wholeRow: ALL_PLACEMENTS, enabled: open && !sale.externalSale && !sale.pendingDrafts.length && placements.length > 0,
+    onImported: (owner, draft) => setPlacements(current => current.map(item => item.telegramPostId || owner !== ALL_PLACEMENTS && owner !== item.key ? item
+      : withPostValue(item, withBotPost(postValue(item), draft)))),
   });
+  // The placement that waited for its own post is no longer in the sale.
+  const waitsForNothing = Boolean(bot.waitingFor) && bot.waitingFor !== ALL_PLACEMENTS && placements.length > 0 && !placements.some(item => item.key === bot.waitingFor);
+  useEffect(() => { if (waitsForNothing) bot.cancel(); });
   const draftIds = [sale.draftId ?? undefined, savedDraftId].filter(id => id !== undefined);
   const forgetImports = (draftId: string | null) => {
-    if (draftId === sale.draftId) post.botFlow.dropImport();
+    if (draftId === sale.draftId) bot.cancel();
     if (draftId && props.systemBotWorkspaceId) forgetOwnPostImports(props.systemBotWorkspaceId, "single", saleImportOwner(draftId));
   };
   const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select(), enabled: open });
@@ -76,7 +81,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     originTouchedRef.current = false;
     // A new opening starts from the first question.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setChoice(null); setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
+    setStartAt(undefined); setSavedDraftId(undefined); setViewingSaved(false); setEdited(false);
     setHeld(false); resumedRef.current = "";
   }, [open, props.initialScheduledAt, props.initialTime]);
 
@@ -113,18 +118,16 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     originTouchedRef.current = true;
     // Restoring the total switches to one price for all; prices of single placements are answers too.
     if (form.networkPricingMode === "per-placement") { sale.networkPricing.setMode("per-placement"); sale.setPlacements(form.placements); }
-    setChoice(null);
     setEdited(true);
     setViewingSaved(false);
-    if (form.postMode !== "none") {
-      const kept = restorePosts(form.placements);
-      sale.setPlacements(kept.placements);
-      sale.setPostMode(kept.separate ? "individual" : form.postMode);
-    }
+    // Before every placement had its own answer, "no post" was one switch for the whole sale.
+    const none = form.postMode === "none", kept = restorePosts(form.placements, none);
+    sale.setPlacements(kept.placements);
+    sale.setPostMode(!none && kept.separate ? "individual" : none ? "shared" : form.postMode);
     setStartAt(!form.advertiserContact && !form.selectedAdvertiserId ? "who" : form.externalSale ? "owner"
       : form.selectedChannelIds.length || form.selectedNetworkId ? "when" : "where");
   };
-  const restart = () => { attempt.forget(); setHeld(false); resumedRef.current = ""; setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setChoice(null); setEdited(false); sale.createNewDraft();
+  const restart = () => { attempt.forget(); setHeld(false); resumedRef.current = ""; setSavedDraftId(undefined); setStartAt(undefined); setViewingSaved(false); setEdited(false); sale.createNewDraft();
     originTouchedRef.current = false;
     setAssignedMemberId(currentMemberId ?? "");
   };
@@ -214,13 +217,12 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   };
 
   const initialContact = props.initialAdvertiser ? advertiserContact(props.initialAdvertiser) : "";
-  const dirty = edited || post.draftHasContent ||
-    sale.placements.some(item => item.telegramPostId || item.writtenPost || hasPlacementPostContent(item.managedPostDraft)) ||
+  const dirty = edited ||
+    sale.placements.some(item => item.telegramPostId || item.writtenPost || item.postSource || hasPlacementPostContent(item.managedPostDraft)) ||
     sale.advertiserContact.trim() !== initialContact || sale.effectiveChannelIds.some(id => id !== props.initialChannelId) ||
     Boolean(sale.externalChannelOwner || sale.externalAmount || sale.leadPricing.price || sale.leadPricing.count);
   const busy = background ? background.pending : props.busy;
-  const postChoice = sale.postMode === "none" ? "later" : choice ?? "ready";
-  const summary = saleSummary({ sale, i18n, accounts, channels, networks, timezone, choice: postChoice,
+  const summary = saleSummary({ sale, i18n, accounts, channels, networks, timezone,
     initialAdvertiser: props.initialAdvertiser, member: seller, sellerNote });
   const step = (id: SaleStepId, content: WindowStep["content"], more: Partial<WindowStep> = {}): WindowStep => ({
     id, content, question: t(`newSale.question.${id}`), review: [{ title: t(`newSale.card.${id}`), rows: summary[id] }], validate: () => problem(id), ...more,
@@ -246,8 +248,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}
       channels={channels} timezone={timezone} onAccount={chooseAccount} onEdit={onEdit} />,
       sale.externalSale ? { question: t("newSale.question.received") } : undefined)]),
-    ...(sale.externalSale ? [] : [step("post", <PostStep sale={sale} post={post} channels={channels} onCreative={() => setChoice("ready")} workspaceId={background?.workspaceId || selectedWorkspace()}
-      bot={{ connected: props.systemBotConnected, username: props.systemBotUsername, workspaceId: props.systemBotWorkspaceId }} />)]),
+    ...(sale.externalSale ? [] : [step("post", <PostStep sale={sale} bot={bot} channels={channels} onEdit={onEdit} workspaceId={background?.workspaceId || selectedWorkspace()} />)]),
   ];
 
   return <StepWindow<AdSaleModalDraft> open={open} hidden={background ? !background.visible : false} title={t("newSale.title")} steps={steps} drafts={drafts}

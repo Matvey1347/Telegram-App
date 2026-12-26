@@ -68,7 +68,8 @@ export function useTelegramSystemBotPostFlow<
   useEffect(() => {
     latest.current = { mode, onImported, onPreviewSent, previewDraft };
   }, [mode, onImported, onPreviewSent, previewDraft]);
-  const checkingRef = useRef(false);
+  /** The import being read; a read that hangs does not hold back the next import. */
+  const checkingRef = useRef("");
   const recoveryAttemptedWorkflowRef = useRef("");
   const pollDeadlineRef = useRef(0);
   const pollStartedAtRef = useRef(0);
@@ -130,7 +131,7 @@ export function useTelegramSystemBotPostFlow<
       const restored =
         key && ownsRecovery ? window.localStorage.getItem(key) || "" : "";
       keyRef.current = key;
-      checkingRef.current = false;
+      checkingRef.current = "";
       pollStartedAtRef.current = restored ? Date.now() : 0;
       pollDeadlineRef.current = restored ? Date.now() + 120_000 : 0;
       workflowIdRef.current = restored;
@@ -163,13 +164,14 @@ export function useTelegramSystemBotPostFlow<
 
   const checkImport = useCallback(async () => {
     const checkedWorkflowId = workflowIdRef.current;
-    if (!checkedWorkflowId || checkingRef.current) return false;
+    if (!checkedWorkflowId || checkingRef.current === checkedWorkflowId)
+      return false;
     const checkedKey = keyRef.current;
     const isCurrent = () =>
       mountedRef.current &&
       keyRef.current === checkedKey &&
       workflowIdRef.current === checkedWorkflowId;
-    checkingRef.current = true;
+    checkingRef.current = checkedWorkflowId;
     try {
       const result = await readPostImportOnce(checkedWorkflowId);
       if (!isCurrent()) return false;
@@ -250,7 +252,7 @@ export function useTelegramSystemBotPostFlow<
       setError(readError ?? "Could not load the post from the system bot.");
       return false;
     } finally {
-      checkingRef.current = false;
+      if (checkingRef.current === checkedWorkflowId) checkingRef.current = "";
     }
   }, [clearWorkflow, importContext, ownImport, readError]);
 

@@ -44,9 +44,10 @@ import type { AdSaleModalProps } from "./ad-sale-modal-types";
  * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
  * `everyFeed`: also feeds the channel has no format for.
  * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ.
+ * `asksForPost`: a placement without a post is sent as "add later", or as "no post" if that was chosen.
  * `ownTotal`: the window fills in the total price itself.
  */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, everyFeed = false, timeByDay = false, ownTotal = false } = {}) {
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, everyFeed = false, timeByDay = false, asksForPost = false, ownTotal = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -211,11 +212,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           ? currentFormatNames[0]
           : undefined;
       const slot = { channelId: initialChannelId, date: initialScheduledAt?.slice(0, 10), time: initialTime };
-      const sharedDraft =
+      const sharedPost =
         postMode === "shared"
-          ? current.find((placement) => placement.managedPostDraft)
-              ?.managedPostDraft
-          : null;
+          ? (current.find((placement) => placement.managedPostDraft) ??
+            current.find((placement) => placement.postSource))
+          : undefined;
       const sharedInviteLink =
         postMode === "shared"
           ? (current.find((placement) => placement.inviteLinkUrl?.trim())
@@ -246,19 +247,22 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
               pricingMode: defaultProduct.defaultPricingMode,
             };
           }
-          return createPlacementDraft({
+          const added = createPlacementDraft({
             channelId,
             product: defaultProduct,
             date,
             ...inheritedPlacementTime({ current, channelId, date, slot, byDay: timeByDay }),
             timezone: workspaceTimezone,
-            ...(sharedDraft
+            ...(sharedPost
               ? {
-                  managedPostDraft: sharedDraft,
+                  managedPostDraft: sharedPost.managedPostDraft,
                   inviteLinkUrl: sharedInviteLink,
                 }
               : {}),
           });
+          return sharedPost?.postSource
+            ? { ...added, postSource: sharedPost.postSource, postCreativeId: sharedPost.postCreativeId, keptPosts: sharedPost.keptPosts }
+            : added;
         }),
       );
     });
@@ -410,6 +414,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
                   placement.inviteLinkUrl ?? "",
                 ), openLink: undefined }
               : null,
+          postPlan: !asksForPost || postMode !== "none" && (placement.telegramPostId || hasPlacementPostContent(placement.managedPostDraft)) ? undefined
+            : placement.postSource === "none" ? "NONE" : "LATER",
           inviteLinkUrl:
             postMode === "none"
               ? undefined

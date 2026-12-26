@@ -145,7 +145,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
           {`${format(props.freeDeal ? "0" : payment.amount, payment.currency)} · ${paidAt(payment)}`}</SummaryValue>))] as const] : []),
     ]} />
     {shown.length > 0 && <ReviewCard title={t("newSale.card.post")} action={withPost.length ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={[
-      [t("newSale.post"), withIcon(withPost.length ? FileText : FileClock, !withPost.length ? t("newSale.noPost")
+      [t("newSale.post"), withIcon(withPost.length ? FileText : FileClock, !withPost.length ? t("postChoice.none")
         : withPost.length < shown.length ? t("newSale.ofTotal", { count: withPost.length, total: shown.length })
           : shown.length === 1 && shown[0].managedPost?.title || t("newSale.postReady"))]]} />}
     {published && <ReviewCard title={d("dealCard.metrics.title")} rows={[

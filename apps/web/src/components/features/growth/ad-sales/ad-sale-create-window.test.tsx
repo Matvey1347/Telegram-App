@@ -86,9 +86,10 @@ describe("«Продал рекламу» over any page", () => {
     expect(props().adSaleSeedSlot).toBeNull();
     const sale = { id: "sale-1", placements: [{ id: "p1", telegramChannelId: "city" }] };
     api.checkout.mockResolvedValue({ sale, failures: [], summary: { successful: 1, failed: 0, skipped: 0 } });
-    const payload = { placements: [{ channelId: "city" }], paymentCurrency: "UAH", financeSkipped: true };
+    const payload = { placements: [{ channelId: "city", postPlan: "LATER" }], paymentCurrency: "UAH", financeSkipped: true };
     await expect(props().submitAdSale!(payload as never)).resolves.toMatchObject({ sale });
     expect(api.checkout).toHaveBeenCalledOnce();
+    expect(api.checkout.mock.calls[0][0].placements).toEqual([expect.objectContaining({ postPlan: "LATER" })]);
     // The board of the main page and the publication calendar read under this key.
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramPublicationScheduleKeys.calendarRoot() }));
   });
