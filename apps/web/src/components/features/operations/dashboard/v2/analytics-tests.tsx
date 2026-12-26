@@ -45,7 +45,7 @@ function IntakeCard({ ru, onDetails }: { ru: boolean; onDetails: () => void }) {
           </div>
         ))}
       </dl>
-      {data.channels.every((channel) => channel.reachedAt) &&
+      {data.channels.some((channel) => channel.firstAt) &&
         <button type="button" className={styles.more} onClick={onDetails}>{ru ? "Сравнить результаты" : "Compare the results"}</button>}
     </div>
   );

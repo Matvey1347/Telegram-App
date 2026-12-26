@@ -7,8 +7,9 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 
 /**
  * Test 2 (docs/dashboard/INTAKE_TEST.md): a channel's test starts the moment
- * its INTAKE_SAMPLE-th admission is recorded; the whole test starts when every
- * channel got there. Only admissions after `since` count. Windows are counted
+ * its first admission is recorded and counts the first INTAKE_SAMPLE of them
+ * (fewer while the sample is not full); the whole test starts when every
+ * channel has begun. Only admissions after `since` count. Windows are counted
  * from the channel's own moment.
  */
 export const INTAKE_SAMPLE = 100;
@@ -95,6 +96,7 @@ async function windowFor(
     views: posts._sum.viewsCount,
     reactions: posts._sum.reactionsCount,
     left,
+    accepted: cohort.length,
     remaining: cohort.length - left,
     totalLeft,
   };
@@ -106,8 +108,10 @@ export async function readIntakeTest(
   channels: Channel[],
   groups: string[][],
   now: Date,
-  since: Date = DEFAULT_INTAKE_SINCE,
+  since?: Date,
 ): Promise<DashboardIntakeTest> {
+  const sinceExplicit = Boolean(since);
+  since ??= DEFAULT_INTAKE_SINCE;
   const { matched, missing } = matchIntakeChannels(channels, groups);
   // Requests are admitted through invite links; only a link known to need no
   // approval (createsJoinRequest = false) is a plain join. NULL (unknown)
@@ -131,11 +135,12 @@ export async function readIntakeTest(
         select: { joinedAt: true, leftAt: true },
       }),
     ]);
+    const first = cohort[0]?.joinedAt ?? null;
     const reached =
       cohort.length >= INTAKE_SAMPLE
         ? cohort[INTAKE_SAMPLE - 1].joinedAt
         : null;
-    const [day1, day2, day3, week] = reached
+    const [day1, day2, day3, week] = first
       ? await Promise.all(
           Object.values(INTAKE_WINDOWS).map((length) =>
             windowFor(
@@ -143,7 +148,7 @@ export async function readIntakeTest(
               workspaceId,
               channel.id,
               cohort,
-              reached,
+              first,
               length,
               now,
             ),
@@ -163,16 +168,24 @@ export async function readIntakeTest(
         : null,
       admitted,
       reachedAt: reached?.toISOString() ?? null,
+      firstAt: first?.toISOString() ?? null,
       day1,
       day2,
       day3,
       week,
     });
   }
-  const times = rows.map((r) => r.reachedAt);
+  const times = rows.map((r) => r.firstAt);
   const startedAt =
     rows.length === groups.length && times.every(Boolean)
       ? (times as string[]).reduce((a, b) => (a > b ? a : b))
       : null;
-  return { sample: INTAKE_SAMPLE, startedAt, channels: rows, missing };
+  return {
+    sample: INTAKE_SAMPLE,
+    since: since.toISOString(),
+    sinceExplicit,
+    startedAt,
+    channels: rows,
+    missing,
+  };
 }

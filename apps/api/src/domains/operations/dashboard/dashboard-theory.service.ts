@@ -9,6 +9,7 @@ import type {
   DashboardTheoryTest,
   DashboardTheoryTests,
 } from '@telegram-system/shared';
+import { deploymentValue } from '../../../config/deployment-config';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   DEFAULT_INTAKE_CHANNELS,
@@ -153,7 +154,7 @@ export class DashboardTheoryService {
       channels,
       groups,
       new Date(),
-      since && !Number.isNaN(Date.parse(since)) ? new Date(since) : undefined,
+      intakeSince(since),
     );
   }
 
@@ -205,4 +206,12 @@ export class DashboardTheoryService {
     if (!saved) throw new NotFoundException('Completed experiment not found');
     return present(saved);
   }
+}
+
+/** Explicit start of the new admission: the query wins over INTAKE_TEST_SINCE; unset or invalid means none. */
+export function intakeSince(query?: string) {
+  for (const raw of [query, deploymentValue('INTAKE_TEST_SINCE')]) {
+    if (raw && !Number.isNaN(Date.parse(raw))) return new Date(raw);
+  }
+  return undefined;
 }

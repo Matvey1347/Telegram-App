@@ -1,3 +1,4 @@
+import { intakeSince } from './dashboard-theory.service';
 import {
   DEFAULT_INTAKE_CHANNELS,
   DEFAULT_INTAKE_SINCE,
@@ -76,7 +77,7 @@ describe('readIntakeTest', () => {
       at(24 * 20),
     );
     expect(result.sample).toBe(100);
-    expect(result.startedAt).toBe(result.channels[0].reachedAt);
+    expect(result.startedAt).toBe(at(0).toISOString());
     const first = result.channels[0];
     expect(first.reachedAt).toBe(at(0.99).toISOString());
     expect(first.day1).toMatchObject({
@@ -155,9 +156,41 @@ describe('readIntakeTest', () => {
     ).toEqual({ gte: custom });
   });
 
-  it('has no start and no windows while a channel is below the sample', async () => {
+  it('counts windows from the first admission for 99 accepted, without a full sample', async () => {
     const result = await readIntakeTest(
-      prisma({ a: 100, b: 20, c: 100 }),
+      prisma({ a: 99, b: 99, c: 99 }),
+      'w',
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+      at(24 * 20),
+    );
+    expect(result.startedAt).toBe(at(0).toISOString());
+    expect(result.channels[0]).toMatchObject({
+      admitted: 99,
+      reachedAt: null,
+      firstAt: at(0).toISOString(),
+      day1: { accepted: 99, remaining: 98, left: 1 },
+    });
+  });
+
+  it('caps the cohort at the sample when more than 100 were admitted', async () => {
+    const result = await readIntakeTest(
+      prisma({ a: 150, b: 150, c: 150 }),
+      'w',
+      channels,
+      DEFAULT_INTAKE_CHANNELS,
+      at(24 * 20),
+    );
+    expect(result.channels[0]).toMatchObject({
+      admitted: 150,
+      day1: { accepted: 100 },
+    });
+    expect(result.channels[0].reachedAt).not.toBeNull();
+  });
+
+  it('has no start and no windows for a channel without admissions', async () => {
+    const result = await readIntakeTest(
+      prisma({ a: 100, b: 0, c: 100 }),
       'w',
       channels,
       DEFAULT_INTAKE_CHANNELS,
@@ -165,8 +198,8 @@ describe('readIntakeTest', () => {
     );
     expect(result.startedAt).toBeNull();
     expect(result.channels[1]).toMatchObject({
-      admitted: 20,
-      reachedAt: null,
+      admitted: 0,
+      firstAt: null,
       day1: null,
       week: null,
     });
@@ -182,5 +215,58 @@ describe('readIntakeTest', () => {
     );
     expect(result.channels[0].day1?.complete).toBe(false);
     expect(result.channels[0].week?.complete).toBe(false);
+  });
+});
+
+describe('explicit intake start', () => {
+  it('prefers the query over the environment and ignores invalid values', () => {
+    const prev = process.env.INTAKE_TEST_SINCE;
+    process.env.INTAKE_TEST_SINCE = '2026-12-27T10:00:00Z';
+    try {
+      expect(intakeSince('2026-12-28T00:00:00Z')?.toISOString()).toBe(
+        '2026-12-28T00:00:00.000Z',
+      );
+      expect(intakeSince('nope')?.toISOString()).toBe(
+        '2026-12-27T10:00:00.000Z',
+      );
+      delete process.env.INTAKE_TEST_SINCE;
+      expect(intakeSince()).toBeUndefined();
+    } finally {
+      if (prev === undefined) delete process.env.INTAKE_TEST_SINCE;
+      else process.env.INTAKE_TEST_SINCE = prev;
+    }
+  });
+
+  it('reports whether the start was set', async () => {
+    const db = {
+      telegramInviteLinkMember: {
+        count: jest.fn(() => Promise.resolve(0)),
+        findMany: jest.fn(() => Promise.resolve([])),
+      },
+      telegramPost: { aggregate: jest.fn() },
+    } as never;
+    const unset = await readIntakeTest(
+      db,
+      'w',
+      [],
+      DEFAULT_INTAKE_CHANNELS,
+      new Date(),
+    );
+    expect(unset).toMatchObject({
+      sinceExplicit: false,
+      since: DEFAULT_INTAKE_SINCE.toISOString(),
+    });
+    const set = await readIntakeTest(
+      db,
+      'w',
+      [],
+      DEFAULT_INTAKE_CHANNELS,
+      new Date(),
+      new Date('2026-12-27T10:00:00Z'),
+    );
+    expect(set).toMatchObject({
+      sinceExplicit: true,
+      since: '2026-12-27T10:00:00.000Z',
+    });
   });
 });

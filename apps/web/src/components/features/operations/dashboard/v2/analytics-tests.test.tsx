@@ -18,8 +18,8 @@ vi.mock("@/lib/api", () => ({
 
 const vp: DashboardTheoryTest = { id: "vp", title: "VP", startedOn: "2026-12-12", endedOn: null, outcome: null };
 const intake = (reachedAt: string | null) => ({
-  sample: 100, startedAt: null, missing: [],
-  channels: [{ id: "a", title: "Channel A", avatarPresentation: null, admitted: 40, reachedAt, day1: null, day2: null, day3: null, week: null }],
+  sample: 100, since: "2026-12-27T10:00:00.000Z", sinceExplicit: true, startedAt: null, missing: [],
+  channels: [{ id: "a", title: "Channel A", avatarPresentation: null, admitted: 40, reachedAt, firstAt: reachedAt, day1: null, day2: null, day3: null, week: null }],
 }) as DashboardIntakeTest;
 const evidence = (viewsReason: string | null, views: number | null = null) =>
   ({ channels: [], periodReport: { views, viewsReason, currency: "USD" } }) as unknown as DashboardPostcardEvidence;

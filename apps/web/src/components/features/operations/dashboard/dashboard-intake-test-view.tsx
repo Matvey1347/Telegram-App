@@ -13,14 +13,11 @@ import { useIntakeTest } from "./use-dashboard-theories";
 const WINDOWS: Array<{ key: IntakeWindowKey; ru: string; en: string }> = [
   {
     key: "day1",
-    ru: "Первый день после",
-    en: "First day after",
+    ru: "Первые 24 часа после",
+    en: "First 24 hours after",
   },
-  {
-    key: "week",
-    ru: "Первая неделя после",
-    en: "First week after",
-  },
+  { key: "day2", ru: "Первые 48 часов после", en: "First 48 hours after" },
+  { key: "day3", ru: "Первые 72 часа после", en: "First 72 hours after" },
 ];
 
 function WindowTable({
@@ -39,10 +36,18 @@ function WindowTable({
   const label = WINDOWS.find((w) => w.key === windowKey)!;
   const cell = (
     c: DashboardIntakeChannel,
-    metric: "views" | "reactions" | "left",
+    metric:
+      | "accepted"
+      | "views"
+      | "reactions"
+      | "left"
+      | "totalLeft"
+      | "remaining",
   ) => {
     const w = c[windowKey];
-    const best = lead[metric] === c.id;
+    const best =
+      (metric === "views" || metric === "reactions" || metric === "left") &&
+      lead[metric] === c.id;
     return (
       <td
         key={metric}
@@ -60,15 +65,31 @@ function WindowTable({
     );
   };
   const headings = ru
-    ? ["Канал", "Просмотры", "Реакции", "Отписки"]
-    : ["Channel", "Views", "Reactions", "Unsubscribed"];
+    ? [
+        "Канал",
+        "Принято",
+        "Просмотры",
+        "Реакции",
+        "Отписки когорты",
+        "Общий отток",
+        "Осталось",
+      ]
+    : [
+        "Channel",
+        "Accepted",
+        "Views",
+        "Reactions",
+        "Cohort left",
+        "Total left",
+        "Remaining",
+      ];
   return (
     <div className="space-y-1">
       <h4 className="text-sm font-medium text-neutral-300">
-        {`${ru ? label.ru : label.en} ${data.sample} ${ru ? "заявок" : "requests"}`}
+        {`${ru ? label.ru : label.en} ${ru ? "первого впуска" : "the first admission"}`}
       </h4>
       <div className="overflow-auto rounded-lg border border-neutral-800">
-        <table className="w-full min-w-[340px] text-sm">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-neutral-900 text-xs text-neutral-400">
             <tr>
               {headings.map((h, i) => (
@@ -104,9 +125,16 @@ function WindowTable({
                     <span className="break-words">{c.title}</span>
                   </span>
                 </th>
-                {(["views", "reactions", "left"] as const).map((m) =>
-                  cell(c, m),
-                )}
+                {(
+                  [
+                    "accepted",
+                    "views",
+                    "reactions",
+                    "left",
+                    "totalLeft",
+                    "remaining",
+                  ] as const
+                ).map((m) => cell(c, m))}
               </tr>
             ))}
           </tbody>
@@ -121,9 +149,15 @@ export function IntakeTest({ ru }: { ru: boolean }) {
   const query = useIntakeTest();
   const data = query.data;
   return (
-    <div className="space-y-3">
+    <div className="w-full space-y-3">
       <h3 className="font-medium text-neutral-200">
-        {data ? (ru ? `Тест: впуск ${data.sample} заявок` : `Test: Admit ${data.sample} requests`) : (ru ? "Тест впуска заявок" : "Admission test")}
+        {data
+          ? ru
+            ? `Тест: впуск ${data.sample} заявок`
+            : `Test: Admit ${data.sample} requests`
+          : ru
+            ? "Тест впуска заявок"
+            : "Admission test"}
       </h3>
       {query.isLoading ? (
         <Skeleton className="h-32 w-full" />
@@ -161,11 +195,22 @@ export function IntakeTest({ ru }: { ru: boolean }) {
               </li>
             ))}
           </ul>
-          {data.channels.length > 0 &&
-            data.channels.every((c) => c.reachedAt) &&
+          <p className="text-xs text-neutral-400">
+            {data.sinceExplicit
+              ? `${ru ? "Отсчёт с" : "Counting from"} ${data.since.slice(0, 16).replace("T", " ")} UTC`
+              : ru
+                ? "Старт нового впуска не задан: цифры ниже относятся к старому отсчёту, не к новой когорте."
+                : "The start of the new admission is not set: the figures below belong to the old count, not the new cohort."}
+          </p>
+          {data.channels.some((c) => c.firstAt) &&
             WINDOWS.map(({ key }) => (
               <WindowTable key={key} data={data} windowKey={key} ru={ru} />
             ))}
+          <p className="text-xs text-neutral-400">
+            {ru
+              ? "Методика: окна считаются от первого впуска канала по первым 100 принятым (пока принято меньше — по фактически принятым, число в колонке «Принято»). Просмотры и реакции — все посты канала в окне, без привязки к впущенным подписчикам. «Отписки когорты» — ушедшие из принятых, «Общий отток» — все ушедшие из канала, «Осталось» — принятые, кто ещё в канале. Звезда — лучший показатель; общий победитель — по числу звёзд, при равенстве по просмотрам. Прочерк — данных нет."
+              : "Method: windows start at the channel's first admission and cover the first 100 accepted (fewer while not full; see the Accepted column). Views and reactions are all channel posts in the window, not tied to the admitted subscribers. Cohort left = accepted who left, Total left = everyone who left the channel, Remaining = accepted still in the channel. A star marks the best value; the overall winner has the most stars, ties go to views. A dash means no data."}
+          </p>
         </>
       ) : null}
     </div>

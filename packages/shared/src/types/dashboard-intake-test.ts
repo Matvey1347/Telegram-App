@@ -10,6 +10,8 @@ export type DashboardIntakeWindow = {
   reactions: number | null;
   /** Admitted subscribers (first `sample` of them) who left within the window. */
   left: number;
+  /** Cohort members counted in this window (first `sample` admissions, fewer while not full). */
+  accepted: number;
   /** Cohort members still subscribed at the window end (sample - left). */
   remaining: number;
   /** Everyone who left the channel in the window, cohort or not, any invite link. */
@@ -22,8 +24,10 @@ export type DashboardIntakeChannel = {
   avatarPresentation: { type: "image"; id: string; url: string; name: string } | null;
   /** Admitted through invite links so far (not capped by the sample). */
   admitted: number;
-  /** Moment of the sample-th admission; null until reached. */
+  /** Moment of the sample-th admission; null until the sample is full. */
   reachedAt: string | null;
+  /** Moment of the first admission; windows start here. */
+  firstAt: string | null;
   day1: DashboardIntakeWindow | null;
   day2: DashboardIntakeWindow | null;
   day3: DashboardIntakeWindow | null;
@@ -32,7 +36,11 @@ export type DashboardIntakeChannel = {
 
 export type DashboardIntakeTest = {
   sample: number;
-  /** Test start = when every test channel reached the sample; null until then. */
+  /** UTC moment from which admissions count. */
+  since: string;
+  /** False while the start of the new admission was not set: `since` is the old default. */
+  sinceExplicit: boolean;
+  /** Test start = when every test channel has its first admission; null until then. */
   startedAt: string | null;
   channels: DashboardIntakeChannel[];
   /** Configured channel names with no matching channel in the workspace. */
