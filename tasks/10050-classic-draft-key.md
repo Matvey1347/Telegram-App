@@ -3,7 +3,7 @@ id: 10050
 title: Продажа рекламы: отправленная из классического окна продажа не записывается второй раз из нового
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 12
 depends: [9895]
 origin: agent
