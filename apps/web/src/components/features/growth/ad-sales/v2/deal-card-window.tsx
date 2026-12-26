@@ -22,6 +22,7 @@ import type { DealPart, DealView } from "./deal-view";
 import { NewPaymentView, PaymentView } from "./payment-views";
 import { NestedWindow } from "./nested-window";
 import { PlacementView } from "./placement-view";
+import { useMinuteClock } from "./placement-rows";
 import { useBackGuard } from "./use-back-guard";
 import { useDealAccess, type DealAccess } from "./use-deal-access";
 import { useDealOverlaps } from "./use-deal-overlaps";
@@ -69,7 +70,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const [pending, setPending] = useState(false);
   const [payingFrom, setPayingFrom] = useState<DealView>("card");
   const [botFrom, setBotFrom] = useState<DealView>("post");
-  const [now] = useState(() => Date.now());
+  const now = useMinuteClock(sale);
   const figures = dealFigures(overview);
   const overlaps = useDealOverlaps(sale, overview.drafts, overview.productsByChannelId);
   const single = sale.placements.length === 1 ? sale.placements[0].id : null;
@@ -155,7 +156,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
         <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" onClick={onReload}>{t("dealCard.discard")}</Button>{save}
         </div>
-      </div> : <div className="grid gap-2">{pay}{addPost}</div>)}>
+      </div> : (pay || addPost) && <div className="grid gap-2">{pay}{addPost}</div>)}>
       {heading && <h3 ref={title} tabIndex={-1} className="mb-3 mt-1 text-2xl font-[640] leading-tight tracking-[-.04em] outline-none">{heading}</h3>}
       {stale && !follow && <div role="status" className="mb-3 rounded-2xl bg-amber-950 p-3.5 text-sm text-amber-300">
         {t("dealCard.stale")}

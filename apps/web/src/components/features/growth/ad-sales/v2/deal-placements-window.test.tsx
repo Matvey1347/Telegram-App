@@ -104,6 +104,10 @@ describe("placements of the v2 deal card", () => {
     expect(screen.getByRole("heading", { name: "Post from the bot" })).toBeInTheDocument();
     fireEvent.click(button("Back"));
     expect(button("Edit: Where")).toBeVisible();
+    fireEvent.click(button("Add: Post"));
+    fireEvent.click(button("One post for all: from the bot"));
+    fireEvent.click(button("Back"));
+    expect(screen.getByRole("heading", { name: /post/i })).toBeVisible();
   });
 
   it("offers the bot for one future placement without a post", () => {
@@ -111,6 +115,14 @@ describe("placements of the v2 deal card", () => {
     fireEvent.click(button("Add post from the bot"));
     expect(screen.getByRole("heading", { name: "Post from the bot" })).toBeInTheDocument();
     fireEvent.click(button("Back"));
+    expect(button("Edit: Where")).toBeVisible();
+  });
+
+  it("does not show an empty footer when no payment or post action is available", () => {
+    open(deal([placement("news", { status: "PUBLISHED", publishedAt: "2020-01-01T10:00:00.000Z", managedPostId: "m" })],
+      { totalPaidAmount: "20", outstandingAmount: "0" }));
+    expect(screen.queryByRole("button", { name: /from the bot/i })).toBeNull();
+    expect(screen.getByRole("dialog").querySelector(".nx-footer")).toBeNull();
   });
 
   it("warns about an overlap and leads to the placement", () => {
