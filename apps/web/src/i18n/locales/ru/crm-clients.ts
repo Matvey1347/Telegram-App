@@ -168,6 +168,8 @@ const crmClients = {
   "crmClients.channels.noLinks": "У канала нет ссылок",
   "crmClients.channels.subscribers": "Подписчиков: {count}",
   "crmClients.channels.noSubscribers": "Telegram не показал число подписчиков",
+  "crmClients.channels.fromClient": "как у клиента",
+  "crmClients.channels.useClientPrice": "Вернуть цену клиента",
   "crmClients.channels.noCurrency": "Такой валюты нет",
   "crmClients.info.other": "Другое",
   "crmClients.info.avatar": "Аватар контакта",

@@ -168,6 +168,8 @@ const crmClients = {
   "crmClients.channels.noLinks": "The channel has no links",
   "crmClients.channels.subscribers": "Subscribers: {count}",
   "crmClients.channels.noSubscribers": "Telegram did not show the number of subscribers",
+  "crmClients.channels.fromClient": "same as the client's",
+  "crmClients.channels.useClientPrice": "Use the client's price",
   "crmClients.channels.noCurrency": "No such currency",
   "crmClients.info.other": "Other",
   "crmClients.info.avatar": "Contact avatar",

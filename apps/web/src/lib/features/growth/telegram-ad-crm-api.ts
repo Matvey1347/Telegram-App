@@ -6,6 +6,7 @@ import type {
   TelegramAdvertiserChannel,
   TelegramAdvertiserChannelInput,
   TelegramAdvertiserChannelPage,
+  TelegramClientLeadPrice,
   TelegramPlacementChannelOption,
   TelegramAdvertiserLink,
   TelegramAdvertiserLinkInput,
@@ -144,6 +145,10 @@ export function createTelegramAdCrmApi(
       ).data,
     deleteAdvertiserLink: async (id: string, linkId: string) =>
       (await api.delete<{ id: string }>(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}`, silentFeedbackConfig)).data,
+    getClientLeadPrice: async (id: string) =>
+      (await api.get<TelegramClientLeadPrice>(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/lead-price`)).data,
+    setClientLeadPrice: async (id: string, price: string | null, currency: string | null) =>
+      (await api.patch<TelegramClientLeadPrice>(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/lead-price`, { price, currency })).data,
     listAdvertiserChannelPages: async (id: string) =>
       (await api.get<TelegramAdvertiserChannelPage[]>(`${advertiserChannels(id)}/pages`)).data,
     deleteAdvertiserChannel: async (id: string, channelId: string) =>

@@ -3030,6 +3030,9 @@ model TelegramAdvertiser {
   firstPurchaseAt                    DateTime?
   repeatCustomerAt                   DateTime?
   replyAlertMutedAt                  DateTime?
+  /// The client's price per lead; a channel without its own uses it.
+  leadUnitPrice                      Decimal?                       @db.Decimal(24, 8)
+  leadCurrency                       String?                        @db.VarChar(3)
   archivedAt                         DateTime?
   createdAt                          DateTime                       @default(now())
   updatedAt                          DateTime                       @updatedAt

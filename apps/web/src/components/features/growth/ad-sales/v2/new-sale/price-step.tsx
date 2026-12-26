@@ -79,15 +79,20 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
   </>;
 }
 
-export type ClientChannelPrice = { id: string; leadUnitPrice: string | null; leadCurrency: string | null };
+type LeadPriceValue = { leadUnitPrice: string | null; leadCurrency: string | null };
+export type ClientChannelPrice = LeadPriceValue & { id: string };
 
 /** Lives with the wizard, including while its lead step is not on screen. */
-export function useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled, load }: {
-  sale: NewSale; channelPrices?: ClientChannelPrice[]; selectedClientChannelId?: string; enabled: boolean;
+export function useChannelLeadPrice({ sale, channelPrices, clientPrice, chosenChannelIds = [], enabled, load }: {
+  sale: NewSale; channelPrices?: ClientChannelPrice[]; chosenChannelIds?: string[]; enabled: boolean;
+  /** `undefined` while it is being read, `null` when the client has none. */
+  clientPrice?: LeadPriceValue | null;
   load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
 }) {
   const { paymentCurrency: currency, selectedAdvertiserId, setLeadPricing } = sale;
   const allowAuto = sale.leadPricing.source !== "manual" && (!sale.leadPricing.price || sale.leadPricing.source === "channel");
+  // Ids of channels the chosen links lead to; a link outside the client's channels is "".
+  const chosen = chosenChannelIds.join(",");
   const loader = useRef(load), canLoad = Boolean(load);
   useEffect(() => { loader.current = load; });
   useEffect(() => {
@@ -97,30 +102,33 @@ export function useChannelLeadPrice({ sale, channelPrices, selectedClientChannel
         return { ...previous, price: "", currency: "", sourceAdvertiserId: selectedAdvertiserId };
       return previous;
     });
-    if (!channelPrices) return;
-    const priced = channelPrices.filter(channel => channel.leadUnitPrice);
-    if (!priced.length) {
-      if (!canLoad || !selectedAdvertiserId || !currency) return;
-      let active = true;
-      loader.current!(selectedAdvertiserId, currency).then(result => {
-        if (!active) return;
-        setLeadPricing(previous => {
-          if (previous.source === "manual" || previous.price && previous.source !== "channel") return previous;
-          const price = result.unitPrice ?? "";
-          if (previous.price === price && previous.currency === (price ? currency : "") && previous.sourceAdvertiserId === selectedAdvertiserId) return previous;
-          return { ...previous, price, currency: price ? currency : "", source: "channel", sourceAdvertiserId: selectedAdvertiserId };
-        });
-      }).catch(() => undefined);
-      return () => { active = false; };
-    }
-    setLeadPricing(previous => {
+    if (!channelPrices || clientPrice === undefined) return;
+    const apply = (price: string) => setLeadPricing(previous => {
       if (previous.source === "manual" || previous.price && previous.source !== "channel") return previous;
-      const choice = selectedClientChannelId ? channelPrices.find(channel => channel.id === selectedClientChannelId) : priced.length === 1 ? priced[0] : undefined;
-      const price = choice?.leadCurrency === currency ? choice.leadUnitPrice ?? "" : "";
       if (previous.price === price && previous.currency === (price ? currency : "") && previous.sourceAdvertiserId === selectedAdvertiserId) return previous;
       return { ...previous, price, currency: price ? currency : "", source: "channel", sourceAdvertiserId: selectedAdvertiserId };
     });
-  }, [channelPrices, selectedClientChannelId, currency, selectedAdvertiserId, setLeadPricing, enabled, allowAuto, canLoad]);
+    // With no price set anywhere, the client's last deal is still remembered.
+    if (!clientPrice?.leadUnitPrice && !channelPrices.some(channel => channel.leadUnitPrice)) {
+      if (!canLoad || !selectedAdvertiserId || !currency) return;
+      let active = true;
+      loader.current!(selectedAdvertiserId, currency).then(result => { if (active) apply(result.unitPrice ?? ""); }).catch(() => undefined);
+      return () => { active = false; };
+    }
+    apply(priceFor(channelPrices, clientPrice, chosen ? chosen.split(",") : [], currency));
+  }, [channelPrices, clientPrice, chosen, currency, selectedAdvertiserId, setLeadPricing, enabled, allowAuto, canLoad]);
+}
+
+/** The channel's own price, else the client's, else nothing; currencies are never mixed. */
+function priceFor(channels: ClientChannelPrice[], client: LeadPriceValue | null, chosen: string[], currency: string) {
+  const priced = channels.filter(channel => channel.leadUnitPrice);
+  const own = (value?: LeadPriceValue | null) => value?.leadUnitPrice ? value : null;
+  const effective = (id: string) => own(channels.find(channel => channel.id === id)) ?? own(client);
+  // Without a chosen link the only priced channel speaks for a client with no price, or with that one channel.
+  const unchosen = priced.length === 1 && channels.length === 1 ? priced[0] : own(client) ?? (priced.length === 1 ? priced[0] : null);
+  const found = (chosen.length ? chosen.map(effective) : [unchosen])
+    .map(value => value?.leadCurrency === currency ? value.leadUnitPrice ?? "" : "");
+  return found.every(price => price === found[0]) ? found[0] : "";
 }
 
 export function LeadStep({ sale, load, channelPrices, children }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>; channelPrices?: ClientChannelPrice[]; children?: ReactNode }) {

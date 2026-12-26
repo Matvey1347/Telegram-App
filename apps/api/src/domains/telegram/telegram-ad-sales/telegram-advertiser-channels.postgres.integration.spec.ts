@@ -640,6 +640,59 @@ function browserAnswer(error: unknown): unknown {
     expect(await channels.list('user', dima)).toHaveLength(1);
   });
 
+  it("keeps the client's own price per lead, set without any channel", async () => {
+    const dima = await client();
+    const none = { leadUnitPrice: null, leadCurrency: null };
+    expect(await channels.clientLeadPrice('user', dima)).toEqual(none);
+    expect(
+      await channels.setClientLeadPrice('user', dima, '12.5', 'UAH'),
+    ).toEqual({ leadUnitPrice: '12.5', leadCurrency: 'UAH' });
+    for (const [price, currency] of [
+      ['0', 'UAH'],
+      ['5', null],
+      [null, 'UAH'],
+    ])
+      await expect(
+        channels.setClientLeadPrice('user', dima, price, currency),
+      ).rejects.toThrow('positive price');
+    expect(await channels.setClientLeadPrice('user', dima, null, null)).toEqual(
+      none,
+    );
+    const stranger = new TelegramAdvertiserChannelsService(
+      db as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve('another-workspace'),
+      } as never,
+      pages as never,
+    );
+    await expect(
+      stranger.setClientLeadPrice('user', dima, '1', 'UAH'),
+    ).rejects.toThrow('Client not found');
+    await expect(stranger.clientLeadPrice('user', dima)).rejects.toThrow(
+      'Client not found',
+    );
+  });
+
+  it("does not lose a client's price in a merge, and keeps the target's", async () => {
+    const [source, empty, priced] = [
+      await client(),
+      await client(),
+      await client(),
+    ];
+    await channels.setClientLeadPrice('user', source, '10', 'UAH');
+    await merge(source, empty);
+    expect(await channels.clientLeadPrice('user', empty)).toEqual({
+      leadUnitPrice: '10',
+      leadCurrency: 'UAH',
+    });
+    await channels.setClientLeadPrice('user', priced, '3', 'USD');
+    await merge(empty, priced);
+    expect(await channels.clientLeadPrice('user', priced)).toEqual({
+      leadUnitPrice: '3',
+      leadCurrency: 'USD',
+    });
+  });
+
   it('takes one own channel when two carry the same public name', async () => {
     const dima = await client();
     const first = await ownChannel('-100721');

@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
   deleteAdvertiserChannel: vi.fn(),
   deleteAdvertiserLink: vi.fn(),
   listAdvertiserChannelPages: vi.fn(),
+  getClientLeadPrice: vi.fn(),
+  setClientLeadPrice: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ telegramAdSalesApi: api }));
 vi.mock("@/components/icons/icon-picker", () => ({
@@ -50,6 +52,29 @@ describe("the client's channels", () => {
     api.listAdvertiserLinks.mockResolvedValue([link()]);
     api.listAdvertiserChannels.mockResolvedValue([channel()]);
     api.listAdvertiserChannelPages.mockResolvedValue([]);
+    api.getClientLeadPrice.mockResolvedValue({ leadUnitPrice: null, leadCurrency: null });
+  });
+
+  it("sets the client's price before there is any channel", async () => {
+    api.listAdvertiserChannels.mockResolvedValue([]);
+    api.listAdvertiserLinks.mockResolvedValue([]);
+    api.getClientLeadPrice.mockResolvedValue({ leadUnitPrice: "10", leadCurrency: "UAH" });
+    api.setClientLeadPrice.mockResolvedValue({ leadUnitPrice: "12", leadCurrency: "UAH" });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit price per lead" }));
+    type("Price per lead", "12");
+    press("Save price");
+    await waitFor(() => expect(api.setClientLeadPrice).toHaveBeenCalledWith("client-1", "12", "UAH"));
+  });
+
+  it("shows the client's price on a channel without its own, and returns an own one to it", async () => {
+    api.getClientLeadPrice.mockResolvedValue({ leadUnitPrice: "10", leadCurrency: "UAH" });
+    api.listAdvertiserChannels.mockResolvedValue([channel(), channel({ id: "channel-2", title: "Own", links: [], leadUnitPrice: "20", leadCurrency: "UAH" })]);
+    api.setAdvertiserChannelLeadPrice.mockResolvedValue(channel());
+    show();
+    expect(await screen.findByText(/same as the client's/)).toBeInTheDocument();
+    press("Use the client's price");
+    await waitFor(() => expect(api.setAdvertiserChannelLeadPrice).toHaveBeenCalledWith("client-1", "channel-2", null, null));
   });
 
   it("switches between the active channels and the archive with two buttons", async () => {
