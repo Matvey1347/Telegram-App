@@ -120,6 +120,24 @@ it.each(["v2", "classic"] as const)("the %s window leaves no draft when the form
   await waitFor(() => expect(rows()).toHaveLength(1));
 });
 
+it("keeps the draft when the format the window filled in late is chosen by hand after another one", async () => {
+  let come!: () => void;
+  api.listProductsByChannels.mockReturnValue(new Promise(resolve => { come = () => resolve({ "channel-1": [product, { ...product, id: "a-48", name: "1/48" }] }); }));
+  sale("v2", { initialChannelId: "channel-1", productsByChannelId: {} });
+  await filled(false);
+  await act(async () => { come(); });
+  await filled(true);
+  expect(drafts()).toEqual([]);
+  await press(/^Next/);
+  // The step window drops a click that follows a move too soon; it counts real time.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
+  await press(/48/);
+  await waitFor(() => expect(drafts()).toHaveLength(1));
+  await press(/24/);
+  await filled(true);
+  expect(drafts().map(draft => (draft.form as unknown as AdSaleModalDraft).placements[0].productId)).toEqual(["a-24"]);
+});
+
 it.each(["v2", "classic"] as const)("the %s window keeps the draft from the first answer on", async design => {
   const view = sale(design);
   await filled(false);
