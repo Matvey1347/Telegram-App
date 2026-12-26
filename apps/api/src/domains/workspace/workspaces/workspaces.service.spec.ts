@@ -1,6 +1,17 @@
 import { WorkspacesService } from './workspaces.service';
 
 describe('WorkspacesService premium emoji presentation', () => {
+  it('deletes unattributed memberships atomically with their workspace', async () => {
+    const tx = { telegramInviteLinkMember: { deleteMany: jest.fn() }, workspace: { delete: jest.fn() } };
+    const prisma = {
+      workspaceMember: { findFirst: jest.fn().mockResolvedValue({ role: 'owner' }) },
+      $transaction: jest.fn((work) => work(tx)),
+    };
+    const service = new WorkspacesService(prisma as never, {} as never);
+    await service.remove('user-1', 'workspace-1');
+    expect(tx.telegramInviteLinkMember.deleteMany).toHaveBeenCalledWith({ where: { workspaceId: 'workspace-1' } });
+    expect(tx.workspace.delete).toHaveBeenCalledWith({ where: { id: 'workspace-1' } });
+  });
   it('rejects an invalid timezone before changing the workspace', async () => {
     const prisma = {
       workspaceMember: {
