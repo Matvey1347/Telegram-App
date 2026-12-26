@@ -145,6 +145,7 @@ export class TelegramInviteLinksAutoSyncService {
       deferred: 0,
       failed: 0,
       imported: 0,
+      withoutLink: 0,
     };
     for (const channel of channels) {
       let accountId: string | undefined;
@@ -217,7 +218,8 @@ export class TelegramInviteLinksAutoSyncService {
           // Cut short by a rate limit: links found are kept, the rest waits.
           counts.deferred += 1;
         } else {
-          await this.recordMembership(workspaceId, channel, reader);
+          const membership = await this.recordMembership(workspaceId, channel, reader);
+          counts.withoutLink += membership?.withoutLink ?? 0;
           settled = true;
           if (remote.scope === 'ALL_ADMINS') {
             counts.complete += 1;
@@ -250,12 +252,12 @@ export class TelegramInviteLinksAutoSyncService {
       }
     }
     const remaining = due.length - settledChannels;
-    const { complete, partial, deferred, failed, imported } = counts;
+    const { complete, partial, deferred, failed, imported, withoutLink } = counts;
     const summary = `Checked invite links of ${complete}/${eligible.length} channels; ${imported} new links${
       partial ? `, ${partial} partial` : ''
     }${deferred ? `, ${deferred} deferred by rate limit` : ''}${
       failed ? `, ${failed} failed` : ''
-    }.`;
+    }${withoutLink ? `, ${withoutLink} without link` : ''}.`;
     // Isolated channel problems keep the run going, but a run in which no
     // channel could be read completely must surface as a failed task.
     if (!remaining && !complete && (partial || failed)) {
@@ -312,14 +314,19 @@ export class TelegramInviteLinksAutoSyncService {
         channel: this.access.mtprotoChannelReference(channel),
         minEventId: channel.inviteMembershipLastEventId?.toString() ?? null,
       });
-      await this.membership.record(workspaceId, channel.id, read.events);
+      const counts = await this.membership.record(workspaceId, channel.id, read.events);
+      if (read.truncated || (read.diagnostics?.events ?? 0) > 0) {
+        this.logger.warn(
+          `Invite membership channel=${channel.id} diagnostics=${JSON.stringify(read.diagnostics ?? {})} counts=${JSON.stringify(counts ?? {})}`,
+        );
+      }
       if (read.truncated) {
         // The unread tail lies below the pages read: moving the position up
         // would skip it for good, so keep it and reread (events are idempotent).
         this.logger.warn(
           `Invite membership read of channel=${channel.id} hit the page cap; position not advanced.`,
         );
-        return;
+        return counts;
       }
       // Saved only after the events are recorded, so a failed run rereads them.
       if (read.newestEventId) {
@@ -328,6 +335,7 @@ export class TelegramInviteLinksAutoSyncService {
           data: { inviteMembershipLastEventId: BigInt(read.newestEventId) },
         });
       }
+      return counts;
     } catch (error) {
       this.budget.recordFloodWait(account.id, error);
       this.logger.warn(
