@@ -26,9 +26,31 @@ export function placementLinkId(
   return (ownLink(choice, placementKey, placements) ?? choice.linkId) || undefined;
 }
 
-/** The own links after the window has put the publications on another day, which changes their keys. */
-export function movedOwnLinks(choice: AdSaleClientLink, moves: { from: string; to: string }[]): AdSaleClientLink {
-  return { ...choice, own: Object.fromEntries(moves.flatMap(({ from, to }) => choice.own[from] === undefined ? [] : [[to, choice.own[from]]])) };
+export type LinkedPlacement = { key: string; channelId: string };
+
+/**
+ * The own links after the days or the channels have changed. A new publication takes the link all the previous ones of
+ * its channel had, also when the last day was taken off first; when they differ, or the channel is gone, it is forgotten.
+ */
+export function followOwnLinks(
+  choice: AdSaleClientLink,
+  before: readonly LinkedPlacement[],
+  after: readonly LinkedPlacement[],
+  channelIds: readonly string[],
+): AdSaleClientLink {
+  const old = Object.entries(choice.own);
+  if (!old.length) return choice;
+  const own: Record<string, string> = {};
+  for (const { key, channelId } of after) {
+    const [first, ...rest] = before.filter((item) => item.channelId === channelId);
+    const moved = !first || before.some((item) => item.key === key) || rest.some((item) => choice.own[item.key] !== choice.own[first.key])
+      ? undefined : choice.own[first.key];
+    const link = choice.own[key] ?? moved;
+    if (link !== undefined) own[key] = link;
+  }
+  for (const { key, channelId } of before)
+    if (choice.own[key] !== undefined && channelIds.includes(channelId) && !after.some((item) => item.channelId === channelId)) own[key] = choice.own[key];
+  return old.length === Object.keys(own).length && old.every(([key, link]) => own[key] === link) ? choice : { ...choice, own };
 }
 
 /** What was really chosen: "no link" is the same as not having looked at the links at all. */
