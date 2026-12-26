@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, startedIssues, withLock, CLAUDE_BURN_UNTIL, criticalArgs } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, rememberStarted, startedIssues, withStarted, withLock, CLAUDE_BURN_UNTIL, criticalArgs } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -365,8 +365,19 @@ test("an Issue task waits for the deploy before verification and gets Issue comm
   assert.doesNotMatch(brief("build", t(4, "queued"), "abc"), /issues\.mjs/);
 });
 
-test("a queued Issue counts as started from this pass or from a live thread", () => {
+test("a queued Issue with a live thread gets its label again", () => {
   const tasks = [t(1, "queued", { issue: 11 }), t(2, "queued", { issue: 12 }), t(3, "queued", { issue: 13 }), t(4, "blocked", { issue: 14 }), t(5, "queued")];
   const threads = [{ title: "R2 · x", status: "running" }, { title: "R3 · x", status: "completed" }, { title: "R4 · x", status: "running" }];
-  assert.deepEqual(startedIssues({ tasks, threads, started: ["build:1", "build:5"] }), [11, 12]);
+  assert.deepEqual(startedIssues({ tasks, threads }), [12]);
+});
+
+test("a started Issue is not built again while its label is still new, even after the cooldown", () => {
+  const state = {};
+  const saved = [];
+  const tasks = [t(20001, "queued", { issue: 1 }), t(20002, "queued", { issue: 2 })];
+  launchAll({ launch: [{ lane: "build", task: tasks[0] }], state, now: () => 1000, save: (s) => saved.push(structuredClone(s)),
+    start: ({ task }) => { rememberStarted(state, task.issue); return { started: true }; } });
+  assert.deepEqual(saved[0]["issues:started"], [1], "saved together with the launch");
+  const { launch } = plan({ tasks: withStarted(tasks, state), threads: [], state, now: 1000 + LIMITS.cooldownMs * 10, load: 1 });
+  assert.deepEqual(launch.map((l) => `${l.lane}:${l.task.id}`).sort(), ["build:20002", "finish:20001"]);
 });

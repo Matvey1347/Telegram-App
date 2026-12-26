@@ -305,24 +305,26 @@ export async function tick(opts = {}) {
   if (res?.locked) console.log(JSON.stringify({ at: new Date().toISOString(), reason: "locked", launched: [] }));
 }
 
-// Queued Issues that have an executor: started in this pass, or live from an earlier
-// one whose label could not be written.
-export function startedIssues({ tasks, threads, started }) {
+// Queued Issues with a live executor from an earlier pass whose label was not written.
+export function startedIssues({ tasks, threads }) {
   const live = new Set(threads.filter((t) => LIVE.includes(t.status) && !t.settled).map((t) => Number(TITLE_ID.exec(t.title)?.[1])));
-  return tasks.filter((t) => t.issue && t.status === "queued" && (live.has(t.id) || started.includes(`build:${t.id}`))).map((t) => t.issue);
+  return tasks.filter((t) => t.issue && t.status === "queued" && live.has(t.id)).map((t) => t.issue);
 }
+
+// state["issues:started"]: Issues whose executor has started and whose label is not
+// written yet. Until then the plan sees them as in progress, never as new work.
+export const rememberStarted = (state, issue) => { state["issues:started"] = [...new Set([...(state["issues:started"] ?? []), issue])]; };
+export const withStarted = (tasks, state) => tasks.map((t) => (t.status === "queued" && state["issues:started"]?.includes(t.issue) ? { ...t, status: "in_progress" } : t));
 
 // Marks started Issues and, every 10 minutes, runs the deploy, cost and report sync.
 // A GitHub error here only delays a label or the report, never a launch.
 const SYNC_EVERY_MS = 10 * 60_000;
 async function afterPass({ queue, issuesApi, numbers, state }) {
   try {
-    // Kept in the state until written: the executor may finish before GitHub answers again.
-    const pending = [...new Set([...(state["issues:started"] ?? []), ...numbers])];
-    if (pending.length) {
-      state["issues:started"] = pending;
+    for (const n of numbers) rememberStarted(state, n);
+    if (state["issues:started"]?.length) {
       saveState(STATE, state);
-      state["issues:started"] = await queue.markStarted(issuesApi, pending);
+      state["issues:started"] = await queue.markStarted(issuesApi, state["issues:started"]);
       saveState(STATE, state);
     }
     if (Date.now() - (state["issues:sync"] ?? 0) < SYNC_EVERY_MS) return;
@@ -364,7 +366,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
     console.log(JSON.stringify({ at: new Date().toISOString(), reason: "github", error: String(e.message).slice(0, 120), launched: [] }));
     return;
   }
-  const verdict = plan({ tasks, threads, prs, state, load: loadavg()[0], freeMemPct: freeMemPct() });
+  const verdict = plan({ tasks: withStarted(tasks, state), threads, prs, state, load: loadavg()[0], freeMemPct: freeMemPct() });
   const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
   const pass = !dryRun && verdict.launch.length ? passUsage(tasks) : { args: [], usage: null };
   const pace = weeklyPace(readConfig().accounts?.claude?.pace, pass.usage?.accounts?.find(a => a.id === "claude"));
@@ -378,12 +380,15 @@ async function tickUnlocked({ dryRun = false } = {}) {
       ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...criticalArgs(task), ...preferFor(index, critical, attempts, Date.now(), pace),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
       "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file, ...pass.args];
-    return launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));
+    const outcome = launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));
+    // launchAll saves the state right after this, together with the launch itself.
+    if (outcome.started && lane === "build" && task.issue) rememberStarted(state, task.issue);
+    return outcome;
   };
   const all = verdict.launch.map(({ lane, task }) => `${lane}:${task.id}`);
   const outcome = dryRun ? { planned: all, started: all, reason: verdict.reason }
     : launchAll({ launch: verdict.launch, state, start, save: (s) => saveState(STATE, s) });
-  if (queue && !dryRun) await afterPass({ queue, issuesApi, numbers: startedIssues({ tasks, threads, started: outcome.started }), state });
+  if (queue && !dryRun) await afterPass({ queue, issuesApi, numbers: startedIssues({ tasks, threads }), state });
   const reason = verdict.launch.length ? outcome.reason : verdict.reason;
   console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, handoffs, planned: outcome.planned, launched: outcome.started }));
 }
