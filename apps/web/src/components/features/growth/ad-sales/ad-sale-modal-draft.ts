@@ -119,7 +119,7 @@ const stable = (value: unknown) =>
 
 /**
  * What the seller answered. The rest is counted by the window itself and makes no draft: the figures of the price
- * list, a total that follows them, a suggested day and a time that nobody chose.
+ * list, a total that follows them, a format that came after the window opened, a suggested day and a time that nobody chose.
  */
 function answers(draft: AdSaleModalDraft) {
   const dayOpen = draft.dayChosen === false, oneTotal = draft.networkPricingMode === "total";
@@ -132,6 +132,8 @@ function answers(draft: AdSaleModalDraft) {
       ...item,
       expectedViews: null, targetCpm: null, recommendedPrice: null, minimumPrice: null, quotedCurrency: null,
       warnings: null, conflict: null, autoTime: null,
+      autoProductId: null,
+      ...(!item.productId || item.autoProductId === item.productId ? { productId: null, pricingMode: null } : {}),
       ...(isTimeOpen(item) ? { time: null } : {}),
       ...(dayOpen ? { key: null, date: null } : {}),
       // A share of the total, or the price of the list.

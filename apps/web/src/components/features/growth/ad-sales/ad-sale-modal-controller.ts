@@ -237,6 +237,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
             return {
               ...existing,
               productId: defaultProduct.id,
+              autoProductId: defaultProduct.id,
               expectedViews: defaultProduct.estimatedViews ?? 0,
               targetCpm: defaultProduct.defaultCpm ?? "0",
               recommendedPrice: price,
