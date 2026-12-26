@@ -11,6 +11,8 @@ export async function enqueueAgentRuns(
   scope: Scope,
   subjectKeys: string[],
   run: { trigger: 'SCHEDULE' | 'MANUAL' | 'ALARM'; dryRun: boolean },
+  /** Written together with the runs: either both stay or none. */
+  alongside?: (tx: Prisma.TransactionClient, queued: number) => Promise<void>,
 ) {
   await prisma.agentState.upsert({
     where: { workspaceId_agentKey: scope },
@@ -37,6 +39,7 @@ export async function enqueueAgentRuns(
           status: 'QUEUED',
         })),
       });
+    await alongside?.(tx, free.length);
     return free.length;
   });
 }

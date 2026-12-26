@@ -58,3 +58,24 @@ it.each([
   const shown = [...row("Post").querySelectorAll("svg")].map(icon => icon.parentElement?.textContent?.trim());
   expect(shown).toEqual(lines.map(line => typeof line === "string" ? line : expect.stringMatching(line)));
 });
+
+it("says that the money comes later instead of when it came, with or without an account (#9888)", () => {
+  const { unmount } = renderWithI18n(<Review sale={{ ...base, paymentLater: true }} networks={[]} />);
+  expect(row("Payment")).toHaveTextContent("later");
+  expect(row("Account")).toHaveTextContent("Card");
+  expect(screen.queryByRole("region", { name: "Paid" })).toBeNull();
+  unmount();
+  renderWithI18n(<Review sale={{ ...base, paymentLater: true, accountId: "" }} networks={[]} />);
+  expect(row("Account")).toHaveTextContent("—");
+});
+
+it("names the client's link of a leads deal only for the client it was chosen for", () => {
+  const leads = { ...base, leads: true, placements: base.placements.map((item, index) => ({ ...item, key: `p${index}` })) };
+  const clientLink = { advertiserId: "client", linkId: "link-1", label: "🍳 Cooking", own: { p1: "link-2" } };
+  const { unmount } = renderWithI18n(<Review networks={[]} sale={{ ...leads, clientLink } as unknown as NewSale} />);
+  expect(row("Client's link")).toHaveTextContent(/^Cooking · own links: 1$/);
+  expect(row("Client's link").querySelectorAll("svg")).toHaveLength(1);
+  unmount();
+  renderWithI18n(<Review networks={[]} sale={{ ...leads, clientLink: { ...clientLink, advertiserId: "other" } } as unknown as NewSale} />);
+  expect(screen.queryByRole("region", { name: "Client's link" })).toBeNull();
+});

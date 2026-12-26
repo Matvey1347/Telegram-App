@@ -1521,6 +1521,211 @@ describe('TelegramMtprotoClient QR connection cancellation', () => {
 });
 
 describe('TelegramMtprotoClient media batches', () => {
+  it('rejects a failed message batch when partial results are not allowed', async () => {
+    const service = new TelegramMtprotoClient();
+    jest.spyOn(service as any, 'createClient').mockResolvedValue({
+      getEntity: jest.fn().mockResolvedValue({}),
+      getMessages: jest.fn().mockRejectedValue(new Error('network error')),
+    });
+    jest.spyOn(service as any, 'closeClient').mockResolvedValue(undefined);
+    await expect(
+      service.downloadChannelMessagesMedia({
+        apiId: '1',
+        apiHash: 'hash',
+        session: 'batch-error',
+        channelRef: '@channel',
+        messageIds: ['1'],
+      }),
+    ).rejects.toThrow('network error');
+  });
+  it('rejects a partial scheduled album so the complete album can be retried', async () => {
+    jest.useFakeTimers();
+    try {
+      const service = new TelegramMtprotoClient();
+      const telegram = {
+        getEntity: jest.fn().mockResolvedValue({}),
+        invoke: jest.fn().mockResolvedValue({
+          messages: [1, 2].map((id) => ({
+            id,
+            media: { className: 'MessageMediaPhoto' },
+          })),
+        }),
+        downloadMedia: jest.fn((message: { id: number }) =>
+          message.id === 1
+            ? Promise.resolve(Buffer.from('first'))
+            : new Promise(() => {}),
+        ),
+      };
+      jest.spyOn(service as any, 'createClient').mockResolvedValue(telegram);
+      jest.spyOn(service as any, 'closeClient').mockResolvedValue(undefined);
+      const result = expect(
+        service.downloadChannelMessagesMedia({
+          apiId: '1',
+          apiHash: 'hash',
+          session: 'scheduled-partial',
+          channelRef: '@channel',
+          messageIds: ['1', '2'],
+          scheduled: true,
+        }),
+      ).rejects.toThrow('timed out');
+      await jest.advanceTimersByTimeAsync(120_000);
+      await result;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  it('allows media reads for the same account to run concurrently', async () => {
+    jest.useFakeTimers();
+    try {
+      const service = new TelegramMtprotoClient();
+      let finish!: (messages: unknown[]) => void;
+      const telegram = {
+        getEntity: jest.fn().mockResolvedValue({}),
+        getMessages: jest
+          .fn()
+          .mockImplementationOnce(
+            () =>
+              new Promise((resolve) => {
+                finish = resolve;
+              }),
+          )
+          .mockResolvedValueOnce([]),
+      };
+      jest.spyOn(service as any, 'createClient').mockResolvedValue(telegram);
+      jest.spyOn(service as any, 'closeClient').mockResolvedValue(undefined);
+      const input = {
+        apiId: '1',
+        apiHash: 'hash',
+        session: 'queued-media-test',
+        channelRef: '@channel',
+        messageIds: ['1'],
+      };
+      const first = service.downloadChannelMessagesMedia(input);
+      await jest.advanceTimersByTimeAsync(1);
+      const second = service.downloadChannelMessagesMedia(input);
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(telegram.getMessages).toHaveBeenCalledTimes(2);
+      finish([]);
+      await jest.advanceTimersByTimeAsync(200);
+      expect(await first).toEqual([]);
+      expect(await second).toEqual([]);
+      expect(telegram.getMessages).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('returns already downloaded media when the overall deadline expires', async () => {
+    jest.useFakeTimers();
+    try {
+      const service = new TelegramMtprotoClient();
+      const telegram = {
+        getEntity: jest.fn().mockResolvedValue({}),
+        getMessages: jest.fn().mockResolvedValue(
+          [1, 2, 3, 4].map((id) => ({
+            id,
+            media: { className: 'MessageMediaPhoto' },
+          })),
+        ),
+        downloadMedia: jest.fn((message: { id: number }) =>
+          message.id === 1
+            ? Promise.resolve(Buffer.from('first'))
+            : new Promise(() => {}),
+        ),
+      };
+      jest.spyOn(service as any, 'createClient').mockResolvedValue(telegram);
+      jest.spyOn(service as any, 'closeClient').mockResolvedValue(undefined);
+      const result = service.downloadChannelMessagesMedia({
+        apiId: '1',
+        apiHash: 'hash',
+        session: 'partial-overall-timeout',
+        allowPartial: true,
+        channelRef: '@channel',
+        messageIds: ['1', '2', '3', '4'],
+      });
+      await jest.advanceTimersByTimeAsync(180_000);
+      expect(await result).toEqual([
+        {
+          messageId: '1',
+          buffer: Buffer.from('first'),
+          mimeType: 'image/jpeg',
+        },
+      ]);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('releases the media reader when message lookup never finishes', async () => {
+    jest.useFakeTimers();
+    try {
+      const service = new TelegramMtprotoClient();
+      const telegram = {
+        getEntity: jest.fn().mockResolvedValue({}),
+        getMessages: jest.fn(() => new Promise(() => {})),
+      };
+      jest.spyOn(service as any, 'createClient').mockResolvedValue(telegram);
+      const close = jest
+        .spyOn(service as any, 'closeClient')
+        .mockResolvedValue(undefined);
+      const result = service.downloadChannelMessagesMedia({
+        apiId: '1',
+        apiHash: 'hash',
+        session: 'lookup-timeout-test',
+        allowPartial: true,
+        channelRef: '@channel',
+        messageIds: ['1'],
+      });
+      await jest.advanceTimersByTimeAsync(180_000);
+      expect(await result).toEqual([]);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('skips a stalled media download and keeps the next image', async () => {
+    jest.useFakeTimers();
+    try {
+      const service = new TelegramMtprotoClient();
+      const telegram = {
+        getEntity: jest.fn().mockResolvedValue({}),
+        getMessages: jest.fn().mockResolvedValue([
+          { id: 1, media: { className: 'MessageMediaPhoto' } },
+          { id: 2, media: { className: 'MessageMediaPhoto' } },
+        ]),
+        downloadMedia: jest.fn((message: { id: number }) =>
+          message.id === 1
+            ? new Promise(() => {})
+            : Promise.resolve(Buffer.from('image')),
+        ),
+      };
+      jest.spyOn(service as any, 'createClient').mockResolvedValue(telegram);
+      const close = jest
+        .spyOn(service as any, 'closeClient')
+        .mockResolvedValue(undefined);
+      const result = service.downloadChannelMessagesMedia({
+        apiId: '1',
+        apiHash: 'hash',
+        session: 'media-timeout-test',
+        allowPartial: true,
+        channelRef: '@channel',
+        messageIds: ['1', '2'],
+      });
+      await jest.advanceTimersByTimeAsync(125_000);
+      expect(await result).toEqual([
+        {
+          messageId: '2',
+          buffer: Buffer.from('image'),
+          mimeType: 'image/jpeg',
+        },
+      ]);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
   it('uses bounded chunks and isolates an unavailable image', async () => {
     const service = new TelegramMtprotoClient();
     const ids = Array.from({ length: 26 }, (_, index) => String(index + 1));
@@ -1549,6 +1754,7 @@ describe('TelegramMtprotoClient media batches', () => {
       session: 'session',
       channelRef: '@channel',
       messageIds: ids,
+      allowPartial: true,
     });
 
     expect(telegram.getMessages).toHaveBeenCalledTimes(2);

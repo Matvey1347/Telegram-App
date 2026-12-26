@@ -222,6 +222,7 @@ export function MutualPromotionParticipantsEditor({
                         iconFallback: inviteLinkCreatorFallback(link),
                         icon: (
                           <TelegramInviteLinkCreatorAvatar
+                            isSystemBot={link.creatorIsSystemBot}
                             photoUrl={link.creatorPhotoUrl}
                             memberAvatar={
                               link.creatorMember?.avatarPresentation

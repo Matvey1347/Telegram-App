@@ -459,6 +459,18 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(screen.queryByText(/Create reusable Telegram channel lists/)).toBeNull();
   });
 
+  it("lists templates one under another in a narrow window and gives the editor the wide one", async () => {
+    mocks.design = "v2";
+    const user = userEvent.setup();
+    renderModal();
+    const row = (await screen.findByText("All Channels")).closest("[data-template-row]")!;
+    expect(row.parentElement!.className).not.toMatch(/grid-cols/);
+    const panel = () => document.body.innerHTML;
+    expect(panel()).toContain("min(560px");
+    await user.click(screen.getByText("All Channels"));
+    await waitFor(() => expect(panel()).toContain("min(1280px"));
+  });
+
   it("lets a long network name shrink instead of the template name", async () => {
     mocks.design = "v2";
     mocks.list.mockResolvedValue([

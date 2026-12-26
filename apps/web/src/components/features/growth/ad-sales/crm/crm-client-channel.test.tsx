@@ -60,12 +60,26 @@ describe("the client's channels", () => {
   });
 
   it.each([
+    ["links", "We have access", "Through @our_admin, the Nexeloq bot"],
+    ["none", "No access", "Links cannot be read"],
+    ["unknown", "Access not checked", "Not found among the channels we administer"],
+  ] as const)("tells whether we can get the links, and through whom: %s", async (state, status, hint) => {
+    const through = state === "links" ? [{ kind: "account" as const, name: "@our_admin" }, { kind: "systemBot" as const, name: null }] : [];
+    api.listAdvertiserChannels.mockResolvedValue([channel({ access: { state, through } })]);
+    show();
+    const line = (await screen.findByText(status)).parentElement;
+    expect(line).toHaveTextContent(`${status} · ${hint}`);
+    expect(line).not.toHaveTextContent("Our channel");
+  });
+
+  it.each([
     ["own", "Our channel in Nexeloq"],
     [null, "Access not checked"],
-  ])("never says there is no access: %s", async (telegramChannelId, text) => {
+  ])("claims no rights an earlier API did not send: %s", async (telegramChannelId, text) => {
     api.listAdvertiserChannels.mockResolvedValue([channel({ telegramChannelId })]);
     show();
     expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/We have access|No access/)).toBeNull();
   });
 
   it("adds a channel by its link alone", async () => {
@@ -164,5 +178,23 @@ describe("the client's channels", () => {
     expect(screen.queryByText("Links without a channel")).toBeNull();
     press("Restore Gone");
     await waitFor(() => expect(api.restoreAdvertiserChannel).toHaveBeenCalledWith("client-1", "gone"));
+  });
+
+  it("puts the name from the invite page into the field, never over a typed one", async () => {
+    const refuse = (suggestedTitle: string | null) => ({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED", params: { suggestedTitle } } } });
+    api.createAdvertiserChannel.mockRejectedValueOnce(refuse("<b>Books</b>")).mockRejectedValueOnce(refuse(null)).mockRejectedValueOnce(refuse("Third"));
+    show();
+    await screen.findByText("Cooking");
+    type("Link to the channel", "t.me/+first");
+    press("Add channel");
+    expect(await screen.findByLabelText("Channel name")).toHaveValue("<b>Books</b>");
+    // Another link: the suggestion for the first one goes away.
+    type("Link to the channel", "t.me/+second");
+    press("Add channel");
+    expect(await screen.findByLabelText("Channel name")).toHaveValue("");
+    type("Channel name", "Mine");
+    type("Link to the channel", "t.me/+third");
+    press("Add channel");
+    expect(await screen.findByLabelText("Channel name")).toHaveValue("Mine");
   });
 });

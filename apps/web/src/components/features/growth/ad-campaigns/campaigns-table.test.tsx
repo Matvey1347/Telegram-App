@@ -46,13 +46,13 @@ describe("AdCampaignsTable admission view analytics", () => {
       },
     });
     const { unmount } = renderTable([valuedCampaign("UAH")]);
-    expect(screen.getByText("738.00 UAH")).toBeInTheDocument();
-    expect(screen.getByText("8.20 UAH")).toBeInTheDocument();
-    expect(screen.getByText("Peak 4.10 UAH")).toBeInTheDocument();
-    expect(screen.queryByText("18.00 USD")).not.toBeInTheDocument();
+    expect(screen.getByText("738грн")).toBeInTheDocument();
+    expect(screen.getByText("8.20грн")).toBeInTheDocument();
+    expect(screen.getByText("Peak 4.10грн")).toBeInTheDocument();
+    expect(screen.queryByText("18 USD")).not.toBeInTheDocument();
     unmount();
     renderTable([valuedCampaign("USD", true)]);
-    expect(screen.getByText("18.00 USD")).toBeInTheDocument();
+    expect(screen.getByText("18 USD")).toBeInTheDocument();
     expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
   });
 
@@ -149,8 +149,8 @@ describe("AdCampaignsTable admission view analytics", () => {
     ]);
 
     expect(screen.getByText("KPI missed")).toBeInTheDocument();
-    expect(screen.getByText(/11,400\.00 UAH/)).toBeInTheDocument();
-    expect(screen.getByText(/40\.57 UAH/)).toBeInTheDocument();
+    expect(screen.getByText(/11,400грн/)).toBeInTheDocument();
+    expect(screen.getByText(/40\.57грн/)).toBeInTheDocument();
     expect(screen.queryByText(/255\.29 USD/)).not.toBeInTheDocument();
   });
 

@@ -55,7 +55,7 @@ describe("TelegramChannelMessageTemplatePriceOptions", () => {
 
     expect(screen.getByRole("checkbox", { name: "1/24" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "1/72" })).toBeChecked();
-    expect(screen.getByText("UAH")).toBeInTheDocument();
+    expect(screen.getByText("грн")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Package total for 1/24"), {
       target: { value: "495.50" },
     });

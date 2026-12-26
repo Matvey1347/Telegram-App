@@ -4,7 +4,7 @@ import type { TelegramMtprotoAccounts } from './telegram-mtproto-account';
 import type { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
 import { BadRequestException } from '@nestjs/common';
 import { readOwnInviteLinks } from './telegram-mtproto-own-invite-links';
-import { readInviteMembershipEvents } from '../invites/telegram-invite-membership-reader';
+import { partialInviteRead, readChannelInviteMembership, runInviteRead } from './telegram-invite-read-helpers';
 import { Api, TelegramClient } from 'telegram';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 import {
@@ -60,6 +60,8 @@ export type InviteLinkLookup = {
   joinedFrom?: Date | null;
   joinedUntil?: Date | null;
   includePendingSince?: boolean;
+  /** Background read: bounded, and silent while Telegram limits the account. */
+  sharedInviteRead?: boolean;
   preferLivePending?: boolean;
   knownInvite?: Omit<TelegramInviteLinksResult['links'][number], 'usage' | 'requested'>;
 };
@@ -492,9 +494,12 @@ export class TelegramMtprotoInviteLinks {
     onProgress?: InviteLinksProgressCallback;
     /** Skip links created before the channel's configured sync cutoff. */
     createdFrom?: Date | null;
+    sharedInviteRead?: boolean;
   }) {
-    const client = await this.context.createClient(params);
-    try {
+    const collected: TelegramInviteLinksResult['links'] = [];
+    const run = async (
+      client: TelegramClient, ensureActive: () => void = () => undefined,
+    ) => {
       const resolved = params.channel
         ? await this.context.resolveStoredChannel(client, params.channel)
         : null;
@@ -505,13 +510,26 @@ export class TelegramMtprotoInviteLinks {
         client,
         this.context.asImportableTelegramEntity(entity, 'channel'),
         params.onProgress,
-        undefined,
+        params.sharedInviteRead
+          ? (link) => {
+              ensureActive();
+              collected.push(link);
+            }
+          : undefined,
         params.createdFrom ?? null,
         resolved?.channel.isCreator,
       );
-    } finally {
-      await this.context.closeClient(client);
-    }
+    };
+    return runInviteRead(this.context, params, {
+      timeoutMs: 60_000,
+      label: 'Telegram invite discovery',
+      run,
+      onTimeout: () => partialInviteRead(collected),
+      onFloodWait: (result, error) => ({
+        ...result,
+        warnings: [...result.warnings, this.context.getTelegramErrorCode(error)],
+      }),
+    });
   }
 
   /** Joins (also by approved request) and leaves newer than `minEventId`. */
@@ -522,22 +540,7 @@ export class TelegramMtprotoInviteLinks {
     channel: StoredTelegramChannelReference;
     minEventId?: string | null;
   }) {
-    const client = await this.context.createClient(params);
-    try {
-      const resolved = await this.context.resolveStoredChannel(client, params.channel);
-      return await readInviteMembershipEvents(
-        (request) =>
-          this.context.withTimeout(
-            client.invoke(request),
-            this.context.telegramResolveTimeoutMs,
-            'Telegram admin log read',
-          ),
-        resolved.entity,
-        { minEventId: params.minEventId },
-      );
-    } finally {
-      await this.context.closeClient(client);
-    }
+    return readChannelInviteMembership(this.context, params);
   }
 
   async getChannelInviteLink(params: InviteLinkLookup): Promise<TelegramInviteLinksResult['links'][number]> {
@@ -547,8 +550,7 @@ export class TelegramMtprotoInviteLinks {
         'Enter a valid private Telegram invite link.',
       );
     }
-    const client = await this.context.createClient(params);
-    try {
+    const run = async (client: TelegramClient): Promise<TelegramInviteLinksResult['links'][number]> => {
       let resolved = await this.context.resolveStoredChannel(client, params.channel);
       const fetchInvite = () => this.context.withTimeout(
         client.invoke(new Api.messages.GetExportedChatInvite({ peer: resolved.peer, link: parsed.inviteLink })),
@@ -586,7 +588,7 @@ export class TelegramMtprotoInviteLinks {
           ]);
           if (usage != null || requested != null || joinedWithinPeriod != null || pendingWithinPeriod != null) {
             return {
-              ...known,
+              ...known, revokedObserved: false,
               usage: usage ?? 0, requested: requested ?? 0,
               usageObserved: usage != null, requestedObserved: requested != null || !known.requestNeeded,
               joinedWithinPeriod, pendingWithinPeriod,
@@ -689,9 +691,10 @@ export class TelegramMtprotoInviteLinks {
           ? { pendingWithinPeriod: pendingWithinPeriod ?? null }
           : {}),
       };
-    } finally {
-      await this.context.closeClient(client);
-    }
+    };
+    return runInviteRead(this.context, params, {
+      timeoutMs: 30_000, label: 'Telegram invite-link read', run,
+    });
   }
 
   private async countInviteLinkJoinsInPeriod(params: {

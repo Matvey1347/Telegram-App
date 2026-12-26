@@ -54,6 +54,7 @@ export function AdSalesCheckoutDialogs({
   adSaleModalOpen,
   setAdSaleModalOpen,
   accounts,
+  onLoadAccounts,
   channels,
   networks,
   productsByChannelId,
@@ -71,6 +72,7 @@ export function AdSalesCheckoutDialogs({
   adSaleModalOpen: boolean;
   setAdSaleModalOpen: Dispatch<SetStateAction<boolean>>;
   accounts: Account[];
+  onLoadAccounts?: ComponentProps<typeof AdSaleModal>["onLoadAccounts"];
   channels: TelegramChannel[];
   networks: TelegramChannelNetwork[];
   productsByChannelId: Record<string, TelegramAdProduct[]>;
@@ -107,6 +109,7 @@ export function AdSalesCheckoutDialogs({
         open={adSaleModalOpen}
         onClose={() => setAdSaleModalOpen(false)}
         accounts={accounts as Account[]}
+        onLoadAccounts={onLoadAccounts}
         channels={channels}
         networks={networks}
         productsByChannelId={productsByChannelId}

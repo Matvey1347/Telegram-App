@@ -1,4 +1,5 @@
 "use client";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
@@ -133,7 +134,7 @@ export function AdSalePlacementCard({
             </p>
             <p className="truncate text-xs text-neutral-400">
               {placement.date} · {placement.time} · {product?.name ?? "Default"}
-              {showPricing ? ` · ${placement.agreedPrice} ${currency}` : ""}
+              {showPricing && placement.agreedPrice.trim() ? ` · ${moneyLabel(placement.agreedPrice, currency)}` : ""}
             </p>
           </div>
         </div>
@@ -277,7 +278,7 @@ export function AdSalePlacementCard({
                   </p>
                 ) : null}
                 <p className="text-xs text-emerald-300">
-                  Recommended: {placement.recommendedPrice} {currency}
+                  Recommended: {moneyLabel(placement.recommendedPrice, currency)}
                 </p>
               </div>
             </FormField>

@@ -18,8 +18,8 @@ vi.mock("@/lib/api", () => ({
 
 const vp: DashboardTheoryTest = { id: "vp", title: "VP", startedOn: "2026-12-12", endedOn: null, outcome: null };
 const intake = (reachedAt: string | null) => ({
-  sample: 100, startedAt: null, missing: [],
-  channels: [{ id: "a", title: "Channel A", avatarPresentation: null, admitted: 40, reachedAt, day1: null, week: null }],
+  sample: 100, since: "2026-12-26T16:29:00.000Z", startedAt: null, missing: [],
+  channels: [{ id: "a", title: "Channel A", avatarPresentation: null, admitted: 40, reachedAt, firstAt: reachedAt, dataComplete: true, day1: null, day2: null, day3: null, week: null }],
 }) as DashboardIntakeTest;
 const evidence = (viewsReason: string | null, views: number | null = null) =>
   ({ channels: [], periodReport: { views, viewsReason, currency: "USD" } }) as unknown as DashboardPostcardEvidence;
@@ -44,10 +44,32 @@ beforeEach(() => {
 it("shows both running tests and says there is nothing to count before the first post", async () => {
   show();
   expect(await screen.findByText("Test: admit 100 requests")).toBeVisible();
-  expect(screen.getByText("40 of 100")).toBeVisible();
+  expect(screen.getByText("accepted 40")).toBeVisible();
+  expect(screen.queryByText(/of 100/)).toBeNull();
   expect(await screen.findByText("Dec 12 – today, running")).toBeVisible();
   expect(await screen.findByText(/Nothing to count yet/)).toBeVisible();
   expect(screen.queryByText("Compare the results")).toBeNull();
+});
+
+it("says the data is incomplete instead of showing the recorded number as accepted", async () => {
+  const data = intake("2026-12-26T16:40:00.000Z");
+  vi.mocked(getDashboardIntakeTest).mockResolvedValue({ ...data, channels: [{ ...data.channels[0], admitted: 1, dataComplete: false }] });
+  show();
+  expect(await screen.findByText("incomplete data")).toBeVisible();
+  expect(screen.queryByText("accepted 1")).toBeNull();
+});
+
+it("shows accepted, left, remaining, views and reactions by 24/48/72 hours", async () => {
+  const data = intake("2026-12-26T16:40:00.000Z");
+  const win = (n: number) => ({ complete: n < 3, posts: 1, views: 100 * n, reactions: n, left: n, accepted: 99, remaining: 99 - n, totalLeft: n });
+  vi.mocked(getDashboardIntakeTest).mockResolvedValue({ ...data, channels: [{ ...data.channels[0], admitted: 99, day1: win(1), day2: win(2), day3: win(3) }] });
+  show();
+  expect(await screen.findByText("accepted 99")).toBeVisible();
+  expect(screen.getByRole("columnheader", { name: "24 h" })).toBeVisible();
+  expect(screen.getByRole("columnheader", { name: "72 h (running)" })).toBeVisible();
+  expect(screen.getByRole("row", { name: /Accepted 99 99 99/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /Remaining 98 97 96/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /Views 100 200 300/ })).toBeVisible();
 });
 
 it("lists the figures once there are posts and explains the missing ones", async () => {

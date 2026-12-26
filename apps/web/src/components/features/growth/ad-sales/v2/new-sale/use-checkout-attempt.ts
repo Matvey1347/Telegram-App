@@ -21,8 +21,12 @@ export type RecordedDeal = { kind: "changed" | "noPost" | "earlier" | "earlierNo
 const recorded = (answer: TelegramAdSaleCheckoutAttempt | "absent" | undefined) => answer !== "absent" && Boolean(answer?.recorded);
 type SentForm = { draftIds: string[]; savedDraftId?: string; draftKey?: string; contact: string };
 
-/** What the seller answered. The price list figures may be counted anew between two presses, and the shares of a total with them. */
-const answers = ({ placements, ...sale }: Parameters<AdSaleModalProps["onSubmit"]>[0]) => ({ ...sale, placements: placements.map(item =>
+/**
+ * What the seller answered. The price list figures may be counted anew between two presses, and the shares of a total with them.
+ * The account of a sale paid later is the chosen one: whether it could be sent depends on a list that loads, and it may be closed since.
+ */
+const answers = ({ placements, chosenAccountId, ...sale }: Parameters<AdSaleModalProps["onSubmit"]>[0]) => ({ ...sale,
+  ...(sale.paymentLater ? { accountId: chosenAccountId } : {}), placements: placements.map(item =>
   ({ ...item, recommendedPrice: 0, minimumPrice: 0, expectedViews: 0, agreedPrice: sale.priceAllocation ? 0 : item.agreedPrice })) });
 
 const lacksPost = (posts: string[], found: TelegramAdSaleCheckoutAttempt) =>
@@ -106,7 +110,7 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
         if (!before.sent) clearAdSaleCheckoutUncertainty({ workspaceId: workspace, key: attempt.key });
       };
       // These two say that a deal is there, with whatever status they come: it is looked up like any lost answer.
-      if (error instanceof ApiStreamError && error.status < 500 && code !== AD_SALE_CHECKOUT_KEY_USED && !withoutPost) { nothingSent(); throw error; }
+      if (error instanceof ApiStreamError && error.status < 500 && !error.afterProgress && code !== AD_SALE_CHECKOUT_KEY_USED && !withoutPost) { nothingSent(); throw error; }
       const found = await ask(attempt.key, workspace).catch(silent => { throw refused ? error : silent; });
       // An older API cannot be asked: the reason stands and the next press sends the same request again.
       if (found === "absent") throw error;

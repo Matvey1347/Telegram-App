@@ -23,6 +23,8 @@ import { useModalAction } from "@/hooks/use-modal-action";
 import { adFormatRequest } from "../ad-format-choice";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
+import { adSaleCheckoutPayment } from "../ad-sale-checkout-payment";
+import { accountsLoader } from "../deal-expected-account";
 import { useCheckoutRefusal } from "../use-checkout-refusal";
 import type { AdSaleModal } from "../ad-sale-modal";
 
@@ -82,8 +84,7 @@ export function CrmAdSaleLauncher({
             origin: payload.origin,
             settlementCurrency: payload.paymentCurrency,
             assignedMemberId: payload.assignedMemberId,
-            financeSkipped: payload.financeSkipped,
-            idempotencyKey: payload.financeSkipped ? key : undefined,
+            ...adSaleCheckoutPayment(payload, key),
             rejectReplay: payload.rejectReplay,
             priceAllocation: payload.priceAllocation,
             placements: payload.placements.map((placement) => ({
@@ -99,19 +100,12 @@ export function CrmAdSaleLauncher({
               pricingMode: placement.pricingMode,
               currency: payload.paymentCurrency,
               manualPriceReason: placement.manualPriceReason,
+              advertiserLinkId: placement.advertiserLinkId,
+              promoId: placement.promoId,
               telegramPostId: placement.telegramPostId,
               managedPostDraft: placement.managedPostDraft,
               postPlan: placement.postPlan,
             })),
-            payment: payload.financeSkipped
-              ? undefined
-              : {
-                  accountId: payload.accountId!,
-                  amount: payload.paymentAmount!,
-                  currency: payload.paymentCurrency,
-                  paidAt: payload.paymentPaidAt!,
-                  idempotencyKey: key,
-                },
           },
           () => undefined,
           workspaceId,
@@ -127,8 +121,8 @@ export function CrmAdSaleLauncher({
           queryClient.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
           queryClient.invalidateQueries({ queryKey: telegramAdSalesKeys.listRoot() }),
           invalidateTelegramAdSalesDerivedQueries(queryClient, {
-            finance: !payload.financeSkipped,
-            recognition: !payload.financeSkipped,
+            finance: !payload.financeSkipped && !payload.paymentLater,
+            recognition: !payload.financeSkipped && !payload.paymentLater,
             availability: result.sale.placements.length > 0,
             analytics: true,
             channelSummaries: result.sale.placements.length > 0,
@@ -152,6 +146,7 @@ export function CrmAdSaleLauncher({
         onClose();
       }}
       accounts={accountsQuery.data ?? []}
+      onLoadAccounts={accountsLoader(accountsQuery)}
       channels={channels}
       networks={networksQuery.data ?? []}
       productsByChannelId={{}}

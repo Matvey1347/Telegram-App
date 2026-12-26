@@ -18,6 +18,10 @@ processes from taking the same job; a busy admission also wakes the runner.
 
 Finished autopilot runs older than 90 days are deleted by the existing daily `operational_history.cleanup` task, not by the autopilot wake, so disabled channels are cleaned too. An idle pass is one indexed read; a full one deletes 500 runs per batch with their stages and notification deliveries (cascade). No new timer, task or publication-lane wait.
 
+### Lead agent plan (task 63)
+
+`AgentPlanItem` rows are written only together with a weekly report or an alarm (at most 7 lines from the model plus one per fallen channel) and by the owner's own clicks; there is no timer, task or extra AI call. The page reads the open lines and the decisions of the last 90 days by index: only the owner's clicks add rows there, and a weekly plan replaces unanswered ones. The agents overview adds one indexed read of channels with the autopilot on.
+
 ### Workspace notification linking
 
 The settings page checks connection status only while a user-initiated link is valid and the page is visible. It checks every four seconds for the first minute and every fifteen seconds afterwards, stops on confirmation or expiry, and refreshes on return to the page. Each check reads one workspace; avatar downloads are cached for five minutes (failed lookups for twenty seconds). Idle pages and the other 100 channels do not trigger this work. There are no recurring server jobs, extra database writes, or retained photo records.
@@ -637,6 +641,17 @@ connected CRM-sync account (the CRM copy still works with the transport
 closed). At 1000 photo-less clients the backlog drains three per two minutes
 of actual use.
 
+### Client channel name from the invite page (task 9940)
+
+`TelegramInvitePageService` has no timer and uses no Telegram account. It runs
+once when a person adds an invite link that is not one of the workspace's own
+channels: one `GET https://t.me/+<code>` and, when the page has a real picture,
+one from Telegram's file hosts. Each takes at most five seconds and 256 KB,
+follows no redirect and is never retried. An answer, a failure too, is kept in
+process memory for ten minutes (200 invites), and a process sends at most twenty
+page requests a minute; above that the person types the name. The stored picture
+is a webp of at most 6 KB. Nothing is logged: the address is the invite.
+
 ### CRM conversation history deletion
 
 Deletion uses the connected Telegram account and runs only after explicit
@@ -804,3 +819,12 @@ production resource measurements are pending.
   CLI again for every request.
 - The CLI adds about 414 MB to the root image and runs outside the API heap.
 - Provider messages are classified and dropped: nothing from the CLI is logged.
+
+### Account valuation (10082)
+
+Only an explicit current account valuation with a missing or stale conversion
+path requests the EUR table. Cards and totals share one provider request per
+API process for three minutes, including failures and absent quotes. The fetch
+times out after 2.5 seconds. Only requested currencies are persisted, with
+overlapping writes shared by currency. No timer runs while idle.
+The shared table expires at UTC midnight. Quotes use the UTC day on which the provider request started.

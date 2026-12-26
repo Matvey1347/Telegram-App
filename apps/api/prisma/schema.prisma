@@ -1123,6 +1123,7 @@ model Workspace {
   telegramUserAccountIntegrations        TelegramUserAccountIntegration[]
   telegramChannelAdminLinks              TelegramChannelAdminLink[]
   telegramChannelSourceAccesses          TelegramChannelSourceAccess[]
+  telegramPlacementChannels              TelegramPlacementChannel[]
   telegramChannelDataSources             TelegramChannelDataSource[]
   telegramChannelStatsSnapshots          TelegramChannelStatsSnapshot[]
   telegramChannelAudienceSnapshots       TelegramChannelAudienceSnapshot[]
@@ -1220,6 +1221,7 @@ model Workspace {
   agentRuns AgentRun[]
   agentChanges AgentChange[]
   agentMessages AgentMessage[]
+  agentPlanItems AgentPlanItem[]
   aiUsageDays AiUsageDaily[]
 
   leadQualifications TelegramLeadQualification[]
@@ -2832,6 +2834,9 @@ model TelegramAdSale {
   reservedUntil              DateTime?
   idempotencyKey             String?
   financeSkipped             Boolean                @default(false)
+  /// «Оплата будет позже»: the account the money is expected on. A hint for the payment form, not a relation:
+  /// an archived or deleted account is simply not offered.
+  expectedAccountId          String?
   sourceTaskId               String?
   sourceAdvertiserActivityId String?
   createdByUserId            String?
@@ -3105,6 +3110,44 @@ model TelegramAdvertiserChannel {
   @@unique([workspaceId, advertiserId, telegramChatId])
   @@index([advertiserId, workspaceId])
   @@index([telegramChannelId])
+}
+
+/// A channel an account or bot of ours administers but which is not one of our
+/// channels: we only place ads that lead there. Never joined with TelegramChannel,
+/// so publishing, statistics and the dashboard cannot see it.
+model TelegramPlacementChannel {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  /// Bare channel id, without the -100 prefix.
+  telegramChatId String
+  title          String
+  username       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace Workspace                        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  accesses  TelegramPlacementChannelAccess[]
+
+  @@unique([workspaceId, telegramChatId])
+  @@unique([id, workspaceId])
+  @@index([telegramChatId])
+}
+
+/// Who of ours administers the channel; the row goes away with the rights.
+model TelegramPlacementChannelAccess {
+  id                   String             @id @default(cuid())
+  workspaceId          String
+  channelId            String
+  sourceId             String
+  sourceType           TelegramSourceType
+  canManageInviteLinks Boolean            @default(false)
+  checkedAt            DateTime
+
+  channel TelegramPlacementChannel @relation(fields: [channelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+
+  @@unique([channelId, sourceId, sourceType])
+  @@index([channelId, workspaceId])
+  @@index([workspaceId, sourceId, sourceType])
 }
 
 model TelegramAdvertiserContact {
@@ -7932,6 +7975,26 @@ model AgentMessage {
   createdAt DateTime @default(now())
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   @@index([workspaceId, agentKey, createdAt])
+}
+/// What the lead agent suggests and the owner decides. Nothing starts before the owner agrees.
+model AgentPlanItem {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  /// DECISION, THEORY
+  kind String @db.VarChar(16)
+  title String @db.VarChar(300)
+  reason String @db.VarChar(1000)
+  evidence Json?
+  /// What starts when the owner agrees (AgentProposal); null when a person does it.
+  command Json?
+  /// PROPOSED, ACCEPTED, REJECTED, DONE, REPLACED by the next weekly plan
+  status String @default("PROPOSED") @db.VarChar(16)
+  createdAt DateTime @default(now())
+  decidedAt DateTime?
+  decidedByUserId String?
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, agentKey, status, createdAt])
 }
 /// A change an agent made by itself: what it was, what it became, why, and how the check ended.
 model AgentChange {

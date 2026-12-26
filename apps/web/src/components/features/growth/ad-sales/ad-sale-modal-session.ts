@@ -18,6 +18,7 @@ import { advertiserContact as advertiserContactOf, canonicalTelegramUsername } f
 import type { AdSaleLeadPricing } from "./ad-sale-lead-fields";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
+import type { AdSaleClientLink } from "./ad-sale-client-link";
 import {
   hasMeaningfulAdSaleDraft,
   normalizeAdSaleModalDraft,
@@ -86,6 +87,7 @@ export function useAdSaleModalSession(
 ) {
   const [leads, setLeads] = useState(false);
   const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "", currency: "" });
+  const [clientLink, setClientLink] = useState<AdSaleClientLink | null>(null);
   const [externalSale, setExternalSale] = useState(false);
   const [externalChannelOwner, setExternalChannelOwner] = useState("");
   const [externalAmount, setExternalAmount] = useState("");
@@ -103,7 +105,13 @@ export function useAdSaleModalSession(
   const [sellerChosen, setSellerChosen] = useState(false);
   const [saleOrigin, setSaleOrigin] = useState<TelegramAdSaleOrigin>("DIRECT");
   const [financeSkipped, setFinanceSkipped] = useState(false);
+  const [paymentLater, setPaymentLater] = useState(false);
   const [accountId, setAccountId] = useState("");
+  /** The currency the chosen account was last seen with. */
+  const [seenAccount, setSeenAccount] = useState<{ id: string; currency: string } | null>(null);
+  const listedCurrency = accounts.find((account) => account.id === accountId)?.currency.toUpperCase();
+  if (listedCurrency && (seenAccount?.id !== accountId || seenAccount.currency !== listedCurrency)) setSeenAccount({ id: accountId, currency: listedCurrency });
+  const accountCurrency = listedCurrency ?? (accountId && seenAccount?.id === accountId ? seenAccount.currency : undefined);
   const [paymentDate, setPaymentDate] = useState(() => channelLocalDateKey(new Date(), workspaceTimezone));
   const [paymentTime, setPaymentTime] = useState(() => channelLocalTime(new Date(), workspaceTimezone));
   const [channelSelectionMode, setChannelSelectionMode] = useState<
@@ -173,6 +181,7 @@ export function useAdSaleModalSession(
       assignedMemberId: "",
       saleOrigin: "DIRECT",
       financeSkipped: false,
+      paymentLater: false,
       accountId: defaultAdSaleAccountId(accounts, ""),
       paymentDate: channelLocalDateKey(new Date(), workspaceTimezone),
       paymentTime: channelLocalTime(new Date(), workspaceTimezone),
@@ -236,6 +245,7 @@ export function useAdSaleModalSession(
       setCheckoutKey(draft.checkoutKey);
       setLeads(draft.leads ?? false);
       setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
+      setClientLink(draft.clientLink ?? null);
       setExternalSale(draft.externalSale ?? false);
       setExternalChannelOwner(draft.externalChannelOwner ?? "");
       setExternalAmount(draft.externalAmount ?? "");
@@ -252,19 +262,19 @@ export function useAdSaleModalSession(
       setSellerChosen(draft.sellerChosen ?? true);
       setSaleOrigin(draft.saleOrigin);
       setFinanceSkipped(draft.financeSkipped ?? false);
-      accountManuallySelectedRef.current = Boolean(draft.accountId);
+      setPaymentLater(draft.paymentLater ?? false);
+      // A sale paid later may have no account on purpose.
+      accountManuallySelectedRef.current = Boolean(draft.accountId) || draft.paymentLater === true;
       setAccountId(draft.accountId);
+      setSeenAccount(draft.accountCurrency ? { id: draft.accountId, currency: draft.accountCurrency } : null);
       setPaymentDate(paymentDay);
       setPaymentTime(paymentHour);
       setChannelSelectionMode(draft.channelSelectionMode);
       setSelectedNetworkId(draft.selectedNetworkId);
       setSelectedChannelIds(draft.selectedChannelIds);
       setPlacementDateRange(draft.placementDateRange);
-      setPlacementDates(
-        draft.placementDates?.length
-          ? draft.placementDates
-          : [draft.placementDateRange.from].filter(Boolean),
-      );
+      // Days that were all taken off stay so: putting one back would change the draft that is only looked at.
+      setPlacementDates(draft.placementDates ?? [draft.placementDateRange.from].filter(Boolean));
       setDayChosen(draft.dayChosen ?? true);
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
@@ -279,6 +289,7 @@ export function useAdSaleModalSession(
   const currentDraft = useMemo<AdSaleModalDraft>(
     () => ({
       leads, leadPrice: leadPricing.price, leadCount: leadPricing.count, leadCurrency: leadPricing.currency ?? "", externalSale, externalChannelOwner, externalAmount,
+      ...(clientLink ? { clientLink } : {}),
       advertiserTelegram,
       advertiserContact,
       selectedAdvertiserId,
@@ -286,6 +297,8 @@ export function useAdSaleModalSession(
       ...(trackSellerChoice ? { sellerChosen } : {}),
       saleOrigin,
       financeSkipped,
+      paymentLater,
+      ...(paymentLater && accountCurrency ? { accountCurrency } : {}),
       accountId, paymentDate, paymentTime,
       channelSelectionMode,
       selectedNetworkId,
@@ -304,8 +317,8 @@ export function useAdSaleModalSession(
     [
       savedDraftId,
       checkoutKey,
-      leads, leadPricing, externalSale, externalChannelOwner, externalAmount,
-      accountId, paymentDate, paymentTime,
+      leads, leadPricing, clientLink, externalSale, externalChannelOwner, externalAmount,
+      accountId, accountCurrency, paymentDate, paymentTime,
       advertiserContact,
       advertiserTelegram,
       assignedMemberId,
@@ -322,12 +335,18 @@ export function useAdSaleModalSession(
       postMode,
       saleOrigin,
       financeSkipped,
+      paymentLater,
       selectedAdvertiserId,
       selectedChannelIds,
       selectedNetworkId,
     ],
   );
   const background = useOptionalBackgroundModal();
+  const isMeaningfulDraft = (draft: AdSaleModalDraft) => hasMeaningfulAdSaleDraft(draft, openedDraft && {
+    ...openedDraft,
+    assignedMemberId: openedDraft.assignedMemberId || defaultSeller,
+    accountId: accountManuallySelectedRef.current ? openedDraft.accountId : draft.accountId,
+  });
   const drafts = useWorkspaceModalDrafts<AdSaleModalDraft>({
     namespace: "telegram-ad-sales:draft",
     // The website workspace owns this financial draft; an asynchronously
@@ -340,14 +359,8 @@ export function useAdSaleModalSession(
     createInitialValue: createInitialDraft,
     normalize: normalizeAdSaleModalDraft,
     onRestore: restoreDraft,
-    isMeaningful: (draft) => {
-      // The seller and the account that the window filled in are not answers, so they alone make no draft.
-      return hasMeaningfulAdSaleDraft(draft, openedDraft && {
-        ...openedDraft,
-        assignedMemberId: openedDraft.assignedMemberId || defaultSeller,
-        accountId: accountManuallySelectedRef.current ? openedDraft.accountId : draft.accountId,
-      });
-    },
+    isMeaningful: isMeaningfulDraft,
+    mergeStored: (form, stored) => !form.checkoutKey && stored.checkoutKey ? { ...form, checkoutKey: stored.checkoutKey } : form,
     previewFor: (draft) => ({
       title: draft.advertiserContact || "Unfinished Ad Sale draft",
       subtitle: draft.externalSale ? draft.externalChannelOwner || "External channels" : `${draft.selectedChannelIds.length || draft.placements.length} channels`,
@@ -366,7 +379,8 @@ export function useAdSaleModalSession(
   });
 
   useEffect(() => {
-    if (!open || accountManuallySelectedRef.current) return;
+    // The account of a sale paid later stays as it was on the screen: a list that comes late or changes is no answer.
+    if (!open || accountManuallySelectedRef.current || paymentLater) return;
     const preferredAccountId = defaultAdSaleAccountId(
       accounts,
       assignedMemberId,
@@ -374,10 +388,10 @@ export function useAdSaleModalSession(
     setAccountId((current) =>
       current === preferredAccountId ? current : preferredAccountId,
     );
-  }, [accounts, assignedMemberId, open]);
+  }, [accounts, assignedMemberId, open, paymentLater]);
 
   return {
-    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram,
     setAdvertiserTelegram,
     advertiserContact,
@@ -398,6 +412,9 @@ export function useAdSaleModalSession(
     setSaleOrigin,
     financeSkipped,
     setFinanceSkipped,
+    paymentLater,
+    setPaymentLater,
+    accountCurrency,
     accountId,
     setAccountId,
     accountManuallySelectedRef,
@@ -453,6 +470,14 @@ export function useAdSaleModalSession(
         setOpenedDraft(null);
         setSavedDraftId(undefined);
       }
+    },
+    isMeaningfulDraft,
+    storedDraftKey: (id: string) => drafts.storedDraft(id)?.form.checkoutKey,
+    /** The key the draft `id` was sent under, on the screen or not by now. */
+    setDraftKey: (id: string, key: string | undefined, emptySnapshot?: AdSaleModalDraft) => {
+      const sent = drafts.renameDraft(id, id, form => ({ ...form, checkoutKey: key }), form => form,
+        emptySnapshot ? form => hasMeaningfulAdSaleDraft(form, emptySnapshot) : undefined, Boolean(key));
+      if (sent?.onScreen) setCheckoutKey(key);
     },
     deleteDraft: drafts.deleteDraft,
     createNewDraft: drafts.createNewDraft,

@@ -8,8 +8,10 @@ import { accountsApi, authApi, currenciesApi, telegramAdSalesApi, telegramChanne
 import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
+import { adSaleCheckoutPayment } from "./ad-sale-checkout-payment";
 import { adFormatRequest } from "./ad-format-choice";
 import type { AdSaleModal } from "./ad-sale-modal";
+import { accountsLoader } from "./deal-expected-account";
 import type { AdSaleSeedSlot } from "./ad-sale-seed-slot";
 import { useAdSalesChannels } from "./use-ad-sales-channels";
 import { useCheckoutRefusal } from "./use-checkout-refusal";
@@ -45,7 +47,7 @@ export function useAdSaleWindowData(open: boolean, page: { channels?: boolean; n
     queryFn: telegramChannelNetworksApi.list,
     enabled: open || Boolean(page.networks),
   });
-  const { data: accounts = [] } = useQuery({
+  const accountsQuery = useQuery({
     queryKey: ["accounts"],
     queryFn: accountsApi.list,
     enabled: open || Boolean(page.details),
@@ -69,7 +71,7 @@ export function useAdSaleWindowData(open: boolean, page: { channels?: boolean; n
     settings, me, workspaceTimezone: me?.workspace.timezone || "Europe/Warsaw",
     channelsQuery, channels, saleableChannels, saleableChannelIds,
     networksQuery, saleableNetworks,
-    accounts: accounts as Account[], systemBot,
+    accounts: (accountsQuery.data ?? []) as Account[], loadAccounts: accountsLoader(accountsQuery), systemBot,
   };
 }
 
@@ -108,8 +110,7 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
         origin: payload.origin,
         settlementCurrency: payload.paymentCurrency,
         assignedMemberId: payload.assignedMemberId,
-        financeSkipped: payload.financeSkipped,
-        idempotencyKey: payload.financeSkipped ? idempotencyKey : undefined,
+        ...adSaleCheckoutPayment(payload, idempotencyKey),
         rejectReplay: payload.rejectReplay,
         priceAllocation: payload.priceAllocation,
         placements: payload.placements.map((placement) => ({
@@ -125,19 +126,12 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
           pricingMode: placement.pricingMode,
           currency: payload.paymentCurrency,
           manualPriceReason: placement.manualPriceReason,
+          advertiserLinkId: placement.advertiserLinkId,
+          promoId: placement.promoId,
           telegramPostId: placement.telegramPostId,
           managedPostDraft: placement.managedPostDraft,
           postPlan: placement.postPlan,
         })),
-        payment: payload.financeSkipped
-          ? undefined
-          : {
-              accountId: payload.accountId!,
-              amount: payload.paymentAmount!,
-              currency: payload.paymentCurrency,
-              paidAt: payload.paymentPaidAt!,
-              idempotencyKey,
-            },
       },
       () => undefined,
       workspaceId,
@@ -159,8 +153,8 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
       void invalidateTelegramAdSalesDerivedQueries(queryClient, {
         availability: reserved.placements.length > 0,
         analytics: true,
-        finance: !payload.financeSkipped,
-        recognition: !payload.financeSkipped,
+        finance: !payload.financeSkipped && !payload.paymentLater,
+        recognition: !payload.financeSkipped && !payload.paymentLater,
         managedPosts: reserved.placements.length > 0,
         channelSummaries: reserved.placements.length > 0,
         crmContacts: true,

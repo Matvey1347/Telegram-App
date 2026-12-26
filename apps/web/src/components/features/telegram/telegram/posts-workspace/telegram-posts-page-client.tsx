@@ -17,8 +17,10 @@ import { useQuery } from "@tanstack/react-query";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { telegramChannelsApi } from "@/lib/api";
 import { AppShell } from "@/components/layout/app-shell";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { LoadingState, EmptyState } from "@/components/ui/primitives";
 import { TelegramPostsHeaderWorkflows } from "@/components/features/telegram/telegram/telegram-posts-header-workflows";
+import { TelegramPostsViewNavigation } from "../telegram-posts-workspace-navigation";
 import {
   type TelegramPostsPageProps,
   type PostViewMode,
@@ -32,6 +34,7 @@ export function TelegramPostsPageClient({
   routePostView,
 }: TelegramPostsPageProps = {}) {
   const { t, ensureNamespaces, hasNamespaces } = useI18n();
+  const v2 = useIsV2();
   const workspaceTimezone = useWorkspaceTimezone();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -203,7 +206,14 @@ export function TelegramPostsPageClient({
         <EmptyState text={t("telegram.posts.autopilotReport.unavailable")} />
       ) : null}
       {autopilotRunId === null && !channels.isLoading && !channels.error && !availableChannels.length ? (
-        <EmptyState text={t("telegram.posts.noChannels")} />
+        <>
+          {v2 && <TelegramPostsViewNavigation
+            view={currentRoutePostView}
+            onViewChange={(postView) => router.push(buildTelegramPostsUrl({ postView }))}
+            labels={{ summary: t("navigation.sub.postSummary"), "ai-posting": "AI Posting", calendar: t("telegram.posts.tabs.calendar"), editor: t("telegram.posts.tabs.editor") }}
+          />}
+          <EmptyState text={t("telegram.posts.noChannels")} />
+        </>
       ) : null}
       {autopilotRunId === null && slotRejected ? (
         <EmptyState text={t("telegram.posts.slotChannelUnavailable")} />

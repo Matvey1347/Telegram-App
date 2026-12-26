@@ -39,7 +39,7 @@ export function LinkFields({ value, titleKey, onChange }: {
         onChange={(event) => onChange({ ...value, title: event.target.value })} />
       <Input value={value.url} maxLength={512} aria-label={t("crmClients.links.url")} placeholder="https://t.me/…"
         onChange={(event) => onChange({ ...value, url: event.target.value })} />
-      <DateInput value={value.addedOn} aria-label={t("crmClients.links.addedOn")} placeholder={t("crmClients.links.addedOn")}
+      <DateInput value={value.addedOn} aria-label={t("crmClients.links.addedOn")} triggerLabel={t("crmClients.links.pickDate")} placeholder={t("crmClients.links.addedOn")}
         onChange={(event) => onChange({ ...value, addedOn: event.target.value })} />
     </>
   );

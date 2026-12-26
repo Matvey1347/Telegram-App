@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { ExternalLink, FileText, Link2, Pencil, Send, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
@@ -113,7 +114,7 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
       <div className="min-w-0 text-[13px] text-neutral-500">
         <h3 className="text-[15px] font-[640] text-neutral-100 wrap-anywhere">{channelName}</h3>
         {stage !== "cancelled" && <p>{placementStateText(shown, now, locale === "ru")}</p>}
-        <StatusPill tone={stageTone[stage]} value={t(`dealCard.placements.${stage}`)} />
+        {stage !== "booked" && <StatusPill tone={stageTone[stage]} value={t(`dealCard.placements.${stage}`)} />}
       </div>
     </header>
     {part === "when" && <>
@@ -137,9 +138,9 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
     </div> : <StepHint>{t("dealCard.placement.formatFixed")}</StepHint>}
     </>}
     {part === "price" && <>
-    <StepField label={t("dealCard.placement.price", { currency })}
+    <StepField label={t("dealCard.placement.price", { currency: currencyLabel(currency) })}
       hint={Number(placement.recommendedPrice) > 0 && t("dealCard.placement.fullPrice", { amount: format(placement.recommendedPrice, placement.currency) })}>
-      <CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("dealCard.placement.price", { currency })} value={draft.agreedPrice}
+      <CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("dealCard.placement.price", { currency: currencyLabel(currency) })} value={draft.agreedPrice}
         onChange={(event) => props.onChange({ agreedPrice: event.target.value })} />
     </StepField>
     {paid && left !== null && left > 0 && <p className="mb-2.5 flex justify-between gap-3 text-[15px]">
