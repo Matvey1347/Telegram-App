@@ -291,6 +291,20 @@ integration('bot invite counters and owner snapshots', () => {
     expect(await db.telegramInviteLink.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({ joinedCount: 1, requestedCount: 0, requestedObserved: true });
   });
 
+  it('marks requests unconfirmed after a join when the link type is unknown', async () => {
+    const created = await db.telegramInviteLink.create({ data: { workspaceId, telegramChannelId: channelId, url, name: 'Test', creatorTelegramUserId: botId, createsJoinRequest: null, requestedCount: 3, requestedObserved: true, botEventsInitializedAt: new Date() } });
+    await service.record({ ...event(53, new Date()), kind: 'JOIN' });
+    expect(await db.telegramInviteLink.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({ requestedObserved: false });
+  });
+
+  it('keeps direct-link pending zero confirmed when a join overlaps the snapshot', async () => {
+    await db.telegramInviteLink.create({ data: { workspaceId, telegramChannelId: channelId, url, name: 'Test', creatorTelegramUserId: botId, createsJoinRequest: false } });
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    await service.record({ ...event(54, new Date(now)), kind: 'JOIN' });
+    const saved = await service.upsertSnapshot({ workspaceId, channelId, chatId, url, create: { workspaceId, telegramChannelId: channelId, url, name: 'Test', createsJoinRequest: false }, update: {}, requested: { value: 0, startedAt: new Date(now - 1000), finishedAt: new Date(now + 1000) } });
+    expect(saved.link).toMatchObject({ requestedCount: 0, requestedObserved: true });
+  });
+
   it('creates a link and applies an earlier event atomically only once', async () => {
     await service.record(event(3, new Date(Date.now() - 3_000)));
     const saved = await service.upsertSnapshot({

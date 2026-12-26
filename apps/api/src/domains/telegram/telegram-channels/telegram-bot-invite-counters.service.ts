@@ -255,7 +255,7 @@ export class TelegramBotInviteCountersService {
               joinedCount: joined,
               requestedCount: requested,
               ...(hasRequest ||
-              (link.createsJoinRequest && rows.some(
+              (link.createsJoinRequest !== false && rows.some(
                 (row) =>
                   laterJoin(row) ||
                   row.kind === 'JOIN' ||
@@ -380,8 +380,9 @@ export class TelegramBotInviteCountersService {
         },
         events,
       );
-      const ambiguous = (snapshot: Snapshot) =>
+      const ambiguous = (snapshot: Snapshot, requests = false) =>
         events.some((event) =>
+          (!requests || link.createsJoinRequest !== false || event.kind !== 'JOIN') &&
           this.inReadWindow(event, snapshot.startedAt, snapshot.finishedAt),
         );
       link = await tx.telegramInviteLink.update({
@@ -400,7 +401,7 @@ export class TelegramBotInviteCountersService {
                 requestedCount: rebased.requested,
                 requestedObservedAt: requested.finishedAt,
                 requestedReadStartedAt: requested.startedAt,
-                requestedObserved: !ambiguous(requested) && !rebased.hasRequest,
+                requestedObserved: !ambiguous(requested, true) && !rebased.hasRequest,
               }
             : {}),
           ...(!joined && params.joinedUnconfirmed
@@ -476,6 +477,7 @@ export class TelegramBotInviteCountersService {
         events,
       );
       const ambiguous = events.some((event) =>
+        (link.createsJoinRequest !== false || event.kind !== 'JOIN') &&
         this.inReadWindow(event, snapshot.startedAt, snapshot.finishedAt),
       );
       return tx.telegramInviteLink.update({

@@ -230,6 +230,16 @@ describe('TelegramSystemBotRuntimeService', () => {
     expect(api.setWebhook).toHaveBeenCalledTimes(3);
   });
 
+  it('retries missing update types after a normal webhook message arrives', async () => {
+    config.validatesWebhookSecret.mockReturnValue(true);
+    api.getWebhookInfo.mockResolvedValue({ url: config.webhookUrl, allowed_updates: ['message'] });
+    api.setWebhook.mockRejectedValueOnce(new Error('Telegram unavailable')).mockResolvedValueOnce(true);
+    await service.onModuleInit();
+    await service.handleWebhook('secret', {});
+    await expect(service.receivesUpdates()).resolves.toBe(true);
+    expect(api.setWebhook).toHaveBeenCalledTimes(2);
+  });
+
   it('has no Telegram side effects when an environment is not selected', async () => {
     config.environment = null;
     config.configured = false;

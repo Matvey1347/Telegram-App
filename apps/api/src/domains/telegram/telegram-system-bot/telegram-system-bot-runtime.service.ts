@@ -59,6 +59,7 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
   /** Set by the local long polling after each successful read, cleared when it stops. */
   polling = false;
   private webhookReady = false;
+  private webhookTypesPending = false;
 
   async onModuleInit() {
     if (telegramTransportDisabled()) {
@@ -136,9 +137,11 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
       const updatesMatch = Array.isArray(currentUpdates) &&
         currentUpdates.length === SYSTEM_BOT_ALLOWED_UPDATES.length &&
         SYSTEM_BOT_ALLOWED_UPDATES.every((type) => currentUpdates.includes(type));
+      this.webhookTypesPending = urlMatches && !updatesMatch;
       this.webhookReady =
         (urlMatches && updatesMatch) ||
         (await this.api.setWebhook(token, url, secret, SYSTEM_BOT_ALLOWED_UPDATES));
+      if (this.webhookReady) this.webhookTypesPending = false;
     } catch (error) {
       this.logger.error(
         `Telegram System Bot webhook setup failed: ${sanitizeOperationalError(error)}`,
@@ -183,7 +186,7 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     if (!this.config.configured) return { status: 'DISABLED' };
     if (!this.config.validatesWebhookSecret(secret))
       return { status: 'UNAUTHORIZED' };
-    this.webhookReady = true;
+    if (!this.webhookTypesPending) this.webhookReady = true;
     return this.processUpdate(update);
   }
 
