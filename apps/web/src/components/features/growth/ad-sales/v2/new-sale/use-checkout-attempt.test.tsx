@@ -121,18 +121,44 @@ it("keeps the key after the server refused other answers, until the seller says 
 });
 
 const published = (telegramPostId: string) => sale({ placements: [{ channelId: "c1", scheduledAt: at, telegramPostId }] });
-it("retries a saved deal with a newly selected post under the same key", async () => {
+it.each([undefined, "saved-1"])("retries a saved deal with a newly selected post under the same key (draft %s)", async (savedDraftId) => {
   let first = true;
   const send = sending(() => { if (first) { first = false; return lost(); } throw refusal(AD_SALE_SAVED_WITHOUT_THIS_POST); });
-  const result = mount(send);
+  const result = mount(send, ["draft-1"], savedDraftId);
   findCheckoutAttempt.mockResolvedValueOnce(none).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValue(found(false));
-  await refused(result, "The server did not answer", sale({ placements: [{ channelId: "c1", scheduledAt: at }] }));
-  await refused(result, "Refused", published("post-1"));
-  await refused(result, "Refused", published("post-1"));
+  const without = sale({ placements: [{ channelId: "c1", scheduledAt: at, telegramPostId: null, managedPostDraft: null, postPlan: "LATER" }] });
+  const selected = sale({ placements: [{ channelId: "c1", scheduledAt: at, telegramPostId: "post-1", managedPostDraft: null, postPlan: undefined }] });
+  await refused(result, "The server did not answer", without);
+  await refused(result, "Refused", selected);
+  await refused(result, "Refused", selected);
   expect(send).toHaveBeenCalledTimes(3);
   expect(send.mock.calls[1][0].rejectReplay).toBeUndefined();
   expect(new Set(keys).size).toBe(1);
   expect(result.current.recorded).toMatchObject([{ kind: "noPost", saleId: "sale-1" }]);
+});
+it("keeps retrying after the answer to the added-post retry is lost", async () => {
+  let count = 0;
+  const send = sending(() => { if (++count < 3) return lost(); throw refusal(AD_SALE_SAVED_WITHOUT_THIS_POST); });
+  const result = mount(send);
+  findCheckoutAttempt.mockResolvedValueOnce(none).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValue(found(false));
+  const without = sale({ placements: [{ channelId: "c1", scheduledAt: at, telegramPostId: null, managedPostDraft: null, postPlan: "LATER" }] });
+  const selected = sale({ placements: [{ channelId: "c1", scheduledAt: at, telegramPostId: "post-1", managedPostDraft: null, postPlan: undefined }] });
+  await refused(result, "The server did not answer", without);
+  await refused(result, "The server did not answer", selected);
+  await refused(result, "Refused", selected);
+  expect(new Set(keys).size).toBe(1);
+});
+it("does not claim a shared draft's deal as its own when a post retry succeeds", async () => {
+  let first = true;
+  const send = sending(() => { if (first) { first = false; return lost(); } return { sale: { id: "sale-1" } }; });
+  const result = mount(send, ["draft-1"], "saved-1");
+  findCheckoutAttempt.mockResolvedValueOnce(none).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValue(found(false));
+  const without = sale({ placements: [{ channelId: "c1", scheduledAt: at, telegramPostId: null, managedPostDraft: null, postPlan: "LATER" }] });
+  const selected = sale({ placements: [{ channelId: "c1", scheduledAt: at, telegramPostId: "post-1", managedPostDraft: null, postPlan: undefined }] });
+  await refused(result, "The server did not answer", without);
+  await refused(result, "already recorded with the earlier answers", selected);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect([pushToast.mock.calls, push.mock.calls]).toEqual([[], []]);
 });
 it.each([["inside the answer", refusal(AD_SALE_SAVED_WITHOUT_THIS_POST)], ["before it", new ApiStreamError("Refused", { status: 409, code: AD_SALE_SAVED_WITHOUT_THIS_POST })]])(
   "does not call the sale done when its deal has lost the post, refused %s", async (_, error) => {
