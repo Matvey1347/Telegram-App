@@ -63,7 +63,7 @@ describe("a leads creative", () => {
   it("is saved with the types picked from the list and written in", async () => {
     const user = userEvent.setup();
     const onSubmit = form({ defaultIsLeads: true });
-    await user.type(screen.getByPlaceholderText("Promo title"), "Залив");
+    await user.type(screen.getByRole("textbox", { name: "Internal title" }), "Залив");
     expect(save()).toBeDisabled();
     await user.click(await screen.findByRole("button", { name: "Кулинария" }));
     await user.type(screen.getByRole("textbox", { name: /new type/i }), "Спорт{Enter}");
@@ -79,7 +79,7 @@ describe("a leads creative", () => {
   it("leaves the other promos exactly as they were", async () => {
     const user = userEvent.setup();
     const onSubmit = form();
-    await user.type(screen.getByPlaceholderText("Promo title"), "Usual");
+    await user.type(screen.getByRole("textbox", { name: "Internal title" }), "Usual");
     await user.click(save());
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("isLeads");

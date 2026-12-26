@@ -16,7 +16,7 @@ describe("Money v2 account and category forms", () => {
     const wrap = (child: React.ReactNode) => <I18nProvider initialLocale={locale}><QueryClientProvider client={new QueryClient()}>{child}</QueryClientProvider></I18nProvider>;
     const { rerender } = render(wrap(<AccountModal v2 open currencies={["USD"]} onClose={vi.fn()} onSubmit={submit} />));
     for (const label of labels) expect(screen.getByText(label)).toBeInTheDocument();
-    fireEvent.change(document.querySelector('input[name="name"]')!, { target: { value: "Wallet" } });
+    fireEvent.change(screen.getByRole("textbox", { name: labels[1] }), { target: { value: "Wallet" } });
     fireEvent.click(screen.getByRole("button", { name: labels[6] }));
     await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ name: "Wallet", currency: "USD" }), expect.anything()));
     rerender(wrap(<AccountModal v2 open initial={account} currencies={["USD"]} onClose={vi.fn()} onSubmit={submit} />));
@@ -27,7 +27,7 @@ describe("Money v2 account and category forms", () => {
     fireEvent.click(screen.getByRole("button", { name: expense }));
     expect(screen.getByText(income)).toBeInTheDocument();
     fireEvent.click(screen.getAllByText(expense).at(-1)!);
-    fireEvent.change(document.querySelector('input[name="name"]')!, { target: { value: "Travel" } });
+    fireEvent.change(screen.getByRole("textbox", { name: labels[1] }), { target: { value: "Travel" } });
     fireEvent.click(screen.getByRole("button", { name: labels[6] }));
     await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ name: "Travel", type: "expense" }), expect.anything()));
     rerender(wrap(<CategoryModal v2 open initial={category} initialType="expense" onClose={vi.fn()} onSubmit={submit} />));
