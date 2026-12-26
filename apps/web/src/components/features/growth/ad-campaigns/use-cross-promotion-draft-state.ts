@@ -96,6 +96,8 @@ export function useCrossPromotionDraftState({
   const [time, setTime] = useState("10:00");
   /** A form started from nothing: its time is a placeholder until a person chooses one. Never true for anything saved. */
   const [timeOpen, setTimeOpen] = useState(false);
+  /** The same for the day; a day the window was opened with is already chosen. */
+  const [dayOpen, setDayOpen] = useState(false);
   const [publisherSettings, setPublisherSettings] = useState(emptySettings);
   const [partnerSettings, setPartnerSettings] = useState(emptySettings);
   const [outboundMode, setOutboundMode] = useState<"PROMO" | "CUSTOM">("PROMO");
@@ -117,7 +119,7 @@ export function useCrossPromotionDraftState({
     openedWith?: CrossPromotionModalDraft["openedWith"];
     filled: Partial<CrossPromotionDefaults>;
   }>({ filled: {} });
-  const exactSlot = Boolean(slot?.channelId);
+  const exactSlot = Boolean(slot?.channelId), fromSlot = Boolean(slot);
   const restoreDraft = useCallback(
     (
       draft: CrossPromotionModalDraft,
@@ -141,6 +143,7 @@ export function useCrossPromotionDraftState({
       setPartnerDate(draft.partnerDate ?? draft.date);
       setTime(draft.time);
       setTimeOpen(!stored && !exactSlot);
+      setDayOpen(!stored && !fromSlot);
       setPublisherSettings(draft.publisherSettings ?? emptySettings());
       setPartnerSettings(draft.partnerSettings ?? emptySettings());
       setOutboundMode(draft.outboundMode ?? "PROMO");
@@ -149,7 +152,7 @@ export function useCrossPromotionDraftState({
       setOpened(({ filled }) => ({ openedWith: draft.openedWith, filled }));
       setError("");
     },
-    [exactSlot],
+    [exactSlot, fromSlot],
   );
   useEffect(() => {
     if (!open || !initial) return;
@@ -457,6 +460,8 @@ export function useCrossPromotionDraftState({
     setTime,
     timeOpen: timeOpen && !initial,
     closeTime: () => setTimeOpen(false),
+    dayOpen: dayOpen && !initial,
+    closeDay: () => setDayOpen(false),
     publisherSettings,
     setPublisherSettings,
     partnerSettings,
