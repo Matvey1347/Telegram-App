@@ -1,8 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type {
-  TelegramAdvertiserChannel,
-  TelegramAdvertiserChannelInput,
+import {
+  CLIENT_CHANNEL_NAME_REQUIRED,
+  type TelegramAdvertiserChannel,
+  type TelegramAdvertiserChannelInput,
 } from '@telegram-system/shared';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -15,8 +20,10 @@ import {
   linkError,
   linkSelect,
   presentLink,
+  refuseSavedLink,
   saveLink,
 } from './telegram-advertiser-link-values';
+import { findOwnChannel } from './telegram-advertiser-own-channel';
 
 const channelSelect = {
   id: true,
@@ -58,6 +65,10 @@ function present(row: ChannelRow, now: Date) {
   return { channel, usage };
 }
 
+const taken = (error: unknown) =>
+  error instanceof Prisma.PrismaClientKnownRequestError &&
+  error.code === 'P2002';
+
 /** The channels a client advertises; the caller has already checked CRM access. */
 @Injectable()
 export class TelegramAdvertiserChannelsService {
@@ -87,20 +98,67 @@ export class TelegramAdvertiserChannelsService {
       .map(({ channel }) => channel);
   }
 
-  /** The channel and its first link are saved together or not at all. */
+  /**
+   * The channel and its first link are saved together or not at all. A link to a
+   * channel the client already has goes into that channel.
+   */
   async create(
     userId: string,
     advertiserId: string,
     input: TelegramAdvertiserChannelInput,
   ) {
     const client = await this.client(userId, advertiserId);
-    const title = channelTitle(input.title);
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        const { id } = await tx.telegramAdvertiserChannel.create({
-          data: { ...client, title, createdByUserId: userId },
-          select: { id: true },
-        });
+    await refuseSavedLink(this.prisma, client, input.url);
+    const typed =
+      input.title === undefined ? undefined : channelTitle(input.title);
+    const own = await findOwnChannel(
+      this.prisma,
+      client.workspaceId,
+      input.url,
+    );
+    const title = (typed ?? own?.title.trim())?.slice(0, 160);
+    if (!title)
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: CLIENT_CHANNEL_NAME_REQUIRED,
+        message: 'Channel name is required',
+      });
+    const known = {
+      photoUrl: own?.photoUrl,
+      telegramChatId: own?.telegramChatId,
+      telegramChannelId: own?.telegramChannelId,
+    };
+    const save = () =>
+      this.prisma.$transaction(async (tx) => {
+        const same = own
+          ? await tx.telegramAdvertiserChannel.findFirst({
+              where: {
+                ...client,
+                OR: [
+                  { telegramChannelId: own.telegramChannelId },
+                  ...(own.telegramChatId
+                    ? [{ telegramChatId: own.telegramChatId }]
+                    : []),
+                ],
+              },
+              select: { id: true },
+            })
+          : null;
+        const { id } = same
+          ? await tx.telegramAdvertiserChannel.update({
+              where: { id: same.id },
+              data: { ...known, archivedAt: null },
+              select: { id: true },
+            })
+          : await tx.telegramAdvertiserChannel.create({
+              data: {
+                ...client,
+                ...known,
+                title,
+                createdByUserId: userId,
+              },
+              select: { id: true },
+            });
         await saveLink(tx, client, userId, {
           channelId: id,
           url: input.url,
@@ -108,6 +166,12 @@ export class TelegramAdvertiserChannelsService {
           addedOn: input.addedOn,
         });
         return this.one(tx, client, id);
+      });
+    try {
+      return await save().catch((error: unknown) => {
+        // Another link to this chat has just made its channel: go into it.
+        if (own && taken(error)) return save();
+        throw error;
       });
     } catch (error) {
       throw linkError(error);
@@ -149,10 +213,11 @@ export class TelegramAdvertiserChannelsService {
     client: { workspaceId: string; advertiserId: string },
     id: string,
   ) {
-    const row = await db.telegramAdvertiserChannel.findFirstOrThrow({
+    const row = await db.telegramAdvertiserChannel.findFirst({
       where: { id, ...client },
       select: channelSelect,
     });
+    if (!row) throw new NotFoundException('Channel not found');
     return present(row, new Date()).channel;
   }
 

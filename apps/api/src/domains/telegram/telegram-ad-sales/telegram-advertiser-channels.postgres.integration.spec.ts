@@ -213,6 +213,96 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     ]);
   });
 
+  const ownChannel = (
+    telegramChatId: string | null,
+    urls: string[] = [],
+    workspace = workspaceId,
+  ) =>
+    db.telegramChannel.create({
+      data: {
+        workspaceId: workspace,
+        title: 'Our channel',
+        photoUrl: 'https://example.com/ours.png',
+        username: `own_${randomUUID().slice(0, 8)}`,
+        telegramChatId,
+        inviteLinks: {
+          create: urls.map((link) => ({
+            workspaceId: workspace,
+            url: link,
+            name: link,
+          })),
+        },
+      },
+    });
+
+  it("knows the workspace's own channel by its public name or an invite link", async () => {
+    const dima = await client();
+    const invite = randomUUID();
+    const own = await ownChannel('-100701', [`https://t.me/+${invite}`]);
+    const byName = await channels.create('user', dima, {
+      url: `https://t.me/${own.username!.toUpperCase()}`,
+    });
+    expect(byName).toMatchObject({
+      title: 'Our channel',
+      photoUrl: 'https://example.com/ours.png',
+      telegramChannelId: own.id,
+    });
+    // The second link leads to the same channel, archived or not.
+    await channels.setArchived('user', dima, byName.id, true);
+    const byInvite = await channels.create('user', dima, {
+      url: `t.me/joinchat/${invite}`,
+    });
+    expect(byInvite).toMatchObject({ id: byName.id, archivedAt: null });
+    expect(byInvite.links).toHaveLength(2);
+  });
+
+  it('asks for the name of any other channel and saves it as typed', async () => {
+    const dima = await client();
+    const invite = `t.me/+${randomUUID()}`;
+    const { id: other } = await db.workspace.create({
+      data: { name: `foreign-${randomUUID()}` },
+    });
+    try {
+      // Another workspace's channel is not ours to show.
+      await ownChannel('-100702', [`https://${invite}`], other);
+      await expect(
+        channels.create('user', dima, { url: invite }),
+      ).rejects.toMatchObject({ response: { code: 'CHANNEL_NAME_REQUIRED' } });
+      expect(await channels.list('user', dima)).toEqual([]);
+      expect(await add(dima, 'By hand', invite)).toMatchObject({
+        title: 'By hand',
+        photoUrl: null,
+        telegramChannelId: null,
+      });
+    } finally {
+      await db.workspace.delete({ where: { id: other } });
+    }
+  });
+
+  it('puts two links to one chat, added at the same moment, into one channel', async () => {
+    const dima = await client();
+    const invites = Array.from({ length: 4 }, () => `t.me/+${randomUUID()}`);
+    await ownChannel(
+      '-100703',
+      invites.map((link) => `https://${link}`),
+    );
+    const saved = await Promise.all(
+      invites.map((link) => channels.create('user', dima, { url: link })),
+    );
+    expect(new Set(saved.map((channel) => channel.id)).size).toBe(1);
+    const [channel, ...rest] = await channels.list('user', dima);
+    expect(rest).toEqual([]);
+    expect(channel.links).toHaveLength(4);
+  });
+
+  it('says a saved link is a duplicate before it asks for a name', async () => {
+    const dima = await client();
+    await add(dima, 'One', 't.me/+Known');
+    await expect(
+      channels.create('user', dima, { url: 't.me/joinchat/Known' }),
+    ).rejects.toThrow('This client already has this link');
+  });
+
   it('keeps a live link in use when its merged copy was in an archived channel', async () => {
     const source = await client();
     const target = await client();
@@ -314,4 +404,34 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
       }),
     ).resolves.toMatchObject({ channelName: 'Channel', url: 't.me/+E2' });
   });
+
+  it.each(['source', 'target'])(
+    'keeps a link out of use when the %s had it in an archived channel and the other archived the link',
+    async (side) => {
+      const source = await client();
+      const target = await client();
+      const [hidden, other] =
+        side === 'source' ? [source, target] : [target, source];
+      const paused = await add(hidden, 'Paused', 't.me/+Half');
+      await links.create('user', hidden, {
+        channelId: paused.id,
+        url: 't.me/+OnlyPaused',
+      });
+      await channels.setArchived('user', hidden, paused.id, true);
+      const live = await add(other, 'Live', 't.me/+Half');
+      await links.create('user', other, {
+        channelId: live.id,
+        url: 't.me/+Working',
+      });
+      await links.setArchived('user', other, live.links[0].id, true);
+      await merge(source, target);
+      const inUse = await links.list('user', target);
+      expect(inUse.map((link) => link.url)).toEqual(['t.me/+Working']);
+      const gone = await links.list('user', target, new Date(), true);
+      expect(gone.map((link) => link.url).sort()).toEqual([
+        't.me/+Half',
+        't.me/+OnlyPaused',
+      ]);
+    },
+  );
 });

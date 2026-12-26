@@ -109,6 +109,26 @@ export const linkError = (error: unknown) =>
     ? duplicateLink()
     : error;
 
+/** Stops a link that is already in a live channel before its name is asked for. */
+export async function refuseSavedLink(
+  db: Prisma.TransactionClient,
+  client: Client,
+  url: string,
+) {
+  const normalizedUrl = normalizeClientLink(url);
+  if (!normalizedUrl) throw new BadRequestException('This is not a link');
+  const saved = await db.telegramAdvertiserLink.findFirst({
+    where: {
+      ...client,
+      normalizedUrl,
+      archivedAt: null,
+      channel: { archivedAt: null },
+    },
+    select: { id: true },
+  });
+  if (saved) throw duplicateLink();
+}
+
 /**
  * Adds a link. One the client had before comes back with its history, and one
  * saved before channels moves into the channel it is now added to.

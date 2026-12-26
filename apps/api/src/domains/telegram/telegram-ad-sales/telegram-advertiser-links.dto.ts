@@ -19,7 +19,8 @@ export class UpdateTelegramAdvertiserLinkDto {
 }
 
 export class CreateTelegramAdvertiserChannelDto {
-  @IsString() @MaxLength(160) title!: string;
+  /** Needed unless the link leads to a channel of the workspace. */
+  @IsOptional() @IsString() @MaxLength(160) title?: string;
   /** The link the channel is added by becomes its first one. */
   @IsString() @MaxLength(512) url!: string;
   @IsOptional() @IsString() @MaxLength(160) linkName?: string | null;

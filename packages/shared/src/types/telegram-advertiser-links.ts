@@ -42,9 +42,13 @@ export type TelegramAdvertiserChannel = {
   links: TelegramAdvertiserLink[];
 };
 
+/** Sent as `code` of the 422 answer: the person has to name the channel. */
+export const CLIENT_CHANNEL_NAME_REQUIRED = "CHANNEL_NAME_REQUIRED";
+
 /** A channel is saved together with its first link. */
 export type TelegramAdvertiserChannelInput = {
-  title: string;
+  /** Needed unless the link leads to a channel of the workspace. */
+  title?: string;
   url: string;
   linkName?: string | null;
   addedOn?: string;
