@@ -219,12 +219,16 @@ export class TelegramSystemBotChannelAccessService {
       for (const channel of channels) {
         await this.notifyWorkspace(channel, newAccess.permissions);
       }
-    // Telegram tells of the change once. A failure here fails the update, and
-    // then Telegram delivers it again.
+    // Never fails the update: Telegram would deliver it again, and an old event
+    // would write over newer rights in our own channels, which publishing uses.
     await this.savePlacementAccess(
       update,
       newAccess,
       channels.map((channel) => channel.workspaceId),
+    ).catch((error) =>
+      this.logger.warn(
+        `Placement channel rights were not saved: ${sanitizeOperationalError(error)}`,
+      ),
     );
   }
 
