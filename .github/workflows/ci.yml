@@ -89,6 +89,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
+      - name: Temporarily reduce PostgreSQL service log noise for CI diagnosis
+        run: |
+          psql -h 127.0.0.1 -U postgres -d telegram_system_qa_ci -c "ALTER SYSTEM SET log_min_messages = 'panic'"
+          psql -h 127.0.0.1 -U postgres -d telegram_system_qa_ci -c 'SELECT pg_reload_conf()'
+        env:
+          PGPASSWORD: postgres
       - name: Create one-off ad-sales QA database
         # Name must start with ad_sales_qa_: the race suites refuse any other database.
         run: psql -h 127.0.0.1 -U postgres -d telegram_system_qa_ci -c 'CREATE DATABASE ad_sales_qa_ci'
