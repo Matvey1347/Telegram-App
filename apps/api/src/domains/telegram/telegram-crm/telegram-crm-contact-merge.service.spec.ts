@@ -84,6 +84,10 @@ describe('TelegramCrmContactMergeService', () => {
         telegramAdvertiserContact: { updateMany: moved() },
         telegramAdvertiserAutomationExecution: { updateMany: moved() },
         crossPromotionPlan: { updateMany: moved() },
+        telegramAdvertiserLink: {
+          findMany: jest.fn().mockResolvedValue([]),
+          updateMany: moved(),
+        },
         promo: { updateMany: moved() },
       };
       const prisma = {
@@ -120,6 +124,7 @@ describe('TelegramCrmContactMergeService', () => {
           tags: 2,
           internalAutomationExecutions: 1,
           crossPromotionPlans: 1,
+          links: 1,
           promos: 1,
         },
       });

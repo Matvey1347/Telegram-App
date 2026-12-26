@@ -29,3 +29,11 @@ describe("v2 chat list folders", () => {
     expect(onSelect).toHaveBeenCalledWith("VIP");
   });
 });
+
+it("offers «Заливы» only when the server counts it", () => {
+  const keys = (counts?: Record<string, number>) => crmInboxFolders("All", counts).map((folder) => folder.key);
+  expect(keys()).toContain("VIP");
+  expect(keys()).not.toContain("LEADS");
+  expect(keys({ VIP: 0 })).not.toContain("LEADS");
+  expect(keys({ VIP: 0, LEADS: 0 })).toContain("LEADS");
+});

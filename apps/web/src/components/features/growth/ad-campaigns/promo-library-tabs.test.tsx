@@ -1,6 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { writeRememberedTab } from "@/lib/remembered-tab-cookie";
 import { describe, expect, it, vi } from "vitest";
-import { promoLibraryFilter, PromoLibraryTabs } from "./promo-library-tabs";
+import { promoLibraryFilter, PromoLibraryTabs, usePromoLibraryTab } from "./promo-library-tabs";
+
+const design = vi.hoisted(() => ({ value: "classic" }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: design.value } }) }));
 
 describe("promo library", () => {
   it("keeps active, client and archived creatives separated before pagination", () => {
@@ -21,5 +25,14 @@ describe("promo library", () => {
     );
     fireEvent.click(screen.getByRole("tab", { name: "Client" }));
     expect(onChange).toHaveBeenCalledWith("client");
+  });
+
+  it("does not open a remembered «Заливы» tab in the classic design", () => {
+    writeRememberedTab("ads-promo-library", "w", "leads");
+    const tab = () => renderHook(() => usePromoLibraryTab("w")[0]).result.current;
+    design.value = "v2";
+    expect(tab()).toBe("leads");
+    design.value = "classic";
+    expect(tab()).toBe("active");
   });
 });

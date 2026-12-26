@@ -90,6 +90,12 @@ function withoutOwnTime(exits: Exits) {
   return open.filter(({ time }) => time === open[0].time);
 }
 
+/** Marks every own time before a change: later the first publication may be another one, and the difference would no longer show. */
+function withOwnTimes(exits: Exits): Publication[] {
+  const open = new Set(withoutOwnTime(exits).map(({ id }) => id));
+  return publications(exits).map((item) => open.has(item.id) ? item : { ...item, timeChosen: true });
+}
+
 /** The publications the common time speaks for: the ones without a time of their own, or all when none is left. */
 function timeFollowers(exits: Exits) {
   const open = withoutOwnTime(exits);
@@ -117,9 +123,8 @@ const times = (exits: Exits, settings: CrossPromotionPlacementSettingsValue, tim
 /** The common time moves every publication until a person sets its own, even if it is the same hour. */
 export function withTime(exits: Exits, time: string): Exits {
   const ids = new Set(timeFollowers(exits).map(({ id }) => id));
-  // The mark stays with the ones left alone: the common time may come to the same hour later.
-  return withPublications(exits, publications(exits).map((item) =>
-    ids.has(item.id) ? { ...item, time, settings: times(exits, item.settings, time) } : { ...item, timeChosen: true }));
+  return withPublications(exits, withOwnTimes(exits).map((item) =>
+    ids.has(item.id) ? { ...item, time, settings: times(exits, item.settings, time) } : item));
 }
 
 export function withFormat(exits: Exits, name: string, products: Products): Exits {
@@ -162,7 +167,7 @@ const exitTime = (item: AdditionalCrossPromotionPublisherPost) => first(item.set
 /** Changes one publication and nothing else. An unknown id, such as a removed one an upload was made for, changes nothing. */
 export function changePublication(exits: Exits, id: string, patch: { date?: string; time?: string; formatIds?: Record<string, string>; post?: TelegramSystemBotPostDraft }): Exits {
   const { date, time, formatIds, post } = patch;
-  return withPublications(exits, publications(exits).map((item) => item.id !== id ? item : {
+  return withPublications(exits, withOwnTimes(exits).map((item) => item.id !== id ? item : {
     ...item,
     ...(post && { post }),
     ...(date !== undefined && { date }),
@@ -178,7 +183,7 @@ export function changePublication(exits: Exits, id: string, patch: { date?: stri
 
 /** One channel of one publication goes its own way. */
 export function changeChannel(exits: Exits, id: string, channelId: string, key: "dates" | "times" | "formatIds", value: string): Exits {
-  return withPublications(exits, publications(exits).map((item) => item.id !== id ? item : {
+  return withPublications(exits, withOwnTimes(exits).map((item) => item.id !== id ? item : {
     ...item,
     ...(key === "times" && { timeChosen: true }),
     ...(key === "formatIds" && { formatChosen: true }),
@@ -188,7 +193,7 @@ export function changeChannel(exits: Exits, id: string, channelId: string, key: 
 
 /** The next publication takes the first place with its own id, day, time and post. The last one only loses its day. */
 export function removePublication(exits: Exits, id: string): Exits {
-  const rest = publications(exits).filter((item) => item.id !== id);
+  const rest = withOwnTimes(exits).filter((item) => item.id !== id);
   return rest.length ? withPublications(exits, rest) : withDay(exits, "");
 }
 

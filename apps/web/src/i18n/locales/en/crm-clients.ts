@@ -94,6 +94,7 @@ const crmClients = {
   "crmClients.status.moveFailed": "Could not change the client status",
   "crmClients.status.VIP": "VIP",
   "crmClients.status.VP": "Mutual promotion",
+  "crmClients.status.LEADS": "Lead deals",
   "crmClients.status.UNCLASSIFIED": "No status",
   "crmClients.status.INTERESTED": "In progress",
   "crmClients.status.CLOSED": "Declined to buy",
