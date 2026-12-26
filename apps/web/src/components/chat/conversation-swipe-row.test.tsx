@@ -35,6 +35,18 @@ describe("swipeable conversation row", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it("captures a left-button mouse drag from its starting element and prevents native drag", () => {
+    const { row } = setup();
+    const capture = vi.fn();
+    Object.defineProperty(row, "setPointerCapture", { value: capture });
+    pointer("pointerdown", row, 300, 0, "mouse");
+    expect(capture).toHaveBeenCalledWith(1);
+    expect(fireEvent.dragStart(row)).toBe(false);
+    pointer("pointermove", row, 170, 0, "mouse");
+    pointer("pointerup", row, 170, 0, "mouse");
+    expect(screen.getByRole("button", { name: "В архив" })).toBeVisible();
+  });
+
   it("allows vertical scrolling and pinch zoom from the row content", () => {
     const { row } = setup();
     expect(row.parentElement?.style.touchAction).toBe("pan-y pinch-zoom");
