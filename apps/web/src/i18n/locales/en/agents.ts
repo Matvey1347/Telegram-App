@@ -63,6 +63,13 @@ const agents = {
   "agents.planNote": "Nothing starts until you agree.",
   "agents.planFailed": "That did not work: the agent is off or already working, or the line has been decided. The plan is up to date again.",
   "agents.planAdd": "Add to the plan",
+  "agents.agentsTitle": "Agents",
+  "agents.autopilots": "Channels on autopilot",
+  "agents.noAutopilots": "No channel is on autopilot.",
+  "agents.last": "Last run",
+  "agents.lastNone": "not yet",
+  "agents.error": "Last run failed",
+  "agents.manual": "Run by hand",
 } as const;
 
 export default agents;

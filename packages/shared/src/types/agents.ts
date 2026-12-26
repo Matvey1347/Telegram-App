@@ -59,10 +59,21 @@ export type AgentView = {
   runs: AgentRunView[];
   changes: AgentChangeView[];
 };
+/** A channel that publishes by itself. */
+export type AutopilotView = {
+  channelId: string;
+  title: string;
+  running: boolean;
+  /** The last run did not work out. */
+  failed: boolean;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+};
 export type AgentsOverview = {
   canManage: boolean;
   stopped: boolean;
   agents: AgentView[];
+  autopilots: AutopilotView[];
 };
 /** What the lead agent offers to do. Nothing happens until the owner presses the button. */
 export type AgentProposal = {

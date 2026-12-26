@@ -18,6 +18,10 @@ processes from taking the same job; a busy admission also wakes the runner.
 
 Finished autopilot runs older than 90 days are deleted by the existing daily `operational_history.cleanup` task, not by the autopilot wake, so disabled channels are cleaned too. An idle pass is one indexed read; a full one deletes 500 runs per batch with their stages and notification deliveries (cascade). No new timer, task or publication-lane wait.
 
+### Lead agent plan (task 63)
+
+`AgentPlanItem` rows are written only together with a weekly report or an alarm (at most 7 lines from the model plus one per fallen channel) and by the owner's own clicks; there is no timer, task or extra AI call. The page reads the open lines and the decisions of the last 90 days by index: only the owner's clicks add rows there, and a weekly plan replaces unanswered ones. The agents overview adds one indexed read of channels with the autopilot on.
+
 ### Workspace notification linking
 
 The settings page checks connection status only while a user-initiated link is valid and the page is visible. It checks every four seconds for the first minute and every fifteen seconds afterwards, stops on confirmation or expiry, and refreshes on return to the page. Each check reads one workspace; avatar downloads are cached for five minutes (failed lookups for twenty seconds). Idle pages and the other 100 channels do not trigger this work. There are no recurring server jobs, extra database writes, or retained photo records.
