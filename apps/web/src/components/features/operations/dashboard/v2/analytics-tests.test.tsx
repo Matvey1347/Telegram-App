@@ -72,6 +72,34 @@ it("shows accepted, left, remaining, views and reactions by 24/48/72 hours", asy
   expect(screen.getByRole("row", { name: /Views 100 200 300/ })).toBeVisible();
 });
 
+it("shows the requests from cross-promotion even when the posts of the period are not found", async () => {
+  vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(
+    { channels: [], periodReport: { views: null, viewsReason: "no_posts", leads: 7, left: 2, currency: "USD" } } as unknown as DashboardPostcardEvidence);
+  show();
+  expect(await screen.findByText("Leads")).toBeVisible();
+  expect(screen.getByText("7")).toBeVisible();
+  expect(screen.getByText(/No data: no cross-promotion posts/)).toBeVisible();
+  expect(screen.queryByText(/Nothing to count yet/)).toBeNull();
+});
+
+it("shows views, requests and unsubscribes of cross-promotion together", async () => {
+  vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(
+    { channels: [], periodReport: { views: 130, viewsReason: null, leads: 7, left: 2, currency: "USD" } } as unknown as DashboardPostcardEvidence);
+  show();
+  expect(await screen.findByText("130")).toBeVisible();
+  expect(screen.getByText("7")).toBeVisible();
+  expect(screen.getByText("2")).toBeVisible();
+  expect(screen.queryByText(/Nothing to count yet/)).toBeNull();
+});
+
+it("says the views are a partial sum and does not price a view against partial views", async () => {
+  vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(
+    { channels: [], periodReport: { views: 20, viewsReason: null, viewsPostsCounted: 2, viewsPostsTotal: 3, leads: 7, left: 2, cost: 100, costPerView: null, currency: "USD" } } as unknown as DashboardPostcardEvidence);
+  show();
+  expect(await screen.findByText(/from 2 of 3 posts, 1 have no views/)).toBeVisible();
+  expect(screen.getAllByText(/views are not counted for every post/).length).toBe(2);
+});
+
 it("lists the figures once there are posts and explains the missing ones", async () => {
   vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(evidence(null, 1234));
   show();
