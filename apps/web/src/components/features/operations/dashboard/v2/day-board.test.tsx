@@ -442,13 +442,14 @@ describe("day board", () => {
     expect(screen.queryByRole("button", { name: /posts in one slot/ })).not.toBeInTheDocument();
   });
 
-  it("closes the menu of a place when its time comes", () => {
+  it("closes the expired place menu and still clears a later conflict", () => {
     vi.useFakeTimers();
+    const items = calendarItems({ placements: [], publications: [post("first", "12:01"), post("second", "12:01")] });
     const Live = () => {
       const [now, setNow] = useState(new Date(at("11:59")));
       const [refreshNow] = useState(() => () => setNow(new Date()));
       return <DayBoard onOpenSale={vi.fn()} calendar={{ now, refreshNow, timezone: "UTC", days: ["2026-12-22"], channels: [{ id: "city", title: "City" }],
-        postableChannels: [{ id: "city" }], items: [], slots: { city: [slot("12:00")] } } as unknown as DayCalendar} />;
+        postableChannels: [{ id: "city" }], items, slots: { city: [slot("12:00")] } } as unknown as DayCalendar} />;
     };
     vi.setSystemTime(new Date(at("11:59")));
     render(<Live />);
@@ -459,6 +460,9 @@ describe("day board", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("12:00 has already passed");
     expect(screen.getByRole("img", { name: "City, 12:00: the time has passed" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /posts in one slot/ })).toBeVisible();
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(screen.queryByRole("button", { name: /posts in one slot/ })).not.toBeInTheDocument();
   });
 
   // In Kyiv the clock goes back at 04:00 on October 25: 03:30 is both 00:30 and 01:30 UTC.

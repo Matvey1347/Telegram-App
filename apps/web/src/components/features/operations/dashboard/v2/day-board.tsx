@@ -67,8 +67,8 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
     }
     return next;
   }, [board, now]);
-  const nextWake = Math.min(nextConflictChange, placeOpen && place ? Date.parse(place.at) : Infinity);
-  useWakeAt(Number.isFinite(nextWake) ? nextWake : null, refreshNow);
+  useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
+  useWakeAt(Number.isFinite(nextConflictChange) ? nextConflictChange : null, refreshNow);
   const nowTime = channelLocalTime(now, timezone), today = channelLocalDateKey(now, timezone);
   const current = day === today ? board.labels.findLastIndex((time) => time <= nowTime) : 0;
   // A long day opens at the present, with the hour before it still in view, not at midnight.
