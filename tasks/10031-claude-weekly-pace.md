@@ -3,7 +3,7 @@ id: 10031
 title: "Claude: недельный темп расхода с резервом"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 0
 depends: []
 links: "https://github.com/Matvey1347/Telegram-App/issues/2514"

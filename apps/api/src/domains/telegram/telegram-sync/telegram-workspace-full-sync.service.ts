@@ -341,7 +341,7 @@ export class TelegramWorkspaceFullSyncService {
       })
       .catch(() => 'unknown');
     this.logger.warn(
-      `Channel sync incomplete for channel=${channelId}${unread === undefined ? '' : `, links not read=${unread}`}: ${reason.replace(/\S*(?:t\.me|telegram\.me|:\/\/)\S*/gi, '[link]')}`,
+      `Channel sync incomplete for channel=${channelId}${unread === undefined ? '' : `, links not read=${unread}`}: ${reason.replace(/\b(session|api[_-]?hash)\s*[=:]\s*[^\s,;]+/gi, '$1=[REDACTED]').replace(/\S*(?:t\.me|telegram\.me|:\/\/)\S*/gi, '[link]')}`,
     );
   }
 
