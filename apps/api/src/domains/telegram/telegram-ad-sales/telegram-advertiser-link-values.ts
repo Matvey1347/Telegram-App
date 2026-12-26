@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  CLIENT_LINK_USED,
   normalizeClientLink,
   type TelegramAdvertiserLink,
   type TelegramAdvertiserLinkInput,
@@ -184,4 +185,30 @@ export async function saveLink(
   });
   if (!count) throw duplicateLink();
   return before.id;
+}
+
+/**
+ * Deletes links no deal ever had. One used link keeps them all: deleting it
+ * would take the link off its placements. The links stay locked, so no deal
+ * takes one while it is being deleted.
+ */
+export async function deleteUnusedLinks(
+  tx: Prisma.TransactionClient,
+  where: Prisma.TelegramAdvertiserLinkWhereInput,
+) {
+  const found = await tx.telegramAdvertiserLink.findMany({
+    where,
+    select: { id: true },
+  });
+  const ids = found.map((link) => link.id);
+  if (!ids.length) return 0;
+  await tx.$queryRaw`SELECT "id" FROM "TelegramAdvertiserLink" WHERE "id" IN (${Prisma.join(ids)}) ORDER BY "id" FOR UPDATE`;
+  const used = await tx.telegramAdSalePlacement.count({
+    where: { advertiserLinkId: { in: ids } },
+  });
+  if (used) throw new ConflictException(CLIENT_LINK_USED);
+  const { count } = await tx.telegramAdvertiserLink.deleteMany({
+    where: { id: { in: ids } },
+  });
+  return count;
 }
