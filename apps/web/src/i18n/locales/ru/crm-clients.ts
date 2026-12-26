@@ -146,7 +146,7 @@ const crmClients = {
   "crmClients.info.saveError": "Не удалось сохранить изменения контакта.",
   "crmClients.info.owner": "Ответственный",
   "crmClients.info.username": "Имя пользователя Telegram",
-  "crmClients.info.usernamePlaceholder": "имя пользователя",
+  "crmClients.info.usernamePlaceholder": "ник",
   "crmClients.info.sync": "Синхронизировать",
   "crmClients.info.syncTitle": "Синхронизировать профиль из Telegram",
   "crmClients.info.phone": "Телефон",

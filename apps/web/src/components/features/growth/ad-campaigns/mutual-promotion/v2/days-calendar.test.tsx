@@ -67,9 +67,9 @@ it("closes with the one day own channels go out on", async () => {
   expect(screen.getByText("2030-01-11")).toBeInTheDocument();
 });
 
-it("names the other date picker in the interface language", () => {
-  render(<I18nProvider initialLocale="ru"><QueryClientProvider client={new QueryClient()}>
+it.each([["ru", "Выбрать другую дату"], ["en", "Select another date"]] as const)("names the other date picker in the interface language: %s", (locale, name) => {
+  render(<I18nProvider initialLocale={locale} preloadedCatalogs={{}}><QueryClientProvider client={new QueryClient()}>
     <When repeatable />
   </QueryClientProvider></I18nProvider>);
-  expect(screen.getByRole("button", { name: "Выбрать другую дату" })).toBeVisible();
+  expect(screen.getByRole("button", { name })).toBeVisible();
 });
