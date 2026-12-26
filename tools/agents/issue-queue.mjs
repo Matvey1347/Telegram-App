@@ -90,10 +90,11 @@ export function deployTargets(files) {
   const out = new Set();
   for (const f of files) {
     if (NOT_SHIPPED.test(f)) continue;
-    if (!/^(apps|packages|products)\//.test(f)) return ["api", "web", "groshly"];
-    if (/^(apps\/api|packages)\//.test(f)) out.add("api");
-    if (/^(apps\/web|packages)\//.test(f)) out.add("web");
-    if (/^(products\/finance|apps\/standalone\/finance)\//.test(f)) out.add("groshly");
+    if (/^packages\//.test(f)) out.add("api").add("web");
+    else if (/^apps\/api\//.test(f)) out.add("api");
+    else if (/^apps\/web\//.test(f)) out.add("web");
+    else if (/^(products\/finance|apps\/standalone\/finance)\//.test(f)) out.add("groshly");
+    else return ["api", "web", "groshly"];
   }
   return [...out];
 }

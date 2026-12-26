@@ -76,15 +76,21 @@ async function commentOnce(gh, n, key, body) {
   await gh.call(`/issues/${n}/comments`, { method: "POST", body: { body: `${body}\n\n${mark}` } });
 }
 
-// Issues whose executor has started leave `new`. The status is read again first: a
-// fast executor may already have set its own. One failure does not stop the others.
+// Issues whose executor has started leave `new`. An executor may set its own status at
+// any moment, so `new` is removed alone (404: it is already gone) and `in-progress`
+// gives way to any other status found afterwards. Returns the numbers to try again.
 export async function markStarted(gh, numbers, warn = console.error) {
+  const failed = [];
+  const remove = (n, status) => gh.call(`/issues/${n}/labels/${encodeURIComponent(`status:${status}`)}`, { method: "DELETE" });
   for (const n of numbers) {
     try {
-      const issue = await gh.call(`/issues/${n}`);
-      if (labelValue(issue, "status") === "new") await setStatus(gh, issue, "in-progress");
-    } catch (e) { warn(`issue ${n}: ${e.message}`); }
+      const statuses = async () => (await gh.call(`/issues/${n}`)).labels.map((l) => l.name ?? l).filter((l) => l.startsWith("status:"));
+      if ((await statuses()).includes("status:new")) await remove(n, "new").catch((e) => { if (e.status !== 404) throw e; });
+      if (!(await statuses()).length) await gh.call(`/issues/${n}/labels`, { method: "POST", body: { labels: ["status:in-progress"] } });
+      if ((await statuses()).length > 1) await remove(n, "in-progress").catch((e) => { if (e.status !== 404) throw e; });
+    } catch (e) { failed.push(n); warn(`issue ${n}: ${e.message}`); }
   }
+  return failed;
 }
 
 // The comment comes before the status, so a failure between them repeats the step.
@@ -136,12 +142,20 @@ async function reviewRounds(gh, prs) {
   return rounds;
 }
 
-export async function writeCost(gh, issue, prs, usage) {
-  const cost = costOf(usage.perTask?.[taskIdOf(issue)], usage.recent, await reviewRounds(gh, prs));
-  if (!cost) return null;
+// The sum is saved before the first write, so a repeat after a failure uses the same
+// sum in the comment, the label and the report.
+export async function writeCost(gh, issue, prs, usage, state, save = () => {}) {
+  let cost = state.costs[issue.number];
+  if (cost?.closedAt !== issue.closed_at) {
+    const fresh = costOf(usage.perTask?.[taskIdOf(issue)], usage.recent, await reviewRounds(gh, prs));
+    if (!fresh) return;
+    cost = state.costs[issue.number] = { ...fresh, closedAt: issue.closed_at, written: false };
+    save();
+  }
   await commentOnce(gh, issue.number, `cost:${issue.closed_at}`, costLine(cost));
   await gh.call(`/issues/${issue.number}/labels`, { method: "PUT", body: { labels: withLabel(issue, "cost", costLabel(cost)) } });
-  return { ...cost, closedAt: issue.closed_at };
+  cost.written = true;
+  save();
 }
 
 // Two passes save spend, the dispatcher and the Progress site; the later one is used.
@@ -164,7 +178,7 @@ export async function sync(gh, { dryRun = false } = {}) {
   if (!dryRun) write(QUEUE_FILE, tasks.filter((t) => t.issue).map((t) => t.id));
 
   const waiting = issues.filter((i) => i.state === "open" && ["merged", "on-localhost"].includes(labelValue(i, "status")));
-  const uncosted = issues.filter((i) => i.state === "closed" && i.state_reason !== "not_planned" && state.costs[i.number]?.closedAt !== i.closed_at && Date.now() - Date.parse(i.closed_at) < COST_TRY_MS);
+  const uncosted = issues.filter((i) => i.state === "closed" && i.state_reason !== "not_planned" && !(state.costs[i.number]?.written && state.costs[i.number].closedAt === i.closed_at) && Date.now() - Date.parse(i.closed_at) < COST_TRY_MS);
   const prs = waiting.length || uncosted.length ? await pullRequests(gh, new Set([...waiting, ...uncosted].map(taskIdOf))) : new Map();
   const contains = containsIn(waiting.length ? await runningVersions() : {});
   for (const issue of waiting) {
@@ -178,8 +192,7 @@ export async function sync(gh, { dryRun = false } = {}) {
   const usage = latestUsage();
   for (const issue of uncosted) {
     try {
-      const cost = await writeCost(gh, issue, prs.get(taskIdOf(issue))?.merged ?? [], usage);
-      if (cost) { state.costs[issue.number] = cost; save(); }
+      await writeCost(gh, issue, prs.get(taskIdOf(issue))?.merged ?? [], usage, state, save);
     } catch (e) { console.error(`issue ${issue.number}: ${e.message}`); }
   }
   for (const issue of toArchive(issues)) await gh.call(`/issues/${issue.number}/labels`, { method: "POST", body: { labels: ["archived"] } });

@@ -317,7 +317,14 @@ export function startedIssues({ tasks, threads, started }) {
 const SYNC_EVERY_MS = 10 * 60_000;
 async function afterPass({ queue, issuesApi, numbers, state }) {
   try {
-    await queue.markStarted(issuesApi, numbers);
+    // Kept in the state until written: the executor may finish before GitHub answers again.
+    const pending = [...new Set([...(state["issues:started"] ?? []), ...numbers])];
+    if (pending.length) {
+      state["issues:started"] = pending;
+      saveState(STATE, state);
+      state["issues:started"] = await queue.markStarted(issuesApi, pending);
+      saveState(STATE, state);
+    }
     if (Date.now() - (state["issues:sync"] ?? 0) < SYNC_EVERY_MS) return;
     await queue.sync(issuesApi);
     state["issues:sync"] = Date.now();
