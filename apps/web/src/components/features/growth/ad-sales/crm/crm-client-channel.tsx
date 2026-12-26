@@ -8,6 +8,7 @@ import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { ChannelChoice } from "./crm-client-channel-choice";
+import { ClientChannelPrice } from "./crm-client-channel-price";
 import { AddLinkForm, LinkError, LinkRow, LinkUsage, RowButton } from "./crm-client-link-row";
 import { failureOf, nameNeeded, useClientChange, useLinkText } from "./crm-client-link-text";
 
@@ -127,6 +128,7 @@ export function ClientChannelCard({ channel, canEdit, archived }: { channel: Tel
         ) : null}
       </div>
       <LinkError errorKey={change.errorKey} />
+      <ClientChannelPrice channel={channel} canEdit={canEdit && !archived} />
       {canEdit && !archived ? <ChannelChoice channel={channel} /> : null}
       {channel.links.length ? (
         <ul className="space-y-2 border-t border-neutral-800 pt-2">

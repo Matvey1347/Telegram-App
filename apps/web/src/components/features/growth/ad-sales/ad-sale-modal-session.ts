@@ -244,7 +244,8 @@ export function useAdSaleModalSession(
       setDefaultSeller("");
       setCheckoutKey(draft.checkoutKey);
       setLeads(draft.leads ?? false);
-      setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
+      setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "", source: draft.leadPriceSource,
+        sourceAdvertiserId: draft.leadPriceSource === "channel" ? draft.leadPriceAdvertiserId ?? draft.selectedAdvertiserId : undefined });
       setClientLink(draft.clientLink ?? null);
       setExternalSale(draft.externalSale ?? false);
       setExternalChannelOwner(draft.externalChannelOwner ?? "");
@@ -288,7 +289,8 @@ export function useAdSaleModalSession(
 
   const currentDraft = useMemo<AdSaleModalDraft>(
     () => ({
-      leads, leadPrice: leadPricing.price, leadCount: leadPricing.count, leadCurrency: leadPricing.currency ?? "", externalSale, externalChannelOwner, externalAmount,
+      leads, leadPrice: leadPricing.price, leadCount: leadPricing.count, leadCurrency: leadPricing.currency ?? "", ...(leadPricing.source ? { leadPriceSource: leadPricing.source } : {}),
+      ...(leadPricing.source === "channel" ? { leadPriceAdvertiserId: leadPricing.sourceAdvertiserId } : {}), externalSale, externalChannelOwner, externalAmount,
       ...(clientLink ? { clientLink } : {}),
       advertiserTelegram,
       advertiserContact,
