@@ -114,6 +114,21 @@ it("keeps a price typed while the last-price request is pending", async () => {
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("30"));
 });
 
+it("clears an automatic last price while the new currency's price is loading", async () => {
+  const prices: ClientChannelPrice[] = [];
+  const load = vi.fn((_client: string, currency: string) => currency === "UAH" ? Promise.resolve({ unitPrice: "10" }) : new Promise<{ unitPrice: string | null }>(() => undefined));
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "" });
+    const [currency, setCurrency] = useState("UAH");
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: currency, selectedAdvertiserId: "client", advertiserContact: "" } as unknown as NewSale;
+    return <><button onClick={() => setCurrency("EUR")}>EUR</button><ChannelLead sale={sale} channelPrices={prices} load={load} /></>;
+  }
+  renderWithI18n(<Form />);
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("10"));
+  fireEvent.click(screen.getByText("EUR"));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue(""));
+});
+
 it("asks to enter the price of an older draft without a currency again, before and after a change of channels", () => {
   renderWithI18n(<Lead start={{ price: "50", count: "20" }} />);
   expect(problem()).toBe("newSale.problem.leadCurrencyUnknown");

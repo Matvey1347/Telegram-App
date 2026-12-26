@@ -93,7 +93,7 @@ export function useChannelLeadPrice({ sale, channelPrices, selectedClientChannel
   useEffect(() => {
     if (!enabled || !allowAuto) return;
     setLeadPricing(previous => {
-      if (previous.source === "channel" && previous.sourceAdvertiserId !== undefined && previous.sourceAdvertiserId !== selectedAdvertiserId)
+      if (previous.source === "channel" && ((previous.sourceAdvertiserId !== undefined && previous.sourceAdvertiserId !== selectedAdvertiserId) || (previous.currency && previous.currency !== currency)))
         return { ...previous, price: "", currency: "", sourceAdvertiserId: selectedAdvertiserId };
       return previous;
     });
