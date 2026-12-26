@@ -400,7 +400,9 @@ function createService() {
       .mockResolvedValue({ id: 'advertise-group-1' }),
     addPostsToGroup: jest.fn(),
   };
-  const mtprotoClient: any = { deletePublishedMessages: jest.fn() };
+  const mtprotoClient: any = {
+    deletePublishedMessages: jest.fn(({ messageIds }) => Promise.resolve(messageIds)),
+  };
   const sourceAccessService: any = { sourcesForChannel: jest.fn() };
   const encryptionService: any = { decrypt: jest.fn() };
   const telegramChannelAccessService: any = {
@@ -548,6 +550,35 @@ describe('TelegramAdSalesService', () => {
         status: TelegramAdvertiserStatus.ACTIVE,
       }),
     );
+  });
+
+  it('limits CRM defaults to LEADS and searches all CRM statuses when no filter is given', async () => {
+    const { service, prisma } = createService();
+    prisma.telegramAdvertiser.findMany.mockResolvedValue([]);
+
+    await service.advertiserSearch(
+      'user-1',
+      { q: '', limit: 20, manualSalesStatus: 'LEADS' },
+      'member-1',
+    );
+    expect(prisma.telegramAdvertiser.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: expect.any(String),
+          archivedAt: null,
+          ownerMemberId: 'member-1',
+          manualSalesStatus: 'LEADS',
+        }),
+        take: 20,
+      }),
+    );
+
+    await service.advertiserSearch('user-1', { q: 'VIP', limit: 20 });
+    const [search] = prisma.telegramAdvertiser.findMany.mock.lastCall!;
+    expect(search.where).not.toHaveProperty('manualSalesStatus');
+    expect(search.where.OR).toContainEqual({
+      displayName: { contains: 'VIP', mode: 'insensitive' },
+    });
   });
 
   it('hydrates sale-list metrics from the managed post Telegram message', async () => {
@@ -1513,7 +1544,7 @@ describe('TelegramAdSalesService', () => {
     jest
       .spyOn(service as any, 'deletePublishedPlacement')
       .mockRejectedValue(new Error('Telegram unavailable'));
-    prisma.telegramAdSalePlacement.update.mockResolvedValue({});
+    prisma.telegramAdSalePlacement.updateMany.mockResolvedValue({ count: 1 });
     const wake = jest.fn();
     scheduledTaskWakeNotifier.on('changed', wake);
     try {
@@ -1525,8 +1556,11 @@ describe('TelegramAdSalesService', () => {
       scheduledTaskWakeNotifier.off('changed', wake);
     }
 
-    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith({
-      where: { id: 'placement-1' },
+    expect(prisma.telegramAdSalePlacement.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: 'placement-1',
+        workspaceId: 'ws-1',
+      }),
       data: {
         lastDeletionAttemptAt: new Date('2026-08-19T10:00:00.000Z'),
         lastDeletionError: 'Telegram unavailable',
@@ -1561,6 +1595,7 @@ describe('TelegramAdSalesService', () => {
 
     expect(remove).toHaveBeenCalledWith('ws-1', 'placement-1', {
       notifyScheduler: false,
+      dueAt: new Date('2026-08-28T08:31:00.000Z'),
     });
   });
 
@@ -1856,6 +1891,7 @@ describe('TelegramAdSalesService', () => {
     await (service as any).deletePublishedPlacement('ws-1', 'placement-1');
 
     expect(mtprotoClient.deletePublishedMessages).toHaveBeenCalledWith({
+      keep: expect.any(Function),
       apiId: 123,
       apiHash: 'decrypted-api-hash',
       session: 'decrypted-session',

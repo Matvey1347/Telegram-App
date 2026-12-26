@@ -19,17 +19,31 @@ const user = {
   profile: { locale: "en", defaultCurrency: "UAH", timezone: "Europe/Warsaw" },
 } as never;
 
-function renderModal(onClose = vi.fn()) {
+function renderModal(onClose = vi.fn(), selectedUser = user) {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <UserSupportModal botId="b1" user={user} onClose={onClose} />
+      <UserSupportModal botId="b1" user={selectedUser} onClose={onClose} />
     </QueryClientProvider>,
   );
   return onClose;
 }
 
 describe("Finance user support modal save UX", () => {
+  it("shows a lifetime gift and prevents another gift", async () => {
+    renderModal(vi.fn(), { ...user as object, lifetimeGift: { status: "ACTIVE", source: "GIFT", currentPeriodEnd: null, plan: { name: "Ultimate" } } } as never);
+    expect(await screen.findByText(/Ultimate.*lifetime gift/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Gift access" })).toBeDisabled();
+  });
+  it("explains a lifetime gift found after the modal opened", async () => {
+    vi.mocked(botBillingApi.grant).mockRejectedValueOnce({ response: { data: { code: "LIFETIME_GIFT_EXISTS" } } });
+    renderModal();
+    fireEvent.click(await screen.findByText("Select plan"));
+    fireEvent.click(await screen.findByRole("option", { name: "Pro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gift access" }));
+    expect(await screen.findByText(/already has an active lifetime gift/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Gift access" })).toBeDisabled();
+  });
   beforeEach(() => {
     vi.mocked(botBillingApi.plans).mockResolvedValue([{ id: "p1", name: "Pro", isActive: true }] as never);
     vi.mocked(botBillingApi.updateUserProfile).mockReset();

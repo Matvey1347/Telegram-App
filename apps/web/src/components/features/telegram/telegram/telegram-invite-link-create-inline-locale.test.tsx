@@ -45,3 +45,9 @@ it("stays English in the classic design", async () => {
   expect(await screen.findByText("No connected MTProto account can manage invite links for this channel.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
 });
+
+it("explains missing Nexeloq permissions in Russian", async () => {
+  vi.mocked(telegramChannelsApi.inviteLinkAccounts).mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", avatarUrl: null, canCreate: false, unavailableCode: "permission", unavailableReason: "Give Nexeloq permission" }]);
+  mount("ru");
+  expect(await screen.findByText(/Разрешите боту Nexeloq добавлять участников в канале/)).toBeVisible();
+});

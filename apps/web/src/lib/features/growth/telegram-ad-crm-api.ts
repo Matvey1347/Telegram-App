@@ -1,10 +1,12 @@
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type {
+  CrmManualSalesStatus,
   TelegramAdCrmAdvertiserListItem,
   TelegramAdvertiser,
   TelegramAdvertiserLeadPrice,
   TelegramAdvertiserChannel,
   TelegramAdvertiserChannelInput,
+  TelegramPlacementChannelOption,
   TelegramAdvertiserLink,
   TelegramAdvertiserLinkInput,
   TelegramAdvertiserActivity,
@@ -57,7 +59,7 @@ export function createTelegramAdCrmApi(
         "/telegram-ad-sales/advertisers",
         params,
       ),
-    searchAdvertisers: async (params: { q: string; limit?: number }, workspaceId?: string) =>
+    searchAdvertisers: async (params: { q: string; limit?: number; manualSalesStatus?: CrmManualSalesStatus }, workspaceId?: string) =>
       (
         await api.get<TelegramAdvertiser[]>(
           "/telegram-ad-sales/advertisers/search",
@@ -151,6 +153,12 @@ export function createTelegramAdCrmApi(
       (await api.post<TelegramAdvertiserChannel>(advertiserChannels(id), payload, silentFeedbackConfig)).data,
     renameAdvertiserChannel: async (id: string, channelId: string, title: string) =>
       (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}`, { title })).data,
+    setAdvertiserChannelLeadPrice: async (id: string, channelId: string, price: string | null, currency: string | null) =>
+      (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/lead-price`, { price, currency })).data,
+    listAdvertiserChannelOptions: async (id: string) =>
+      (await api.get<TelegramPlacementChannelOption[]>(`${advertiserChannels(id)}/options`)).data,
+    chooseAdvertiserChannel: async (id: string, channelId: string, placementChannelId: string | null) =>
+      (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/telegram-channel`, { placementChannelId }, silentFeedbackConfig)).data,
     archiveAdvertiserChannel: async (id: string, channelId: string) =>
       (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/archive`)).data,
     restoreAdvertiserChannel: async (id: string, channelId: string) =>

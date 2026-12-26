@@ -32,6 +32,8 @@ import type { TranslationKey } from "@/i18n/catalog";
 
 const searchClients = (query: string) =>
   telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 });
+const loadLeadClients = () =>
+  telegramAdSalesApi.searchAdvertisers({ q: "", limit: 20, manualSalesStatus: "LEADS" });
 import { PromoLinkReplace } from "./promo-link-replace";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
 import { PromoLeadTypesField } from "./promo-lead-types-field";
@@ -105,8 +107,9 @@ export function PromoFormView(props: {
       titleIcon={featureModalIcon("promo")}
       size="xl"
       loading={Boolean(p.saving) || p.sendStatus === "working"}
-      drafts={p.initial ? [] : p.pendingDrafts}
-      draftTitleFor={(draft) => draft.title.trim() || "Unfinished promo"}
+      drafts={p.initial ? [] : p.pendingDrafts.map((draft) => v2 && draft.preview?.title === "Untitled promo" ? { ...draft, preview: { ...draft.preview, title: tr("ads.unfinished_promo", "Unfinished promo") } } : draft)}
+      draftPickerRu={v2 && i18n?.locale === "ru"}
+      draftTitleFor={(draft) => draft.title.trim() || tr("ads.unfinished_promo", "Unfinished promo")}
       onContinueDraft={p.onContinueDraft}
       onDeleteDraft={p.onDeleteDraft}
       onCreateDraft={p.onCreateDraft}
@@ -144,7 +147,7 @@ export function PromoFormView(props: {
         ) : null}
         {!p.botAds ? (
           <>
-            <div className="grid gap-3">
+            <div className={leads ? "grid grid-cols-2 items-start gap-3" : "grid gap-3"}>
               {v2 && (p.isClient || p.isLeads) ? (
                 <FormField
                   label={
@@ -156,6 +159,7 @@ export function PromoFormView(props: {
                   <CrmClientField
                     existingOnly={{
                       emptyLabel: tr("ads.promo_no_client", "No client"),
+                      loadDefaultClients: p.isLeads ? loadLeadClients : undefined,
                       searchPlaceholder: tr(
                         "ads.promo_client_search",
                         "Search clients",
@@ -217,7 +221,6 @@ export function PromoFormView(props: {
                 <PromoLeadTypesField
                   value={p.leadTypes}
                   onChange={p.onLeadTypesChange}
-                  pinned={Boolean(p.client)}
                 />
               ) : null}
             </div>
@@ -329,10 +332,10 @@ export function PromoFormView(props: {
               >
                 <Send size={15} />{" "}
                 {p.sendStatus === "working"
-                  ? "Sending…"
+                  ? `${tr("ads.post_sending", "Sending")}…`
                   : p.sendStatus === "done"
-                    ? "✅ Sent to bot"
-                    : "Send promo to bot"}
+                    ? tr("ads.post_sent", "✅ Sent to bot")
+                    : tr("ads.post_send_promo", "Send promo to bot")}
               </Button>
             </div>
           </div>
@@ -341,7 +344,7 @@ export function PromoFormView(props: {
         <fieldset disabled={p.sendStatus === "working"} className="contents">
           <div className="flex justify-end gap-2">
             <Button variant="secondary" type="button" onClick={p.onClose}>
-              Cancel
+              {tr("common.cancel", "Cancel")}
             </Button>
             <Button
               type="button"
@@ -349,7 +352,7 @@ export function PromoFormView(props: {
               disabled={!p.titleValue.trim() || unaddressed}
               onClick={p.onSubmit}
             >
-              {p.initial ? "Save promo" : "Create promo"}
+              {p.initial ? tr("ads.save_promo", "Save promo") : tr("ads.create_promo", "Create promo")}
             </Button>
           </div>
         </fieldset>

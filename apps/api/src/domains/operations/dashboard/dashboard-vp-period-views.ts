@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { readCrossPromotionPosts } from './dashboard-vp-plan-posts';
 
 // Match the existing dashboard evidence freshness window.
 const TOLERANCE = 48 * 60 * 60 * 1000;
@@ -11,7 +12,65 @@ type Snapshot = {
   viewsCount: number | null;
 };
 
+type Post = {
+  publishedAt: Date;
+  end: Date;
+  deleted: boolean;
+  /** Published, but its Telegram post is unknown: only part of the total. */
+  missing?: boolean;
+  /** Channels of the request this post advertised. */
+  advertised: Set<string>;
+};
+export type VpViewsReport = {
+  views: number | null;
+  estimated: boolean;
+  estimatedAgeHours: number | null;
+  postsCounted: number | null;
+  postsTotal: number | null;
+  reason: string | null;
+};
+
+const missing = (reason: string): VpViewsReport => ({
+  views: null,
+  estimated: false,
+  estimatedAgeHours: null,
+  postsCounted: null,
+  postsTotal: null,
+  reason,
+});
+
+/** VP views of the period over all the channels; each post counts once. */
 export async function readVpPeriodViews(
+  ...args: Parameters<typeof readFacts>
+): Promise<VpViewsReport> {
+  const { posts, snapshots } = await readFacts(...args);
+  const [, , , from, , now] = args;
+  return sumViews(posts, snapshots, from, now);
+}
+
+/**
+ * The same report for every channel, over the posts that advertised it. The
+ * number of queries does not depend on the number of channels.
+ */
+export async function readVpViewsByChannel(
+  ...args: Parameters<typeof readFacts>
+): Promise<Map<string, VpViewsReport>> {
+  const { posts, snapshots } = await readFacts(...args);
+  const [, , channelIds, from, , now] = args;
+  return new Map(
+    channelIds.map((id) => [
+      id,
+      sumViews(
+        new Map([...posts].filter(([, post]) => post.advertised.has(id))),
+        snapshots,
+        from,
+        now,
+      ),
+    ]),
+  );
+}
+
+async function readFacts(
   prisma: PrismaService,
   workspaceId: string,
   channelIds: string[],
@@ -19,13 +78,10 @@ export async function readVpPeriodViews(
   to: Date,
   now: Date,
 ) {
-  const missing = (reason: string) => ({
-    views: null,
-    estimated: false,
-    estimatedAgeHours: null,
-    reason,
-  });
-  if (!channelIds.length || from > to) return missing('no_posts');
+  const posts = new Map<string, Post>();
+  const byPost = new Map<string, Snapshot[]>();
+  const facts = { posts, snapshots: byPost };
+  if (!channelIds.length || from > to) return facts;
   const deliveries = await prisma.mutualPromotionPostDelivery.findMany({
     where: {
       workspaceId,
@@ -44,7 +100,9 @@ export async function readVpPeriodViews(
       publishedAt: true,
       deletedAt: true,
       telegramChannelId: true,
-      managedPost: { select: { telegramPost: { select: { id: true } } } },
+      managedPost: {
+        select: { id: true, telegramPost: { select: { id: true } } },
+      },
       folderPost: {
         select: {
           folder: {
@@ -59,32 +117,73 @@ export async function readVpPeriodViews(
       },
     },
   });
-  const posts = new Map<
-    string,
-    { publishedAt: Date; end: Date; deleted: boolean }
-  >();
-  for (const delivery of deliveries) {
-    if (
-      !delivery.folderPost.folder.participants.some(
-        ({ telegramChannelId }) =>
-          channelIds.includes(telegramChannelId) &&
-          telegramChannelId !== delivery.telegramChannelId,
-      )
-    )
+  // One post can be known to several folders and plans: it stays one post that
+  // advertised all of their channels.
+  const add = (id: string, post: Post) => {
+    const known = posts.get(id);
+    if (!known) posts.set(id, post);
+    else post.advertised.forEach((channel) => known.advertised.add(channel));
+  };
+  // A published post without a Telegram post is one more post with no data:
+  // it goes into the total, never into the counted sum.
+  const addUnavailable = (key: string, advertised: Set<string>) =>
+    add(`missing:${key}`, {
+      publishedAt: from,
+      end: to,
+      deleted: false,
+      missing: true,
+      advertised,
+    });
+  for (const [index, delivery] of deliveries.entries()) {
+    const advertised = new Set(
+      delivery.folderPost.folder.participants
+        .map(({ telegramChannelId }) => telegramChannelId)
+        .filter(
+          (id) => channelIds.includes(id) && id !== delivery.telegramChannelId,
+        ),
+    );
+    if (!advertised.size) continue;
+    if (!delivery.managedPost?.telegramPost || !delivery.publishedAt) {
+      addUnavailable(
+        delivery.managedPost?.id ?? `delivery-${index}`,
+        advertised,
+      );
       continue;
-    if (!delivery.managedPost?.telegramPost || !delivery.publishedAt)
-      return missing('missing_post');
+    }
     const id = delivery.managedPost.telegramPost.id;
     const end =
       delivery.deletedAt && delivery.deletedAt < to ? delivery.deletedAt : to;
-    if (!posts.has(id))
-      posts.set(id, {
-        publishedAt: delivery.publishedAt,
-        end,
-        deleted: delivery.deletedAt != null && delivery.deletedAt <= to,
-      });
+    add(id, {
+      publishedAt: delivery.publishedAt,
+      end,
+      deleted: delivery.deletedAt != null && delivery.deletedAt <= to,
+      advertised,
+    });
   }
-  if (!posts.size) return missing('no_posts');
+  // Direct mutual plans are the current VP; the folders above are the old one.
+  // A post known to both is counted once (same Telegram post id).
+  for (const managed of await readCrossPromotionPosts(
+    prisma,
+    workspaceId,
+    channelIds,
+    from,
+    to,
+  )) {
+    if (!managed.telegramPost || !managed.publishedAt) {
+      addUnavailable(managed.id, managed.advertised);
+      continue;
+    }
+    // Only an actual removal ends the post; a planned or failed one does not.
+    const removedAt =
+      managed.telegramRemoteStatus === 'AUTO_DELETED' ? managed.deleteAt : null;
+    add(managed.telegramPost.id, {
+      publishedAt: managed.publishedAt,
+      end: removedAt && removedAt < to ? removedAt : to,
+      deleted: removedAt != null && removedAt <= to,
+      advertised: managed.advertised,
+    });
+  }
+  if (!posts.size) return facts;
   const boundaries = [from, ...Array.from(posts.values(), (post) => post.end)];
   const ranges = boundaries
     .map((date) => ({
@@ -104,19 +203,30 @@ export async function readVpPeriodViews(
   }));
   const snapshots = await prisma.telegramPostMetricSnapshot.findMany({
     where: {
-      telegramPostId: { in: [...posts.keys()] },
+      telegramPostId: {
+        in: [...posts.keys()].filter((id) => !posts.get(id)?.missing),
+      },
       telegramPost: { workspaceId },
       viewsCount: { not: null },
       OR: windows,
     },
     select: { telegramPostId: true, collectedAt: true, viewsCount: true },
   });
-  const byPost = new Map<string, Snapshot[]>();
   for (const snapshot of snapshots) {
     const rows = byPost.get(snapshot.telegramPostId) ?? [];
     rows.push(snapshot);
     byPost.set(snapshot.telegramPostId, rows);
   }
+  return facts;
+}
+
+function sumViews(
+  posts: Map<string, Post>,
+  byPost: Map<string, Snapshot[]>,
+  from: Date,
+  now: Date,
+): VpViewsReport {
+  if (!posts.size) return missing('no_posts');
   const pick = (
     rows: Snapshot[],
     boundary: Date,
@@ -136,6 +246,7 @@ export async function readVpPeriodViews(
     return before ?? nearby.sort((a, b) => +a.collectedAt - +b.collectedAt)[0];
   };
   let views = 0;
+  let counted = 0;
   let reason: 'snapshot_after_boundary' | 'snapshot_before_boundary' | null =
     null;
   let estimatedAgeHours: number | null = null;
@@ -156,6 +267,7 @@ export async function readVpPeriodViews(
     reason = next;
   };
   for (const [id, post] of posts) {
+    if (post.missing) continue;
     const rows = byPost.get(id) ?? [];
     const lastValid = post.deleted ? post.end : now;
     const opening =
@@ -163,16 +275,26 @@ export async function readVpPeriodViews(
         ? undefined
         : pick(rows, from, post.publishedAt, lastValid);
     const closing = pick(rows, post.end, post.publishedAt, lastValid);
-    if (!closing || (post.publishedAt < from && !opening))
-      return missing('missing_snapshots');
+    // A post without usable snapshots is left out of the sum and counted as
+    // missing; the caller sees counted < total and must not call it complete.
+    if (!closing || (post.publishedAt < from && !opening)) continue;
     const delta = Number(closing.viewsCount) - Number(opening?.viewsCount ?? 0);
     if (delta < 0) return missing('inconsistent_snapshots');
     views += delta;
+    counted += 1;
     mark(closing, post.end);
     mark(opening, from);
   }
+  if (!counted)
+    return {
+      ...missing('missing_snapshots'),
+      postsCounted: 0,
+      postsTotal: posts.size,
+    };
   return {
     views,
+    postsCounted: counted,
+    postsTotal: posts.size,
     estimated: reason != null,
     estimatedAgeHours,
     reason,

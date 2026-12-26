@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { savePlacementChannels } from '@api/telegram/shared/imports/telegram-placement-channels';
 import { ApplicationLogsExceptionFilter } from '../../operations/application-logs/application-logs-exception.filter';
 import {
   assertClientLinks,
@@ -133,6 +134,35 @@ function browserAnswer(error: unknown): unknown {
     ).rejects.toThrow('Channel name is required');
   });
 
+  it('does not reprice a created deal when the client channel price changes', async () => {
+    const advertiserId = await client();
+    const channel = await add(advertiserId, 'Leads', 't.me/+LeadPrice');
+    await channels.setLeadPrice(
+      'user',
+      advertiserId,
+      channel.id,
+      '12.5',
+      'UAH',
+    );
+    const sale = await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserId,
+        advertiserName: 'Synthetic client',
+        settlementCurrency: 'UAH',
+        status: 'CONFIRMED',
+        dealKind: 'LEADS',
+        leadUnitPrice: '12.5',
+        leadCount: 2,
+      },
+    });
+    await channels.setLeadPrice('user', advertiserId, channel.id, '20', 'UAH');
+    const saved = await db.telegramAdSale.findUniqueOrThrow({
+      where: { id: sale.id },
+    });
+    expect(saved.leadUnitPrice?.toString()).toBe('12.5');
+  });
+
   it('takes an archived channel and its links out of use and brings them back', async () => {
     const dima = await client();
     const channel = await add(dima, 'Paused', 't.me/+Paused');
@@ -184,6 +214,7 @@ function browserAnswer(error: unknown): unknown {
       });
     const byChat = await add(source, 'Chat copy', 't.me/+ChatA');
     const chatKept = await add(target, 'Chat', 't.me/+ChatB');
+    await channels.setLeadPrice('user', source, byChat.id, '12.50', 'UAH');
     await chatOf(byChat.id, '-1001');
     await chatOf(chatKept.id, '-1001');
     const byLink = await add(source, 'Link copy', 't.me/+Both');
@@ -198,6 +229,10 @@ function browserAnswer(error: unknown): unknown {
     await merge(source, target);
 
     const rows = await channels.list('user', target);
+    expect(rows.find((row) => row.id === chatKept.id)).toMatchObject({
+      leadUnitPrice: '12.5',
+      leadCurrency: 'UAH',
+    });
     expect(
       rows
         .map((row) => [row.title, row.links.map((link) => link.url).sort()])
@@ -508,6 +543,216 @@ function browserAnswer(error: unknown): unknown {
     const dima = await client();
     const saved = await add(dima, `${'a'.repeat(159)}🍳tail`, 't.me/+Long');
     expect(saved.title).toBe(`${'a'.repeat(159)}🍳`);
+  });
+
+  const give = (
+    channelId: string,
+    sourceId: string,
+    canManageInviteLinks: boolean,
+    sourceType: 'BOT' | 'MTPROTO' = 'BOT',
+  ) =>
+    db.telegramChannelSourceAccess.create({
+      data: {
+        workspaceId,
+        channelId,
+        sourceId,
+        sourceType,
+        role: 'ADMIN',
+        canManageInviteLinks,
+      },
+    });
+  const accessOf = async (advertiserId: string) =>
+    (await channels.list('user', advertiserId))[0].access;
+  const signedIn = () =>
+    db.telegramUserAccountIntegration.create({
+      data: {
+        workspaceId,
+        label: 'Account',
+        username: 'our_admin',
+        apiId: '1',
+        apiHashEncrypted: 'x',
+        apiHashIv: 'x',
+        apiHashAuthTag: 'x',
+        status: 'connected',
+        sessionEncrypted: 'x',
+      },
+    });
+
+  it('has access to our own channel through a working source with the right to its links', async () => {
+    const dima = await client();
+    const invite = `https://t.me/+${randomUUID()}`;
+    const own = await ownChannel('-100801', [invite]);
+    const none = { state: 'none', through: [] };
+    expect(await channels.create('user', dima, { url: invite })).toMatchObject({
+      access: none,
+    });
+    const bot = await db.telegramBotIntegration.create({
+      data: { workspaceId, label: 'Our bot' },
+    });
+    const right = await give(own.id, bot.id, false);
+    // An administrator without the right to links gives us no links.
+    expect(await accessOf(dima)).toEqual(none);
+    await db.telegramChannelSourceAccess.update({
+      where: { id: right.id },
+      data: { canManageInviteLinks: true },
+    });
+    expect(await accessOf(dima)).toEqual({
+      state: 'links',
+      through: [{ kind: 'bot', name: 'Our bot' }],
+    });
+    // A bot that is switched off and an account signed out are no use.
+    await db.telegramBotIntegration.update({
+      where: { id: bot.id },
+      data: { isActive: false },
+    });
+    expect(await accessOf(dima)).toEqual(none);
+    const account = await signedIn();
+    await give(own.id, account.id, true, 'MTPROTO');
+    expect(await accessOf(dima)).toEqual({
+      state: 'links',
+      through: [{ kind: 'account', name: '@our_admin' }],
+    });
+    await db.telegramUserAccountIntegration.update({
+      where: { id: account.id },
+      data: { sessionEncrypted: null },
+    });
+    expect(await accessOf(dima)).toEqual(none);
+  });
+
+  const placement = async (
+    telegramChatId: string,
+    username: string | null,
+    sources: { id: string; type: 'BOT' | 'MTPROTO'; links: boolean }[],
+  ) => {
+    for (const source of sources)
+      await savePlacementChannels(db, {
+        workspaceId,
+        sourceId: source.id,
+        sourceType: source.type,
+        complete: false,
+        checkedAt: new Date(),
+        channels: [
+          {
+            id: telegramChatId,
+            title: 'Placement',
+            username,
+            canManageInviteLinks: source.links,
+          },
+        ],
+      });
+  };
+
+  it('does not take a closed channel of ours for the one behind an unknown invite', async () => {
+    const dima = await client();
+    await placement('100830', null, [
+      { id: (await signedIn()).id, type: 'MTPROTO', links: true },
+    ]);
+    await add(dima, 'Closed', 't.me/+UnknownInvite');
+    expect(await accessOf(dima)).toEqual({ state: 'unknown', through: [] });
+    // Its known chat still tells it, and a known invite still tells one of ours.
+    await db.telegramAdvertiserChannel.updateMany({
+      where: { workspaceId, advertiserId: dima },
+      data: { telegramChatId: '100830' },
+    });
+    expect(await accessOf(dima)).toMatchObject({ state: 'links' });
+    const invite = `https://t.me/+${randomUUID()}`;
+    const other = await client();
+    await add(other, 'Ours', invite);
+    const own = await ownChannel('-100829', [invite]);
+    const [known] = await channels.list('user', other);
+    expect(known).toMatchObject({
+      telegramChannelId: own.id,
+      access: { state: 'none' },
+    });
+    await db.telegramPlacementChannel.deleteMany({ where: { workspaceId } });
+  });
+
+  it("has access to a client's channel through our account or the system bot, without making it ours", async () => {
+    const dima = await client();
+    const username = `place_${randomUUID().slice(0, 8)}`;
+    const saved = await add(dima, 'By hand', `t.me/${username}`);
+    expect(saved).toMatchObject({
+      access: { state: 'unknown', through: [] },
+      telegramChannelId: null,
+    });
+    const account = await signedIn();
+    await placement('100831', username.toUpperCase(), [
+      { id: account.id, type: 'MTPROTO', links: false },
+    ]);
+    expect(await accessOf(dima)).toEqual({ state: 'none', through: [] });
+    await placement('100831', username.toUpperCase(), [
+      { id: account.id, type: 'MTPROTO', links: true },
+      { id: 'system-bot-production', type: 'BOT', links: true },
+    ]);
+    const [channel] = await channels.list('user', dima);
+    expect(channel).toMatchObject({
+      title: 'By hand',
+      telegramChannelId: null,
+    });
+    expect(channel.access).toEqual({
+      state: 'links',
+      through: [
+        { kind: 'account', name: '@our_admin' },
+        { kind: 'systemBot', name: null },
+      ],
+    });
+  });
+
+  it('recognises a placement channel by its known chat, and the same chat once it is ours', async () => {
+    const dima = await client();
+    const saved = await add(dima, 'By chat', `t.me/+${randomUUID()}`);
+    await db.telegramAdvertiserChannel.update({
+      where: { id: saved.id },
+      data: { telegramChatId: '100841' },
+    });
+    await placement('100841', null, [
+      { id: 'system-bot-production', type: 'BOT', links: true },
+    ]);
+    expect(await accessOf(dima)).toMatchObject({ state: 'links' });
+    const own = await ownChannel('-100100841');
+    expect(await channels.list('user', dima)).toMatchObject([
+      { telegramChannelId: own.id, access: { state: 'none' } },
+    ]);
+  });
+
+  it('recognises a channel saved before it became ours, by an invite or a public name', async () => {
+    for (const kind of ['invite', 'username']) {
+      const dima = await client();
+      const invite = `t.me/+${randomUUID()}`;
+      const username = `later_${randomUUID().slice(0, 8)}`;
+      await add(
+        dima,
+        'By hand',
+        kind === 'invite' ? invite : `t.me/${username}`,
+      );
+      const own = await ownChannel(`-10081${kind.length}`, [
+        `https://${invite}`,
+      ]);
+      await db.telegramChannel.update({
+        where: { id: own.id },
+        data: { username: username.toUpperCase() },
+      });
+      expect(await channels.list('user', dima)).toMatchObject([
+        {
+          title: 'By hand',
+          access: { state: 'none' },
+          telegramChannelId: own.id,
+          photoUrl: 'https://example.com/ours.png',
+        },
+      ]);
+    }
+  });
+
+  it('does not guess when the links of one saved channel lead to two of ours', async () => {
+    const dima = await client();
+    const invites = [randomUUID(), randomUUID()].map((id) => `t.me/+${id}`);
+    const saved = await add(dima, 'Mixed', invites[0]);
+    await links.create('user', dima, { channelId: saved.id, url: invites[1] });
+    await ownChannel('-100821', [`https://${invites[0]}`]);
+    await ownChannel('-100822', [`https://${invites[1]}`]);
+    expect(await channels.list('user', dima)).toMatchObject([
+      { access: { state: 'unknown' }, telegramChannelId: null },
+    ]);
   });
 
   it('does not choose between two own channels with the same invite', async () => {

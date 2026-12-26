@@ -10,12 +10,9 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 export function PromoLeadTypesField({
   value,
   onChange,
-  pinned,
 }: {
   value: string[];
   onChange: (types: string[]) => void;
-  /** A pinned creative needs no type. */
-  pinned: boolean;
 }) {
   const i18n = useOptionalI18n();
   const [written, setWritten] = useState("");
@@ -45,7 +42,7 @@ export function PromoLeadTypesField({
   const newType = i18n?.t("ads.promo_new_type") ?? "New type";
 
   return (
-    <FormField label={i18n?.t("ads.promo_types") ?? "Types"} required={!pinned}>
+    <FormField label={i18n?.t("ads.promo_types") ?? "Types"}>
       <div className="space-y-2">
         {types.length ? (
           <div className="flex flex-wrap gap-2">

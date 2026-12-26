@@ -84,10 +84,14 @@ export function CrmClientField(props: {
     searchPlaceholder?: string;
     hint?: string;
     searchingLabel?: string;
+    loadDefaultClients?: () => Promise<TelegramAdvertiser[]>;
   };
 }) {
   const { t, locale } = useDealText();
   const existingOnly = props.existingOnly;
+  const loadDefaultClients = existingOnly?.loadDefaultClients;
+  const [opened, setOpened] = useState(false);
+  const [defaultClients, setDefaultClients] = useState<TelegramAdvertiser[]>();
   const [mode, setMode] = useState<"new" | "existing">(
     props.selectedAdvertiserId || existingOnly ? "existing" : "new",
   );
@@ -102,6 +106,19 @@ export function CrmClientField(props: {
     setPreviousSelectedId(props.selectedAdvertiserId);
     setMode(props.selectedAdvertiserId || existingOnly ? "existing" : "new");
   }
+
+  useEffect(() => {
+    if (!opened || !loadDefaultClients) return;
+    let active = true;
+    void loadDefaultClients()
+      .then((items) => {
+        if (active) setDefaultClients(dedupeAdvertisersByTelegramIdentity(items));
+      })
+      .catch(() => {
+        if (active) setDefaultClients([]);
+      });
+    return () => { active = false; };
+  }, [opened, loadDefaultClients]);
 
   const {
     contact,
@@ -202,13 +219,16 @@ export function CrmClientField(props: {
     mode === "new" &&
     Boolean(props.contact.trim()) &&
     !isValidTelegramUsernameInput(props.contact);
-  const isSearchingClients =
-    loading && mode === "existing" && search.trim().length >= 2;
+  const showingDefaults = Boolean(loadDefaultClients) && search.trim().length < 2;
+  const isSearchingClients = showingDefaults
+    ? opened && defaultClients === undefined
+    : loading && mode === "existing" && search.trim().length >= 2;
   const selectedClient =
     props.selectedClient &&
     props.selectedClient.id === props.selectedAdvertiserId
       ? props.selectedClient
       : null;
+  const visibleClients = showingDefaults ? defaultClients ?? [] : advertisers;
   const clientOptions = [
     ...(existingOnly ? [{ value: "", label: existingOnly.emptyLabel }] : []),
     ...(selectedClient
@@ -225,7 +245,7 @@ export function CrmClientField(props: {
           },
         ]
       : []),
-    ...advertisers
+    ...visibleClients
       .filter((advertiser) => advertiser.id !== selectedClient?.id)
       .map((advertiser) => ({
         value: advertiser.id,
@@ -290,10 +310,11 @@ export function CrmClientField(props: {
             options={clientOptions}
             loading={isSearchingClients}
             loadingLabel={existingOnly?.searchingLabel ?? t("dealCard.client.searching")}
+            onOpen={loadDefaultClients ? () => setOpened(true) : undefined}
             onSearchChange={setSearch}
             emptyLabel={
               locale
-                ? search.trim().length < 2
+                ? !showingDefaults && search.trim().length < 2
                   ? t("dealCard.client.typeMore")
                   : uiCopy(locale).noOptions
                 : undefined
@@ -314,7 +335,7 @@ export function CrmClientField(props: {
                 } as TelegramAdvertiser);
                 return;
               }
-              const advertiser = advertisers.find((item) => item.id === id);
+              const advertiser = visibleClients.find((item) => item.id === id);
               if (!advertiser) return;
               const contact = advertiserContact(advertiser);
               props.onSelect(advertiser);

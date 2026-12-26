@@ -81,12 +81,17 @@ export async function waitTelegramOperationWithTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
   label: string,
+  signal?: AbortSignal,
 ) {
   let timer: NodeJS.Timeout | undefined;
+  let onAbort: (() => void) | undefined;
   try {
     return await Promise.race([
       promise,
       new Promise<T>((_, reject) => {
+        onAbort = () => reject(new Error(`${label} cancelled`));
+        signal?.addEventListener('abort', onAbort, { once: true });
+        if (signal?.aborted) onAbort();
         timer = setTimeout(
           () => reject(new Error(`${label} timed out after ${timeoutMs}ms`)),
           timeoutMs,
@@ -96,6 +101,7 @@ export async function waitTelegramOperationWithTimeout<T>(
     ]);
   } finally {
     if (timer) clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
   }
 }
 

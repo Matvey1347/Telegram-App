@@ -15,6 +15,7 @@ import { Button, Modal } from "@consumer-finance/web/components/ui";
 import { useFinanceFeedback } from "@consumer-finance/web/components/ui/finance-feedback";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeSettingsCopy } from "@consumer-finance/web/components/i18n/settings";
+import { FINANCE_REPLACEMENT_PAUSED } from "@consumer-finance/web/components/portability/finance-replacement-pause";
 import { financeImportInstructions } from "@consumer-finance/web/components/shared/finance-import-instructions";
 
 type ImportError = Error & { path?: string; code?: string };
@@ -320,12 +321,14 @@ export function FinanceImportModal({
                       type="button"
                       role="radio"
                       aria-checked={active}
-                      disabled={importing}
+                      disabled={
+                        importing || (destructive && FINANCE_REPLACEMENT_PAUSED)
+                      }
                       onClick={() => {
                         setMode(value);
                         setConfirmed(false);
                       }}
-                      className={`min-h-10 rounded-lg px-3 text-sm font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300 ${active ? (destructive ? "bg-rose-950 text-rose-200 shadow-[inset_0_0_0_1px_rgb(244_63_94/0.5)]" : "bg-sky-600 text-white") : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"}`}
+                      className={`min-h-10 rounded-lg px-3 text-sm font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-sky-300 ${active ? (destructive ? "bg-rose-950 text-rose-200 shadow-[inset_0_0_0_1px_rgb(244_63_94/0.5)]" : "bg-sky-600 text-white") : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"}`}
                     >
                       {destructive
                         ? copy.importModeReplace
@@ -341,6 +344,11 @@ export function FinanceImportModal({
                   ? copy.importModeReplaceHelp
                   : copy.importModeAddHelp}
               </p>
+              {FINANCE_REPLACEMENT_PAUSED ? (
+                <p className="mt-2 text-xs leading-5 text-amber-300">
+                  {copy.replacementPaused}
+                </p>
+              ) : null}
             </fieldset>
 
             <label

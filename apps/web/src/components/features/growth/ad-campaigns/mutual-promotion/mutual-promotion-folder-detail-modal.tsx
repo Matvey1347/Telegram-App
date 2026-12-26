@@ -266,6 +266,7 @@ export function MutualPromotionFolderDetailModal({
                       </p>
                       <div className="mt-1 flex min-w-0 items-center gap-1.5">
                         <TelegramInviteLinkCreatorAvatar
+                          isSystemBot={participant.inviteLink.creatorIsSystemBot}
                           photoUrl={participant.inviteLink.creatorPhotoUrl}
                           memberAvatar={
                             participant.inviteLink.creatorMember
