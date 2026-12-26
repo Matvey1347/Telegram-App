@@ -63,13 +63,15 @@ it('imports a scheduled photo with its media and cancels exactly that message', 
   const create = jest.fn(({ data }: { data: object }) =>
     Promise.resolve({ id: 'post', ...data }),
   );
+  const findMany = jest.fn().mockResolvedValue([]);
+  const update = jest.fn().mockResolvedValue({ id: 'post' });
   const prisma = {
     telegramManagedPost: {
       create,
       count: jest.fn().mockResolvedValue(0),
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany,
       findFirst: jest.fn().mockResolvedValue(null),
-      update: jest.fn().mockResolvedValue({ id: 'post' }),
+      update,
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     $transaction: jest.fn((run: (tx: unknown) => unknown) => run(prisma)),
@@ -95,7 +97,10 @@ it('imports a scheduled photo with its media and cancels exactly that message', 
     { info: jest.fn() } as never,
     { ensurePostGroupSystemColumnsAvailable: jest.fn() } as never,
     access as never,
-    { sameImageUrls: (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b) } as never,
+    {
+      sameImageUrls: (a: string[], b: string[]) =>
+        JSON.stringify(a) === JSON.stringify(b),
+    } as never,
     {
       ensureTelegramImportedSystemGroup: () => ({ id: 'group' }),
       normalizePostGroupNumbering: jest.fn(),
@@ -116,9 +121,7 @@ it('imports a scheduled photo with its media and cancels exactly that message', 
   expect(imported.imageUrls).toEqual(['https://cdn.test/own']);
 
   // A later unavailable media read must not replace the imported image.
-  prisma.telegramManagedPost.findMany.mockResolvedValueOnce([
-    imported,
-  ] as never);
+  findMany.mockResolvedValueOnce([imported]);
   const mediaRead = jest
     .spyOn(mtproto, 'downloadChannelMessagesMedia')
     .mockResolvedValue([]);
@@ -130,7 +133,7 @@ it('imports a scheduled photo with its media and cancels exactly that message', 
     account: { id: 'account' } as never,
   });
   expect(mediaRead).not.toHaveBeenCalled();
-  for (const [write] of prisma.telegramManagedPost.update.mock.calls) {
+  for (const [write] of update.mock.calls) {
     expect(
       (write as { data?: { imageUrls?: string[] } }).data?.imageUrls ??
         imported.imageUrls,

@@ -1,4 +1,5 @@
 import { TelegramChannelsService } from './telegram-channels.service';
+import type { TelegramPostMetricsService } from './telegram-post-metrics.service';
 import {
   createTelegramChannelsTestHarness,
   type TelegramChannelsTestHarness,
@@ -259,7 +260,10 @@ describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
       });
       service['objectStorage'] = { persistImmutableMedia: upload };
       service['recalculateDailyStatsFromPosts'] = jest.fn();
-      await service.persistPostMetrics(
+      const save =
+        service.persistPostMetrics as TelegramPostMetricsService['persistPostMetrics'];
+      await save.call(
+        service,
         'workspace-1',
         'channel-1',
         [
@@ -280,11 +284,13 @@ describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
         },
       );
       expect(upload).toHaveBeenCalledTimes(1);
-      expect(prisma.telegramPost.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ viewsCount: 10, imageUrls: [] }),
-        }),
-      );
+      const calls = prisma.telegramPost.create.mock.calls as unknown[][];
+      const created = calls[0]?.[0];
+      const data = (
+        created as { data: { viewsCount: number; imageUrls: string[] } }
+      ).data;
+      expect(data.viewsCount).toBe(10);
+      expect(data.imageUrls).toEqual([]);
     } finally {
       timeout.mockRestore();
     }

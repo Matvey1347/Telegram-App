@@ -383,10 +383,10 @@ export class TelegramPostMetricsService {
             }
           }
           imageUrlsFailed += batch.length - persisted;
-        } catch (error) {
+        } catch {
           imageUrlsFailed += batch.length;
           this.logger.warn(
-            `Telegram post media persistence failed for channel=${channelId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+            `Telegram post media persistence failed for channel=${channelId}`,
           );
         }
       }
