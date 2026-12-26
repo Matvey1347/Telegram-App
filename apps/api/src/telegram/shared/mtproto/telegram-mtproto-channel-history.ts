@@ -52,13 +52,21 @@ export class TelegramMtprotoChannelHistory {
     onInviteLinksProgress?: InviteLinksProgressCallback;
     onInviteLinkLoaded?: InviteLinkLoadedCallback;
   }) {
+    const collected: Parameters<InviteLinkLoadedCallback>[0][] = [];
     const read = {
       key: params.session,
       timeoutMs: 60_000,
       label: 'Telegram channel history sync',
-      create: (signal?: AbortSignal) => this.context.createClient(params, params.syncInviteLinks ? undefined : signal),
+      create: (signal?: AbortSignal) =>
+        this.context.createClient(
+          params,
+          params.syncInviteLinks ? undefined : signal,
+        ),
       close: (client: TelegramClient) => this.context.closeClient(client),
-      run: async (client: TelegramClient) => {
+      run: async (
+        client: TelegramClient,
+        ensureActive: () => void = () => undefined,
+      ) => {
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel)
           : null;
@@ -136,7 +144,17 @@ export class TelegramMtprotoChannelHistory {
                   client,
                   this.context.asImportableTelegramEntity(entity, 'channel'),
                   params.onInviteLinksProgress,
-                  params.onInviteLinkLoaded,
+                  async (link, loadedCount, expectedTotal, warnings) => {
+                    ensureActive();
+                    await params.onInviteLinkLoaded?.(
+                      link,
+                      loadedCount,
+                      expectedTotal,
+                      warnings,
+                    );
+                    ensureActive();
+                    collected.push(link);
+                  },
                   params.inviteLinksCreatedFrom ?? null,
                   resolved?.channel.isCreator,
                 )
@@ -173,7 +191,37 @@ export class TelegramMtprotoChannelHistory {
         };
       },
     };
-    return params.syncInviteLinks ? withSharedTelegramReadDeadline(read) : withTelegramReadDeadline(read);
+    return params.syncInviteLinks
+      ? withSharedTelegramReadDeadline({
+          ...read,
+          onTimeout: () =>
+            params.syncPosts === false && collected.length
+              ? {
+                  channel: undefined,
+                  inviteLinks: collected.map((inv) => ({
+                    url: inv.url,
+                    name: inv.title,
+                    joinedCount: inv.usage,
+                    isRevoked: inv.revoked,
+                  })),
+                  inviteLinksDetailed: collected.slice(),
+                  inviteLinksUnavailable: false,
+                  inviteLinkWarnings: ['INVITE_READ_TIMEOUT'],
+                  inviteLinksScope: 'PARTIAL_ADMINS' as const,
+                  inviteLinksExpectedTotal: null,
+                  pendingJoinRequestsCount: null,
+                  dailyStats: [],
+                }
+              : undefined,
+          onFloodWait: (result, error) => ({
+            ...result,
+            inviteLinkWarnings: [
+              ...(result.inviteLinkWarnings ?? []),
+              this.context.getTelegramErrorCode(error),
+            ],
+          }),
+        })
+      : withTelegramReadDeadline(read);
   }
 
   async getChannelPostsMetrics(params: {

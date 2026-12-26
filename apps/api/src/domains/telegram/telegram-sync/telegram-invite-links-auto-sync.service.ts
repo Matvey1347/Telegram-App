@@ -71,8 +71,7 @@ export async function inviteLinkAutoSyncChannelWhere(
  * insert that leaves a concurrently created row untouched: counters,
  * revocation and history of known links stay with the daily full sync and the
  * campaign/VP flows, so this frequent run writes nothing when nothing is new.
- * The account is chosen from stored access records, without a live access
- * check whose deadline could cancel a shared publishing transport.
+ * The account is chosen from stored access records, preferring channel owners.
  */
 @Injectable()
 export class TelegramInviteLinksAutoSyncService {
@@ -174,7 +173,10 @@ export class TelegramInviteLinksAutoSyncService {
           () =>
             (maps ??= this.attribution.buildInviteAttributionMaps(workspaceId)),
         );
-        if (this.budget.recordFloodWait(accountId, ...remote.warnings)) {
+        if (
+          this.budget.recordFloodWait(accountId, ...remote.warnings) ||
+          remote.warnings.includes('INVITE_READ_TIMEOUT')
+        ) {
           // Cut short by a rate limit: links found are kept, the rest waits.
           counts.deferred += 1;
         } else if (remote.scope === 'ALL_ADMINS') {
@@ -194,7 +196,11 @@ export class TelegramInviteLinksAutoSyncService {
         // A FLOOD_WAIT defers the account's channels until the wait is over.
         const limited =
           accountId !== undefined &&
-          this.budget.recordFloodWait(accountId, error);
+          (this.budget.recordFloodWait(accountId, error) ||
+            (error instanceof Error &&
+              /already in progress|temporarily unavailable after timeout|timed out/.test(
+                error.message,
+              )));
         counts[limited ? 'deferred' : 'failed'] += 1;
         settled = !limited;
         this.logger.warn(

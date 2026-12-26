@@ -5,7 +5,7 @@ import type { TelegramMtprotoChannelResolution } from './telegram-mtproto-channe
 import { BadRequestException } from '@nestjs/common';
 import { withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import { readOwnInviteLinks } from './telegram-mtproto-own-invite-links';
-import { readInviteMembershipEvents } from '../invites/telegram-invite-membership-reader';
+import { partialInviteRead, readChannelInviteMembership } from './telegram-invite-read-helpers';
 import { Api, TelegramClient } from 'telegram';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 import {
@@ -495,7 +495,10 @@ export class TelegramMtprotoInviteLinks {
     createdFrom?: Date | null;
     sharedInviteRead?: boolean;
   }) {
-    const run = async (client: TelegramClient) => {
+    const collected: TelegramInviteLinksResult['links'] = [];
+    const run = async (
+      client: TelegramClient, ensureActive: () => void = () => undefined,
+    ) => {
       const resolved = params.channel
         ? await this.context.resolveStoredChannel(client, params.channel)
         : null;
@@ -506,16 +509,32 @@ export class TelegramMtprotoInviteLinks {
         client,
         this.context.asImportableTelegramEntity(entity, 'channel'),
         params.onProgress,
-        undefined,
+        params.sharedInviteRead
+          ? (link) => {
+              ensureActive();
+              collected.push(link);
+            }
+          : undefined,
         params.createdFrom ?? null,
         resolved?.channel.isCreator,
       );
     };
     if (params.sharedInviteRead) {
       return withSharedTelegramReadDeadline({
-        key: params.session, timeoutMs: 60_000, label: 'Telegram invite discovery',
+        key: params.session,
+        timeoutMs: 60_000,
+        label: 'Telegram invite discovery',
         create: () => this.context.createClient(params),
-        close: (client) => this.context.closeClient(client), run,
+        close: (client) => this.context.closeClient(client),
+        run,
+        onTimeout: () => partialInviteRead(collected),
+        onFloodWait: (result, error) => ({
+          ...result,
+          warnings: [
+            ...result.warnings,
+            this.context.getTelegramErrorCode(error),
+          ],
+        }),
       });
     }
     const client = await this.context.createClient(params);
@@ -534,22 +553,7 @@ export class TelegramMtprotoInviteLinks {
     channel: StoredTelegramChannelReference;
     minEventId?: string | null;
   }) {
-    const client = await this.context.createClient(params);
-    try {
-      const resolved = await this.context.resolveStoredChannel(client, params.channel);
-      return await readInviteMembershipEvents(
-        (request) =>
-          this.context.withTimeout(
-            client.invoke(request),
-            this.context.telegramResolveTimeoutMs,
-            'Telegram admin log read',
-          ),
-        resolved.entity,
-        { minEventId: params.minEventId },
-      );
-    } finally {
-      await this.context.closeClient(client);
-    }
+    return readChannelInviteMembership(this.context, params);
   }
 
   async getChannelInviteLink(params: InviteLinkLookup): Promise<TelegramInviteLinksResult['links'][number]> {
