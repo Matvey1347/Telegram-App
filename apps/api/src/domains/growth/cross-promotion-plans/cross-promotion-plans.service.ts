@@ -16,6 +16,7 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import {
   CreateCrossPromotionPlanDto,
+  ScheduleCrossPromotionPlanDto,
   SaveCrossPromotionPlacementsDto,
   UpdateCrossPromotionPlanDetailsDto,
 } from './dto';
@@ -31,12 +32,17 @@ import {
   nextPublisherDeletionAt,
   replacementPlanFields,
 } from './cross-promotion-plan-input';
+import {
+  pendingPlacementRows,
+  validatePendingPlacements,
+} from './cross-promotion-pending-placement';
 import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
-import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
+import { CrossPromotionPlanPlacementStore, type ReschedulingClaim } from './cross-promotion-plan-placement.store';
 import { saveCompletedPlan, type CompletedSaveAddition } from './cross-promotion-completed-save';
 import { CrossPromotionPlanHistoryService } from './cross-promotion-plan-history.service';
 import { cancelledUnsent } from './cross-promotion-placement-mappers';
+import { saveRefusal } from './cross-promotion-save-refusal';
 
 type CounterBaseline = {
   inviteLinkId: string;
@@ -111,8 +117,9 @@ export class CrossPromotionPlansService {
     await validatePlanInput(this.prisma, workspaceId, dto);
   }
 
-  async create(userId: string, dto: CreateCrossPromotionPlanDto, id?: string) {
+  async create(userId: string, dto: ScheduleCrossPromotionPlanDto, id?: string) {
     const workspaceId = await this.workspace(userId);
+    await validatePendingPlacements(this.prisma, workspaceId, dto);
     const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
     const publishers = await this.prisma.telegramChannel.findMany({
       where: { workspaceId, id: { in: normalized.publisherChannelIds } },
@@ -197,6 +204,11 @@ export class CrossPromotionPlansService {
           nextDueAt: firstLifecycleAt(dto),
           baselineTargetCounters,
           baselinePublisherSubscribers,
+          ...(dto.pendingPlacements?.length && {
+            pendingPlacements: {
+              create: pendingPlacementRows(workspaceId, dto.pendingPlacements),
+            },
+          }),
         },
       });
     });
@@ -314,6 +326,7 @@ export class CrossPromotionPlansService {
     dto: CreateCrossPromotionPlanDto,
     replacement: ScheduledPlacement,
     status: 'SCHEDULED' | 'ACTIVE',
+    claimToken: string,
   ) {
     const workspaceId = await this.workspace(userId);
     return this.placements.replacePublicationChannelPlacement(
@@ -324,6 +337,7 @@ export class CrossPromotionPlansService {
       dto,
       replacement,
       status,
+      claimToken,
     );
   }
 
@@ -447,11 +461,33 @@ export class CrossPromotionPlansService {
     return this.readService.shape(workspaceId, row);
   }
 
+  async linkChannelReplacement(
+    userId: string,
+    id: string,
+    publicationId: string,
+    channelId: string,
+    dto: CreateCrossPromotionPlanDto,
+    replacement: ScheduledPlacement,
+    claimToken: string,
+  ) {
+    await this.placements.writeChannelReplacement(
+      await this.workspace(userId), id, publicationId, channelId, dto, replacement, 'RESCHEDULING', claimToken,
+    );
+  }
+
+  linksPost(userId: string, managedPostId: string) {
+    return this.workspace(userId).then((ws) => this.placements.linksPost(ws, managedPostId));
+  }
+
+  claimChannelRescheduling(userId: string, id: string) {
+    return this.workspace(userId).then((ws) => this.placements.claimChannelRescheduling(ws, id));
+  }
+
   async markRescheduling(
     userId: string,
     id: string,
     lastError: string | null,
-    claim?: { revision: number; cleanupPending?: boolean },
+    claim?: ReschedulingClaim,
   ) {
     const workspaceId = await this.workspace(userId);
     return this.placements.markRescheduling(workspaceId, id, lastError, claim);
@@ -523,7 +559,17 @@ export class CrossPromotionPlansService {
       if (await tx.telegramManagedPost.findFirst({ where: linkedPosts, select: { id: true } })) {
         throw new ConflictException('A linked publication is still in progress or awaiting confirmation from Telegram.');
       }
-      await tx.crossPromotionPlan.delete({ where: { id: row.id } });
+      // Posts of an addition that stopped halfway would go out without their plan.
+      await tx.crossPromotionPendingPlacement.deleteMany({
+        where: { planId: row.id, workspaceId, placementPostIds: { equals: [] } },
+      });
+      if ((await tx.crossPromotionPendingPlacement.findMany({ where: { planId: row.id }, select: { id: true } })).length)
+        throw saveRefusal('CROSS_PROMOTION_PLAN_HELD');
+      // A replacement may have linked a new post since the read: keep the plan that leads to it.
+      const { count } = await tx.crossPromotionPlan.deleteMany({
+        where: { id: row.id, placementPostIds: { equals: row.placementPostIds as Prisma.InputJsonValue } },
+      });
+      if (!count) throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
     });
     return { id: row.id };
   }
@@ -532,7 +578,11 @@ export class CrossPromotionPlansService {
     const workspaceId = await this.workspace(userId);
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId, ...(revision !== undefined && { status: 'RESCHEDULING', revision }) },
-      select: { id: true, placementPostIds: true },
+      select: {
+        id: true,
+        placementPostIds: true,
+        pendingPlacements: { where: { NOT: { placementPostIds: { equals: [] } } }, select: { id: true }, take: 1 },
+      },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
@@ -562,6 +612,7 @@ export class CrossPromotionPlansService {
       workspaceId,
       remotePostIds: remotePosts.map((post) => post.id),
       cancelledPostIds: remotePosts.filter(cancelledUnsent).map(({ id }) => id),
+      halfAdded: Boolean(row.pendingPlacements?.length),
       overdueNativePosts: remotePosts
         .filter(
           (post) =>

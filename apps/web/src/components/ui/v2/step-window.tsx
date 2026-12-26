@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isAxiosError } from "axios";
 import { apiErrorMessage } from "@/lib/http/api-client";
 import type { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
@@ -8,6 +8,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ModalDraftPicker } from "../modal-draft-picker";
 import { ExitDialog } from "./exit-dialog";
 import { Button, Modal } from "./primitives";
+import { StepRefusal } from "./step-parts";
 
 export type StepProblem = { stepId?: string; message: string };
 
@@ -18,7 +19,7 @@ export type StepNavigation = {
 };
 
 /** One titled block of the review: rows of a caption and its value. */
-export type ReviewBlock = { title: string; rows: ReadonlyArray<readonly [string, ReactNode]> };
+export type ReviewBlock = { title: string; icon?: ReactNode; rows: ReadonlyArray<readonly [string, ReactNode]> };
 
 export type WindowStep = {
   id: string;
@@ -49,7 +50,9 @@ type Props<T> = {
   onClose: () => void;
   submitLabel: string;
   /** Shown above the review: what will not work and where to fix it. */
-  reviewNote?: ReactNode;
+  reviewNote?: WindowStep["content"];
+  /** Shown below the review, for example a preview of the post. */
+  reviewEnd?: ReactNode;
   submitDisabled?: boolean;
   /** Resolve with no value only on success: the window clears the session and closes.
    *  `false` means the feature already showed the outcome, so the window changes nothing. */
@@ -78,7 +81,7 @@ export function StepWindow<T>(props: Props<T>) {
         onDelete={drafts.deleteDraft} onCreateNew={drafts.createNewDraft} />
     </div>
   </Modal>;
-  if (!props.steps.length) return <Modal open={!props.hidden} loading allowCloseWhileLoading title={title} onClose={onClose} />;
+  if (!props.steps.length) return <Modal open={!props.hidden} stableHeight loading allowCloseWhileLoading title={title} onClose={onClose} />;
   return <Session {...props} />;
 }
 
@@ -86,7 +89,15 @@ function StepContent({ content, navigation }: { content: WindowStep["content"]; 
   return typeof content === "function" ? content(navigation) : content;
 }
 
-function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabled, reviewNote, drafts, onSubmit, onSaveDraft, dirty,
+function Progress({ questions, index, onOpen }: { questions: string[]; index: number; onOpen: (position: number) => void }) {
+  const ru = useOptionalI18n()?.locale === "ru";
+  return <div role="group" aria-label={ru ? "Шаги" : "Steps"} className="nx-steps">
+    {questions.map((question, i) => <button type="button" key={i} data-on={i <= index || undefined} title={question}
+      aria-current={i === index ? "step" : undefined} aria-label={`${ru ? "Шаг" : "Step"} ${i + 1}`} onClick={() => onOpen(i)} />)}
+  </div>;
+}
+
+function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabled, reviewNote, reviewEnd, drafts, onSubmit, onSaveDraft, dirty,
   startAt, notice, loading, allowCloseWhileLoading, readOnlyReason, hidden }: Props<T>) {
   const ru = useOptionalI18n()?.locale === "ru";
   const [opened, setOpened] = useState<readonly string[]>([]);
@@ -105,10 +116,10 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   const heading = useRef<HTMLHeadingElement>(null);
   const index = id === null ? steps.length : Math.max(0, steps.findIndex(step => step.id === id));
   const step = steps[index];
-  const error = refused ? step?.validate?.() : failure;
+  const error = refused ? step?.validate?.() : failure, errorId = useId();
   const previousStep = useRef(step?.id);
   const edit = ru ? "Изменить" : "Edit", add = ru ? "Добавить" : "Add";
-  const question = step?.question ?? (ru ? "Всё верно?" : "Review");
+  const review = ru ? "Всё верно?" : "Review", question = step?.question ?? review;
 
   useLayoutEffect(() => {
     if (previousStep.current !== step?.id) {
@@ -171,6 +182,13 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
     go(editing ? undefined : steps.slice(index + 1).find(item => !item.skip));
   }
 
+  /** A progress bar opens any question, but never jumps over an earlier one that still lacks its answer. */
+  function jump(position: number) {
+    const missing = position > index ? steps.slice(0, position).find(item => item.validate?.()) : undefined;
+    go(missing ?? steps[position]);
+    setRefused(!!missing);
+  }
+
   const navigation: StepNavigation = { advance: forward, goTo: stepId => go(allSteps.find(item => item.id === stepId)) };
 
   async function saveDraft() {
@@ -196,7 +214,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       title={title} onClose={close}
       headerAction={<span className="nx-count">{index + 1} {ru ? "из" : "of"} {steps.length + 1}</span>}
       footer={<>
-      {error && <p role="alert" className="mb-2 rounded-xl bg-rose-950 px-3.5 py-2.5 text-sm text-rose-300">{error}</p>}
+      {error && <p id={errorId} role="alert" className="mb-2 rounded-xl bg-rose-950 px-3.5 py-2.5 text-sm text-rose-300">{error}</p>}
       <div className="flex gap-2.5">
         {(index > 0 || editing) && <Button variant="secondary" onClick={() => go(editing ? undefined : steps[index - 1])}>
           {ru ? "Назад" : "Back"}
@@ -209,33 +227,30 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
           {step ? editing ? (ru ? "Готово" : "Done") : step.nextLabel ?? (ru ? "Далее" : "Next") : submitLabel}
         </Button>
       </div></>}>
-      <div role="group" aria-label={ru ? "Шаги" : "Steps"} className="nx-steps">
-        {[...steps, null].map((item, i) => <button type="button" key={item ? "step-" + item.id : "review"}
-          data-on={i <= index || undefined} disabled={i >= index} aria-current={i === index ? "step" : undefined}
-          aria-label={`${ru ? "Шаг" : "Step"} ${i + 1}`} onClick={() => go(item ?? undefined)} />)}
-      </div>
+      <Progress questions={[...steps.map(item => item.question), review]} index={index} onOpen={jump} />
       <h3 ref={heading} tabIndex={-1} className="mb-3 mt-1 text-2xl font-[640] leading-tight tracking-[-.04em] outline-none">{question}</h3>
       {notice}
       {step ? <div key={step.id} onClickCapture={event => {
         if (isEcho()) event.stopPropagation();
-      }}><StepContent content={step.content} navigation={navigation} /></div> : <>
-        {reviewNote}
+      }}><StepRefusal value={refused && error ? errorId : null}><StepContent content={step.content} navigation={navigation} /></StepRefusal></div> : <>
+        <StepContent content={reviewNote} navigation={{ ...navigation, goTo: stepId => go(allSteps.find(item => item.id === stepId), true) }} />
         {allSteps.map(item => {
           const waiting = item.later && !opened.includes(item.id), action = waiting ? add : edit;
-          const button = <button type="button" className="min-h-11 min-w-11 shrink-0 text-sm font-[560] text-blue-300"
-            aria-label={`${action} ${item.question}`} onClick={() => go(item, true)}>{action}</button>;
+          const button = (subject: string) => <button type="button" className="min-h-11 min-w-11 shrink-0 text-sm font-[560] text-blue-300"
+            aria-label={`${action} ${subject}`} onClick={() => go(item, true)}>{action}</button>;
           if (item.review) return item.review.map((block, i) => <section key={item.id + i} className="nx-review">
-            <header><b>{block.title}</b>{i === 0 && button}</header>
-            {block.rows.map(([caption, value]) => <div key={caption}><span>{caption}</span><span>{value}</span></div>)}
+            <header>{block.icon ? <div className="flex min-w-0 items-center gap-2">{block.icon}<b>{block.title}</b></div> : <b>{block.title}</b>}{button(block.title)}</header>
+            {block.rows.map(([caption, value], row) => <div key={row}><span>{caption}</span><span>{value}</span></div>)}
           </section>);
           return <div key={item.id} className="flex items-center justify-between gap-3 border-b border-neutral-800 py-3">
             <div className="min-w-0 wrap-anywhere">
               <div className="text-[13px] text-neutral-500">{item.question}</div>
               <div className="text-[15px] font-[640]">{item.summary}</div>
             </div>
-            {button}
+            {button(item.question)}
           </div>;
         })}
+        {reviewEnd}
       </>}
     </Modal>
     <ExitDialog open={exiting && !hidden} drafts={!!drafts} loading={storing} error={draftError} onSave={() => void saveDraft()}

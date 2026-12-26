@@ -10,6 +10,7 @@ export function CurrencySelect({
   disabled,
   ariaLabel,
   nameLocale,
+  emptyLabel,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -17,6 +18,7 @@ export function CurrencySelect({
   disabled?: boolean;
   ariaLabel?: string;
   nameLocale?: string;
+  emptyLabel?: string;
 }) {
   const options = Array.from(
     new Set([value, ...currencies].filter(Boolean)),
@@ -30,6 +32,7 @@ export function CurrencySelect({
       onChange={(next) => onChange(next.toUpperCase())}
       disabled={disabled}
       ariaLabel={ariaLabel}
+      emptyLabel={emptyLabel}
       searchable={options.length > 5}
       options={options.map((currency) => {
         const presentation = currencyPresentation(currency);

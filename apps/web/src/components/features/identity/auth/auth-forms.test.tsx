@@ -61,6 +61,26 @@ describe("localized auth forms", () => {
     });
   });
 
+  it.each([
+    ["/new/finance", "/new/telegram-posts"],
+    ["/new/telegram-posts?view=calendar", "/new/telegram-posts?view=calendar"],
+  ])("signs a posts-only member in from %s to %s", async (requested, target) => {
+    window.history.replaceState({}, "", `/new/login?redirect=${encodeURIComponent(requested)}`);
+    mocks.login.mockResolvedValue({
+      user: { locale: "en" },
+      workspace: { id: "workspace-1", access: { featureIds: ["posts"] } },
+    });
+    render(
+      <I18nProvider initialLocale="en" preloadedCatalogs={{ auth: authEn }}>
+        <LoginForm />
+      </I18nProvider>,
+    );
+    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "member@example.test" } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(target));
+  });
+
   it("switches the whole login screen and existing validation errors to Russian", async () => {
     const { container } = render(
       <I18nProvider initialLocale="en" preloadedCatalogs={{ auth: authEn }}>

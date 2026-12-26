@@ -1,0 +1,84 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/primitives";
+import { telegramAdSalesApi } from "@/lib/api";
+import { useAppearance } from "@/providers/appearance-provider";
+import { AddClientChannel, ClientChannelCard } from "./crm-client-channel";
+import { AddLinkForm, LinkRow } from "./crm-client-link-row";
+import { clientChannelsKey, clientLinksKey, failureOf, useLinkText } from "./crm-client-link-text";
+
+type Props = { advertiserId: string; canEdit: boolean };
+
+/** The channels a client advertises and their links, with when each one last went out. */
+export function CrmClientLinks(props: Props) {
+  return useAppearance().appearance.design === "v2" ? <ClientLinks {...props} /> : null;
+}
+
+function ClientLinks({ advertiserId, canEdit }: Props) {
+  const { t } = useLinkText();
+  const [archived, setArchived] = useState(false);
+  const links = useQuery({
+    queryKey: [...clientLinksKey(advertiserId), archived],
+    queryFn: () => telegramAdSalesApi.listAdvertiserLinks(advertiserId, archived),
+  });
+  const channels = useQuery({
+    queryKey: [...clientChannelsKey(advertiserId), archived],
+    queryFn: () => telegramAdSalesApi.listAdvertiserChannels(advertiserId, archived),
+  });
+  // An API without channels answers 404: its links are shown as one list.
+  const plain = failureOf(channels.error)?.status === 404;
+  const loading = links.isPending || channels.isPending;
+  const failed = links.isError || (channels.isError && !plain);
+  // An API without client links answers 404 too: nothing to show and nothing to press.
+  if (!archived && !links.data && (loading || failureOf(links.error)?.status === 404)) return null;
+
+  const cards = new Set(channels.data?.map((channel) => channel.id));
+  // A channel's card has only its live links: one archived on its own is listed here, whatever became of its channel.
+  const loose = links.data?.filter((link) => !link.channelId || link.archivedAt || (!loading && !cards.has(link.channelId))) ?? [];
+  const texts = plain
+    ? { title: "crmClients.links.title", hint: "crmClients.links.hint", empty: "crmClients.links.empty", back: "crmClients.links.hideArchive" } as const
+    : { title: "crmClients.channels.title", hint: "crmClients.channels.hint", empty: "crmClients.channels.empty", back: "crmClients.channels.hideArchive" } as const;
+
+  return (
+    <section className="space-y-3 border-t border-neutral-800 pt-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold text-white">{t(texts.title)}</h3>
+          <p className="text-xs text-neutral-500">{t(texts.hint)}</p>
+        </div>
+        <Button type="button" variant="secondary" className="h-8 px-2 text-xs" onClick={() => setArchived(!archived)}>
+          {t(archived ? texts.back : "crmClients.links.showArchive")}
+        </Button>
+      </div>
+      {loading ? <p className="text-xs text-neutral-500">{t("crmClients.links.loading")}</p> : null}
+      {failed ? <p role="alert" className="text-xs text-amber-200">{t("crmClients.links.loadFailed")}</p> : null}
+      {!loading && !failed && !cards.size && !loose.length ? (
+        <p className="text-xs text-neutral-500">{t(archived ? "crmClients.links.emptyArchive" : texts.empty)}</p>
+      ) : null}
+      {channels.data?.length ? (
+        <ul className="space-y-2">
+          {channels.data.map((channel) => (
+            <ClientChannelCard key={channel.id} channel={channel} canEdit={canEdit} archived={archived} />
+          ))}
+        </ul>
+      ) : null}
+      {loose.length ? (
+        <>
+          {plain ? null : <h4 className="text-xs font-semibold text-neutral-400">{t(archived ? "crmClients.links.title" : "crmClients.channels.loose")}</h4>}
+          <ul className="space-y-2">
+            {loose.map((link) => (
+              <li key={link.id} className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2">
+                <LinkRow link={link} canEdit={canEdit} archived={archived} inChannel={false} />
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {canEdit && !archived && !loading ? (
+        plain ? <AddLinkForm advertiserId={advertiserId} /> : channels.data ? <AddClientChannel advertiserId={advertiserId} /> : null
+      ) : null}
+    </section>
+  );
+}

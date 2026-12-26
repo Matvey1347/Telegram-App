@@ -12,6 +12,12 @@ export type TelegramManagedPostAiOrigin = {
   aiGenerated?: boolean;
 };
 
+export type TelegramManagedPostDraftPrecondition = {
+  status: "DRAFT";
+  /** The exact UTC ISO timestamp returned as the post's updatedAt. */
+  updatedAt: string;
+};
+
 export type TelegramManagedPostLookupItem = {
   id: string;
   title: string;
@@ -175,12 +181,21 @@ export type RescheduleChannelScheduledPostProgress = {
   message?: string;
 };
 
+export type TelegramManagedPostCalendarTransport =
+  | "BOT"
+  | "MTPROTO"
+  | "MIXED"
+  | "MISSING"
+  | "BLOCKED"
+  | "UNKNOWN";
+
 export type TelegramManagedPostCalendarItem = {
   id: string;
   telegramChannelId: string;
   title: string;
   text?: string | null;
-  status: "SCHEDULED" | "PUBLISHED";
+  status: "SCHEDULED" | "PUBLISHED" | "FAILED";
+  deliveryTransport?: TelegramManagedPostCalendarTransport;
   scheduledAt?: string | null;
   publishedAt?: string | null;
   origin: TelegramManagedPostOrigin;

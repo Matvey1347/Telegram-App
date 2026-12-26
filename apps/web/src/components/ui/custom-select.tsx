@@ -40,6 +40,7 @@ export function CustomSelect({
   uiLocale,
   onSearchChange,
   searchPlaceholder,
+  emptyLabel = "No options found",
   onOpen,
   loading = false,
   loadingLabel = "Loading options…",
@@ -64,6 +65,8 @@ export function CustomSelect({
   uiLocale?: UiLocale;
   onSearchChange?: (search: string) => void;
   searchPlaceholder?: string;
+  /** Text for an empty list; the classic design keeps the English default. */
+  emptyLabel?: string;
   onOpen?: () => void;
   loading?: boolean;
   loadingLabel?: string;
@@ -184,6 +187,7 @@ export function CustomSelect({
           else onOpen?.();
           setOpen(!open);
         }}
+        data-field
         className="flex min-h-9 w-full min-w-0 max-w-full items-center justify-between overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm text-white outline-none ring-blue-500 focus:ring disabled:opacity-50"
       >
         <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
@@ -338,7 +342,7 @@ export function CustomSelect({
                 ) : null}
                 {!loading && !filteredOptions.length && !showCreateOption ? (
                   <p className="px-3 py-3 text-center text-sm text-neutral-500">
-                    No options found
+                    {emptyLabel}
                   </p>
                 ) : null}
               </div>

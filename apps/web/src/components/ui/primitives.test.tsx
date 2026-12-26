@@ -103,6 +103,13 @@ describe("MasonryGrid", () => {
     expect(tallItem).not.toHaveClass("md:col-start-1", "xl:col-start-1");
     expect(shortItem).not.toHaveClass("md:col-start-2", "xl:col-start-2");
   });
+
+  it("measures a card that came in the place of another one", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 90 } as DOMRect);
+    const { rerender } = render(<MasonryGrid><article key="a">First</article></MasonryGrid>);
+    rerender(<MasonryGrid><article key="b">Second</article></MasonryGrid>);
+    expect(screen.getByText("Second").parentElement?.parentElement).toHaveStyle({ gridRowEnd: "span 90" });
+  });
 });
 
 describe("Modal", () => {

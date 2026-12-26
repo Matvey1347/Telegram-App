@@ -1,6 +1,7 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/app-shell";
 import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
@@ -10,10 +11,11 @@ import { authKeys } from "@/lib/query-keys";
 import { useAiText } from "./ai-copy";
 import { aiPermissions } from "./ai-format";
 
-export type AiSectionTab = "usage" | "agents" | "settings";
+export type AiSectionTab = "usage" | "limits" | "agents" | "settings";
 
-const TABS: readonly { id: AiSectionTab; href: string; label: string }[] = [
+const TABS: readonly { id: AiSectionTab; href: string; label: string; v2Only?: boolean }[] = [
   { id: "usage", href: "/ai/usage", label: "Spending" },
+  { id: "limits", href: "/ai/limits", label: "Limits", v2Only: true },
   { id: "agents", href: "/ai/agents", label: "Agents" },
   { id: "settings", href: "/ai/settings", label: "Settings" },
 ];
@@ -36,6 +38,12 @@ export function AiSection({
 }) {
   const t = useAiText();
   const v2 = useIsV2();
+  const search = useSearchParams();
+  const tabHref = (tab: AiSectionTab) => {
+    const params = new URLSearchParams(search.toString());
+    params.set("tab", tab);
+    return `/ai?${params}`;
+  };
   const me = useQuery({
     queryKey: authKeys.me(),
     queryFn: authApi.me,
@@ -60,7 +68,7 @@ export function AiSection({
             {v2 ? (
               <SectionTabs
                 label={t("AI sections")}
-                tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.label), href: tab.href, active: tab.id === active }))}
+                tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.label), href: tabHref(tab.id), active: tab.id === active }))}
                 trailing={trailing?.(context)}
               />
             ) : <div className="flex flex-wrap items-center justify-between gap-2">
@@ -68,7 +76,7 @@ export function AiSection({
                 aria-label={t("AI sections")}
                 className="flex flex-wrap gap-2"
               >
-                {TABS.map((tab) => (
+                {TABS.filter((tab) => !tab.v2Only).map((tab) => (
                   <Link
                     key={tab.id}
                     href={tab.href}

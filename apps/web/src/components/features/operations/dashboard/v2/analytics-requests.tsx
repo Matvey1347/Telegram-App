@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import type { DashboardComparison } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { Amount } from "@/components/ui/v2/amount";
 import { StatusPill } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { conversionDeltaPoints, formatConversionPercent } from "../dashboard-bot-conversion";
@@ -68,7 +68,7 @@ export function AnalyticsChannelRanking({ data }: { data: DashboardComparison })
     ["payback", ru ? "Окупаемость" : "Payback", raw.payback == null ? null : `${number(raw.payback)}×`],
     ["unsub", ru ? "Отписки" : "Unsubscribes", percent(raw.unsubShare)],
     ["price", ru ? "Цена замещения на 1000" : "Replacement cost per 1,000", raw.costPer1000 == null ? null
-      : <DisplayMoneyAmount money={{ amount: String(raw.costPer1000), currency: data.currency }} compact={false} />],
+      : <Amount money={{ amount: String(raw.costPer1000), currency: data.currency }} />],
   ];
   const rows = scoreChannels(data).filter((row) => row.score != null);
   return (

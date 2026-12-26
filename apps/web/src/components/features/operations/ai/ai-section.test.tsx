@@ -6,7 +6,16 @@ import { AiAgentsPage } from "./agents/ai-agents-page";
 const redirect = vi.fn();
 let permissionKeys: string[] = ["operations.manageAi"];
 
+const newDesign = vi.hoisted(() => ({ on: false }));
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance: { design: newDesign.on ? "v2" : "classic" } }),
+}));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(newDesign.on ? { "x-nexeloq-new-design": "1" } : {}),
+  cookies: async () => ({ get: () => undefined }),
+}));
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams("from=link&tab=agents&tag=a&tag=b"),
   redirect: (path: string) => redirect(path),
 }));
 vi.mock("@/lib/features/operations/ai-api", () => ({
@@ -61,14 +70,56 @@ describe("AI section", () => {
   });
 });
 
+describe("AI in v2", () => {
+  it.each(["usage", "limits", "agents", "settings"])("keeps /ai/%s equivalent to the corresponding tab", async (tab) => {
+    newDesign.on = true;
+    try {
+      const root = (await import("../../../../app/(internal)/(workspace)/ai/page")).default;
+      const direct = (await import(`../../../../app/(internal)/(workspace)/ai/${tab}/page.tsx`)).default;
+      const selected = await root({ searchParams: Promise.resolve({ tab }) });
+      expect(selected.type).toBe((await direct()).type);
+      if (tab === "usage") expect((await root({ searchParams: Promise.resolve({}) })).type).toBe(selected.type);
+    } finally {
+      newDesign.on = false;
+    }
+  });
+
+  it("opens Agents and changes only tab while preserving repeated query parameters", async () => {
+    newDesign.on = true;
+    try {
+      const root = (await import("../../../../app/(internal)/(workspace)/ai/page")).default;
+      wrap(await root({ searchParams: Promise.resolve({ tab: "agents" }) }));
+      expect(await screen.findByText("agents-panel")).toBeVisible();
+      expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");
+      expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+        "/ai?from=link&tab=usage&tag=a&tag=b", "/ai?from=link&tab=limits&tag=a&tag=b", "/ai?from=link&tab=agents&tag=a&tag=b", "/ai?from=link&tab=settings&tag=a&tag=b",
+      ]);
+    } finally {
+      newDesign.on = false;
+    }
+  });
+});
+
+describe("AI limits", () => {
+  it("is a page of its own in the new design", async () => {
+    redirect.mockClear();
+    newDesign.on = true;
+    const Limits = (await import("../../../../app/(internal)/(workspace)/ai/limits/page")).default;
+    const page = await Limits();
+    newDesign.on = false;
+    expect(redirect).not.toHaveBeenCalled();
+    expect(page.type).toBe((await import("./ai-section-pages")).AiLimitsPage);
+  });
+});
+
 describe("legacy AI routes", () => {
   it("redirects /settings/ai-usage, /ai and /ai/limits to the new Spending tab", async () => {
     const legacy = (await import("../../../../app/(internal)/(workspace)/settings/ai-usage/page")).default;
     const root = (await import("../../../../app/(internal)/(workspace)/ai/page")).default;
     const limits = (await import("../../../../app/(internal)/(workspace)/ai/limits/page")).default;
-    legacy();
-    root();
-    limits();
+    await legacy();
+    await root({ searchParams: Promise.resolve({}) });
+    await limits();
     expect(redirect).toHaveBeenNthCalledWith(1, "/ai/usage");
     expect(redirect).toHaveBeenNthCalledWith(2, "/ai/usage");
     expect(redirect).toHaveBeenNthCalledWith(3, "/ai/usage");

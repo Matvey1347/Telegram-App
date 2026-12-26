@@ -85,6 +85,7 @@ async function combinedPlan(
   ];
   let combined: Record<string, unknown> = {};
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     crossPromotionPlan: {
       update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
         combined = { ...plans[0], ...data };
@@ -168,11 +169,10 @@ async function deletedBy(
             botPublicationConfirmedAt: now,
           },
         ]),
-        update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
+        updateMany: jest.fn(({ data }: { data: Record<string, unknown> }) => {
           planWrite = data;
-          return Promise.resolve({});
+          return Promise.resolve({ count: 1 });
         }),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       telegramManagedPost: {
         findMany: jest.fn().mockResolvedValue(posts),

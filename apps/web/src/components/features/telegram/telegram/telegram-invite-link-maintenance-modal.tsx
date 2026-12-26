@@ -12,6 +12,7 @@ import {
 import { telegramChannelsApi } from "@/lib/api";
 import { useAppToast } from "@/providers/toast-provider";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { useWindowText } from "./use-window-text";
 import { telegramMessageTemplateKeys } from "@/lib/features/telegram/telegram-channel-message-templates-api";
 
 export function TelegramInviteLinkMaintenanceModal({
@@ -25,6 +26,7 @@ export function TelegramInviteLinkMaintenanceModal({
   onClose: () => void;
   onAssignments: (assignments: Record<string, unknown>) => void;
 }) {
+  const { say } = useWindowText();
   const client = useQueryClient();
   const [selectedAccountId, setSelectedAccountId] = useState("");
   const { pushToast } = useAppToast();
@@ -59,11 +61,10 @@ export function TelegramInviteLinkMaintenanceModal({
     onSuccess: async (next) => {
       onAssignments(next.assignments);
       pushToast(
-        `Checked ${next.checkedLinks} links · recreated ${next.replacedLinks}${
-          next.unavailableLinks
-            ? ` · ${next.unavailableLinks} could not be verified`
-            : ""
-        }`,
+        [
+          say("channelWindows.linksChecked", { checked: next.checkedLinks, replaced: next.replacedLinks }),
+          next.unavailableLinks ? say("channelWindows.linksUnverified", { count: next.unavailableLinks }) : "",
+        ].filter(Boolean).join(" · "),
         next.unavailableLinks ? "info" : "success",
       );
       await Promise.all([
@@ -85,13 +86,13 @@ export function TelegramInviteLinkMaintenanceModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Refresh inactive invite links"
+      title={say("channelWindows.refreshInactive")}
       size="sm"
       loading={refresh.isPending}
       footer={
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Close
+            {say("channelWindows.close")}
           </Button>
           <Button
             type="button"
@@ -99,32 +100,28 @@ export function TelegramInviteLinkMaintenanceModal({
             disabled={!accountId || !accounts.length || sources.isLoading}
             onClick={() => refresh.mutate()}
           >
-            Check and refresh
+            {say("channelWindows.checkRefresh")}
           </Button>
         </div>
       }
     >
       <div className="space-y-4">
         <p className="text-sm text-neutral-400">
-          Telegram will be checked for links assigned to this channel. Active
-          links stay in place. Inactive links are recreated through the selected
-          account; the public link allows direct joining and other links require
-          a join request.
+          {say("channelWindows.refreshHint")}
         </p>
         {sources.isError ? (
           <ErrorState
-            text="Could not load connected accounts."
+            text={say("channelWindows.accountsFailed")}
             onRetry={() => void sources.refetch()}
           />
         ) : null}
         {!sources.isLoading && !sources.isError && !accounts.length ? (
           <p className="text-sm text-amber-300">
-            No connected MTProto account with invite-link access is available
-            for this channel.
+            {say("channelWindows.noLinkAccount")}
           </p>
         ) : null}
         {accounts.length ? (
-          <FormField label="MTProto account">
+          <FormField label={say("channelWindows.mtprotoAccount")}>
             <Select
               value={accountId}
               onChange={(event) => setSelectedAccountId(event.target.value)}

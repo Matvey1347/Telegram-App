@@ -27,6 +27,7 @@ import {
   MoveCrossPromotionPublicationTimesDto,
   RenameCrossPromotionPlanDto,
   SaveCrossPromotionPlanDraftDto,
+  ScheduleCrossPromotionPlanDto,
   UpdateCrossPromotionPlanDetailsDto,
 } from './dto';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
@@ -84,7 +85,7 @@ export class CrossPromotionPlansController {
   admitSchedule(
     @CurrentUser() user: JwtUser,
     @Headers('idempotency-key') key: string | undefined,
-    @Body() dto: CreateCrossPromotionPlanDto,
+    @Body() dto: ScheduleCrossPromotionPlanDto,
   ) {
     return this.admission.createAndSchedule(user.sub, dto, key);
   }
@@ -109,7 +110,7 @@ export class CrossPromotionPlansController {
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Headers('idempotency-key') key: string | undefined,
-    @Body() dto: CreateCrossPromotionPlanDto,
+    @Body() dto: ScheduleCrossPromotionPlanDto,
   ) {
     return this.admission.reschedule(user.sub, id, dto, key);
   }
@@ -252,29 +253,10 @@ export class CrossPromotionPlansController {
     throw retiredStreamRoute(':id/publish-now-jobs');
   }
 
+  /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Patch(':id/publications/:publicationId/telegram')
-  @VpPermission('posts.publish', 'advertising.editAny')
-  @UseInterceptors(CrossPromotionPlanHold)
-  updatePublicationInTelegram(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Param('publicationId') publicationId: string,
-    @Body() dto: CreateCrossPromotionPlanDto,
-    @Res() res: Response,
-  ) {
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'cross_promotion_plan.publication_update_stream',
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.scheduling.updatePublicationInTelegram(
-          user.sub,
-          id,
-          publicationId,
-          dto,
-          onProgress,
-          signal,
-        ),
-    });
+  retiredPublicationUpdateStream() {
+    throw retiredStreamRoute(':id/publication-update-jobs');
   }
 
   /**

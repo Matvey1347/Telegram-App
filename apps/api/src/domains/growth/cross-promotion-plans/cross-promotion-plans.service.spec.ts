@@ -163,6 +163,7 @@ function setup() {
       ]),
     },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    crossPromotionPendingPlacement: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
     workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
     crossPromotionPlan: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -196,6 +197,7 @@ function setup() {
       updateMany: jest.fn(),
       updateManyAndReturn: jest.fn(),
       delete: jest.fn().mockResolvedValue({ id: 'plan-1' }),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
   };
   const workspace = {
@@ -742,8 +744,8 @@ describe('CrossPromotionPlansService', () => {
       where: { id: 'plan-1', workspaceId: 'workspace-1' },
       select: { id: true, workspaceId: true, placementPostIds: true },
     });
-    expect(prisma.crossPromotionPlan.delete).toHaveBeenCalledWith({
-      where: { id: 'plan-1' },
+    expect(prisma.crossPromotionPlan.deleteMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: 'plan-1' }),
     });
   });
 
@@ -785,7 +787,7 @@ describe('CrossPromotionPlansService', () => {
     await expect(service.remove('user-1', 'plan-1')).rejects.toThrow(
       'still in progress',
     );
-    expect(prisma.crossPromotionPlan.delete).not.toHaveBeenCalled();
+    expect(prisma.crossPromotionPlan.deleteMany).not.toHaveBeenCalled();
   });
 
   it('returns grouped placements when a future scheduled promotion is edited', async () => {

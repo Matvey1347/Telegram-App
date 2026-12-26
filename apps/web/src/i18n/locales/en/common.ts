@@ -1,16 +1,47 @@
+import workspaceSettings from "./workspace-settings";
+import workspaceRoles from "./workspace-roles";
 import type { TranslationCatalog } from "@/i18n/types";
+import moneyForms from "./money-forms";
+import crmClients from "./crm-clients";
+import messageTemplates from "./message-templates";
+import publicationSchedules from "./publication-schedules";
 import actions from "./common-actions";
+import channelWindows from "./channel-windows";
+import botAds from "./bot-ads";
+import botFinance from "./bot-finance";
+import botPanel from "./bot-panel";
+import botsV2 from "./bots-v2";
+import channelsV2 from "./channels-v2";
 import feedback from "./common-feedback";
+import money from "./money";
 import navigation from "./common-navigation";
 import agents from "./agents";
+import dealCard from "./deal-card";
 import newSale from "./new-sale";
+import postChoice from "./post-choice";
 
 const common = {
+  "common.selectAnotherDate": "Select another date",
   ...agents,
   ...newSale,
+  ...postChoice,
+  ...dealCard,
+  ...workspaceSettings,
+  ...workspaceRoles,
   "scheduledTasks.inviteName": "Telegram invite links sync",
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
+  ...channelWindows,
+  ...botAds,
+  ...botFinance,
+  ...botPanel,
+  ...botsV2,
+  ...channelsV2,
+  "common.previousMonth": "Previous month",
+  "common.nextMonth": "Next month",
+  "common.syncStatus": "Sync status",
+  "common.syncInfo": "About sync",
+  "common.addFormat": "Add format",
   "adSale.belowReceived": "Less than already received: edit the payment first.",
   "adSale.unpaidBalance": "Received {received}, not paid {outstanding}",
   "adSale.dealKind": "Deal type",
@@ -41,9 +72,11 @@ const common = {
   "adSale.statsLeadDeals": "Lead deals",
   "adSale.statsAdPlacements": "Ad placements",
   "adSale.uncertain": "The sale may have been created. Check the sales list.",
+  "adSale.savedWithoutPost": "The deal is already saved without this post. Open it and add the post.",
   "adSale.viewSales": "View sales",
   "adSale.differentSaleNotice": "Only start a different sale here. The earlier sale may still be processing.",
   "adSale.differentSale": "Start a different sale",
+  ...money,
   "copilot.extra_0": "Stop waiting",
   "copilot.extra_1": "Generation may continue and incur cost; reopen Copilot to recover. No automatic retry.",
   "copilot.extra_2": "Load more products",
@@ -166,6 +199,7 @@ const common = {
   "aiSection.title": "AI",
   "aiSection.sections": "AI sections",
   "aiSection.spending": "Spending",
+  "aiSection.limits": "Limits",
   "aiUsage.ai_usage_permission_is_required_for_this_workspace": "AI usage permission is required for this workspace.",
   "aiUsage.workspace_access_could_not_be_loaded": "Workspace access could not be loaded.",
   "aiUsage.copy.83": "Usage could not be loaded. Check the date range and retry.",
@@ -184,6 +218,10 @@ const common = {
   "common.filters": "Filters",
   "common.hide_filters": "Hide filters",
   "aiSection.agents": "Agents",
+  ...moneyForms,
+  ...crmClients,
+  ...messageTemplates,
+  ...publicationSchedules,
   "crmSales.status.needsReply": "Needs reply",
   "crmSales.status.waiting": "Waiting for client",
   "crmSales.status.followUpDue": "Follow-up due",
@@ -192,6 +230,7 @@ const common = {
   "crmSales.status.doNotContact": "Do not contact",
   "crmSales.status.vip": "VIP",
   "crmSales.status.vp": "Mutual promotion",
+  "crmSales.status.leads": "Lead deals",
   "crmSales.status.humanReview": "Human review",
   "crmSales.status.none": "No sales activity",
   "crmThread.historyRefreshFailed": "Could not refresh Telegram history.",
@@ -225,30 +264,46 @@ const common = {
   "crmInbox.swipe.delete": "Delete",
   "crmInbox.select.edit": "Edit",
   "crmInbox.select.done": "Done",
+  "crmInbox.select.editShort": "Edit",
+  "crmInbox.folders.label": "Chat statuses",
+  "crmInbox.folders.all": "All",
+  "crmInbox.filter": "Filter",
+  "crmInbox.filter.unread": "Unread",
+  "crmInbox.filter.tag": "Tag",
+  "crmInbox.search": "Search",
+  "crmInbox.empty.title": "Your conversations, in one place",
+  "crmInbox.empty.hint": "Choose a conversation to read or reply.",
+  "crmInbox.archive.open": "Archived chats",
+  "crmInbox.archive.back": "Back to chats",
   "crmInbox.select.count": "Selected: {count}",
   "crmInbox.bulk.deleteTitle": "Delete {count} chats",
   "crmInbox.bulk.close": "Close",
   "crmInbox.bulk.retry": "Retry unconfirmed ({count})",
   "crmInbox.bulk.deleteConfirm": "Delete {count} chats",
   "crmInbox.bulk.progress": "Processed {done} of {count}…",
-  "crmInbox.bulk.partial": "{failed} chats were not confirmed; the rest are unaffected.",
+  "crmInbox.bulk.partial": "Chats not deleted: {failed}; the others are unaffected.",
   "crmInbox.bulk.failed": "failed",
-  "crmInbox.bulk.unknown": "result unknown, check later",
   "crmInbox.bulk.read": "Read",
   "crmInbox.bulk.readAll": "Read all",
   "crmInbox.bulk.readFailed": "Could not mark {count} chats as read.",
   "crmInbox.bulk.delete": "Delete ({count})",
+  "crmInbox.bulk.status": "Status",
+  "crmInbox.bulk.tag": "Tag",
+  "crmInbox.bulk.applyFailed": "Could not change {count} chats.",
+  "crmInbox.bulk.deleteHidden": "Not in the open list:",
   "crmThread.conversationDeleted": "Conversation deleted",
   "crmThread.dismissNotice": "Dismiss notification",
-  "crmThread.checkingPeerKind": "Checking chat type…",
-  "crmThread.peerKindUnavailable": "Telegram could not verify the chat type.",
-  "crmThread.retryPeerKind": "Try again",
   "crmThread.deleteConversation": "Delete conversation",
-  "crmThread.deleteConversationBody": "Telegram will permanently delete the entire conversation from this account.",
-  "crmThread.deleteConversationForEveryone": "Also delete for the other person",
-  "crmThread.deleteConversationUnknown": "Telegram has not confirmed the deletion yet. Check the result before requesting another deletion.",
-  "crmThread.deleteConversationFailed": "Telegram could not confirm deletion. Try again.",
-  "crmThread.checkConversationDeletion": "Check deletion result",
+  "crmThread.deleteConversationBody": "The conversation will be removed from Nexeloq and will no longer be synced. It stays in Telegram.",
+  "crmThread.deleteConversationFailed": "Could not delete the conversation. Try again.",
+  "crmBlocked.title": "Deleted conversations",
+  "crmBlocked.description": "These conversations were removed from Nexeloq and are no longer synced. They stay in Telegram.",
+  "crmBlocked.empty": "No deleted conversations.",
+  "crmBlocked.allow": "Allow again",
+  "crmBlocked.allowHint": "Old messages will not come back; new ones will start arriving.",
+  "crmBlocked.removedAt": "Deleted {date}",
+  "crmBlocked.loadFailed": "Could not load the list. Try again.",
+  "crmBlocked.allowFailed": "Could not allow the conversation. Try again.",
   "crmThread.actionPending": "Waiting for Telegram confirmation…",
   "crmThread.actionNotConfirmed": "Telegram did not confirm the action. Check the result in the conversation.",
   "crmSales.status.automatic": "Automatic — from messages and reminders",
@@ -547,12 +602,19 @@ const common = {
     "This promotion no longer exists.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "This promotion is being changed right now. Try again in a moment.",
+  "telegramPosts.errors.crossPromotionPendingClosed":
+    "This publication has already been added or dismissed. Refresh the page to see what the promotion has now.",
+  "telegramPosts.errors.crossPromotionPendingNotFound":
+    "This publication is no longer in the promotion. Refresh the page and check the list of publications.",
   "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
     "Telegram could not confirm removal. The promotion was kept; please try again.",
   "telegramPosts.errors.crossPromotionPlanCancelled":
     "This promotion is cancelled and can no longer be edited.",
   "telegramPosts.errors.crossPromotionPlanChanged":
     "The promotion changed while you were editing. Reload it and try again.",
+  "telegramPosts.saveReport.moveLimit":
+    "Telegram did not move this post: it has already been moved too many times. Wait for the current moves to settle.",
+  "telegramPosts.errors.formatsLoading": "Channel formats are still loading. Try again in a few seconds.",
   "telegramPosts.saveReport.partial":
     "Saved, but Telegram did not confirm {failed} of {total} channel changes. Those slots keep their previous time or text; save again to retry.",
   "telegramPosts.errors.crossPromotionPlanBusy":
@@ -579,6 +641,18 @@ const common = {
     "The partner post cannot be updated: its time or posts have changed. Open the promotion and try again.",
   "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded":
     "The promotion has changed since this update was started, so the old text was not applied. Open it and update the post again.",
+  "telegramPosts.errors.adSaleCheckoutFailed":
+    "Could not prepare the advertising posts.",
+  "telegramPosts.errors.adSaleCheckoutPostFailed":
+    "Could not create the advertising post.",
+  "telegramPosts.errors.adSaleCheckoutScheduleFailed":
+    "Could not schedule the advertising post.",
+  "telegramPosts.errors.adSaleCheckoutTimePassed":
+    "The publication time has passed. Publish the post from the deal card.",
+  "telegramPosts.errors.adSaleCheckoutPlacementGone":
+    "The placement was removed or cancelled.",
+  "telegramPosts.errors.adSaleCheckoutNeedsCheck":
+    "Check the post before sending it again.",
 } as const satisfies TranslationCatalog;
 
 export default common;

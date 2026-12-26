@@ -13,6 +13,7 @@ import type { CurrencySettings, TelegramChannel } from "@/lib/api";
 import { Tooltip } from "@/components/ui/primitives";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { audienceUnitCosts } from "./audience-unit-costs";
 import { ChannelAudienceTrendButton } from "./channel-audience-trend";
 import { getChannelContentHorizonIndicator } from "./channel-booking-indicator";
 import { ChannelPaybackStatus } from "./channel-payback-status";
@@ -111,22 +112,12 @@ export function ChannelEconomicsSummary({
     currencySettings?.primaryCurrency ||
     "USD";
   const formatPricing = economics?.formatPricing;
-  const invested = positiveAmount(economics?.invested);
-  const subscribersCount = positiveAmount(
-    audience?.subscribersCount ?? channel.currentSubscribersCount,
-  );
-  const pendingSubscribers = positiveAmount(
-    financialSummary?.totalPendingSubscribers,
-  );
-  const subscriberCostBase = subscribersCount + pendingSubscribers;
-  const activeSubscribers = positiveAmount(
-    financialSummary?.activeSubscribersEstimate ??
-      audience?.activeSubscribersEstimate,
-  );
-  const regularCpa =
-    invested > 0 && subscriberCostBase > 0 ? invested / subscriberCostBase : 0;
-  const activeCpa =
-    invested > 0 && activeSubscribers > 0 ? invested / activeSubscribers : 0;
+  const { subscriber: regularCpa, active: activeCpa } = audienceUnitCosts({
+    invested: economics?.invested,
+    subscribers: audience?.subscribersCount ?? channel.currentSubscribersCount,
+    pending: financialSummary?.totalPendingSubscribers,
+    active: financialSummary?.activeSubscribersEstimate ?? audience?.activeSubscribersEstimate,
+  });
   const booking = getChannelContentHorizonIndicator(
     channel.preview?.bookingSchedule,
   );
@@ -269,7 +260,7 @@ export function ChannelEconomicsSummary({
               currency={formatPricing?.currency || currency}
             />
             <FormatPrice
-              label="2/48"
+              label="1/48"
               pricing={formatPricing?.h48}
               currency={formatPricing?.currency || currency}
             />

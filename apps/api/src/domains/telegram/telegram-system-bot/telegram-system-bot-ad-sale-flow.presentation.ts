@@ -8,6 +8,7 @@ import {
   TELEGRAM_BOT_ACTION_TEXT,
   telegramBotApiActionRow,
 } from '@api/telegram/shared/bot/telegram-bot-action-buttons';
+import { currentAdSalesProductName } from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
 import { systemBotEmoji } from './telegram-system-bot-presentation';
 import { storedTelegramIconText } from '@api/telegram/shared/bot/telegram-bot-icon-source';
 import type {
@@ -465,7 +466,7 @@ function adSaleSummary(payload: TelegramSystemBotAdSalePayload) {
         ? 'Post: skipped'
         : null,
     payload.formatName
-      ? `Format: ${payload.formatName}`
+      ? `Format: ${currentAdSalesProductName(payload.formatName)}`
       : payload.existingFormatLabel
         ? `Format: ${escapeSystemBotHtml(payload.existingFormatLabel)}`
         : null,

@@ -193,4 +193,16 @@ export class DashboardTheoryService {
       throw new BadRequestException('Experiment already completed');
     return present({ ...row, endedOn, outcome: input.outcome });
   }
+
+  /** Takes a verdict back: the experiment runs again from its own start date. */
+  async reopen(userId: string, id: string) {
+    const { workspaceId } = await this.context(userId, true);
+    const [saved] = await this.prisma.dashboardTheoryTest.updateManyAndReturn({
+      where: { workspaceId, id, endedOn: { not: null } },
+      data: { endedOn: null, outcome: null },
+      select,
+    });
+    if (!saved) throw new NotFoundException('Completed experiment not found');
+    return present(saved);
+  }
 }

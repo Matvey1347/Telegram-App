@@ -1,14 +1,15 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/navigation/link";
 import { useSearchParams } from "next/navigation";
 import { useId, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { CRM_REMEMBERED_TABS, CRM_REMEMBERED_TAB_SCOPE, crmTabPath } from "@/lib/features/growth/crm-remembered-tab";
 import { useI18n } from "@/providers/i18n-provider";
-import { routeIsActive, visibleNavigation, type NavigationAccess, type NavigationItem } from "../navigation-model";
-import { activeSubPage, ADS_SECTION_IDS, subPagesFor } from "./sub-pages";
+import type { NavigationAccess, NavigationItem } from "../navigation-model";
+import { sectionIsActive, sectionsV2 } from "./sections-v2";
+import { activeSubPage, ADS_SECTION_IDS, SECTION_ENTRY, subPagesFor } from "./sub-pages";
 import { useOpenSections } from "./use-open-sections";
 import styles from "./navigation-v2.module.css";
 
@@ -44,11 +45,11 @@ export function NavigationV2({ pathname, workspaceId, access }: {
     allowedValues: CRM_REMEMBERED_TABS,
     defaultValue: "contacts",
   });
-  const { primary, groups } = visibleNavigation(access);
+  const { primary, groups } = sectionsV2(access);
 
   const renderItem = (item: NavigationItem) => {
     const Icon = item.icon;
-    const active = routeIsActive(pathname, item.href);
+    const active = sectionIsActive(pathname, item.href);
     const subPages = subPagesFor(item.href, access);
     const current = active ? activeSubPage(item.href, pathname, params, adsSection) : null;
     const open = isOpen(item.href, active);
@@ -57,7 +58,7 @@ export function NavigationV2({ pathname, workspaceId, access }: {
       <div key={item.href}>
         <div className={styles.row} data-active={active}>
           <Link
-            href={item.href === "/ad-sales" ? crmTabPath(crmTab) : item.href}
+            href={item.href === "/ad-sales" ? crmTabPath(crmTab) : SECTION_ENTRY[item.href] ?? item.href}
             title={t(item.label)}
             aria-current={active ? "page" : undefined}
             className={styles.link}

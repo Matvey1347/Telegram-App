@@ -1,22 +1,24 @@
 const { ORIGIN, assert, eventually } = require('../lib/harness.cjs');
 
-/** Match the money sheets by their accessible title and submit action, independent of header layout. */
-const moneySheet = (submit) => async (page, action) => {
-  const sheet = page.getByRole('dialog', { name: action, exact: true });
-  await sheet.getByRole('spinbutton', { name: 'Amount', exact: true }).waitFor();
-  await sheet.getByRole('button', { name: submit, exact: true }).waitFor();
+/** One window: the amount typed for an expense is still there for an income and a transfer. */
+const moneyWindow = async (page) => {
+  const sheet = page.getByRole('dialog', { name: 'Finance', exact: true });
+  const amount = sheet.getByRole('spinbutton', { name: 'Amount', exact: true });
+  await amount.fill('25');
+  const tabs = sheet.getByRole('group', { name: 'What to record' });
+  for (const [tab, submit] of [['Expense', 'Record expense'], ['Income', 'Record income'], ['Transfer', 'Transfer']]) {
+    await tabs.getByRole('button', { name: tab, exact: true }).click();
+    await sheet.getByRole('button', { name: submit, exact: true }).last().waitFor();
+    assert.equal(await amount.inputValue(), '25', 'the amount on the tab ' + tab);
+  }
 };
 
-/** Menu label of every "＋" row and how to identify its window. A post opens the editor page instead. */
+/** Menu label of every "＋" row, in the menu's order, how to identify its window, and whether it opens over the current page. */
 const ACTIONS = [
-  ['Sold an ad', /^\s*Cancel\s+Ad sale\s[\s\S]*Who bought it\?/],
-  ['Leads paid', /Leads paid/],
-  ['Bought an ad', /^Create Campaign\n/],
-  ['Plan mutual promotion', /^Promotion type\n/],
-  ['Post', null],
-  ['Expense', moneySheet('Record expense')],
-  ['Income', moneySheet('Record income')],
-  ['Transfer', moneySheet('Transfer')],
+  ['Sold an ad', /^\s*Cancel\s+Ad sale\s[\s\S]*Who bought it\?/, true],
+  ['Leads paid', /Leads paid/, true],
+  ['Mutual promotion', /^Cancel\nMutual promotion\n/, true],
+  ['Finance', moneyWindow, true],
 ];
 
 module.exports = {
@@ -27,25 +29,24 @@ module.exports = {
     await page.setViewportSize({ width: 390, height: 844 });
     const bar = page.getByRole('navigation', { name: 'Quick navigation' });
 
-    for (const [action, expected] of ACTIONS) {
+    for (const [action, expected, inPlace] of ACTIONS) {
       // Not "/": it sends the member back to the remembered page.
       await page.goto(ORIGIN + '/telegram-channels');
       await bar.getByRole('link', { name: 'Posts' }).waitFor({ timeout: 60000 });
       await bar.getByRole('button', { name: 'Add' }).click({ timeout: 60000 });
-      await page.getByRole('dialog', { name: 'Add' }).getByRole('link', { name: action, exact: true }).click();
-      // A post is written in the editor page, the same one the "new post" button opens.
-      if (!expected) {
-        await page.waitForURL(/\/telegram-posts\/[^/]+\/editor/, { timeout: 60000 });
-        await page.locator('[contenteditable="true"], textarea').first().waitFor({ timeout: 60000 });
-        continue;
-      }
+      const menu = page.getByRole('dialog', { name: 'Add' });
+      // The first button of the sheet closes it; every other button or link is a row.
+      assert.deepEqual((await menu.locator('a, button').allInnerTexts()).slice(1), ACTIONS.map(([label]) => label), 'rows of the menu');
+      const here = page.url();
+      await menu.getByRole(inPlace ? 'button' : 'link', { name: action, exact: true }).click();
       if (typeof expected === 'function') {
-        await expected(page, action);
+        await expected(page);
       } else {
         const opened = page.locator('dialog[open], [role="dialog"]:not(#v2-create)').first();
         await eventually(() => opened.innerText({ timeout: 1000 }).catch(() => ''), (text) => expected.test(text), 'the window of "' + action + '"');
       }
       await page.waitForURL((url) => !url.searchParams.has('create-new'));
+      if (inPlace) assert.equal(page.url(), here, 'the address under the window of "' + action + '"');
     }
 
     await page.goto(ORIGIN + '/finance');

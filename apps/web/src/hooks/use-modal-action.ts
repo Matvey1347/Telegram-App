@@ -20,7 +20,7 @@ export class ModalActionBusyError extends Error {
 
 type ModalActionOptions<T> = {
   successMessage?: string | ((value: T) => string);
-  /** Overrides the server message in the error alert. */
+  /** Overrides the server message in the error alert; an empty one shows no alert, for a window that says it itself. */
   errorMessage?: string | ((error: unknown) => string);
   /** Rethrow the failure after the alert, for callers that keep their own inline error state. */
   rethrow?: boolean;
@@ -70,7 +70,7 @@ export function useModalAction() {
           typeof options.errorMessage === "function"
             ? options.errorMessage(error)
             : (options.errorMessage ?? errorText(error));
-        pushToast(message, "error");
+        if (message) pushToast(message, "error");
         if (options.rethrow) throw error;
         return { status: "error", error };
       } finally {

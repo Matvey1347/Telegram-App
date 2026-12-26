@@ -135,6 +135,7 @@ export function TelegramCalendarPlannerFormatSettings({
         />
         <Button
           variant="secondary"
+          aria-label={t("common.addFormat")}
           onClick={createPlannerFormat}
           disabled={autoPlannerBusy || !newPlannerFormatName.trim()}
         >

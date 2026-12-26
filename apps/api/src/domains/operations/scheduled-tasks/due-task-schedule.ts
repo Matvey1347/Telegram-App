@@ -1,4 +1,5 @@
 import { managedPostDeliveryEligibility } from '../../telegram/telegram-channels/managed-post-delivery-eligibility';
+import { interruptedReplacementWhere } from '../../telegram/telegram-channels/telegram-managed-post-replacement-recovery';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   AD_DELETION_RETRY_MS,
@@ -214,14 +215,6 @@ export class DueTaskSchedule {
         return this.nextLocalPublicationDueAt(db);
       case 'telegram.managed_posts.reconcile_due':
         return this.nextManagedPostDueAt(now, db);
-      case 'telegram.managed_posts.organic_bot_report': {
-        const next = await db.telegramManagedPost.findFirst({
-          where: { organicBotPublicationReportDueAt: { not: null } },
-          orderBy: { organicBotPublicationReportDueAt: 'asc' },
-          select: { organicBotPublicationReportDueAt: true },
-        });
-        return next?.organicBotPublicationReportDueAt ?? null;
-      }
       case 'telegram_ad_sales.due_deletions':
         return this.nextAdDeletionDueAt(now, db);
       case 'operations.notifications.publish_due':
@@ -236,7 +229,7 @@ export class DueTaskSchedule {
       scheduleMode: 'LOCAL',
       AND: [managedPostDeliveryEligibility(new Date())],
     };
-    const [scheduled, publishing, retry] = await Promise.all([
+    const [scheduled, publishing, retry, replacement] = await Promise.all([
       db.telegramManagedPost.findFirst({
         where: {
           ...ownership,
@@ -266,11 +259,17 @@ export class DueTaskSchedule {
         orderBy: { deliveryNextAttemptAt: 'asc' },
         select: { deliveryNextAttemptAt: true },
       }),
+      db.telegramManagedPost.findFirst({
+        where: interruptedReplacementWhere,
+        orderBy: { deliveryNextAttemptAt: 'asc' },
+        select: { deliveryNextAttemptAt: true },
+      }),
     ]);
     return earliest([
       scheduled?.scheduledAt,
       publishing?.deliveryClaimExpiresAt,
       retry?.deliveryNextAttemptAt,
+      replacement?.deliveryNextAttemptAt,
     ]);
   }
 

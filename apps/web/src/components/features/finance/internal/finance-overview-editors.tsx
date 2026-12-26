@@ -12,6 +12,7 @@ import type {
 
 const RecordTransaction = dynamic(() => import("./v2/forms").then(m => m.RecordTransaction));
 const RecordTransfer = dynamic(() => import("./v2/forms").then(m => m.RecordTransfer));
+const RecordMoney = dynamic(() => import("./v2/record-money").then(m => m.RecordMoney));
 
 const AccountModal = dynamic(
   () => import("./finance-overview-modals").then((module) => module.AccountModal),
@@ -44,6 +45,8 @@ export type FinanceEditor =
   | { kind: "transaction"; item?: Transaction; type?: Transaction["type"] }
   | { kind: "category"; item?: TransactionCategory }
   | { kind: "transfer"; item?: Transfer }
+  /** v2 only: a new expense, income or transfer, chosen inside the window. */
+  | { kind: "money"; item?: undefined }
   | null;
 
 type FinanceEditorTarget = Exclude<FinanceEditor, null>;
@@ -82,6 +85,7 @@ export function FinanceOverviewEditors({
       {editor.kind === "account" ? (
         <AccountModal
           open
+          v2={v2}
           initial={editor.item}
           currencies={currencies}
           saving={saving}
@@ -120,9 +124,14 @@ export function FinanceOverviewEditors({
           }
         />
       ) : null}
+      {editor.kind === "money" ? (
+        <RecordMoney open accounts={accounts} categories={categories} members={members} saving={saving}
+          onClose={onClose} onSubmit={(kind, value) => onSubmit({ kind }, value)} />
+      ) : null}
       {editor.kind === "category" ? (
         <CategoryModal
           open
+          v2={v2}
           initial={editor.item}
           initialType={categoryType}
           saving={saving}

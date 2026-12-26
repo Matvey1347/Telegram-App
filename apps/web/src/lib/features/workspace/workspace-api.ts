@@ -192,8 +192,6 @@ export function createWorkspaceApi({
           { params: { displayCurrency } },
         )
       ).data,
-    investmentsSummary: async () =>
-      (await api.get("/workspace-members/investments/summary")).data,
   };
 
   const memberFinanceApi = {

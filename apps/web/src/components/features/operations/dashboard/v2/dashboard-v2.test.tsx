@@ -8,17 +8,21 @@ import { currentCalendarMonthPeriod, currentCalendarWeekPeriod } from "../dashbo
 import { DashboardPage } from "../dashboard-page";
 
 const design = vi.hoisted(() => ({ v2: true }));
+const day = vi.hoisted(() => ({ failed: false }));
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => design.v2 }));
 vi.mock("@/components/layout/app-shell", () => ({ AppShell: ({ children }: { children: ReactNode }) => <>{children}</> }));
+vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }), useOptionalI18n: () => null }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w1" } }) }));
 vi.mock("@/hooks/use-workspace-timezone", () => ({ useWorkspaceTimezone: () => "UTC" }));
 vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceDisplay: () => ({}),
   useFinanceValuationCurrency: () => undefined,
 }));
 vi.mock("./analytics-tests", () => ({ AnalyticsTests: () => null }));
+vi.mock("./analytics-investors", () => ({ AnalyticsInvestors: () => null }));
 // The calendar has its own tests; these are about the money and the moved blocks.
 vi.mock("./use-day-calendar", () => ({
-  useDayCalendar: () => ({ now: new Date(), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [] }),
+  useDayCalendar: () => ({ now: new Date(), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [], ...day }),
 }));
 vi.mock("./day-board", () => ({ DayBoard: () => null }));
 vi.mock("../dashboard-theories", () => ({ DashboardTheories: () => <p>Tests block</p> }));
@@ -45,6 +49,7 @@ function show(node: ReactNode) {
 
 beforeEach(() => {
   design.v2 = true;
+  day.failed = false;
   const week = currentCalendarWeekPeriod();
   vi.mocked(getDashboardSummary).mockReset().mockImplementation(async (period) =>
     summary(period?.dateFrom === week.dateFrom && period.dateTo === week.dateTo ? 1 : 3));
@@ -56,9 +61,17 @@ describe("v2 Today", () => {
     show(<DashboardPage />);
     const hero = await screen.findByRole("link", { name: /Ad revenue this month/ });
     expect(hero).toHaveAttribute("href", "/analytics");
-    expect(hero).toHaveTextContent(/3,000.*Revenue minus expenses.*1,800.*On all accounts.*777/);
+    expect(hero).toHaveTextContent(/3,000(?!\.).*Revenue minus expenses.*1,800(?!\.).*On all accounts.*777/);
     expect(getDashboardSummary).toHaveBeenCalledWith(currentCalendarMonthPeriod());
     expect(getDashboardComparison).not.toHaveBeenCalled();
+    expect(screen.queryByText("To do")).not.toBeInTheDocument();
+    expect(screen.queryByText("Today's schedule")).not.toBeInTheDocument();
+  });
+
+  it("says so when the day calendar could not be read", async () => {
+    day.failed = true;
+    show(<DashboardPage />);
+    expect(await screen.findByText("Could not load the day calendar")).toBeInTheDocument();
   });
 
   it("leaves out the figures a member may not see", async () => {

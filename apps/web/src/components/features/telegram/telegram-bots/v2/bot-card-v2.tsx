@@ -1,234 +1,174 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import Link from "next/link";
-import {
-  ArrowLeftRight,
-  ChartNoAxesCombined,
-  Headphones,
-  Pencil,
-  RefreshCw,
-  Server,
-  Trash2,
-  UserRoundPen,
-} from "lucide-react";
-import type {
-  SupportBotView,
-  SupportProduct,
-  TelegramBotRuntimeEnvironment,
-} from "@telegram-system/shared";
-import { Card, SegmentedControl, StatusPill } from "@/components/ui/v2/primitives";
+import { ArrowLeftRight, ChartNoAxesCombined, Headphones, Pencil, RefreshCw, Server, Trash2, UserRoundPen } from "lucide-react";
+import type { SupportBotView, SupportProduct, TelegramBotRuntimeEnvironment, TelegramBotRuntimeSummary } from "@telegram-system/shared";
+import { CardMenuAction, CardMenuLink } from "@/components/ui/card-actions-menu";
 import type { TelegramBot } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { AccessBotSummary } from "../access-bot-summary";
-import { BotAudienceMetrics } from "../bot-audience-metrics";
 import { RuntimeDetails, RuntimeSetupState } from "../bot-card-shell";
 import { BotRuntimeAvatar } from "../bot-runtime-avatar";
+import { financeBotAdminHref } from "../finance/finance-bot-admin-routes";
 import type { useSystemBot } from "../use-system-bot";
-import { botAvatarUrl, botName, botPurpose, userName } from "./bot-presentation";
+import { BotCardFrame, BotStatusLine, BotSupportView, type BotView } from "./bot-card-frame";
+import { AccessFigures, AudienceFigures, FinanceFigures } from "./bot-figures";
+import { botAvatarUrl, botName, nexeloqMark, userName } from "./bot-presentation";
+import { botStatus, savedError } from "./bot-status";
 import type { BotsV2Props } from "./bots-v2";
+import { useBotText } from "./use-bot-text";
 
 type SupportProps = {
   support?: SupportBotView;
   onSupport: (product: SupportProduct) => void;
 };
 
-const actionClass =
-  "flex min-h-14 w-full items-center gap-3 border-b border-neutral-800 text-left text-[15px] font-[640] last:border-0 disabled:opacity-50";
+const caption = (...parts: Array<string | null>) => parts.filter(Boolean).join(" · ");
 
-function Action({ icon, label, danger, ...props }: {
-  icon: ReactNode;
-  label: string;
-  danger?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button type="button" {...props} className={`${actionClass} ${danger ? "text-rose-300" : ""}`}>
-      <span aria-hidden>{icon}</span>
-      {label}
-    </button>
-  );
-}
-
-function SupportAction({ product, support, onSupport }: SupportProps & { product: SupportProduct }) {
-  const ru = useOptionalI18n()?.locale === "ru";
-  if (!support) return null;
-  return (
-    <Action
-      icon={<Headphones size={18} />}
-      label={
-        ru
-          ? `Обращения: ${support.open} открыто, ${support.needsReply} ждут ответа`
-          : `Requests: ${support.open} open, ${support.needsReply} awaiting reply`
-      }
-      onClick={() => onSupport(product)}
-    />
-  );
-}
-
-function CardHead({ avatar, title, caption }: { avatar: ReactNode; title: string; caption: string }) {
-  return (
-    <div className="flex items-center gap-3">
-      {avatar}
-      <div className="min-w-0 wrap-anywhere">
-        <h1 className="text-[22px] font-[710]">{title}</h1>
-        <p className="text-[13px] text-neutral-500">{caption}</p>
+/** A bot this API runs shows its live details; any other one only what is known about it here. */
+function RuntimeState({ bot, runtime, ru }: { bot: TelegramBot; runtime: TelegramBotRuntimeSummary; ru: boolean }) {
+  const say = useBotText();
+  if (runtime.isProcessOwner)
+    return (
+      <div className="relative z-10 *:mt-0!">
+        <RuntimeDetails runtime={runtime} appType={bot.applicationType} botId={bot.id} hideEnvironmentLabel={bot.runtimes.length === 1} ru={ru} />
       </div>
-    </div>
-  );
-}
-
-function EnvironmentTabs({ value, options, onChange }: {
-  value: TelegramBotRuntimeEnvironment;
-  options: TelegramBotRuntimeEnvironment[];
-  onChange: (value: TelegramBotRuntimeEnvironment) => void;
-}) {
-  const ru = useOptionalI18n()?.locale === "ru";
-  if (options.length < 2) return null;
+    );
+  const error = savedError(runtime);
   return (
-    <SegmentedControl
-      tabs
-      ariaLabel={ru ? "Версия бота" : "Bot version"}
-      value={value}
-      onChange={onChange}
-      options={options.map((option) => ({
-        value: option,
-        label: option === "LOCAL" ? (ru ? "Локальная" : "Local") : ru ? "Рабочая" : "Production",
-      }))}
-    />
+    <>
+      <BotStatusLine status={botStatus(runtime)} />
+      {error ? (
+        <p className={`text-[13px] wrap-anywhere ${runtime.runtimeStatus === "ERROR" ? "text-rose-300" : "text-neutral-500"}`}>
+          {say("botsV2.lastError", { error })}
+        </p>
+      ) : null}
+    </>
   );
 }
 
 export function ManagedBotCard({ bot, support, onSupport, checking, ...actions }: BotsV2Props & SupportProps & { bot: TelegramBot }) {
   const ru = useOptionalI18n()?.locale === "ru";
-  const [environment, setEnvironment] = useState<TelegramBotRuntimeEnvironment>(
-    () =>
-      bot.runtimes.find((item) => item.environment === "PRODUCTION")?.environment ??
-      bot.runtimes[0]?.environment ??
-      "PRODUCTION",
+  const say = useBotText();
+  const [view, setView] = useState<BotView>(
+    () => (bot.runtimes.find((item) => item.environment === "PRODUCTION") ?? bot.runtimes[0])?.environment ?? "PRODUCTION",
   );
+  const [environment, setEnvironment] = useState<TelegramBotRuntimeEnvironment>(view === "LOCAL" ? "LOCAL" : "PRODUCTION");
   const runtime = bot.runtimes.find((item) => item.environment === environment);
   const finance = bot.applicationType === "FINANCE";
-  const summary = bot.applicationSummary?.finance;
-  const metrics = summary?.[environment];
+  const href = finance ? financeBotAdminHref(bot.id, "overview", environment) : undefined;
   const refreshing = checking?.id === bot.id && checking.environment === environment;
   const other = bot.runtimes[0]?.environment === "LOCAL" ? "PRODUCTION" : "LOCAL";
-  return (
-    <>
-      <CardHead
-        avatar={<BotRuntimeAvatar type={bot.applicationType} avatarUrl={botAvatarUrl(bot, runtime)} />}
-        title={botName(bot, runtime)}
-        caption={[userName(runtime?.username), botPurpose(bot.applicationType, ru)].filter(Boolean).join(" · ")}
-      />
-      <EnvironmentTabs
-        value={environment}
-        options={finance ? bot.runtimes.map((item) => item.environment) : ["PRODUCTION", "LOCAL"]}
-        onChange={setEnvironment}
-      />
-      <Card>
-        {runtime ? (
-          <RuntimeDetails runtime={runtime} appType={bot.applicationType} botId={bot.id} hideEnvironmentLabel={bot.runtimes.length === 1} />
-        ) : (
-          <RuntimeSetupState environment={environment} onConfigure={() => actions.onConfigureRuntime(bot, environment)} />
-        )}
-        {runtime || finance ? (
-          <div className="mt-3">
-            {finance ? (
-              <BotAudienceMetrics
-                label="Finance business metrics"
-                registered={metrics?.registeredUsers}
-                active={metrics?.activeUsers}
-                paid={{ total: metrics?.paidUsers, active: metrics?.activePaidUsers }}
-              />
-            ) : (
-              <AccessBotSummary summary={bot.channelAccessSummary} />
-            )}
-          </div>
+  const showSupport = view === "SUPPORT" && support;
+  let menu: ReactNode;
+  if (href)
+    menu = (
+      <>
+        <CardMenuLink href={href} label={say("botsV2.openPanel")} icon={<ChartNoAxesCombined size={16} />} />
+        {support ? <CardMenuAction label={say("botsV2.openSupport")} icon={<Headphones size={16} />} onClick={() => onSupport("GROSHLY")} /> : null}
+      </>
+    );
+  else
+    menu = (
+      <>
+        <CardMenuAction
+          label={say("botsV2.refresh")}
+          icon={<RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />}
+          disabled={!runtime || refreshing}
+          onClick={() => actions.onCheck(bot.id, environment)}
+        />
+        <CardMenuAction label={say(runtime ? "botsV2.editToken" : "botsV2.addToken")} icon={<Pencil size={16} />} onClick={() => actions.onConfigureRuntime(bot, environment)} />
+        {bot.runtimes.length === 1 ? (
+          <CardMenuAction label={say(other === "LOCAL" ? "botsV2.addLocal" : "botsV2.addProduction")} icon={<Server size={16} />} onClick={() => actions.onConfigureRuntime(bot, other)} />
         ) : null}
-      </Card>
-      <Card>
-        {finance ? (
-          <>
-            <Link href={`/telegram-bots/${bot.id}/finance?environment=${environment}`} className={actionClass}>
-              <ChartNoAxesCombined size={18} aria-hidden />
-              {ru ? "Открыть Groshly" : "Open Groshly"}
-            </Link>
-            <SupportAction product="GROSHLY" support={support} onSupport={onSupport} />
-          </>
-        ) : (
-          <>
-            <Action
-              icon={<RefreshCw size={18} className={refreshing ? "animate-spin" : ""} />}
-              label={ru ? "Проверить связь" : "Refresh"}
-              disabled={!runtime || refreshing}
-              onClick={() => actions.onCheck(bot.id, environment)}
-            />
-            <Action
-              icon={<Pencil size={18} />}
-              label={runtime ? (ru ? "Сменить токен" : "Edit token") : ru ? "Добавить токен" : "Add token"}
-              onClick={() => actions.onConfigureRuntime(bot, environment)}
-            />
-            {bot.runtimes.length === 1 ? (
-              <Action
-                icon={<Server size={18} />}
-                label={
-                  other === "LOCAL"
-                    ? ru ? "Подключить локальную версию" : "Add local version"
-                    : ru ? "Подключить рабочую версию" : "Add production version"
-                }
-                onClick={() => actions.onConfigureRuntime(bot, other)}
-              />
-            ) : null}
-            <Action
-              icon={<UserRoundPen size={18} />}
-              label={ru ? "Имя и описание" : "Edit bot"}
-              disabled={!runtime}
-              onClick={() => actions.onEditProfile(bot, environment)}
-            />
-            <Action icon={<ArrowLeftRight size={18} />} label={ru ? "Сменить назначение" : "Change app"} onClick={() => actions.onSwitch(bot)} />
-            <Action icon={<Trash2 size={18} />} label={ru ? "Удалить бота" : "Delete bot"} danger onClick={() => actions.onRequestDelete(bot, environment)} />
-          </>
-        )}
-      </Card>
-    </>
+        <CardMenuAction label={say("botsV2.editBot")} icon={<UserRoundPen size={16} />} disabled={!runtime} onClick={() => actions.onEditProfile(bot, environment)} />
+        <CardMenuAction label={say("botsV2.changeApp")} icon={<ArrowLeftRight size={16} />} onClick={() => actions.onSwitch(bot)} />
+        <CardMenuAction label={say("botsV2.deleteBot")} icon={<Trash2 size={16} />} danger onClick={() => actions.onRequestDelete(bot, environment)} />
+      </>
+    );
+  return (
+    <BotCardFrame
+      avatar={<BotRuntimeAvatar type={bot.applicationType} avatarUrl={botAvatarUrl(bot, runtime)} />}
+      name={botName(bot, runtime)}
+      caption={caption(userName(runtime?.username), finance ? "Groshly" : say("botsV2.channelAccess"))}
+      href={href}
+      menu={menu}
+      view={view}
+      onView={(next) => {
+        setView(next);
+        if (next !== "SUPPORT") setEnvironment(next);
+      }}
+      support={finance ? support : undefined}
+    >
+      {showSupport ? (
+        <BotSupportView support={support} onOpen={() => onSupport("GROSHLY")} />
+      ) : (
+        <>
+          {runtime ? (
+            <RuntimeState bot={bot} runtime={runtime} ru={ru} />
+          ) : finance ? (
+            // Groshly versions come from the server configuration, there is no token to add here.
+            <p className="text-[13px] text-neutral-500">{say("botsV2.notConnected")}</p>
+          ) : (
+            <div className="relative z-10">
+              <RuntimeSetupState environment={environment} onConfigure={() => actions.onConfigureRuntime(bot, environment)} ru={ru} />
+            </div>
+          )}
+          {!runtime ? null : finance ? (
+            <FinanceFigures botId={bot.id} environment={environment} metrics={bot.applicationSummary?.finance?.[environment]} shared={bot.runtimes.length > 1} />
+          ) : (
+            <AccessFigures summary={bot.channelAccessSummary} />
+          )}
+        </>
+      )}
+    </BotCardFrame>
   );
 }
 
 export function SystemBotCardV2({ system, support, onSupport }: SupportProps & { system: ReturnType<typeof useSystemBot> }) {
-  const ru = useOptionalI18n()?.locale === "ru";
-  const { systemBot, refresh, setEditingEnvironment, overview } = system;
+  const say = useBotText();
+  const { systemBot, refresh, setEditingEnvironment } = system;
   const runtimes = systemBot?.runtimes ?? [];
   const [environment, setEnvironment] = useState<TelegramBotRuntimeEnvironment>(
-    () => runtimes.find((item) => item.selected)?.environment ?? runtimes[0]?.environment ?? "PRODUCTION",
+    () => (runtimes.find((item) => item.environment === "PRODUCTION") ?? runtimes[0])?.environment ?? "PRODUCTION",
   );
+  const [view, setView] = useState<BotView>(environment);
   const runtime = runtimes.find((item) => item.environment === environment);
+  const name = runtime?.name || runtime?.username || "Nexeloq";
   return (
-    <>
-      <CardHead
-        avatar={<BotRuntimeAvatar type="NONE" avatarUrl={runtime?.avatarUrl} refreshKey={overview.dataUpdatedAt} />}
-        title={runtime?.name || runtime?.username || "System Bot"}
-        caption={[userName(runtime?.username), ru ? "системный" : "system bot"].filter(Boolean).join(" · ")}
-      />
-      <EnvironmentTabs value={environment} options={runtimes.map((item) => item.environment)} onChange={setEnvironment} />
-      <Card>
-        <StatusPill
-          tone={runtime?.configured ? "paid" : "muted"}
-          value={runtime?.configured ? (ru ? "подключён" : "connected") : ru ? "не подключён" : "not connected"}
-        />
-        <div className="mt-3">
-          <BotAudienceMetrics
-            label="System bot audience"
-            registered={systemBot?.analytics.registeredUsers}
-            active={systemBot?.analytics.activeUsers}
+    <BotCardFrame
+      avatar={<BotRuntimeAvatar type="NONE" avatarUrl={nexeloqMark} />}
+      name={name}
+      caption={caption(userName(runtime?.username), say("botsV2.systemBot"))}
+      menu={
+        <>
+          <CardMenuAction label={say("botsV2.refreshTelegram")} icon={<RefreshCw size={16} />} disabled={!runtime?.configured} onClick={() => void refresh()} />
+          <CardMenuAction label={say("botsV2.editBot")} icon={<Pencil size={16} />} disabled={!runtime?.configured} onClick={() => setEditingEnvironment(environment)} />
+          {support ? <CardMenuAction label={say("botsV2.openSupport")} icon={<Headphones size={16} />} onClick={() => onSupport("NEXELOQ")} /> : null}
+        </>
+      }
+      view={view}
+      onView={(next) => {
+        setView(next);
+        if (next !== "SUPPORT") setEnvironment(next);
+      }}
+      support={support}
+    >
+      {view === "SUPPORT" && support ? (
+        <BotSupportView support={support} onOpen={() => onSupport("NEXELOQ")} />
+      ) : runtime ? (
+        <>
+          <BotStatusLine
+            status={
+              runtime.configured
+                ? { tone: "paid", label: "botsV2.connected" }
+                : { tone: "muted", label: "botsV2.viewOnly", hint: "botsV2.viewOnlyHint" }
+            }
           />
-        </div>
-      </Card>
-      <Card>
-        <Action icon={<RefreshCw size={18} />} label={ru ? "Обновить из Telegram" : "Refresh from Telegram"} onClick={() => void refresh()} />
-        <Action icon={<Pencil size={18} />} label={ru ? "Имя и описание" : "Edit bot"} onClick={() => setEditingEnvironment(environment)} />
-        <SupportAction product="NEXELOQ" support={support} onSupport={onSupport} />
-      </Card>
-    </>
+          <AudienceFigures registered={systemBot?.analytics.registeredUsers} active={systemBot?.analytics.activeUsers} />
+        </>
+      ) : (
+        <p className="text-[13px] text-neutral-500">{say("botsV2.notConnected")}</p>
+      )}
+    </BotCardFrame>
   );
 }

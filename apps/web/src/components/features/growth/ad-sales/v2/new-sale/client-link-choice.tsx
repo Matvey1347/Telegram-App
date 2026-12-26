@@ -6,6 +6,7 @@ import type { TelegramAdvertiserLink } from "@telegram-system/shared";
 import { Select } from "@/components/ui/v2/primitives";
 import { StepField, StepFold, StepGroup, StepHint, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi, type TelegramChannel } from "@/lib/api";
+import { channelName } from "@/lib/channel-name";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
 import type { AdSaleClientLink } from "../../ad-sale-client-link";
@@ -44,12 +45,12 @@ export function ClientLinkChoice({ sale, channels, timezone, onEdit }:
       <StepRow mark="radio" checked={!choice?.linkId} avatar={<StepIcon Icon={Unlink} />} title={t("newSale.link.none")}
         onClick={() => change({ linkId: "", label: "" })} />
       {links.data.map(link => <StepRow key={link.id} mark="radio" checked={choice?.linkId === link.id} avatar={<StepIcon Icon={Link2} tone="green" />}
-        title={link.channelName} caption={<><span className="block break-all">{link.url}</span><span className="block">{used(link)}</span></>}
+        title={channelName(link.channelName)} caption={<><span className="block break-all">{link.url}</span><span className="block">{used(link)}</span></>}
         onClick={() => change({ linkId: link.id, label: link.channelName })} />)}
     </div>
     {placements.length > 1 && <StepFold title={t("newSale.link.own")}>
       {placements.map(placement => {
-        const name = `${channels.find(channel => channel.id === placement.channelId)?.title ?? ""} · ${dayLabel(i18n, placement.date, today)} ${placement.time}`;
+        const name = `${channelName(channels.find(channel => channel.id === placement.channelId)?.title)} · ${dayLabel(i18n, placement.date, today)} ${placement.time}`;
         return <StepField key={placement.key} label={name} plain>
           <Select aria-label={name} value={choice?.own[placement.key] ?? "same"} onChange={event => {
             const own = { ...choice?.own };
@@ -58,7 +59,7 @@ export function ClientLinkChoice({ sale, channels, timezone, onEdit }:
           }}>
             <option value="same">{t("newSale.link.same")}</option>
             <option value="">{t("newSale.link.none")}</option>
-            {links.data.map(link => <option key={link.id} value={link.id}>{link.channelName}</option>)}
+            {links.data.map(link => <option key={link.id} value={link.id}>{channelName(link.channelName)}</option>)}
           </Select>
         </StepField>;
       })}

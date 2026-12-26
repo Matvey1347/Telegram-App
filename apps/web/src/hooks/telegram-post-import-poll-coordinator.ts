@@ -45,35 +45,53 @@ export function postImportStorageKey(
   return owner ? `${shared}:${owner}` : shared;
 }
 
-const starts = new Map<string | symbol, number>();
-
-/**
- * Counts a start, or the giving up of one, for its owner only. The returned check says whether it is still the last
- * for that owner; what other owners do does not change it, and it holds after the window that asked was closed.
- */
-export function nextPostImportStart(owner: string | symbol) {
-  const start = (starts.get(owner) ?? 0) + 1;
-  starts.set(owner, start);
-  return () => starts.get(owner) === start;
-}
-
-/** Forgets the own imports of `owner` and of its parts ("owner:part"), stored or only being started. */
+/** Forgets the stored own imports of `owner` and of its parts ("owner:part"), so they are not restored later. */
 export function forgetOwnPostImports(
   workspaceId: string,
   mode: TelegramSystemBotPostImportMode,
   owner: string,
 ) {
   const own = postImportStorageKey(workspaceId, mode, owner);
-  const isOwn = (key: string) => key === own || key.startsWith(`${own}:`);
-  for (const key of starts.keys())
-    if (typeof key === "string" && isOwn(key)) nextPostImportStart(key);
   for (const key of Object.keys(window.localStorage)) {
-    if (!isOwn(key)) continue;
+    if (key !== own && !key.startsWith(`${own}:`)) continue;
     const value = window.localStorage.getItem(key);
     window.localStorage.removeItem(key);
-    if (value && !key.endsWith(":owner"))
+    if (value && !/:(?:owner|row)$/.test(key))
       void telegramSystemBotApi.cancelPostImport(value).catch(() => undefined);
   }
+}
+
+/**
+ * What `from` waits for is waited for by `to` from now on. What `to` waited for goes to `freed`, or is forgotten;
+ * with `same` it was the wait of this very owner, and stays unless `from` has one of its own.
+ */
+export function moveOwnPostImports(
+  workspaceId: string,
+  mode: TelegramSystemBotPostImportMode,
+  { from, to, freed, same }: { from: string; to: string; freed?: string; same: boolean },
+) {
+  if (from === to) return;
+  const stored = (owner: string) => {
+    const base = postImportStorageKey(workspaceId, mode, owner);
+    return Object.keys(window.localStorage).filter(
+      (key) => key === base || key.startsWith(`${base}:`),
+    );
+  };
+  const move = (owner: string, next: string) => {
+    const base = postImportStorageKey(workspaceId, mode, owner);
+    for (const key of stored(owner)) {
+      const value = window.localStorage.getItem(key) ?? "";
+      window.localStorage.removeItem(key);
+      window.localStorage.setItem(
+        postImportStorageKey(workspaceId, mode, next) + key.slice(base.length),
+        key.endsWith(":owner") ? value.replace(owner, next) : value,
+      );
+    }
+  };
+  if (freed) move(to, freed);
+  else if (!same || stored(from).length)
+    forgetOwnPostImports(workspaceId, mode, to);
+  move(from, to);
 }
 
 export function importedValue<M extends TelegramSystemBotPostImportMode>(

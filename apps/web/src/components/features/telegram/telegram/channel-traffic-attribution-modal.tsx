@@ -21,6 +21,7 @@ import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { ErrorState, Button, Modal, Skeleton, Table } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
+import { useWindowText, type WindowText, type WindowTextKey } from "./use-window-text";
 
 const sourceColors: Record<TelegramChannelTrafficSourceKind, string> = {
   MUTUAL_PROMOTION: "var(--nx-chart-blue, #60a5fa)",
@@ -33,28 +34,28 @@ const sourceColors: Record<TelegramChannelTrafficSourceKind, string> = {
   UNATTRIBUTED: "var(--nx-chart-rose, #fb7185)",
 };
 
-const sourceLabels: Record<TelegramChannelTrafficSourceKind, string> = {
-  MUTUAL_PROMOTION: "Mutual promotion",
-  FOLDERS: "Folders",
-  AD_CAMPAIGNS: "Ad campaigns",
-  AUDIENCE_TRANSFER: "Audience transfer",
-  BOT: "Bot",
-  BROADCAST: "Broadcasts",
-  OTHER: "Other links",
-  UNATTRIBUTED: "Other audience",
+const sourceLabels: Record<TelegramChannelTrafficSourceKind, WindowTextKey> = {
+  MUTUAL_PROMOTION: "channelWindows.kindVp",
+  FOLDERS: "channelWindows.kindFolders",
+  AD_CAMPAIGNS: "channelWindows.kindAds",
+  AUDIENCE_TRANSFER: "channelWindows.kindTransfer",
+  BOT: "channelWindows.kindBot",
+  BROADCAST: "channelWindows.kindBroadcast",
+  OTHER: "channelWindows.kindOther",
+  UNATTRIBUTED: "channelWindows.kindUnattributed",
 };
 
-function number(value: unknown, digits = 0) {
+function formatNumber(value: unknown, digits: number, locale?: string) {
   const parsed = Number(value);
   return Number.isFinite(parsed)
-    ? parsed.toLocaleString(undefined, { maximumFractionDigits: digits })
+    ? parsed.toLocaleString(locale, { maximumFractionDigits: digits })
     : "—";
 }
 
-function money(value: number | null, currency: string) {
+function formatMoney(value: number | null, currency: string, locale?: string) {
   return value == null
     ? "—"
-    : `${number(value, value < 10 ? 2 : 1)} ${currency}`;
+    : `${formatNumber(value, value < 10 ? 2 : 1, locale)} ${currency}`;
 }
 
 function cpaTone(value: number | null, target: unknown) {
@@ -64,11 +65,11 @@ function cpaTone(value: number | null, target: unknown) {
   return value <= targetCpa ? "text-emerald-300" : "text-rose-300";
 }
 
-function cpaHint(value: number | null, target: unknown, currency: string) {
+function cpaHint(value: number | null, target: unknown, currency: string, { say, locale }: WindowText) {
   const targetCpa = Number(target);
   if (value == null || !Number.isFinite(targetCpa) || targetCpa <= 0)
-    return "Paid placement spend divided by retained new subscribers.";
-  return `Paid placement spend / retained new subscribers. KPI ≤ ${money(targetCpa, currency)}.`;
+    return say("channelWindows.paidCpaHint");
+  return say("channelWindows.kpiHintCpa", { value: formatMoney(targetCpa, currency, locale) });
 }
 
 export function pivotTrafficAttributionPoints(
@@ -109,9 +110,11 @@ export function ChannelTrafficAttributionModal({
   channel: TelegramChannel;
   onClose: () => void;
 }) {
+  const { say } = useWindowText();
   return (
     <TrafficAttributionModal
-      title={`${channel.title} · traffic attribution`}
+      title={say("channelWindows.trafficTitle", { title: channel.title })}
+      noteKey="channelWindows.channelTrafficNote"
       leadingHeaderAction={
         <TelegramEntityAvatar
           imageUrl={channel.photoUrl}
@@ -134,6 +137,7 @@ export function TrafficAttributionModal({
   queryKey,
   queryFn,
   targetCpa,
+  noteKey = "channelWindows.networkTrafficNote",
   onClose,
 }: {
   title: string;
@@ -143,8 +147,15 @@ export function TrafficAttributionModal({
     import("@telegram-system/shared").TelegramChannelTrafficAttributionDetail
   >;
   targetCpa?: unknown;
+  /** The new design says in its own words what the API explains in English. */
+  noteKey?: WindowTextKey;
   onClose: () => void;
 }) {
+  const text = useWindowText();
+  const { say, locale, v2 } = text;
+  const number = (value: unknown) => formatNumber(value, 0, locale);
+  const money = (value: number | null, currency: string) => formatMoney(value, currency, locale);
+  const labelOf = (source: { kind: TelegramChannelTrafficSourceKind; label: string }) => (v2 ? say(sourceLabels[source.kind]) : source.label);
   const query = useQuery({
     queryKey,
     queryFn,
@@ -191,32 +202,33 @@ export function TrafficAttributionModal({
       onClose={onClose}
       title={title}
       size="xl"
+      stableHeight={v2}
       leadingHeaderAction={leadingHeaderAction}
     >
       {query.isLoading ? (
-        <div className="space-y-3" aria-label="Loading traffic attribution">
+        <div className="space-y-3" aria-label={say("channelWindows.loadingTraffic")}>
           <Skeleton className="h-20 w-full" />
           <Skeleton className="h-72 w-full" />
           <Skeleton className="h-40 w-full" />
         </div>
       ) : query.isError ? (
-        <ErrorState text="Could not load traffic attribution." onRetry={() => void query.refetch()} />
+        <ErrorState text={say("channelWindows.trafficFailed")} onRetry={() => void query.refetch()} />
       ) : query.data ? (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Metric
-              label="Acquired"
+              label={say("channelWindows.acquired")}
               value={`+${number(query.data.acquired)}`}
               tone="text-emerald-300"
             />
-            <Metric label="Retained" value={number(query.data.retained)} />
+            <Metric label={say("channelWindows.retained")} value={number(query.data.retained)} />
             <Metric
-              label="Unsubscribed / drop"
+              label={say("channelWindows.unsubscribedDrop")}
               value={number(query.data.unsubscribed)}
               tone="text-rose-300"
             />
             <Metric
-              label="Paid CPA"
+              label={say("channelWindows.paidCpa")}
               value={money(
                 query.data.retainedSubscriberCost,
                 query.data.currency,
@@ -226,6 +238,7 @@ export function TrafficAttributionModal({
                 query.data.retainedSubscriberCost,
                 targetCpa,
                 query.data.currency,
+                text,
               )}
             />
           </div>
@@ -236,12 +249,12 @@ export function TrafficAttributionModal({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-white">
                     {selectedLink
-                      ? `Invite link: ${selectedLink.name}`
+                      ? say("channelWindows.linkTitle", { name: selectedLink.name })
                       : activeKind
                         ? activeKind === "UNATTRIBUTED"
-                          ? "Unattributed channel drop"
-                          : `${selectedSource?.label ?? sourceLabels[activeKind]} invite counters`
-                        : "Attributed invite counters by source"}
+                          ? say("channelWindows.unattributedDrop")
+                          : say("channelWindows.sourceTitle", { source: selectedSource ? labelOf(selectedSource) : say(sourceLabels[activeKind]) })
+                        : say("channelWindows.countersBySource")}
                   </h3>
                   {selectedLink || activeKind ? (
                     <Button
@@ -252,18 +265,18 @@ export function TrafficAttributionModal({
                         setActiveKind(null);
                       }}
                     >
-                      Show all sources
+                      {say("channelWindows.showAllSources")}
                     </Button>
                   ) : null}
                 </div>
                 <p className="text-xs text-neutral-500">
                   {selectedLink
-                    ? "Stored counters for this invite link."
+                    ? say("channelWindows.linkCounters")
                     : activeKind
                       ? activeKind === "UNATTRIBUTED"
-                        ? "The part of the selected-period audience drop not explained by tracked invite links."
-                        : "Stored invite-link counters for this source."
-                      : "Stored invite-link counters grouped by their current source."}
+                        ? say("channelWindows.unattributedHint")
+                        : say("channelWindows.sourceCounters")
+                      : say("channelWindows.groupedCounters")}
                 </p>
               </div>
               <div className="h-72 w-full">
@@ -300,7 +313,7 @@ export function TrafficAttributionModal({
                         key={kind}
                         type="monotone"
                         dataKey={kind}
-                        name={sourceLabels[kind]}
+                        name={say(sourceLabels[kind])}
                         stroke={sourceColors[kind]}
                         strokeWidth={2}
                         dot={false}
@@ -313,8 +326,7 @@ export function TrafficAttributionModal({
             </section>
           ) : (
             <p className="rounded-lg border border-neutral-800 bg-neutral-950/50 p-4 text-sm text-neutral-400">
-              A chart will appear after at least two invite-link snapshots are
-              collected.
+              {say("channelWindows.chartLater")}
             </p>
           )}
 
@@ -323,7 +335,7 @@ export function TrafficAttributionModal({
               <div
                 className="flex gap-1 overflow-x-auto border-b border-neutral-800 pb-2"
                 role="tablist"
-                aria-label="Traffic sources"
+                aria-label={say("channelWindows.trafficSources")}
               >
                 <button
                   type="button"
@@ -339,7 +351,7 @@ export function TrafficAttributionModal({
                     setActiveKind(null);
                   }}
                 >
-                  All sources
+                  {say("channelWindows.allSources")}
                 </button>
                 {query.data.sources.map((source) => {
                   const active =
@@ -361,7 +373,7 @@ export function TrafficAttributionModal({
                         setActiveKind(source.kind);
                       }}
                     >
-                      {source.label} · {number(source.acquired)}
+                      {labelOf(source)} · {number(source.acquired)}
                     </button>
                   );
                 })}
@@ -370,11 +382,10 @@ export function TrafficAttributionModal({
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-neutral-900/70 px-3 py-2">
                   <div>
                     <h3 className="text-sm font-semibold text-white">
-                      {selectedSource.label}
+                      {labelOf(selectedSource)}
                     </h3>
                     <p className="text-xs text-neutral-500">
-                      {selectedSource.sourceCount} sources ·{" "}
-                      {selectedSource.linkCount} links
+                      {say("channelWindows.sourceCounts", { sources: selectedSource.sourceCount, links: selectedSource.linkCount })}
                     </p>
                   </div>
                   <div className="flex gap-3 text-xs tabular-nums">
@@ -401,14 +412,14 @@ export function TrafficAttributionModal({
                 <Table>
                   <thead className="border-y border-neutral-800 text-neutral-500">
                     <tr>
-                      <th className="px-3 py-2 font-medium">Source</th>
-                      <th className="px-3 py-2 text-right font-medium">Peak</th>
+                      <th className="px-3 py-2 font-medium">{say("channelWindows.source")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{say("channelWindows.peak")}</th>
                       <th className="px-3 py-2 text-right font-medium">
-                        Retained
+                        {say("channelWindows.retained")}
                       </th>
-                      <th className="px-3 py-2 text-right font-medium">Lost</th>
+                      <th className="px-3 py-2 text-right font-medium">{say("channelWindows.lost")}</th>
                       <th className="px-3 py-2 text-right font-medium">
-                        Spend
+                        {say("channelWindows.spend")}
                       </th>
                       <th className="px-3 py-2 text-right font-medium">CPA</th>
                     </tr>
@@ -486,13 +497,13 @@ export function TrafficAttributionModal({
             </div>
           ) : (
             <p className="rounded-lg border border-neutral-800 bg-neutral-950/50 p-4 text-sm text-neutral-400">
-              No attributed traffic sources are available for this channel yet.
+              {say("channelWindows.noTraffic")}
             </p>
           )}
           <p className="text-xs text-neutral-500">
-            {query.data.dataQualityNote}
+            {v2 ? say(noteKey) : query.data.dataQualityNote}
             {query.data.historyTruncated
-              ? " The chart is limited to the latest 5,000 snapshots."
+              ? say("channelWindows.chartLimited")
               : ""}
           </p>
         </div>

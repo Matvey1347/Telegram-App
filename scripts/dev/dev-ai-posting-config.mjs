@@ -10,6 +10,9 @@ const { parse: parseEnv } = createRequire(new URL("../../apps/api/package.json",
 export const previewHome = (environment = process.env) =>
   environment.NEXELOQ_LOCAL_PREVIEW_HOME || join(homedir(), ".config", "nexeloq-agents", "local-preview");
 
+/** What the preview's API supervisor reports about its latest build (task 9978). */
+export const apiBuildStatusFile = (environment = process.env) => join(previewHome(environment), "api-build.json");
+
 /**
  * Sync state and requests live next to the preview when the repository root is
  * the preview worktree (so a manual `pnpm dev:ai-posting:sync` there talks to
@@ -24,9 +27,27 @@ export function syncStateDirectory(repoRoot, environment = process.env) {
   }
 }
 
+/** Node fires a timer longer than this many hours immediately and over and over. */
+const MAX_TIMER_HOURS = (2 ** 31 - 1) / 3_600_000;
+
+/**
+ * Hours between scheduled syncs, which REPLACE the local database with the
+ * owner's manual AI settings in it. Off (0) everywhere by default: only an
+ * explicit positive NEXELOQ_LOCAL_SYNC_HOURS turns it on, a wrong value does not.
+ */
+export function scheduledSyncHours(environment = process.env) {
+  const value = environment.NEXELOQ_LOCAL_SYNC_HOURS?.trim() ?? "";
+  const hours = /^\d+(\.\d+)?$/u.test(value) ? Number(value) : 0;
+  return hours <= MAX_TIMER_HOURS ? hours : 0;
+}
+
 export const DEFAULT_AI_POSTING_API_PORT = 4310;
 export const DEFAULT_AI_POSTING_WEB_PORT = 3310;
 export const DEFAULT_AI_POSTING_DATABASE = "telegram_system_ai_posting";
+/** Holds the owner's hand-made channel settings: created once when missing, never replaced or renamed by any command. */
+export const OWNER_DATABASE = "telegram_system_ai_posting";
+export const OWNER_DATABASE_REFUSAL =
+  `${OWNER_DATABASE} holds the owner's settings and is never replaced, not even with --force. For a fresh copy of production use another database: NEXELOQ_LOCAL_DATABASE_NAME=<name with ai_posting>`;
 /** Ports used by other local dev servers and the Docker database. Never reused here. */
 export const RESERVED_LOCAL_PORTS = [3000, 3001, 4000, 4001, 5433];
 
@@ -113,14 +134,20 @@ export function localDatabaseTarget(databaseUrl) {
   return url;
 }
 
-/** Same Docker server, a dedicated database that never holds a production snapshot. */
-export function isolatedDatabaseUrl(databaseUrl, name = DEFAULT_AI_POSTING_DATABASE) {
+/** Returns the name when it is safe to use and to print; the errors never repeat it, a connection string may have been pasted. */
+export function localDatabaseName(name) {
   if (!/^[a-z][a-z0-9_]{0,62}$/u.test(name)) throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must be a plain lowercase identifier");
-  const url = localDatabaseTarget(databaseUrl);
   // Dedicated naming boundary: only databases that are clearly this tool's own.
   if (!/^[a-z0-9_]*ai_posting[a-z0-9_]*$/u.test(name) || /_(next|prev)$/u.test(name)) {
     throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must contain 'ai_posting' and must not end in _next or _prev");
   }
+  return name;
+}
+
+/** Same Docker server, a dedicated database that never holds a production snapshot. */
+export function isolatedDatabaseUrl(databaseUrl, name = DEFAULT_AI_POSTING_DATABASE) {
+  localDatabaseName(name);
+  const url = localDatabaseTarget(databaseUrl);
   url.pathname = `/${name}`;
   url.search = "";
   return url.toString();
@@ -172,22 +199,85 @@ export function persistedLocalSecrets(file = join(previewHome(), ".ai-posting-lo
   return { jwt: saved.jwt, botEncryption: saved.botEncryption };
 }
 
+/** @nexeloq_dev_bot, as in apps/api/src/config/local-dev-bot.ts. Env files can swap the two bots as a whole, this cannot. */
+export const DEV_BOT_ID = "8781524029";
+
+/** The children get a clean development environment, so only the launcher itself can still see that this is a server. */
+export function assertLocalMachine(environment = process.env) {
+  if (environment.NODE_ENV === "production" || Object.keys(environment).some((key) => key.startsWith("RAILWAY_")))
+    throw new Error("this is not a local machine: NODE_ENV=production or RAILWAY_* is set");
+}
+
+/** Why the LOCAL token must not be used, or null. An empty setting refuses: nothing would prove whose bot it is. */
+export function localDevBotProblem(envFileContents) {
+  const value = (key) => String(envFileContents[key] ?? "").trim();
+  const ids = (key) => value(key).split(",").map((id) => id.trim()).filter((id) => /^[1-9]\d*$/u.test(id));
+  const botId = (key) => /^([1-9]\d*):./u.exec(value(key))?.[1];
+  const local = botId("TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN"), production = botId("TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN");
+  if (!local) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is not set";
+  if (!production) return "TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN is not set, so the two bots cannot be told apart";
+  if (local === production) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is the production bot";
+  if (local !== DEV_BOT_ID) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is not the token of the Nexeloq dev bot";
+  if (!ids("TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS").includes(local)) return "the LOCAL bot is not listed in TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS";
+  if (!ids("TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS").length) return "TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS has no Telegram user id";
+  // Such a stand holds real clients, so it sends nothing at all; the API refuses the same.
+  if (value("TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS")) return "TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS is set: a stand that reads real accounts does not use the bot";
+  return null;
+}
+
 /**
- * Sending a draft "to the bot" needs the dev system bot, never the production one: only the LOCAL bot's token
- * (and only that token) is let through the otherwise closed Telegram transport. No token in .env, no Telegram.
+ * The dev system bot for the otherwise closed Telegram transport, never the production one. The API checks the same
+ * conditions again in its transport guard. Only the owner's preview also reads what is sent to the bot: a second
+ * reader would take its messages.
  */
-export function localSystemBotEnvironment(envFileContents) {
-  const token = envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN?.trim();
-  if (!token) return {};
-  // A "local" token that is really the production bot (same bot id) must never open the transport.
-  const botId = (value) => String(value ?? "").trim().split(":")[0];
-  if (botId(token) && botId(token) === botId(envFileContents.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN)) return {};
+export function localSystemBotEnvironment(envFileContents, environment = {}) {
+  if (localDevBotProblem(envFileContents)) return {};
+  const token = envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN.trim();
   return {
     TELEGRAM_SYSTEM_BOT_ENVIRONMENT: "LOCAL",
     TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: token,
     TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME?.trim() ?? "",
+    TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS.trim(),
+    TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS.trim(),
+    // The id is not a secret; the production token itself never gets into the stand.
+    TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: envFileContents.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN.trim().split(":")[0],
     TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: token,
+    TELEGRAM_SYSTEM_BOT_LOCAL_POLLING: environment.NEXELOQ_LOCAL_PREVIEW === "1" ? "true" : "",
   };
+}
+
+/**
+ * MTProto accounts the owner's stand may sign in and read while the Telegram transport stays closed: the ids,
+ * the Telegram app they sign in with, and the CRM runtime that reads the chats. The API checks the same again in
+ * its transport guard and lets nothing be sent. Only the owner's preview gets it: two stands on one session
+ * would make Telegram revoke it. An empty list, or a server, gives nothing.
+ */
+export function localReadonlyMtprotoEnvironment(envFileContents, environment = process.env) {
+  const value = (key) => String(envFileContents[key] ?? "").trim();
+  const ids = value("TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS").split(",").map((id) => id.trim()).filter((id) => /^[1-9]\d{0,15}$/u.test(id));
+  const server = environment.NODE_ENV === "production" || Object.keys(environment).some((key) => key.startsWith("RAILWAY_"));
+  if (!ids.length || server || environment.NEXELOQ_LOCAL_PREVIEW !== "1") return {};
+  return {
+    TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: ids.join(","),
+    TELEGRAM_API_ID: value("TELEGRAM_API_ID"),
+    TELEGRAM_API_HASH: value("TELEGRAM_API_HASH"),
+    CRM_RUNTIME_ENABLED: "true",
+  };
+}
+
+/**
+ * Lets the owner's stand show the production system bot from the database copy: the workspace it belongs to and
+ * its public name. The bot token is never passed, so the stand cannot act as that bot. A server, or any stand
+ * but the owner's preview, gives nothing.
+ */
+export function shownSystemBotEnvironment(envFileContents, environment = process.env) {
+  const value = (key) => String(envFileContents[key] ?? "").trim();
+  const TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID = value("TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID");
+  const TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME = value("TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME");
+  const server = environment.NODE_ENV === "production" || Object.keys(environment).some((key) => key.startsWith("RAILWAY_"));
+  if (server || environment.NEXELOQ_LOCAL_PREVIEW !== "1") return {};
+  if (!TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID || !TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME) return {};
+  return { TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID, TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME };
 }
 
 export function aiPostingEnvironment({
@@ -198,6 +288,8 @@ export function aiPostingEnvironment({
   allowlist = AI_POSTING_ENV_ALLOWLIST,
   testBucket = {},
   systemBot = {},
+  mtproto = {},
+  shownSystemBot = {},
   secrets = { jwt: randomBytes(32).toString("base64url"), botEncryption: randomBytes(32).toString("base64") },
 }) {
   const apiOrigin = `http://localhost:${ports.api}`;
@@ -238,6 +330,8 @@ export function aiPostingEnvironment({
       INVITE_LINKS_DISCOVERY_ENABLED: "false",
       PRODUCTION_RECOVERY_ENABLED: "false",
       ...systemBot,
+      ...mtproto,
+      ...shownSystemBot,
       ...testBucket,
     },
     web: {

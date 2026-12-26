@@ -60,5 +60,8 @@ describe("TelegramPostCalendarGrid", () => {
     const empty = screen.getByRole("button", { name: "25" });
     expect(within(populated).queryByText("Test")).toBeNull();
     expect(within(empty).queryByText("Test")).toBeNull();
+    for (const name of ["common.previousMonth", "common.nextMonth"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
   });
 });
