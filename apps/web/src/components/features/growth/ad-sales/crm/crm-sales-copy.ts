@@ -16,5 +16,5 @@ export const salesStatusCopyKeys = {
   CLOSED: "crmSales.status.closed", DO_NOT_CONTACT: "crmSales.status.doNotContact", HUMAN_REVIEW: "crmSales.status.humanReview",
 } as const;
 export function salesStatusLabel(status: CrmSalesAttentionStatus | null | undefined, t: TranslationFunction) {
-  return status ? t(salesStatusCopyKeys[status]) : t("crmSales.status.none");
+  return status && status !== "VIP" ? t(salesStatusCopyKeys[status]) : t("crmSales.status.none");
 }

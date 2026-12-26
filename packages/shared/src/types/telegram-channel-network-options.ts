@@ -4,6 +4,7 @@ import type { ResolvedEmoji } from "./resolved-emoji";
 export type TelegramChannelNetworkOption = {
   id: string;
   name: string;
+  isDefaultForVp?: boolean;
   iconPresentation?: ResolvedEmoji | null;
   channels: Array<{ id: string }>;
 };
