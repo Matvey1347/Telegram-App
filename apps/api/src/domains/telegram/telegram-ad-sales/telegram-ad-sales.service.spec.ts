@@ -1235,17 +1235,16 @@ describe('TelegramAdSalesService', () => {
     });
   });
 
-  it('reuses the largest client card for a case-insensitive name match when creating a deal', async () => {
+  it('creates a separate client when a deal supplies only a matching name', async () => {
     const { service, prisma } = createService();
-    const established = { id: 'advertiser-established' };
+    const established = { id: 'advertiser-new' };
     const hydrated = {
       ...established,
       workspaceId: 'ws-1',
       displayName: 'OnTheWay | Agency Owner',
     };
-    prisma.telegramAdvertiser.findFirst
-      .mockResolvedValueOnce(established)
-      .mockResolvedValueOnce(hydrated);
+    prisma.telegramAdvertiser.create.mockResolvedValue(established);
+    prisma.telegramAdvertiser.findFirst.mockResolvedValue(hydrated);
 
     await expect(
       (service as any).resolveAdvertiserForSale(
@@ -1260,27 +1259,7 @@ describe('TelegramAdSalesService', () => {
       ),
     ).resolves.toEqual(hydrated);
 
-    expect(prisma.telegramAdvertiser.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          workspaceId: 'ws-1',
-          OR: expect.arrayContaining([
-            {
-              displayName: {
-                equals: 'ontheway | agency owner',
-                mode: 'insensitive',
-              },
-            },
-          ]),
-        }),
-        orderBy: [
-          { totalSalesCount: 'desc' },
-          { createdAt: 'asc' },
-          { id: 'asc' },
-        ],
-      }),
-    );
-    expect(prisma.telegramAdvertiser.create).not.toHaveBeenCalled();
+    expect(prisma.telegramAdvertiser.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ displayName: 'ontheway | agency owner' }) }));
   });
 
   it('serializes advertiser details, contacts, activities and tasks', async () => {

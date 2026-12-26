@@ -6,6 +6,9 @@ type AdvertiserIdentityInput = {
   phone: string | null;
   email: string | null;
   displayName: string | null | undefined;
+  requireNoPeers?: boolean;
+  advertiserId?: string;
+  telegramUserId?: string | null;
 };
 
 type AdvertiserFinder = Pick<
@@ -15,15 +18,15 @@ type AdvertiserFinder = Pick<
 
 /**
  * Resolves the one CRM card that should own a customer's sales and Telegram
- * history. Strong identity values win; a normalized name is a safe fallback
- * when an import has no handle or other contact detail.
+ * history. Display names do not establish identity, even when no stronger
+ * contact detail is available.
  */
 export function findCanonicalAdvertiser(
   advertiser: AdvertiserFinder,
   input: AdvertiserIdentityInput,
 ) {
-  const displayName = input.displayName?.trim();
   const identities: Prisma.TelegramAdvertiserWhereInput[] = [
+    ...(input.telegramUserId ? [{ crmPeers: { some: { telegramUserId: input.telegramUserId } } }] : []),
     ...(input.username
       ? [
           {
@@ -68,20 +71,13 @@ export function findCanonicalAdvertiser(
           },
         ]
       : []),
-    ...(displayName && displayName.toLowerCase() !== 'advertiser'
-      ? [
-          {
-            displayName: {
-              equals: displayName,
-              mode: 'insensitive' as const,
-            },
-          },
-        ]
-      : []),
   ];
   if (!identities.length) return null;
   return advertiser.findFirst({
-    where: { workspaceId: input.workspaceId, OR: identities },
+    where: { workspaceId: input.workspaceId, OR: identities,
+      ...(input.requireNoPeers ? { crmPeers: { none: {} } } : {}),
+      ...(input.telegramUserId ? { AND: [{ OR: [{ crmPeers: { none: {} } }, { crmPeers: { some: { telegramUserId: input.telegramUserId } } }] }] } : {}),
+      ...(input.advertiserId ? { id: input.advertiserId } : {}) },
     select: { id: true },
     orderBy: [{ totalSalesCount: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
   });

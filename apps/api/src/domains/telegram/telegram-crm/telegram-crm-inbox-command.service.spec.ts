@@ -40,6 +40,54 @@ describe('TelegramCrmInboxCommandService', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it.each([false, true])('creates a separate client for a different Telegram account (handle already linked: %s)', async (handleAlreadyLinked) => {
+    const tx = {
+      telegramCrmPeer: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'peer-2', contactId: null, username: 'other', firstName: 'Example', lastName: null, telegramUserId: '43' }),
+        count: jest.fn().mockResolvedValue(1),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: contact.id }]),
+      telegramAdvertiser: {
+        findFirst: jest.fn().mockImplementation(({ where }) => Promise.resolve(
+          handleAlreadyLinked || where.OR.some((identity: { displayName?: { equals: string } }) => identity.displayName?.equals === 'Example') ? contact : null,
+        )),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(contact),
+        create: jest.fn().mockResolvedValue({ ...contact, id: 'contact-2' }),
+      },
+      telegramCrmConversation: {
+        aggregate: jest.fn().mockResolvedValue({ _max: { lastMessageAt: null, lastInboundAt: null, lastOutboundAt: null } }),
+        findFirst: jest.fn().mockResolvedValue(null),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      telegramCrmConversationTagAssignment: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const prisma = { $transaction: jest.fn(async (operation: (value: typeof tx) => Promise<unknown>) => operation(tx)) };
+    const service = new TelegramCrmInboxCommandService(prisma as never, authorization as never, { emit: jest.fn() } as never);
+
+    const result = await service.promote('user-1', 'peer-2', { stage: 'LEAD' });
+    expect(result.contact.id).toBe('contact-2');
+  });
+
+  it('uses the unlinked username match even when a higher-ranked match belongs to another peer', async () => {
+    const available = { ...contact, id: 'contact-available' };
+    const tx = {
+      $executeRaw: jest.fn(), $queryRaw: jest.fn().mockResolvedValue([{ id: available.id }]),
+      telegramCrmPeer: { findFirst: jest.fn().mockResolvedValue({ id: 'peer-2', contactId: null, username: 'same', firstName: 'Example', lastName: null, telegramUserId: '43' }), count: jest.fn().mockResolvedValue(0), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      telegramAdvertiser: {
+        findFirst: jest.fn().mockImplementation(({ where }) => Promise.resolve(where.crmPeers?.none ? available : contact)),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(available), create: jest.fn(),
+      },
+      telegramCrmConversation: { aggregate: jest.fn().mockResolvedValue({ _max: { lastMessageAt: null, lastInboundAt: null, lastOutboundAt: null } }), findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      telegramCrmConversationTagAssignment: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const prisma = { $transaction: jest.fn(async (operation: (value: typeof tx) => Promise<unknown>) => operation(tx)) };
+    const service = new TelegramCrmInboxCommandService(prisma as never, authorization as never, { emit: jest.fn() } as never);
+    expect((await service.promote('user-1', 'peer-2', { stage: 'LEAD' })).contact.id).toBe(available.id);
+    expect(tx.telegramAdvertiser.create).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])('transfers dialog organization during promotion (existing contact: %s)', async (existing) => {
     const lastMessageAt = new Date('2026-08-31T12:00:00.000Z');
     const lastInboundAt = new Date('2026-08-31T11:00:00.000Z');
@@ -55,8 +103,10 @@ describe('TelegramCrmInboxCommandService', () => {
           telegramUserId: '42',
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        count: jest.fn().mockResolvedValue(0),
       },
       $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: contact.id }]),
       telegramAdvertiser: {
         findFirst: jest.fn().mockResolvedValue(existing ? contact : null),
         findUniqueOrThrow: jest.fn().mockResolvedValue(contact),

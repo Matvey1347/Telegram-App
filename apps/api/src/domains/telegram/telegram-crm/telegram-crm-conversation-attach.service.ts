@@ -64,7 +64,7 @@ export class TelegramCrmConversationAttachService {
       lastName: resolved.lastName,
       photoUrl: resolved.photoUrl,
       contactId,
-    });
+    }, { manualAttach: true });
     await this.ensureTelegramContact(
       access.workspaceId,
       contactId,

@@ -26,6 +26,18 @@ describe('TelegramCrmContactCommandService', () => {
     _count: { sales: 0 },
   };
 
+  it('creates a separate client when another client has the same display name', async () => {
+    const prisma = { telegramAdvertiser: {
+      findFirst: jest.fn().mockImplementation(({ where }) => Promise.resolve(where.OR.some((value: { displayName?: unknown }) => value.displayName) ? { id: 'existing' } : null)),
+      findUniqueOrThrow: jest.fn().mockResolvedValue(contactRow),
+      create: jest.fn().mockResolvedValue({ ...contactRow, id: 'new-contact' }),
+    } };
+    const authorization = { require: jest.fn(), context: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1', memberId: 'member-1' }), can: jest.fn().mockResolvedValue(true) };
+    const service = new TelegramCrmContactCommandService(prisma as never, authorization as never, {} as never);
+    const result = await service.create('user-1', { displayName: 'Customer', telegramUsername: 'different' });
+    expect(result.id).toBe('new-contact');
+  });
+
   it('authorizes writes against Contact ownership inside the selected workspace', async () => {
     const prisma = {
       telegramAdvertiser: {
