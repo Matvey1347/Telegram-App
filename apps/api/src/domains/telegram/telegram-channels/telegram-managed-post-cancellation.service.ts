@@ -10,6 +10,7 @@ import type { TelegramPostGroupsService } from './telegram-post-groups.service';
 import type { NativeCancellationReplacement } from './telegram-managed-post-replacement-recovery';
 import { managedPostNotFound } from './telegram-posts.errors';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
+import { assertNoScheduledLinkDependants } from './telegram-managed-post-link-guard';
 import {
   cancelNativeManagedPost,
   type NativeCancellationBotConversion,
@@ -99,6 +100,7 @@ export class ManagedPostCancellationService {
       return this.withIcons(canonical);
     }
     assertCanReturnToDraft(post, onlyIfMissing);
+    await assertNoScheduledLinkDependants(prisma, workspaceId, postId);
     if (expectedScheduledAt && +expectedScheduledAt !== +(post.scheduledAt ?? 0))
       throw new ConflictException('The post was moved to another time');
     if (onlyIfMissing) {

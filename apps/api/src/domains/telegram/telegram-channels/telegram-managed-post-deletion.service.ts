@@ -15,6 +15,7 @@ import { TelegramManagedPostReconciliationService } from './telegram-managed-pos
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
+import { scheduledLinkDependantsForBatch } from './telegram-managed-post-link-guard';
 import {
   liveVpPlacementGuard,
   requireNonBatchManagedPosts,
@@ -99,6 +100,7 @@ export class TelegramManagedPostDeletionService {
       include: { telegramChannel: true },
     });
     const postById = new Map(posts.map((post) => [post.id, post]));
+    const dependants = await scheduledLinkDependantsForBatch(this.prisma, workspaceId, postIds);
     // One query for the whole batch; the final delete re-checks atomically.
     const uncertainPostIds = new Set(
       (
@@ -150,6 +152,12 @@ export class TelegramManagedPostDeletionService {
           },
           onProgress,
         );
+        continue;
+      }
+      const links = dependants.get(postId);
+      if (links?.length) {
+        await this.appendBulkResult(results, this.skippedBulkItem(post, index, total,
+          `Scheduled posts link to this post: ${links.join(', ')}.`), onProgress);
         continue;
       }
       if (admittedPostIds.has(post.id)) {

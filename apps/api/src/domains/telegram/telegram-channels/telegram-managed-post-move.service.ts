@@ -23,6 +23,7 @@ import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
 import { verifyMissingNativeDraft } from './telegram-managed-post-missing-draft';
+import { assertNoScheduledLinkDependants } from './telegram-managed-post-link-guard';
 import {
   nonBatchPost,
   liveVpPlacementGuard,
@@ -94,6 +95,8 @@ export class TelegramManagedPostMoveService {
       include: { telegramChannel: true },
     });
     if (!post) throw managedPostNotFound();
+    if (post.status === TelegramManagedPostStatus.SCHEDULED)
+      await assertNoScheduledLinkDependants(this.prisma, workspaceId, postId);
     const previousStatus = post.status;
     const transition = movedPostState(previousStatus);
     const cancellation =
@@ -435,6 +438,8 @@ export class TelegramManagedPostMoveService {
       include: { telegramChannel: true },
     });
     if (!post) throw managedPostNotFound();
+    if (!options?.rollback)
+      await assertNoScheduledLinkDependants(this.prisma, workspaceId, postId);
     // The caller removed Telegram copies of live posts itself: refuse to drop
     // only the local row of a post that went live since (the delete below is
     // guarded by the status read here).
