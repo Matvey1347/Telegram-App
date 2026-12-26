@@ -17,6 +17,7 @@ import newSale from "./new-sale";
 import moneyForms from "./money-forms";
 
 const common = {
+  "common.selectAnotherDate": "Выбрать другую дату",
   ...agents,
   ...newSale,
   ...dealCard,

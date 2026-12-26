@@ -1,5 +1,6 @@
 "use client";
 
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { channelName } from "@/lib/channel-name";
 import { CalendarDays, Clock } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -46,6 +47,7 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
   onSuggest: (exits: Exits) => void;
   onTimeChosen: () => void;
 }) {
+  const i18n = useOptionalI18n();
   const copy = useCopy(), { say, locale } = copy;
   const [ownTime, setOwnTime] = useState(false);
   /** The day a person tapped to take off while its publications hold something entered by hand. */
@@ -83,7 +85,7 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
         {dayLabel(date, locale, today)}
       </button>)}
       <DateInput key={dates.join()} value="" min={today} placeholder={say("Другой", "Other")} className={styles.other}
-        aria-label={say("Другая дата", "Another date")} onChange={(event) => event.target.value >= today && pick(event.target.value)} />
+        aria-label={say("Другая дата", "Another date")} triggerLabel={i18n?.t("common.selectAnotherDate") ?? "Select another date"} onChange={(event) => event.target.value >= today && pick(event.target.value)} />
       <button type="button" onClick={() => setCalendar(true)}><CalendarDays size={18} aria-hidden />{say("Открыть календарик", "Open the calendar")}</button>
     </div>
     {/* One day is the whole answer; of several, the calendar stays for the next one. Taking a day off may ask first, under it. */}

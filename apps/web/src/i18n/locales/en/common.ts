@@ -20,6 +20,7 @@ import dealCard from "./deal-card";
 import newSale from "./new-sale";
 
 const common = {
+  "common.selectAnotherDate": "Select another date",
   ...agents,
   ...newSale,
   ...dealCard,
