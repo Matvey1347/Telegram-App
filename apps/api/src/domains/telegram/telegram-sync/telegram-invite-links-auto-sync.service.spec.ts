@@ -516,6 +516,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     const result = await service.syncWorkspace('workspace-1');
 
     expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+    expect(mtproto.getChannelInviteMembershipEvents).not.toHaveBeenCalled();
     expect(result.summary).toBe(
       'Checked invite links of 0/2 channels; 1 new links, 2 deferred by rate limit.',
     );
