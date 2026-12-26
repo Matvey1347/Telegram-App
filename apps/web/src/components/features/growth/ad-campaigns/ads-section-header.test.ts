@@ -8,11 +8,8 @@ describe("adsSectionHeader", () => {
     const promo = adsSectionHeader("promo");
 
     expect(campaigns.title).toBe("Ad campaigns");
-    expect(hypotheses.subtitle).toContain("creative ideas");
-    expect(promo.actionLabel).toBe("Create promo");
-    expect(
-      new Set([campaigns.subtitle, hypotheses.subtitle, promo.subtitle]).size,
-    ).toBe(3);
+    expect(hypotheses.subtitle).toBeUndefined();
+    expect(promo.subtitle).toBeUndefined();
   });
 
   it("uses a combined mutual-promotion title", () => {
