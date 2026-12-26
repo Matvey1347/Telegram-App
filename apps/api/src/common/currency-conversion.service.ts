@@ -162,7 +162,10 @@ export class CurrencyConversionService {
   async prepareRateSource(
     workspaceId: string,
     date?: Date,
-    options: { refreshMissing?: boolean } = {},
+    options: {
+      refreshMissing?: boolean;
+      currentBatch?: { from: string[]; to: string };
+    } = {},
   ): Promise<PreparedCurrencyRateSource> {
     // One latest row per directed pair bounds memory by the configured
     // currency graph rather than by the workspace's full rate history.
@@ -175,6 +178,22 @@ export class CurrencyConversionService {
       ORDER BY "baseCurrency", "targetCurrency", "date" DESC
     `);
     let source = preparedRateSource(await loadRows(), date);
+    // A list and its total can need several quotes. Fetch the EUR table at
+    // most once per batch, and keep usable subtotals if the provider is down.
+    if (!date && this.externalRates && options.currentBatch) {
+      const { from, to } = options.currentBatch;
+      const missing: string[] = [];
+      for (const currency of from) {
+        if ((await source.getRate(currency, to)) == null) missing.push(currency);
+      }
+      if (!missing.length) return source;
+      try {
+        await this.refreshCurrentPair(workspaceId, [...new Set([...missing, to])].sort());
+      } catch {
+        return source;
+      }
+      return preparedRateSource(await loadRows());
+    }
     if (!this.externalRates || options.refreshMissing === false) return source;
 
     const attemptedPairs = new Set<string>();
