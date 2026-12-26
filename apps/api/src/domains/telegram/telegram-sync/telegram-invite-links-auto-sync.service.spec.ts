@@ -183,6 +183,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         }),
     };
     const membership = { record: jest.fn().mockResolvedValue(undefined) };
+    const support = { createAudienceSnapshotSafely: jest.fn() };
     const attribution = {
       buildInviteAttributionMaps: jest.fn().mockResolvedValue(emptyMaps),
     };
@@ -192,6 +193,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       mtproto as never,
       attribution as never,
       membership as never,
+      support as never,
     );
     Object.assign(service, { budget });
     return {
@@ -202,6 +204,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       service,
       catalog,
       membership,
+      support,
     };
   }
   const row = (url: string, telegramChannelId = 'channel-a'): CatalogRow => ({
@@ -210,7 +213,10 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   });
 
   it('keeps the request queue current and leaves it alone when Telegram did not return it', async () => {
-    const { prisma, mtproto, service } = setup([channel('channel-a')], []);
+    const { prisma, mtproto, service, support } = setup(
+      [channel('channel-a')],
+      [],
+    );
     mtproto.getAllChannelInviteLinks.mockResolvedValue({
       ...remote([['known']]),
       pendingJoinRequestsCount: 1646,
@@ -228,6 +234,12 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         },
       }),
     );
+    expect(support.createAudienceSnapshotSafely).toHaveBeenCalledTimes(1);
+
+    // The number is already stored, so nothing changed and no point is added.
+    prisma.telegramChannel.updateMany.mockResolvedValue({ count: 0 });
+    await service.syncWorkspace('workspace-1');
+    expect(support.createAudienceSnapshotSafely).toHaveBeenCalledTimes(1);
 
     const unread = setup([channel('channel-a')], []);
     unread.mtproto.getAllChannelInviteLinks.mockResolvedValue({
@@ -237,6 +249,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     await unread.service.syncWorkspace('workspace-1');
     for (const [{ data }] of unread.prisma.telegramChannel.updateMany.mock.calls)
       expect(data).not.toHaveProperty('pendingJoinRequestsCount');
+    expect(unread.support.createAudienceSnapshotSafely).not.toHaveBeenCalled();
   });
 
   it.each([

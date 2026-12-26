@@ -17,6 +17,7 @@ import { TelegramInviteAttributionService } from '../telegram-channels/telegram-
 import { remoteInviteLinkPayload } from '../telegram-channels/telegram-invite-remote-payload';
 import { addLinksOfOtherAdmins } from '../telegram-channels/telegram-invite-read-union';
 import { savePendingJoinRequests } from '../telegram-channels/telegram-channel-pending-join-requests';
+import { TelegramChannelsSupportService } from '../telegram-channels/telegram-channels-support.service';
 import { TelegramInviteMembershipService } from '../telegram-channels/telegram-invite-membership.service';
 
 type InviteAttributionMaps = ReturnType<
@@ -90,6 +91,7 @@ export class TelegramInviteLinksAutoSyncService {
     private readonly mtprotoClient: TelegramMtprotoClient,
     private readonly attribution: TelegramInviteAttributionService,
     private readonly membership: TelegramInviteMembershipService,
+    private readonly support: TelegramChannelsSupportService,
     readonly budget: InviteLinkDiscoveryBudget = new InviteLinkDiscoveryBudget(),
   ) {}
 
@@ -215,12 +217,20 @@ export class TelegramInviteLinksAutoSyncService {
         );
         // This run reads the live queue anyway: dropping it left the number of
         // the last full sync on screen after requests had been approved.
-        await savePendingJoinRequests(
-          this.prisma,
-          workspaceId,
-          channel.id,
-          remote.pendingJoinRequestsCount,
-        );
+        if (
+          await savePendingJoinRequests(
+            this.prisma,
+            workspaceId,
+            channel.id,
+            remote.pendingJoinRequestsCount,
+          )
+        ) {
+          // The full sync skips its audience point when the number is already stored.
+          await this.support.createAudienceSnapshotSafely(
+            channel.id,
+            'invite-links',
+          );
+        }
         reader ??= other;
         if (!reader) {
           // Cut short by a rate limit: links found are kept, the rest waits.

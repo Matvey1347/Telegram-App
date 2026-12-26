@@ -67,6 +67,7 @@ integration('Invite-link discovery with real PostgreSQL', () => {
           }),
       } as never,
       { record: () => Promise.resolve() } as never,
+      { createAudienceSnapshotSafely: () => Promise.resolve() } as never,
     );
     Object.assign(instance, {
       budget: new InviteLinkDiscoveryBudget(
