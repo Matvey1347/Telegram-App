@@ -194,8 +194,8 @@ export function InviteLinkPreviewCard({
 }) {
   const joinedCount = Number(link.joinedCount || 0);
   const requestedCount = Number(link.requestedCount || 0);
-  const joinedUnknown = link.joinedObserved !== undefined && !link.joinedObserved && !link.joinedObservedAt && !link.lastSyncedAt;
-  const requestedUnknown = link.requestedObserved !== undefined && !link.requestedObserved && !link.requestedObservedAt && !link.lastSyncedAt;
+  const joinedUnknown = joinedCount === 0 && link.joinedObserved !== undefined && !link.joinedObserved && !link.joinedObservedAt && !link.lastSyncedAt;
+  const requestedUnknown = requestedCount === 0 && link.requestedObserved !== undefined && !link.requestedObserved && !link.requestedObservedAt && !link.lastSyncedAt;
   const showJoined = joinedCount > 0 || joinedUnknown || link.joinedObserved === false;
   const showRequested = requestedCount > 0 || requestedUnknown || link.requestedObserved === false;
   const showSingleZero = !showJoined && !showRequested;
@@ -289,7 +289,7 @@ export function InviteLinkPreviewCard({
                   <p className="text-base font-semibold leading-none">
                     {joinedUnknown ? "—" : formatNumber(joinedCount)}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">joined{link.joinedObserved === false && !joinedUnknown ? " (last known)" : ""}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">joined{link.joinedObserved === false && !joinedUnknown ? " (unconfirmed)" : ""}</p>
                 </div>
               ) : null}
               {showRequested ? (
@@ -298,7 +298,7 @@ export function InviteLinkPreviewCard({
                     {requestedUnknown ? "—" : formatNumber(requestedCount)}
                   </p>
                   <p className="mt-0.5 whitespace-nowrap text-[11px] text-slate-400">
-                    pending requests{link.requestedObserved === false && !requestedUnknown ? " (last known)" : ""}
+                    pending requests{link.requestedObserved === false && !requestedUnknown ? " (unconfirmed)" : ""}
                   </p>
                 </div>
               ) : null}
