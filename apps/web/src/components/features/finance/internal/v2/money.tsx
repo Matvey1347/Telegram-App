@@ -1,8 +1,8 @@
 import { Direction } from "./direction";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { MoreVertical, Plus } from "lucide-react";
+import { MoreVertical, Plus, SlidersHorizontal } from "lucide-react";
 import { SectionTabs } from "@/components/layout/v2/section-tabs";
-import { Button, PageHeader } from "@/components/ui/v2/primitives";
+import { AddButton, Button, PageHeader } from "@/components/ui/v2/primitives";
 import { useI18n } from "@/providers/i18n-provider";
 import type { Account } from "@/lib/api";
 import type { FinanceOverview, InternalFinanceOverviewProps } from "../internal-finance-overview";
@@ -80,11 +80,17 @@ export function Money({ model, saleWindow }: { model: FinanceOverview } & Intern
   };
   const transfersRow = <WindowRow title={t("money.allTransfers")} onClick={() => show("transfers")} />;
   return <div className={styles.page}>
-    <PageHeader title={title} action={<button type="button" className="nx-more grid place-items-center" aria-haspopup="dialog"
+    <PageHeader title={title} action={ledger ? <>
+      <AddButton label={t("common.add")} onClick={() => setOpened("cash")} />
+      <button type="button" className="nx-more grid place-items-center" aria-haspopup="dialog"
+        aria-label={t("common.filters")} title={t("common.filters")} onClick={() => setOpened("more")}>
+        <SlidersHorizontal size={20} aria-hidden />
+      </button>
+    </> : <button type="button" className="nx-more grid place-items-center" aria-haspopup="dialog"
       aria-label={t("money.more")} onClick={() => setOpened("more")}><MoreVertical size={20} /></button>} />
     <SectionTabs label={title} tabs={TABS.map((id, i) => ({ id, label: names[i], active: id === tab, onSelect: () => switchTo(id) }))} />
     {tab === "accounts" && <BalanceHero scope={model.accountScope} />}
-    {tab !== "categories" && <Button className="w-full !min-h-[50px] !font-semibold" onClick={() => setOpened("cash")}><Plus size={20} />{record}</Button>}
+    {tab === "accounts" && <Button className="w-full !min-h-[50px] !font-semibold" onClick={() => setOpened("cash")}><Plus size={20} />{record}</Button>}
     {ledger ? <Ledger model={model} saleWindow={saleWindow} /> : tab === "categories" ? <Categories model={model} /> :
       <Accounts model={model} onOperations={openAccount} />}
     {opened === "cash" && <Window title={record} onClose={close}>
