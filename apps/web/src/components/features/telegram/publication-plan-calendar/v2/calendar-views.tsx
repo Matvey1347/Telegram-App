@@ -11,6 +11,7 @@ import { Avatar } from "./calendar-avatar";
 import { CardContent, SlotLine } from "./calendar-card";
 import { calendarCopy } from "./calendar-copy";
 import { isOpenSlot, offset, type Channel, type Day, type Event, type Period, type Slot } from "./calendar-data";
+import { isAhead, longVp, weekSpans, type Card, type Span } from "./calendar-spans";
 import s from "./calendar-views.module.css";
 import { channelName } from "@/lib/channel-name";
 
@@ -60,12 +61,11 @@ function entries(p: ViewProps, d: string) {
 
 /** The calendar is about ads and VP. Regular posts appear only under the "Posts" filter. */
 function planned(p: ViewProps, d: string) {
-  const cards = new Map<string, Event[][]>();
+  const cards = new Map<string, Card>();
   for (const group of entries(p, d).groups) {
     const [event] = group;
     if (!p.kind && event.kind === "CONTENT") continue;
-    const vpKey = (event.crossPromotionDay?.count ?? 1) > 1
-      ? event.crossPromotionPlanId : event.publicationId;
+    const vpKey = longVp([group]) ?? event.publicationId;
     const key = event.kind === "VP" && event.crossPromotionPlanId && vpKey
       ? JSON.stringify(["vp", event.crossPromotionPlanId, vpKey]) : `event:${event.id}`;
     const releases = cards.get(key) ?? [];
@@ -126,38 +126,52 @@ export function CalendarViews(p: ViewProps) {
       setOver(""); setDrag(undefined);
     },
   });
-  const card = (releases: Event[][]) => {
-    const group = releases.flat(), first = group[0];
+  const dayOf = (e: Event) => days.find(d=>p.data.get(d)?.events.includes(e)) ?? "";
+  // The result belongs to the whole VP, so only its first tile on the screen carries it.
+  const starts = new Map<string, Event>();
+  for (const d of days) for (const item of planned(p,d)) {
+    const plan = longVp(item);
+    if (plan && !starts.has(plan)) starts.set(plan,item[0][0]);
+  }
+  const card = (releases: Card, span?: Span) => {
+    const group = releases.flat(), first = group[0], plan = longVp(releases);
     const movable = releases.length===1 && (group.length===1 || first.kind==="VP") && group.every(p.canMove);
     return <button key={first.id} className={s.event} data-kind={first.kind} data-due={isDue(first)} title={first.title}
-      data-alert={group.some(e=>e.conflict)} data-past={group.every(e=>Date.parse(e.scheduledAt)<=p.now)} draggable={movable}
+      style={span && { gridRow:span.lane+2, width:`calc(${span.days*100}% + ${(span.days-1)*8}px)` }} data-days={span?.days}
+      data-alert={group.some(e=>e.conflict && isAhead(e,p.now))} data-past={!group.some(e=>isAhead(e,p.now))} draggable={movable}
       onDragStart={e => { if (movable) { e.dataTransfer.setData("text/plain",first.id); setDrag(first); } }}
       onDragEnd={() => { setDrag(undefined); setOver(""); }} onClick={() => releases.length>1 ? setChoices(releases) : p.open(group)}>
-      <CardContent group={group} channels={p.channels.filter(c=>group.some(e=>e.channelId===c.id))} networks={p.networks??[]} ru={ru}/>
+      <CardContent group={group} channels={p.channels.filter(c=>group.some(e=>e.channelId===c.id))} networks={p.networks??[]} ru={ru} now={p.now}
+        results={!plan || starts.get(plan)===first}/>
     </button>;
   };
-  const week = (dates: string[]) => <div key={dates[0]} className={s.week} data-dragging={!!drag}>
+  const week = (dates: string[]) => {
+    const { spans, lanes } = weekSpans(dates.map(d=>planned(p,d)));
+    return <div key={dates[0]} className={s.week} data-dragging={!!drag} style={{gridTemplateRows:`auto ${lanes ? `repeat(${lanes},auto) ` : ""}1fr`}}>
     {dates.map((d,i)=>{
       const copy = calendarCopy(ru), { slots } = entries(p,d);
       const free = slots.filter(slot=>isOpenSlot(slot,p.now) && !slot.top).length;
       const cards = planned(p, d);
+      const joined = spans.filter(span=>span.from<=i && i<span.from+span.days).map(({card:c})=>longVp(c));
       const empty = p.withPosts && !p.partial && d>=today && p.kind==="CONTENT" && !cards.length;
       const times = new Map<string, Slot[]>();
       for (const slot of slots) times.set(slot.scheduledAt,[...times.get(slot.scheduledAt)??[],slot]);
-      const rows = [...cards.map(releases=>({ time:releases[0][0].time, node:card(releases) })),
+      const rows = [...cards.filter(c=>!joined.includes(longVp(c) ?? "")).map(releases=>({ time:releases[0][0].time, node:card(releases) })),
         ...[...times.values()].map(row=>({ time:row[0].time,
           node:<SlotLine key={row[0].scheduledAt} slots={row} now={p.now} ru={ru} onClick={()=>p.showDay(d)}/> }))];
-      return <section key={d} {...drop(d)} data-over={over===d} style={i ? undefined : {gridColumnStart:(new Date(d).getUTCDay()+6)%7+1}}
+      return <section key={d} {...drop(d)} data-over={over===d} style={{gridColumnStart:(new Date(d).getUTCDay()+6)%7+1}}
         className={s.date} data-current={today===d} data-old={d<today} aria-label={dateLabel(d,ru)}>
         <button className={s.head} onClick={()=>p.showDay(d)}>
           <b>{dateLabel(d,ru,{weekday:"short"})} {+d.slice(-2)}</b>
           {free ? <span>{copy.freeCount} {free}</span> : d>=today && <Plus size={15} aria-label={copy.add}/>}
           {empty && <span className={s.postHint}>{copy.noPosts}</span>}
         </button>
-        {rows.sort((a,b)=>a.time.localeCompare(b.time)).map(row=>row.node)}
+        {spans.filter(span=>span.from===i).map(span=>card(span.card,span))}
+        <div className={s.rest} style={{gridRow:lanes+2}}>{rows.sort((a,b)=>a.time.localeCompare(b.time)).map(row=>row.node)}</div>
       </section>;
     })}
   </div>;
+  };
   const strip = period==="day", compact = period==="threeMonths";
   const grid = (dates: string[]) => <div className={s.grid} data-strip={strip}>
     {!strip && Array.from({length:7},(_,i)=><small key={i}>{dateLabel(offset("2024-01-01",i),ru,{weekday:"short"})}</small>)}
@@ -186,7 +200,7 @@ export function CalendarViews(p: ViewProps) {
     {compact && <ChannelDay p={p} d={day}/>}
     {!!choices.length && <Modal open onClose={()=>setChoices([])} closeLabel={ru?"Закрыть":"Close"} title={calendarCopy(ru).releases}>
       {choices.map(group=><Button className="w-full mb-2" variant="secondary" key={group[0].id}
-        onClick={()=>{setChoices([]);p.open(group);}}>{group[0].time} · {p.channels.filter(c=>group.some(e=>e.channelId===c.id)).map(c=>channelName(c.title)).join(", ")}</Button>)}
+        onClick={()=>{setChoices([]);p.open(group);}}>{dayOf(choices[0][0])!==dayOf(choices.at(-1)![0]) && dateLabel(dayOf(group[0]),ru)+", "}{group[0].time} · {p.channels.filter(c=>group.some(e=>e.channelId===c.id)).map(c=>channelName(c.title)).join(", ")}</Button>)}
     </Modal>}
   </>;
 }

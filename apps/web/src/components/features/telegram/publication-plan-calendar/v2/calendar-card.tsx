@@ -10,6 +10,7 @@ import { formatViewsInThousands } from "../publication-calendar-metrics";
 import { Avatar } from "./calendar-avatar";
 import { calendarCopy, counted } from "./calendar-copy";
 import { isOpenSlot, type Channel, type Event, type Slot } from "./calendar-data";
+import { isAhead } from "./calendar-spans";
 import s from "./calendar-card.module.css";
 
 const compact = new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: 1 });
@@ -35,13 +36,16 @@ function Places({ channels, networks, vp }: { channels: Channel[]; networks: Tel
 }
 
 /** What the old calendar showed on a tile: time and name, whose it is, then the money or the VP's result. */
-export function CardContent({ group, channels, networks, ru }: {
-  group: Event[]; channels: Channel[]; networks: TelegramChannelNetworkOption[]; ru: boolean;
+export function CardContent({ group, channels, networks, ru, now, results = true }: {
+  group: Event[]; channels: Channel[]; networks: TelegramChannelNetworkOption[]; ru: boolean; now: number; results?: boolean;
 }) {
   const copy = calendarCopy(ru), first = group[0], { kind, crossPromotionDay: span } = first;
-  const alert = group.some(e => e.conflict) ? copy.overlap : group.some(e => e.placement?.violation) ? copy.broken : "";
+  // What is already out cannot be fixed, so only a release ahead is flagged.
+  const ahead = group.filter(e => isAhead(e, now));
+  const alert = ahead.some(e => e.conflict) ? copy.overlap : ahead.some(e => e.placement?.violation) ? copy.broken : "";
   const count = channels.length, sum = kind === "AD" ? price(group) : undefined;
-  const { observedViews, observedRequests, observedSubscribers } = first;
+  const { observedViews, observedRequests, observedSubscribers }: Partial<Event> = results ? first : {};
+  const end = group.at(-1)?.crossPromotionDay?.index;
   return <>
     <span className={s.line}><b>{[...new Set(group.map(e => e.time))].join(" · ")}</b>
       <span className={s.name}>{first.title || copy.untitled}</span>
@@ -58,7 +62,7 @@ export function CardContent({ group, channels, networks, ru }: {
           <span className="sr-only">{copy.due}</span>}
       </>}
       {kind === "VP" && <span className={s.metrics}>
-        <span>{copy.vp}{span && span.count > 1 && " " + span.index + "/" + span.count}</span>
+        <span>{copy.vp}{span && span.count > 1 && " " + span.index + (end !== span.index ? "–" + end : "") + "/" + span.count}</span>
         {observedViews != null && <span title={copy.views}><Eye size={12} aria-label={copy.views}/> {views(observedViews, ru)}</span>}
         {observedRequests != null && <b>{counted(observedRequests, copy.requests, ru)}</b>}
         {observedSubscribers != null && <span title={copy.subscribers}>{observedSubscribers.toLocaleString(ru ? "ru" : "en-GB")} {copy.joined}</span>}
