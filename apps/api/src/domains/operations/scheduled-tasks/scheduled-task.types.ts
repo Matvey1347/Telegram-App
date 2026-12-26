@@ -14,6 +14,8 @@ export type ScheduledTaskExecutionContext = {
 export type ScheduledTaskExecutionResult = {
   summary?: string | null;
   skipped?: boolean;
+  /** Execution completed but the task itself failed; summary remains available. */
+  failureReason?: string;
   details?: unknown;
   /** Unfinished work: the scheduled occurrence repeats after this pause, not at the next schedule slot. */
   continueAfterMs?: number;

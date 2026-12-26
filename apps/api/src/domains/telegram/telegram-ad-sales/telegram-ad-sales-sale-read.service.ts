@@ -53,6 +53,7 @@ const SALE_LIST_SELECT = {
   leadUnitPrice: true,
   leadCount: true,
   financeSkipped: true,
+  expectedAccountId: true,
   sourceTaskId: true,
   sourceAdvertiserActivityId: true,
   createdByUserId: true,
@@ -141,6 +142,7 @@ const SALE_LIST_SELECT = {
       deleteAfterHoursSnapshot: true,
       isPermanentSnapshot: true,
       manualPriceReason: true,
+      postPlan: true,
       managedPostId: true,
       telegramPostId: true,
       publishedAt: true,
@@ -392,6 +394,7 @@ export class TelegramAdSalesSaleReadService {
       leadUnitPrice: sale.leadUnitPrice?.toString() ?? null,
       leadCount: sale.leadCount ?? null,
       financeSkipped: sale.financeSkipped && activePayments.length === 0,
+      expectedAccountId: sale.expectedAccountId,
       sourceTaskId: sale.sourceTaskId,
       sourceAdvertiserActivityId: sale.sourceAdvertiserActivityId,
       createdByUserId: sale.createdByUserId,
@@ -522,6 +525,7 @@ export class TelegramAdSalesSaleReadService {
       deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
       isPermanentSnapshot: placement.isPermanentSnapshot,
       manualPriceReason: placement.manualPriceReason,
+      postPlan: placement.postPlan ?? null,
       managedPostId: placement.managedPostId,
       managedPost: placement.managedPost
         ? {

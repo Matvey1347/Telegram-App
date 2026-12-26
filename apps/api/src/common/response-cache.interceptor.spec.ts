@@ -73,6 +73,8 @@ describe('ResponseCacheInterceptor', () => {
   });
 
   it.each([
+    '/publication-summary',
+    '/api/publication-summary?fresh=1',
     '/telegram-channels/channel-1/analytics-sources',
     '/api/telegram-channels/channel-1/analytics-sources?view=all',
     '/telegram-channels/channel-1/ai-posting/test-runs',

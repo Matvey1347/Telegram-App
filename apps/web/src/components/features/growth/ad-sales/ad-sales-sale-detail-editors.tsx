@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type {
   TelegramAdProduct,
   TelegramAdSale,
@@ -18,7 +18,10 @@ import {
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useDealText } from "../use-deal-text";
+import { chosenFormatId } from "./ad-format-choice";
+import { placementProductLabel } from "./ad-placement-lifecycle";
 import { DealChannelAvatar } from "./deal-placements";
+import { canCancelPlacement } from "./v2/placement-stage";
 import { usePlacementPost } from "./use-placement-post";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { PlacementCountdown } from "./placement-countdown";
@@ -38,6 +41,8 @@ export type PlacementDraft = {
   minimumPrice: string;
   manualPriceReason: string;
   telegramAdProductId: string;
+  /** Minutes on top; null while the deal has no format. */
+  topDurationMinutes: number | null;
   managedPostId: string;
   telegramPostId: string;
 };
@@ -71,7 +76,7 @@ export type PlacementEditorProps = {
   onSave: (
     draft?: PlacementManagedPostDraft,
     attachment?: { telegramPostUrl?: string; telegramPostId?: string },
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
   saving: boolean;
   error: string;
   workspaceId?: string | null;
@@ -116,11 +121,12 @@ export function PlacementEditor(props: PlacementEditorProps) {
           </FormField>
           <FormField label={t("dealCard.placement.format")}>
             <CustomSelect
-              value={props.draft.telegramAdProductId}
+              value={chosenFormatId(props.draft.telegramAdProductId, props.products)}
+              disabled={!canCancelPlacement(props.placement)}
               onChange={(v) => props.onChange({ telegramAdProductId: v })}
               options={[
                 { value: "", label: t("dealCard.placement.noFormat") },
-                ...props.products.map((p) => ({ value: p.id, label: p.name })),
+                ...props.products.map((p) => ({ value: p.id, label: placementProductLabel(props.placement, p) })),
               ]}
             />
           </FormField>
@@ -424,7 +430,7 @@ export function SaveFooter({
 }: {
   error: string;
   saving: boolean;
-  onSave: () => Promise<void>;
+  onSave: () => Promise<boolean | void>;
   onDeletePublications?: () => Promise<void>;
   deletingPublications?: boolean;
 }) {

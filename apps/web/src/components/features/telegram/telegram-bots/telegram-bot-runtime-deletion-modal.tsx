@@ -7,11 +7,13 @@ import { Button, Modal, Tooltip } from "@/components/ui/primitives";
 import type { BotDeleteChoice } from "./telegram-bot-action-modals";
 
 export function TelegramBotRuntimeDeletionModal({
+  ru = false,
   choice,
   onClose,
   onDeleteRuntime,
   onDeleteBot,
 }: {
+  ru?: boolean;
   choice: BotDeleteChoice;
   onClose: () => void;
   onDeleteRuntime: (environment: TelegramBotRuntimeEnvironment) => void;
@@ -23,30 +25,30 @@ export function TelegramBotRuntimeDeletionModal({
   const production = choice.bot.runtimes.some(
     (item) => item.environment === "PRODUCTION",
   );
-  const selected = choice.environment === "LOCAL" ? "Local" : "Production";
+  const selected = ru ? (choice.environment === "LOCAL" ? "локальный бот" : "рабочий бот") : (choice.environment === "LOCAL" ? "Local" : "Production");
   return (
-    <Modal open onClose={onClose} title="Delete bot data">
+    <Modal open onClose={onClose} title={ru ? "Удалить данные бота" : "Delete bot data"}>
       <p className="text-sm text-neutral-300">
-        You selected <span className="font-medium text-white">{selected}</span>.
-        Runtime deletion removes its token and webhook state only.
+        {ru ? "Выбрано: " : "You selected "}<span className="font-medium text-white">{selected}</span>.{" "}
+        {ru ? "При удалении бота из среды удаляются только его токен и состояние webhook." : "Runtime deletion removes its token and webhook state only."}
       </p>
       <div className="mt-4 flex items-center gap-2">
         <DeleteAction
-          label="Delete Local runtime"
+          label={ru ? "Удалить локального бота" : "Delete Local runtime"}
           disabled={!local}
           onClick={() => onDeleteRuntime("LOCAL")}
         >
           <Server size={17} />
         </DeleteAction>
         <DeleteAction
-          label="Delete Production runtime"
+          label={ru ? "Удалить рабочего бота" : "Delete Production runtime"}
           disabled={!production}
           onClick={() => onDeleteRuntime("PRODUCTION")}
         >
           <Server size={17} />
         </DeleteAction>
         <DeleteAction
-          label="Delete bot from system"
+          label={ru ? "Удалить бота из системы" : "Delete bot from system"}
           tone="danger"
           disabled={false}
           onClick={onDeleteBot}
@@ -56,7 +58,7 @@ export function TelegramBotRuntimeDeletionModal({
       </div>
       <div className="mt-4 flex justify-end">
         <Button variant="secondary" onClick={onClose}>
-          Cancel
+          {ru ? "Отмена" : "Cancel"}
         </Button>
       </div>
     </Modal>

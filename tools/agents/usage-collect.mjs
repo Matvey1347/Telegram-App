@@ -271,6 +271,8 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
 
 const firstText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x?.text ?? "").join(" ") : "";
 
+// Claude Code writes this when the connector tools finish loading.
+const TOOL_LIST = "deferred_tools_delta";
 export function claudeSessions(projectsDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
   const spend = [];
   const w = WEIGHTS.claude;
@@ -281,17 +283,30 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
     const byModel = new Map();
     let latestModel = null;
     let latestAt = null;
-    // The size of the first request in the file. A compaction or a resume goes on
-    // in the same file, so this stays the session's real start. 0 when that request
-    // has no usage: a later, larger one must not stand in for it.
+    // The size of the first request in the file, or of the second one when the list
+    // of connector tools arrived between them: it adds about 32k to every thread
+    // before any work (#10000). A compaction or a resume goes on in the same file, so
+    // this stays the session's real start. 0 when the request it is taken from has no
+    // usage: another one must not stand in for it.
     let start = null;
+    let firstId = null;
+    let toolsArrived = false;
+    let started = false;
     for (const { value: j } of jsonLines(file)) {
       if (j.cwd) cwd = j.cwd;
       if (!prompt && j.type === "user") prompt = firstText(j.message?.content).slice(0, 2500);
       const u = j.message?.usage;
       // Read before the date filter: a long session starts outside the period.
-      if (j.type === "assistant" && j.message?.model !== "<synthetic>")
-        start ??= (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
+      if (!started && start !== null && j.type === "attachment" && j.attachment?.type === TOOL_LIST) toolsArrived = true;
+      if (!started && j.type === "assistant" && j.message?.model !== "<synthetic>") {
+        const size = (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
+        const request = j.message?.id ?? j.uuid;
+        if (start === null) [start, firstId] = [size, request];
+        else if (request !== firstId) {
+          started = true;
+          if (toolsArrived) start = size;
+        }
+      }
       if (j.type !== "assistant" || !u) continue;
       const id = j.message.id ?? j.uuid;
       if (seen.has(id)) continue;

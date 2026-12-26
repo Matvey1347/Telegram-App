@@ -61,6 +61,7 @@ export class TelegramChannelsService {
   reorderPostGroup: TelegramPostGroupsService['reorderPostGroup'];
   managedPosts: TelegramManagedPostQueryService['managedPosts'];
   managedPost: TelegramManagedPostQueryService['managedPost'];
+  slotDrafts: TelegramManagedPostQueryService['slotDrafts'];
   managedPostsCalendar: TelegramManagedPostCalendarService['managedPostsCalendar'];
   setManagedPostTelegramUrl: TelegramManagedPostLinksService['setManagedPostTelegramUrl'];
   managedPostLinkTargets: TelegramManagedPostLinksService['managedPostLinkTargets'];
@@ -80,6 +81,7 @@ export class TelegramChannelsService {
   managedPostHistory: TelegramManagedPostHistoryService['managedPostHistory'];
   restoreManagedPostRevision: TelegramManagedPostHistoryService['restoreManagedPostRevision'];
   updateManagedPost: TelegramManagedPostHistoryService['updateManagedPost'];
+  replaceScheduledPost: TelegramManagedPostPublicationService['replaceScheduledPost'];
   returnManagedPostToDraft: TelegramManagedPostPublicationService['returnManagedPostToDraft'];
   publishManagedPostNow: TelegramManagedPostPublicationService['publishManagedPostNow'];
   scheduleManagedPost: TelegramManagedPostPublicationService['scheduleManagedPost'];
@@ -183,6 +185,7 @@ export class TelegramChannelsService {
     this.removePostFromGroup = groups.removePostFromGroup.bind(groups);
     this.reorderPostGroup = groups.reorderPostGroup.bind(groups);
     this.managedPosts = query.managedPosts.bind(query);
+    this.slotDrafts = query.slotDrafts.bind(query);
     this.managedPost = query.managedPost.bind(query);
     this.managedPostsCalendar = calendar.managedPostsCalendar.bind(calendar);
     this.setManagedPostTelegramUrl =
@@ -214,6 +217,8 @@ export class TelegramChannelsService {
     this.restoreManagedPostRevision =
       history.restoreManagedPostRevision.bind(history);
     this.updateManagedPost = history.updateManagedPost.bind(history);
+    this.replaceScheduledPost =
+      publication.replaceScheduledPost.bind(publication);
     this.returnManagedPostToDraft =
       publication.returnManagedPostToDraft.bind(publication);
     this.publishManagedPostNow =

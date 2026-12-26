@@ -59,7 +59,7 @@ import {
 import { telegramChannelsPermissions } from "./telegram-channels-permissions";
 import { useTelegramChannelsWorkspaceReads } from "./use-telegram-channels-workspace-reads";
 import { useTelegramChannelsWorkspaceMutations } from "./use-telegram-channels-workspace-mutations";
-import type { ChannelSort } from "./v2/channel-figures";
+import { type ChannelSort, DEFAULT_DIRECTION, type SortDirection } from "./v2/channel-figures";
 import { ChannelListV2 } from "./v2/channel-list-v2";
 import { NetworkListV2 } from "./v2/network-list-v2";
 import { ChannelsHeadV2 } from "./v2/channels-head-v2";
@@ -87,6 +87,9 @@ export function TelegramChannelsWorkspace() {
 function TelegramChannelsContent() {
   const v2 = useIsV2();
   const [sort, setSort] = useState<ChannelSort>("subscribers");
+  // Each field remembers its own direction for as long as the field itself is remembered.
+  const [directions, setDirections] = useState<Partial<Record<ChannelSort, SortDirection>>>({});
+  const direction = directions[sort] ?? DEFAULT_DIRECTION[sort];
   const { workspace } = useAuth();
   const access = workspace?.access;
   const canConnectAccount = !!access?.isOwner || !!access?.permissionKeys.some((key) => key === "mtproto.manageOwn" || key === "mtproto.manageAny");
@@ -273,7 +276,11 @@ function TelegramChannelsContent() {
           tab={tab}
           onTab={(next) => updateTabs({ tab: next })}
           sort={sort}
-          onSort={setSort}
+          direction={direction}
+          onSort={(field, next) => {
+            setSort(field);
+            if (next) setDirections((known) => ({ ...known, [field]: next }));
+          }}
           onAdd={addV2}
         />
       ) : <>
@@ -313,6 +320,7 @@ function TelegramChannelsContent() {
           loading={channelsInitialLoading}
           failed={channelsInitialError}
           sort={sort}
+          direction={direction}
           {...v2Actions}
         />
       ) : tab === "channels" ? (

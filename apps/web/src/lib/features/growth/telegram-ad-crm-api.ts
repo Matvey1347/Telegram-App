@@ -1,4 +1,4 @@
-import type { AxiosInstance } from "axios";
+import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type {
   TelegramAdCrmAdvertiserListItem,
   TelegramAdvertiser,
@@ -25,6 +25,7 @@ export function createTelegramAdCrmApi(
     path: string,
     params?: Record<string, unknown>,
   ) => Promise<PaginatedResponse<T>>,
+  silentFeedbackConfig?: AxiosRequestConfig,
 ) {
   return {
     listCrmAdvertisers: async (
@@ -145,8 +146,9 @@ export function createTelegramAdCrmApi(
           params: archived ? { archived } : undefined,
         })
       ).data,
+    // "Name the channel" is a step of the form, which shows every refusal itself.
     createAdvertiserChannel: async (id: string, payload: TelegramAdvertiserChannelInput) =>
-      (await api.post<TelegramAdvertiserChannel>(advertiserChannels(id), payload)).data,
+      (await api.post<TelegramAdvertiserChannel>(advertiserChannels(id), payload, silentFeedbackConfig)).data,
     renameAdvertiserChannel: async (id: string, channelId: string, title: string) =>
       (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}`, { title })).data,
     archiveAdvertiserChannel: async (id: string, channelId: string) =>

@@ -13,6 +13,7 @@ import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-p
 import type { SalePlacementDraft } from "../../ad-sale-types";
 import { isPriceWrong, isTimeWrong } from "./sale-problems";
 import { isDate, type NewSale } from "./shared";
+import { channelName } from "@/lib/channel-name";
 
 export function updatePlacement(sale: NewSale, key: string, change: (placement: SalePlacementDraft) => SalePlacementDraft) {
   sale.setPlacements(current => current.map(placement => placement.key === key ? change(placement) : placement));
@@ -28,7 +29,7 @@ export function PlacementSettings({ sale, channels, prices, onEdit }: { sale: Ne
   return <StepFold invalid={sale.placements.some(item => wrongTime(item) || wrongPrice(item))} title={t("newSale.eachPlacement", { count: sale.placements.length })}>
     {sale.placements.map(placement => {
       const channel = channels.find(item => item.id === placement.channelId);
-      const name = channel?.title ?? placement.channelId, label = (what: string) => `${what}: ${name}, ${placement.date}`;
+      const name = channel ? channelName(channel.title) : placement.channelId, label = (what: string) => `${what}: ${name}, ${placement.date}`;
       const products = sale.productsByChannelId[placement.channelId] ?? [];
       return <section key={placement.key} aria-label={`${name}, ${placement.date}`} className="border-t border-neutral-800 py-3">
         <div className="mb-2 flex items-center gap-2 text-[15px] font-[600]"><StepAvatar size="sm" name={name} url={channel?.photoUrl} channel />{name}</div>
@@ -44,7 +45,7 @@ export function PlacementSettings({ sale, channels, prices, onEdit }: { sale: Ne
             <option value="">{t("newSale.defaultFormat")}</option>
             {products.map(product => <option key={product.id} value={product.id}>{adProductLabel(product.name, locale === "ru")}</option>)}
           </Select></StepField>
-          {prices && <StepField label={t("newSale.total")} invalid={wrongPrice(placement)}><CurrencyAmountInput currency={currencyLabel(sale.paymentCurrency, locale)} aria-label={label(t("newSale.total"))} inputMode="decimal" value={placement.agreedPrice} onChange={event => {
+          {prices && <StepField label={t("newSale.total")} invalid={wrongPrice(placement)}><CurrencyAmountInput currency={currencyLabel(sale.unknownAccount ? "" : sale.paymentCurrency, locale)} aria-label={label(t("newSale.total"))} inputMode="decimal" value={placement.agreedPrice} onChange={event => {
             // The same rule as in the classic window: a price typed by hand defines the total.
             if (sale.networkPricing.mode === "total") sale.networkPricing.setMode("per-placement");
             update(placement.key, item => ({ ...item, agreedPrice: event.target.value, agreedPriceManuallyEdited: true }));

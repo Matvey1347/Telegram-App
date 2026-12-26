@@ -35,6 +35,8 @@ const MAX_FAILURES = 50;
 const SHUTDOWN_WAIT_MS = 20_000;
 const DRAIN_RETRY_MS = [15_000, 60_000, 300_000, 900_000];
 const MAX_TIMER_MS = 3_600_000;
+const STARTUP_RECHECK_MS = 60_000;
+const STARTUP_RECHECKS = 10;
 
 /** A code for the log; never the message, which may carry data. */
 function errorCode(error: unknown) {
@@ -45,9 +47,9 @@ function errorCode(error: unknown) {
 
 /**
  * In-process executor of workspace jobs. It is woken only by an event: an
- * admitted job, a finished job, startup, or the single timer armed to the
- * nearest retry or foreign lease expiry. With no unfinished job it holds no
- * timer and makes no query.
+ * admitted job, a finished job, startup, the nearest retry or lease expiry,
+ * and a bounded series of startup checks covering a rolling deployment.
+ * After those checks an idle runner holds no timer and makes no query.
  */
 @Injectable()
 export class WorkspaceJobRunner implements OnApplicationBootstrap {
@@ -59,6 +61,7 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   /** Cancels that arrived while the claim of their job was in flight. */
   private readonly cancelled = new Set<string>();
   private timer?: NodeJS.Timeout;
+  private startupTimer?: NodeJS.Timeout;
   private draining?: Promise<void>;
   private again = false;
   private stopped = false;
@@ -73,6 +76,17 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   /** Picks up jobs a previous process left unfinished. */
   onApplicationBootstrap() {
     this.wake();
+    if (this.registry.kinds().length) this.recheckStartup(STARTUP_RECHECKS);
+  }
+
+  private recheckStartup(remaining: number) {
+    if (this.stopped || remaining === 0) return;
+    this.startupTimer = setTimeout(() => {
+      this.startupTimer = undefined;
+      this.wake();
+      this.recheckStartup(remaining - 1);
+    }, STARTUP_RECHECK_MS);
+    this.startupTimer.unref?.();
   }
 
   /**
@@ -82,6 +96,7 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   async drainForShutdown() {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearTimeout(this.startupTimer);
     let giveUp: NodeJS.Timeout | undefined;
     const handedBack = async () => {
       // A claim in flight still starts its job, which stops at once.

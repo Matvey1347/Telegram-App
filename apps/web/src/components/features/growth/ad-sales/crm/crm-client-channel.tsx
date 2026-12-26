@@ -41,8 +41,8 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
   return (
     <form className="space-y-2" onSubmit={add}>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <Input value={url} maxLength={512} aria-label={t("crmClients.channels.url")} placeholder={t("crmClients.channels.url")}
-          onChange={(event) => { 
+        <Input value={url} maxLength={512} disabled={change.isPending} aria-label={t("crmClients.channels.url")} placeholder={t("crmClients.channels.url")}
+          onChange={(event) => {
             setUrl(event.target.value);
             setUnknown(false);
             // The name suggested for another link does not fit this one.
@@ -50,7 +50,7 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
             change.reset();
           }} />
         {unknown ? (
-          <Input value={title} maxLength={160} aria-label={t("crmClients.channels.name")} placeholder={t("crmClients.channels.name")}
+          <Input value={title} maxLength={160} disabled={change.isPending} aria-label={t("crmClients.channels.name")} placeholder={t("crmClients.channels.name")}
             className="sm:col-start-1" onChange={(event) => setTitle(event.target.value)} />
         ) : null}
         <Button type="submit" disabled={change.isPending || !url.trim() || (unknown && !title.trim())}>

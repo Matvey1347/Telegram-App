@@ -37,7 +37,7 @@ import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
-import { summarizeSaveReport } from "./cross-promotion-save-report";
+import { FORMATS_LOADING_FALLBACK, savePartialProblem, summarizeSaveReport } from "./cross-promotion-save-report";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
@@ -192,9 +192,7 @@ export function CrossPromotionPlanModal({
         ? safeApiErrorMessage(cause, i18n.locale, i18n.t, apiErrorMessage(cause))
         : apiErrorMessage(cause)
       : cause.message;
-  const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(
-    null,
-  );
+  const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(null);
   const resolvedTargets = useRef(
     new Map<string, { promo?: Promo; inviteLink?: TelegramInviteLinkOption }>(),
   );
@@ -442,6 +440,7 @@ export function CrossPromotionPlanModal({
       setValidationReveal((current) => ({ token: current.token + 1, fields: invalidFields }));
       return fail(`Fix the highlighted fields before saving: ${formatInvalidCrossPromotionFields(invalidFields)}.`);
     }
+    if (placementChannelIds.length && !productsQuery.isSuccess) return fail(i18n?.t("telegramPosts.errors.formatsLoading") ?? FORMATS_LOADING_FALLBACK);
     if (!publicationPost) return;
     if (submittingScheduleRef.current) return;
     if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
@@ -588,7 +587,7 @@ export function CrossPromotionPlanModal({
         // same save can be repeated for the rest.
         const report = summarizeSaveReport((saved as { saveReport?: CrossPromotionSaveReport } | undefined)?.saveReport);
         if (report.partial) {
-          problem = fail(`Telegram did not confirm ${report.failed} of ${report.total} channel changes.`);
+          problem = fail(savePartialProblem(report, i18n?.t));
           return false;
         }
       }

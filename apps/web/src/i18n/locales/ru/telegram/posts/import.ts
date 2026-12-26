@@ -206,6 +206,7 @@ const messages = {
   "telegram.posts.import.emptyCalendarState":
     "В этой вкладке нет операций календаря.",
   "telegram.posts.import.invalidFile": "Некорректный файл",
+  "telegram.posts.aiPosting.requestedCount": "Число постов",
   "telegram.posts.aiPostingAutopilot.tab": "Автопилот",
   "telegram.posts.aiPostingAutopilot.description": "Автопилот копит проверенные черновики с изображениями и заполняет слоты контента. Когда в ближайшие 10 дней есть пропуски, он подбирает публикации на период до 20 дней.",
   "telegram.posts.aiPostingAutopilot.stockOnlyDescription": "Автопилот заполняет свободные слоты подходящими готовыми черновиками. Фоновая генерация приостановлена.",

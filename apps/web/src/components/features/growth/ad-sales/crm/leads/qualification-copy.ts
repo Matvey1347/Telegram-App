@@ -1,12 +1,14 @@
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 const keys: Record<string, TranslationKey> = {
+  ACCEPTABLE: "leadQualification.state_acceptable",
   "A versioned review aid, not a calibrated purchase probability or fraud verdict.":
     "leadQualification.a_versioned_review_aid_not_a_calibrated_purchase_probability_or_fraud_verdict",
   "AI-discovered sources and prepared offers":
     "leadQualification.ai_discovered_sources_and_prepared_offers",
   "Action failed. Check current evidence, identity, source grant, budget and revision. Reload before retrying.":
     "leadQualification.action_failed_check_current_evidence_identity_source_grant_budget_and_revision_reload_before_retrying",
+  "Add reviewed advertising material in AI Leads": "leadQualification.add_reviewed_advertising_material",
   "All candidates": "leadQualification.all_candidates",
   "Apply candidate filters": "leadQualification.apply_candidate_filters",
   "Apply this human review decision to the selected candidates? No AI or message is sent.":

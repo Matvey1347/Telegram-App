@@ -1,6 +1,8 @@
 "use client";
 
 import { ErrorState } from "@/components/ui/primitives";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { type ReactNode, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
@@ -134,6 +136,9 @@ export function CommonAdSlotOptions({
   hideHeading?: boolean;
   displayTimezone?: string;
 }) {
+  const i18n = useOptionalI18n();
+  // The classic design keeps its English texts.
+  const t = useIsV2() ? i18n?.t : undefined;
   const ids = useMemo(() => [...new Set(channelIds)].sort(), [channelIds]);
   const selectedDates = useMemo(
     () => [...new Set(dates ?? (date ? [date] : []))].sort(),
@@ -179,23 +184,25 @@ export function CommonAdSlotOptions({
       {!hideHeading || action ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           {!hideHeading ? (
-            <p className="text-xs text-neutral-500">{isSharedDates ? "Common advertising slots · all selected dates" : `Advertising slots · ${selectedDates[0]}`}</p>
+            <p className="text-xs text-neutral-500">{isSharedDates
+              ? (t?.("adSlots.common") ?? "Common advertising slots · all selected dates")
+              : (t?.("adSlots.day", { date: selectedDates[0]! }) ?? `Advertising slots · ${selectedDates[0]}`)}</p>
           ) : null}
           {action}
         </div>
       ) : null}
       {loading || (occurrencesByChannel === undefined && query.isPending) ? (
-        <p className="text-xs text-neutral-400">Loading slots…</p>
+        <p className="text-xs text-neutral-400">{t?.("adSlots.loading") ?? "Loading slots…"}</p>
       ) : null}
       {occurrencesByChannel === undefined && query.isError ? (
-        <ErrorState text="Could not load slots." onRetry={() => void query.refetch()} />
+        <ErrorState text={t?.("adSlots.failed") ?? "Could not load slots."} onRetry={() => void query.refetch()} />
       ) : null}
       {occurrencesByChannel !== undefined || query.isSuccess ? (
         availableOptions.length ? (
           <div className="flex flex-wrap gap-2">
             {availableOptions.map((option) => {
               const selected = option.time === selectedTime;
-              const label = `${option.time} · Advertising / mutual promotion · ${option.detail}`;
+              const label = t?.(isSharedDates ? "adSlots.freeAllDates" : "adSlots.free", { time: option.time }) ?? `${option.time} · Advertising / mutual promotion · ${option.detail}`;
               return (
                 <button
                   key={option.time}
@@ -214,8 +221,8 @@ export function CommonAdSlotOptions({
         ) : (
           <p className="text-xs text-neutral-500">
             {isSharedDates
-              ? "No advertising slots are available on every selected date."
-              : "No available advertising slots for this date."}
+              ? (t?.("adSlots.noneAllDates") ?? "No advertising slots are available on every selected date.")
+              : (t?.("adSlots.none") ?? "No available advertising slots for this date.")}
           </p>
         )
       ) : null}

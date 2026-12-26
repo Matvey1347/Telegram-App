@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   listAdvertiserLinks: vi.fn(),
   createAdvertiserLink: vi.fn(),
   updateAdvertiserLink: vi.fn(),
+  restoreAdvertiserLink: vi.fn(),
   listAdvertiserChannels: vi.fn(),
   createAdvertiserChannel: vi.fn(),
   renameAdvertiserChannel: vi.fn(),
@@ -91,6 +92,21 @@ describe("the client's channels", () => {
     await waitFor(() => expect(api.createAdvertiserChannel).toHaveBeenLastCalledWith("client-1", { url: "t.me/+new", title: "Books" }));
   });
 
+  it("keeps the form closed while a slow answer is on its way, so the answer is not lost", async () => {
+    let refuse: (reason: unknown) => void = () => undefined;
+    api.createAdvertiserChannel.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    show();
+    await screen.findByText("Cooking");
+    type("Link to the channel", "t.me/+new");
+    press("Add channel");
+    await waitFor(() => expect(screen.getByLabelText("Link to the channel")).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Add channel" })).toBeDisabled();
+    refuse({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED" } } });
+    expect(await screen.findByLabelText("Channel name")).toBeEnabled();
+    expect(screen.getByLabelText("Link to the channel")).toHaveValue("t.me/+new");
+    expect(api.createAdvertiserChannel).toHaveBeenCalledOnce();
+  });
+
   it("adds any number of named links to a channel", async () => {
     api.createAdvertiserLink.mockResolvedValue(link());
     show();
@@ -119,6 +135,21 @@ describe("the client's channels", () => {
     show(false);
     await screen.findByText("Cooking");
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Show archive"]);
+  });
+
+  it("shows a link archived on its own when its channel is archived too", async () => {
+    const archivedAt = "2026-12-20T00:00:00.000Z";
+    show();
+    await screen.findByText("Cooking");
+    // The channel answers only with the links that were live in it.
+    api.listAdvertiserChannels.mockResolvedValue([channel({ archivedAt })]);
+    api.listAdvertiserLinks.mockResolvedValue([link(), link({ id: "paused", url: "t.me/+paused", archivedAt })]);
+    api.restoreAdvertiserLink.mockResolvedValue(link());
+    press("Show archive");
+    expect(await screen.findByRole("link", { name: "t.me/+paused" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "t.me/+one" })).toHaveLength(1);
+    fireEvent.click(screen.getAllByRole("button", { name: "Restore Cooking" }).at(-1)!);
+    await waitFor(() => expect(api.restoreAdvertiserLink).toHaveBeenCalledWith("client-1", "paused"));
   });
 
   it("shows archived channels and links apart, and brings a channel back", async () => {

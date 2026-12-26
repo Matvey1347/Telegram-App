@@ -10,9 +10,19 @@ import {
   assertCheckoutReplayMatches,
   checkoutAgreedPrices,
   normalizeCheckoutPayment,
+  findCheckoutAttempt,
   findCheckoutReplayId,
 } from './telegram-ad-sales-checkout-replay';
+import type {
+  CreatedPlacement,
+  TelegramAdSalesPaymentlessReservationInput,
+  TelegramAdSalesReservationInput,
+} from './telegram-ad-sales-checkout.types';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  expectedPaymentAccount,
+  paymentlessCheckout,
+} from './telegram-ad-sales-pay-later';
 import {
   Prisma,
   TelegramAdCrmDealStage,
@@ -40,11 +50,15 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
+import {
+  currentAdSalesProduct,
+  soldAdSalesTerms,
+} from './telegram-ad-sales-format-aliases';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
-import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
+import { CreateTelegramAdSaleCheckoutDto } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
-import { assertClientLinks } from './telegram-advertiser-link-rules';
+import { assertPlacementChoices } from './telegram-ad-sales-placement-choices';
 
 type CheckoutProduct = Prisma.TelegramAdProductGetPayload<
   Record<string, never>
@@ -57,30 +71,6 @@ type CheckoutPost = {
 type CheckoutNetwork = Prisma.TelegramChannelNetworkGetPayload<{
   include: { channels: { select: { telegramChannelId: true } } };
 }>;
-type CreatedPlacement = {
-  id: string;
-  telegramChannelId: string;
-  agreedPrice: Prisma.Decimal;
-  status: TelegramAdPlacementStatus;
-  publishedAt: Date | null;
-};
-
-export type TelegramAdSalesPaymentlessReservationInput = Omit<
-  CreateTelegramAdSaleCheckoutDto,
-  'payment'
-> & {
-  idempotencyKey: string;
-  financeSkipped: true;
-};
-
-type TelegramAdSalesReservationInput = Omit<
-  CreateTelegramAdSaleCheckoutDto,
-  'payment'
-> & {
-  idempotencyKey?: string | null;
-  financeSkipped?: boolean;
-  payment?: CreateTelegramAdSaleCheckoutPaymentDto;
-};
 
 @Injectable()
 export class TelegramAdSalesCheckoutService {
@@ -95,6 +85,10 @@ export class TelegramAdSalesCheckoutService {
     private readonly advertiserResolver: TelegramAdvertiserCheckoutResolverService = new TelegramAdvertiserCheckoutResolverService(),
   ) {}
 
+  findAttempt(workspaceId: string, key: string) {
+    return findCheckoutAttempt(this.prisma, workspaceId, key);
+  }
+
   async create(
     userId: string,
     dto: CreateTelegramAdSaleCheckoutDto,
@@ -103,24 +97,8 @@ export class TelegramAdSalesCheckoutService {
     if (dto.dealKind === 'LEADS') {
       dto = { ...dto, origin: undefined, financeSkipped: true };
     }
-    if (dto.financeSkipped) {
-      if (dto.payment) {
-        throw new BadRequestException(
-          'A finance-skipped sale cannot include a payment',
-        );
-      }
-      const idempotencyKey = dto.idempotencyKey?.trim() ?? undefined;
-      if (!idempotencyKey) {
-        throw new BadRequestException(
-          'An idempotency key is required for a finance-skipped sale',
-        );
-      }
-      return this.reserveWithoutPayment(userId, {
-        ...dto,
-        idempotencyKey,
-        financeSkipped: true,
-      });
-    }
+    if (dto.financeSkipped || dto.paymentLater)
+      return this.createReservation(userId, paymentlessCheckout(dto));
     if (!dto.payment) {
       throw new BadRequestException('Payment is required');
     }
@@ -444,13 +422,13 @@ export class TelegramAdSalesCheckoutService {
     }
 
     const productById = new Map(
-      products.map((item) => [item.id, item] as const),
+      products.map((item) => [item.id, currentAdSalesProduct(item)] as const),
     );
     const postById = new Map(posts.map((item) => [item.id, item] as const));
     const networkById = new Map(
       networks.map((item) => [item.id, item] as const),
     );
-    for (const placement of dto.placements) {
+    const soldProducts = dto.placements.map((placement) => {
       const product = placement.telegramAdProductId
         ? productById.get(placement.telegramAdProductId)
         : null;
@@ -487,7 +465,8 @@ export class TelegramAdSalesCheckoutService {
           'Selected network does not contain chosen channel',
         );
       }
-    }
+      return product;
+    });
 
     const agreedPrices = checkoutAgreedPrices(dto);
     if (payment) assertFitsMoneyColumns([payment.amount]);
@@ -590,6 +569,14 @@ export class TelegramAdSalesCheckoutService {
               settlementCurrency: dto.settlementCurrency,
               idempotencyKey,
               financeSkipped: dto.financeSkipped === true && !payment,
+              expectedAccountId: dto.paymentLater
+                ? await expectedPaymentAccount(
+                    tx,
+                    workspaceId,
+                    dto.expectedAccountId,
+                    dto.settlementCurrency,
+                  )
+                : null,
               status: externalOwner
                 ? TelegramAdSaleStatus.COMPLETED
                 : TelegramAdSaleStatus.RESERVED,
@@ -616,12 +603,11 @@ export class TelegramAdSalesCheckoutService {
             });
           }
 
-          await assertClientLinks(tx, workspaceId, advertiserId, dto.placements);
+          await assertPlacementChoices(tx, workspaceId, advertiserId, dto.placements);
           const createdPlacements: CreatedPlacement[] = [];
           for (const [inputIndex, input] of dto.placements.entries()) {
-            const product = input.telegramAdProductId
-              ? productById.get(input.telegramAdProductId)
-              : null;
+            const product = soldProducts[inputIndex];
+            const terms = soldAdSalesTerms(product, input);
             const scheduledAt = new Date(input.scheduledAt);
             const linkedPublishedAt = input.telegramPostId
               ? (postById.get(input.telegramPostId)?.postDate ?? null)
@@ -630,8 +616,8 @@ export class TelegramAdSalesCheckoutService {
               ? calculateAdPlacementDeleteAt({
                   scheduledAt,
                   publishedAt: linkedPublishedAt,
-                  deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
-                  isPermanentSnapshot: product?.isPermanent ?? false,
+                  deleteAfterHoursSnapshot: terms.deleteAfterHoursSnapshot,
+                  isPermanentSnapshot: terms.isPermanentSnapshot,
                 })
               : null;
             const placement = await tx.telegramAdSalePlacement.create({
@@ -662,13 +648,12 @@ export class TelegramAdSalesCheckoutService {
                   decimal(0),
                 agreedPrice: decimal(agreedPrices[inputIndex]),
                 currency: input.currency,
-                topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
-                feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
-                deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
-                isPermanentSnapshot: product?.isPermanent ?? false,
+                ...terms,
                 manualPriceReason: input.manualPriceReason?.trim() || null,
                 telegramPostId: input.telegramPostId ?? null,
+                postPlan: input.telegramPostId ? null : input.postPlan ?? null,
                 advertiserLinkId: input.advertiserLinkId || null,
+                promoId: input.promoId || null,
                 publishedAt: linkedPublishedAt,
                 plannedDeleteAt,
               },

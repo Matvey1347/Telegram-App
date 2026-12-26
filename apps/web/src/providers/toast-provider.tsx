@@ -17,6 +17,14 @@ import { mapOperationToastItems } from "@/providers/operation-toast-items";
 import { INFO_DISMISS_MS, useOperationEntries } from "@/providers/use-operation-entries";
 
 const identityTranslation = (key: string) => key;
+
+/** The generic "saved" notice for a request that carried no explicit message. */
+function mutationSuccessKey(method?: string): TranslationKey {
+  const verb = String(method || "").toLowerCase();
+  if (verb === "delete") return "common.feedback.deleted";
+  if (verb === "post") return "common.feedback.created";
+  return "common.feedback.saved";
+}
 import { TELEGRAM_POSTS_ERROR_KEYS } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 
@@ -95,6 +103,7 @@ const TOAST_DEDUPE_WINDOW_MS = 5000;
 const API_RESULT_OVERRIDE_WINDOW_MS = 1000;
 
 type ApiMutationEventDetail = {
+  method?: string;
   id: string;
   phase: "start" | "success" | "error";
   title?: string;
@@ -330,7 +339,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
       if (detail.phase === "success") {
         handle.succeed({
           title: detail.title,
-          message: detail.message || "Saved successfully.",
+          message: detail.message || t(mutationSuccessKey(detail.method)),
           details: detail.details,
           code: detail.code,
           correlationId: detail.correlationId,

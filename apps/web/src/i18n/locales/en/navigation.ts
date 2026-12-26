@@ -62,6 +62,7 @@ const navigation = {
   "navigation.collapseMenu": "Collapse menu",
   "navigation.expandMenu": "Expand menu",
   "navigation.sub.analytics": "Analytics",
+  "navigation.sub.postSummary": "Summary",
   "navigation.sub.postCalendar": "Channel calendar",
   "navigation.sub.postEditor": "Post editor",
   "navigation.sub.inbox": "Inbox",
