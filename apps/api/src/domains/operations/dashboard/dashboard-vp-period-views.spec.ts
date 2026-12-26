@@ -27,6 +27,7 @@ describe('VP period views', () => {
     ];
     // prettier-ignore
     const prisma = {
+      crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([]) },
       mutualPromotionPostDelivery: {
         findMany: jest
           .fn()

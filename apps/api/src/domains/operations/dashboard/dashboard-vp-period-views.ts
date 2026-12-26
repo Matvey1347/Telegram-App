@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { readCrossPromotionPosts } from './dashboard-vp-plan-posts';
 
 // Match the existing dashboard evidence freshness window.
 const TOLERANCE = 48 * 60 * 60 * 1000;
@@ -82,6 +83,24 @@ export async function readVpPeriodViews(
         publishedAt: delivery.publishedAt,
         end,
         deleted: delivery.deletedAt != null && delivery.deletedAt <= to,
+      });
+  }
+  // Direct mutual plans are the current VP; the folders above are the old one.
+  // A post known to both is counted once (same Telegram post id).
+  for (const managed of await readCrossPromotionPosts(
+    prisma,
+    workspaceId,
+    channelIds,
+    from,
+    to,
+  )) {
+    if (!managed.telegramPost || !managed.publishedAt)
+      return missing('missing_post');
+    if (!posts.has(managed.telegramPost.id))
+      posts.set(managed.telegramPost.id, {
+        publishedAt: managed.publishedAt,
+        end: to,
+        deleted: false,
       });
   }
   if (!posts.size) return missing('no_posts');
