@@ -91,5 +91,6 @@ it("shows campaign fields and actions in Russian in v2", async () => {
   expect(screen.getByText("Свой Telegram-канал")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeTruthy();
   expect(screen.getByRole("button", { name: /Необязательно\. Используйте/ }).className).toContain("max-sm:-my-3");
+  expect(document.querySelector('textarea[name="notes"]')?.className).toContain("min-h-[46px]");
   look.design = "classic";
 });

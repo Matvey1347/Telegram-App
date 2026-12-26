@@ -483,7 +483,7 @@ export function CampaignModal({
               />
             </FormField>
             <FormField label={tr("ads.campaign_notes", "Notes")}>
-              <Textarea rows={1} {...register("notes")} />
+              <Textarea rows={1} className={v2 ? "min-h-[46px] max-sm:min-h-11" : undefined} {...register("notes")} />
             </FormField>
             <FormField label={tr("ads.campaign_creative", "Creative")}>
               <CampaignCreativeSelect
