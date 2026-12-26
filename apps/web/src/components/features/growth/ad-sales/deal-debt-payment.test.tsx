@@ -307,6 +307,14 @@ describe("the receipt form of each window", () => {
     expect(onPayLeads).not.toHaveBeenCalled();
   });
 
+  it("offers the first payment for a new leads deal with no total yet", () => {
+    open("v2", { totalAgreedAmount: "0", totalPaidAmount: "0", outstandingAmount: "0", leadCount: null,
+      financeSkipped: true, payments: [], placements: [{ ...owing.placements[0], agreedPrice: "0", paidAllocatedAmount: "0" }] } as Partial<TelegramAdSale>);
+    click("Edit: Payment");
+    click("Record payment");
+    expect(amount()).toBeInTheDocument();
+  });
+
   it("empties the v2 form, which stays open, when the reloaded deal lists the unanswered receipt", async () => {
     const { onCreatePayment, refresh } = open("v2", {}, failing(new Error("Response lost")));
     add();
@@ -327,12 +335,21 @@ describe("the receipt form of each window", () => {
     expect(sentIn(onCreatePayment, 1).idempotencyKey).not.toBe(sentIn(onCreatePayment, 0).idempotencyKey);
   });
 
-  it.each([
-    ["paid in full", { totalPaidAmount: "12", outstandingAmount: "0" }],
-    ["cancelled", { status: "CANCELLED" }],
-    ["without finance", { financeSkipped: true }],
-  ] as const)("offers no new receipt on a deal %s", (_, patch) => {
-    open("classic", patch as Partial<TelegramAdSale>);
-    expect(screen.queryByRole("button", { name: "Record payment" })).not.toBeInTheDocument();
+  describe.each(["classic", "v2"] as const)("%s", (design) => {
+    it.each([
+      ["paid in full", { leadCount: 4, totalAgreedAmount: "8", totalPaidAmount: "8", outstandingAmount: "0",
+        placements: [{ ...owing.placements[0], agreedPrice: "8" }] }],
+      ["paid after more leads", { totalPaidAmount: "12", outstandingAmount: "0", payments: [...owing.payments!,
+        { ...owing.payments![0], id: "pay-2", amount: "4" }] }],
+      ["cancelled", { status: "CANCELLED" }],
+      ["without finance", { financeSkipped: true }],
+    ] as const)("offers no new receipt on a deal %s", (_, patch) => {
+      open(design, patch as Partial<TelegramAdSale>);
+      expect(screen.queryByRole("button", { name: "Record payment" })).not.toBeInTheDocument();
+      if (design === "v2") {
+        click("Edit: Payment");
+        expect(screen.queryByRole("button", { name: "One more payment" })).not.toBeInTheDocument();
+      }
+    });
   });
 });
