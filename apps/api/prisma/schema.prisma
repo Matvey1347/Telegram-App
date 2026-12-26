@@ -4336,6 +4336,9 @@ model TelegramInviteLink {
   requestedCount        Int                                   @default(0)
   joinedObservedAt       DateTime?
   requestedObservedAt    DateTime?
+  joinedReadStartedAt    DateTime?
+  requestedReadStartedAt DateTime?
+  botEventsInitializedAt DateTime?
   joinedObserved         Boolean?
   requestedObserved      Boolean?
   peakAttributedCount   Int                                   @default(0)
@@ -4373,6 +4376,26 @@ model TelegramInviteLink {
   @@index([workspaceId, creatorTelegramUserId])
   @@index([workspaceId, creatorMemberId])
   @@index([telegramChannelId, isRevoked])
+}
+
+/// Bot updates are kept for seven days to deduplicate delivery and reconcile reads.
+model TelegramBotInviteEvent {
+  id             String   @id @default(cuid())
+  botId          String
+  updateId       BigInt
+  workspaceId    String
+  channelId      String
+  chatId         String
+  url            String
+  telegramUserId String
+  kind           String
+  occurredAt     DateTime
+  createdAt      DateTime @default(now())
+
+  @@unique([botId, updateId, channelId])
+  @@index([channelId, url, occurredAt])
+  @@index([channelId, url, telegramUserId, kind, occurredAt], map: "TelegramBotInviteEvent_channelId_url_user_kind_date_idx")
+  @@index([occurredAt])
 }
 
 /// Who joined a channel through an invite link (including approved join

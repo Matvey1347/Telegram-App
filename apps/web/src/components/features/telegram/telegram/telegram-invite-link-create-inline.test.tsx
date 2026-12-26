@@ -158,6 +158,13 @@ describe("TelegramInviteLinkCreateInline", () => {
     expect(screen.getByRole("button", { name: "Create and select" })).toBeDisabled();
   });
 
+  it("explains how to add Nexeloq when the bot is absent", async () => {
+    mocks.sources.mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", canCreate: false, unavailableCode: "botMissing", unavailableReason: "Add the bot" }]);
+    render(<QueryClientProvider client={new QueryClient()}><TelegramInviteLinkCreateInline channelId="missing-bot" open onCreated={vi.fn()} /></QueryClientProvider>);
+    expect(await screen.findByText(/Add Nexeloq as a channel administrator with permission to add users/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Create and select" })).toBeDisabled();
+  });
+
   it.each([true, false])("uses the default when eligible and falls back otherwise (eligible: %s)", async (eligible) => {
     mocks.sources.mockResolvedValue([
       ...(eligible ? [{

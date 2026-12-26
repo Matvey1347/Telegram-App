@@ -176,6 +176,7 @@ export function TelegramInviteLinkCreateInline({
     ?? selectableAccounts[0];
   const isSystemBot = selectedAccount?.sourceId === "system-bot-production";
   const unavailableText = (account: typeof accounts[number]) =>
+    account.unavailableCode === "botMissing" ? say("channelWindows.newLink.botMissing") :
     account.unavailableCode === "permission" ? say("channelWindows.newLink.botPermission") :
       account.unavailableCode === "checkFailed" ? say("channelWindows.newLink.botCheckFailed") : account.unavailableReason;
   const createAction = useModalAction();
