@@ -1,6 +1,7 @@
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
+import { SYSTEM_BRAND } from "@/lib/app-brand";
 
 export function TelegramInviteLinkCreatorAvatar({
   photoUrl,
@@ -11,6 +12,9 @@ export function TelegramInviteLinkCreatorAvatar({
   memberAvatar?: ResolvedEmoji | null;
   label: string;
 }) {
+  if (label === SYSTEM_BRAND.name) {
+    return <TelegramEntityAvatar imageUrl={photoUrl || SYSTEM_BRAND.v2Mark} kind="bot" size="xs" alt={label} />;
+  }
   const emojiFallback = /\p{Extended_Pictographic}/u.test(label) ? (
     <span className="flex h-full w-full items-center justify-center bg-violet-400 text-sm leading-none text-white">
       {label}

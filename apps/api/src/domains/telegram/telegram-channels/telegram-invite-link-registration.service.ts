@@ -256,7 +256,7 @@ export class TelegramInviteLinkRegistrationService {
     };
   }
 
-  async accounts(userId: string, channelId: string): Promise<TelegramInviteLinkAccount[]> {
+  async accounts(userId: string, channelId: string, includeUnavailable = false): Promise<TelegramInviteLinkAccount[]> {
     const workspaceId = await this.workspaceService.resolveWorkspaceIdForUser(userId);
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { id: channelId, workspaceId, isActive: true },
@@ -302,7 +302,7 @@ export class TelegramInviteLinkRegistrationService {
       }
     });
     const bot = await this.botInviteCreator.account(workspaceId, channel);
-    return [...verified, bot?.canCreate ? bot : null]
+    return [...verified, bot && (bot.canCreate || includeUnavailable) ? bot : null]
       .filter((account): account is TelegramInviteLinkAccount => account != null)
       .sort((left, right) =>
         Number(right.isPreferredInviteLinkAccount) - Number(left.isPreferredInviteLinkAccount) ||

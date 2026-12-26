@@ -14,6 +14,7 @@ function firstNonBlank(values: Array<string | null | undefined>) {
 
 /** Stable label used by invite-link creator avatars when Telegram has no photo. */
 export function inviteLinkCreatorFallback(link: InviteLinkCreator) {
+  if (link.creatorFirstName === "Nexeloq") return "Nexeloq";
   return (
     firstNonBlank([
       link.creatorMember?.user?.name,

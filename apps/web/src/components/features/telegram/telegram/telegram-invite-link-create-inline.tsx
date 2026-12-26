@@ -7,6 +7,7 @@ import { CirclePlus } from "lucide-react";
 import type { TelegramInviteLink, TelegramInviteLinkOption } from "@/lib/api";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { SYSTEM_BRAND } from "@/lib/app-brand";
 import { IntegerInput } from "@/components/ui/integer-input";
 import { useModalAction } from "@/hooks/use-modal-action";
 import {
@@ -143,9 +144,14 @@ export function TelegramInviteLinkCreateInline({
     staleTime: 30_000,
   });
   const accounts = sources.data ?? [];
-  const selectedAccount = accounts.find((account) => account.sourceId === accountId)
-    ?? accounts.find((account) => account.isPreferredInviteLinkAccount)
-    ?? accounts[0];
+  const selectableAccounts = accounts.filter((account) => account.canCreate !== false);
+  const selectedAccount = selectableAccounts.find((account) => account.sourceId === accountId)
+    ?? selectableAccounts.find((account) => account.isPreferredInviteLinkAccount)
+    ?? selectableAccounts[0];
+  const isSystemBot = selectedAccount?.sourceId === "system-bot-production";
+  const unavailableText = (account: typeof accounts[number]) =>
+    account.unavailableCode === "permission" ? say("channelWindows.newLink.botPermission") :
+      account.unavailableCode === "checkFailed" ? say("channelWindows.newLink.botCheckFailed") : account.unavailableReason;
   const createAction = useModalAction();
   const create = useMutation({
     mutationFn: (submission: {
@@ -185,7 +191,7 @@ export function TelegramInviteLinkCreateInline({
     onPendingChange?.(pending);
   }, [pending, onPendingChange]);
   function submit() {
-    if (!selectedAccount) return;
+    if (!selectedAccount || (isSystemBot && requestNeeded && userLimitPreset < 4)) return;
     const submission = {
       channelId,
       creatorUsername: selectedAccount.displayName.replace(/^@/, ""),
@@ -200,7 +206,7 @@ export function TelegramInviteLinkCreateInline({
         ...(userLimitPreset < 4 && Number(usageLimit) > 0
           ? { usageLimit: Number(usageLimit) }
           : {}),
-        ...(monthlyFeeEnabled && Number(monthlyFeeStars) > 0
+        ...(monthlyFeeEnabled && !isSystemBot && Number(monthlyFeeStars) > 0
           ? { monthlyFeeStars: Number(monthlyFeeStars) }
           : {}),
       },
@@ -248,7 +254,7 @@ export function TelegramInviteLinkCreateInline({
       <FormField label={say("channelWindows.newLink.name")} required>
         <Input
           value={title}
-          maxLength={32}
+          maxLength={256}
           placeholder={say("channelWindows.newLink.namePlaceholder")}
           onChange={(event) => setTitle(event.target.value)}
           disabled={pending}
@@ -257,7 +263,7 @@ export function TelegramInviteLinkCreateInline({
       <FormField label={say("channelWindows.newLink.account")} required>
         <CustomSelect
           value={selectedAccount?.sourceId ?? ""}
-          onChange={setAccountId}
+          onChange={(value) => { setAccountId(value); if (value === "system-bot-production") setMonthlyFeeEnabled(false); }}
           disabled={sources.isLoading || pending || !accounts.length}
           placeholder={
             sources.isLoading ? say("channelWindows.newLink.accountsLoading") : say("channelWindows.newLink.accountSelect")
@@ -265,11 +271,16 @@ export function TelegramInviteLinkCreateInline({
           options={accounts.map((account) => ({
             value: account.sourceId,
             label: account.displayName,
+            disabled: account.canCreate === false,
+            disabledReason: unavailableText(account),
             meta: account.role === "OWNER" ? say("channelWindows.newLink.owner") : say("channelWindows.newLink.manager"),
-            iconUrl: account.avatarUrl ?? undefined,
+            iconUrl: account.avatarUrl ?? (account.sourceId === "system-bot-production" ? SYSTEM_BRAND.v2Mark : undefined),
             iconFallback: account.displayName,
           }))}
         />
+        {accounts.filter((account) => account.canCreate === false && account.unavailableReason).map((account) => (
+          <p key={account.sourceId} className="mt-1 text-xs text-amber-300">{account.displayName}: {unavailableText(account)}</p>
+        ))}
       </FormField>
       <ToggleRow
         checked={requestNeeded}
@@ -279,13 +290,14 @@ export function TelegramInviteLinkCreateInline({
         description={say("channelWindows.newLink.approvalHint")}
       />
       <ToggleRow
-        checked={monthlyFeeEnabled}
+        checked={isSystemBot ? false : monthlyFeeEnabled}
         onChange={setMonthlyFeeEnabled}
+        disabled={isSystemBot || pending}
         activeTone="blue"
         label={say("channelWindows.newLink.fee")}
-        description={say("channelWindows.newLink.feeHint")}
+        description={say(isSystemBot ? "channelWindows.newLink.botNoFee" : "channelWindows.newLink.feeHint")}
       />
-      {monthlyFeeEnabled ? (
+      {monthlyFeeEnabled && !isSystemBot ? (
         <FormField label={say("channelWindows.newLink.feeAmount")} required>
           <IntegerInput
             min={1}
@@ -329,6 +341,9 @@ export function TelegramInviteLinkCreateInline({
           </div>
         ) : null}
       </section>
+      {isSystemBot && requestNeeded && userLimitPreset < 4 ? (
+        <FormError message={say("channelWindows.newLink.botLimitApproval")} />
+      ) : null}
       <section className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-950/40 p-3">
         <div>
           <p className="text-sm font-medium text-white">
@@ -382,6 +397,7 @@ export function TelegramInviteLinkCreateInline({
           disabled={
             !title.trim() ||
             !selectedAccount ||
+            Boolean(isSystemBot && requestNeeded && userLimitPreset < 4) ||
             hasInvalidEnabledNumber ||
             (timeLimitPreset < 3 && (!expiryDate || !expiryTime))
           }

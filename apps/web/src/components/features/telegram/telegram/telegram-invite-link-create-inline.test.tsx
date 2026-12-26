@@ -32,6 +32,24 @@ beforeAll(() => {
 });
 
 describe("TelegramInviteLinkCreateInline", () => {
+  it("disables paid links for Nexeloq and submits the bot as creator", async () => {
+    mocks.sources.mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", avatarUrl: null, canCreate: true }]);
+    mocks.createInviteLink.mockResolvedValueOnce({ id: "bot-link", name: "Link", url: "https://t.me/+new", creatorFirstName: "Nexeloq" });
+    render(<QueryClientProvider client={new QueryClient()}><TelegramInviteLinkCreateInline channelId="channel-1" open onCreated={vi.fn()} /></QueryClientProvider>);
+    fireEvent.change(screen.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "Link" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Require monthly fee" })).toBeDisabled());
+    expect(screen.getByText("Paid links are unavailable for Nexeloq.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create and select" }));
+    await waitFor(() => expect(mocks.createInviteLink).toHaveBeenLastCalledWith("channel-1", expect.objectContaining({ mtprotoAccountId: "system-bot-production" })));
+  });
+  it("shows an unavailable Nexeloq creator with a permission hint and prevents creation", async () => {
+    mocks.sources.mockResolvedValue([{ sourceId: "system-bot-production", displayName: "Nexeloq", role: "ADMIN", avatarUrl: null, canCreate: false, unavailableReason: "Grant Add Users permission" }]);
+    render(<QueryClientProvider client={new QueryClient()}><TelegramInviteLinkCreateInline channelId="channel-1" open onCreated={vi.fn()} /></QueryClientProvider>);
+    fireEvent.change(screen.getByPlaceholderText("e.g. Mutual promotion October"), { target: { value: "Link" } });
+    await screen.findByText(/Grant Add Users permission/);
+    expect(screen.getByRole("button", { name: "Create and select" })).toBeDisabled();
+  });
+
   it.each([true, false])("uses the default when eligible and falls back otherwise (eligible: %s)", async (eligible) => {
     mocks.sources.mockResolvedValue([
       ...(eligible ? [{

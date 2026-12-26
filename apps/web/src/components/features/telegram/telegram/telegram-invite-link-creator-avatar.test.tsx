@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { TelegramInviteLinkCreatorAvatar } from "./telegram-invite-link-creator-avatar";
 
 describe("TelegramInviteLinkCreatorAvatar", () => {
+  it("shows the Nexeloq avatar when the bot created the link", () => {
+    render(<TelegramInviteLinkCreatorAvatar label="Nexeloq" />);
+    expect(screen.getByAltText("Nexeloq")).toHaveAttribute("src", "/brand/v2/nexeloq-circle.png");
+  });
   it("shows the same MTP placeholder when the creator has no avatar", () => {
     render(<TelegramInviteLinkCreatorAvatar label="Admin" />);
     expect(screen.getByText("MTP")).toBeInTheDocument();

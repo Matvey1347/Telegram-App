@@ -15,7 +15,7 @@ const createInviteLinkFeedbackConfig = {
 export function createTelegramInviteLinkMaintenanceApi(api: AxiosInstance, quietMutationConfig: AxiosRequestConfig) {
   return {
     inviteLinkAccounts: async (id: string, signal?: AbortSignal) =>
-      (await api.get<TelegramInviteLinkAccount[]>(`/telegram-channels/${id}/invite-links/accounts`, { signal })).data,
+      (await api.get<TelegramInviteLinkAccount[]>(`/telegram-channels/${id}/invite-links/accounts`, { signal, params: { includeUnavailable: true } })).data,
     registerInviteLink: async (id: string, url: string) =>
       (
         await api.post<{ id: string; name: string; url: string }>(

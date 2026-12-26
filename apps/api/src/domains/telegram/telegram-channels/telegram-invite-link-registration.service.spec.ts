@@ -129,9 +129,12 @@ describe('TelegramInviteLinkRegistrationService', () => {
     expect(result.creatorFirstName).toBe('Nexeloq');
   });
 
-  it('omits Nexeloq without invitation permission for older clients', async () => {
+  it('includes Nexeloq and its permission state in available creators', async () => {
     const { service, botInviteCreator } = createService();
     botInviteCreator.account.mockResolvedValue({ sourceId: 'system-bot-production', displayName: 'Nexeloq', avatarUrl: null, role: 'ADMIN', canCreate: false, unavailableReason: 'Grant permission' });
+    await expect(service.accounts('user-1', 'channel-1', true)).resolves.toEqual([
+      expect.objectContaining({ sourceId: 'system-bot-production', canCreate: false }),
+    ]);
     await expect(service.accounts('user-1', 'channel-1')).resolves.toEqual([]);
   });
 
