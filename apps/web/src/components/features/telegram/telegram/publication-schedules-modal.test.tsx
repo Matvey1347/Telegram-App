@@ -77,6 +77,20 @@ describe("PublicationSchedulesModal", () => {
     expect(screen.getByLabelText("Slot 3 title")).toHaveValue("Third ad");
   });
 
+  it("marks an advertising slot as the one for mutual promotion", async () => {
+    const user = userEvent.setup();
+    mocks.list.mockResolvedValue([{
+      id: "vp", name: "VP plan", iconId: null, iconPresentation: null,
+      timezone: "Europe/Warsaw", isDefault: false, assignedChannelsCount: 0,
+      assignedChannelIds: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+      slots: [{ id: "a", title: "Ad", kind: "AD", time: "14:10", position: 0, isActive: true, isOptional: false, isForVp: true }],
+    }]);
+    renderModal();
+    expect(await screen.findByText(/14:10 · 🤝 Advertising slot for mutual promotion/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit VP plan" }));
+    expect(screen.getByLabelText("Slot 1 type")).toHaveTextContent("🤝 Advertising slot for mutual promotion");
+  });
+
   it("deletes a schedule from its card in one click", async () => {
     const user = userEvent.setup();
     mocks.list.mockResolvedValue([
@@ -199,7 +213,7 @@ describe("PublicationSchedulesModal", () => {
     expect(mocks.create).toHaveBeenCalledWith({
       name: "Main plan",
       iconId: "icon-1",
-      slots: [{ title: "Morning post", kind: "AD", time: "09:00", position: 0, isOptional: false }],
+      slots: [{ title: "Morning post", kind: "AD", time: "09:00", position: 0, isOptional: false, isForVp: false }],
     });
   });
 
