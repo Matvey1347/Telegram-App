@@ -1,0 +1,116 @@
+"use client";
+
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent, type WheelEvent } from "react";
+
+/** The next portion is asked for this far before the very beginning. */
+const START_ZONE = 200;
+/** Wheel events closer than this belong to one movement, inertia included. */
+const GESTURE_GAP_MS = 300;
+const UP_KEYS = ["ArrowUp", "PageUp", "Home"];
+
+const place = (element: HTMLElement, node: HTMLElement) =>
+  node.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+
+/**
+ * Loads older messages when a person scrolls up to the beginning of the thread.
+ *
+ * One movement of the hand asks for one portion: the wheel after a pause, a new touch,
+ * a new key press or a new drag of the scrollbar. The same movement going on, inertia
+ * included, asks for nothing more, wherever the thread has moved meanwhile. Nothing is
+ * asked for on open, by the thread moving itself, while a request runs, or after a
+ * failure: the end of the saved history continues in Telegram, through accounts that also publish.
+ */
+export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed, onLoad, messages, threadId }: {
+  enabled: boolean;
+  element: { current: HTMLDivElement | null };
+  hasOlder: boolean;
+  busy: boolean;
+  failed: boolean;
+  onLoad?: () => void;
+  messages: readonly { id: string }[];
+  threadId?: string;
+}) {
+  const armed = useRef(false);
+  const byPerson = useRef(false);
+  const lastTop = useRef(0);
+  const lastWheel = useRef(-Infinity);
+  const portionAt = useRef(-Infinity);
+  const touchY = useRef<number | null>(null);
+  const [short, setShort] = useState(false);
+
+  const load = () => {
+    const element = ref.current;
+    if (!element || !enabled || !armed.current || !hasOlder || busy || failed || element.scrollTop > START_ZONE) return;
+    armed.current = false;
+    onLoad?.();
+  };
+
+  /** The thread moves by itself: such a move must never read as the person's. */
+  const release = useCallback(() => { byPerson.current = false; }, []);
+
+  const first = useRef({ threadId, id: "", top: 0 });
+  const added = useRef(0);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!enabled || !element) return;
+    if (first.current.threadId !== threadId) armed.current = false;
+    const nodes = Array.from(element.querySelectorAll<HTMLElement>("[data-message-id]"));
+    const known = nodes.find((item) => item.dataset.messageId === first.current.id);
+    added.current = known ? Math.max(0, place(element, known) - first.current.top) : 0;
+    const node = nodes[0];
+    // Drawing a portion may hold the wheel events back: that gap is not a pause of the hand.
+    if (known && known !== node) portionAt.current = performance.now();
+    first.current = { threadId, id: node?.dataset.messageId ?? "", top: node ? place(element, node) : 0 };
+    lastTop.current = element.scrollTop;
+    byPerson.current = false;
+    const measure = () => setShort(element.scrollHeight <= element.clientHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const child of element.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [enabled, ref, messages, threadId]);
+
+  /** How far the message that used to be first has moved down, whatever else has changed its height since. */
+  const addedAbove = useCallback(() => added.current, []);
+
+  const handlers = {
+    onScroll: () => {
+      const top = ref.current?.scrollTop ?? 0;
+      const up = top < lastTop.current;
+      lastTop.current = top;
+      if (up && byPerson.current) load();
+    },
+    onWheel: (event: WheelEvent) => {
+      byPerson.current = true;
+      if (event.timeStamp - Math.max(lastWheel.current, portionAt.current) > GESTURE_GAP_MS) armed.current = true;
+      lastWheel.current = event.timeStamp;
+      if (event.deltaY < 0) load();
+    },
+    onTouchStart: (event: TouchEvent) => {
+      armed.current = true;
+      touchY.current = event.touches[0]?.clientY ?? null;
+    },
+    onTouchMove: (event: TouchEvent) => {
+      byPerson.current = true;
+      const y = event.touches[0]?.clientY;
+      if (y === undefined) return;
+      if (touchY.current !== null && y > touchY.current) load();
+      touchY.current = y;
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.target !== event.currentTarget || !UP_KEYS.includes(event.key)) return;
+      byPerson.current = true;
+      if (!event.repeat) armed.current = true;
+      load();
+    },
+    // Dragging the scrollbar: only then the thread itself is pressed.
+    onPointerDown: (event: PointerEvent) => {
+      if (event.target !== event.currentTarget) return;
+      byPerson.current = true;
+      armed.current = true;
+    },
+  };
+  return { handlers: enabled ? handlers : undefined, addedAbove, release, short: enabled && short };
+}

@@ -1,0 +1,162 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { ChatThread } from "./chat-thread";
+import type { ChatMessage } from "./types";
+
+const message = (id: string) => ({ id, direction: "incoming", text: `Text ${id}`, sentAt: "2026-12-20T10:00:00.000Z", status: "sent",
+  ...(id === "m2" ? { replyTo: { id: "m1", text: "Quoted" } } : {}) }) as unknown as ChatMessage;
+const labels = { label: "Earlier", loadingLabel: "Loading earlier", failedLabel: "Did not load", retryLabel: "Retry" };
+const capabilities = { canSend: false, canReply: false, canEdit: false, canDelete: false, canReact: false, canForward: false } as never;
+
+function setup({ height = 2000, top = 1500 }: { height?: number; top?: number } = {}) {
+  const onLoadOlder = vi.fn();
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const tree = (props: { busy?: boolean; failed?: boolean; hasOlder?: boolean; ids?: string[] } = {}) => <ChatThread threadId="one"
+    messages={(props.ids ?? ["m1", "m2"]).map(message)} capabilities={capabilities} hasOlder={props.hasOlder ?? true} loadingOlder={props.busy} onLoadOlder={onLoadOlder}
+    olderOnScroll={{ pending: Boolean(props.busy), failed: Boolean(props.failed), ...labels }} />;
+  const view = render(tree());
+  const history = screen.getByRole("region", { name: "Message history" });
+  Object.defineProperties(history, { scrollHeight: { value: height, configurable: true }, clientHeight: { value: 300 }, scrollTop: { value: top, writable: true } });
+  view.rerender(tree({ ids: ["m1", "m2"] }));
+  const scrollTo = (value: number) => { history.scrollTop = value; fireEvent.scroll(history); };
+  /** `pause` separates two movements of the hand. */
+  const wheel = (deltaY = -40, pause = false) => {
+    now += pause ? 1000 : 16;
+    const event = new WheelEvent("wheel", { deltaY, bubbles: true });
+    Object.defineProperty(event, "timeStamp", { value: now });
+    fireEvent(history, event);
+  };
+  return { onLoadOlder, history, scrollTo, wheel, wait: (ms: number) => { now += ms; }, update: (props: Parameters<typeof tree>[0]) => view.rerender(tree(props)) };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+it("asks for nothing on open or when the thread moves by itself", () => {
+  const { onLoadOlder, scrollTo } = setup();
+  scrollTo(150);
+  scrollTo(0);
+  expect(onLoadOlder).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Earlier" })).toBeNull();
+});
+
+it("asks for one portion per movement of the hand", () => {
+  const { onLoadOlder, scrollTo, wheel } = setup();
+  wheel(-40, true);
+  scrollTo(190);
+  for (const top of [120, 40, 0]) { wheel(); scrollTo(top); }
+  for (let index = 0; index < 20; index++) wheel();
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
+});
+
+it("does not let inertia ask again after a portion has moved the thread down", () => {
+  const { onLoadOlder, scrollTo, wheel, update, wait } = setup();
+  wheel(-40, true);
+  scrollTo(100);
+  update({ busy: true });
+  // Drawing the portion holds the page for longer than a pause between movements.
+  wait(500);
+  update({ ids: ["m0", "m1", "m2"] });
+  scrollTo(1400);
+  for (const top of [900, 400, 100, 0]) { wheel(); scrollTo(top); }
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  wheel(-40, true);
+  expect(onLoadOlder).toHaveBeenCalledTimes(2);
+});
+
+it("does not repeat an empty portion until the reader starts a new movement", () => {
+  const { onLoadOlder, scrollTo, wheel, update } = setup();
+  wheel(-40, true);
+  scrollTo(0);
+  update({ busy: true });
+  update({});
+  wheel();
+  scrollTo(0);
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  wheel(-40, true);
+  expect(onLoadOlder).toHaveBeenCalledTimes(2);
+});
+
+it("sends no second request while one runs", () => {
+  const { onLoadOlder, scrollTo, wheel, update } = setup();
+  update({ busy: true });
+  expect(screen.getByRole("status")).toHaveTextContent("Loading earlier");
+  wheel(-40, true);
+  scrollTo(0);
+  wheel(-40, true);
+  expect(onLoadOlder).not.toHaveBeenCalled();
+});
+
+it("stops after a failure and goes on only from Retry", () => {
+  const { onLoadOlder, scrollTo, wheel, update } = setup();
+  update({ failed: true });
+  wheel(-40, true);
+  scrollTo(0);
+  scrollTo(900);
+  wheel(-40, true);
+  scrollTo(0);
+  expect(onLoadOlder).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert")).toHaveTextContent("Did not load");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
+});
+
+it("stops for good at the end of the history", () => {
+  const { onLoadOlder, scrollTo, wheel, update } = setup({ height: 200, top: 0 });
+  update({ hasOlder: false });
+  wheel(-40, true);
+  scrollTo(0);
+  expect(onLoadOlder).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Earlier" })).toBeNull();
+});
+
+it("in a chat too short to scroll answers a wheel or a swipe up, and gives the keyboard a button", () => {
+  const { onLoadOlder, history, wheel } = setup({ height: 200, top: 0 });
+  wheel(40, true);
+  expect(onLoadOlder).not.toHaveBeenCalled();
+  wheel(-40, true);
+  wheel();
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  fireEvent.touchStart(history, { touches: [{ clientY: 100 }] });
+  fireEvent.touchMove(history, { touches: [{ clientY: 90 }] });
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  fireEvent.touchMove(history, { touches: [{ clientY: 130 }] });
+  fireEvent.touchMove(history, { touches: [{ clientY: 180 }] });
+  expect(onLoadOlder).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button", { name: "Earlier" }));
+  expect(onLoadOlder).toHaveBeenCalledTimes(3);
+  expect(history).toHaveFocus();
+});
+
+it("answers the dragged scrollbar, but not a jump to the quoted message", () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  const { onLoadOlder, history, scrollTo } = setup();
+  const quote = screen.getByRole("button", { name: /Quoted/ });
+  fireEvent.pointerDown(quote);
+  fireEvent.click(quote);
+  scrollTo(150);
+  expect(onLoadOlder).not.toHaveBeenCalled();
+  scrollTo(900);
+  fireEvent.pointerDown(history);
+  scrollTo(150);
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the reader on the same message when a portion arrives above", () => {
+  const { history, update } = setup({ top: 100 });
+  let added = 0;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const id = this.dataset?.messageId;
+    return { top: id ? (id === "m1" ? added : id === "m0" && added > 640 ? added - 640 : 0) + 16 - history.scrollTop : 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 } as DOMRect;
+  });
+  update({ ids: ["m1", "m2"] });
+  added = 640;
+  // An image below grew meanwhile: only what stands above the reader may move the thread.
+  Object.defineProperty(history, "scrollHeight", { value: 5000, configurable: true });
+  update({ ids: ["m0", "m1", "m2"] });
+  expect(history.scrollTop).toBe(740);
+  // Another portion together with a new message at the bottom.
+  added = 940;
+  update({ ids: ["m-1", "m0", "m1", "m2", "m3"] });
+  expect(history.scrollTop).toBe(1040);
+});
