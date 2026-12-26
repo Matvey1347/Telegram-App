@@ -164,6 +164,11 @@ html[data-design="v2"][data-theme="light"] :is(
 ) { --color-white: #fff; }
 html[data-design="v2"][data-theme="light"] .bg-white { background-color: #fff; }
 
+/* Campaign chart series use the light palette and need a light surface. */
+html[data-design="v2"][data-theme="light"] .campaign-table-row.bg-black { background-color: var(--color-neutral-900); }
+html[data-design="v2"][data-theme="light"] .campaign-table-row:hover { background-color: var(--color-neutral-800); }
+html[data-design="v2"][data-theme="light"] .campaign-performance-card { background-color: var(--color-neutral-900); }
+
 /* The primary action darkens on hover and press (white text stays above 4.5:1). */
 html[data-design="v2"] .bg-blue-600:is(button, a):not(:disabled):hover { background-color: #136a40; }
 html[data-design="v2"] .bg-blue-600:is(button, a):not(:disabled):active { background-color: #0f5a36; }

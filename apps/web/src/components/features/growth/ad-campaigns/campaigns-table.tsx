@@ -477,7 +477,7 @@ export function AdCampaignsTable({
                       }
                     : undefined
                 }
-                className={`align-top text-slate-200 transition-colors hover:bg-neutral-900 ${showActions && onEdit ? "cursor-pointer" : ""} ${index % 2 ? "bg-neutral-950" : "bg-black"}`}
+                className={`campaign-table-row align-top text-slate-200 transition-colors hover:bg-neutral-900 ${showActions && onEdit ? "cursor-pointer" : ""} ${index % 2 ? "bg-neutral-950" : "bg-black"}`}
               >
                 <td className="px-4 py-4">
                   <div className="min-w-0 space-y-3">

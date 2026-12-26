@@ -193,7 +193,7 @@ export function PerformanceCell({
           ? t("Last confirmed values")
           : undefined
       }
-      className={`w-fit max-w-full rounded-lg border p-2.5 ${cardClass}`}
+      className={`campaign-performance-card w-fit max-w-full rounded-lg border p-2.5 ${cardClass}`}
     >
       <div className="inline-grid grid-cols-[minmax(90px,auto)_minmax(92px,auto)_minmax(90px,auto)] gap-x-6">
         <div>
