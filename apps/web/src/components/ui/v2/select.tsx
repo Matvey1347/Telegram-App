@@ -33,6 +33,7 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
   const [value, setValue] = useState(String(props.defaultValue ?? options[0]?.value ?? ""));
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
   const [edge, setEdge] = useState<"ArrowUp" | "ArrowDown">();
+  const [deferSearchFocus, setDeferSearchFocus] = useState(false);
   const [query, setQuery] = useState("");
   const id = useId(), name = props["aria-label"] ?? ui.select;
   const current = String(props.value ?? value), selected = options.find(o => o.value === current);
@@ -40,6 +41,8 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
   const search = visible.length > 5 || props.onSearchPaste;
   const matches = visible.filter(o => [o.label, o.meta, o.value].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const focus = edge === "ArrowUp" ? matches.findLast(o => !o.disabled) : matches.find(o => !o.disabled);
+  const focusSearch = search && !deferSearchFocus && (!edge || !focus);
+  const focusOption = deferSearchFocus && selected && !selected.disabled && matches.includes(selected) ? selected : focus;
   const close = () => { setAnchor(undefined); setQuery(""); setEdge(undefined); };
   const pick = (next: string) => {
     setValue(next);
@@ -56,7 +59,8 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
       Home: 0, End: buttons.length - 1 }[e.key];
     if (next !== undefined) { e.preventDefault(); buttons[next]?.focus(); }
   };
-  const open = (button: HTMLButtonElement) => {
+  const open = (button: HTMLButtonElement, pointer = false) => {
+    setDeferSearchFocus(pointer && window.innerWidth < 768);
     button.focus({ preventScroll: true });
     props.onFocus?.({ target: { name: props.name, value: current } } as React.FocusEvent<HTMLSelectElement>);
     setAnchor(button);
@@ -65,7 +69,7 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
     <button ref={ref} id={props.id} type="button" aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]}
       aria-describedby={props["aria-describedby"]} disabled={props.disabled} aria-haspopup="dialog" aria-expanded={!!anchor}
       aria-controls={anchor ? id : undefined} className={`nx-field nx-select ${props.className ?? ""}`}
-      onClick={e => open(e.currentTarget)} onKeyDown={e => {
+      onClick={e => open(e.currentTarget, e.detail > 0)} onKeyDown={e => {
         props.onKeyDown?.(e as unknown as KeyboardEvent<HTMLSelectElement>);
         if (!e.defaultPrevented && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
           e.preventDefault(); setEdge(e.key); open(e.currentTarget);
@@ -75,13 +79,13 @@ export function Select({ ref, trigger, ...props }: SelectProps & {
     </button>
     {props.name && <input type="hidden" name={props.name} value={current} disabled={props.disabled} />}
     {anchor && createPortal(<Modal open title={name} onClose={close} anchor={anchor}>
-      <div onKeyDown={navigate}>
-        {search && <input data-initial-focus={!edge || !focus ? true : undefined} className="nx-field" aria-label={props.searchPlaceholder ?? ui.search}
+      <div className="nx-select-menu" onKeyDown={navigate}>
+        {search && <input data-initial-focus={focusSearch ? true : undefined} className="nx-field" aria-label={props.searchPlaceholder ?? ui.search}
           placeholder={props.searchPlaceholder ?? ui.search} value={query} onChange={e => setQuery(e.target.value)}
           onPaste={async e => { if (await props.onSearchPaste?.(e.clipboardData.getData("text").trim())) close(); }} />}
         <div role="listbox" aria-label={name} id={id}>
           {matches.map(o => <button type="button" className="nx-option" key={`${o.value}-${o.index}`} role="option"
-            data-initial-focus={(!search || edge) && o === focus ? true : undefined} aria-selected={o === selected}
+            data-initial-focus={!focusSearch && o === focusOption ? true : undefined} aria-selected={o === selected}
             disabled={o.disabled} onClick={() => pick(o.value)}>
             {o.icon}<span>{o.label}{o.meta && <small>{o.meta}</small>}</span>{o === selected && <Check size={18} />}
           </button>)}

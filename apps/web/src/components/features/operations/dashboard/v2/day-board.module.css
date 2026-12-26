@@ -95,6 +95,7 @@
 .week .entry, .week .past { min-height: 46px; font-size: 11px; }
 .week .past { display: grid; place-items: center; color: var(--color-neutral-500); }
 .week [data-bad="true"] { background: var(--color-rose-950); color: var(--color-rose-300); }
-.custom > div:first-child { flex: 1; min-width: 0; }
-.custom > div:nth-child(2) { width: 98px; }
+/* The date field is a full-width button: it gives way, the time keeps its width. */
+.custom > :first-child { flex: 1; min-width: 0; }
+.custom > :nth-child(2) { flex: none; width: 98px; }
 .custom button:disabled { opacity: .5; }

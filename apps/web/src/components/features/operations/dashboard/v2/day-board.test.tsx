@@ -1,3 +1,4 @@
+import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DashboardAdPlacement, DashboardPublication, TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -695,8 +696,6 @@ it("checks the clock when a slot of the week is pressed and keeps both 03:30 of 
 });
 
 it("opens the post window of a free slot over the board instead of leaving the page", () => {
-  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
-  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   show();
   fireEvent.click(screen.getByRole("button", { name: "City, 12:00: free" }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "today, 12:00" })).getByRole("button", { name: "navigation.create.post" }));
