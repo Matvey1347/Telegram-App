@@ -237,7 +237,7 @@ describe('explicit intake start', () => {
     }
   });
 
-  it('reports whether the start was set', async () => {
+  it('uses the confirmed 2026-12-26T16:29Z start by default and an explicit one when given', async () => {
     const db = {
       telegramInviteLinkMember: {
         count: jest.fn(() => Promise.resolve(0)),
@@ -252,10 +252,7 @@ describe('explicit intake start', () => {
       DEFAULT_INTAKE_CHANNELS,
       new Date(),
     );
-    expect(unset).toMatchObject({
-      sinceExplicit: false,
-      since: DEFAULT_INTAKE_SINCE.toISOString(),
-    });
+    expect(unset.since).toBe('2026-12-26T16:29:00.000Z');
     const set = await readIntakeTest(
       db,
       'w',
@@ -264,9 +261,45 @@ describe('explicit intake start', () => {
       new Date(),
       new Date('2026-12-27T10:00:00Z'),
     );
-    expect(set).toMatchObject({
-      sinceExplicit: true,
-      since: '2026-12-27T10:00:00.000Z',
-    });
+    expect(set.since).toBe('2026-12-27T10:00:00.000Z');
+  });
+
+  it('marks a channel incomplete by its data, not its name', async () => {
+    const db = (n: number) =>
+      ({
+        telegramInviteLinkMember: {
+          count: jest.fn(() => Promise.resolve(n)),
+          findMany: jest.fn(() =>
+            Promise.resolve(
+              Array.from({ length: n }, () => ({
+                joinedAt: at(0),
+                leftAt: null,
+              })),
+            ),
+          ),
+        },
+        telegramPost: {
+          aggregate: jest.fn(() =>
+            Promise.resolve({
+              _count: { _all: 0 },
+              _sum: { viewsCount: null, reactionsCount: null },
+            }),
+          ),
+        },
+      }) as never;
+    const flags = async (n: number) =>
+      (
+        await readIntakeTest(
+          db(n),
+          'w',
+          [{ id: 'a', title: 'Прийом дня' }],
+          [DEFAULT_INTAKE_CHANNELS[0]],
+          at(48),
+        )
+      ).channels[0].dataComplete;
+    expect(await flags(1)).toBe(false);
+    expect(await flags(49)).toBe(false);
+    expect(await flags(50)).toBe(true);
+    expect(await flags(99)).toBe(true);
   });
 });

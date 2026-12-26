@@ -143,7 +143,7 @@ beforeEach(() => {
     comparison.postcardTheory.selected,
   );
   vi.mocked(getDashboardIntakeTest).mockResolvedValue({
-    sample: 100, since: "2026-12-27T10:00:00.000Z", sinceExplicit: true,
+    sample: 100, since: "2026-12-27T10:00:00.000Z",
     startedAt: null,
     channels: [],
     missing: [],

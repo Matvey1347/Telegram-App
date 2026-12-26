@@ -14,8 +14,8 @@ import type { PrismaService } from '../../../prisma/prisma.service';
  */
 export const INTAKE_SAMPLE = 100;
 const HOUR = 3_600_000;
-/** Admissions before this moment are history, not part of the test. */
-export const DEFAULT_INTAKE_SINCE = new Date('2026-12-18T00:00:00.000Z');
+/** Confirmed start of the new admission (UTC); earlier admissions are history, not part of the test. */
+export const DEFAULT_INTAKE_SINCE = new Date('2026-12-26T16:29:00.000Z');
 export const INTAKE_WINDOWS = {
   day1: 24 * HOUR,
   day2: 48 * HOUR,
@@ -39,7 +39,11 @@ export const normalizeTitle = (value: string) =>
     .replace(/ґ/g, 'г')
     .replace(/[^\p{L}\p{N}]+/gu, '');
 
-type Channel = { id: string; title: string; photoUrl?: string | null };
+type Channel = {
+  id: string;
+  title: string;
+  photoUrl?: string | null;
+};
 
 /** Picks, per name group, the channel whose title contains a spelling (shortest title wins). */
 export function matchIntakeChannels(channels: Channel[], groups: string[][]) {
@@ -110,7 +114,6 @@ export async function readIntakeTest(
   now: Date,
   since?: Date,
 ): Promise<DashboardIntakeTest> {
-  const sinceExplicit = Boolean(since);
   since ??= DEFAULT_INTAKE_SINCE;
   const { matched, missing } = matchIntakeChannels(channels, groups);
   // Requests are admitted through invite links; only a link known to need no
@@ -169,6 +172,8 @@ export async function readIntakeTest(
       admitted,
       reachedAt: reached?.toISOString() ?? null,
       firstAt: first?.toISOString() ?? null,
+      // Far below the sample means the membership journal is not fully read yet.
+      dataComplete: admitted * 2 >= INTAKE_SAMPLE,
       day1,
       day2,
       day3,
@@ -183,7 +188,6 @@ export async function readIntakeTest(
   return {
     sample: INTAKE_SAMPLE,
     since: since.toISOString(),
-    sinceExplicit,
     startedAt,
     channels: rows,
     missing,

@@ -32,7 +32,10 @@ function WindowTable({
   const locale = ru ? "ru-RU" : "en-US";
   const num = (n: number | null | undefined) =>
     n == null ? "—" : new Intl.NumberFormat(locale).format(n);
-  const lead = intakeLeaders(data.channels, windowKey);
+  const lead = intakeLeaders(
+    data.channels.filter((c) => c.dataComplete),
+    windowKey,
+  );
   const label = WINDOWS.find((w) => w.key === windowKey)!;
   const cell = (
     c: DashboardIntakeChannel,
@@ -45,7 +48,18 @@ function WindowTable({
       | "remaining",
   ) => {
     const w = c[windowKey];
+    if (!c.dataComplete)
+      return (
+        <td key={metric} className="px-2 py-2 text-right text-neutral-500">
+          {metric === "accepted"
+            ? ru
+              ? "данные неполные"
+              : "incomplete data"
+            : "—"}
+        </td>
+      );
     const best =
+      !lead.provisional &&
       (metric === "views" || metric === "reactions" || metric === "left") &&
       lead[metric] === c.id;
     return (
@@ -71,7 +85,7 @@ function WindowTable({
         "Просмотры",
         "Реакции",
         "Отписки когорты",
-        "Общий отток",
+        "Отписки по ссылкам канала",
         "Осталось",
       ]
     : [
@@ -80,13 +94,13 @@ function WindowTable({
         "Views",
         "Reactions",
         "Cohort left",
-        "Total left",
+        "Left via channel links",
         "Remaining",
       ];
   return (
     <div className="space-y-1">
       <h4 className="text-sm font-medium text-neutral-300">
-        {`${ru ? label.ru : label.en} ${ru ? "первого впуска" : "the first admission"}`}
+        {`${ru ? label.ru : label.en} ${ru ? "первого впуска" : "the first admission"}${lead.provisional ? (ru ? " — идёт, итог не подведён" : " — running, no result yet") : ""}`}
       </h4>
       <div className="overflow-auto rounded-lg border border-neutral-800">
         <table className="w-full min-w-[640px] text-sm">
@@ -108,7 +122,9 @@ function WindowTable({
               <tr
                 key={c.id}
                 className={
-                  lead.overall === c.id ? "bg-emerald-950/30" : undefined
+                  !lead.provisional && lead.overall === c.id
+                    ? "bg-emerald-950/30"
+                    : undefined
                 }
               >
                 <th
@@ -189,18 +205,16 @@ export function IntakeTest({ ru }: { ru: boolean }) {
                     {c.title}
                   </span>
                   <span className="block text-xs text-neutral-400">
-                    {`${ru ? "Впущено" : "Admitted"}: ${c.admitted} / ${data.sample}`}
+                    {c.dataComplete
+                      ? `${ru ? "Впущено" : "Admitted"}: ${c.admitted} / ${data.sample}`
+                      : `${ru ? "Впущено" : "Admitted"}: ${ru ? "данные неполные" : "incomplete data"} (${c.admitted} / ${data.sample})`}
                   </span>
                 </span>
               </li>
             ))}
           </ul>
           <p className="text-xs text-neutral-400">
-            {data.sinceExplicit
-              ? `${ru ? "Отсчёт с" : "Counting from"} ${data.since.slice(0, 16).replace("T", " ")} UTC`
-              : ru
-                ? "Старт нового впуска не задан: цифры ниже относятся к старому отсчёту, не к новой когорте."
-                : "The start of the new admission is not set: the figures below belong to the old count, not the new cohort."}
+            {`${ru ? "Отсчёт с" : "Counting from"} ${data.since.slice(0, 16).replace("T", " ")} UTC`}
           </p>
           {data.channels.some((c) => c.firstAt) &&
             WINDOWS.map(({ key }) => (
@@ -208,8 +222,8 @@ export function IntakeTest({ ru }: { ru: boolean }) {
             ))}
           <p className="text-xs text-neutral-400">
             {ru
-              ? "Методика: окна считаются от первого впуска канала по первым 100 принятым (пока принято меньше — по фактически принятым, число в колонке «Принято»). Просмотры и реакции — все посты канала в окне, без привязки к впущенным подписчикам. «Отписки когорты» — ушедшие из принятых, «Общий отток» — все ушедшие из канала, «Осталось» — принятые, кто ещё в канале. Звезда — лучший показатель; общий победитель — по числу звёзд, при равенстве по просмотрам. Прочерк — данных нет."
-              : "Method: windows start at the channel's first admission and cover the first 100 accepted (fewer while not full; see the Accepted column). Views and reactions are all channel posts in the window, not tied to the admitted subscribers. Cohort left = accepted who left, Total left = everyone who left the channel, Remaining = accepted still in the channel. A star marks the best value; the overall winner has the most stars, ties go to views. A dash means no data."}
+              ? "Методика: окна считаются от первого впуска канала по первым 100 принятым (пока принято меньше — по фактически принятым, число в колонке «Принято»). Просмотры и реакции — все посты канала в окне, без привязки к впущенным подписчикам. «Отписки когорты» — ушедшие из принятых, «Отписки по ссылкам канала» — ушедшие из всех, кто вошёл по записанным ссылкам этого канала (не все подписчики канала), «Осталось» — принятые, кто ещё в канале. Пока окно идёт, звёзды и победитель не ставятся; потом звезда — лучший показатель, общий победитель — по числу звёзд, при равенстве по просмотрам. Канал с числом принятых меньше половины выборки помечен «данные неполные» и в сравнение не входит. Прочерк — данных нет."
+              : "Method: windows start at the channel's first admission and cover the first 100 accepted (fewer while not full; see the Accepted column). Views and reactions are all channel posts in the window, not tied to the admitted subscribers. Cohort left = accepted who left, Left via channel links = those who left among everyone who joined through this channel's recorded links (not all subscribers), Remaining = accepted still in the channel. While a window is running there are no stars or winner; afterwards a star marks the best value, the overall winner has the most stars, ties go to views. A channel with fewer accepted than half the sample is marked incomplete data and left out of the comparison. A dash means no data."}
           </p>
         </>
       ) : null}

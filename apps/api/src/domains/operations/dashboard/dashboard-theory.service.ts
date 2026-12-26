@@ -145,7 +145,11 @@ export class DashboardTheoryService {
             archivedAt: null,
             adminLinks: { some: { workspaceId: access.workspaceId } },
           },
-          select: { id: true, title: true, photoUrl: true },
+          select: {
+            id: true,
+            title: true,
+            photoUrl: true,
+          },
         })
       : [];
     return readIntakeTest(

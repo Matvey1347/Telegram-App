@@ -12,9 +12,9 @@ export type DashboardIntakeWindow = {
   left: number;
   /** Cohort members counted in this window (first `sample` admissions, fewer while not full). */
   accepted: number;
-  /** Cohort members still subscribed at the window end (sample - left). */
+  /** Cohort members still subscribed at the window end (accepted - left). */
   remaining: number;
-  /** Everyone who left the channel in the window, cohort or not, any invite link. */
+  /** Left in the window among everyone who joined through the channel's recorded invite links (not all subscribers). */
   totalLeft: number;
 };
 
@@ -28,6 +28,8 @@ export type DashboardIntakeChannel = {
   reachedAt: string | null;
   /** Moment of the first admission; windows start here. */
   firstAt: string | null;
+  /** False while far fewer than half of the sample are recorded: the journal is not fully read, the counts are partial and are no totals. */
+  dataComplete: boolean;
   day1: DashboardIntakeWindow | null;
   day2: DashboardIntakeWindow | null;
   day3: DashboardIntakeWindow | null;
@@ -38,8 +40,6 @@ export type DashboardIntakeTest = {
   sample: number;
   /** UTC moment from which admissions count. */
   since: string;
-  /** False while the start of the new admission was not set: `since` is the old default. */
-  sinceExplicit: boolean;
   /** Test start = when every test channel has its first admission; null until then. */
   startedAt: string | null;
   channels: DashboardIntakeChannel[];
