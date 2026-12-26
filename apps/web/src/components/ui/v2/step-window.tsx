@@ -8,7 +8,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ModalDraftPicker } from "../modal-draft-picker";
 import { ExitDialog } from "./exit-dialog";
 import { Button, Modal } from "./primitives";
-import { StepRefusal } from "./step-parts";
+import { StepRefusal, StepRefusalAttempt } from "./step-parts";
 
 export type StepProblem = { stepId?: string; message: string };
 
@@ -107,6 +107,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   const [failure, setError] = useState("");
   // An answer refused by its own check: the reason goes away as soon as the answer is right.
   const [refused, setRefused] = useState(false);
+  const [refusalAttempt, setRefusalAttempt] = useState(0);
   const [exiting, setExiting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [storing, setStoring] = useState(false);
@@ -153,7 +154,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
     if (submitting.current) return;
     for (const item of steps) {
       const message = item.validate?.();
-      if (message) { showProblem({ stepId: item.id, message: "" }); return setRefused(true); }
+      if (message) { showProblem({ stepId: item.id, message: "" }); setRefusalAttempt(n => n + 1); return setRefused(true); }
     }
     submitting.current = true;
     setSaving(true);
@@ -174,7 +175,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   }
 
   function next() {
-    if (step.validate?.()) return setRefused(true);
+    if (step.validate?.()) { setRefusalAttempt(n => n + 1); return setRefused(true); }
     forward();
   }
 
@@ -186,6 +187,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   function jump(position: number) {
     const missing = position > index ? steps.slice(0, position).find(item => item.validate?.()) : undefined;
     go(missing ?? steps[position]);
+    if (missing) setRefusalAttempt(n => n + 1);
     setRefused(!!missing);
   }
 
@@ -232,7 +234,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       {notice}
       {step ? <div key={step.id} onClickCapture={event => {
         if (isEcho()) event.stopPropagation();
-      }}><StepRefusal value={refused && error ? errorId : null}><StepContent content={step.content} navigation={navigation} /></StepRefusal></div> : <>
+      }}><StepRefusal value={refused && error ? errorId : null}><StepRefusalAttempt value={refusalAttempt}><StepContent content={step.content} navigation={navigation} /></StepRefusalAttempt></StepRefusal></div> : <>
         <StepContent content={reviewNote} navigation={{ ...navigation, goTo: stepId => go(allSteps.find(item => item.id === stepId), true) }} />
         {allSteps.map(item => {
           const waiting = item.later && !opened.includes(item.id), action = waiting ? add : edit;

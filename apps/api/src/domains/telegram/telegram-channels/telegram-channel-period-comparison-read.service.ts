@@ -93,7 +93,7 @@ export class TelegramChannelPeriodComparisonReadService {
       members: members.map((member) => ({
         joinedAt: member.joinedAt,
         leftAt: member.leftAt,
-        purchase: member.inviteLink.adCampaignId != null,
+        purchase: member.inviteLink?.adCampaignId != null,
       })),
     };
   }

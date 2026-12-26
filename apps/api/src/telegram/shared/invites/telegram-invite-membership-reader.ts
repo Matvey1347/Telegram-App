@@ -10,6 +10,7 @@ export type InviteMembershipRead = {
   newestEventId: string | null;
   /** The page cap cut the read short: the caller must not move its position past the unread tail. */
   truncated: boolean;
+  diagnostics: { pages: number; events: number; actions: Record<string, number> };
 };
 
 type Invoke = (request: Api.channels.GetAdminLog) => Promise<unknown>;
@@ -29,9 +30,11 @@ export async function readInviteMembershipEvents(
   const maxPages = options.maxPages ?? 30;
   const minId = helpers.returnBigInt(options.minEventId ?? 0);
   let truncated = false;
+  let pages = 0;
   const collected: Api.ChannelAdminLogEvent[] = [];
   let maxId = helpers.returnBigInt(0);
   for (let page = 0; page < maxPages; page += 1) {
+    pages += 1;
     const response = (await invoke(
       new Api.channels.GetAdminLog({
         channel,
@@ -39,6 +42,7 @@ export async function readInviteMembershipEvents(
         eventsFilter: new Api.ChannelAdminLogEventsFilter({
           join: true,
           leave: true,
+          invite: true,
         }),
         maxId,
         minId,
@@ -59,9 +63,16 @@ export async function readInviteMembershipEvents(
     const id = BigInt(String(event.id));
     return max === null || id > max ? id : max;
   }, null);
+  const actions: Record<string, number> = {};
+  for (const event of collected) {
+    const raw = event.action?.className;
+    const name = typeof raw === 'string' && /^ChannelAdminLogEventAction[A-Za-z0-9]+$/.test(raw) ? raw : 'Unknown';
+    actions[name] = (actions[name] ?? 0) + 1;
+  }
   return {
     events: parseInviteMembershipEvents(collected),
     newestEventId: newest === null ? null : String(newest),
     truncated,
+    diagnostics: { pages, events: collected.length, actions },
   };
 }

@@ -1,12 +1,18 @@
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
+  ValidateIf,
   IsOptional,
   IsString,
   MinLength,
 } from 'class-validator';
 
 export class UpdateTelegramChannelNetworkDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  isDefaultForVp?: boolean;
+
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsOptional()

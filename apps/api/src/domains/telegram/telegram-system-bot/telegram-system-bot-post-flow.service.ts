@@ -593,7 +593,7 @@ export class TelegramSystemBotPostFlowService {
             {},
           );
         } else {
-          await publication.scheduleManagedPost(
+          await publication.scheduleManagedPostForUser(
             scope.userId,
             payload.channelId,
             managedPostId,

@@ -17,38 +17,46 @@ export async function withSharedTelegramReadDeadline<
   timeoutMs: number;
   /** Queue behind another read of this account instead of refusing at once. */
   waitMs?: number;
+  isolated?: boolean;
   label: string;
-  create(): Promise<TClient>;
+  create(signal: AbortSignal): Promise<TClient>;
   close(client: TClient): Promise<void>;
-  run(client: TClient, ensureActive: () => void): Promise<TResult>;
+  run(
+    client: TClient,
+    ensureActive: () => void,
+    signal: AbortSignal,
+  ): Promise<TResult>;
   onFloodWait?(result: TResult, error: Error): TResult;
   onTimeout?(): TResult | undefined;
 }): Promise<TResult> {
   const key = createHash('sha256').update(input.key).digest('hex');
   const queuedUntil = Date.now() + (input.waitMs ?? 0);
   while (
+    !input.isolated &&
     (activeReads.has(key) || (cooldowns.get(key) ?? 0) > Date.now()) &&
     (floodWaits.get(key) ?? 0) <= Date.now() &&
     Date.now() < queuedUntil
   )
     await new Promise((resolve) => setTimeout(resolve, 100));
-  if (activeReads.has(key))
+  if (!input.isolated && activeReads.has(key))
     throw new Error(`${input.label} already in progress`);
   const waitUntil = floodWaits.get(key) ?? 0;
-  if (waitUntil > Date.now())
+  if (!input.isolated && waitUntil > Date.now())
     throw new Error(`FLOOD_WAIT_${Math.ceil((waitUntil - Date.now()) / 1000)}`);
-  floodWaits.delete(key);
-  if ((cooldowns.get(key) ?? 0) > Date.now())
+  if (!input.isolated) floodWaits.delete(key);
+  if (!input.isolated && (cooldowns.get(key) ?? 0) > Date.now())
     throw new Error(`${input.label} temporarily unavailable after timeout`);
-  cooldowns.delete(key);
+  if (!input.isolated) cooldowns.delete(key);
   const token = Symbol();
-  activeReads.set(key, token);
+  if (!input.isolated) activeReads.set(key, token);
   let expired = false;
   let floodError: Error | undefined;
   let timer: NodeJS.Timeout | undefined;
   let client: TClient | undefined;
   let closed = false;
   let closing: Promise<void> | undefined;
+  const acquiring = new AbortController();
+  const waiting = new AbortController();
   const timeoutError = () =>
     new Error(`${input.label} timed out after ${input.timeoutMs}ms`);
   const ensureActive = () => {
@@ -63,7 +71,7 @@ export async function withSharedTelegramReadDeadline<
   };
   const operation = (async () => {
     try {
-      client = await input.create();
+      client = await input.create(acquiring.signal);
       ensureActive();
       const guarded = new Proxy(client, {
         get(target, property) {
@@ -76,7 +84,7 @@ export async function withSharedTelegramReadDeadline<
             if (!(result instanceof Promise)) return result;
             return result.catch((error: unknown) => {
               const seconds = getTelegramFloodWaitSeconds(error);
-              if (seconds) {
+              if (seconds && !input.isolated) {
                 if (!expired)
                   floodError =
                     error instanceof Error
@@ -89,7 +97,7 @@ export async function withSharedTelegramReadDeadline<
           };
         },
       });
-      const result = await input.run(guarded, ensureActive);
+      const result = await input.run(guarded, ensureActive, waiting.signal);
       return floodError && input.onFloodWait
         ? input.onFloodWait(result, floodError)
         : result;
@@ -103,7 +111,10 @@ export async function withSharedTelegramReadDeadline<
       new Promise<TResult>((resolve, reject) => {
         timer = setTimeout(() => {
           expired = true;
-          cooldowns.set(key, Date.now() + RETRY_COOLDOWN_MS);
+          waiting.abort();
+          if (!client) acquiring.abort();
+          if (!input.isolated)
+            cooldowns.set(key, Date.now() + RETRY_COOLDOWN_MS);
           void release()?.catch(() => undefined);
           const partial = input.onTimeout?.();
           if (partial !== undefined) resolve(partial);
@@ -113,6 +124,7 @@ export async function withSharedTelegramReadDeadline<
       }),
     ]);
   } finally {
+    waiting.abort();
     if (timer) clearTimeout(timer);
   }
 }
