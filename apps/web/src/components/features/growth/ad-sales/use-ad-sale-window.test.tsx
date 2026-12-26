@@ -67,6 +67,7 @@ it("sends a sale paid at once with its payment, not as paid later", async () => 
 it("sends the client's link of every placement of a leads deal", async () => {
   checkout.mockResolvedValue(created);
   const placement = { channelId: "channel-1", scheduledAt: "2026-06-16T14:00:00.000Z", timezone: "UTC" };
-  await submit("v2", { placements: [{ ...placement, advertiserLinkId: "link-1" }, placement] });
+  await submit("v2", { placements: [{ ...placement, advertiserLinkId: "link-1", promoId: "promo-1" }, placement] });
   expect(checkout.mock.calls[0][0].placements.map((item: { advertiserLinkId?: string }) => item.advertiserLinkId)).toEqual(["link-1", undefined]);
+  expect(checkout.mock.calls[0][0].placements.map((item: { promoId?: string }) => item.promoId)).toEqual(["promo-1", undefined]);
 });
