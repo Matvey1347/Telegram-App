@@ -64,7 +64,7 @@ describe('invite links of every connected administrator', () => {
     const result = remote([link('a', 9)]);
     await expect(
       addLinksOfOtherAdmins(deps, { ...input, remote: result }),
-    ).resolves.toEqual({ id: 'third' });
+    ).resolves.toEqual({ answered: { id: 'third' }, reader: { id: 'third' } });
     expect(result.links.map(({ url }) => url)).toEqual(['a', 'b', 'c']);
     expect(result.links[0].requested).toBe(9);
     expect(result.scope).toBe('PARTIAL_ADMINS');
@@ -167,5 +167,28 @@ describe('tracked links after a limited list read', () => {
       [],
     );
     expect(saved).toMatchObject({ revoked: true, requested: 8 });
+  });
+
+  it('does not retry a stalled account for later tracked links', async () => {
+    const getChannelInviteLink = jest.fn().mockRejectedValue(new Error('invite read timed out'));
+    const service = new TelegramInviteSyncService(
+      { telegramUserAccountIntegration: { findMany: async () => [{ id: 'second' }] } } as never,
+      { getChannelInviteLink } as never, {} as never,
+      { buildInviteAttributionMaps: async () => ({}) } as never, {} as never,
+      { accountCredentials: (account: unknown) => account } as never,
+      {} as never, {} as never, {} as never, {} as never,
+    );
+    const persist = jest.spyOn(service, 'persistInviteLinkFromRemote')
+      .mockResolvedValue({ upserted: { adCampaignId: null } } as never);
+    jest.spyOn(service, 'recordSingleInviteObservation').mockResolvedValue();
+    await (service as never as { refreshTrackedCampaignLinks(p: unknown): Promise<unknown> })
+      .refreshTrackedCampaignLinks({
+        workspaceId: 'w', channelId: 'c', account: { id: 'first' }, channelReference: {},
+        trackedLinks: ['a', 'b'].map((url) => ({ url, creatorTelegramUserId: null })),
+        affectedCampaignIds: new Set(), progressStep: { current: 1, total: 1 },
+        remote: remote([link('a', 7), link('b', 8)]),
+      });
+    expect(getChannelInviteLink).toHaveBeenCalledTimes(2);
+    expect(persist.mock.calls.map(([arg]) => arg.link.requested)).toEqual([7, 8]);
   });
 });

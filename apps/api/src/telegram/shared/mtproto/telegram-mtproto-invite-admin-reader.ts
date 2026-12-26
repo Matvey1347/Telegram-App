@@ -343,6 +343,8 @@ export class TelegramMtprotoInviteAdminReader {
         params.warnings.push(
           floodSeconds
             ? `FLOOD_WAIT_${floodSeconds}: an invite-link page could not be read; earlier pages were preserved.`
+            : /timed out/i.test(String(error))
+              ? 'INVITE_READ_TIMEOUT: an invite-link page could not be read; earlier pages were preserved.'
             : 'An invite-link page could not be read; earlier pages were preserved.',
         );
         return null;

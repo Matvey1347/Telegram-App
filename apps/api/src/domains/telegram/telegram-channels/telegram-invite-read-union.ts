@@ -13,7 +13,7 @@ type ConnectedAccount = Awaited<
 
 /** The account must not be asked again in this pass: it is limited or stalled. */
 export const inviteReadStopped = (warnings: string[]) =>
-  warnings.some((text) => /FLOOD_WAIT|INVITE_READ_TIMEOUT/.test(text));
+  warnings.some((text) => /FLOOD_WAIT|INVITE_READ_TIMEOUT|timed out|temporarily unavailable after timeout/i.test(text));
 
 /**
  * Fills what one read left unverified from another read of the same link.
@@ -44,7 +44,8 @@ export function mergeInviteObservation(
 /**
  * Only the channel owner sees every link. An administrator sees the links they
  * created, so without a complete owner read the links of every connected
- * administrator are combined. Returns the last other account that answered.
+ * administrator are combined. Returns an answering account and one safe for
+ * further reads; reports stopped accounts to the caller's pass budget.
  */
 export async function addLinksOfOtherAdmins(
   deps: {
@@ -64,6 +65,7 @@ export async function addLinksOfOtherAdmins(
     >[0]['channel'];
     createdFrom: Date | null;
     remote: TelegramInviteLinksResult;
+    onStopped?: (accountId: string, signals: unknown[]) => void;
     /** Rate-limit bookkeeping of a caller that reads many channels. */
     budget?: {
       deferred(accountId: string): boolean;
@@ -71,9 +73,9 @@ export async function addLinksOfOtherAdmins(
       recordFloodWait(accountId: string, ...signals: unknown[]): unknown;
     };
   },
-): Promise<ConnectedAccount | null> {
+): Promise<{ answered: ConnectedAccount | null; reader: ConnectedAccount | null }> {
   const { remote } = input;
-  if (remote.scope === 'ALL_ADMINS') return null;
+  if (remote.scope === 'ALL_ADMINS') return { answered: null, reader: null };
   const others = (
     await deps.sources.sourcesForChannel(input.workspaceId, input.channelId)
   )
@@ -85,6 +87,7 @@ export async function addLinksOfOtherAdmins(
     )
     .sort((a, b) => Number(b.role === 'OWNER') - Number(a.role === 'OWNER'));
   let answered: ConnectedAccount | null = null;
+  let reader: ConnectedAccount | null = null;
   for (const source of others) {
     if (input.budget?.deferred(source.sourceId)) continue;
     try {
@@ -102,6 +105,8 @@ export async function addLinksOfOtherAdmins(
       });
       answered = account;
       input.budget?.recordFloodWait(source.sourceId, ...read.warnings);
+      if (inviteReadStopped(read.warnings)) input.onStopped?.(source.sourceId, read.warnings);
+      else reader = account;
       if (read.warnings.length)
         remote.warnings.push(
           'Another connected administrator was read only in part.',
@@ -124,10 +129,11 @@ export async function addLinksOfOtherAdmins(
       }
     } catch (error) {
       input.budget?.recordFloodWait(source.sourceId, error);
+      if (inviteReadStopped([String(error)])) input.onStopped?.(source.sourceId, [error]);
       remote.warnings.push(
         'One connected administrator could not read invite links.',
       );
     }
   }
-  return answered;
+  return { answered, reader };
 }

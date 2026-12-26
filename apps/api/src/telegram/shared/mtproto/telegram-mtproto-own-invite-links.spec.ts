@@ -129,6 +129,21 @@ describe('invite links of an admin without owner rights', () => {
     expect(result.warnings).toEqual([expect.stringMatching(/^FLOOD_WAIT_42:/)]);
   });
 
+  it('reports a timeout of the pending join requests count', async () => {
+    const { collect } = connect(
+      () => Promise.resolve({ invites: [], users: [], count: 0 }),
+      'CHAT_ADMIN_REQUIRED',
+      new Error('Telegram pending join requests lookup timed out'),
+    );
+
+    const result = await collect();
+
+    expect(result.pendingJoinRequestsCount).toBeNull();
+    expect(result.warnings).toEqual([
+      expect.stringMatching(/^INVITE_READ_TIMEOUT/),
+    ]);
+  });
+
   it('stays an error when Telegram also refuses the own links', async () => {
     const { collect } = connect(() =>
       Promise.reject(telegramError('CHAT_ADMIN_REQUIRED')),

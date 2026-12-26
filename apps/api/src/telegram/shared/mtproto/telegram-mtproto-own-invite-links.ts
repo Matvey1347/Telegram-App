@@ -80,7 +80,9 @@ export async function readOwnInviteLinks(
     warnings.push(
       seconds
         ? `FLOOD_WAIT_${seconds}: some own invite links could not be read.`
-        : `Some own invite links could not be read: ${context.getTelegramErrorCode(failure).match(/^[A-Z][A-Z0-9_]{1,79}$/u)?.[0] ?? 'UNAVAILABLE'}`,
+        : /timed out/i.test(String(failure))
+          ? 'INVITE_READ_TIMEOUT: some own invite links could not be read.'
+          : `Some own invite links could not be read: ${context.getTelegramErrorCode(failure).match(/^[A-Z][A-Z0-9_]{1,79}$/u)?.[0] ?? 'UNAVAILABLE'}`,
     );
   }
   const links = branches.flatMap((branch) =>
@@ -104,6 +106,10 @@ export async function readOwnInviteLinks(
             if (seconds) {
               warnings.push(
                 `FLOOD_WAIT_${seconds}: pending join requests could not be read.`,
+              );
+            } else if (/timed out/i.test(String(error))) {
+              warnings.push(
+                'INVITE_READ_TIMEOUT: pending join requests could not be read.',
               );
             }
             throw error;
