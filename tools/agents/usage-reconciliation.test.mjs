@@ -211,6 +211,20 @@ test("multi-day cumulative usage is shown separately without an invented day or 
   assert.equal(retained.dailySpend.reduce((sum, row) => sum + row.tokens, 0), 1000000);
 });
 
+test("an undated session crossing the T3 boundary leaves its period amount unknown", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-boundary-"));
+  const dir = join(home, ".config", "nexeloq-agents"), t3 = join(home, ".t3", "userdata");
+  mkdirSync(dir, { recursive: true }); mkdirSync(t3, { recursive: true });
+  writeFileSync(join(dir, "usage-state.json"), JSON.stringify({ dailySpend: [{ session: "a", kind: "undated", day: null,
+    fromDay: "2026-09-10", toDay: "2026-09-15", model: "gpt-6.2-sol", provider: "codex", tokens: 100, usd: 4, task: 1, role: "impl" }] }));
+  writeFileSync(join(t3, "usage-summary-cache-v1.json"), JSON.stringify({ entries: [{ summary: { sinceDay: "2026-09-14", untilDay: "2026-12-12", readAt: "2026-12-12T12:00:00Z", timeZone: "UTC", buckets: [{ day: "2026-09-15", model: "gpt-6.2-sol", provider: "codex", costUsd: 10 }] } }] }));
+  const { reconciliation } = collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") });
+  assert.equal(reconciliation.incomplete, true);
+  assert.equal(reconciliation.undated[0].certain, false);
+  assert.equal(reconciliation.models["gpt-6.2-sol"].uncertain, true);
+  assert.equal(reconciliation.missingUsd, 0);
+});
+
 test("a collection without the task list preserves known review attribution", () => {
   const home = mkdtempSync(join(tmpdir(), "usage-review-"));
   const dir = join(home, ".codex", "sessions"); mkdirSync(dir, { recursive: true });
