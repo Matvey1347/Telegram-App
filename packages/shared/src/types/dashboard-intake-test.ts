@@ -1,4 +1,4 @@
-/** Metrics of one channel inside a window that starts when it reached the sample. */
+/** Metrics of one channel inside a window that starts at its first admission. */
 export type DashboardIntakeWindow = {
   /** The window is over (its end is not in the future). */
   complete: boolean;
@@ -8,9 +8,9 @@ export type DashboardIntakeWindow = {
   views: number | null;
   /** Sum of reactions of those posts; null when never synced. */
   reactions: number | null;
-  /** Admitted subscribers (first `sample` of them) who left within the window. */
+  /** Accepted subscribers (all admitted since the start, up to the window end) who left within the window. */
   left: number;
-  /** Cohort members counted in this window (first `sample` admissions, fewer while not full). */
+  /** All admitted since the start who were accepted by the window end. */
   accepted: number;
   /** Cohort members still subscribed at the window end (accepted - left). */
   remaining: number;
@@ -22,9 +22,9 @@ export type DashboardIntakeChannel = {
   id: string;
   title: string;
   avatarPresentation: { type: "image"; id: string; url: string; name: string } | null;
-  /** Admitted through invite links so far (not capped by the sample). */
+  /** All admitted through invite links since the start (the cohort; not capped by the sample). */
   admitted: number;
-  /** Moment of the sample-th admission; null until the sample is full. */
+  /** Moment of the sample-th admission, for information only; windows never use it. */
   reachedAt: string | null;
   /** Moment of the first admission; windows start here. */
   firstAt: string | null;

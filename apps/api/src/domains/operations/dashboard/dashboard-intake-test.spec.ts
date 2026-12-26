@@ -37,7 +37,7 @@ describe('matchIntakeChannels', () => {
 
 describe('readIntakeTest', () => {
   const members = (n: number, leftAfterH: number[] = []) =>
-    Array.from({ length: Math.min(n, INTAKE_SAMPLE) }, (_, i) => ({
+    Array.from({ length: n }, (_, i) => ({
       joinedAt: at(i / 100),
       leftAt: i < leftAfterH.length ? at(leftAfterH[i]) : null,
     }));
@@ -173,19 +173,57 @@ describe('readIntakeTest', () => {
     });
   });
 
-  it('caps the cohort at the sample when more than 100 were admitted', async () => {
+  it('counts every accepted member, also those after the hundredth', async () => {
     const result = await readIntakeTest(
-      prisma({ a: 150, b: 150, c: 150 }),
+      prisma({ a: 148, b: 148, c: 148 }),
       'w',
       channels,
       DEFAULT_INTAKE_CHANNELS,
       at(24 * 20),
     );
     expect(result.channels[0]).toMatchObject({
-      admitted: 150,
-      day1: { accepted: 100 },
+      admitted: 148,
+      // members leave at 10 h, 30 h and 100 h
+      day3: { accepted: 148, left: 2, remaining: 146 },
+      week: { accepted: 148, left: 3, remaining: 145 },
     });
     expect(result.channels[0].reachedAt).not.toBeNull();
+  });
+
+  it('counts those who left after the hundredth', async () => {
+    const db = {
+      telegramInviteLinkMember: {
+        count: jest.fn(() => Promise.resolve(0)),
+        findMany: jest.fn(() =>
+          Promise.resolve(
+            Array.from({ length: 148 }, (_, i) => ({
+              joinedAt: at(i / 100),
+              leftAt: i === 120 || i === 147 ? at(10) : null,
+            })),
+          ),
+        ),
+      },
+      telegramPost: {
+        aggregate: jest.fn(() =>
+          Promise.resolve({
+            _count: { _all: 0 },
+            _sum: { viewsCount: null, reactionsCount: null },
+          }),
+        ),
+      },
+    } as never;
+    const r = await readIntakeTest(
+      db,
+      'w',
+      [{ id: 'a', title: 'Прийом дня' }],
+      [DEFAULT_INTAKE_CHANNELS[0]],
+      at(24 * 20),
+    );
+    expect(r.channels[0].day1).toMatchObject({
+      accepted: 148,
+      left: 2,
+      remaining: 146,
+    });
   });
 
   it('has no start and no windows for a channel without admissions', async () => {

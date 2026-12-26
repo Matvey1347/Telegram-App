@@ -16,8 +16,8 @@ const WINDOWS = [
 ] as const;
 
 /**
- * Test of admission, one block per channel: who was really accepted, left and
- * stayed, by 24/48/72 hours. Views and reactions are all posts of the channel
+ * Test of admission, one block per channel: everyone accepted since the start,
+ * how many left and stayed, by 24/48/72 hours (accepted = left + remaining). Views and reactions are all posts of the channel
  * in the window (no attribution to the admitted). An unfinished journal read is
  * said so instead of a number.
  */
@@ -33,6 +33,7 @@ export function IntakeChannels({
       ? "—"
       : new Intl.NumberFormat(ru ? "ru-RU" : "en-US").format(value);
   const rows: Array<[string, (w: DashboardIntakeWindow) => number | null]> = [
+    [ru ? "Принято" : "Accepted", (w) => w.accepted],
     [ru ? "Вышло" : "Left", (w) => w.left],
     [ru ? "Осталось" : "Remaining", (w) => w.remaining],
     [ru ? "Просмотры" : "Views", (w) => w.views],

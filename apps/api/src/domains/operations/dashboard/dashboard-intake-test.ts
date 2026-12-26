@@ -7,9 +7,9 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 
 /**
  * Test 2 (docs/dashboard/INTAKE_TEST.md): a channel's test starts the moment
- * its first admission is recorded and counts the first INTAKE_SAMPLE of them
- * (fewer while the sample is not full); the whole test starts when every
- * channel has begun. Only admissions after `since` count. Windows are counted
+ * its first admission is recorded and counts every admission since `since`
+ * (the sample is only the target and the completeness threshold); the whole
+ * test starts when every channel has begun. Only admissions after `since` count. Windows are counted
  * from the channel's own moment.
  */
 export const INTAKE_SAMPLE = 100;
@@ -136,7 +136,6 @@ export async function readIntakeTest(
       prisma.telegramInviteLinkMember.findMany({
         where: memberWhere(channel.id),
         orderBy: [{ joinedAt: 'asc' }, { joinEventId: 'asc' }],
-        take: INTAKE_SAMPLE,
         select: { joinedAt: true, leftAt: true },
       }),
     ]);
