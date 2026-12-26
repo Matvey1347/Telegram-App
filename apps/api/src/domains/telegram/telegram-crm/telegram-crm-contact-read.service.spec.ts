@@ -657,6 +657,7 @@ describe('TelegramCrmContactReadService', () => {
         aggregate: jest.fn().mockResolvedValue({
           _sum: { unreadCount: 6 },
         }),
+        count: jest.fn().mockResolvedValue(0),
       },
       $queryRaw: jest.fn().mockResolvedValue([
         {
@@ -679,6 +680,7 @@ describe('TelegramCrmContactReadService', () => {
 
     expect(result).toMatchObject({
       id: 'contact-1',
+      hasScheduledTelegramMessages: false,
       unreadCount: 6,
       peers: [{ id: 'peer-1' }],
       conversationAccounts: [
@@ -705,6 +707,19 @@ describe('TelegramCrmContactReadService', () => {
         state: 'ACTIVE',
       },
       _sum: { unreadCount: true },
+    });
+    expect(prisma.telegramCrmConversation.count).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'workspace-1',
+        contactId: 'contact-1',
+        scheduledTelegramMessageIds: { isEmpty: false },
+      },
+    });
+
+    prisma.telegramCrmConversation.count.mockResolvedValue(1);
+    await expect(service.get('user-1', 'contact-1')).resolves.toMatchObject({
+      hasScheduledTelegramMessages: true,
+      counts: { conversations: 2 },
     });
   });
 

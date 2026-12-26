@@ -38,12 +38,12 @@ integration('Invite-link discovery with real PostgreSQL', () => {
     revoked: false,
   });
 
-  function service(prisma: PrismaClient) {
+  function service(prisma: PrismaClient, accountPublishing = false) {
     const instance = new TelegramInviteLinksAutoSyncService(
       prisma as never,
       {
         bestMtprotoAccountId: () => Promise.resolve(accountId),
-        connectedAccount: () => Promise.resolve({ id: accountId, mtprotoPublishingEnabled: false }),
+        connectedAccount: () => Promise.resolve({ id: accountId, mtprotoPublishingEnabled: accountPublishing }),
         accountCredentials: () => ({}),
         mtprotoChannelReference: () => ({}),
       } as never,
@@ -186,6 +186,14 @@ integration('Invite-link discovery with real PostgreSQL', () => {
     expect(await counters('https://t.me/+fresh')).toEqual([
       { joinedCount: 5, requestedCount: 7, name: 'External fresh' },
     ]);
+  });
+
+  it('discovers links when the connected account is used for publication', async () => {
+    await db.telegramUserAccountIntegration.update({ where: { id: accountId }, data: { mtprotoPublishingEnabled: true } });
+    await db.telegramChannelSourceAccess.updateMany({ where: { workspaceId, channelId, sourceId: accountId }, data: { role: 'OWNER' } });
+    const result = await service(db, true).syncWorkspace(workspaceId);
+    expect(result.details).toMatchObject({ complete: 1, failed: 0 });
+    expect(await counters('https://t.me/+fresh')).toHaveLength(1);
   });
 
   it('leaves a row inserted by another connection after the lookup untouched', async () => {

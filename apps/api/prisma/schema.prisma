@@ -1220,6 +1220,7 @@ model Workspace {
   agentRuns AgentRun[]
   agentChanges AgentChange[]
   agentMessages AgentMessage[]
+  agentPlanItems AgentPlanItem[]
   aiUsageDays AiUsageDaily[]
 
   leadQualifications TelegramLeadQualification[]
@@ -7933,6 +7934,26 @@ model AgentMessage {
   createdAt DateTime @default(now())
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   @@index([workspaceId, agentKey, createdAt])
+}
+/// What the lead agent suggests and the owner decides. Nothing starts before the owner agrees.
+model AgentPlanItem {
+  id String @id @default(cuid())
+  workspaceId String
+  agentKey String @db.VarChar(64)
+  /// DECISION, THEORY
+  kind String @db.VarChar(16)
+  title String @db.VarChar(300)
+  reason String @db.VarChar(1000)
+  evidence Json?
+  /// What starts when the owner agrees (AgentProposal); null when a person does it.
+  command Json?
+  /// PROPOSED, ACCEPTED, REJECTED, DONE, REPLACED by the next weekly plan
+  status String @default("PROPOSED") @db.VarChar(16)
+  createdAt DateTime @default(now())
+  decidedAt DateTime?
+  decidedByUserId String?
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, agentKey, status, createdAt])
 }
 /// A change an agent made by itself: what it was, what it became, why, and how the check ended.
 model AgentChange {

@@ -255,11 +255,13 @@ export function InternalFinanceOverview({ saleWindow }: InternalFinanceOverviewP
         saving={saving}
         categoryType={categoryType}
         currencies={settings.data?.supportedCurrencies ?? ["USD"]}
+        retryAccounts={allAccounts.isError && !allAccounts.isFetching ? () => void allAccounts.refetch() : undefined}
+        accountsReady={allAccounts.isSuccess && !allAccounts.isFetching}
         accounts={allAccounts.data ?? accounts.data?.items ?? []}
         categories={categories}
         members={transactionMembers.data ?? []}
         onClose={() => setEditor(null)}
-        onSubmit={(target, value) => void submit(target, value)}
+        onSubmit={submit}
       />
       <ConfirmDeleteModal
         open={!!deleting}
