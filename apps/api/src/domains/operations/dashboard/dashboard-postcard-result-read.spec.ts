@@ -24,6 +24,19 @@ it('combines complete-day departures with observed plan links without double-cou
   expect(prisma.crossPromotionPlan.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ scheduledAt: expect.objectContaining({ lte: new Date('2026-12-12T23:59:59.999Z') }) }) }));
 });
 
+it('keeps ambiguous legacy partner placements as unknown instead of dropping them', async () => {
+  const at = new Date('2026-12-12T12:00:00Z');
+  const prisma = {
+    telegramChannelStatsPoint: { findMany: jest.fn().mockResolvedValue([{ telegramChannelId: 'a', date: new Date('2026-12-12'), value: 2 }]) },
+    crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([{ id: 'legacy', scheduledAt: at, targets: [{ telegramChannelId: 'a', inviteLinkId: 'one' }, { telegramChannelId: 'a', inviteLinkId: 'two' }], placementPostIds: [], publicationPost: { partnerPlacements: [{ scheduledAt: at.toISOString() }] } }]) },
+    mutualPromotionFolderParticipant: { findMany: jest.fn().mockResolvedValue([]) },
+    telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
+  };
+  const result = await readPostcardResult(prisma as never, 'w', ['a'], { from: new Date('2026-12-12T00:00:00Z'), to: new Date('2026-12-12T23:59:59.999Z') }, new Date('2026-12-13T12:00:00Z'), 'UTC');
+  expect(result).toMatchObject({ pending: null, knownLinks: 0, totalLinks: 2, admitted: null });
+  expect(result.promotions).toEqual([{ id: 'legacy', date: '2026-12-12', pending: null }]);
+});
+
 it('retains explicit partner placements and does not present a partial promotion as complete', async () => {
   const at = '2026-12-12T12:00:00Z';
   const target = (id: string) => ({ telegramChannelId: 'a', inviteLinkId: id });

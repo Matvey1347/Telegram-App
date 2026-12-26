@@ -66,6 +66,13 @@ export async function readPostcardResult(
     const placements = Array.isArray(plan.placementPostIds) ? plan.placementPostIds as Placement[] : [];
     const targets = Array.isArray(plan.targets) ? plan.targets as Target[] : [];
     const partner = (plan.publicationPost ?? {}) as unknown as PartnerPost;
+    const ambiguousSlots = targets.length > 1
+      ? [...(partner.partnerPlacements ?? []), ...(partner.partnerPublications ?? []).filter((item) => !item.target).flatMap((item) => item.placements ?? [])]
+      : [];
+    const ambiguousDates = ambiguousSlots.flatMap((slot) => {
+      const date = slot.scheduledAt ? new Date(slot.scheduledAt) : null;
+      return date && Number.isFinite(+date) && date >= instant.from && date <= to ? [date] : [];
+    });
     const partnerDates = (target: Target) => {
       const slots = partner.partnerPublications?.length
         ? partner.partnerPublications.filter((item) => (!item.target && targets.length === 1) || (item.target?.telegramChannelId === target.telegramChannelId && (!item.target?.inviteLinkId || item.target.inviteLinkId === target.inviteLinkId))).flatMap((item) => item.placements ?? [])
@@ -79,9 +86,9 @@ export async function readPostcardResult(
     const links = relevant.flatMap((target) => {
       const own = placements.some((post) => post.managedPostId && publishedDates.has(post.managedPostId));
       const attributed = partnerDates(target).length > 0 || placements.some((post) => post.managedPostId && publishedDates.has(post.managedPostId) && post.telegramChannelId !== target.telegramChannelId);
-      return attributed ? [target.inviteLinkId ?? `missing:${plan.id}:${target.telegramChannelId}`] : own ? [`unattributed:${plan.id}:${target.telegramChannelId}`] : [];
+      return attributed ? [target.inviteLinkId ?? `missing:${plan.id}:${target.telegramChannelId}`] : own || ambiguousDates.length ? [`unattributed:${plan.id}:${target.telegramChannelId}:${target.inviteLinkId ?? ''}`] : [];
     });
-    const dates = [...placements.flatMap((post) => post.managedPostId && publishedDates.has(post.managedPostId) ? [publishedDates.get(post.managedPostId)!] : []), ...relevant.flatMap(partnerDates)].sort((a, b) => +a - +b);
+    const dates = [...placements.flatMap((post) => post.managedPostId && publishedDates.has(post.managedPostId) ? [publishedDates.get(post.managedPostId)!] : []), ...relevant.flatMap(partnerDates), ...ambiguousDates].sort((a, b) => +a - +b);
     return links.length && dates.length ? [{ id: plan.id, date: localDay(dates[0]), links }] : [];
   });
   for (const participant of participants) {

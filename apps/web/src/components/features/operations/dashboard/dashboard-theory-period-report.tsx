@@ -51,6 +51,7 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
     new Intl.NumberFormat(ru ? "ru-RU" : "en-US").format(value);
   const result = report?.postcardResult;
   if (result) {
+    const people = (count: number) => new Intl.PluralRules("ru").select(count) === "one" ? "человека" : "человек";
     const observed = result.observedFrom && result.observedTo
       ? new Intl.DateTimeFormat(ru ? "ru-RU" : "en-GB", { timeZone: "Europe/Kyiv", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }).formatRange(new Date(result.observedFrom), new Date(result.observedTo))
       : null;
@@ -63,7 +64,7 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
       : `Data from ${result.availableFrom ?? "—"} through ${result.through ?? "—"}; ${result.observedDays} of ${result.expectedDays} complete days have data.${result.periodComplete ? "" : " Today is excluded."}`;
     const balance = result.coverageComplete && result.pending != null && result.departures != null && result.admitted != null && result.knownLinks === result.totalLinks
       ? (ru
-        ? `${result.admitted === 0 ? (result.departures > 0 ? "Впущенных пока нет, отписки каналов пока не покрыты." : "Впущенных пока нет.") : `Впущено ${number(result.admitted)}.`} Если впустить ещё и всех ожидающих, это не больше ${number(result.pending + result.admitted)} человек против ${number(result.departures)} отписок.`
+        ? `${result.admitted === 0 ? (result.departures > 0 ? "Впущенных пока нет, отписки каналов пока не покрыты." : "Впущенных пока нет.") : `Впущено ${number(result.admitted)}.`} Если впустить ещё и всех ожидающих, это не больше ${number(result.pending + result.admitted)} ${people(result.pending + result.admitted)} против ${number(result.departures)} отписок.`
         : `${result.admitted === 0 ? (result.departures > 0 ? "No one has been admitted yet, so channel departures are not yet covered." : "No one has been admitted yet.") : `${number(result.admitted)} admitted.`} If everyone waiting is also admitted, that is at most ${number(result.pending + result.admitted)} people against ${number(result.departures)} departures.`)
       : (ru ? "Нет данных для сравнения: наблюдения неполные." : "No comparison available: observations are incomplete.");
     return [

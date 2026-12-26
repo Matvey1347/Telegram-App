@@ -33,12 +33,14 @@ describe("theory period report", () => {
       },
     };
     const { rerender } = render(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={postcard} ru />);
-    expect(screen.getByText(/не больше 91 человек против 125 отписок/)).toBeInTheDocument();
+    expect(screen.getByText(/не больше 91 человека против 125 отписок/)).toBeInTheDocument();
     expect(screen.getByText("Впущено по ссылкам")).toBeInTheDocument();
     expect(screen.queryByText("Потрачено")).not.toBeInTheDocument();
     expect(screen.queryByText("Цена заявки")).not.toBeInTheDocument();
     rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={{ ...postcard, postcardResult: { ...postcard.postcardResult!, pending: 90, admitted: 1 } }} ru />);
-    expect(screen.getByText(/Впущено 1.*не больше 91 человек против 125 отписок/)).toBeInTheDocument();
+    expect(screen.getByText(/Впущено 1.*не больше 91 человека против 125 отписок/)).toBeInTheDocument();
+    rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={{ ...postcard, postcardResult: { ...postcard.postcardResult!, pending: 92 } }} ru />);
+    expect(screen.getByText(/не больше 92 человек против 125 отписок/)).toBeInTheDocument();
     rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={report} ru />);
     expect(screen.getByText("Потрачено")).toBeInTheDocument();
     expect(screen.getByText("Цена заявки")).toBeInTheDocument();
