@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { ApplicationLogsExceptionFilter } from '../../operations/application-logs/application-logs-exception.filter';
 import {
   assertClientLinks,
   moveClientLinks,
@@ -10,11 +11,26 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
 
 const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
 
+function browserAnswer(error: unknown): unknown {
+  const json = jest.fn();
+  const response = { setHeader: jest.fn(), status: () => ({ json }) };
+  const http = { getRequest: () => ({}), getResponse: () => response };
+  new ApplicationLogsExceptionFilter(
+    { writeStructured: jest.fn() } as never,
+    { get: () => undefined } as never,
+  ).catch(error, { switchToHttp: () => http } as never);
+  return (json.mock.calls as unknown[][])[0][0];
+}
+
 (url ? describe : describe.skip)('client channels in PostgreSQL', () => {
   let db: PrismaClient;
   let workspaceId: string;
   let links: TelegramAdvertiserLinksService;
   let channels: TelegramAdvertiserChannelsService;
+  const pages = {
+    read: jest.fn().mockResolvedValue(null),
+    recall: jest.fn().mockResolvedValue(null),
+  };
   const client = async () =>
     (
       await db.telegramAdvertiser.create({
@@ -43,7 +59,11 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
       resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
     } as never;
     links = new TelegramAdvertiserLinksService(db as never, workspace);
-    channels = new TelegramAdvertiserChannelsService(db as never, workspace);
+    channels = new TelegramAdvertiserChannelsService(
+      db as never,
+      workspace,
+      pages as never,
+    );
   });
   afterAll(async () => {
     if (workspaceId) await db.workspace.delete({ where: { id: workspaceId } });
@@ -434,4 +454,90 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
       ]);
     },
   );
+
+  it('suggests the name from the invite page and saves the one the person left', async () => {
+    const dima = await client();
+    const hash = randomUUID();
+    pages.read.mockResolvedValueOnce({ title: 'On the page', photoUrl: 'pic' });
+    const refusal: unknown = await channels
+      .create('user', dima, { url: `t.me/joinchat/${hash}` })
+      .catch((error: unknown) => error);
+    // The answer the browser gets: the shared filter keeps only known fields.
+    expect(browserAnswer(refusal)).toMatchObject({
+      statusCode: 422,
+      code: 'CHANNEL_NAME_REQUIRED',
+      params: { suggestedTitle: 'On the page' },
+    });
+    expect(pages.read).toHaveBeenLastCalledWith(hash);
+    pages.read.mockClear();
+    pages.recall.mockResolvedValueOnce({
+      title: 'On the page',
+      photoUrl: 'pic',
+    });
+    const saved = await add(dima, 'Corrected', `t.me/+${hash}`);
+    expect(saved).toMatchObject({ title: 'Corrected', photoUrl: 'pic' });
+    expect(pages.read).not.toHaveBeenCalled();
+  });
+
+  it('asks no page about a public name and does not guess without one', async () => {
+    const dima = await client();
+    pages.read.mockClear();
+    await expect(
+      channels.create('user', dima, { url: 't.me/somebody_else' }),
+    ).rejects.toMatchObject({
+      response: { params: { suggestedTitle: null } },
+    });
+    expect(pages.read).not.toHaveBeenCalled();
+  });
+
+  it('takes one own channel when two carry the same public name', async () => {
+    const dima = await client();
+    const first = await ownChannel('-100721');
+    const second = await ownChannel('-100722');
+    await db.telegramChannel.update({
+      where: { id: second.id },
+      data: { username: first.username },
+    });
+    const saved = await channels.create('user', dima, {
+      url: `t.me/${first.username}`,
+    });
+    expect([first.id, second.id]).toContain(saved.telegramChannelId);
+  });
+
+  it('cuts a long name between characters, never inside an emoji', async () => {
+    const dima = await client();
+    const saved = await add(dima, `${'a'.repeat(159)}🍳tail`, 't.me/+Long');
+    expect(saved.title).toBe(`${'a'.repeat(159)}🍳`);
+  });
+
+  it('does not choose between two own channels with the same invite', async () => {
+    const dima = await client();
+    const invite = `https://t.me/+${randomUUID()}`;
+    await ownChannel('-100711', [invite]);
+    const other = await ownChannel('-100712');
+    await db.telegramChannel.update({
+      where: { id: other.id },
+      data: { inviteLink: invite },
+    });
+    await expect(
+      channels.create('user', dima, { url: invite }),
+    ).rejects.toMatchObject({ response: { code: 'CHANNEL_NAME_REQUIRED' } });
+    expect(await add(dima, 'By hand', invite)).toMatchObject({
+      telegramChannelId: null,
+    });
+  });
+
+  it('makes one channel of links added at once to an own channel without a known chat', async () => {
+    const dima = await client();
+    const invites = Array.from({ length: 4 }, () => `t.me/+${randomUUID()}`);
+    await ownChannel(
+      null,
+      invites.map((link) => `https://${link}`),
+    );
+    const saved = await Promise.all(
+      invites.map((link) => channels.create('user', dima, { url: link })),
+    );
+    expect(new Set(saved.map((channel) => channel.id)).size).toBe(1);
+    expect((await channels.list('user', dima))[0].links).toHaveLength(4);
+  });
 });

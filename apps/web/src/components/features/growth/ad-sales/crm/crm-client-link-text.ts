@@ -34,7 +34,7 @@ export function useLinkText() {
 export const clientLinksKey = (advertiserId: string) => ["telegram-advertiser-links", advertiserId];
 export const clientChannelsKey = (advertiserId: string) => ["telegram-advertiser-channels", advertiserId];
 
-type Failure = { response?: { status?: number; data?: { code?: string; problem?: string; message?: string } } };
+type Failure = { response?: { status?: number; data?: { code?: string; message?: string; params?: { suggestedTitle?: string | null } } } };
 
 export const failureOf = (error: unknown) => (error as Failure | null)?.response;
 export const nameNeeded = (error: unknown) => failureOf(error)?.data?.code === CLIENT_CHANNEL_NAME_REQUIRED;
