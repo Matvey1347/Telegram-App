@@ -99,6 +99,17 @@ describe("exits of a promotion", () => {
     expect(hours(withTime(loaded({ a: "18:00", b: "18:00" }), "20:00"))).toEqual(["20:00", "20:00", "20:00", "20:00"]);
   });
 
+  it("keeps a loaded time of its own when that publication becomes the first one", () => {
+    const three = toggleDay(loaded({ a: "21:00", b: "21:00" }), "2030-01-12", "new");
+    expect(hours(three)).toEqual(["18:00", "18:00", "21:00", "21:00", "18:00", "18:00"]);
+    const rest = toggleDay(three, "2030-01-10", "x");
+    expect([hours(rest), commonTime(rest)]).toEqual([["21:00", "21:00", "18:00", "18:00"], "18:00"]);
+    expect(hours(withTime(rest, "12:00"))).toEqual(["21:00", "21:00", "12:00", "12:00"]);
+    // The same when the first one gets an hour by hand, for itself or for one channel.
+    expect(hours(withTime(changePublication(three, "main", { time: "10:00" }), "12:00"))).toEqual(["10:00", "10:00", "21:00", "21:00", "12:00", "12:00"]);
+    expect(hours(withTime(changeChannel(three, "main", "b", "times", "10:00"), "12:00"))).toEqual(["18:00", "10:00", "21:00", "21:00", "12:00", "12:00"]);
+  });
+
   it("gives the common format to every publication of a loaded plan, as before", () => {
     const exits = loaded({ a: "18:00", b: "18:00" });
     exits.additionalPublisherPosts[0].settings.formatIds = { a: "a48" };

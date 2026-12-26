@@ -2,6 +2,7 @@
 
 import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
+import { channelName } from "@/lib/channel-name";
 import { DateInput } from "@/components/ui/date-inputs";
 import { TimeInput } from "@/components/ui/time-input";
 import { Button, Select } from "@/components/ui/v2/primitives";
@@ -25,7 +26,7 @@ export function ChannelDifferences({ item, ids, channels, products, onChange, on
     {ids.map((id) => {
       const channel = channels.find((one) => one.id === id), title = channel?.title ?? "—", formats = products?.[id] ?? [];
       return <div key={id} className={styles.exit}>
-        <header><Avatar channel small name={title} photoUrl={channel?.photoUrl} /><b>{title}</b></header>
+        <header><Avatar channel small name={title} photoUrl={channel?.photoUrl} /><b>{channelName(title)}</b></header>
         <div className={styles.fields}>
           <DateInput value={settings.dates?.[id] || item.date} aria-label={`${say("Дата", "Date")}: ${title}`} onChange={(event) => onChange(id, "dates", event.target.value)} />
           <TimeInput value={settings.times[id] || item.time} aria-label={`${say("Время", "Time")}: ${title}`} onChange={(event) => onChange(id, "times", event.target.value)} />
