@@ -1,15 +1,19 @@
 import type { CrmConversationState } from './telegram-crm-conversation-state';
 import type { DisplayMoney } from './display-money';
 
-export const CRM_MANUAL_SALES_STATUSES = ['INTERESTED', 'CLOSED', 'DO_NOT_CONTACT', 'HUMAN_REVIEW', 'VIP', 'VP'] as const;
+export const CRM_MANUAL_SALES_STATUSES = ['INTERESTED', 'CLOSED', 'DO_NOT_CONTACT', 'HUMAN_REVIEW', 'VIP', 'VP', 'LEADS'] as const;
 export type CrmManualSalesStatus = (typeof CRM_MANUAL_SALES_STATUSES)[number];
-export const CRM_BOARD_MANUAL_STATUSES = ['INTERESTED', 'CLOSED', 'HUMAN_REVIEW', 'VIP', 'VP'] as const;
+export const CRM_BOARD_MANUAL_STATUSES = ['INTERESTED', 'CLOSED', 'HUMAN_REVIEW', 'VIP', 'VP', 'LEADS'] as const;
 export type CrmBoardManualStatus = (typeof CRM_BOARD_MANUAL_STATUSES)[number];
 export const CRM_BOARD_STATUSES = ['UNCLASSIFIED', ...CRM_BOARD_MANUAL_STATUSES, 'NO_REPLY', 'SCHEDULED'] as const;
 export type CrmBoardStatus = (typeof CRM_BOARD_STATUSES)[number];
 
-export function isCrmPriorityStatus(status: CrmBoardStatus | CrmManualSalesStatus | null | undefined): status is 'VIP' | 'VP' {
-  return status === 'VIP' || status === 'VP';
+/** Statuses that keep a client in their own tab whatever the messages say. */
+export const CRM_PRIORITY_STATUSES = ['VIP', 'VP', 'LEADS'] as const;
+export type CrmPriorityStatus = (typeof CRM_PRIORITY_STATUSES)[number];
+
+export function isCrmPriorityStatus(status: CrmBoardStatus | CrmManualSalesStatus | null | undefined): status is CrmPriorityStatus {
+  return CRM_PRIORITY_STATUSES.some((value) => value === status);
 }
 
 export const CRM_AUDIENCE_TAG_NAMES = ["внеш", "внут"] as const;

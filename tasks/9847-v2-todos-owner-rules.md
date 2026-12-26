@@ -3,7 +3,7 @@ id: 9847
 title: "Нужно сделать: без доплат за разницу и без «нет поста» у рекламы"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 5
 depends: [9750, 9846]
 links:

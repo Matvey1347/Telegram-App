@@ -57,6 +57,26 @@ describe("ad sale quote preview", () => {
     );
   });
 
+  it("asks no price for a feed the channel has no format for and does not wait for one", async () => {
+    const byHand = { ...placement("one", "channel-1"), productId: "feed:72", agreedPrice: "70" };
+    const priced = placement("two", "channel-2");
+    const requestPreview = vi.fn().mockResolvedValue({ items: [] });
+    const setPlacements = vi.fn();
+    const { result, rerender } = renderHook(({ quoteRequests }) =>
+      useAdSaleQuotePreview({ open: true, currency: "USD", quoteRequests, productsByChannelId: {}, requestPreview, setPlacements }),
+      { initialProps: { quoteRequests: [byHand] } });
+
+    expect(result.current).toMatchObject({ requestCount: 0, errors: [], hasResolvedQuote: true });
+    expect(requestPreview).not.toHaveBeenCalled();
+    expect(setPlacements).not.toHaveBeenCalled();
+
+    // Next to a priced format only that one is asked for, and it is waited for.
+    rerender({ quoteRequests: [byHand, priced] });
+    expect(result.current.hasResolvedQuote).toBe(false);
+    await waitFor(() => expect(result.current.hasResolvedQuote).toBe(true));
+    expect(requestPreview.mock.calls.map(([requests]) => requests.map((item: TelegramAdQuotePreviewRequest) => item.requestId))).toEqual([["two"]]);
+  });
+
   it("sends one supported 9,300-item batch", async () => {
     const placements = Array.from({ length: 9_300 }, (_, index) =>
       placement(`placement-${index}`, `channel-${index}`),

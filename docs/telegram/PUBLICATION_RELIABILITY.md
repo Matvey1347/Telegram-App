@@ -87,6 +87,12 @@ for another slot request still in flight, never for a busy lock, an admission
 without a slot or a post elsewhere within the second. All claims of one
 instant share one lock. Advertising priority stays: a content post already
 stored in a content slot does not refuse a later advertising or VP post.
+A `FAILED` post with a next attempt holds its time like a scheduled one, both in
+these claims and in the list of free slots; without a next attempt it holds
+nothing. A waiting content post in a content slot does not refuse an ad or VP.
+Only scheduling asks this: delivery and retries never check the slot, so
+a post already scheduled at that time still goes out. Regression:
+`telegram-managed-post-retry-slot.postgres.integration.spec.ts` (task 9997).
 
 Checks of an UNKNOWN outcome age out (`managed-post-unknown-check.ts`), counted
 from the start of the unresolved send: every 5 minutes for 30 minutes, hourly up

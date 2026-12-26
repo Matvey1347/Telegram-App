@@ -51,7 +51,7 @@ describe("CrmInbox in the v2 design", () => {
     vi.clearAllMocks();
     vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([]);
     vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 534, archived: 9, unread: 21,
-      statuses: { UNCLASSIFIED: 178, INTERESTED: 2, CLOSED: 1, HUMAN_REVIEW: 0, NO_REPLY: 319, SCHEDULED: 7, VIP: 15, VP: 12 }, tags: [] });
+      statuses: { UNCLASSIFIED: 178, INTERESTED: 2, CLOSED: 1, HUMAN_REVIEW: 0, NO_REPLY: 319, SCHEDULED: 7, VIP: 15, VP: 12, LEADS: 0 }, tags: [] });
     vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [chat("a", "Anna")], nextCursor: "next", hasMore: true });
   });
 
@@ -79,6 +79,13 @@ describe("CrmInbox in the v2 design", () => {
     expect(screen.queryByRole("button", { name: "Изменить" })).toBeNull();
     expect(screen.getByRole("button", { name: "Изм." })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Сохранённые сообщения" })).toBeInTheDocument();
+  });
+
+  it("has no Preview in the menu of a chat", async () => {
+    mount();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /Anna/ }));
+    expect(await screen.findByRole("menuitem", { name: "Отметить прочитанным" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Предпросмотр" })).toBeNull();
   });
 
   it("switches the list with a folder and searches across every status", async () => {

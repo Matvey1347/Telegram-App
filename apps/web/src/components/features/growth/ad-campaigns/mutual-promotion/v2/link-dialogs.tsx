@@ -59,7 +59,7 @@ export function LinkCreateDialog({ queue, title, onCreated, onClose }: {
     headerAction={queue.length > 1 ? <span className="nx-count ml-auto">{index + 1} {say("из", "of")} {queue.length}</span> : undefined}>
     <p className={styles.hint}>{channelName(item.channel.title)}</p>
     <TelegramInviteLinkCreateInline key={item.key} channelId={item.channel.id} initialTitle={title(item.key)} open
-      onOpenChange={() => undefined} onPendingChange={setPending} onCreated={(link) => {
+      onOpenChange={() => undefined} onCancel={onClose} onPendingChange={setPending} onCreated={(link) => {
         onCreated(item.key, link);
         setPending(false);
         if (index + 1 < queue.length) setIndex(index + 1);
