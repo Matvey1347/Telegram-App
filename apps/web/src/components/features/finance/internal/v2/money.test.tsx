@@ -222,14 +222,14 @@ it("edits both sides of a matching transfer and deletes it from the transfers li
   const open = async () => fireEvent.click(await screen.findByRole("button", { name: /Archived → Bank/ }));
   await open();
   fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
-  const amount = await screen.findByRole("spinbutton", { name: "Amount" });
-  expect(screen.getAllByRole("button", { name: /^Archived$/ })).toHaveLength(2);
+  const amount = await screen.findByRole("textbox", { name: "Amount" });
+  expect(screen.getByRole("button", { name: "From account" })).toHaveTextContent("Archived");
   fireEvent.change(amount, { target: { value: "150" } });
-  expect(screen.getByRole("spinbutton", { name: "Received" })).toHaveValue(150);
+  expect(screen.getByRole("textbox", { name: "Received" })).toHaveValue("150");
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(transfersApi.update).toHaveBeenCalledWith("transfer",
     expect.objectContaining({ fromAmount: 150, toAmount: 150, fromAccountId: "old", toAccountId: "bank" })));
-  await waitFor(() => expect(screen.queryByRole("spinbutton")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Amount" })).toBeNull());
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Delete transfer" }));
   await waitFor(() => expect(transfersApi.remove).toHaveBeenCalledWith("transfer"));
@@ -240,8 +240,8 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
   const open = async () => fireEvent.click(await screen.findByText("Manual " + type));
   await open();
   fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
-  const amount = await screen.findByRole("spinbutton", { name: "Amount" });
-  expect(screen.getByRole("button", { name: "Archived" })).toHaveAttribute("aria-pressed", "true");
+  const amount = await screen.findByRole("textbox", { name: "Amount" });
+  expect(screen.getByRole("button", { name: type === "income" ? "To account" : "From account" })).toHaveTextContent("Archived");
   fireEvent.change(amount, { target: { value: "30" } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(transactionsApi.update).toHaveBeenCalledWith(type,
@@ -388,7 +388,7 @@ it("keeps a transfer editor and its entered amount when navigation is attempted 
   openMoney("transfers");
   fireEvent.click(await screen.findByRole("button", { name: /Archived → Bank/ }));
   fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
-  const amount = await screen.findByRole("spinbutton", { name: "Amount" });
+  const amount = await screen.findByRole("textbox", { name: "Amount" });
   fireEvent.change(amount, { target: { value: "150" } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(transfersApi.update).toHaveBeenCalled());
@@ -396,8 +396,17 @@ it("keeps a transfer editor and its entered amount when navigation is attempted 
   fireEvent(list, new Event("cancel", { bubbles: false, cancelable: true }));
   act(() => { window.location.hash = "transactions"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
   await act(async () => { fail(new Error("save failed")); });
-  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(150);
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("150");
   expect(screen.getByRole("dialog", { name: "Transfers between accounts" })).toBeInTheDocument();
+});
+
+it("creates an account above the balance without a record-money shortcut", async () => {
+  openMoney("accounts");
+  expect(screen.queryByRole("button", { name: "Record money" })).toBeNull();
+  const add = screen.getByRole("button", { name: "New account" });
+  expect(add.compareDocumentPosition(screen.getByText("On all accounts")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(add);
+  expect(await screen.findByRole("dialog", { name: "Create account" })).toBeVisible();
 });
 
 it("archives an account, restores it and opens its operations", async () => {

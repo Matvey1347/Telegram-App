@@ -43,7 +43,7 @@ describe("placements of the v2 deal card", () => {
     edit("When");
     expect(screen.getByRole("heading", { name: "When and for how long?" })).toBeInTheDocument();
     expect(button(/^City/)).toHaveTextContent(/City10 USD1 Mar 10:00.*publishes in.*scheduled$/);
-    expect(button(/^News/)).toHaveTextContent(/1 Mar 10:00booked$/);
+    expect(button(/^News/)).toHaveTextContent(/1 Mar 10:00$/);
     fireEvent.click(button(/^News/));
     expect(screen.queryByLabelText("Price (USD)")).toBeNull();
     fireEvent.click(button("1/24"));

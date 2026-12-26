@@ -9,13 +9,15 @@ export async function valueCurrentMoney(
   workspaceId: string,
   target: string,
   amounts: DisplayMoney[],
+  ratePolicy?: 'refresh',
 ): Promise<DisplayMoney[]> {
   const foreign = [...new Set(amounts.filter(({ amount, currency }) =>
     currency !== target && !new Prisma.Decimal(amount).isZero(),
   ).map(({ currency }) => currency))];
   const rates = new Map<string, number | null>();
   if (foreign.length) {
-    const source = await conversion.prepareRateSource(workspaceId, undefined, { refreshMissing: false });
+    const source = await conversion.prepareRateSource(workspaceId, undefined,
+      ratePolicy === 'refresh' ? { currentBatch: { from: foreign, to: target } } : { refreshMissing: false });
     await Promise.all(foreign.map(async (currency) => rates.set(currency, await source.getRate(currency, target))));
   }
   return amounts.map(({ amount, currency }) => {

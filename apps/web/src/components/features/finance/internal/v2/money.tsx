@@ -2,7 +2,7 @@ import { Direction } from "./direction";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MoreVertical, Plus } from "lucide-react";
 import { SectionTabs } from "@/components/layout/v2/section-tabs";
-import { Button, PageHeader } from "@/components/ui/v2/primitives";
+import { AddButton, Button, PageHeader } from "@/components/ui/v2/primitives";
 import { useI18n } from "@/providers/i18n-provider";
 import type { Account } from "@/lib/api";
 import type { FinanceOverview, InternalFinanceOverviewProps } from "../internal-finance-overview";
@@ -80,9 +80,12 @@ export function Money({ model, saleWindow }: { model: FinanceOverview } & Intern
   return <div className={styles.page}>
     <PageHeader title={title} action={ledger && <button type="button" className="nx-more grid place-items-center" aria-haspopup="dialog"
       aria-label={t("money.more")} onClick={() => setOpened("more")}><MoreVertical size={20} /></button>} />
-    <SectionTabs label={title} tabs={TABS.map((id, i) => ({ id, label: names[i], active: id === tab, onSelect: () => switchTo(id) }))} />
+    <SectionTabs label={title}
+      action={tab === "accounts" && model.accountScope !== "archived" &&
+        <AddButton label={t("money.createAccount")} onClick={() => setEditor({ kind: "account" })} />}
+      tabs={TABS.map((id, i) => ({ id, label: names[i], active: id === tab, onSelect: () => switchTo(id) }))} />
     {tab === "accounts" && <BalanceHero scope={model.accountScope} />}
-    {tab !== "categories" && <Button className="w-full !min-h-[50px] !font-semibold" onClick={() => setOpened("cash")}><Plus size={20} />{record}</Button>}
+    {ledger && <Button className="w-full !min-h-[50px] !font-semibold" onClick={() => setOpened("cash")}><Plus size={20} />{record}</Button>}
     {ledger ? <Ledger model={model} saleWindow={saleWindow} /> : tab === "categories" ? <Categories model={model} /> :
       <Accounts model={model} onOperations={openAccount} />}
     {opened === "cash" && <Window title={record} onClose={close}>
