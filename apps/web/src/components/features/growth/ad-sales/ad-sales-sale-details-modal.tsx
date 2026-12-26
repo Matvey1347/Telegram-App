@@ -277,7 +277,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         })),
     );
     setInitializedSaleId(sourceSale.id);
-  }, [sourceSale, sourceTimezone, resets]);
+  }, [sourceSale, sourceTimezone, resets, v2]);
   if (initializedSaleId !== sourceSale.id) {
     return v2 ? <DealCardLoading onClose={props.onClose} /> : (
       <Modal open={props.open} onClose={props.onClose} title={t("dealCard.title")} size="xl">
