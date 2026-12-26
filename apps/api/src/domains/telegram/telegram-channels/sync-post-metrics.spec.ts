@@ -239,31 +239,52 @@ describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
 
   it('saves post metrics when the media storage deadline expires', async () => {
     const controller = new AbortController();
-    const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    const timeout = jest
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(controller.signal);
     try {
       prisma.telegramPost.findMany.mockResolvedValueOnce([]);
       prisma.telegramPost.create.mockResolvedValueOnce({ id: 'post-timeout' });
       mtprotoClient.downloadChannelMessagesMedia.mockResolvedValueOnce([
-        { messageId: '102', buffer: Buffer.from('photo'), mimeType: 'image/jpeg' },
+        {
+          messageId: '102',
+          buffer: Buffer.from('photo'),
+          mimeType: 'image/jpeg',
+        },
       ]);
-      const upload = jest.fn(async (_items, signal: AbortSignal) => {
+      const upload = jest.fn((_items, signal: AbortSignal) => {
         expect(signal).toBe(controller.signal);
         controller.abort();
-        throw new Error('timeout');
+        return Promise.reject(new Error('timeout'));
       });
       service['objectStorage'] = { persistImmutableMedia: upload };
       service['recalculateDailyStatsFromPosts'] = jest.fn();
-      await service.persistPostMetrics('workspace-1', 'channel-1', [{
-        telegramMessageId: '102', postDate: new Date('2026-08-12T10:00:00Z'),
-        hasMedia: true, viewsCount: 10, reactions: [], rawMessage: {},
-      }], undefined, undefined, {
-        credentials: { apiId: '1', apiHash: 'hash', session: 'session' },
-        channel: { username: 'channel', telegramChatId: null },
-      });
+      await service.persistPostMetrics(
+        'workspace-1',
+        'channel-1',
+        [
+          {
+            telegramMessageId: '102',
+            postDate: new Date('2026-08-12T10:00:00Z'),
+            hasMedia: true,
+            viewsCount: 10,
+            reactions: [],
+            rawMessage: {},
+          },
+        ],
+        undefined,
+        undefined,
+        {
+          credentials: { apiId: '1', apiHash: 'hash', session: 'session' },
+          channel: { username: 'channel', telegramChatId: null },
+        },
+      );
       expect(upload).toHaveBeenCalledTimes(1);
-      expect(prisma.telegramPost.create).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({ viewsCount: 10, imageUrls: [] }),
-      }));
+      expect(prisma.telegramPost.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ viewsCount: 10, imageUrls: [] }),
+        }),
+      );
     } finally {
       timeout.mockRestore();
     }

@@ -116,16 +116,25 @@ it('imports a scheduled photo with its media and cancels exactly that message', 
   expect(imported.imageUrls).toEqual(['https://cdn.test/own']);
 
   // A later unavailable media read must not replace the imported image.
-  prisma.telegramManagedPost.findMany.mockResolvedValueOnce([imported] as never);
-  const mediaRead = jest.spyOn(mtproto, 'downloadChannelMessagesMedia').mockResolvedValue([]);
+  prisma.telegramManagedPost.findMany.mockResolvedValueOnce([
+    imported,
+  ] as never);
+  const mediaRead = jest
+    .spyOn(mtproto, 'downloadChannelMessagesMedia')
+    .mockResolvedValue([]);
   await service.syncRemoteScheduledManagedPosts({
-    workspaceId: 'ws', channelId: 'channel', channel,
-    assignedMemberId: 'member', account: { id: 'account' } as never,
+    workspaceId: 'ws',
+    channelId: 'channel',
+    channel,
+    assignedMemberId: 'member',
+    account: { id: 'account' } as never,
   });
   expect(mediaRead).not.toHaveBeenCalled();
   for (const [write] of prisma.telegramManagedPost.update.mock.calls) {
-    expect((write as { data?: { imageUrls?: string[] } }).data?.imageUrls ?? imported.imageUrls)
-      .toEqual(['https://cdn.test/own']);
+    expect(
+      (write as { data?: { imageUrls?: string[] } }).data?.imageUrls ??
+        imported.imageUrls,
+    ).toEqual(['https://cdn.test/own']);
   }
 
   await cancelNativeManagedPost(

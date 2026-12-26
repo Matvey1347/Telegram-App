@@ -438,7 +438,7 @@ export class TelegramMtprotoChannelHistory {
                   )) as { messages?: unknown[] }
                 ).messages ?? [])
               : ((await client.getMessages(entity, { ids })) as any[]);
-          } catch (error) {
+          } catch {
             ensureActive();
             this.context.logger.warn(
               `Telegram media message batch unavailable: count=${chunk.length}`,
@@ -461,7 +461,7 @@ export class TelegramMtprotoChannelHistory {
                 120_000,
                 'Telegram media download',
               );
-            } catch (error) {
+            } catch {
               ensureActive();
               this.context.logger.warn(
                 `Telegram media unavailable for message=${messageId}`,
