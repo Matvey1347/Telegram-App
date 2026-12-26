@@ -17,13 +17,16 @@ import { requestHandoffs } from "./coordinator-handoff.mjs";
 import { overBudget } from "./token-budget.mjs";
 import { collect, readConfig } from "./usage-collect.mjs";
 import { weeklyPace } from "./limits-policy.mjs";
+import { LIMITS as LOAD } from "./load-guard.mjs";
 import { join } from "node:path";
 
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
 const STAGE1_RESERVE_MAX = 12; // fewer ready stage-1 builds than this: stages 2+ may use the free slots
-export const LIMITS = { total: 36, verify: 14, finish: 8, groshlyMin: 2, cooldownMs: 60 * 60_000, maxLoad: 24, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: 12 };
+// Owner 2026-12-26: the laptop (M4 Pro, 24 GB) must stay usable, so at most 12 live threads and
+// nobody starts while load-guard.mjs calls the Mac busy (same thresholds, one source).
+export const LIMITS = { total: 12, verify: 4, finish: 6, groshlyMin: 2, cooldownMs: 60 * 60_000, maxLoad: LOAD.busyLoad, maxAttempts: 3, exhaustedRetryMs: 12 * 3600_000, minFreeMemPct: LOAD.busyFreeMemPct };
 // Owner (2026-12-15): spend the fresh Claude weekly limit too. Every second
 // non-critical launch prefers Claude (Sonnet, the cheap model); the rest and all
 // critical work keep the Codex-first routing.
