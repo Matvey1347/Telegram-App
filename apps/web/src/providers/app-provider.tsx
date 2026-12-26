@@ -15,6 +15,8 @@ import { TelegramSystemBotImportConflictProvider } from "./telegram-system-bot-i
 import { ToastProvider, useAppToast } from "./toast-provider";
 import { BackgroundModalProvider } from "./background-modal-provider";
 import { WorkspaceJobsProvider } from "./workspace-jobs-provider";
+import { isAuthPath } from "@/lib/features/identity/auth";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 
 function BackgroundModalNotifications({ children }: PropsWithChildren) {
   const { pushToast } = useAppToast();
@@ -28,9 +30,20 @@ export function AppProvider({
   children,
   initialLocale = "en",
   initialAppearance,
-}: PropsWithChildren<{ initialLocale?: AppLocale; initialAppearance?: Appearance }>) {
+  initialNewDesign,
+}: PropsWithChildren<{ initialLocale?: AppLocale; initialAppearance?: Appearance; initialNewDesign?: boolean }>) {
+  const isAuthRoute = isAuthPath(useAppPathname() || "/");
+  const routeContent = (
+    <ClientErrorReporter>
+      <ProtectedRoute>
+        {isAuthRoute ? children : (
+          <NotificationNavigationCoordinator>{children}</NotificationNavigationCoordinator>
+        )}
+      </ProtectedRoute>
+    </ClientErrorReporter>
+  );
   return (
-    <AppearanceProvider initialAppearance={initialAppearance}>
+    <AppearanceProvider initialAppearance={initialAppearance} initialNewDesign={initialNewDesign}>
     <I18nProvider initialLocale={initialLocale}>
       <QueryProvider>
         <NotificationServiceWorkerProvider>
@@ -38,23 +51,18 @@ export function AppProvider({
             <TelegramSystemBotImportConflictProvider>
               <WorkspaceJobsProvider>
                 <BackgroundModalNotifications>
-                <Suspense
-                  fallback={
-                    <ClientErrorReporter>
-                      <ProtectedRoute>{children}</ProtectedRoute>
-                    </ClientErrorReporter>
-                  }
-                >
-                  <TabIdentityProvider>
-                    <ClientErrorReporter>
-                        <ProtectedRoute>
-                          <NotificationNavigationCoordinator>
-                            {children}
-                          </NotificationNavigationCoordinator>
-                        </ProtectedRoute>
-                    </ClientErrorReporter>
-                  </TabIdentityProvider>
-                </Suspense>
+                {isAuthRoute ? (
+                  <>
+                    <Suspense fallback={null}>
+                      <TabIdentityProvider>{null}</TabIdentityProvider>
+                    </Suspense>
+                    {routeContent}
+                  </>
+                ) : (
+                  <Suspense fallback={null}>
+                    <TabIdentityProvider>{routeContent}</TabIdentityProvider>
+                  </Suspense>
+                )}
                 </BackgroundModalNotifications>
               </WorkspaceJobsProvider>
             </TelegramSystemBotImportConflictProvider>

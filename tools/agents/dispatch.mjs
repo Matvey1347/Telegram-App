@@ -5,14 +5,18 @@
 // build (queued with all dependencies met) and a reserved Groshly lane.
 // One task never gets two threads or PRs: a task with an open PR or a live
 // thread is only continued by a single finish run. A launch counts only when
-// delegate.mjs reports a started thread; repeated attempts back off
-// exponentially.
+// delegate.mjs reports a started thread; repeated attempts and failed starts
+// back off exponentially. State is saved after every launch.
 // Usage: dispatch.mjs [--once|--watch] [--dry-run]
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { BUDGET, STOP_MESSAGE, staleThreads } from "./thread-budget.mjs";
-import { withoutCaller } from "./coordinator-context.mjs";
+import { coordinatorContext, withoutCaller } from "./coordinator-context.mjs";
+import { requestHandoffs } from "./coordinator-handoff.mjs";
+import { overBudget } from "./token-budget.mjs";
+import { collect, readConfig } from "./usage-collect.mjs";
+import { weeklyPace } from "./limits-policy.mjs";
 import { join } from "node:path";
 
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
@@ -29,6 +33,7 @@ export const LIMITS = { total: 36, verify: 14, finish: 8, groshlyMin: 2, cooldow
 // mentions these words in a third of all tasks) and trivial tasks go to the
 // cheapest tier. Sol is never chosen here; the router keeps it as last resort.
 export const isCritical = (task) => /публикац|расписан|финанс|миграц|деньг/i.test(task.title ?? "");
+export const criticalArgs = (task) => isCritical(task) ? ["--critical"] : [];
 // Owner 2026-12-15 (ENGINEERING_RULES.md#acceptance-local-first): prod acceptance
 // only for these classes; everything else closes after local acceptance and a smoke check.
 export const needsProdAcceptance = (task) =>
@@ -44,14 +49,15 @@ export const tierFor = (lane, task, critical = isCritical(task), attempts = 0) =
 // Codex (stronger tier, see tierFor), the second retry goes to Claude.
 // Owner 2026-12-22: the Claude weekly limit is doubled and resets by 25.12, so use it up first.
 export const CLAUDE_BURN_UNTIL = Date.parse("2026-12-25T00:00:00Z");
-export const preferFor = (index, critical, attempts = 0, now = Date.now()) => (now < CLAUDE_BURN_UNTIL || attempts >= 2 || (attempts === 0 && !critical && index % 4 === 0) ? ["--prefer", "claude"] : []);
+export const preferFor = (index, critical, attempts = 0, now = Date.now(), pace = null) =>
+  ((!critical && pace && pace.usedPct < pace.allowedPct - pace.slackPct) || now < CLAUDE_BURN_UNTIL || attempts >= 2 || (attempts === 0 && !critical && index % 4 === 0) ? ["--prefer", "claude"] : []);
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
   finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново и не открывай второй PR: найди, что сделано, доведи открытый PR до зелёного CI и мержа. Если открытых PR по задаче несколько, оставь один с наибольшим прогрессом, остальные закрой со ссылкой на него. Если открытых PR нет, но критерии приёмки не закрыты (в tasks/ и ROADMAP остались срезы), НЕ завершайся с отчётом «остались срезы»: возьми следующий непокрытый срез (ветка от свежего main, TDD, один PR до ~300 строк), доведи до зелёного CI и слияния; повторяй срез за срезом, пока критерии не выполнены, и тогда ставь status: accepting (дымовую проверку после деплоя делает проверяющий и закрывает как done; прод-приёмка по сценарию только для классов из ENGINEERING_RULES.md#acceptance-local-first). Заканчивать без PR можно только если нужен ответ владельца, и тогда назови вопрос одной строкой.",
   verify: "Ты только проверяющий: код не правь. Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).",
 };
-const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций: слоты UTC :10 в 07, 08, 10, 11, 15, 16, 18, свободно с xx:40 до следующего слота минус 30 минут; проверь select now() и не вливай в окне, жди), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status только в своём файле tasks/ (docs/ROADMAP.md не трогай). Проверки на проде Nexeloq делай ТОЛЬКО в workspace Test под пользователем Test Agent из .env.users (читай значения внутри процесса, не печатай, не передавай в argv); в рабочий workspace Business никаких тестовых записей. В Test подключены каналы «Test Hi Bot» и «Test 2», MTProto @tgManage770 и группа уведомлений «Test Nexeloq Group». Groshly: только тестовый админ из .env.users, никогда личный Groshly владельца. Все созданные данные помечай маркером ZZ-<задача>-<дата>, записывай ID, сразу после проверки удаляй через приложение и убеждайся, что их нет. Если создал что-то в Business, сразу удали и сообщи ID. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа. Статус после мержа: всегда accepting, никогда сразу done: done ставит проверяющий после дымовой проверки прода (обычные задачи) или после полной прод-приёмки (классы из ENGINEERING_RULES.md#acceptance-local-first: публикация и планирование, Telegram-интеграции, миграции с данными, деньги, деплой и инфраструктура, а также задачи, чей сценарий локально не воспроизводится).`;
+const COMMON = `Ты исполнитель. Тяжёлые проверки (tsc, jest, vitest, сборки) запускай только через \`~/.config/nexeloq-agents/heavy.sh <команда>\`, тесты — не больше 2 воркеров (\`--maxWorkers=2\`): Mac общий. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (прямо перед мержем запусти \`node tools/agents/merge-window.mjs\`: вливай только при коде 0; при 1 жди названного времени и проверь снова; при 2 проверка не удалась: не вливай, повтори, а если не проходит, напиши причину в отчёте; правило и исключение: ENGINEERING_RULES.md, Development workflow), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status только в своём файле tasks/ (docs/ROADMAP.md не трогай). Проверки на проде Nexeloq делай ТОЛЬКО в workspace Test под пользователем Test Agent из .env.users (читай значения внутри процесса, не печатай, не передавай в argv); в рабочий workspace Business никаких тестовых записей. В Test подключены каналы «Test Hi Bot» и «Test 2», MTProto @tgManage770 и группа уведомлений «Test Nexeloq Group». Groshly: только тестовый админ из .env.users, никогда личный Groshly владельца. Все созданные данные помечай маркером ZZ-<задача>-<дата>, записывай ID, сразу после проверки удаляй через приложение и убеждайся, что их нет. Если создал что-то в Business, сразу удали и сообщи ID. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа. Статус после мержа: всегда accepting, никогда сразу done: done ставит проверяющий после дымовой проверки прода (обычные задачи) или после полной прод-приёмки (классы из ENGINEERING_RULES.md#acceptance-local-first: публикация и планирование, Telegram-интеграции, миграции с данными, деньги, деплой и инфраструктура, а также задачи, чей сценарий локально не воспроизводится).`;
 
 // Task id of an open PR: head r<id>-*, v<id>-*, task-<id>-* (optionally under
 // a prefix such as t3/), or a title starting with R<id>/V<id>.
@@ -69,24 +75,30 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   if (freeMemPct < limits.minFreeMemPct) return { launch: [], reason: "memory" };
   const live = threads.filter((t) => LIVE.includes(t.status) && !t.settled);
   const liveIds = new Set(live.map((t) => TITLE_ID.exec(t.title)?.[1]).filter(Boolean).map(Number));
-  const prIds = new Set(prs.map(prTaskId).filter(Boolean));
+  // A draft never holds an accepting task: its code is merged, so the draft is other work under its number.
+  const accepting = new Set(tasks.filter((t) => t.status === "accepting").map((t) => t.id));
+  const prIds = new Set(prs.filter((pr) => !(pr.draft && accepting.has(prTaskId(pr)))).map(prTaskId).filter(Boolean));
   const last = (id) => Math.max(...["build", "finish", "verify"].map((l) => state[`${l}:${id}`] ?? 0));
   const tries = (id) => Math.max(last(id) ? 1 : 0, ["build", "finish", "verify"].reduce((n, l) => n + (state[`n:${l}:${id}`] ?? 0), 0));
   // A task out of attempts rests for exhaustedRetryMs and then gets a fresh try, so one bad
   // stretch (broken executor, blocked preflight) cannot freeze it forever.
   const resting = (at, n) => now - at < backoffMs(n, limits) || (n >= limits.maxAttempts && now - at < limits.exhaustedRetryMs);
   const cool = (id) => resting(last(id), tries(id));
+  // A launch that did not start uses up no attempt but waits the same way (at
+  // most exhaustedRetryMs), or it would repeat on every pass (9981).
+  const failing = (lane, id) => now - (state[`fail:${lane}:${id}`] ?? -Infinity) <
+    Math.min(backoffMs(state[`nf:${lane}:${id}`] ?? 1, limits), limits.exhaustedRetryMs);
   // Verification counts only its own attempts: build and finish runs must not park a
   // task that has just reached accepting.
-  const verifyFree = (t) => !liveIds.has(t.id) &&
+  const verifyFree = (t) => !liveIds.has(t.id) && !failing("verify", t.id) &&
     !resting(state[`verify:${t.id}`] ?? 0, state[`n:verify:${t.id}`] ?? (state[`verify:${t.id}`] ? 1 : 0));
   const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
-  const free = (t) => !liveIds.has(t.id) && !cool(t.id);
+  const free = (lane, t) => !liveIds.has(t.id) && !cool(t.id) && !failing(lane, t.id);
   const open = (t) => prIds.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
   const lanes = {
     verify: tasks.filter((t) => t.status === "accepting" && !prIds.has(t.id) && verifyFree(t)),
-    finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free(t)),
-    build: tasks.filter((t) => t.status === "queued" && !prIds.has(t.id) && (t.depends ?? []).every((d) => okIds.has(d)) && free(t)),
+    finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free("finish", t)),
+    build: tasks.filter((t) => t.status === "queued" && !prIds.has(t.id) && (t.depends ?? []).every((d) => okIds.has(d)) && free("build", t)),
   };
   // Stage order: "fix what is broken" (1) first; later stages only start when no stage-1 task is ready.
   for (const lane of ["finish", "build"]) lanes[lane].sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9) || (a.order ?? 0) - (b.order ?? 0));
@@ -127,6 +139,33 @@ function sh(cmd, args, opts = {}) {
   return execFileSync(cmd === "node" ? process.execPath : cmd, args, { env, encoding: "utf8", maxBuffer: 64 << 20, ...opts });
 }
 
+// What delegate.mjs prints to stderr before the real failure, if there is one.
+// Whole known lines only: an error that merely mentions such a phrase stays.
+const NOTICE = new RegExp([/^over budget #\d+ /, /^tasks not read \(.*\); budget flags skipped$/, /^tasks: skipped \S+\.md: /,
+  /^tasks: \S+ not found, using /, /^Quota collection failed; using last saved/, /^starting on \S+ \S+ \(/, /^ {2}\S+ not used: /,
+  /^ {2}\S+: weekly quota unknown; provider will check availability$/, /^ {2}Claude: недельный темп /, /^ {2}.+, trying the next model$/].map((r) => r.source).join("|"));
+const SECRET_FIELD = /((?:token|secret|password|passwd|api[_-]?key|authorization|credential|cookie)s?["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"?|'[^']*'?|(?:(?:Bearer|Basic)\s+)?[^\s"',;&}]+)/gi;
+const oneLine = (text) => String(text)
+  .replace(/(:\/\/)[^\s/@]+@/g, "$1[redacted]@").replace(/(:\/\/[^\s?#"']+[?#])[^\s"']+/g, "$1[redacted]").replace(SECRET_FIELD, "$1[redacted]")
+  .replace(/\b(Bearer\s+|gh[a-z]_|github_pat_|sk-|eyJ)[\w.-]{8,}/gi, "[redacted]")
+  .replace(/\s+/g, " ").trim().slice(0, 300);
+
+// The provider's error is in the JSON on stdout; other failures are the error
+// line, or else the last line, of stderr once the notices are dropped.
+function failureReason(e) {
+  try {
+    const { error } = JSON.parse(/\{[\s\S]*\}/.exec(e.stdout ?? "")[0]);
+    if (error) return oneLine(error.message ?? error);
+  } catch {}
+  const lines = String(e.stderr ?? "").split("\n").filter((l) => l.trim() && !NOTICE.test(l));
+  const line = lines.find((l) => /^\w*Error\b/.test(l)) ?? lines.at(-1);
+  if (line) return oneLine(line);
+  if (e.status == null) return oneLine(e.message);
+  // Only notices were printed: the last one may still explain the exit.
+  const last = String(e.stderr ?? "").split("\n").filter((l) => l.trim() && !/^over budget #/.test(l) && !/^ {2}Claude: недельный темп /.test(l)).at(-1);
+  return oneLine(`delegate exit code ${e.status}${last ? `: ${last}` : ", no error text"}`);
+}
+
 // delegate.mjs prints the started thread as JSON on stdout and exits 75 when
 // every provider is out of usage; anything else did not start a thread.
 export function launchOutcome(run) {
@@ -137,7 +176,58 @@ export function launchOutcome(run) {
     return parsed.threadId && !parsed.error ? { started: true, threadId: parsed.threadId } : { started: false, reason: "no-thread" };
   } catch (e) {
     if (e.status === 75) return { started: false, reason: "limits" };
-    return { started: false, reason: String(e.stderr || e.message).trim().slice(0, 200) };
+    if (e.status === 76) return { started: false, reason: "pace" };
+    return { started: false, reason: failureReason(e) };
+  }
+}
+
+// Written aside and renamed: a pass killed mid-write must not lose the file.
+export function saveState(file, state) {
+  writeFileSync(`${file}.tmp`, JSON.stringify(state));
+  renameSync(`${file}.tmp`, file);
+}
+
+// Starts the planned launches one by one and saves the state after each, so a
+// restart in the middle of a pass keeps every attempt and pause.
+export function launchAll({ launch, state, start, save, now = Date.now, warn = console.error }) {
+  const planned = [];
+  const started = [];
+  for (const [index, { lane, task }] of launch.entries()) {
+    const entry = `${lane}:${task.id}`;
+    planned.push(entry);
+    let outcome;
+    try { outcome = start({ lane, task, index, attempts: state[`n:${entry}`] ?? 0 }); } catch (e) { outcome = { started: false, reason: oneLine(e.message) }; }
+    if (!outcome.started) warn(`${new Date(now()).toISOString()} launch ${entry} not started: ${outcome.reason}`);
+    if (outcome.reason === "limits") return { planned, started, reason: "limits" };
+    if (outcome.reason === "pace") continue;
+    if (outcome.started) {
+      state[entry] = now();
+      state[`n:${entry}`] = (state[`n:${entry}`] ?? 0) + 1;
+      delete state[`fail:${entry}`];
+      delete state[`nf:${entry}`];
+      started.push(entry);
+    } else {
+      state[`fail:${entry}`] = now();
+      state[`nf:${entry}`] = (state[`nf:${entry}`] ?? 0) + 1;
+    }
+    save(state);
+  }
+  return { planned, started, reason: "ok" };
+}
+
+// Spend from every transcript, read once per pass and handed to each launch;
+// budget warnings about other tasks are printed here, once. Without it a
+// launch reads everything itself, as a manual one does.
+function passUsage(tasks) {
+  try {
+    const usage = collect({ tasks });
+    const file = join(STATE_DIR, "dispatch-usage.json");
+    writeFileSync(file, JSON.stringify(usage), { mode: 0o600 });
+    for (const flag of overBudget(tasks, usage.perTask)) console.error(`over budget #${flag.id} ${flag.title}: ${flag.reason}`);
+    return { args: ["--usage-base", file], usage };
+  } catch (e) {
+    console.error(`usage not read for the pass: ${oneLine(e.message)}`);
+    return { args: [], usage: null };
   }
 }
 
@@ -159,7 +249,7 @@ async function openPullRequests(get) {
   const all = [];
   for (let page = 1; page <= 5; page++) {
     const body = await get(`/pulls?state=open&per_page=100&page=${page}`);
-    all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, title: p.title })));
+    all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, title: p.title, draft: p.draft })));
     if (body.length < 100) break;
   }
   return all;
@@ -225,6 +315,11 @@ async function tickUnlocked({ dryRun = false } = {}) {
   // A stopped thread stays live until it settles, so its task is not relaunched meanwhile.
   let stopped = [];
   try { stopped = await enforceBudget(github(), raw, state, dryRun); } catch (e) { console.error(`budget: ${String(e.message).slice(0, 120)}`); }
+  if (stopped.length && !dryRun) saveState(STATE, state);
+  // A coordinator thread over the context limit is told to move to a new thread (#9874).
+  const handoffs = requestHandoffs({ threads: raw, state, dryRun, save: (s) => saveState(STATE, s),
+    overLimit: () => coordinatorContext({ projectsDir: join(homedir(), ".claude", "projects") }).over,
+    send: (id, text) => sh("t3", ["thread", "send", id, text]) });
   const threads = raw
     .map((t) => ({ title: t.title, status: t.status, settled: Boolean(t.settledAt) }));
   let prs;
@@ -234,29 +329,25 @@ async function tickUnlocked({ dryRun = false } = {}) {
   }
   const verdict = plan({ tasks, threads, prs, state, load: loadavg()[0], freeMemPct: freeMemPct() });
   const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
-  const log = [];
-  const started = [];
-  let reason = verdict.reason;
-  for (const [index, { lane, task }] of verdict.launch.entries()) {
-    const entry = `${lane}:${task.id}`;
-    log.push(entry);
-    if (dryRun) continue;
-    const dir = join(STATE_DIR, "briefs");
-    mkdirSync(dir, { recursive: true });
-    const file = join(dir, `${lane}-${task.id}.md`);
-    writeFileSync(file, brief(lane, task, sha, state[`n:${entry}`] ?? 0));
+  const pass = !dryRun && verdict.launch.length ? passUsage(tasks) : { args: [], usage: null };
+  const pace = weeklyPace(readConfig().accounts?.claude?.pace, pass.usage?.accounts?.find(a => a.id === "claude"));
+  const briefs = join(STATE_DIR, "briefs");
+  const start = ({ lane, task, index, attempts }) => {
+    mkdirSync(briefs, { recursive: true });
+    const file = join(briefs, `${lane}-${task.id}.md`);
+    writeFileSync(file, brief(lane, task, sha, attempts));
     const critical = isCritical(task);
-    const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical, state[`n:${entry}`] ?? 0),
-      ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical, state[`n:${entry}`] ?? 0),
+    const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical, attempts),
+      ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...criticalArgs(task), ...preferFor(index, critical, attempts, Date.now(), pace),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
-      "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file];
-    const outcome = launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));
-    if (outcome.started) { state[entry] = Date.now(); state[`n:${entry}`] = (state[`n:${entry}`] ?? 0) + 1; started.push(entry); }
-    else console.error(`launch ${entry} not started: ${outcome.reason}`);
-    if (outcome.reason === "limits") { reason = "limits"; break; }
-  }
-  if (!dryRun) writeFileSync(STATE, JSON.stringify(state));
-  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, planned: log, launched: dryRun ? log : started }));
+      "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file, ...pass.args];
+    return launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));
+  };
+  const all = verdict.launch.map(({ lane, task }) => `${lane}:${task.id}`);
+  const outcome = dryRun ? { planned: all, started: all, reason: verdict.reason }
+    : launchAll({ launch: verdict.launch, state, start, save: (s) => saveState(STATE, s) });
+  const reason = verdict.launch.length ? outcome.reason : verdict.reason;
+  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, handoffs, planned: outcome.planned, launched: outcome.started }));
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {

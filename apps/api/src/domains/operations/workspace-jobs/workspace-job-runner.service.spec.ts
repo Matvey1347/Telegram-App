@@ -90,6 +90,7 @@ function jobTable() {
         _min: {
           nextAttemptAt: earliest(hit(where), 'nextAttemptAt'),
           leaseUntil: earliest(hit(where), 'leaseUntil'),
+          deadlineAt: earliest(hit(where), 'deadlineAt'),
         },
       })),
     ),
@@ -198,7 +199,7 @@ describe('WorkspaceJobRunner', () => {
     jest.restoreAllMocks();
   });
 
-  it('does nothing while idle: no query without kinds, no timer without jobs', async () => {
+  it('does nothing without kinds and checks briefly after startup when idle', async () => {
     const table = jobTable();
     startProcess(table).onApplicationBootstrap();
     await settle();
@@ -209,7 +210,7 @@ describe('WorkspaceJobRunner', () => {
 
     expect(table.workspaceJob.findFirst).toHaveBeenCalledTimes(1);
     expect(table.workspaceJob.aggregate).toHaveBeenCalledTimes(1);
-    expect(jest.getTimerCount()).toBe(0);
+    expect(jest.getTimerCount()).toBe(1);
   });
 
   it('runs an admitted job to its outcome and falls idle again', async () => {
@@ -361,6 +362,73 @@ describe('WorkspaceJobRunner', () => {
     expect(table.rows.every((row) => row.status === 'SUCCEEDED')).toBe(true);
   });
 
+  it('keeps one more place for a job whose post is due soon', async () => {
+    const table = jobTable();
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+    for (let index = 0; index < 3; index += 1) table.add();
+    const started: string[] = [];
+    const step = gate();
+    const runner = startProcess(
+      table,
+      threeSteps((index, jobId) => {
+        if (index === 1) started.push(jobId);
+        return step.closed;
+      }),
+    );
+    runner.wake();
+    await settle();
+
+    // Neither a job without a post time nor one due later takes the place.
+    table.add();
+    table.add({ deadlineAt: at(120) });
+    runner.wake();
+    await settle();
+    expect(started).toEqual(['job-1', 'job-2', 'job-3']);
+
+    table.add({ deadlineAt: at(10) });
+    table.add({ deadlineAt: at(20) });
+    runner.wake();
+    await settle();
+    expect(started).toEqual(['job-1', 'job-2', 'job-3', 'job-6']);
+
+    step.open();
+    await settle();
+    expect(table.rows.every((row) => row.status === 'SUCCEEDED')).toBe(true);
+  });
+
+  it.each([
+    ['queued', {}],
+    ['left by a dead process', { status: 'RUNNING', leaseUntil: new Date(0) }],
+  ])(
+    'takes the extra place once the post time of a %s job comes into the window',
+    async (_name, state) => {
+      const table = jobTable();
+      for (let index = 0; index < 3; index += 1) table.add();
+      const step = gate();
+      const runner = startProcess(
+        table,
+        threeSteps(() => step.closed),
+      );
+      runner.wake();
+      await settle();
+      const later = table.add({
+        ...state,
+        deadlineAt: new Date(Date.now() + 40 * 60_000),
+      });
+      runner.wake();
+      await settle();
+      expect(later.startedAt).toBeNull();
+
+      // No job ends and nothing else wakes the runner.
+      await jest.advanceTimersByTimeAsync(10 * 60_000 + 100);
+      await settle();
+
+      expect(later.startedAt).not.toBeNull();
+      step.open();
+      await settle();
+    },
+  );
+
   it('continues a job whose process died, once its lease has run out', async () => {
     const table = jobTable();
     const startedAt = new Date(Date.now() - 30_000);
@@ -375,16 +443,16 @@ describe('WorkspaceJobRunner', () => {
 
     startProcess(table, threeSteps(remote)).onApplicationBootstrap();
     await settle();
-    // Not ours yet: one timer waits for the foreign lease.
+    // Not ours yet: the foreign lease and startup check each have a timer.
     expect(remote).not.toHaveBeenCalled();
-    expect(jest.getTimerCount()).toBe(1);
+    expect(jest.getTimerCount()).toBe(2);
 
     await jest.advanceTimersByTimeAsync(60_100);
     await settle();
 
     expect(job).toMatchObject({ status: 'SUCCEEDED', progressCompleted: 3 });
     expect(job.startedAt).toBe(startedAt);
-    expect(jest.getTimerCount()).toBe(0);
+    expect(jest.getTimerCount()).toBe(1);
   });
 
   it('lets only one of two processes run a job', async () => {
@@ -463,6 +531,100 @@ describe('WorkspaceJobRunner', () => {
     startProcess(table, threeSteps(jest.fn())).onApplicationBootstrap();
     await settle();
     expect(job).toMatchObject({ status: 'SUCCEEDED', progressCompleted: 3 });
+  });
+
+  it('continues a job handed back after the new process starts idle', async () => {
+    const table = jobTable();
+    const step = gate();
+    const remote = jest.fn((number: number) =>
+      number === 1 ? step.closed : undefined,
+    );
+    const completed = new Set<number>();
+    const run: Handler = async ({ checkpoint, progress }) => {
+      for (let number = 1; number <= 3; number += 1) {
+        if (completed.has(number)) continue;
+        await checkpoint();
+        await remote(number);
+        completed.add(number);
+        await progress({ phase: 'CREATING_POSTS', completed: number });
+      }
+      return { status: 'SUCCEEDED' };
+    };
+    const next = startProcess(table, run);
+    next.onApplicationBootstrap();
+    await settle();
+    const job = table.add();
+    const old = startProcess(table, run);
+    old.wake();
+    await settle();
+    const stopping = old.drainForShutdown();
+    step.open();
+    await settle();
+    await stopping;
+    expect(job.status).toBe('QUEUED');
+
+    await jest.advanceTimersByTimeAsync(60_100);
+    await settle();
+    expect(job.status).toBe('SUCCEEDED');
+    expect(remote.mock.calls.map(([number]) => number)).toEqual([1, 2, 3]);
+    await next.drainForShutdown();
+  });
+
+  it('rechecks a foreign lease when its owner hands the job back early', async () => {
+    const table = jobTable();
+    const step = gate();
+    const completed = new Set<number>();
+    const remote = jest.fn((number: number) =>
+      number === 1 ? step.closed : undefined,
+    );
+    const run: Handler = async ({ checkpoint, progress }) => {
+      for (let number = 1; number <= 3; number += 1) {
+        if (completed.has(number)) continue;
+        await checkpoint();
+        await remote(number);
+        completed.add(number);
+        await progress({ phase: 'CREATING_POSTS', completed: number });
+      }
+      return { status: 'SUCCEEDED' };
+    };
+    const job = table.add();
+    const old = startProcess(table, run);
+    old.wake();
+    await settle();
+    const next = startProcess(table, run);
+    next.onApplicationBootstrap();
+    await settle();
+    const stopping = old.drainForShutdown();
+    step.open();
+    await settle();
+    await stopping;
+    expect(job.status).toBe('QUEUED');
+    await jest.advanceTimersByTimeAsync(60_100);
+    await settle();
+    expect(job.status).toBe('SUCCEEDED');
+    expect(remote.mock.calls.map(([number]) => number)).toEqual([1, 2, 3]);
+    await next.drainForShutdown();
+  });
+
+  it('ends startup checks and stops them on shutdown', async () => {
+    const table = jobTable();
+    const runner = startProcess(table, threeSteps(jest.fn()));
+    runner.onApplicationBootstrap();
+    await settle();
+    await jest.advanceTimersByTimeAsync(11 * 60_000);
+    await settle();
+    const reads = table.workspaceJob.findFirst.mock.calls.length;
+    expect(reads).toBe(11);
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(table.workspaceJob.findFirst).toHaveBeenCalledTimes(reads);
+    const stopped = startProcess(table, threeSteps(jest.fn()));
+    stopped.onApplicationBootstrap();
+    await settle();
+    await stopped.drainForShutdown();
+    const afterStop = table.workspaceJob.findFirst.mock.calls.length;
+    await jest.advanceTimersByTimeAsync(11 * 60_000);
+    expect(table.workspaceJob.findFirst).toHaveBeenCalledTimes(afterStop);
+    await runner.drainForShutdown();
   });
 
   it('does not finish a job that another executor took over', async () => {

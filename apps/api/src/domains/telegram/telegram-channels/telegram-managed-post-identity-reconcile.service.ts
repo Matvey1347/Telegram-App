@@ -5,6 +5,7 @@ import {
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
   TelegramSourceType,
+  type TelegramChannel,
 } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -16,7 +17,11 @@ import {
   managedPostIdentityReadyWhere,
 } from '../../operations/scheduled-tasks/due-work-predicates';
 import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
-import { markMissedNativeSchedule } from './managed-post-missed-native-schedule';
+import {
+  loadOverdueSenderQueues,
+  markMissedNativeSchedule,
+  type SenderQueue,
+} from './managed-post-missed-native-schedule';
 import { NATIVE_SCHEDULE_MISSING_GRACE_MS } from './telegram-managed-post-rescheduler-repair';
 import { publishedIdentityMatches } from './managed-post-identity-sequences';
 import {
@@ -27,6 +32,7 @@ import {
 } from './managed-post-identity-match';
 import type {
   IdentityHistory,
+  ManagedPostIdentityMessage,
   TelegramManagedPostIdentityService,
 } from './telegram-managed-post-identity.service';
 
@@ -44,6 +50,16 @@ export class TelegramManagedPostIdentityReconcileService {
     publishedOnly?: boolean;
     preserveUnresolved?: boolean;
     loadRemote: (channelId: string, posts: any[]) => Promise<IdentityHistory>;
+    /** Scheduled queue of the account that scheduled a post. */
+    loadSenderQueue?: (
+      channel: TelegramChannel,
+      sourceId: string,
+    ) => Promise<SenderQueue>;
+    /** Channel history from a moment until now, or null when it is partial. */
+    loadPublishedSince?: (
+      channel: TelegramChannel,
+      since: Date,
+    ) => Promise<ManagedPostIdentityMessage[] | null>;
     repairDependants: (
       workspaceId: string,
       channelId: string,
@@ -142,6 +158,13 @@ export class TelegramManagedPostIdentityReconcileService {
       ]);
     }
     for (const [channelId, channelPosts] of byChannel) {
+      const { loadSenderQueue } = params;
+      const senderQueues =
+        loadSenderQueue && !params.explicit
+          ? await loadOverdueSenderQueues(channelPosts, now, (sourceId) =>
+              loadSenderQueue(channelPosts[0].telegramChannel, sourceId),
+            )
+          : undefined;
       let remote: IdentityHistory;
       try {
         remote = await params.loadRemote(channelId, channelPosts);
@@ -155,6 +178,31 @@ export class TelegramManagedPostIdentityReconcileService {
         channelId,
         remote.recentPublished,
       );
+      // Read at most once per channel and pass, only for a post about to be
+      // settled, and therefore always after the sender queues.
+      let publishedSince: ReturnType<typeof readPublishedSince> | undefined;
+      const readPublishedSince = async () => {
+        const messages = await params.loadPublishedSince?.(
+          channelPosts[0].telegramChannel,
+          new Date(
+            Math.min(...channelPosts.map((post) => post.createdAt.getTime())),
+          ),
+        );
+        return (
+          messages && {
+            messages,
+            owners: await loadChannelPeers(this.prisma!, channelId, messages),
+          }
+        );
+      };
+      const unownedSince = async (postId: string) => {
+        const history = await (publishedSince ??= readPublishedSince().catch(
+          () => null,
+        ));
+        if (!history) return null;
+        const owned = claimedMessageIds(history.owners, postId);
+        return history.messages.filter(({ id }) => !owned.has(id));
+      };
       for (const post of channelPosts) {
         result.checked += 1;
         // GramJS currently exposes Bot API rich messages without their rich
@@ -317,6 +365,10 @@ export class TelegramManagedPostIdentityReconcileService {
               post,
               remote,
               checkedAt,
+              {
+                senderQueues,
+                loadPublishedSince: () => unownedSince(post.id),
+              },
             ))
           ) {
             missedNativeSchedule = true;
@@ -366,31 +418,41 @@ export class TelegramManagedPostIdentityReconcileService {
         const publishedAt = match.matchedMessage.date
           ? new Date(match.matchedMessage.date)
           : (post.scheduledAt ?? checkedAt);
-        const identityUpdated = await this.identity.updateIdentityIfUnchanged(
-          post,
-          {
-            status: TelegramManagedPostStatus.PUBLISHED,
-            telegramRemoteStatus: TelegramManagedPostRemoteStatus.PUBLISHED,
-            telegramScheduledMessageIds: [],
-            telegramMessageIds: match.messageIds,
-            telegramMessageUrls: orderedUrls,
-            scheduledAt: null,
-            publishedAt,
-            deleteAt: post.deleteAfterHours
-              ? new Date(
-                  publishedAt.getTime() + post.deleteAfterHours * 3_600_000,
-                )
-              : null,
-            telegramIdVerificationStatus:
-              TelegramManagedPostIdVerificationStatus.VERIFIED,
-            telegramIdVerifiedAt: checkedAt,
-            telegramIdLastCheckedAt: checkedAt,
-            lastTelegramSyncedAt: checkedAt,
-            lastTelegramSyncNote:
-              'Published Telegram identity verified remotely.',
-            lastError: null,
-          },
-        );
+        const confirm = (deleteAfterHours: number | null) =>
+          this.identity.updateIdentityIfUnchanged(
+            { ...post, deleteAfterHours },
+            {
+              status: TelegramManagedPostStatus.PUBLISHED,
+              telegramRemoteStatus: TelegramManagedPostRemoteStatus.PUBLISHED,
+              telegramScheduledMessageIds: [],
+              telegramMessageIds: match.messageIds,
+              telegramMessageUrls: orderedUrls,
+              scheduledAt: null,
+              publishedAt,
+              deleteAt: deleteAfterHours
+                ? new Date(publishedAt.getTime() + deleteAfterHours * 3_600_000)
+                : null,
+              telegramIdVerificationStatus:
+                TelegramManagedPostIdVerificationStatus.VERIFIED,
+              telegramIdVerifiedAt: checkedAt,
+              telegramIdLastCheckedAt: checkedAt,
+              lastTelegramSyncedAt: checkedAt,
+              lastTelegramSyncNote:
+                'Published Telegram identity verified remotely.',
+              lastError: null,
+            },
+          );
+        let identityUpdated = await confirm(post.deleteAfterHours);
+        if (!identityUpdated) {
+          // The format of the ad may have moved the removal time meanwhile:
+          // the publication is confirmed now, with the new time.
+          const now = await this.prisma.telegramManagedPost.findUnique?.({
+            where: { id: post.id },
+            select: { deleteAfterHours: true },
+          });
+          if (now && now.deleteAfterHours !== post.deleteAfterHours)
+            identityUpdated = await confirm(now.deleteAfterHours);
+        }
         if (!identityUpdated) {
           result.skipped += 1;
           continue;

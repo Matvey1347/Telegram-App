@@ -27,12 +27,16 @@ import { promotionDraftNamespace } from "./promotion-draft-namespace";
 import {
   emptyCrossPromotionPost as emptyPost,
   hasMeaningfulCrossPromotionDraft,
+  sameCrossPromotionDraftValue,
   normalizeCrossPromotionModalDraft,
   placementSettingsFromStored,
   type CrossPromotionModalDraft,
   type AdditionalCrossPromotionPublisherPost,
+  type MainPublication,
 } from "./cross-promotion-plan-draft";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
+
+type CrossPromotionDefaults = Required<Pick<CrossPromotionModalDraft, "targets" | "publisherSettings" | "additionalPublisherPosts">>;
 
 const emptySettings = (): CrossPromotionPlacementSettingsValue => ({
   formatIds: {},
@@ -50,7 +54,7 @@ export function useCrossPromotionDraftState({
   initial: CrossPromotionPlan | null;
   kind: CrossPromotionPlanKind;
   initialDraftId?: string | null;
-  /** The channel and time a new promotion starts with. */
+  /** The channel and time, or only the day, a new promotion starts with. */
   slot?: CreateSlot | null;
 }) {
   const [iconId, setIconId] = useState<string | null>(null);
@@ -74,7 +78,10 @@ export function useCrossPromotionDraftState({
   >([]);
   const [date, setDate] = useState("");
   const [partnerDate, setPartnerDate] = useState("");
+  const [mainPublication, setMainPublication] = useState<MainPublication>();
   const [time, setTime] = useState("10:00");
+  /** A form started from nothing: its time is a placeholder until a person chooses one. Never true for anything saved. */
+  const [timeOpen, setTimeOpen] = useState(false);
   const [publisherSettings, setPublisherSettings] = useState(emptySettings);
   const [partnerSettings, setPartnerSettings] = useState(emptySettings);
   const [outboundMode, setOutboundMode] = useState<"PROMO" | "CUSTOM">("PROMO");
@@ -91,6 +98,12 @@ export function useCrossPromotionDraftState({
     staleTime: 60_000,
   });
   const timezone = meQuery.data?.workspace.timezone || "Europe/Warsaw";
+  // `filled` is what the window last wrote by itself into a field nobody had changed.
+  const [{ openedWith }, setOpened] = useState<{
+    openedWith?: CrossPromotionModalDraft["openedWith"];
+    filled: Partial<CrossPromotionDefaults>;
+  }>({ filled: {} });
+  const exactSlot = Boolean(slot?.channelId);
   const restoreDraft = useCallback(
     (
       draft: CrossPromotionModalDraft,
@@ -109,17 +122,20 @@ export function useCrossPromotionDraftState({
       setTargets(draft.targets);
       setPost(draft.post);
       setAdditionalPublisherPosts(draft.additionalPublisherPosts ?? []);
+      setMainPublication(draft.mainPublication);
       setDate(draft.date);
       setPartnerDate(draft.partnerDate ?? draft.date);
       setTime(draft.time);
+      setTimeOpen(!stored && !exactSlot);
       setPublisherSettings(draft.publisherSettings ?? emptySettings());
       setPartnerSettings(draft.partnerSettings ?? emptySettings());
       setOutboundMode(draft.outboundMode ?? "PROMO");
       setOutboundPost(draft.outboundPost ?? emptyPost());
       setImportedChannels(draft.importedChannels);
+      setOpened(({ filled }) => ({ openedWith: draft.openedWith, filled }));
       setError("");
     },
-    [],
+    [exactSlot],
   );
   useEffect(() => {
     if (!open || !initial) return;
@@ -203,6 +219,7 @@ export function useCrossPromotionDraftState({
           ),
         })),
       );
+      setMainPublication(undefined);
       setDate(channelLocalDateKey(instant, timezone));
       setPartnerDate(channelLocalDateKey(partnerInstant, timezone));
       setTime(channelLocalTime(instant, timezone));
@@ -240,6 +257,7 @@ export function useCrossPromotionDraftState({
       targets,
       post,
       additionalPublisherPosts,
+      mainPublication,
       date,
       partnerDate,
       time,
@@ -253,6 +271,7 @@ export function useCrossPromotionDraftState({
       date,
       iconId,
       importedChannels,
+      mainPublication,
       outboundMode,
       outboundPost,
       partnerAdvertiserId,
@@ -272,14 +291,41 @@ export function useCrossPromotionDraftState({
       additionalPublisherPosts,
     ],
   );
+  const storedValue = useMemo(
+    () => (openedWith ? { ...draftValue, openedWith } : draftValue),
+    [draftValue, openedWith],
+  );
+  const meaningful = hasMeaningfulCrossPromotionDraft(storedValue);
+  /**
+   * A value the window fills in by itself. Over a field nobody changed it becomes part of what the window opened with.
+   * That also covers the window's own earlier write, which can run before the form is restored. A field with the
+   * person's edit is neither of these, so nothing written over it later counts as the window's.
+   */
+  const applyDefault = <K extends keyof CrossPromotionDefaults>(field: K, before: CrossPromotionDefaults[K], after: CrossPromotionDefaults[K]) => {
+    setOpened((current) => {
+      const untouched = !current.openedWith
+        || sameCrossPromotionDraftValue(before, current.openedWith[field])
+        || sameCrossPromotionDraftValue(before, current.filled[field]);
+      if (!untouched) return current;
+      return {
+        openedWith: current.openedWith && { ...current.openedWith, [field]: after },
+        filled: { ...current.filled, [field]: after },
+      };
+    });
+    const setters: { [Field in keyof CrossPromotionDefaults]: (value: CrossPromotionDefaults[Field]) => void } = {
+      targets: setTargets, publisherSettings: setPublisherSettings, additionalPublisherPosts: setAdditionalPublisherPosts,
+    };
+    setters[field](after);
+  };
   const emptyDraft = useCallback((): CrossPromotionModalDraft => {
-    const instant = slot ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
-    return {
+    const instant = slot?.channelId ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
+    const day = slot?.channelId === null ? slot.day : channelLocalDateKey(instant, timezone);
+    const empty: CrossPromotionModalDraft = {
       iconId: null,
       title: "",
       publisherMode: "channels",
       publisherNetworkId: "",
-      publisherIds: slot ? [slot.channelId] : [],
+      publisherIds: slot?.channelId ? [slot.channelId] : [],
       partnerIds: [],
       partnerAdvertiserId: null,
       partnerContact: "",
@@ -287,8 +333,8 @@ export function useCrossPromotionDraftState({
       targets: [],
       post: emptyPost(),
       additionalPublisherPosts: [],
-      date: channelLocalDateKey(instant, timezone),
-      partnerDate: channelLocalDateKey(instant, timezone),
+      date: day,
+      partnerDate: day,
       time: channelLocalTime(instant, timezone),
       publisherSettings: emptySettings(),
       partnerSettings: emptySettings(),
@@ -296,6 +342,7 @@ export function useCrossPromotionDraftState({
       outboundPost: emptyPost(),
       importedChannels: [],
     };
+    return slot ? { ...empty, openedWith: empty } : empty;
   }, [slot, timezone]);
   const background = useOptionalBackgroundModal();
   const drafts = useWorkspaceModalDrafts<CrossPromotionModalDraft>({
@@ -305,7 +352,7 @@ export function useCrossPromotionDraftState({
     initialDraftId,
     open: open && !meQuery.isLoading,
     enabled: !initial,
-    value: draftValue,
+    value: storedValue,
     preview: { title: title || "Untitled placement", icon: iconPresentation },
     createInitialValue: emptyDraft,
     normalize: normalizeCrossPromotionModalDraft,
@@ -342,9 +389,13 @@ export function useCrossPromotionDraftState({
     date,
     setDate,
     partnerDate,
+    mainPublication,
+    setMainPublication,
     setPartnerDate,
     time,
     setTime,
+    timeOpen: timeOpen && !initial,
+    closeTime: () => setTimeOpen(false),
     publisherSettings,
     setPublisherSettings,
     partnerSettings,
@@ -359,6 +410,8 @@ export function useCrossPromotionDraftState({
     setError,
     timezone,
     draftValue,
+    meaningful,
+    applyDefault,
     drafts,
   };
 }

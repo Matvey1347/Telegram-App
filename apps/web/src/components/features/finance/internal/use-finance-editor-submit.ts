@@ -3,9 +3,11 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import type { Dispatch, SetStateAction } from "react";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
 import type { Transaction } from "@/lib/api";
 import { accountKeys } from "@/lib/query-keys";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { FinanceEditor } from "./finance-overview-editors";
 import { refreshLinkedAdSaleTransaction } from "./linked-ad-sale-transaction";
 
@@ -40,9 +42,11 @@ export function useFinanceEditorSubmit({
   setEditor: Dispatch<SetStateAction<FinanceEditor>>;
 }) {
   const action = useModalAction();
+  const t = useOptionalI18n()?.t;
+  const v2 = useIsV2();
   const submit = async (target: Target, value: unknown) => {
     const result = await action.run(() => save(target, value), {
-      successMessage: `${target.kind[0].toUpperCase()}${target.kind.slice(1)} saved`,
+      successMessage: v2 && t ? t("money.saved") : `${target.kind[0].toUpperCase()}${target.kind.slice(1)} saved`,
       errorMessage: (error) =>
         isStaleLinkedPayment(target, error)
           ? "The advertising payment changed elsewhere. The transaction was reloaded; check it and save again."

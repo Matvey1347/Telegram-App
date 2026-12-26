@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join, parse } from 'node:path';
 import sharp from 'sharp';
+import { telegramTransportDisabled } from '../../../../config/deployment-config';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TelegramBotApiClient } from '../../../../telegram/shared/bot/telegram-bot-api.client';
 
@@ -18,6 +19,8 @@ export class SystemBotBrandingStartupService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    // A local stand shows the bot but never changes it, whatever tokens it holds.
+    if (telegramTransportDisabled()) return;
     const workspaceId = this.config
       .get<string>('TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID')
       ?.trim();
@@ -33,7 +36,9 @@ export class SystemBotBrandingStartupService implements OnModuleInit {
     if (!username || !token) return;
 
     const name =
-      selected === 'LOCAL' ? 'telegram-system-dev.png' : 'telegram-system.png';
+      selected === 'LOCAL'
+        ? 'telegram-system-dev-green.png'
+        : 'telegram-system-green.png';
     const image = await sharp(readBrandSource(name))
       .resize(512, 512, { fit: 'contain', background: '#ffffff' })
       .flatten({ background: '#ffffff' })

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-function processStartedAt(pid) {
+export function processStartedAt(pid) {
   try {
     return execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
@@ -18,19 +18,23 @@ function registryDirectory(workspace) {
   return join(tmpdir(), `telegram-dev-launchers-${key}`);
 }
 
-export function registerDevLauncher(ports, workspace = process.cwd()) {
+export function registerDevLauncher(ports, workspace = process.cwd(), { database } = {}) {
   if (process.platform === "win32") return;
   const startedAt = processStartedAt(process.pid);
   if (!startedAt) throw new Error("Could not identify this local dev launcher");
   const directory = registryDirectory(workspace);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const file = join(directory, `${process.pid}.json`);
-  writeFileSync(file, JSON.stringify({ startedAt, ports }), { mode: 0o600 });
+  writeFileSync(file, JSON.stringify({ startedAt, ports, database }), { mode: 0o600 });
   process.once("exit", () => rmSync(file, { force: true }));
 }
 
 /** PIDs of live launchers of this workspace that registered any of `ports` (verified by process start time). */
-export function findRegisteredDevLaunchers(ports, workspace = process.cwd()) {
+export const findRegisteredDevLaunchers = (ports, workspace = process.cwd()) =>
+  findRegisteredDevLauncherRecords(ports, workspace).map(({ pid }) => pid);
+
+/** The same launchers with the local database each one serves (absent when it did not register one). */
+export function findRegisteredDevLauncherRecords(ports, workspace = process.cwd()) {
   if (process.platform === "win32") return [];
   let files;
   try {
@@ -46,7 +50,7 @@ export function findRegisteredDevLaunchers(ports, workspace = process.cwd()) {
     if (pid === process.pid) continue;
     try {
       const record = JSON.parse(readFileSync(join(registryDirectory(workspace), name), "utf8"));
-      if (record.startedAt && processStartedAt(pid) === record.startedAt && record.ports.some((port) => ports.includes(port))) found.push(pid);
+      if (record.startedAt && processStartedAt(pid) === record.startedAt && record.ports.some((port) => ports.includes(port))) found.push({ pid, database: record.database });
     } catch {
       // A launcher that vanished while being read is simply not running.
     }

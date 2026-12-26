@@ -5,22 +5,29 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_AI_POSTING_DATABASE,
   ENV_FILE_CANDIDATES,
+  OWNER_DATABASE,
   aiPostingEnvironment,
+  apiBuildStatusFile,
+  assertLocalMachine,
   cleanBaseEnvironment,
   isolatedDatabaseUrl,
+  localDevBotProblem,
+  localReadonlyMtprotoEnvironment,
   localSystemBotEnvironment,
+  shownSystemBotEnvironment,
   localTestBucketEnvironment,
   persistedLocalSecrets,
   readEnvFile,
   resolveAiPostingPorts,
+  scheduledSyncHours,
 } from "./dev-ai-posting-config.mjs";
 import { assertDockerDatabase, psql, psqlValue } from "./dev-ai-posting-docker.mjs";
 import {
   OWNERSHIP_MARKER,
   SYNC_REQUEST_FILE,
-  hasLocalChanges,
   readSyncState,
   runSync,
+  syncSkipReason,
 } from "./dev-ai-posting-sync.mjs";
 import { assertPortAvailable } from "./dev-port-availability.mjs";
 import { registerDevLauncher, stopRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
@@ -83,6 +90,7 @@ async function main() {
     await stopRegisteredDevLaunchers([ports.api, ports.web]);
     return;
   }
+  assertLocalMachine();
   const envFile = process.env.NEXELOQ_LOCAL_ENV_FILE || ".env";
   const envFileContents = readEnvFile(envFile);
   const sourceDatabaseUrl = envFileContents.DATABASE_URL || process.env.DATABASE_URL;
@@ -105,9 +113,14 @@ async function main() {
     // Blank anything the API's, Prisma's or Next's own env-file lookup would load.
     envFileContents: { ...allEnvFileContents(envFile) },
     testBucket: localTestBucketEnvironment({ ...envFileContents, ...process.env }),
-    systemBot: localSystemBotEnvironment(envFileContents),
+    systemBot: localSystemBotEnvironment(envFileContents, process.env),
+    mtproto: localReadonlyMtprotoEnvironment(envFileContents),
+    shownSystemBot: shownSystemBotEnvironment(envFileContents),
     secrets: persistedLocalSecrets(),
   });
+
+  const botProblem = localDevBotProblem(envFileContents);
+  if (botProblem) console.log(`[ai-posting] dev bot: off (${botProblem})`);
 
   const hasProduction = Boolean(envFileContents.DATABASE_URL_PRODUCTION);
   const databaseExists = psqlValue(dbUser, "postgres", `SELECT 1 FROM pg_database WHERE datname = '${databaseName}'`) === "1";
@@ -122,10 +135,11 @@ async function main() {
   for (const signal of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? [] : ["SIGHUP"])]) {
     process.on(signal, () => void stop());
   }
-  registerDevLauncher([ports.api, ports.web]);
+  registerDevLauncher([ports.api, ports.web], process.cwd(), { database: databaseName });
   const apiUrl = `http://127.0.0.1:${ports.api}/api`;
   const startApi = async () => {
-    apiChild = start("API", ["--filter", "api", "dev"], env.api);
+    const status = process.env.NEXELOQ_LOCAL_PREVIEW === "1" ? { API_DEV_STATUS_FILE: apiBuildStatusFile() } : {};
+    apiChild = start("API", ["--filter", "api", "dev"], { ...env.api, ...status });
     await waitForHttpReady(`${apiUrl}/health`);
   };
   await startApi();
@@ -137,13 +151,8 @@ async function main() {
     if (syncing || stopping) return;
     syncing = true;
     try {
-      if (!hasProduction) return console.log("[ai-posting] sync skipped: DATABASE_URL_PRODUCTION is not set in the env file");
-      const state = readSyncState();
-      // Without a snapshot record nobody can tell whether local settings were edited: never replace them unasked.
-      if (!force && !state) return console.log("[ai-posting] scheduled sync skipped: no snapshot record (pnpm dev:ai-posting:sync -- --force replaces the copy; a backup copy is kept)");
-      if (!force && state && hasLocalChanges(dbUser, databaseName, state)) {
-        return console.log("[ai-posting] scheduled sync skipped: local automation settings changed since the last snapshot (pnpm dev:ai-posting:sync -- --force replaces them; a backup copy is kept)");
-      }
+      const reason = syncSkipReason({ user: dbUser, database: databaseName, force, hasProduction });
+      if (reason) return console.log(`[ai-posting] sync skipped: ${reason}`);
       console.log("[ai-posting] sync: stopping the API for the database swap");
       apiChild.expected = true;
       await terminateDevChildren(new Set([apiChild]));
@@ -160,7 +169,7 @@ async function main() {
       syncing = false;
     }
   };
-  const hours = Number(process.env.NEXELOQ_LOCAL_SYNC_HOURS ?? 6);
+  const hours = databaseName === OWNER_DATABASE ? 0 : scheduledSyncHours();
   if (hasProduction && hours > 0) setInterval(() => void cycle(false), hours * 3_600_000).unref();
   // Preview mode (task 180): follow origin/main and the tracked agent branches without a manual step.
   const refreshMinutes = Number(process.env.NEXELOQ_LOCAL_PREVIEW_REFRESH_MINUTES ?? 5);
@@ -186,7 +195,7 @@ async function main() {
   console.log(`[ai-posting] launcher PID ${process.pid}; stop with: pnpm dev:ai-posting:stop (or kill ${process.pid})`);
   console.log("[ai-posting] login: any user of the copy with their production email and password (password hashes are copied as is)");
   console.log(`[ai-posting] Telegram transport, scheduler, MTProto and CRM runtime are OFF; database ${databaseName} on localhost; ${readSyncState() ? `production snapshot from ${readSyncState().finishedAt}` : "no production copy"}`);
-  console.log(`[ai-posting] sync: ${hasProduction ? `every ${hours}h and on request (pnpm dev:ai-posting:sync)` : "off (no DATABASE_URL_PRODUCTION)"}`);
+  console.log(`[ai-posting] sync: ${databaseName === OWNER_DATABASE ? "never, this is the owner's database" : hasProduction ? `${hours > 0 ? `every ${hours}h and ` : "scheduled replacement OFF, only "}on request (pnpm dev:ai-posting:sync)` : "off (no DATABASE_URL_PRODUCTION)"}`);
   console.log(`[ai-posting] AI: ${openAiKey ? "key loaded from env file" : "NO key (generation off)"}; workspace caps $2/day, $10/month, $0.5/request; at most 10 posts per generation; images need NEXELOQ_LOCAL_B2_* (a TEST bucket)`);
 }
 

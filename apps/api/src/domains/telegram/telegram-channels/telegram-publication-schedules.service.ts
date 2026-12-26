@@ -1,4 +1,5 @@
 import { readDashboardCalendar } from './telegram-dashboard-calendar';
+import { readAdTopAt, readPostsUnderTops } from './telegram-ad-tops';
 import {
   BadRequestException,
   Injectable,
@@ -28,7 +29,9 @@ import {
   publicationScheduleTimeForStorage,
 } from './telegram-publication-schedule-times';
 
+import { publicationSlotHolderWhere } from './telegram-managed-post-publication-slot';
 import { readTelegramPublicationCalendar } from './telegram-publication-calendar-read';
+import { ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES } from '../telegram-ad-sales/telegram-ad-sales-reservation';
 
 const scheduleInclude = {
   icon: true,
@@ -37,6 +40,7 @@ const scheduleInclude = {
   channelAssignments: { select: { channelId: true } },
   _count: { select: { channelAssignments: true } },
 };
+
 @Injectable()
 export class TelegramPublicationSchedulesService {
   constructor(
@@ -248,6 +252,23 @@ export class TelegramPublicationSchedulesService {
     });
     if (!channel) throw new NotFoundException('Telegram channel not found');
   }
+  async adTop(userId: string, channelId: string, at: string) {
+    const workspaceId = await this.workspaceId(userId);
+    await this.channel(workspaceId, channelId);
+    return readAdTopAt(
+      this.prisma,
+      { workspaceId, telegramChannelId: channelId },
+      new Date(at),
+    );
+  }
+
+  async postsUnderTops(
+    userId: string,
+    ads: { channelId: string; at: string; minutes: number }[],
+  ) {
+    return readPostsUnderTops(this.prisma, await this.workspaceId(userId), ads);
+  }
+
   async assignment(userId: string, channelId: string) {
     const workspaceId = await this.workspaceId(userId);
     await this.channel(workspaceId, channelId);
@@ -353,7 +374,7 @@ export class TelegramPublicationSchedulesService {
           where: {
             workspaceId,
             telegramChannelId: channelId,
-            status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+            AND: [publicationSlotHolderWhere],
             OR: [
               { scheduledAt: { gte: from, lt: to } },
               { publishedAt: { gte: from, lt: to } },
@@ -423,15 +444,19 @@ export class TelegramPublicationSchedulesService {
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
     includeReservations = true,
+    /** Marks the slots sold without a post yet; only for those who may see the sales. */
+    includeSales = false,
   ) {
     const mode = includeReservations ? 'reservations' : 'slots';
-    return (await this.readOccurrences(userId, query, mode)).result;
+    return (await this.readOccurrences(userId, query, mode, includeSales))
+      .result;
   }
 
   private async readOccurrences(
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
     mode: 'reservations' | 'slots' | 'dashboard',
+    includeSales = false,
   ) {
     const adsOnly = mode === 'dashboard';
     const channelIds = [
@@ -531,7 +556,7 @@ export class TelegramPublicationSchedulesService {
             where: {
               workspaceId,
               telegramChannelId: { in: channelIds },
-              status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+              AND: [publicationSlotHolderWhere],
               OR: [
                 { scheduledAt: { gte: from, lt: to } },
                 { publishedAt: { gte: from, lt: to } },
@@ -554,6 +579,30 @@ export class TelegramPublicationSchedulesService {
           ? [[`${post.telegramChannelId}:${date.toISOString()}`, post] as const]
           : [];
       }),
+    );
+    // A place can be sold before its post exists. Only the fact is read: no client, no price.
+    // Content slots keep counting posts alone, so the autopilot plans exactly as before.
+    const hasAdSlots = [...slotsByChannel.values()].some((slots) =>
+      slots.some((slot) => slot.kind === 'AD'),
+    );
+    const placements =
+      (mode === 'reservations' && hasAdSlots) ||
+      (includeSales && slotIds.length)
+        ? await this.prisma.telegramAdSalePlacement.findMany({
+            where: {
+              workspaceId,
+              telegramChannelId: { in: channelIds },
+              status: { in: ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES },
+              deletedAt: null,
+              scheduledAt: { gte: from, lt: to },
+            },
+            select: { telegramChannelId: true, scheduledAt: true },
+          })
+        : [];
+    const sold = new Set(
+      placements.map(
+        (item) => `${item.telegramChannelId}:${item.scheduledAt.toISOString()}`,
+      ),
     );
     const result: TelegramPublicationSlotOccurrencesByChannel = {};
     const now = Date.now();
@@ -591,7 +640,8 @@ export class TelegramPublicationSchedulesService {
       const rows: TelegramPublicationSlotOccurrence[] = [];
       for (const slot of slotsByChannel.get(channelId) ?? []) {
         for (const scheduledAt of timesBySlot.get(slot.id) ?? []) {
-          const reservation = occupied.get(`${channelId}:${scheduledAt}`);
+          const place = `${channelId}:${scheduledAt}` as const;
+          const reservation = occupied.get(place);
           rows.push({
             slotId: slot.id,
             scheduledAt,
@@ -600,13 +650,16 @@ export class TelegramPublicationSchedulesService {
             isOptional: slot.kind === 'CONTENT' && Boolean(slot.isOptional),
             time: publicationScheduleTimeForDisplay(slot.time),
             timezone,
-            state: reservation
-              ? 'OCCUPIED'
-              : Date.parse(scheduledAt) <= now
-                ? 'PAST'
-                : 'AVAILABLE',
+            state:
+              reservation ||
+              (mode === 'reservations' && slot.kind === 'AD' && sold.has(place))
+                ? 'OCCUPIED'
+                : Date.parse(scheduledAt) <= now
+                  ? 'PAST'
+                  : 'AVAILABLE',
             postId: reservation?.id ?? null,
             postTitle: reservation?.title ?? null,
+            ...(includeSales && sold.has(place) ? { adSold: true } : {}),
           });
         }
       }
@@ -620,7 +673,7 @@ export class TelegramPublicationSchedulesService {
   async dashboardCalendar(
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
-    canReadSales: boolean,
+    access: { sales: boolean; promotions: boolean },
   ) {
     const { workspaceId, result } = await this.readOccurrences(
       userId,
@@ -632,7 +685,7 @@ export class TelegramPublicationSchedulesService {
       workspaceId,
       result,
       query,
-      canReadSales,
+      access,
     );
   }
 

@@ -13,6 +13,8 @@ export function applyProductToPlacement(
   return {
     ...placement,
     productId: product?.id ?? "",
+    // Chosen by hand, also when it is the one the window had put there.
+    autoProductId: undefined,
     pricingMode: product?.defaultPricingMode ?? "CPM",
     expectedViews: product?.estimatedViews ?? 0,
     targetCpm: product?.defaultCpm ?? "0",
@@ -91,6 +93,8 @@ export function resolveAdSaleCurrency({
   )[0]?.[0] ?? normalizedFallback;
 }
 
+export const placementKey = (channelId: string, date: string) => `placement:${channelId}:${date}`;
+
 export function createPlacementDraft(params: {
   channelId: string;
   product?: TelegramAdProduct;
@@ -104,11 +108,11 @@ export function createPlacementDraft(params: {
 }): SalePlacementDraft {
   const price = productPrice(params.product);
   return {
-    key: `placement:${params.channelId}:${params.date}`,
+    key: placementKey(params.channelId, params.date),
     channelId: params.channelId,
     date: params.date,
     time: params.time,
-    ...(params.autoTime ? { autoTime: params.autoTime } : {}),
+    ...(params.autoTime === undefined ? {} : { autoTime: params.autoTime }),
     timezone: params.timezone,
     productId: params.product?.id ?? "",
     expectedViews: params.product?.estimatedViews ?? 0,

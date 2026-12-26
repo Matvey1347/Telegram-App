@@ -1,5 +1,15 @@
 # Runtime cost efficiency
 
+### Workspace job recovery during deployment (task 10044)
+
+Each API process with registered job kinds checks the queue once a minute for
+ten minutes after bootstrap, in addition to the ordinary event and due-time
+wakes. Ten minutes conservatively covers the stated 5–8 minute Railway rollout;
+the actual process overlap has not been measured. Each empty check performs two
+indexed reads and no write, regardless of workspace or channel count. The series
+then ends, and shutdown cancels it. Atomic claims and leases still prevent two
+processes from taking the same job; a busy admission also wakes the runner.
+
 ### Bot publisher rights pre-check (task 9163)
 
 `TelegramPublisherRightsPrecheckService` runs as its own maintenance task `telegram.managed_posts.rights_precheck` (never a publication lane, never sharing the overdue report's deadline: task 9551) and wakes only when a channel with bot publishers has a local `SCHEDULED` post within 60 minutes. Per bot–channel it calls `getChatMember` (plus `getMe` once per token per pass) at most once per 30 minutes; a fresh `lastCheckedAt` is reused, so idle channels, channels without bot publishers and 100 channels with no near post cost no Telegram call and no write. Due time comes from three bounded reads (local posts inside the horizon, capped at 1000 with a warning when reached; the next post beyond it; the bot rows of channels with a post inside it). A channel is looked at when a post entered the horizon since its last full evaluation or its rights went stale; a network error or an unstored warning retries after 5 minutes, a channel without a chat id after 30 minutes, both in a singleton in process memory, apart from the request-scoped service (a restart only repeats a deduplicated check). The task's extra cost is one `ScheduledTaskConfig` row and one run record per wake. The only write is the existing source-access upsert, plus one notification per post and outcome. Disabled by having no bot publisher rows.
@@ -102,6 +112,14 @@ eight recorded stages per run, from the existing workspace and channel index.
 The same read serves page entry, return to the tab and the refresh action.
 The journal reuses stored run and stage records. Opening it for one channel
 does the same amount of work whether the workspace has two channels or 100.
+
+### Publications summary
+
+`GET /publication-summary` runs when the page is opened: the channel list, one
+aggregate over managed posts and one over AI Posting generations (the last only
+with the right to see AI costs). The number of reads does not grow with channels;
+both aggregates use the existing workspace and channel indexes. No timer, polling
+or write.
 
 ### Workspace agents
 
@@ -232,7 +250,6 @@ the count of posts from the last eight days plus five (and the metrics service's
 existing hard cap). Performance recomputation/backfill processes at most 500
 posts per run, in batched database reads and writes, with recent posts refreshed
 at most about once every 20 hours. No AI calls or frontend polling are used.
-
 
 At 100 enabled channels the bounded upper case is 100 Telegram sync calls per
 hour when all channels have due points, plus one settings read, one due-post
@@ -407,11 +424,11 @@ group. No new timers, idle polls or per-channel workers are introduced. A
 channel preview does one scoped read, and a generic example needs no
 channel read. Both use the delivery message format.
 
-
 ### Daily publication check
 
-Once a day a workspace with a linked Telegram notification group receives a
-report for its previous local day: per channel, how many planned posts were
+Once a day a workspace receives a report for its previous local day on the
+route chosen in the notification settings (the Telegram notification group by
+default, the personal chat with the system bot, or off): per channel, how many planned posts were
 published. Channels with unpublished posts come first in a separate red group;
 channels with nothing planned are omitted, and no message is sent when nothing
 was planned at all. The check shares the existing due-driven notification task
@@ -426,8 +443,10 @@ failed delivery moves only that workspace's due instant one hour ahead; other
 workspaces and the coverage reminders continue. When Telegram definitely
 refuses the group (the bot was removed), the check waits for the next daily
 occurrence instead of retrying hourly. Channels excluded from publication
-notifications are not reported. Workspaces without a linked
-group are never selected, so they add no timers, reads or writes. Receipts are
+notifications are not reported. A workspace whose
+route is off or not connected is never selected, so it adds no timers, reads or
+writes. Changing the route re-arms the check once; the settings preview builds
+its sample without reading posts. Receipts are
 replaced daily and need no separate retention.
 
 Known limits of the count: a published post keeps only its actual publication
@@ -493,7 +512,6 @@ bounded indexed snapshot lookups for direct links of overlapping ads within the
 existing batched read. With 100 channels the database request count is unchanged;
 work scales with the linked channels and overlapping placements, without any
 new idle Neon queries or Railway worker.
-
 
 ### AI spending by source
 
@@ -599,6 +617,25 @@ forwarded avatars for matching missing photos in the same workspace.
 Proofreading is an explicit CRM editor action with one budgeted AI operation.
 Opening the editor does not dispatch a generation request. Recovery reuses the
 original operation ID. The established AI result retention applies.
+
+### Client Telegram photos (task 9889)
+
+`TelegramAdvertiserPhotoService` has no timer and no startup pass. The sale
+list and the advertiser list hand it the clients they just returned without a
+photo; clients with a photo, a manual picture or no username cost nothing. A
+pass takes at most 20 clients: one advertiser read, one CRM peer read by
+username (workspace-scoped, case-insensitive) and one update per copied photo.
+Only clients still empty reach Telegram: one account read, then at most three
+`resolvePrivatePeerReference` calls per workspace per two minutes on the CRM
+runtime connection, never the publication queue; an account that does not
+publish is chosen first. `telegramPhotoCheckedAt` is claimed before each call
+and allows the next one after seven days; a Telegram failure returns the
+claim and pauses the workspace for an hour. Process memory (at most 5000 ids)
+keeps a settled client quiet for six hours, so a repeated page open adds no
+query. Only one pass per workspace runs at a time. Disabled by having no
+connected CRM-sync account (the CRM copy still works with the transport
+closed). At 1000 photo-less clients the backlog drains three per two minutes
+of actual use.
 
 ### CRM conversation history deletion
 
@@ -742,7 +779,6 @@ only when a report is sent (one row per post, reserved before the send and
 confirmed after), at most 50 posts and 30 s per pass, 10 s per send. The
 100-channel estimate is bounded by posts per day, not by channels, and an
 unchanged state writes nothing. Retention: rows cascade with their post.
-
 
 ### Publication calendar VP views
 

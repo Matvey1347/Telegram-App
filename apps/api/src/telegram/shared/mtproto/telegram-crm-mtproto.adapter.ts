@@ -250,7 +250,10 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     return peer;
   }
 
-  async resolvePrivatePeerReference(reference: string) {
+  async resolvePrivatePeerReference(
+    reference: string,
+    options?: { requirePhoto?: boolean },
+  ) {
     const normalized = reference.trim();
     if (!normalized) throw new BadRequestException('Telegram user is required');
     const entity = (await this.client.getEntity(normalized)) as
@@ -266,7 +269,10 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       ...peer,
       // A public userpic URL exists only for usernames. Download the actual
       // profile photo so contacts resolved by phone receive their avatar too.
-      photoUrl: (await this.profilePhotos.read(entity)) ?? peer.photoUrl,
+      photoUrl:
+        (await (options?.requirePhoto
+          ? this.profilePhotos.require(entity)
+          : this.profilePhotos.read(entity))) ?? peer.photoUrl,
     };
   }
 
@@ -506,7 +512,10 @@ export class TelegramCrmMtprotoAdapter {
     credentials: TelegramCrmMtprotoCredentials,
     signal?: AbortSignal,
   ): Promise<TelegramCrmMtprotoHandle> {
-    const client = await createTelegramMtprotoSession(credentials, signal);
+    const client = await createTelegramMtprotoSession(
+      { ...credentials, localStandUse: 'crm-read' },
+      signal,
+    );
     return new GramJsTelegramCrmHandle(client, credentials.accountId);
   }
 }

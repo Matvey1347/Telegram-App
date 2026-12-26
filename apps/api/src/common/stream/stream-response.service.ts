@@ -1,8 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApplicationLoggerService } from '../../domains/operations/application-logs/application-logger.service';
 import { RequestContextService } from '../request-context/request-context.service';
 import { structuredErrorPayload } from '../http/structured-http-error';
+
+/** The code of a database or network error, such as P2002 or ECONNREFUSED. */
+function errorCode(error: unknown) {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^\w{1,64}$/.test(code) ? code : undefined;
+}
 
 @Injectable()
 export class StreamResponseService {
@@ -15,7 +21,9 @@ export class StreamResponseService {
     res: Response,
     config: {
       eventPrefix: string;
-      persistLifecycleLogs?: boolean;
+      /** `failures`: only an error leaves a record, also when the browser is already gone. The record has
+       * no text of the error: it may name a client. An expected refusal (4xx) is a warning, not an error. */
+      persistLifecycleLogs?: boolean | 'failures';
       heartbeatIntervalMs?: number;
       action: (
         onProgress: (item: TItem, current: number, total: number) => void,
@@ -48,7 +56,8 @@ export class StreamResponseService {
     const abortOnClose = () => abortController.abort();
     res.once('close', abortOnClose);
 
-    if (config.persistLifecycleLogs !== false) {
+    const persistProgress = config.persistLifecycleLogs ?? true;
+    if (persistProgress === true) {
       this.applicationLogger.writeStructured({
         level: 'info',
         kind: 'application',
@@ -70,7 +79,7 @@ export class StreamResponseService {
         res.write(`${JSON.stringify({ type: 'complete', result })}\n`);
       }
       (res as Response & { flush?: () => void }).flush?.();
-      if (config.persistLifecycleLogs !== false) {
+      if (persistProgress === true) {
         this.applicationLogger.writeStructured({
           level: 'info',
           kind: 'application',
@@ -82,8 +91,9 @@ export class StreamResponseService {
       }
     } catch (error) {
       if (
-        abortController.signal.aborted ||
-        (error instanceof Error && error.name === 'AbortError')
+        (error instanceof Error && error.name === 'AbortError') ||
+        (abortController.signal.aborted &&
+          config.persistLifecycleLogs !== 'failures')
       ) {
         return;
       }
@@ -103,7 +113,22 @@ export class StreamResponseService {
         );
       }
       (res as Response & { flush?: () => void }).flush?.();
-      if (config.persistLifecycleLogs !== false) {
+      if (config.persistLifecycleLogs === 'failures') {
+        const statusCode =
+          error instanceof HttpException ? error.getStatus() : 500;
+        const refused = statusCode < 500;
+        this.applicationLogger.writeStructured({
+          level: refused ? 'warn' : 'error',
+          kind: 'application',
+          source: StreamResponseService.name,
+          event: `${config.eventPrefix}.${refused ? 'refused' : 'failed'}`,
+          message: `Stream ${refused ? 'refused' : 'failed'} for ${config.eventPrefix}`,
+          durationMs: Date.now() - startedAt,
+          statusCode,
+          errorName: error instanceof Error ? error.name : 'Error',
+          errorCode: errorCode(error) ?? payload.code,
+        });
+      } else if (config.persistLifecycleLogs !== false) {
         this.applicationLogger.writeStructured({
           level: 'error',
           kind: 'application',

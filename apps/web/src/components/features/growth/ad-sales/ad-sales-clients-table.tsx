@@ -86,9 +86,9 @@ function ClientCard({
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          {!unspecified && telegramUsername ? (
+          {!unspecified && (client.photoUrl || telegramUsername) ? (
             <TelegramEntityAvatar
-              imageUrl={`https://t.me/i/userpic/320/${telegramUsername}.jpg`}
+              imageUrl={client.photoUrl ?? `https://t.me/i/userpic/320/${telegramUsername}.jpg`}
               alt={client.displayName}
               kind="person"
               size="sm"
@@ -340,9 +340,10 @@ function ClientEditModal({
         <span className="inline-flex min-w-0 items-center gap-2.5">
           <TelegramEntityAvatar
             imageUrl={
-              telegramUsername
+              client.photoUrl ??
+              (telegramUsername
                 ? `https://t.me/i/userpic/320/${telegramUsername}.jpg`
-                : null
+                : null)
             }
             alt={client.displayName}
             kind="person"

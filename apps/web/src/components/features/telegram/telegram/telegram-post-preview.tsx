@@ -1,8 +1,11 @@
 "use client";
 
 import { ChevronRight, Eye, ImageIcon, MessageCircle } from "lucide-react";
-import { useEffect } from "react";
-import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  TelegramPreviewChat,
+  TelegramPreviewMessage,
+} from "./telegram-post-preview-chat";
 import { TelegramInlineKeyboardPreview } from "./telegram-inline-keyboard-preview";
 import {
   normalizeTelegramPostMediaItems,
@@ -12,16 +15,15 @@ import {
 import type { TelegramCustomEmojiPackSummary } from "@telegram-system/shared";
 import { TelegramPostEngagement } from "./telegram-post-engagement";
 import type { TelegramPostEngagementMetrics } from "@telegram-system/shared";
-import { normalizeTelegramFormattedHtml } from "./telegram-formatted-html";
 import { telegramPreviewPlainText } from "./telegram-post-preview-markup";
 import { useI18n } from "@/providers/i18n-provider";
 import { TelegramPostMediaPreview } from "./telegram-post-media-preview";
 import { EditableTelegramPreviewText } from "./editable-telegram-preview-text";
 import {
-  handlePreviewContentClick,
   RenderedPreviewText,
   useRetainedCustomEmojiPacks,
 } from "./telegram-post-preview-content";
+import { hasPremiumEmoji, PreviewEmojiPacks } from "./telegram-preview-emoji-packs";
 export { EditableTelegramPreviewText } from "./editable-telegram-preview-text";
 
 type TelegramPostPreviewProps = {
@@ -31,7 +33,7 @@ type TelegramPostPreviewProps = {
   plainText?: string | null;
   formattedHtml?: string | null;
   imageUrls: string[];
-  mediaPreview?: import("react").ReactNode;
+  mediaPreview?: ReactNode;
   mediaItems?: TelegramPostMediaItem[];
   hasMedia?: boolean;
   engagement?:
@@ -45,8 +47,14 @@ type TelegramPostPreviewProps = {
   captionLengthMax?: number;
   messageLengthMax?: number;
   buttonRows?: TelegramPostButtonRows;
+  /** Without them the preview reads the packs itself, and only for a post with Premium emoji. */
   customEmojiPacks?: TelegramCustomEmojiPackSummary[];
   compact?: boolean;
+  fitContent?: boolean;
+  /** Replaces the channel pill above the post. */
+  header?: ReactNode;
+  /** When the post went out. Without it the preview shows the current time and no date. */
+  publishedAt?: string | null;
 };
 export function TelegramPostPreview({
   channelTitle,
@@ -68,13 +76,19 @@ export function TelegramPostPreview({
   buttonRows = [],
   customEmojiPacks,
   compact = false,
+  fitContent,
+  header,
+  publishedAt,
 }: TelegramPostPreviewProps) {
   const { ensureNamespaces, locale, t } = useI18n();
   useEffect(() => {
     void ensureNamespaces(["telegram/posts/editor"]);
   }, [ensureNamespaces]);
-  const resolvedCustomEmojiPacks =
-    useRetainedCustomEmojiPacks(customEmojiPacks);
+  const [loadedPacks, setLoadedPacks] =
+    useState<TelegramCustomEmojiPackSummary[]>();
+  const resolvedCustomEmojiPacks = useRetainedCustomEmojiPacks(
+    customEmojiPacks ?? loadedPacks,
+  );
   const resolvedMediaItems = normalizeTelegramPostMediaItems(
     mediaItems,
     imageUrls,
@@ -82,11 +96,16 @@ export function TelegramPostPreview({
   const hasContent = text.trim() || resolvedMediaItems.length || hasMedia;
   const visibleTextLength = (plainText ?? telegramPreviewPlainText(text))
     .length;
+  const parsedPublishedAt = publishedAt ? new Date(publishedAt) : null;
+  const publishedDate =
+    parsedPublishedAt && !Number.isNaN(parsedPublishedAt.getTime())
+      ? parsedPublishedAt
+      : null;
   const time = new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-  }).format(new Date());
+  }).format(publishedDate ?? new Date());
   const messages =
     resolvedMediaItems.length && visibleTextLength > captionLengthMax
       ? longTextMode === "CAPTION_THEN_TEXT"
@@ -120,38 +139,35 @@ export function TelegramPostPreview({
 
   return (
     <aside className="min-w-0">
-      <div
-        className={`${compact ? "overflow-hidden rounded-xl border border-[#263849] bg-[#0e1621]" : "sticky top-4 overflow-hidden rounded-xl border border-[#263849] bg-[#0e1621] shadow-xl"}`}
-      >
-        <div
-          className={`flex items-center gap-3 border-b border-[#263849] bg-[#17212b] ${compact ? "px-3 py-2" : "px-4 py-3"}`}
-        >
-          <TelegramEntityAvatar
-            imageUrl={channelPhotoUrl}
-            kind="channel"
-            alt={channelTitle}
-            size="sm"
-          />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white">
-              {channelTitle}
-            </p>
-            <p className="text-xs text-[#7f91a4]">
-              {t("telegram.posts.editorComponents.preview.channel")}
-            </p>
-          </div>
-        </div>
-
-        <div
-          className={`telegram-preview-wallpaper px-3 ${compact ? "min-h-0 py-3" : "min-h-[460px] py-5"}`}
+      {!customEmojiPacks && hasPremiumEmoji(`${text}\n${formattedHtml ?? ""}`, buttonRows) ? (
+        <PreviewEmojiPacks onPacks={setLoadedPacks} />
+      ) : null}
+      <div className={compact ? undefined : "sticky top-4"}>
+        <TelegramPreviewChat
+          channelTitle={channelTitle}
+          channelPhotoUrl={channelPhotoUrl}
+          compact={compact}
+          fitContent={fitContent}
+          header={header}
         >
           {hasContent ? (
             <div className="max-w-full space-y-2">
+              {publishedDate ? (
+                <p className="telegram-preview-date mx-auto w-fit rounded-full px-2.5 py-0.5 text-xs font-medium">
+                  {new Intl.DateTimeFormat(locale, {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  }).format(publishedDate)}
+                </p>
+              ) : null}
               {hasMedia && !resolvedMediaItems.length ? (
-                <div className="flex min-h-28 items-center justify-center gap-2 rounded-[18px] rounded-bl-[5px] bg-[#182533] text-sm text-[#9fb2c3]">
-                  <ImageIcon size={18} />{" "}
-                  {t("telegram.posts.editorComponents.preview.mediaAttached")}
-                </div>
+                <TelegramPreviewMessage wide>
+                  <div className="telegram-message-meta flex min-h-28 items-center justify-center gap-2 px-3 text-sm">
+                    <ImageIcon size={18} />{" "}
+                    {t("telegram.posts.editorComponents.preview.mediaAttached")}
+                  </div>
+                </TelegramPreviewMessage>
               ) : null}
               {messages.map((message, index) => (
                 <TelegramMessageBubble
@@ -178,12 +194,16 @@ export function TelegramPostPreview({
                       : undefined
                   }
                   customEmojiPacks={resolvedCustomEmojiPacks}
+                  below={
+                    index === messages.length - 1 ? (
+                      <TelegramInlineKeyboardPreview
+                        buttonRows={buttonRows}
+                        customEmojiPacks={resolvedCustomEmojiPacks}
+                      />
+                    ) : null
+                  }
                 />
               ))}
-              <TelegramInlineKeyboardPreview
-                buttonRows={buttonRows}
-                customEmojiPacks={resolvedCustomEmojiPacks}
-              />
               {engagement &&
               (Array.isArray(engagement) ? engagement.length : true) ? (
                 <TelegramPostEngagement engagement={engagement} />
@@ -191,12 +211,12 @@ export function TelegramPostPreview({
             </div>
           ) : (
             <div
-              className={`flex items-center justify-center px-8 text-center text-sm text-[#708499] ${compact ? "min-h-24" : "min-h-[400px]"}`}
+              className={`flex items-center justify-center px-8 text-center text-sm font-medium text-[#1d3a29] ${compact ? "min-h-24" : "min-h-[360px]"}`}
             >
               {t("telegram.posts.editorComponents.preview.empty")}
             </div>
           )}
-        </div>
+        </TelegramPreviewChat>
       </div>
     </aside>
   );
@@ -212,21 +232,26 @@ function TelegramMessageBubble({
   onUndo,
   onRedo,
   customEmojiPacks = [],
+  below,
 }: {
   text: string;
   formattedHtml?: string | null;
   mediaItems: TelegramPostMediaItem[];
-  mediaPreview?: import("react").ReactNode;
+  mediaPreview?: ReactNode;
   time: string;
   editable?: boolean;
   onTextChange?: (value: string) => void;
   onUndo?: () => void;
   onRedo?: () => void;
   customEmojiPacks?: TelegramCustomEmojiPackSummary[];
+  below?: ReactNode;
 }) {
   const { t } = useI18n();
   return (
-    <div className="telegram-message-bubble overflow-hidden rounded-[18px] rounded-bl-[5px] bg-[#182533] shadow-md">
+    <TelegramPreviewMessage
+      wide={Boolean(mediaPreview || mediaItems.length)}
+      below={below}
+    >
       {mediaPreview ??
         (mediaItems.length ? (
           <TelegramPostMediaPreview mediaItems={mediaItems} />
@@ -246,21 +271,14 @@ function TelegramMessageBubble({
               onUndo={onUndo}
               onRedo={onRedo}
             />
-          ) : formattedHtml &&
-            !/tg-emoji|tg:\/\/emoji/i.test(`${formattedHtml}\n${text}`) ? (
-            <div
-              className="telegram-preview-text whitespace-pre-wrap break-words text-[14px] leading-[1.3] text-[#f5f5f5]"
-              dangerouslySetInnerHTML={{
-                __html: normalizeTelegramFormattedHtml(
-                  formattedHtml,
-                  t("telegram.posts.editorComponents.preview.copyCode"),
-                ),
-              }}
-              onClick={handlePreviewContentClick}
-            />
           ) : (
             <RenderedPreviewText
               text={text}
+              formattedHtml={
+                /tg:\/\/emoji/i.test(`${formattedHtml}\n${text}`)
+                  ? null
+                  : formattedHtml
+              }
               customEmojiPacks={customEmojiPacks}
             />
           )}
@@ -271,19 +289,19 @@ function TelegramMessageBubble({
           <MessageMeta time={time} />
         </div>
       )}
-      <div className="flex items-center justify-between border-t border-[#324557] px-3.5 py-2.5 text-[13px] text-[#40a7e3]">
+      <div className="telegram-message-comment flex items-center justify-between gap-4 px-3.5 py-2.5 text-sm font-medium">
         <span className="flex items-center gap-2">
           <MessageCircle size={17} />
           {t("telegram.posts.editorComponents.preview.leaveComment")}
         </span>
         <ChevronRight size={18} />
       </div>
-    </div>
+    </TelegramPreviewMessage>
   );
 }
 function MessageMeta({ time }: { time: string }) {
   return (
-    <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-[#9fb0c0]">
+    <div className="telegram-message-meta mt-1 flex items-center justify-end gap-1 text-[11px]">
       <Eye size={12} />
       <span>1</span>
       <span>{time}</span>

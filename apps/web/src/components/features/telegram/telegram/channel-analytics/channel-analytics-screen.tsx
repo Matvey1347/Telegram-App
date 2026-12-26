@@ -1,128 +1,62 @@
 "use client";
 
 import { formatDateTime } from "@/lib/date-format";
-import dynamic from "next/dynamic";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { CircleHelp, RefreshCw, Settings } from "lucide-react";
 import { TelegramChannelAdSalesSection } from "@/components/features/growth/ad-sales/telegram-channel-ad-sales-section";
 import { AppShell } from "@/components/layout/app-shell";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { useAuth } from "@/hooks/use-auth";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { ChannelPreview } from "@/components/features/telegram/telegram/channel-preview";
+import { telegramChannelsPermissions } from "@/components/features/telegram/telegram/telegram-channels-permissions";
 import { ChannelAccessBadge } from "@/components/features/telegram/telegram/channel-access-badge";
-import {
-  ChannelSyncScopeModal,
-  DEFAULT_CHANNEL_SYNC_SELECTION,
-} from "@/components/features/telegram/telegram/channel-sync-scope-modal";
-import { Button, PageHeader, Skeleton } from "@/components/ui/primitives";
-import { hasKpiSettings, channelSubtitle } from "./channel-analytics-format";
-import {
-  SimplePanel,
-  InfoTooltip,
-  SectionToggle,
-} from "./channel-analytics-primitives";
+import { Button, PageHeader } from "@/components/ui/primitives";
+import { channelSubtitle } from "./channel-analytics-format";
+import { InfoTooltip, SectionToggle } from "./channel-analytics-primitives";
 import { useChannelAnalyticsQueries } from "./use-channel-analytics-queries";
 import { useChannelAnalyticsReport } from "./use-channel-analytics-report";
+import { useChannelAnalyticsMutations } from "./use-channel-analytics-mutations";
 import {
-  useChannelAnalyticsMutations,
-  summarizeSync,
-} from "./use-channel-analytics-mutations";
-import {
-  AudienceOverview,
-  FinancialOverview,
-  OverviewPanelSkeleton,
-} from "./channel-analytics-overview";
+  ChannelAnalyticsCharts,
+  ChannelAnalyticsModals,
+  ChannelAnalyticsPanels,
+} from "./channel-analytics-blocks";
+import { ChannelAnalyticsV2 } from "./v2/channel-analytics-v2";
 import {
   RangePicker,
   ChannelMetricsDeck,
   ChannelAnalyticsHeroSkeleton,
 } from "./channel-analytics-hero";
-import { SyncStatusModal } from "./channel-analytics-sync-status";
 import {
   CampaignAttributionSection,
   ChannelPostMetricsSection,
   RawInviteLinksSection,
 } from "./channel-analytics-lists";
 
-const TelegramChannelAudienceChart = dynamic(
-  () =>
-    import("@/components/features/telegram/telegram/telegram-channel-graph-charts").then(
-      (module) => module.TelegramChannelAudienceChart,
-    ),
-  {
-    loading: () => (
-      <div className="h-64 animate-pulse rounded-lg bg-slate-900/40" />
-    ),
-  },
-);
-const MtprotoGraphChart = dynamic(
-  () =>
-    import("@/components/features/telegram/telegram/telegram-channel-graph-charts").then(
-      (module) => module.MtprotoGraphChart,
-    ),
-  {
-    loading: () => (
-      <div className="h-64 animate-pulse rounded-lg bg-slate-900/40" />
-    ),
-  },
-);
-
-const ChannelSettingsModal = dynamic(
-  () =>
-    import("@/components/features/telegram/telegram/channel-settings-modal").then(
-      (module) => module.ChannelSettingsModal,
-    ),
-  { loading: () => null },
-);
-
 export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
   return <AppShell><TelegramChannelAnalyticsContent id={id} /></AppShell>;
 }
 
 function TelegramChannelAnalyticsContent({ id }: { id: string }) {
-  const queries = useChannelAnalyticsQueries(id);
+  const i18n = useOptionalI18n();
+  const v2 = useIsV2();
+  const { canEdit } = telegramChannelsPermissions(useAuth().workspace?.access);
+  // As on the card of the channel, the new design has no settings without the right to edit.
+  const settingsAllowed = !v2 || canEdit;
+  const queries = useChannelAnalyticsQueries(id, !v2);
   const report = useChannelAnalyticsReport(id, queries);
   const { syncMutation, manualMetricsMutation } = useChannelAnalyticsMutations(
     id,
     queries,
   );
-  const {
-    rangeMode,
-    setRangeMode,
-    customFrom,
-    customTo,
-    setCustomFrom,
-    setCustomTo,
-    openSections,
-    setOpenSections,
-    syncScopeOpen,
-    setSyncScopeOpen,
-    syncStatusOpen,
-    setSyncStatusOpen,
-    channelSettingsOpen,
-    setChannelSettingsOpen,
-    syncSelection,
-    setSyncSelection,
-    syncPostLimit,
-    setSyncPostLimit,
-    lastSyncResult,
-    audience,
-    audienceSnapshots,
-    settings,
-    financialSummary,
-    currencySettings,
-    isAudienceSnapshotsLoading,
-  } = queries;
-  const {
-    activeChannel,
-    computed,
-    latestSnapshot,
-    mtprotoStats,
-    mtprotoGraphs,
-    isInitialPageLoading,
-    showAudiencePanelSkeleton,
-    showFinancialPanelSkeleton,
-    statCards,
-    hasAudienceChart,
-  } = report;
+  const { rangeMode, setRangeMode, customFrom, customTo, setCustomFrom, setCustomTo, openSections, setOpenSections, setSyncScopeOpen, setSyncStatusOpen, channelSettingsOpen, setChannelSettingsOpen } = queries;
+  // Taken away while the settings are open, the right to edit closes them for good.
+  if (!settingsAllowed && channelSettingsOpen) setChannelSettingsOpen(false);
+  const { activeChannel, computed, latestSnapshot, isInitialPageLoading, statCards } = report;
+  if (v2) {
+    return <ChannelAnalyticsV2 id={id} settingsAllowed={settingsAllowed} queries={queries} report={report} syncMutation={syncMutation} manualMetricsMutation={manualMetricsMutation} />;
+  }
   return (
     <>
       <PageTabHead
@@ -165,6 +99,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
             >
               <button
                 type="button"
+                aria-label={i18n?.t("common.syncStatus") ?? "Sync status"}
                 onClick={() => setSyncStatusOpen(true)}
                 className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-600/80 bg-slate-900 text-slate-200 transition hover:border-blue-400/70 hover:bg-slate-800 hover:text-white"
               >
@@ -186,6 +121,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
             <InfoTooltip tip="Sync uses the best connected source available for each data type and records attribution.">
               <button
                 type="button"
+                aria-label={i18n?.t("common.syncInfo") ?? "About sync"}
                 onClick={() => setSyncScopeOpen(true)}
                 className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-600/80 bg-slate-900 text-slate-200 transition hover:border-blue-400/70 hover:bg-slate-800 hover:text-white"
               >
@@ -234,23 +170,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
         </>
       )}
 
-      <section className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(460px,100%),1fr))] gap-4">
-        {showAudiencePanelSkeleton ? (
-          <OverviewPanelSkeleton title="Audience overview" />
-        ) : (
-          <AudienceOverview audience={audience} />
-        )}
-        {showFinancialPanelSkeleton ? (
-          <OverviewPanelSkeleton title="KPI / Financial overview" />
-        ) : (
-          <FinancialOverview
-            summary={financialSummary}
-            channel={activeChannel}
-            hasKpi={hasKpiSettings(activeChannel)}
-            settings={settings}
-          />
-        )}
-      </section>
+      <ChannelAnalyticsPanels queries={queries} report={report} />
 
       <section className="mt-6">
         <TelegramChannelAdSalesSection channelId={id} />
@@ -264,30 +184,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
             setOpenSections((prev) => ({ ...prev, charts: !prev.charts }))
           }
         />
-        {openSections.charts ? (
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] gap-4">
-            {!hasAudienceChart &&
-            !mtprotoGraphs.length &&
-            isAudienceSnapshotsLoading ? (
-              <SimplePanel title="Charts">
-                <div className="h-64 rounded-lg bg-slate-900/40 p-2">
-                  <div className="space-y-3 p-3">
-                    <Skeleton className="h-4 w-28" />
-                    <Skeleton className="h-48 w-full" />
-                  </div>
-                </div>
-              </SimplePanel>
-            ) : null}
-            {hasAudienceChart ? (
-              <TelegramChannelAudienceChart snapshots={audienceSnapshots} />
-            ) : null}
-            {mtprotoGraphs.map(({ key, title, chart }) => (
-              <SimplePanel key={key} title={title}>
-                <MtprotoGraphChart chart={chart} />
-              </SimplePanel>
-            ))}
-          </div>
-        ) : null}
+        {openSections.charts ? <ChannelAnalyticsCharts queries={queries} report={report} /> : null}
       </section>
 
       <CampaignAttributionSection queries={queries} report={report} />
@@ -298,59 +195,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
         manualMetricsMutation={manualMetricsMutation}
       />
       <RawInviteLinksSection queries={queries} report={report} />
-      <SyncStatusModal
-        open={syncStatusOpen}
-        onClose={() => setSyncStatusOpen(false)}
-        latestSnapshot={latestSnapshot}
-        mtprotoStats={mtprotoStats}
-      />
-      {channelSettingsOpen && activeChannel ? (
-        <ChannelSettingsModal
-          channel={activeChannel}
-          currencySettings={currencySettings}
-          onClose={() => setChannelSettingsOpen(false)}
-        />
-      ) : null}
-      <ChannelSyncScopeModal
-        open={syncScopeOpen}
-        title="Sync sources and scope"
-        description="Choose what to sync for this channel."
-        helperText="This selection applies only to this sync. Saved channel settings remain unchanged."
-        onClose={() => setSyncScopeOpen(false)}
-        isSyncing={syncMutation.isPending}
-        selection={syncSelection}
-        postLimit={syncPostLimit}
-        submitLabel="Sync selected"
-        onSelectionChange={setSyncSelection}
-        onPostLimitChange={setSyncPostLimit}
-        statusContent={
-          <div className="rounded-md border border-slate-800 bg-slate-900/40 p-3 text-sm text-slate-300">
-            <p>
-              Now syncing:{" "}
-              {syncMutation.isPending
-                ? "data from available connected sources"
-                : "idle"}
-            </p>
-            <p>
-              Last sync payload:{" "}
-              {lastSyncResult
-                ? summarizeSync(lastSyncResult)
-                : "Run sync to capture detailed result in UI"}
-            </p>
-          </div>
-        }
-        onSyncAll={() => {
-          setSyncScopeOpen(false);
-          syncMutation.mutate({
-            ...DEFAULT_CHANNEL_SYNC_SELECTION,
-            postLimit: syncPostLimit,
-          });
-        }}
-        onSubmit={(payload) => {
-          setSyncScopeOpen(false);
-          syncMutation.mutate(payload);
-        }}
-      />
+      <ChannelAnalyticsModals queries={queries} report={report} syncMutation={syncMutation} />
     </>
   );
 }

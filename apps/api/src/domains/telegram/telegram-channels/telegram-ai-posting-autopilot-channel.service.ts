@@ -13,7 +13,11 @@ import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
-import { assignDraftsToSlots, draftIsEmojiVote } from './telegram-ai-posting-vote-day-slots';
+import { takeDraftForSlot, draftIsEmojiVote } from './telegram-ai-posting-vote-day-slots';
+import { automaticContentSlots } from './telegram-automatic-content-slots';
+import { slotsOutsideAdTops } from './telegram-ad-tops';
+import { draftLengthId } from './telegram-ai-posting-slot-lengths';
+import { readWantedSlotLengths } from './telegram-ai-posting-slot-length-plan';
 import { publicationScheduleLocalDateFormatter, publicationScheduleLocalDateParts } from './telegram-publication-schedule-times';
 import { noteScheduleAttempt } from './telegram-ai-posting-autopilot-run-progress';
 import { AI_RATE_LIMITED } from '../../operations/ai/ai-spend-guard';
@@ -36,10 +40,12 @@ import {
 import { markTelegramAiPostingRunForReview } from './telegram-ai-posting-review-queue';
 import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 import {
-  matchAutopilotPostcardSlots,
+  loadAutopilotPostcardStock,
   postcardRecoveryPlan,
   postcardSlotDaypart,
 } from './telegram-ai-posting-postcard-slots';
+
+import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 
 const DAY_MS = 86_400_000;
 const MAX_SCHEDULE_PER_RUN = 40;
@@ -178,18 +184,30 @@ export class TelegramAiPostingAutopilotChannelService {
       from: now.toISOString(),
       to: new Date(through).toISOString(),
     });
-    const content = autopilotContentSlots(occurrences[telegramChannelId] ?? [])
+    const planned = autopilotContentSlots(occurrences[telegramChannelId] ?? [])
       .filter(({ scheduledAt }) => !postcardAutopilot || postcardSlotDaypart(scheduledAt));
+    // Exclude intentional gaps before calculating coverage and the next refill.
+    const planTimes = planned.map(({ scheduledAt }) => new Date(scheduledAt));
+    const withinDailyLimit = (slots: typeof planned) =>
+      automaticContentSlots(
+        this.prisma, scope, planned[0]?.timezone, slots, planTimes, cadence,
+      );
+    const allowed = async (slots: typeof planned) =>
+      withinDailyLimit(await slotsOutsideAdTops(this.prisma, scope, slots));
+    const free = planned.filter((slot) => slot.state === 'AVAILABLE');
+    const available = await allowed(free);
+    const open = new Set(available);
+    const content = planned.filter((slot) => slot.state === 'OCCUPIED' || open.has(slot));
     const occupied = new Set(
       content
         .filter((slot) => slot.state === 'OCCUPIED')
         .map((slot) => slot.scheduledAt),
     );
-    const available = content.filter((slot) => slot.state === 'AVAILABLE');
     summary.timezone = content[0]?.timezone ?? summary.timezone;
-    const holes = available.some(
-      (slot) => Date.parse(slot.scheduledAt) < threshold,
-    );
+    const soon = (slot: (typeof planned)[number]) =>
+      Date.parse(slot.scheduledAt) < threshold;
+    // Ads holding every free slot of the refill window must not stop the days after it.
+    const holes = available.some(soon) || (await withinDailyLimit(free)).some(soon);
     const vacancies =
       (holes || through === pendingThrough) && !reviewOnly ? available : [];
     const readyBefore = await this.prisma.telegramManagedPost.count({
@@ -238,13 +256,17 @@ export class TelegramAiPostingAutopilotChannelService {
         if (post.scheduledAt && draftIsEmojiVote(post.aiPostingGeneration?.modelUsage))
           voteDays.add(localDay(post.scheduledAt.toISOString(), channelTimezone));
     }
-    const fill = async (availableSlots: typeof slots, freshIds: string[] = []) => {
+    const fill = async (requestedSlots: typeof slots, freshIds: string[] = []) => {
+      // An ad may have been sold or a post moved during generation.
+      const availableSlots = await allowed(requestedSlots);
       const limit = availableSlots.length;
       if (limit <= 0) return;
       await this.stage(runId, 'SCHEDULE_DRAFTS', { vacantSlots: limit });
-      const stockAssignments = async () => {
+      const retryBrokenLinks = stockOnly && autopilotScheduleViaBot;
+      const slotDay = (slot: (typeof slots)[number]) => localDay(slot.scheduledAt, slot.timezone);
+      const loadStock = async () => {
         const fresh = freshIds.slice(0, limit);
-        const select = { id: true, aiPostingGeneration: { select: { modelUsage: true } } } as const;
+        const select = { id: true, text: true, aiPostingGeneration: { select: { modelUsage: true } } } as const;
         const freshRows = fresh.length
           ? await this.prisma.telegramManagedPost.findMany({ where: { id: { in: fresh } }, select })
           : [];
@@ -254,49 +276,69 @@ export class TelegramAiPostingAutopilotChannelService {
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           select,
         });
-        const modelUsageById = new Map(
-          [...freshRows, ...stock].map((row) => [row.id, row.aiPostingGeneration?.modelUsage]),
+        const rowById = new Map([...freshRows, ...stock].map((row) => [row.id, row]));
+        const queue = [...fresh, ...stock.map(({ id }) => id)].map((id) => {
+          const row = rowById.get(id);
+          const modelUsage = row?.aiPostingGeneration?.modelUsage;
+          return {
+            id, vote: draftIsEmojiVote(modelUsage),
+            lengthId: draftLengthId(settings.configuration, modelUsage, row?.text ?? ''),
+          };
+        });
+        const wanted = await readWantedSlotLengths(
+          this.schedule, userId, telegramChannelId, settings.configuration, now, through, slotDay,
         );
-        const queue = [...fresh, ...stock.map(({ id }) => id)].map((id) => ({
-          id, vote: draftIsEmojiVote(modelUsageById.get(id)),
-        }));
-        return assignDraftsToSlots(queue, availableSlots, (slot) => localDay(slot.scheduledAt, slot.timezone), voteDays);
+        const pending = queue.filter(({ id }) => !used.has(id));
+        return (slot: (typeof slots)[number]) =>
+          takeDraftForSlot(pending, slot, slotDay, voteDays, (at) => wanted.get(at.scheduledAt));
       };
-      const assignments = postcardAutopilot
-        ? await matchAutopilotPostcardSlots(this.prisma, draftWhere, availableSlots, used)
-        : await stockAssignments();
-      for (const { draft, slot } of assignments) {
-        if (!(await lease())) {
-          stopped = true;
-          break;
-        }
-        attemptedSlots.add(slot.scheduledAt);
-        used.add(draft);
-        try {
-          await noteScheduleAttempt(this.prisma, runId, draft);
-          const scheduled = await this.publication.scheduleManagedPost(
-            userId,
-            telegramChannelId,
-            draft,
-            {
-              scheduledAt: slot.scheduledAt,
-              publicationSlotId: slot.slotId,
-              longTextMode: 'CAPTION_THEN_TEXT',
-            },
-            undefined,
-            autopilotScheduleViaBot,
-          );
-          occupied.add(slot.scheduledAt);
-          summary.scheduleMode =
-            summary.scheduleMode === 'NO_SCHEDULE' ||
-            summary.scheduleMode === scheduled.scheduleMode
-              ? (scheduled.scheduleMode ?? 'NO_SCHEDULE')
-              : 'MIXED';
-          summary.scheduled++;
-        } catch (error) {
-          summary.errors.push(classifyAutopilotError(error));
-          summary.schedulingErrorCount++;
-          break;
+      const nextDraft = postcardAutopilot
+        ? await loadAutopilotPostcardStock(this.prisma, draftWhere, used)
+        : await loadStock();
+      let rejected = 0;
+      for (const slot of availableSlots) {
+        const dayHadVote = voteDays.has(slotDay(slot));
+        for (let draft = nextDraft(slot); draft; draft = nextDraft(slot)) {
+          if (!(await lease())) {
+            stopped = true;
+            return;
+          }
+          attemptedSlots.add(slot.scheduledAt);
+          used.add(draft);
+          try {
+            await noteScheduleAttempt(this.prisma, runId, draft);
+            const scheduled = await this.publication.scheduleManagedPost(
+              userId,
+              telegramChannelId,
+              draft,
+              {
+                scheduledAt: slot.scheduledAt,
+                publicationSlotId: slot.slotId,
+                longTextMode: 'CAPTION_THEN_TEXT',
+              },
+              undefined,
+              autopilotScheduleViaBot,
+            );
+            occupied.add(slot.scheduledAt);
+            summary.scheduleMode =
+              summary.scheduleMode === 'NO_SCHEDULE' ||
+              summary.scheduleMode === scheduled.scheduleMode
+                ? (scheduled.scheduleMode ?? 'NO_SCHEDULE')
+                : 'MIXED';
+            summary.scheduled++;
+            break;
+          } catch (error) {
+            if (retryBrokenLinks && error instanceof UnresolvedManagedPostLinksError) {
+              // Nothing was written: the draft stays in stock and its vote does not count for the day.
+              if (!dayHadVote) voteDays.delete(slotDay(slot));
+              rejected++;
+              if (rejected >= MAX_SCHEDULE_PER_RUN) return;
+              continue;
+            }
+            summary.errors.push(classifyAutopilotError(error));
+            summary.schedulingErrorCount++;
+            return;
+          }
         }
       }
     };

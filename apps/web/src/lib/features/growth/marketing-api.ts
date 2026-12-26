@@ -60,6 +60,8 @@ export function createMarketingApi({
 }) {
   const promoCrud = quietCrud<Promo>("/promos");
   const promosApi = {
+    leadTypes: async () =>
+      (await api.get<string[]>("/promos/lead-types")).data,
     get: promoCrud.get,
     create: promoCrud.create,
     update: promoCrud.update,
@@ -98,6 +100,10 @@ export function createMarketingApi({
       (await api.get<AdPlacementObservations>(`/ad-campaigns/${id}/placement-observations`, { params, headers: { "X-Bypass-Response-Cache": "true" } })).data,
     checkPlacements: async (id: string, payload: AdPlacementCheckPayload) =>
       (await api.post<AdPlacementCheckResult>(`/ad-campaigns/${id}/placement-observations/check`, payload, quietMutationConfig)).data,
+    planPlacements: async (id: string, params: PaginationParams) =>
+      (await api.get<AdPlacementObservations>(`/cross-promotion-plans/${id}/placement-observations`, { params, headers: { "X-Bypass-Response-Cache": "true" } })).data,
+    checkPlanPlacements: async (id: string, payload: AdPlacementCheckPayload) =>
+      (await api.post<AdPlacementCheckResult>(`/cross-promotion-plans/${id}/placement-observations/check`, payload, quietMutationConfig)).data,
     inviteLinkWindows: async (id: string) => (await api.get<CampaignInviteWindow[]>(`/ad-campaigns/${id}/invite-link-windows`, { headers: { "X-Bypass-Response-Cache": "true" } })).data,
     setInviteLinkWindows: async (id: string, windows: Array<CampaignInviteRule & { inviteLinkId: string }>) =>
       (await api.put<{ windows: CampaignInviteWindow[]; failed: string[] }>(`/ad-campaigns/${id}/invite-link-windows`, { windows }, quietMutationConfig)).data,

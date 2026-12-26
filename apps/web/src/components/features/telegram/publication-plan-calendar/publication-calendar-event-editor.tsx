@@ -1,15 +1,19 @@
 "use client";
 
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useState, type ComponentProps, type Dispatch, type SetStateAction } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   CreateCrossPromotionPlanPayload,
+  CrossPromotionPlan,
+  CrossPromotionSaveReport,
   TelegramPublicationPlanCalendarEvent,
 } from "@telegram-system/shared";
 import { AdSalesSaleDetailsDialog } from "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
-import { useCrossPromotionPublishNowJob, useCrossPromotionRescheduleJob } from "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job";
+import { useCrossPromotionPublishNowJob,
+  useCrossPromotionUpdatePublicationsJob, useCrossPromotionRescheduleJob } from "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job";
 import { CrossPromotionPlanModal } from "@/components/features/growth/ad-campaigns/cross-promotion-plan-modal";
+import { summarizeSaveReport } from "@/components/features/growth/ad-campaigns/cross-promotion-save-report";
 import {
   accountsApi,
   currenciesApi,
@@ -148,6 +152,8 @@ export function PublicationCalendarEventEditor({
   };
   const rescheduleJob = useCrossPromotionRescheduleJob();
   const publishNowJob = useCrossPromotionPublishNowJob();
+  const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
+  const [planEditorVersion, setPlanEditorVersion] = useState(0);
   const savePlanMutation = useMutation<
     unknown,
     Error,
@@ -159,8 +165,13 @@ export function PublicationCalendarEventEditor({
         ? crossPromotionPlansApi.updateCompleted(plan.id, payload)
         : rescheduleJob(plan.id, payload);
     },
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       await refreshPlan();
+      const report = summarizeSaveReport(
+        (result as { saveReport?: CrossPromotionSaveReport } | undefined)
+          ?.saveReport,
+      );
+      if (report.partial) return;
       onClose();
     },
   });
@@ -183,13 +194,12 @@ export function PublicationCalendarEventEditor({
       payload: CreateCrossPromotionPlanPayload;
     }) => {
       if (!plan) throw new Error("Direct exchange is no longer available.");
-      return crossPromotionPlansApi.updatePublicationInTelegram(
-        plan.id,
-        publicationId,
-        payload,
-      );
+      return updatePublicationsJob(plan.id, [publicationId], payload);
     },
-    onSuccess: refreshPlan,
+    onSuccess: async () => {
+      await refreshPlan();
+      onClose();
+    },
   });
   const replacePublicationMutation = useMutation({
     mutationFn: ({
@@ -207,7 +217,10 @@ export function PublicationCalendarEventEditor({
         () => undefined,
       );
     },
-    onSuccess: refreshPlan,
+    onSuccess: async () => {
+      await refreshPlan();
+      setPlanEditorVersion((version) => version + 1);
+    },
   });
   const saveDraftMutation = useMutation({
     mutationFn: ({
@@ -242,11 +255,10 @@ export function PublicationCalendarEventEditor({
   };
   if (isVp)
     return (
-      <CrossPromotionPlanModal
+      <StableCalendarCrossPromotionModal
+        key={`${plan ? plan.id : `loading:${event?.crossPromotionPlanId}`}:${planEditorVersion}`}
+        plan={plan ?? null}
         open={Boolean(event)}
-        kind="DIRECT_MUTUAL"
-        initial={plan ?? null}
-        mode="edit"
         channels={channelsQuery.data ?? []}
         networks={networksQuery.data ?? []}
         loading={
@@ -312,5 +324,22 @@ export function PublicationCalendarEventEditor({
         queryClient={queryClient}
       />
     </>
+  );
+}
+
+type StableCalendarCrossPromotionModalProps = Omit<
+  ComponentProps<typeof CrossPromotionPlanModal>,
+  "initial" | "kind" | "mode"
+> & { plan: CrossPromotionPlan | null };
+
+function StableCalendarCrossPromotionModal({ plan, ...props }: StableCalendarCrossPromotionModalProps) {
+  const [initial] = useState(plan);
+  return (
+    <CrossPromotionPlanModal
+      {...props}
+      kind="DIRECT_MUTUAL"
+      initial={initial}
+      mode="edit"
+    />
   );
 }

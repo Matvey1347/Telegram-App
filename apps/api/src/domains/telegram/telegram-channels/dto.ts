@@ -1,4 +1,5 @@
 import { Transform, Type } from 'class-transformer';
+import type { TelegramManagedPostDraftPrecondition } from '@telegram-system/shared';
 import {
   TelegramChannelAdAnalysisStatus,
   TelegramManagedPostStatus,
@@ -14,6 +15,7 @@ import {
   IsIn,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUrl,
@@ -45,6 +47,7 @@ export {
 
 export {
   PublishTelegramManagedPostDto,
+  ReplaceTelegramManagedPostDto,
   ReturnTelegramManagedPostToDraftDto,
   ScheduleTelegramManagedPostDto,
 } from './dto/publication.dto';
@@ -211,7 +214,21 @@ export class TelegramChannelSelectQueryDto {
   @IsOptional() @Type(() => Boolean) @IsBoolean() includeTest?: boolean;
 }
 
+class ManagedPostDraftPreconditionDto implements TelegramManagedPostDraftPrecondition {
+  @IsIn(['DRAFT']) status!: 'DRAFT';
+
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z$/)
+  updatedAt!: string;
+}
+
 export class UpdateTelegramManagedPostDto {
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManagedPostDraftPreconditionDto)
+  draftPrecondition?: ManagedPostDraftPreconditionDto;
+
   /** Keeps the existing publication time and slot. Send as a standalone patch. */
   @IsOptional() @IsBoolean() convertNativeScheduleToBotApi?: boolean;
   /** Standalone PATCH to recover a pending conversion using its saved payload. */
@@ -359,6 +376,13 @@ export class ReorderManagedPostSidebarDto {
 
 export class MovePostChannelDto {
   @IsString() targetTelegramChannelId!: string;
+}
+
+export class SlotDraftsQueryDto {
+  @IsDateString()
+  at!: string;
+  /** The scheduled post that gives this time away. */
+  @IsOptional() @IsString() replacing?: string;
 }
 
 export class ManagedPostsCalendarQueryDto {

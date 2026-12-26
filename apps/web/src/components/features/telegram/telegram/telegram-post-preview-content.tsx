@@ -13,7 +13,11 @@ import {
   escapeTelegramPreviewHtml as escapeHtml,
   renderTelegramPreviewInlineMarkup,
 } from "./telegram-post-preview-markup";
+import { normalizeTelegramFormattedHtml } from "./telegram-formatted-html";
 import { useI18n } from "@/providers/i18n-provider";
+
+export const TELEGRAM_PREVIEW_TEXT_CLASS =
+  "telegram-preview-text whitespace-pre-wrap break-words text-[15px] leading-[1.32] text-[var(--tg-text,#f5f5f5)]";
 
 export type PreviewLabels = {
   copy: string;
@@ -350,24 +354,43 @@ export function useTelegramCustomEmojiLottie(
     };
   }, [customEmojiPacks, rootRef, text]);
 }
+/** Draws the `tg-emoji` tags of already sanitized Telegram HTML; the other formatting stays. */
+function withPremiumEmoji(html: string, packs: TelegramCustomEmojiPackSummary[]) {
+  const emojis = packs.flatMap((pack) => pack.emojis);
+  return html.replace(
+    /<tg-emoji emoji-id="(\d+)">([\s\S]*?)<\/tg-emoji>/gi,
+    (_match, id: string, alt: string) =>
+      telegramCustomEmojiPreviewHtml(
+        alt.replace(/<[^>]*>/g, ""),
+        id,
+        emojis.find((emoji) => emoji.documentId === id),
+      ),
+  );
+}
 export function RenderedPreviewText({
   text,
+  formattedHtml,
   customEmojiPacks,
 }: {
   text: string;
+  /** Telegram HTML of an imported post, drawn instead of the markup of `text`. */
+  formattedHtml?: string | null;
   customEmojiPacks: TelegramCustomEmojiPackSummary[];
 }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
-  useTelegramCustomEmojiLottie(ref, text, customEmojiPacks);
+  useTelegramCustomEmojiLottie(ref, formattedHtml || text, customEmojiPacks);
+  const copyCode = t("telegram.posts.editorComponents.preview.copyCode");
   return (
     <div
       ref={ref}
-      className="telegram-preview-text whitespace-pre-wrap break-words text-[14px] leading-[1.3] text-[#f5f5f5]"
+      className={TELEGRAM_PREVIEW_TEXT_CLASS}
       dangerouslySetInnerHTML={{
-        __html: previewHtml(text, customEmojiPacks, {
+        __html: formattedHtml ? withPremiumEmoji(
+          normalizeTelegramFormattedHtml(formattedHtml, copyCode), customEmojiPacks,
+        ) : previewHtml(text, customEmojiPacks, {
           copy: t("telegram.posts.editorComponents.preview.copy"),
-          copyCode: t("telegram.posts.editorComponents.preview.copyCode"),
+          copyCode,
           loadExternalImage: t("telegram.posts.editorComponents.preview.loadExternalImage"),
           internalPostLink: t(
             "telegram.posts.editorComponents.preview.internalPostLink",

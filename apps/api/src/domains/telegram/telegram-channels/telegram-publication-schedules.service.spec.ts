@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { TelegramPublicationSchedulesController } from './telegram-publication-schedules.controller';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
 describe('TelegramPublicationSchedulesService', () => {
@@ -158,12 +159,43 @@ describe('TelegramPublicationSchedulesService', () => {
         publishedAt: null,
       },
     ]);
+    // Sold, but its post is not written yet.
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([
+      {
+        telegramChannelId: 'channel-2',
+        scheduledAt: new Date('2026-10-24T05:00:00.000Z'),
+      },
+    ]);
 
-    const rows = await service.occurrencesByChannels('user-1', {
+    const query = {
       channelIds: 'channel-1,channel-2,channel-3',
       from: '2026-10-24T00:00:00.000Z',
       to: '2026-10-26T00:00:00.000Z',
-    });
+    };
+    const read = (...permissionKeys: string[]) =>
+      new TelegramPublicationSchedulesController(service, {
+        context: () =>
+          Promise.resolve({
+            featureIds: ['channels', 'adSales.sales'],
+            permissionKeys,
+            isOwner: false,
+          }),
+      } as never).occurrences({ sub: 'user-1' } as never, query);
+    // Everybody sees that the ad slot is taken; that a sale took it, only those who may see the sales.
+    const hidden = [
+      await read('channels.view'),
+      await read('adSales.sales.view', 'adSales.sales.editOwn'),
+    ];
+    expect(JSON.stringify(hidden)).not.toContain('adSold');
+    for (const answer of hidden)
+      expect(answer['channel-2']?.[0]).toMatchObject({
+        state: 'OCCUPIED',
+        postId: null,
+        postTitle: null,
+      });
+    prisma.telegramManagedPost.findMany.mockClear();
+
+    const rows = await read('adSales.sales.view', 'adSales.sales.editAny');
     expect(rows['channel-1']).toEqual([
       expect.objectContaining({
         scheduledAt: '2026-10-24T05:00:00.000Z',
@@ -172,7 +204,10 @@ describe('TelegramPublicationSchedulesService', () => {
       }),
       expect.objectContaining({ scheduledAt: '2026-10-25T06:00:00.000Z' }),
     ]);
-    expect(rows['channel-2']).toHaveLength(2);
+    expect(rows['channel-2']?.map((row) => row.adSold)).toEqual([
+      true,
+      undefined,
+    ]);
     expect(rows['channel-2']?.[0]?.postId).toBeNull();
     expect(rows['channel-3']).toEqual([]);
     expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledTimes(1);
@@ -184,6 +219,81 @@ describe('TelegramPublicationSchedulesService', () => {
         }),
       }),
     );
+  });
+
+  it('marks an ad slot sold without a post as occupied, telling nothing about the sale', async () => {
+    prisma.telegramChannel.findMany.mockResolvedValue([
+      { id: 'channel-1' },
+      { id: 'channel-2' },
+    ]);
+    prisma.workspace.findUnique.mockResolvedValue({ timezone: 'UTC' });
+    const slot = (id: string, kind: string, time: string) => ({
+      id,
+      title: id,
+      kind,
+      time,
+      isActive: true,
+    });
+    const schedule = {
+      slots: [
+        slot('ad', 'AD', '12:00'),
+        slot('free-ad', 'AD', '15:00'),
+        slot('content', 'CONTENT', '12:00'),
+      ],
+    };
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue(
+      ['channel-1', 'channel-2'].map((channelId) => ({
+        channelId,
+        selectionMode: 'FULL',
+        selectedSlots: [],
+        schedule,
+      })),
+    );
+    prisma.telegramManagedPost.findMany.mockResolvedValue([]);
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValueOnce([
+      {
+        telegramChannelId: 'channel-1',
+        scheduledAt: new Date('2099-10-24T12:00:00.000Z'),
+      },
+    ]);
+
+    const rows = await service.occurrencesByChannels('user-1', {
+      channelIds: 'channel-1,channel-2',
+      from: '2099-10-24T00:00:00.000Z',
+      to: '2099-10-25T00:00:00.000Z',
+    });
+    const states = (channelId: string) =>
+      Object.fromEntries(
+        rows[channelId]!.map((row) => [row.slotId, row.state]),
+      );
+
+    // The autopilot reads content slots from the same answer: a sale must not close them.
+    expect(states('channel-1')).toEqual({
+      ad: 'OCCUPIED',
+      'free-ad': 'AVAILABLE',
+      content: 'AVAILABLE',
+    });
+    expect(states('channel-2')).toEqual({
+      ad: 'AVAILABLE',
+      'free-ad': 'AVAILABLE',
+      content: 'AVAILABLE',
+    });
+    expect(
+      rows['channel-1']!.find((row) => row.slotId === 'ad'),
+    ).toMatchObject({ postId: null, postTitle: null });
+    expect(prisma.telegramAdSalePlacement.findMany).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'workspace-1',
+        telegramChannelId: { in: ['channel-1', 'channel-2'] },
+        status: { in: ['RESERVED', 'SCHEDULED', 'PUBLISHED', 'COMPLETED'] },
+        deletedAt: null,
+        scheduledAt: {
+          gte: new Date('2099-10-24T00:00:00.000Z'),
+          lt: new Date('2099-10-25T00:00:00.000Z'),
+        },
+      },
+      select: { telegramChannelId: true, scheduledAt: true },
+    });
   });
 
   it('marks a slot occupied by a legacy/custom publication at the same time', async () => {

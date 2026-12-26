@@ -1,4 +1,5 @@
 import { publicWebEnvironment } from '@/config/public-env';
+import { keepDesign, withoutNewDesign } from '@/lib/new-design-url';
 import { resolveBrowserApiBase } from '../../http/api-base';
 
 export const AUTH_TOKEN_KEY = 'telegram_system_access_token';
@@ -7,7 +8,7 @@ export const SESSION_HINT = 'telegram_system_session_state';
 const AUTH_PATHS = new Set(['/login', '/register', '/forgot-password', '/reset-password']);
 
 export function isAuthPath(pathname: string): boolean {
-  return AUTH_PATHS.has(pathname);
+  return AUTH_PATHS.has(withoutNewDesign(pathname));
 }
 
 // A hint for cache writes and cross-tab logout. Only /auth/me grants access.
@@ -39,6 +40,25 @@ export function consumeAuthReturnTo(fallback?: string | null): string {
   return fallbackPath ?? normalizeAuthReturnTo(value) ?? '/';
 }
 
+let leavingForLogin = false;
+
+/** The login page is already loading in full: a router redirect now would show the form and then reload it. */
+export const isLeavingForLogin = () => leavingForLogin;
+
+export const LOGIN_LOAD_RETRY_MS = 5000;
+
+/** Ends the local session and opens `loginPath` with a full load, once however many requests answered 401. */
+export function leaveForLogin(loginPath: string): void {
+  const first = !leavingForLogin;
+  leavingForLogin = true; // before markSession: its listeners redirect too
+  markSession('signed-out');
+  if (!first) return;
+  const load = () => { window.location.href = loginPath; };
+  load();
+  // Still here: the member pressed Stop or came back to this page. A new full load replaces one that is only slow.
+  window.setTimeout(load, LOGIN_LOAD_RETRY_MS);
+}
+
 export function getAuthRedirectPath(path?: string): string {
   const nextPath =
     normalizeAuthReturnTo(
@@ -47,7 +67,7 @@ export function getAuthRedirectPath(path?: string): string {
           ? null
           : `${window.location.pathname}${window.location.search}${window.location.hash}`),
     ) ?? '/';
-  return `/login?redirect=${encodeURIComponent(nextPath)}`;
+  return keepDesign(`/login?redirect=${encodeURIComponent(nextPath)}`);
 }
 
 export function getAuthRedirectParam(): string | null {
@@ -82,8 +102,6 @@ async function revokeServerSession(): Promise<void> {
 
 export async function logout({ redirect = true }: { redirect?: boolean } = {}): Promise<void> {
   await revokeServerSession();
-  markSession('signed-out');
-  if (redirect && typeof window !== 'undefined') {
-    window.location.href = '/login';
-  }
+  if (redirect && typeof window !== 'undefined') leaveForLogin(keepDesign('/login'));
+  else markSession('signed-out');
 }

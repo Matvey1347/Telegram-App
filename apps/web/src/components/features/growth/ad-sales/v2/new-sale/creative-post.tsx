@@ -48,30 +48,30 @@ export function CreativePost({ workspaceId, client, draft, onChoose }: {
     ...usable.filter(item => !item.advertiserId && (!type || item.leadTypes?.includes(type)))];
   const chosen = usable.find(item => item.id === draft?.promoId);
   const stale = Boolean(chosen) && !client.mixed && (draft?.creativeFor !== creativeKey(client) || Boolean(client.linkId) && !draft?.creativeLink);
-  const found_ = draft && chosen && !stale && !client.mixed ? postLinks(draft) : [];
+  const found = draft && chosen && !stale && !client.mixed ? postLinks(draft) : [];
   // What is still to be replaced: nothing once the client's link is in the post.
-  const replaceable = clientUrl && !found_.some(link => sameLink(link, clientUrl)) ? found_ : [];
+  const replaceable = clientUrl && !found.some(link => sameLink(link, clientUrl)) ? found : [];
 
   const choose = (item: Promo) => {
     const next = { title: item.title, ...postFromPromo(item), promoId: item.id, creativeFor: creativeKey(client), creativeLink: clientUrl ?? undefined } as PlacementManagedPostDraft;
-    const found = postLinks(next);
-    onChoose(clientUrl && found.length === 1 ? withPostLink(next, found[0], clientUrl) : next);
+    const own = postLinks(next);
+    onChoose(clientUrl && own.length === 1 ? withPostLink(next, own[0], clientUrl) : next);
   };
 
-  return <div className="pt-3">
+  return <div>
     {types.length > 0 && <div className="mb-2.5 flex flex-wrap gap-2" role="group" aria-label={t("newSale.creativeTypes")}>
       {types.map(item => <Button key={item} variant={type === item ? "primary" : "secondary"} aria-pressed={type === item}
         onClick={() => setType(type === item ? "" : item)}>{item}</Button>)}
     </div>}
-    <StepField label={t("newSale.postCreative")} plain hint={promos.isError ? <span role="alert" className="text-rose-300">{t("newSale.creativesFailed")}</span>
+    <StepField label={t("postChoice.creative")} plain hint={promos.isError ? <span role="alert" className="text-rose-300">{t("postChoice.creativesFailed")}</span>
       : client.mixed ? <span role="alert" className="text-amber-300">{t("newSale.creativeMixedLinks")}</span>
       : linkLost ? <span role="alert" className="text-rose-300">{t("newSale.creativeLinkFailed")}</span>
       : promos.isLoading || waiting ? t("common.loading") : stale ? <span role="alert" className="text-amber-300">{t("newSale.creativeStale")}</span> : !shown.length ? t("newSale.noCreatives") : draft?.promoId && !chosen ? t("newSale.creativeForeign") : undefined}>
-      <Select aria-label={t("newSale.postCreative")} value={chosen && !stale && !client.mixed ? chosen.id : ""} disabled={!shown.length || waiting || client.mixed} onChange={event => {
+      <Select aria-label={t("postChoice.creative")} value={chosen && !stale && !client.mixed ? chosen.id : ""} disabled={!shown.length || waiting || client.mixed} onChange={event => {
         const item = shown.find(candidate => candidate.id === event.target.value);
         if (item) choose(item);
       }}>
-        <option value="" disabled hidden>{t("newSale.chooseCreative")}</option>
+        <option value="" disabled hidden>{t("postChoice.chooseCreative")}</option>
         {shown.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
       </Select>
     </StepField>

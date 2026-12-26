@@ -17,6 +17,7 @@ import { SYSTEM_BOT_COMMANDS } from './telegram-system-bot-menu';
 
 const SYSTEM_BOT_UPDATE_RECLAIM_AFTER_MS = 5 * 60_000;
 const MAX_SYSTEM_BOT_UPDATE_ATTEMPTS = 3;
+const PRODUCTION_API_HOST = 'api.nexeloq.com';
 const SYSTEM_BOT_COMMAND_LOCALES = ['en', 'ru', 'uk', 'pl'] as const;
 const SYSTEM_BOT_PRIVATE_CHAT_SCOPE = {
   type: 'all_private_chats',
@@ -48,38 +49,90 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     private readonly handler: TelegramSystemBotHandlerService,
   ) {}
 
+  /** Set by the local long polling after each successful read, cleared when it stops. */
+  polling = false;
+  private webhookReady = false;
+
   async onModuleInit() {
     if (telegramTransportDisabled()) {
-      this.logger.log('Telegram System Bot runtime is skipped: the Telegram transport is closed in this process.');
+      this.logger.log(
+        'Telegram System Bot runtime is skipped: the Telegram transport is closed in this process.',
+      );
       return;
     }
+    const target = this.webhookTarget();
+    if (!target) return;
+    await this.configureMenu(target.token);
+    await this.connectWebhook(target);
+  }
+
+  /** False only when a message sent to the bot surely does not reach this process. A setup that failed is tried again. */
+  async receivesUpdates() {
+    if (telegramTransportDisabled()) return this.polling;
+    if (this.webhookReady) return true;
+    const target = this.webhookTarget();
+    return target ? this.connectWebhook(target) : false;
+  }
+
+  private webhookTarget() {
     const environment = this.config.environment;
-    const token = this.config.token;
     if (!environment) {
       this.logger.log(
         'Telegram System Bot is disabled: TELEGRAM_SYSTEM_BOT_ENVIRONMENT must explicitly select LOCAL or PRODUCTION.',
       );
-      return;
+      return null;
     }
+    const token = this.config.token;
     const url = this.config.webhookUrl;
     const secret = this.config.expectedWebhookSecret();
     if (!token || !url || !secret) {
       this.logger.log(
         `Telegram System Bot ${environment} runtime is disabled: token, webhook URL, or webhook secret is not configured.`,
       );
-      return;
+      return null;
+    }
+    if (
+      environment === 'LOCAL' &&
+      new URL(url).hostname.replace(/\.+$/, '') === PRODUCTION_API_HOST
+    ) {
+      // Production answers for its own bot only, so every message to the dev bot would be lost there.
+      this.logger.warn(
+        `Telegram System Bot LOCAL webhook is not registered: API_PUBLIC_URL points at ${PRODUCTION_API_HOST}.`,
+      );
+      return null;
+    }
+    return { token, url, secret };
+  }
+
+  private async connectWebhook({
+    token,
+    url,
+    secret,
+  }: {
+    token: string;
+    url: string;
+    secret: string;
+  }) {
+    let webhookInfo: Record<string, unknown> | null;
+    try {
+      webhookInfo = await this.api.getWebhookInfo(token);
+    } catch (error) {
+      this.logger.warn(
+        `Telegram System Bot webhook could not be read: ${sanitizeOperationalError(error)}`,
+      );
+      // Unknown is not a refusal: the webhook is most likely set and works.
+      return true;
     }
     try {
-      await this.configureMenu(token);
-      const webhookInfo = await this.api.getWebhookInfo(token);
-      if (this.webhookUrl(webhookInfo) !== url) {
-        await this.api.setWebhook(token, url, secret);
-      }
+      this.webhookReady =
+        this.webhookUrl(webhookInfo) === url ||
+        (await this.api.setWebhook(token, url, secret));
     } catch (error) {
       this.logger.error(
         `Telegram System Bot webhook setup failed: ${sanitizeOperationalError(error)}`,
       );
     }
+    return this.webhookReady;
   }
 
   private async configureMenu(token: string) {
@@ -118,10 +171,11 @@ export class TelegramSystemBotRuntimeService implements OnModuleInit {
     if (!this.config.configured) return { status: 'DISABLED' };
     if (!this.config.validatesWebhookSecret(secret))
       return { status: 'UNAUTHORIZED' };
+    this.webhookReady = true;
     return this.processUpdate(update);
   }
 
-  private processUpdate(
+  processUpdate(
     update: TelegramSystemBotUpdate,
   ): Promise<SystemBotUpdateResult> {
     if (update.update_id === undefined || update.update_id === null)

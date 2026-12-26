@@ -8,7 +8,6 @@ import { ErrorState, Skeleton } from "@/components/ui/primitives";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { DayBoard } from "./day-board";
-import { DaySchedule } from "./day-schedule";
 import { TodayHero } from "./today-hero";
 import styles from "./today-v2.module.css";
 import { useDayCalendar } from "./use-day-calendar";
@@ -39,12 +38,7 @@ export function TodayV2() {
         <ErrorState text={ru ? "Не удалось загрузить календарь дня" : "Could not load the day calendar"} onRetry={calendar.retry} />
       ) : calendar.loading ? (
         <Skeleton className={styles.calendarSkeleton} />
-      ) : (
-        <div className={styles.cols}>
-          <DayBoard calendar={calendar} onOpenSale={setSaleId} />
-          <DaySchedule calendar={calendar} onOpenSale={setSaleId} />
-        </div>
-      )}
+      ) : <DayBoard calendar={calendar} onOpenSale={setSaleId} />}
       {saleId && (
         <SaleEditor
           event={{ id: saleId, adSaleId: saleId, kind: "AD", channelId: "", scheduledAt: days[0], title: "", slotId: null }}

@@ -1,0 +1,211 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { CrossPromotionPlan, TelegramAdProduct, TelegramChannelNetworkOption, TelegramSystemBotPostDraft } from "@telegram-system/shared";
+import type { TelegramChannel } from "@/lib/api";
+import { SegmentedControl } from "@/components/ui/v2/primitives";
+import { StepWindow, type StepProblem, type WindowStep } from "@/components/ui/v2/step-window";
+import { channelName } from "@/lib/channel-name";
+import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
+import { channelLocalDateKey, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
+import { canonicalTelegramUsername } from "../../../crm/crm-client-field";
+import type { PromotionKind } from "../../cross-promotion-create-steps";
+import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
+import { placementLinkName } from "../../placement-link-name";
+import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draft-state";
+import { ChannelPicker } from "./channel-picker";
+import { CreativeStep } from "./creative-step";
+import { exitSlots, orderedPublications, withMissingFormats, withPublishers, type Exits } from "./exits";
+import { PartnerPromosStep } from "./partner-promos-step";
+import { findPartner, findSamePromotion, type Partner } from "./partners";
+import { PostPreviewDialog, type WizardBot } from "./post-dialogs";
+import type { PostMode } from "./post-step";
+import { publicationName, PublicationRows, type ModeOf } from "./publication-rows";
+import { PublisherChannels } from "./publisher-channels";
+import type { PromotionForm } from "./promotion-form";
+import { missingParts, promotionReview } from "./promotion-review";
+import { TargetSourceLoader, type TargetSource } from "./target-source";
+import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
+import { dayLabel, WhenStep } from "./when-step";
+import { useRecentClients, WhoStep } from "./who-step";
+import { channelsCount, useCopy, Warning } from "./wizard-parts";
+import styles from "./promotion-wizard.module.css";
+
+/** Every deal sold by the workspace starts from the shortest usual format, the owner changes it in one tap. */
+const USUAL_FORMAT = "1/24";
+const NO_PLANS: CrossPromotionPlan[] = [];
+
+export function KindTabs({ kind, onKind }: { kind: PromotionKind; onKind?: (kind: PromotionKind) => void }) {
+  const { say } = useCopy();
+  return onKind ? <SegmentedControl tabs value={kind} onChange={onKind} ariaLabel={say("Вид", "Type")} options={[
+    { value: "DIRECT_MUTUAL", label: say("Взаимопиар", "Mutual") },
+    { value: "OWN_CHANNELS", label: say("Свои каналы", "My channels") },
+    { value: "FOLDER", label: say("Папка", "Folder") },
+  ]} /> : null;
+}
+
+export function PromotionWizard({ form, plan, drafts, meaningful, timezone, loading, channels, networks, products, productsReady, bot, onKind, onClose, onSchedule, onSaveDraft }: {
+  form: PromotionForm;
+  /** A saved draft being continued. */
+  plan: CrossPromotionPlan | null;
+  drafts: ReturnType<typeof useCrossPromotionDraftState>["drafts"];
+  meaningful: boolean;
+  timezone: string;
+  loading: boolean;
+  channels: readonly TelegramChannel[];
+  networks: readonly TelegramChannelNetworkOption[];
+  products: Readonly<Record<string, readonly TelegramAdProduct[]>>;
+  productsReady: boolean;
+  bot: WizardBot;
+  onKind?: (kind: PromotionKind) => void;
+  onClose: () => void;
+  onSchedule: (sources: Readonly<Record<string, TargetSource>>) => Promise<StepProblem | undefined>;
+  onSaveDraft: () => Promise<StepProblem | undefined>;
+}) {
+  const copy = useCopy(), { say, locale } = copy;
+  const { direct, exits, setExits, targets } = form;
+  const [touched, setTouched] = useState(false);
+  const [modes, setModes] = useState<Readonly<Record<string, PostMode>>>({});
+  const [picked, setPicked] = useState<Partner>();
+  const [preview, setPreview] = useState<{ post: TelegramSystemBotPostDraft; channel?: TelegramChannel }>();
+  const [sources, setSources] = useState<Record<string, TargetSource>>({});
+  const plans = useQuery({ queryKey: crossPromotionPlanKeys.combined, queryFn: crossPromotionPlansApi.listAll, enabled: direct }).data ?? NO_PLANS;
+  const base = useRecentClients(direct);
+  const modeOf: ModeOf = ({ id, post }) => modes[id] ?? (hasCrossPromotionPostContent(post) ? "write" : "later");
+  const placements = orderedPublications(exits);
+  const targetIds = targets.map((target) => target.telegramChannelId);
+  const planned = exitSlots(exits);
+  const taken = usePromotionSlots(exits.publisherIds, planned.map(({ date }) => date), timezone).takenAt(planned);
+
+  const { setTargets } = form;
+  const onSource = useCallback((id: string, source: TargetSource) => setSources((current) => ({ ...current, [id]: source })), []);
+  const onDefault = useCallback((id: string, patch: Partial<(typeof targets)[number]>) =>
+    setTargets((current) => current.map((target) => target.telegramChannelId === id ? { ...target, ...patch } : target)), [setTargets]);
+  const complete = direct && productsReady ? withMissingFormats(exits, products, USUAL_FORMAT) : exits;
+  useEffect(() => { if (complete !== exits) form.fillDefaults(complete); });
+
+  /** Everything the user answers goes through here: only then closing asks about the draft. */
+  const act = <A extends unknown[]>(change: (...args: A) => void) => (...args: A) => { setTouched(true); change(...args); };
+  const change = act(setExits);
+  const latest = useRef(exits);
+  useLayoutEffect(() => { latest.current = exits; });
+  const editExits = (update: (current: Exits) => Exits) => { setTouched(true); latest.current = update(latest.current); setExits(latest.current); };
+  const wizardBot = { ...bot, take: act(bot.take) };
+  const missing = missingParts({ copy, form, modeOf, channels, sources });
+  const review = promotionReview({ copy, form, modeOf, channels, networks, products, sources,
+    partner: findPartner(plans, base.data?.items ?? [], form) ?? (picked && picked.advertiserId === form.advertiserId && picked.username === form.username ? picked : undefined),
+    onPreview: (post, channel) => setPreview({ post, channel }) });
+  const next = (count: number) => count ? say(`Далее: ${channelsCount(copy, count)}`, `Next: ${channelsCount(copy, count)}`) : undefined;
+  const needChannel = (count: number) => count ? null : say("Выбери хотя бы один канал.", "Choose at least one channel.");
+  const tabs = <KindTabs kind={form.kind} onKind={onKind} />;
+  /** A mutual promotion has no step for the time alone: it is asked together with the partner post. */
+  const whenId = direct ? "post" : "when";
+  const setPublishers = (ids: string[]) => setExits(withPublishers(exits, ids));
+
+  const checkWhen = () => {
+    if (planned.some(({ date }) => !date)) return say("Выбери день.", "Choose a day.");
+    if (planned.some(({ time }) => !time)) return say("Укажи время.", "Set the time.");
+    if (!direct) return null;
+    const settings = [exits.publisherSettings, ...exits.additionalPublisherPosts.map((item) => item.settings)];
+    if (!productsReady) return say("Форматы каналов ещё загружаются. Нажми ещё раз через пару секунд.", "Channel formats are still loading. Try again in a few seconds.");
+    if (settings.some(({ formatIds }) => exits.publisherIds.some((id) => products[id]?.length && !formatIds[id]))) return say("Выбери формат.", "Choose a format.");
+    const same = findSamePromotion(plans.filter(({ id }) => id !== plan?.id), form, planned.map(({ channelId, date, time }) =>
+      ({ channelId, at: zonedDateTimeToUtc(date, time, timezone).getTime() })));
+    return same && `${say("Такой ВП уже есть", "This promotion already exists")}: ${same.title}. ${say("Выбери другое время.", "Pick another time.")}`;
+  };
+
+  const checkPosts = () => {
+    const index = placements.findIndex((item) => modeOf(item) !== "later" && !hasCrossPromotionPostContent(item.post));
+    if (index < 0) return null;
+    const problem = modeOf(placements[index]) === "bot"
+      ? say("Пост из бота ещё не пришёл. Дождись или выбери «Добавить позже».", "The bot has not received the post yet. Wait or choose “Add later”.")
+      : say("Добавь текст или хотя бы одну картинку.", "Add a text or at least one picture.");
+    return placements.length > 1 ? `${publicationName(copy, index)}. ${problem}` : problem;
+  };
+
+  const who: WindowStep = {
+    id: "who", question: say("С кем ВП?", "Who is the partner?"), review: review.kind,
+    content: (nav) => <>{tabs}<WhoStep contact={form.contact} advertiserId={form.advertiserId} plans={plans} channels={channels} onType={act(form.typePartner)}
+      onPick={act((partner) => { setPicked(partner); form.pickPartner(partner); nav.advance(); })}
+      onRepeat={act((last) => { form.repeat(last, channels); nav.goTo(whenId); })} /></>,
+    validate: () => !form.contact.trim() ? say("Укажи партнёра.", "Name the partner.")
+      : form.advertiserId || canonicalTelegramUsername(form.contact) ? null
+        : say("Выбери партнёра из списка или укажи его @username.", "Pick the partner from the list or enter an @username."),
+  };
+  const where: WindowStep = {
+    id: "where", question: say("Где выйдет?", "Where does it go out?"),
+    review: review.where, nextLabel: next(exits.publisherIds.length), validate: () => needChannel(exits.publisherIds.length),
+    content: <ChannelPicker channels={channels} networks={networks} value={exits.publisherIds} exclude={targetIds} onChange={act(setPublishers)} />,
+  };
+  const whenStep = <WhenStep exits={exits} onChange={change} channels={channels} products={products} timezone={timezone} repeatable={direct}
+    suggestTime={form.timeOpen} onSuggest={setExits} onTimeChosen={form.closeTime} />;
+  const when: WindowStep = { id: "when", question: say("Когда выйдет?", "When does it go out?"), review: review.when, validate: checkWhen, content: whenStep };
+  const their: WindowStep = {
+    id: "their", question: say("Что продвигаем?", "What do we advertise?"),
+    review: review.kind, nextLabel: next(targets.length), validate: () => needChannel(targets.length),
+    content: <>{tabs}<ChannelPicker channels={channels} networks={networks} value={targetIds} exclude={exits.publisherIds} onChange={act(form.setTargetIds)} /></>,
+  };
+  const creative: WindowStep = {
+    id: "creative", question: say("Какой пост и ссылка?", "Which post and link?"), review: review.creative,
+    content: <CreativeStep targets={targets} channels={channels} publishers={channels.filter(({ id }) => exits.publisherIds.includes(id))}
+      sources={sources} own={{ on: form.usesOwnPost, post: form.ownPost, botTarget: form.ownBotTarget }} bot={wizardBot} onePost
+      linkTitle={(id) => placementLinkName({ date: exits.date, partner: channels.find((channel) => channel.id === (id ?? exits.publisherIds[0]))?.title ?? "" })}
+      onTarget={act(onDefault)} onPromo={act(form.choosePromo)} onLater={act((id) => form.choosePromo(id, null))}
+      onOwn={act(form.chooseOwnPost)} onOwnPost={act(form.setOwnPost)} />,
+  };
+  const promos: WindowStep = {
+    id: "creative", question: say("Что рекламирует партнёр?", "What does the partner advertise?"), review: review.creative,
+    validate: () => targets.length ? null : say("Добавь хотя бы одно промо.", "Add at least one promo."),
+    content: <PartnerPromosStep targets={targets} channels={channels} sources={sources} bot={wizardBot}
+      own={{ on: form.usesOwnPost, post: form.ownPost, botTarget: form.ownBotTarget }}
+      linkTitle={() => placementLinkName({ date: exits.date, partner: form.username || form.contact })}
+      onAdd={act(form.addTarget)} onRemove={act(form.removeTarget)} onTarget={act(onDefault)} onPromo={act(form.choosePromo)}
+      onLater={act((id) => form.choosePromo(id, null))} onOwn={act(form.chooseOwnPost)} onOwnPost={act(form.setOwnPost)} />,
+  };
+  /** The partner post on my side in one place: my channels, the day and time, then the post itself. */
+  const mine: WindowStep = {
+    id: "post", question: say("Что и когда выйдет у меня?", "What goes out on my side and when?"), review: review.mine,
+    content: <>
+      <PublisherChannels channels={channels} networks={networks} value={exits.publisherIds} onChange={act(setPublishers)} />
+      {whenStep}
+      <PublicationRows exits={exits} modeOf={modeOf} channels={channels} products={products} bot={wizardBot} timezone={timezone}
+        onMode={act((id: string, mode: PostMode) => setModes((current) => ({ ...current, [id]: mode })))} onExits={editExits} />
+    </>,
+    validate: () => needChannel(exits.publisherIds.length) ?? checkWhen() ?? checkPosts(),
+  };
+  // Own channels start from what is advertised, a mutual promotion from the partner and ends with what goes out on my side.
+  const ordered = direct ? [who, promos, mine] : [their, where, when, creative];
+
+  async function save() {
+    if (missing.length) return onSaveDraft();
+    const used = targetIds.map((id) => sources[id]);
+    if (used.some((source) => !source || source.loading)) return { message: say("Посты и ссылки ещё загружаются. Нажми ещё раз через пару секунд.", "Posts and links are still loading. Try again in a few seconds.") };
+    const broken = targets.some((target, i) => target.inviteLinkId && !used[i].link || !form.usesOwnPost && target.promoId && !used[i].promo);
+    if (broken) return { stepId: "creative", message: say("Не удалось загрузить выбранный пост или ссылку. Выбери их ещё раз.", "Could not load the chosen post or link. Choose them again.") };
+    return onSchedule(sources);
+  }
+
+  const today = channelLocalDateKey(new Date(), timezone);
+  return <>
+    {targets.map((target) => <TargetSourceLoader key={target.telegramChannelId} target={target} onDefault={onDefault} onSource={onSource} />)}
+    <StepWindow open title={plan ? say("Изменить", "Edit") : direct ? say("Взаимопиар", "Mutual promotion") : say("Свои каналы", "My channels")}
+      steps={loading ? [] : ordered} drafts={plan ? null : drafts} dirty={touched && (meaningful || Boolean(plan))} onClose={onClose}
+      submitLabel={missing.length ? say("Сохранить черновиком", "Save as a draft") : say("Поставить в расписание", "Schedule")}
+      reviewNote={(nav) => <>
+        {taken.length > 0 && <Warning title={say("Место уже занято", "The slot is taken")} action={say("Сменить время", "Change the time")} onAction={() => nav.goTo(whenId)}>
+          {taken.slice(0, 3).map((slot) => <div key={slot.channelId + slot.date + slot.time}>
+            «{channelName(channels.find(({ id }) => id === slot.channelId)?.title)}», {dayLabel(slot.date, locale, today)} {slot.time}{slot.title && `: ${slot.title}`}</div>)}
+        </Warning>}
+        {planned.some((slot) => isPastSlot(slot, timezone)) &&
+          <Warning title={say("Одно из времён уже прошло", "One of the times has passed")} action={say("Сменить время", "Change the time")} onAction={() => nav.goTo(whenId)} />}
+        {missing.length > 0 && <p className={styles.hint}>{say("Сохраним черновиком, в расписание не встанет. Не хватает", "It will be saved as a draft, not scheduled. Missing")}: {missing.join(", ")}.</p>}
+      </>}
+      reviewEnd={direct && <section aria-label={say("Прогноз просмотров", "Views forecast")} className="nx-review">
+        <header><b>{say("Прогноз просмотров", "Views forecast")}</b></header>
+        {review.forecast.map(([caption, value]) => <div key={caption}><span>{caption}</span><span>{value}</span></div>)}
+      </section>}
+      onSubmit={save} />
+    {preview && <PostPreviewDialog {...preview} bot={wizardBot} onClose={() => setPreview(undefined)} />}
+  </>;
+}

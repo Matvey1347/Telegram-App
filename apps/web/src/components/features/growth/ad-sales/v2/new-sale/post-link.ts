@@ -59,6 +59,11 @@ export function postLinks(post: PlacementManagedPostDraft) {
   return links.filter((link, index) => links.findIndex(other => sameLink(other, link)) === index);
 }
 
+/** The new address the post still waits for, while the link it was asked for is in the post. */
+export function openPostLink({ openLink, ...post }: PlacementManagedPostDraft) {
+  return openLink && postLinks(post).some(link => sameLink(link, openLink.link)) ? openLink : undefined;
+}
+
 /** The same post with `link` replaced by `next`; every other address in it stays as it was. */
 export function withPostLink<T extends PlacementManagedPostDraft>(post: T, link: string, next: string): T {
   const token = link === PROMO_INVITE_LINK_TOKEN;

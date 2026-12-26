@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TestI18nProvider } from "@/test/render-with-i18n";
+import { AppearanceProvider } from "@/providers/appearance-provider";
 import { TelegramPostsViewNavigation } from "../telegram/telegram-posts-workspace-navigation";
 import { AiPostingPage } from "./ai-posting-page";
 
@@ -101,12 +102,12 @@ const completedRun = {
   feedback: [],
 };
 
-function renderPage(withNavigation = false, channelTitle = "Channel") {
+function renderPage(withNavigation = false, channelTitle = "Channel", design: "classic" | "v2" = "classic") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
-    <TestI18nProvider>
+  const view = render(
+    <AppearanceProvider initialAppearance={{ design, theme: "light" }}><TestI18nProvider>
       <QueryClientProvider client={client}>
         <AiPostingPage
           channelId="channel-1"
@@ -118,8 +119,9 @@ function renderPage(withNavigation = false, channelTitle = "Channel") {
           /> : undefined}
         />
       </QueryClientProvider>
-    </TestI18nProvider>,
+    </TestI18nProvider></AppearanceProvider>,
   );
+  return { ...view, client };
 }
 
 describe("AiPostingPage", () => {
@@ -146,6 +148,78 @@ describe("AiPostingPage", () => {
     expect(screen.getByRole("region", { name: "Настройки AI Posting" })).not.toContainElement(settings);
     expect(analysis).toHaveClass("ml-auto", "bg-blue-600");
     expect(screen.getByRole("region", { name: "Настройки AI Posting" })).not.toContainElement(analysis);
+  });
+
+  it("keeps the new design to the settings tabs on the right and the bare number of posts", async () => {
+    renderPage(true, "Channel", "v2");
+    const tabs = await screen.findByRole("group", { name: "Разделы AI Posting" });
+    expect(tabs).toHaveClass("@min-[54rem]:ml-auto");
+    expect(tabs.parentElement?.lastElementChild).toBe(tabs);
+    expect(screen.queryByRole("button", { name: "Детальный анализ канала" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /via Bot API/ })).toBeNull();
+    expect(screen.queryByText("Число постов")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Number of posts" })).toBeVisible();
+  });
+
+  it("keeps the label, the switch and the analysis in the classic design", async () => {
+    renderPage();
+    expect(await screen.findByRole("button", { name: /via Bot API/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Детальный анализ канала" })).toBeVisible();
+    expect(screen.getByText("Число постов")).toBeVisible();
+    expect(screen.getByRole("group", { name: "Разделы AI Posting" })).not.toHaveClass("@min-[54rem]:ml-auto");
+  });
+
+  // The draft is made while the server holds `true`; then someone turns the choice off elsewhere.
+  async function editWithStaleBotApiChoice(design: "classic" | "v2") {
+    let viaBot = true;
+    mocks.get.mockImplementation(async (url?: string) => ({
+      data: url?.includes("/test-runs") ? [] : {
+        ...settings,
+        configurationVersion: viaBot ? 1 : 2,
+        configuration: { ...settings.configuration, autopilotScheduleViaBot: viaBot },
+      },
+    }));
+    const { client } = renderPage(false, "Channel", design);
+    fireEvent.click(await screen.findByRole("link", { name: "Идея канала" }));
+    const audience = screen.getByDisplayValue("Readers");
+    fireEvent.change(audience, { target: { value: "New readers" } });
+    viaBot = false;
+    await act(async () => {
+      await client.invalidateQueries();
+      // The query library tells the page about new data on the next tick.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return audience;
+  }
+
+  it.each([["v2", false], ["classic", true]] as const)(
+    "in the %s design a stale draft sends the Bot API choice: %s",
+    async (design, sent) => {
+      await editWithStaleBotApiChoice(design);
+      fireEvent.click(screen.getByRole("button", { name: /Сохранить настройки/ }));
+      await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+      const body = mocks.put.mock.calls[0][1];
+      expect(body.expectedConfigurationVersion).toBe(2);
+      expect(body.configuration.audience).toBe("New readers");
+      expect("autopilotScheduleViaBot" in body.configuration).toBe(sent);
+      if (sent) expect(body.configuration.autopilotScheduleViaBot).toBe(true);
+    },
+  );
+
+  it.each(["Autopilot", "Как писать", "Медиа"])("leaves the hidden choice out when saved from the %s tab", async (tab) => {
+    await editWithStaleBotApiChoice("v2");
+    fireEvent.click(screen.getByRole("link", { name: tab }));
+    fireEvent.click(screen.getByRole("button", { name: /Сохранить настройки/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1].configuration).not.toHaveProperty("autopilotScheduleViaBot");
+  });
+
+  it("does not call the new design's form changed because of the hidden Bot API choice", async () => {
+    const audience = await editWithStaleBotApiChoice("v2");
+    const save = screen.getByRole("button", { name: /Сохранить настройки/ });
+    expect(save).toBeEnabled();
+    fireEvent.change(audience, { target: { value: "Readers" } });
+    await waitFor(() => expect(save).toBeDisabled());
   });
 
   it("opens Autopilot first when the URL does not select a settings tab", async () => {
@@ -467,6 +541,9 @@ describe("AiPostingPage", () => {
       "href",
       "https://t.me/science_channel",
     );
-    expect(screen.getByText("Science", { selector: "span" })).toBeVisible();
+    const chat = screen.getByText("Science", { selector: "p" });
+    expect(chat.closest(".telegram-preview-wallpaper")).toContainElement(
+      screen.getByAltText("📣"),
+    );
   });
 });

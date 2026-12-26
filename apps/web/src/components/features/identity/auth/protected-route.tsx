@@ -1,7 +1,8 @@
 "use client";
 
 import { PropsWithChildren, useEffect, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
+import { useAppPathname } from "@/hooks/use-app-pathname";
 import { useAuth } from "@/hooks/use-auth";
 import { isApiNetworkError } from "@/lib/api";
 import {
@@ -9,6 +10,7 @@ import {
   getAuthRedirectParam,
   getAuthRedirectPath,
   isAuthPath,
+  isLeavingForLogin,
   rememberAuthReturnTo,
 } from "@/lib/features/identity/auth";
 import { useAppToast } from "@/providers/toast-provider";
@@ -22,7 +24,7 @@ import {
 import { NotificationNavigationCoordinator } from "@/providers/notification-navigation-coordinator";
 
 export function ProtectedRoute({ children }: PropsWithChildren) {
-  const pathname = usePathname();
+  const pathname = useAppPathname();
   const router = useRouter();
   const {
     isTokenReady,
@@ -74,8 +76,7 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
 
     if (isAuthPage) {
       if (isEntryAuthPage && !isLoading && isAuthenticated) {
-        const requestedPath = consumeAuthReturnTo(getAuthRedirectParam());
-        router.replace(resolveWorkspacePath(requestedPath, workspace?.access, workspace?.id));
+        router.replace(resolveWorkspacePath(consumeAuthReturnTo(getAuthRedirectParam()), workspace?.access, workspace?.id));
       }
       return;
     }
@@ -87,6 +88,7 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
     }
 
     if (!isLoading && !isAuthenticated) {
+      if (isLeavingForLogin()) return;
       rememberAuthReturnTo();
       router.replace(getAuthRedirectPath());
       return;

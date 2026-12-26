@@ -150,6 +150,8 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "CROSS_PROMOTION_PLAN_NOT_FOUND",
   "CROSS_PROMOTION_PLAN_HELD",
   "CROSS_PROMOTION_REMOVAL_UNCONFIRMED",
+  "CROSS_PROMOTION_PENDING_CLOSED",
+  "CROSS_PROMOTION_PENDING_NOT_FOUND",
   "CROSS_PROMOTION_PLAN_CANCELLED",
   "CROSS_PROMOTION_PLAN_CHANGED",
   "CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE",
@@ -164,6 +166,12 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "CROSS_PROMOTION_PUBLICATION_UPDATE_FAILED",
   "CROSS_PROMOTION_PUBLICATION_UPDATE_REFUSED",
   "CROSS_PROMOTION_PUBLICATION_UPDATE_SUPERSEDED",
+  "AD_SALE_CHECKOUT_FAILED",
+  "AD_SALE_CHECKOUT_POST_FAILED",
+  "AD_SALE_CHECKOUT_SCHEDULE_FAILED",
+  "AD_SALE_CHECKOUT_TIME_PASSED",
+  "AD_SALE_CHECKOUT_PLACEMENT_GONE",
+  "AD_SALE_CHECKOUT_NEEDS_CHECK",
 ] as const;
 
 export type TelegramPostsErrorCode =
@@ -239,6 +247,10 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
     "telegramPosts.errors.crossPromotionPlanHeld",
   CROSS_PROMOTION_REMOVAL_UNCONFIRMED:
     "telegramPosts.errors.crossPromotionRemovalUnconfirmed",
+  CROSS_PROMOTION_PENDING_CLOSED:
+    "telegramPosts.errors.crossPromotionPendingClosed",
+  CROSS_PROMOTION_PENDING_NOT_FOUND:
+    "telegramPosts.errors.crossPromotionPendingNotFound",
   CROSS_PROMOTION_PLAN_CANCELLED:
     "telegramPosts.errors.crossPromotionPlanCancelled",
   CROSS_PROMOTION_PLAN_CHANGED:
@@ -267,6 +279,12 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
     "telegramPosts.errors.crossPromotionPublicationUpdateRefused",
   CROSS_PROMOTION_PUBLICATION_UPDATE_SUPERSEDED:
     "telegramPosts.errors.crossPromotionPublicationUpdateSuperseded",
+  AD_SALE_CHECKOUT_FAILED: "telegramPosts.errors.adSaleCheckoutFailed",
+  AD_SALE_CHECKOUT_POST_FAILED: "telegramPosts.errors.adSaleCheckoutPostFailed",
+  AD_SALE_CHECKOUT_SCHEDULE_FAILED: "telegramPosts.errors.adSaleCheckoutScheduleFailed",
+  AD_SALE_CHECKOUT_TIME_PASSED: "telegramPosts.errors.adSaleCheckoutTimePassed",
+  AD_SALE_CHECKOUT_PLACEMENT_GONE: "telegramPosts.errors.adSaleCheckoutPlacementGone",
+  AD_SALE_CHECKOUT_NEEDS_CHECK: "telegramPosts.errors.adSaleCheckoutNeedsCheck",
 };
 import type {
   TelegramAdSaleComputedPaymentStatus,

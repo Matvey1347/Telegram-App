@@ -73,6 +73,8 @@ export const crmContactListSelect = {
       id: true,
       title: true,
       status: true,
+      dealKind: true,
+      externalAgreedAmount: true,
       settlementCurrency: true,
       _count: { select: { placements: true } },
       placements: {
@@ -147,6 +149,7 @@ export const crmChatContactContextSelect = {
   workspaceId: true,
   displayName: true,
   telegramUsername: true,
+  telegramPhotoUrl: true,
   ownerMemberId: true,
   crmPeers: {
     orderBy: [{ updatedAt: 'desc' as const }, { id: 'desc' as const }],
@@ -327,6 +330,7 @@ export function mapCrmChatContactContext(
     workspaceId: row.workspaceId,
     displayName: row.displayName,
     telegramUsername: row.telegramUsername,
+    photoUrl: row.telegramPhotoUrl,
     ownerMemberId: row.ownerMemberId,
     peers: row.crmPeers.map(mapCrmPeerSummary),
     conversationAccounts: [...accounts.values()].slice(
