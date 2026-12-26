@@ -25,6 +25,7 @@ import {
 } from './telegram-post-engagement';
 import { readManagedDraftEditorialPairs } from './telegram-managed-draft-editorial';
 import { managedPostNotFound } from './telegram-posts.errors';
+import { findSlotDrafts } from './telegram-managed-slot-drafts';
 
 type ManagedPostMemberRow = {
   id: string;
@@ -310,6 +311,13 @@ export class TelegramManagedPostQueryService {
     return operations.flatMap(({ aiPostingManagedPostId }) =>
       aiPostingManagedPostId ? [aiPostingManagedPostId] : [],
     );
+  }
+
+  async slotDrafts(userId: string, channelId: string, at: string) {
+    const workspaceId = await this.support.workspace(userId);
+    // Refuses a channel this member cannot open.
+    await this.catalog.findOne(userId, channelId);
+    return findSlotDrafts(this.prisma, workspaceId, channelId, new Date(at));
   }
 
   async managedPosts(

@@ -39,6 +39,7 @@ import {
   SetManagedPostTelegramUrlDto,
   PublishTelegramManagedPostDto,
   ScheduleManagedPostsBatchDto,
+  SlotDraftsQueryDto,
   SyncNowDto,
   UpdateTelegramChannelDto,
   UpdateTelegramChannelAdAnalysisDto,
@@ -108,6 +109,15 @@ export class TelegramChannelsController {
   ) {
     await this.authorization.require(user.sub, 'channels.create');
     return this.service.create(user.sub, dto);
+  }
+
+  @Get(':id/managed-posts/slot-drafts')
+  slotDrafts(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query() query: SlotDraftsQueryDto,
+  ) {
+    return this.service.slotDrafts(user.sub, id, query.at);
   }
 
   @Get(':id/managed-posts/link-targets')

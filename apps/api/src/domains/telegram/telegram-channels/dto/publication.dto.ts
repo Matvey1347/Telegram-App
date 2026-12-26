@@ -24,6 +24,8 @@ export class ScheduleTelegramManagedPostDto {
   @IsDateString({ strict: true, strictSeparator: true })
   @Matches(/T.*(?:Z|[+-]\d{2}:?\d{2})$/i)
   expectedUpdatedAt?: string;
+  /** The draft a person looked at: refused if it changed or the time is taken. */
+  @IsOptional() @IsDateString() reviewedDraftUpdatedAt?: string;
   @IsOptional() @IsString() publicationSlotId?: string;
   @IsOptional()
   @IsIn(['IMAGES_THEN_TEXT', 'CAPTION_THEN_TEXT'])
