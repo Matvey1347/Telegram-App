@@ -29,6 +29,7 @@ type Borrower<T> = {
   entry: PoolEntry<T>;
   closed: boolean;
   signal?: AbortSignal;
+  cancelBorrowerOnly: boolean;
   invalidationHandlers: Set<InvalidationHandler>;
   removeAbort: () => void;
 };
@@ -158,6 +159,7 @@ export class TelegramMtprotoSessionPool<T extends object> {
     identity: string,
     open: (signal: AbortSignal) => Promise<T>,
     signal?: AbortSignal,
+    cancelBorrowerOnly = false,
   ): Promise<T> {
     signal?.throwIfAborted();
     const entryKey = key ?? Symbol('unpersisted Telegram session');
@@ -168,7 +170,7 @@ export class TelegramMtprotoSessionPool<T extends object> {
         throw new TelegramSessionCloseError(
           'Telegram transport shutdown timed out',
         );
-      return this.acquire(key, identity, open, signal);
+      return this.acquire(key, identity, open, signal, cancelBorrowerOnly);
     }
     if (entry && entry.identity !== identity)
       throw new Error(
@@ -214,6 +216,7 @@ export class TelegramMtprotoSessionPool<T extends object> {
       entry,
       closed: false,
       signal,
+      cancelBorrowerOnly,
       invalidationHandlers: new Set(),
       removeAbort: () => undefined,
     };
@@ -257,8 +260,11 @@ export class TelegramMtprotoSessionPool<T extends object> {
     });
     this.borrowers.set(proxy, borrower);
     const onAbort = () => {
-      // A deadline cancels actual transport work, including requests already
-      // issued by this view. Every sibling view is invalidated together.
+      if (borrower.cancelBorrowerOnly) {
+        void this.close(proxy).catch(() => undefined);
+        return;
+      }
+      // Publication deadlines cancel physical work and invalidate siblings.
       void this.closeEntry(
         borrowedEntry,
         new Error(
@@ -281,10 +287,8 @@ export class TelegramMtprotoSessionPool<T extends object> {
     const borrower = this.borrowers.get(client);
     if (!borrower) return false;
     if (!borrower.closed) {
-      // Deadline wrappers may close synchronously in an earlier abort listener.
-      // Observe the signal before removing ours, or a shared live transport
-      // would survive cancellation simply because another borrower remains.
-      if (borrower.signal?.aborted)
+      // A deadline wrapper may close before our own abort listener runs.
+      if (borrower.signal?.aborted && !borrower.cancelBorrowerOnly)
         void this.closeEntry(
           borrower.entry,
           new Error(

@@ -22,6 +22,7 @@ function harness() {
     read(this: { handlers: string[] }): string[] {
       return this.handlers;
     },
+    send: jest.fn().mockResolvedValue('sent'),
     destroy: jest.fn().mockResolvedValue(undefined),
   };
   const open = jest.fn().mockResolvedValue(physical);
@@ -36,6 +37,34 @@ function harness() {
 }
 
 describe('shared physical Telegram session pool', () => {
+  it('cancelling a background read leaves a concurrent publication connected', async () => {
+    const h = harness();
+    const publication = await h.pool.acquire('session', 'identity', h.open);
+    const pending = deferred<string>();
+    h.physical.send.mockReturnValue(pending.promise);
+    const send = publication.send() as Promise<string>;
+    const invalidated = jest.fn();
+    h.pool.subscribeInvalidation(publication, invalidated);
+    const controller = new AbortController();
+    const read = await h.pool.acquire(
+      'session',
+      'identity',
+      h.open,
+      controller.signal,
+      true,
+    );
+    controller.abort();
+    await Promise.resolve();
+    expect(h.close).not.toHaveBeenCalled();
+    expect(invalidated).not.toHaveBeenCalled();
+    expect(publication.read()).toEqual([]);
+    expect(() => read.read()).toThrow('closed');
+    pending.resolve('sent');
+    await expect(send).resolves.toBe('sent');
+    await h.pool.close(read);
+    await h.pool.close(publication);
+    expect(h.close).toHaveBeenCalledTimes(1);
+  });
   it('keeps a long-lived CRM client connected while short reads borrow its one transport', async () => {
     const h = harness();
     const crm = await h.pool.acquire('session', 'identity', h.open);

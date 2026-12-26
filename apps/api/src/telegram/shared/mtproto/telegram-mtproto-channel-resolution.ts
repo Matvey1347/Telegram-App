@@ -646,7 +646,9 @@ export class TelegramMtprotoChannelResolution {
     }
     const signal = AbortSignal.timeout(30_000);
     const client = await this.context.withTimeout(
-      this.context.createClient(params, signal), 30_000, 'Telegram channel connection',
+      this.context.createClient(params, signal, false, undefined, true),
+      30_000,
+      'Telegram channel connection',
     );
     const abortRead = () => void this.context.closeClient(client);
     signal.addEventListener('abort', abortRead, { once: true });

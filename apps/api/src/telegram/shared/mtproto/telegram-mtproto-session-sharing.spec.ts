@@ -1,4 +1,7 @@
-import { withTelegramPublicationDeadline } from './telegram-publication-deadline';
+import {
+  withTelegramPublicationDeadline,
+  withTelegramReadDeadline,
+} from './telegram-publication-deadline';
 import { withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import { Api, TelegramClient } from 'telegram';
 import { returnBigInt } from 'telegram/Helpers';
@@ -58,6 +61,42 @@ const config = (session: string) => ({
 });
 
 describe('MTProto factory shared physical connection', () => {
+  it('keeps publication connected when a bounded background read times out', async () => {
+    jest.useFakeTimers();
+    try {
+      const physical = fakeClient();
+      const send = deferred<string>();
+      physical.invoke.mockReturnValue(send.promise);
+      jest
+        .mocked(TelegramClient)
+        .mockImplementationOnce(() => physical as never);
+      const credentials = config('bounded-read-with-publication');
+      const publisher = await createTelegramMtprotoSession(credentials);
+      const publishing = publisher.invoke({} as never);
+      const started = deferred<void>();
+      const read = withTelegramReadDeadline({
+        timeoutMs: 1_000,
+        label: 'background read',
+        create: (signal) => createTelegramMtprotoSession(credentials, signal),
+        close: closeTelegramMtprotoSession,
+        run: () => {
+          started.resolve();
+          return new Promise<never>(() => undefined);
+        },
+      });
+      const rejected = expect(read).rejects.toThrow('timed out');
+      await started.promise;
+      await jest.advanceTimersByTimeAsync(1_000);
+      await rejected;
+      expect(physical.destroy).not.toHaveBeenCalled();
+      send.resolve('published');
+      await expect(publishing).resolves.toBe('published');
+      await closeTelegramMtprotoSession(publisher);
+      expect(physical.destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
   it('does not occupy or cool down the invite read slot when media stalls', async () => {
     jest.useFakeTimers();
     try {
