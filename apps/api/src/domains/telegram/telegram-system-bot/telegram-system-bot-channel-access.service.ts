@@ -10,12 +10,19 @@ import {
   TelegramSourceAccessService,
   type TelegramSourcePermissions,
 } from '@api/telegram/shared/imports/telegram-source-access.service';
+import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
+import {
+  removePlacementAccess,
+  savePlacementChannels,
+} from '@api/telegram/shared/imports/telegram-placement-channels';
 import { TelegramSystemBotConfigService } from './telegram-system-bot-config.service';
 import { compactSystemBotInlineKeyboard } from './telegram-system-bot-inline-keyboard';
 import { formatSystemBotDate } from './telegram-system-bot-menu';
 import { storedTelegramIconText } from '@api/telegram/shared/bot/telegram-bot-icon-source';
 
 type MembershipUpdate = {
+  /** Who changed the bot's rights. */
+  from?: { id?: number | string };
   chat?: {
     id?: number | string;
     type?: string;
@@ -208,10 +215,94 @@ export class TelegramSystemBotChannelAccessService {
     }
     const newlyAdmin =
       this.isAdmin(newAccess.role) && !this.isAdmin(oldAccess.role);
-    if (!newlyAdmin || channels.length === 0) return;
-    for (const channel of channels) {
-      await this.notifyWorkspace(channel, newAccess.permissions);
+    if (newlyAdmin)
+      for (const channel of channels) {
+        await this.notifyWorkspace(channel, newAccess.permissions);
+      }
+    // Never fails the update: Telegram would deliver it again, and an old event
+    // would write over newer rights in our own channels, which publishing uses.
+    await this.savePlacementAccess(
+      update,
+      newAccess,
+      channels.map((channel) => channel.workspaceId),
+    ).catch((error) =>
+      this.logger.warn(
+        `Placement channel rights were not saved: ${sanitizeOperationalError(error)}`,
+      ),
+    );
+  }
+
+  /**
+   * The bot's rights in a channel that is not ours. It belongs to the workspace
+   * of the person who made the bot an administrator, and to every workspace
+   * whose own account administers the channel already.
+   */
+  private async savePlacementAccess(
+    update: MembershipUpdate,
+    access: {
+      role: TelegramChannelSourceRole;
+      permissions: TelegramSourcePermissions;
+    },
+    ownIn: string[],
+  ) {
+    const telegramChatId = normalizeTelegramChannelId(String(update.chat?.id));
+    if (!telegramChatId) return;
+    const source = { sourceId: this.sourceId(), sourceType: 'BOT' as const };
+    const known = await this.prisma.telegramPlacementChannel.findMany({
+      where: { telegramChatId },
+      select: { workspaceId: true },
+    });
+    const workspaces = new Set(known.map((row) => row.workspaceId));
+    if (!this.isAdmin(access.role)) {
+      for (const workspaceId of workspaces)
+        await removePlacementAccess(this.prisma, {
+          ...source,
+          workspaceId,
+          telegramChatId,
+        });
+      return;
     }
+    const person = update.from?.id
+      ? await this.prisma.telegramSystemBotConnection.findFirst({
+          where: {
+            telegramUserId: String(update.from.id),
+            enabled: true,
+            disconnectedAt: null,
+          },
+          select: {
+            currentWorkspaceId: true,
+            user: {
+              select: { memberships: { select: { workspaceId: true } } },
+            },
+          },
+        })
+      : null;
+    const current = person?.user.memberships.find(
+      (membership) => membership.workspaceId === person.currentWorkspaceId,
+    );
+    if (current) workspaces.add(current.workspaceId);
+    for (const workspaceId of ownIn) workspaces.delete(workspaceId);
+    for (const workspaceId of workspaces)
+      await savePlacementChannels(this.prisma, {
+        ...source,
+        workspaceId,
+        complete: false,
+        checkedAt: new Date(),
+        channels: [
+          {
+            id: telegramChatId,
+            title: update.chat?.title || 'Untitled',
+            username: update.chat?.username,
+            canManageInviteLinks: access.permissions.canManageInviteLinks,
+          },
+        ],
+      });
+  }
+
+  private sourceId() {
+    return this.config.environment === 'PRODUCTION'
+      ? TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID
+      : TELEGRAM_SYSTEM_BOT_SOURCE_ID;
   }
 
   private async requireChannel(workspaceId: string, channelId: string) {
@@ -253,10 +344,7 @@ export class TelegramSystemBotChannelAccessService {
     return this.sourceAccess.upsertAccess({
       workspaceId: channel.workspaceId,
       channelId: channel.id,
-      sourceId:
-        this.config.environment === 'PRODUCTION'
-          ? TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID
-          : TELEGRAM_SYSTEM_BOT_SOURCE_ID,
+      sourceId: this.sourceId(),
       sourceType: TelegramSourceType.BOT,
       role: access.role,
       permissions: access.permissions,

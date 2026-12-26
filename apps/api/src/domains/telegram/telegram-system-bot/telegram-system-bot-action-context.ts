@@ -26,6 +26,7 @@ export type TelegramSystemBotUpdate = {
     };
   };
   my_chat_member?: {
+    from?: { id?: number | string };
     chat?: {
       id?: number | string;
       type?: string;
