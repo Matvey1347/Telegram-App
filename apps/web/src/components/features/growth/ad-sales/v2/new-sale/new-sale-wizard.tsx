@@ -23,6 +23,7 @@ import { saleDraftRows, savedSaleDraftRows, type AdSaleModalDraft } from "../../
 import { saleImportOwner } from "../../sale-import-owner";
 import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
+import { ClientLinkChoice } from "./client-link-choice";
 import { PostStep } from "./post-step";
 import { LeadStep, PriceStep } from "./price-step";
 import { ALL_PLACEMENTS, postValue, restorePosts, withPostValue } from "./sale-post";
@@ -261,7 +262,9 @@ export function NewSaleWizard(props: AdSaleModalProps) {
         { validate: () => timeMissing() ?? problem("when") }),
     ]),
     // The price comes after the channels in both kinds: they decide its currency.
-    ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice} />)] : [step("price", <PriceStep sale={sale} accounts={accounts}
+    ...(sale.leads ? [step("lead", <LeadStep sale={sale} load={props.onLoadLeadPrice}>
+      <ClientLinkChoice sale={sale} channels={channels} timezone={timezone} onEdit={onEdit} />
+    </LeadStep>)] : [step("price", <PriceStep sale={sale} accounts={accounts}
       channels={channels} timezone={timezone} onAccount={chooseAccount} onEdit={onEdit} />,
       sale.externalSale ? { question: t("newSale.question.received") } : undefined)]),
     ...(sale.externalSale ? [] : [step("post", <PostStep sale={sale} bot={askingBot} channels={channels} onEdit={onEdit} workspaceId={background?.workspaceId || selectedWorkspace()} />)]),

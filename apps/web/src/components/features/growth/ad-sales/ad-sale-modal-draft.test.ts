@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { readWorkspaceModalDrafts, writeWorkspaceModalDraft } from "@/lib/workspace-modal-drafts";
 import {
   hasMeaningfulAdSaleDraft,
   normalizeAdSaleModalDraft,
@@ -23,12 +24,20 @@ const baseDraft = {
 } satisfies AdSaleModalDraft;
 
 describe("Ad Sale draft normalization", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
   it("repairs legacy placement times", () => {
     const normalized = normalizeAdSaleModalDraft({
       ...baseDraft,
       placements: [{ time: "9:05" }],
     });
     expect(normalized?.placements[0]?.time).toBe("09:05");
+  });
+
+  it("takes the days of an older draft from its range, and keeps a draft without any day so", () => {
+    const placementDateRange = { from: "2026-08-26", to: "2026-08-27" };
+    expect(normalizeAdSaleModalDraft({ ...baseDraft, placementDateRange })?.placementDates).toEqual(["2026-08-26", "2026-08-27"]);
+    expect(normalizeAdSaleModalDraft({ ...baseDraft, placementDateRange, placementDates: [] })?.placementDates).toEqual([]);
   });
 
   it("round-trips the explicit cash receipt date separately from placement dates", () => {
@@ -44,6 +53,34 @@ describe("Ad Sale draft normalization", () => {
     const normalized = normalizeAdSaleModalDraft({ ...baseDraft, leadPrice: "5", leadCurrency: "EUR", placements: [{ time: "09:05", writtenPost }] });
     expect(normalized).toMatchObject({ leadPrice: "5", leadCurrency: "EUR", placements: [{ writtenPost }] });
     expect(normalizeAdSaleModalDraft({ ...baseDraft, leadPrice: "5" })?.leadCurrency).toBe("");
+  });
+
+  it.each([
+    ["no client link", {}],
+    ["a client link", { clientLink: { advertiserId: "client-1", linkId: "a", label: "Cooking", own: {} } }],
+  ])("does not save a draft with %s again when it is only opened", (_name, link) => {
+    const config = { namespace: "ad-sale-reopen", workspaceId: "workspace-1", schemaVersion: 1, normalize: normalizeAdSaleModalDraft };
+    // As the window writes it: every field, and the client's link only when there is one.
+    const form: AdSaleModalDraft = { leads: true, leadPrice: "5", leadCount: "10", leadCurrency: "EUR", externalSale: false, externalChannelOwner: "",
+      externalAmount: "", ...link, ...baseDraft, financeSkipped: false, paymentLater: false, paymentDate: "2026-08-01", paymentTime: "09:45",
+      placementDates: ["2026-08-26"], dayChosen: true, priceTyped: true };
+    const draft = { id: "draft-1", schemaVersion: 1, createdAt: "2026-08-01T10:00:00.000Z", updatedAt: "2026-08-01T10:00:00.000Z", form };
+    window.localStorage.clear();
+    vi.useFakeTimers({ now: new Date("2026-08-01T10:00:00.000Z") });
+    writeWorkspaceModalDraft(window.localStorage, config, draft);
+
+    vi.setSystemTime(new Date("2026-08-02T10:00:00.000Z"));
+    const [opened] = readWorkspaceModalDrafts(window.localStorage, config);
+    writeWorkspaceModalDraft(window.localStorage, config, { ...opened, form });
+    expect(readWorkspaceModalDrafts(window.localStorage, config)[0].updatedAt).toBe("2026-08-01T10:00:00.000Z");
+  });
+
+  it("takes a chosen link of the client for an answer, and pressing the empty choice for none", () => {
+    const link = { advertiserId: "client-1", linkId: "", label: "", own: {} };
+    expect(hasMeaningfulAdSaleDraft({ ...baseDraft, clientLink: link }, baseDraft)).toBe(false);
+    expect(hasMeaningfulAdSaleDraft({ ...baseDraft, clientLink: { ...link, linkId: "a" } }, baseDraft)).toBe(true);
+    // One publication without a link, the others with the link of the deal: that was chosen.
+    expect(hasMeaningfulAdSaleDraft({ ...baseDraft, clientLink: { ...link, own: { p1: "" } } }, baseDraft)).toBe(true);
   });
 
   it("does not treat prop-derived seed values as user changes", () => {

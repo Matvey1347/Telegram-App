@@ -2,6 +2,7 @@ import type { TelegramAdSaleDraft, TelegramAdSaleOrigin } from "@telegram-system
 import type { WorkspaceFormDraft } from "@/lib/workspace-modal-drafts";
 import { expandAdSaleDateRange } from "@/lib/features/growth/ad-sales-bulk-date-builder";
 import { isTimeOpen } from "./ad-sale-placement-time";
+import { chosenLink, type AdSaleClientLink } from "./ad-sale-client-link";
 import type { SalePlacementDraft } from "./ad-sale-types";
 export type AdSaleModalDraft = {
   /** The key the sale goes out under; a draft saved on the server carries it to other devices. */
@@ -12,6 +13,7 @@ export type AdSaleModalDraft = {
   leadPrice?: string;
   leadCount?: string;
   leadCurrency?: string;
+  clientLink?: AdSaleClientLink | null;
   externalSale?: boolean;
   externalChannelOwner?: string;
   externalAmount?: string;
@@ -60,6 +62,8 @@ export function normalizeAdSaleModalDraft(
     leadPrice: draft.leadPrice ?? "",
     leadCount: draft.leadCount ?? "",
     leadCurrency: draft.leadCurrency ?? "",
+    // Left out when there is none, as the window writes it: otherwise opening a draft would save it again.
+    clientLink: draft.clientLink ?? undefined,
     externalSale: draft.externalSale === true,
     externalChannelOwner: draft.externalChannelOwner ?? "",
     externalAmount: draft.externalAmount ?? "",
@@ -132,6 +136,7 @@ function answers(draft: AdSaleModalDraft) {
   return {
     ...draft,
     savedDraftId: null,
+    clientLink: chosenLink(draft.clientLink),
     // It follows the account.
     accountCurrency: null,
     ...(dayOpen ? { placementDates: null, placementDateRange: null } : {}),

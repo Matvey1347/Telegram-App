@@ -12,8 +12,12 @@ import { channelName } from "@/lib/channel-name";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
 import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
+import { creativeClient } from "../../ad-sale-client-link";
 import type { SalePlacementDraft } from "../../ad-sale-types";
+import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
+import { CreativePost } from "./creative-post";
 import { updatePlacement } from "./placement-settings";
+import { postLinks } from "./post-link";
 import { PostLinkField } from "./post-link-field";
 import { ALL_PLACEMENTS, postValue, sharedPost, withoutPublished, withPostValue } from "./sale-post";
 import { dayLabel, type NewSale } from "./shared";
@@ -36,11 +40,16 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
   const linkName = [sale.advertiserContact.trim(), placements[0]?.date].filter(Boolean).join(" ") || t("newSale.leadLinkName");
   const linkChannels = channels.filter(channel => !sale.effectiveChannelIds.includes(channel.id));
 
-  const choice = (owner: string, value: PostValue, channel: TelegramChannel | undefined, change: (update: (current: PostValue) => PostValue) => void) => {
+  const choice = (owner: string, items: SalePlacementDraft[], value: PostValue, channel: TelegramChannel | undefined, change: (update: (current: PostValue) => PostValue) => void) => {
     const { draft } = value;
     return <PostChoice key={owner} owner={owner} bot={bot} sources={leads ? LEAD_SOURCES : SOURCES} value={value} channel={channel ?? {}} workspaceId={workspaceId}
       onChange={update => { onEdit(); change(update); }}
-      below={draft && (leads || promoContainsInviteToken(draft)) && <PostLinkField draft={draft} channels={leads ? linkChannels : []} linkName={linkName}
+      hints={leads ? { creative: t("newSale.postCreativeHint") } : undefined}
+      creatives={leads ? <CreativePost workspaceId={workspaceId} draft={draft}
+        client={creativeClient(sale.clientLink, sale.selectedAdvertiserId ?? null, items.map(item => item.key), placements.length)}
+        onChoose={next => { onEdit(); bot.cancel(owner); change(current => ({ ...current, creativeId: next.promoId, draft: titledPost(next) })); }} /> : undefined}
+      // Without a Telegram link there is nothing to replace here: the creative itself says what is missing.
+      below={draft && !(leads && (draft as PlacementManagedPostDraft).creativeLink && !postLinks(draft).length) && (leads || promoContainsInviteToken(draft)) && <PostLinkField draft={draft} channels={leads ? linkChannels : []} linkName={linkName}
         onEdit={() => bot.cancel(owner)} onChange={next => { onEdit(); change(current => ({ ...current, draft: titledPost(next) })); }} />} />;
   };
   // The sale is written down afterwards: all that is left to say of a placement is whether another service has published its post.
@@ -57,7 +66,7 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
     <StepIcon Icon={FileText} tone="sky" />
     <span className="min-w-0 flex-1 text-[15px] font-[600]">{t("newSale.postExisting")}</span>
     <Button variant="secondary" onClick={() => { onEdit(); updatePlacement(sale, item.key, withoutPublished); }}>{t("newSale.detachPost")}</Button>
-  </div> : choice(item.key, postValue(item), channelOf(item), update => updatePlacement(sale, item.key, current => withPostValue(current, update(postValue(current)))));
+  </div> : choice(item.key, [item], postValue(item), channelOf(item), update => updatePlacement(sale, item.key, current => withPostValue(current, update(postValue(current)))));
   const state = (item: SalePlacementDraft) => {
     if (item.telegramPostId) return t("newSale.postExisting");
     const { source, draft } = postValue(item);
@@ -66,7 +75,7 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
 
   return <>
     {past && <StepHint>{t("newSale.postPast")}</StepHint>}
-    {!past && !separate && placements.length > 0 && choice(ALL_PLACEMENTS, sharedPost(placements), channelOf(placements[0]), update =>
+    {!past && !separate && placements.length > 0 && choice(ALL_PLACEMENTS, placements, sharedPost(placements), channelOf(placements[0]), update =>
       setPlacements(current => { const next = update(sharedPost(current)); return current.map(item => withPostValue(item, next)); }))}
     {(separate || past) && placements.length === 1 && row(placements[0])}
     {!past && placements.length > 1 && !attached && <div className="pt-3"><StepSwitch label={t("newSale.separatePosts")} checked={separate} onChange={checked => {
