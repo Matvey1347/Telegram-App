@@ -333,16 +333,18 @@ it("returns from a bookmarked transfers list to the underlying tab", async () =>
   expect(window.location.hash).toBe("#categories");
 });
 
-it.each([["income", "Income", "+ Income category"], ["expense", "Expenses", "+ Expense category"]])(
-  "adds, edits and deletes a category of %s on its tab", async (type, title, add) => {
+it.each([["income", "Income"], ["expense", "Expenses"]])(
+  "adds, edits and deletes a category of %s on its tab", async (type, title) => {
     openMoney("categories");
+    fireEvent.click(screen.getByRole("button", { name: title }));
+    expect(screen.getAllByRole("region")).toHaveLength(1);
     const list = within(screen.getByRole("region", { name: title }));
     const name = async (value: string) => {
       const field = await waitFor(() => document.querySelector<HTMLInputElement>('[role="dialog"] input[name="name"]') ?? Promise.reject(new Error("no form")));
       fireEvent.change(field, { target: { value } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
     };
-    fireEvent.click(list.getByRole("button", { name: add }));
+    fireEvent.click(list.getByRole("button", { name: "Add" }));
     await name("New one");
     await waitFor(() => expect(transactionCategoriesApi.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: "New one", type })));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -376,7 +378,7 @@ it("closes an editor when its underlying window is dismissed or navigated away",
 it("shows the category loading state once while both groups load", async () => {
   vi.mocked(transactionCategoriesApi.listAll).mockReturnValueOnce(new Promise(() => {}));
   openMoney("categories");
-  await screen.findByRole("region", { name: "Income" });
+  await screen.findByRole("region", { name: "Expenses" });
   expect(screen.getAllByText("…", { selector: "[role=status]" })).toHaveLength(1);
 });
 
@@ -449,4 +451,15 @@ it("keeps all transfers reachable from operation filters", async () => {
   fireEvent.click(screen.getByRole("button", { name: "More" }));
   fireEvent.click(screen.getByRole("button", { name: "All transfers" }));
   expect(await screen.findByRole("dialog", { name: "Transfers between accounts" })).toBeVisible();
+});
+
+it("follows the category type chosen in the creation form", async () => {
+  openMoney("categories");
+  fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+  const dialog = await screen.findByRole("dialog", { name: "Create category" });
+  fireEvent.change(dialog.querySelector('input[name="name"]')!, { target: { value: "Bonus" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Expense" }));  fireEvent.click(await screen.findByRole("option", { name: "Income" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(transactionCategoriesApi.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Bonus", type: "income" })));
+  expect(await screen.findByRole("region", { name: "Income" })).toBeVisible();
 });
