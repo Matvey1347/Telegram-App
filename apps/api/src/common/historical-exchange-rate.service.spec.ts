@@ -58,6 +58,27 @@ describe('HistoricalExchangeRateService', () => {
       .toEqual(['PLN', 'UAH']);
   });
 
+  it('starts a new account table at UTC midnight and dates quotes by request time', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-09-14T23:59:00Z'));
+    const fetchRates = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true, json: async () => ({ result: 'success', rates: { PLN: 4, UAH: 48 } }),
+    } as Response);
+    const createMany = jest.fn().mockResolvedValue({ count: 1 });
+    const service = new HistoricalExchangeRateService({ exchangeRate: { createMany } } as never);
+    const load = (currency: string) => service.ensureCurrentRates({
+      currencies: [currency], signal: new AbortController().signal, shareTable: true,
+    });
+    const beforeMidnight = load('PLN');
+    // The first response arrives after midnight.
+    jest.advanceTimersByTime(120_000);
+    await beforeMidnight;
+    await load('UAH');
+    expect(fetchRates).toHaveBeenCalledTimes(2);
+    expect(createMany.mock.calls.map(([input]) => input.data[0].date)).toEqual([
+      new Date('2026-09-14T00:00:00Z'), new Date('2026-09-15T00:00:00Z'),
+    ]);
+  });
+
   it('retries a failed account quote only after the cooldown', async () => {
     jest.useFakeTimers();
     const fetchRates = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));

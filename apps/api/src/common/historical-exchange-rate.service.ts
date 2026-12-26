@@ -41,6 +41,7 @@ export class HistoricalExchangeRateService {
   // One process-wide EUR response for concurrent account cards and totals.
   // Cache failures too, so a missing currency cannot cause a request per view.
   private accountTable?: {
+    day: Date;
     expires: number;
     rates: Promise<Record<string, number>>;
     writes: Map<string, Promise<number>>;
@@ -79,31 +80,34 @@ export class HistoricalExchangeRateService {
     }
 
     const now = Date.now();
-    if (!this.accountTable || this.accountTable.expires <= now) {
+    const day = utcDay(new Date(now));
+    if (!this.accountTable || this.accountTable.expires <= now ||
+        this.accountTable.day.getTime() !== day.getTime()) {
       this.accountTable = {
+        day,
         expires: now + 180_000,
         rates: this.currentTable(input.signal),
         writes: new Map(),
       };
     }
-    const { rates, writes } = this.accountTable;
+    const { rates, writes, day: requestedDay } = this.accountTable;
     const table = await rates;
     const needed = currencies.filter(code => !writes.has(code));
     if (needed.length) {
-      const saving = this.storeCurrent(needed, table);
+      const saving = this.storeCurrent(needed, table, requestedDay);
       for (const code of needed) writes.set(code, saving);
     }
     await Promise.all(currencies.map(code => writes.get(code)));
     return currencies.filter(code => Number.isFinite(table[code]) && table[code] > 0).length;
   }
 
-  private async storeCurrent(currencies: string[], rates: Record<string, number>) {
+  private async storeCurrent(currencies: string[], rates: Record<string, number>, day = utcDay(new Date())) {
     const rows = currencies
       .map((targetCurrency) => ({
         baseCurrency: 'EUR',
         targetCurrency,
         rate: rates[targetCurrency],
-        date: utcDay(new Date()),
+        date: day,
         source: 'open.er-api.com',
       }))
       .filter(
