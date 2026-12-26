@@ -3,6 +3,7 @@ import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { AdSaleCreateWindow } from "./ad-sale-create-window";
 import type { AdSalesCheckoutDialogs } from "./ad-sales-checkout-dialogs";
 import { useAdSaleWindowData } from "./use-ad-sale-window";
@@ -104,5 +105,12 @@ describe("«Продал рекламу» over any page", () => {
       expect.objectContaining({ telegramAdProductId: "format", topDurationMinutes: 120 }),
       { telegramChannelId: "city", telegramAdProductId: "format", currency: "UAH" },
     ]);
+  });
+
+  it("says in the language of the owner that the deal is saved without the chosen post", async () => {
+    render(<I18nProvider initialLocale="ru"><AdSaleCreateWindow slot={null} onClose={vi.fn()} /></I18nProvider>, { wrapper: wrapper() });
+    await screen.findByRole("dialog", { name: "New sale" });
+    api.checkout.mockRejectedValueOnce(Object.assign(new Error("server text"), { code: "AD_SALE_SAVED_WITHOUT_THIS_POST" }));
+    await expect(props().submitAdSale!({ placements: [], paymentCurrency: "UAH", financeSkipped: true } as never)).rejects.toThrow("Сделка уже сохранена без этого поста, откройте её и добавьте пост.");
   });
 });

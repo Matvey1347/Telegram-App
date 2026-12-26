@@ -23,6 +23,7 @@ import { useModalAction } from "@/hooks/use-modal-action";
 import { adFormatRequest } from "../ad-format-choice";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
+import { useCheckoutRefusal } from "../use-checkout-refusal";
 import type { AdSaleModal } from "../ad-sale-modal";
 
 type SubmitPayload = Parameters<ComponentProps<typeof AdSaleModal>["onSubmit"]>[0];
@@ -36,6 +37,7 @@ export function CrmAdSaleLauncher({
 }) {
   const queryClient = useQueryClient();
   const saleAction = useModalAction(), isV2 = useIsV2();
+  const refusal = useCheckoutRefusal();
   const { channels } = useAdSalesChannels(open);
   const accountsQuery = useQuery({
     queryKey: accountKeys.accounts(),
@@ -136,7 +138,7 @@ export function CrmAdSaleLauncher({
         return result;
       } catch (error) {
         if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
-        throw error;
+        throw refusal(error);
       }
     },
   });

@@ -1,7 +1,7 @@
 import "@/components/ui/v2/dialog-test";
 import type { ComponentProps } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearAdSaleCheckoutAttempt, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
@@ -10,16 +10,17 @@ import { ApiStreamError } from "@/lib/http/api-progress";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { adFormatRequest } from "../../ad-format-choice";
-import { renderWithI18n } from "@/test/render-with-i18n";
+import { renderWithI18n, TestI18nProvider } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
 import type { SalePlacementDraft } from "../../ad-sale-types";
+import { useAdSaleCheckout } from "../../use-ad-sale-window";
 
 // The whole window is walked through: on a loaded machine a step may take longer than the default second.
 configure({ asyncUtilTimeout: 5_000 });
 vi.setConfig({ testTimeout: 20_000 });
 
-const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn() }));
+const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleWorkflow: vi.fn() }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
 const bot = vi.hoisted(() => ({ startPostImport: vi.fn(), readPostImport: vi.fn(), cancelPostImport: vi.fn() }));
@@ -1609,6 +1610,54 @@ it("does not call a sale done while its post is not scheduled, and the next pres
   await next("Try again");
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
   expect([...server.deals.values()]).toMatchObject([{ postReady: true, sent: { paymentAmount: 100 } }]);
+});
+
+/** The checkout of the pages behind the window, over a server that compares the posts too. */
+function realCheckout() {
+  type Sent = { placements: { telegramPostId?: string | null }[]; payment: { idempotencyKey: string } };
+  const deals = new Map<string, { id: string; post?: string | null }>(), server = { deals, loseAnswer: false, silent: false };
+  api.checkoutSaleWorkflow.mockImplementation(async ({ placements: [{ telegramPostId }], payment: { idempotencyKey: key } }: Sent) => {
+    markAdSaleCheckoutUncertain();
+    const deal = deals.get(key) ?? { id: `sale-${deals.size + 1}`, post: telegramPostId };
+    deals.set(key, deal);
+    if (server.loseAnswer) { server.silent = true; throw new Error("Failed to fetch"); }
+    if (telegramPostId && deal.post !== telegramPostId) throw Object.assign(new Error("server text"), { code: "AD_SALE_SAVED_WITHOUT_THIS_POST" });
+    return { sale: { id: deal.id, placements: [] }, failures: [], summary: { successful: 1, failed: 0, skipped: 0 } };
+  });
+  api.findCheckoutAttempt.mockImplementation(async (key: string) => {
+    if (server.silent) throw new Error("Network Error");
+    const deal = deals.get(key);
+    return deal ? { recorded: true, saleId: deal.id, placements: [{ channelId: "channel-1", scheduledAt: "2026-06-16T14:00:00.000Z", postReady: false }] } : { recorded: false, saleId: null };
+  });
+  const client = new QueryClient();
+  const { result } = renderHook(() => useAdSaleCheckout(null), { wrapper: ({ children }) =>
+    <TestI18nProvider><AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}><QueryClientProvider client={client}>{children}</QueryClientProvider></AppearanceProvider></TestI18nProvider> });
+  return { server, onSubmit: ((payload, workspaceId) => result.current.submitAdSale(payload, workspaceId)) as Props["onSubmit"] };
+}
+
+it("says that the recorded deal has no such post when the answer was lost and the post is gone from it", async () => {
+  const { server, onSubmit } = realCheckout();
+  const { props } = renderSale({ onSubmit, savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], postMode: "individual", networkPricingMode: "total", networkTotalPrice: "100",
+    placements: [{ ...savedPlacement("channel-1", "a-24"), telegramPostId: "post-1" }] }) });
+  await openSaved(); await toPost("100");
+  await next();
+  server.loseAnswer = true;
+  await next("Record the sale");
+  await alertSays("The server did not answer");
+  Object.assign(server, { loseAnswer: false, silent: false });
+  for (const deal of server.deals.values()) deal.post = null;
+  for (let press = 0; press < 2; press++) {
+    await next("Try again");
+    await alertSays("The deal is already saved without this post. Open it and add the post.");
+    await waitFor(() => expect(button("Try again")).toBeEnabled());
+  }
+  expect(screen.getByRole("link", { name: "Open the deal" })).toHaveAttribute("href", "/ad-sales/sales?saleId=sale-1");
+  // The form is still there with its answers, and there is one deal.
+  expect(props.onClose).not.toHaveBeenCalled();
+  expect(push).not.toHaveBeenCalled();
+  expect(screen.getByText("@newclient")).toBeVisible();
+  expect(api.checkoutSaleWorkflow).toHaveBeenCalledTimes(3);
+  expect(server.deals.size).toBe(1);
 });
 
 it.each([["the same answers", "100"], ["other answers", "150"]])("records one deal for a draft open in two tabs, with %s in the second", async (_, sum) => {

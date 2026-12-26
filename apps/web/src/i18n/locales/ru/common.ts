@@ -61,6 +61,7 @@ const common = {
   "adSale.statsLeadDeals": "Сделок на заявки",
   "adSale.statsAdPlacements": "Рекламных размещений",
   "adSale.uncertain": "Сделка могла быть создана — проверьте список сделок.",
+  "adSale.savedWithoutPost": "Сделка уже сохранена без этого поста, откройте её и добавьте пост.",
   "adSale.viewSales": "Открыть список сделок",
   "adSale.differentSaleNotice": "Здесь можно начать другую сделку. Предыдущая сделка ещё может обрабатываться.",
   "adSale.differentSale": "Начать другую сделку",

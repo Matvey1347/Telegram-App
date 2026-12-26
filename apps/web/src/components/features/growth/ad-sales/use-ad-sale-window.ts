@@ -12,6 +12,7 @@ import { adFormatRequest } from "./ad-format-choice";
 import type { AdSaleModal } from "./ad-sale-modal";
 import type { AdSaleSeedSlot } from "./ad-sale-seed-slot";
 import { useAdSalesChannels } from "./use-ad-sales-channels";
+import { useCheckoutRefusal } from "./use-checkout-refusal";
 
 type SalePayload = Parameters<NonNullable<ComponentProps<typeof AdSaleModal>["onSubmit"]>>[0];
 
@@ -88,6 +89,7 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
   const queryClient = useQueryClient();
   const saleAction = useModalAction();
   const isV2 = useIsV2();
+  const refusal = useCheckoutRefusal();
 
   async function createSale(payload: SalePayload, workspaceId?: string) {
     const attempt = getAdSaleCheckoutAttemptContext(workspaceId);
@@ -179,7 +181,7 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
         return await createSale(payload, workspaceId);
       } catch (error) {
         if (isAdSaleCheckoutWorkspace(attemptWorkspaceId)) void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
-        throw error;
+        throw refusal(error);
       }
     };
     const result = await saleAction.run(create, {

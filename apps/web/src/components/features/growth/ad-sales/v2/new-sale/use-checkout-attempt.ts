@@ -1,6 +1,6 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { AD_SALE_CHECKOUT_KEY_USED, type TelegramAdSale, type TelegramAdSaleCheckoutAttempt } from "@telegram-system/shared";
+import { AD_SALE_CHECKOUT_KEY_USED, AD_SALE_SAVED_WITHOUT_THIS_POST, type TelegramAdSale, type TelegramAdSaleCheckoutAttempt } from "@telegram-system/shared";
 import { telegramAdSalesApi } from "@/lib/api";
 import {
   AdSalePostFailure, clearAdSaleCheckoutAttempt, clearAdSaleCheckoutUncertainty, getAdSaleCheckoutWorkspace, isAdSaleCheckoutWorkspace, setAdSaleCheckoutAttempt,
@@ -89,7 +89,7 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
       return new Error(t("newSale.recordedBefore"));
     };
     // A deal that this form was never sent for is another device's. The server compares the price, the places and the
-    // payment, but not the seller, the origin or the post, so its "yes" would lose what was changed here.
+    // payment, but not the seller, the origin or a post taken out, so its "yes" would lose what was changed here.
     if (earlier?.recorded && (!earlier.placements || !known || before.mixed || before.sent !== sent)) throw changed(earlier.saleId);
     saveAdSaleAttempt(attempt, workspace);
     setAdSaleCheckoutAttempt(attempt.key, workspace);
@@ -100,13 +100,13 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
       done();
       return result;
     } catch (error) {
-      const code = (error as { code?: unknown }).code, refused = typeof code === "string";
+      const code = (error as { code?: unknown }).code, refused = typeof code === "string", withoutPost = code === AD_SALE_SAVED_WITHOUT_THIS_POST;
       const nothingSent = () => {
         saveAdSaleAttempt(before, workspace);
         if (!before.sent) clearAdSaleCheckoutUncertainty({ workspaceId: workspace, key: attempt.key });
       };
-      // "Key used" says that a deal is there, with whatever status it comes: it is looked up like any lost answer.
-      if (error instanceof ApiStreamError && error.status < 500 && code !== AD_SALE_CHECKOUT_KEY_USED) { nothingSent(); throw error; }
+      // These two say that a deal is there, with whatever status they come: it is looked up like any lost answer.
+      if (error instanceof ApiStreamError && error.status < 500 && code !== AD_SALE_CHECKOUT_KEY_USED && !withoutPost) { nothingSent(); throw error; }
       const found = await ask(attempt.key, workspace).catch(silent => { throw refused ? error : silent; });
       // An older API cannot be asked: the reason stands and the next press sends the same request again.
       if (found === "absent") throw error;
@@ -115,6 +115,8 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
         nothingSent();
         throw error;
       }
+      // The server has compared the sale and found all of it but the post, so another press would hear the same.
+      if (withoutPost) { addRecorded({ kind: "noPost", saleId: found.saleId, attempt }); throw error; }
       // A post failure comes only after the server has accepted this request as the deal's.
       const accepted = error instanceof AdSalePostFailure;
       if (accepted) saveAdSaleAttempt({ ...attempt, unproven: false }, workspace);

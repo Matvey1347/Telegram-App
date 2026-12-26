@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { AD_SALE_CHECKOUT_KEY_USED } from "@telegram-system/shared";
+import { AD_SALE_CHECKOUT_KEY_USED, AD_SALE_SAVED_WITHOUT_THIS_POST } from "@telegram-system/shared";
 import { AdSalePostFailure, getAdSaleCheckoutAttempt, isAdSaleCheckoutUncertain, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { saveAdSaleAttempt, untoldAdSaleAttempts } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { ApiStreamError } from "@/lib/http/api-progress";
@@ -118,6 +118,29 @@ it("keeps the key after the server refused other answers, until the seller says 
   findCheckoutAttempt.mockResolvedValue(none);
   await refused(result, "Refused");
   expect(keys.at(-1)).not.toBe("draft-saved-1");
+});
+
+const published = (telegramPostId: string) => sale({ placements: [{ channelId: "c1", scheduledAt: at, telegramPostId }] });
+it.each([["inside the answer", refusal(AD_SALE_SAVED_WITHOUT_THIS_POST)], ["before it", new ApiStreamError("Refused", { status: 409, code: AD_SALE_SAVED_WITHOUT_THIS_POST })]])(
+  "does not call the sale done when its deal has lost the post, refused %s", async (_, error) => {
+    let recorded = false;
+    const send = sending(() => { if (recorded) throw error; recorded = true; return lost(); }), result = mount(send);
+    findCheckoutAttempt.mockResolvedValueOnce(none).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValue(found(false));
+    await refused(result, "The server did not answer", published("post-1"));
+    for (let press = 0; press < 2; press++) await refused(result, "Refused", published("post-1"));
+    expect(result.current.recorded).toMatchObject([{ kind: "noPost", saleId: "sale-1" }]);
+    expect([pushToast.mock.calls, push.mock.calls]).toEqual([[], []]);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+it("says that the deal has the earlier answers when another post was chosen after a lost answer", async () => {
+  const send = sending(lost), result = mount(send);
+  findCheckoutAttempt.mockResolvedValueOnce(none).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValue(found(false));
+  await refused(result, "The server did not answer", published("post-1"));
+  await refused(result, "already recorded with the earlier answers", published("post-2"));
+  expect(send).toHaveBeenCalledOnce();
+  expect(result.current.recorded).toMatchObject([{ kind: "changed", saleId: "sale-1" }]);
+  expect([pushToast.mock.calls, push.mock.calls]).toEqual([[], []]);
 });
 
 it("does not name a deal that the member may not open", async () => {

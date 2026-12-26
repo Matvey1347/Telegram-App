@@ -471,6 +471,25 @@ run('format of an unpublished placement (real Postgres)', () => {
     },
   );
 
+  it.each([
+    ['with its time', jest.fn().mockResolvedValue(undefined), true],
+    ['when Telegram refuses its time', jest.fn().mockRejectedValue(new Error('refused')), true],
+    ['with a new format', undefined, false],
+  ])('ends the plan of a placement that gets a post %s (#9938)', async (_name, schedule, moves) => {
+    const { post } = await scheduled({ deleteAfterHours: 24 });
+    await prisma.telegramAdSalePlacement.deleteMany({ where: { managedPostId: post.id } });
+    const { placement } = await scheduled({}, { managedPostId: null, postPlan: 'LATER' });
+    await edit(
+      placement.id,
+      { managedPostId: post.id, postPlan: 'NONE', ...(moves ? { scheduledAt: new Date(Date.now() + 7_200_000).toISOString() } : { topDurationMinutes: 60 }) },
+      undefined,
+      schedule,
+    ).catch(() => undefined);
+    await expect(
+      prisma.telegramAdSalePlacement.findUniqueOrThrow({ where: { id: placement.id } }),
+    ).resolves.toMatchObject({ managedPostId: post.id, postPlan: null });
+  });
+
   it('says that the new post is linked and the time is not when Telegram refuses the time', async () => {
     const { placement } = await scheduled();
     const { post } = await scheduled();
