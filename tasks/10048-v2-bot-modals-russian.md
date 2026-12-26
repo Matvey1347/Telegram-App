@@ -1,10 +1,10 @@
 ---
-id: 10045
+id: 10048
 title: "Новый дизайн: окна действий бота и всплывающие сообщения на русском"
 project: nexeloq
 stage: 1
 status: queued
-order: 10045
+order: 10048
 depends: []
 links:
 origin: agent
