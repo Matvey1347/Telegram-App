@@ -27,6 +27,7 @@ import {
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
 import { placementLinkId } from "./ad-sale-client-link";
+import { useOwnLinks } from "./use-own-links";
 import {
   defaultAdSaleAccountId,
   useAdSaleModalSession,
@@ -126,6 +127,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
       }),
     [channelSelectionMode, networks, selectedChannelIds, selectedNetworkId],
   );
+  useOwnLinks({ placements, channelIds: effectiveChannelIds, setClientLink });
   const missingProductChannelIds = useMemo(
     () =>
       effectiveChannelIds.filter(

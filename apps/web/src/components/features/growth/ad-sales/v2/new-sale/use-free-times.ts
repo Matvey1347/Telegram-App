@@ -5,7 +5,6 @@ import type { TranslationKey } from "@/i18n/catalog";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
-import { movedOwnLinks } from "../../ad-sale-client-link";
 import { placementKey } from "../../ad-sale-placement-draft";
 import { isTimeOpen, isTimeUnanswered, settleOpenTimes } from "../../ad-sale-placement-time";
 import { shiftDay, type NewSale } from "./shared";
@@ -129,9 +128,6 @@ export function useSuggestedTime({ sale, times, enabled }:
       const key = placementKey(item.channelId, day);
       return [key, { ...item, key, date: day, inventoryOpportunityKey: null, autoTime: { time: item.time, free: false } }];
     })).values()]);
-    const { clientLink } = sale;
-    if (clientLink && Object.keys(clientLink.own).length)
-      sale.setClientLink(movedOwnLinks(clientLink, placements.map(item => ({ from: item.key, to: placementKey(item.channelId, day) }))));
     sale.setPlacementDates([day]);
     sale.setPlacementDateRange({ from: day, to: day });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the answer or what it was asked for changes
