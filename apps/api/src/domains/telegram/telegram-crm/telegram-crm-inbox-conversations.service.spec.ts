@@ -195,7 +195,8 @@ describe('TelegramCrmInboxConversationsService', () => {
         { contact: { manualSalesStatus: 'VIP' } },
         { contactId: null, manualSalesStatus: 'VIP' },
       ]),
-      await service.list('user', { filter: 'UNREAD' });
+    });
+    await service.list('user', { filter: 'UNREAD' });
     const ordinaryUnreadStatus = {
       OR: [{ manualSalesStatus: null }, { manualSalesStatus: { notIn: ['VP', 'LEADS'] } }],
     };
@@ -203,7 +204,6 @@ describe('TelegramCrmInboxConversationsService', () => {
       unreadCount: { gt: 0 }, ignoreInUnread: false,
       AND: [{ OR: [{ contactId: null, ...ordinaryUnreadStatus }, { contact: ordinaryUnreadStatus }] }],
     });
-  });
   });
 
   it('returns linked and unlinked exact dialogs with bounded compact previews', async () => {
