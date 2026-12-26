@@ -44,7 +44,7 @@ export type TelegramAdvertiserChannel = {
 
 /**
  * Sent as `code` of the 422 answer: the person has to name the channel. The
- * answer's `suggestedTitle` is what the public invite page shows, or null.
+ * answer's `params.suggestedTitle` is what the public invite page shows, or null.
  */
 export const CLIENT_CHANNEL_NAME_REQUIRED = "CHANNEL_NAME_REQUIRED";
 

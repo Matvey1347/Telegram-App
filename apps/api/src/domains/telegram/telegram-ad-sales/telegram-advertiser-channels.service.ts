@@ -125,7 +125,8 @@ export class TelegramAdvertiserChannelsService {
         statusCode: 422,
         code: CLIENT_CHANNEL_NAME_REQUIRED,
         message: 'Channel name is required',
-        suggestedTitle: page?.title ?? null,
+        // `params` reaches the browser; other extra fields are dropped.
+        params: { suggestedTitle: page?.title ?? null },
       });
     }
     // The picture seen when the name was suggested; nothing is asked again.

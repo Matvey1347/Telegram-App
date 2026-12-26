@@ -167,7 +167,7 @@ describe("the client's channels", () => {
   });
 
   it("puts the name from the invite page into the field, never over a typed one", async () => {
-    const refuse = (suggestedTitle: string | null) => ({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED", suggestedTitle } } });
+    const refuse = (suggestedTitle: string | null) => ({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED", params: { suggestedTitle } } } });
     api.createAdvertiserChannel.mockRejectedValueOnce(refuse("<b>Books</b>")).mockRejectedValueOnce(refuse(null)).mockRejectedValueOnce(refuse("Third"));
     show();
     await screen.findByText("Cooking");

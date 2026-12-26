@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { ApplicationLogsExceptionFilter } from '../../operations/application-logs/application-logs-exception.filter';
 import {
   assertClientLinks,
   moveClientLinks,
@@ -9,6 +10,17 @@ import { TelegramAdvertiserChannelsService } from './telegram-advertiser-channel
 import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.service';
 
 const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
+
+function browserAnswer(error: unknown): unknown {
+  const json = jest.fn();
+  const response = { setHeader: jest.fn(), status: () => ({ json }) };
+  const http = { getRequest: () => ({}), getResponse: () => response };
+  new ApplicationLogsExceptionFilter(
+    { writeStructured: jest.fn() } as never,
+    { get: () => undefined } as never,
+  ).catch(error, { switchToHttp: () => http } as never);
+  return (json.mock.calls as unknown[][])[0][0];
+}
 
 (url ? describe : describe.skip)('client channels in PostgreSQL', () => {
   let db: PrismaClient;
@@ -447,13 +459,14 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     const dima = await client();
     const hash = randomUUID();
     pages.read.mockResolvedValueOnce({ title: 'On the page', photoUrl: 'pic' });
-    await expect(
-      channels.create('user', dima, { url: `t.me/joinchat/${hash}` }),
-    ).rejects.toMatchObject({
-      response: {
-        code: 'CHANNEL_NAME_REQUIRED',
-        suggestedTitle: 'On the page',
-      },
+    const refusal: unknown = await channels
+      .create('user', dima, { url: `t.me/joinchat/${hash}` })
+      .catch((error: unknown) => error);
+    // The answer the browser gets: the shared filter keeps only known fields.
+    expect(browserAnswer(refusal)).toMatchObject({
+      statusCode: 422,
+      code: 'CHANNEL_NAME_REQUIRED',
+      params: { suggestedTitle: 'On the page' },
     });
     expect(pages.read).toHaveBeenLastCalledWith(hash);
     pages.read.mockClear();
@@ -471,7 +484,9 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     pages.read.mockClear();
     await expect(
       channels.create('user', dima, { url: 't.me/somebody_else' }),
-    ).rejects.toMatchObject({ response: { suggestedTitle: null } });
+    ).rejects.toMatchObject({
+      response: { params: { suggestedTitle: null } },
+    });
     expect(pages.read).not.toHaveBeenCalled();
   });
 

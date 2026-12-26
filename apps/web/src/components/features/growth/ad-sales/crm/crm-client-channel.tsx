@@ -29,7 +29,7 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
         onSuccess: () => { setUrl(""); setTitle(""); setUnknown(false); setSuggested(""); },
         onError: (error) => {
           if (!nameNeeded(error)) return;
-          const found = failureOf(error)?.data?.suggestedTitle ?? "";
+          const found = failureOf(error)?.data?.params?.suggestedTitle ?? "";
           setUnknown(true);
           setSuggested(found);
           // What a person has typed stays.
