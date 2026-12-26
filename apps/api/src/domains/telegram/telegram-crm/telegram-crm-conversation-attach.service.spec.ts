@@ -22,6 +22,7 @@ describe('TelegramCrmConversationAttachService', () => {
           ),
       },
       telegramAdSale: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      telegramAdvertiserActivity: { create: jest.fn().mockResolvedValue({}) },
       telegramCrmPeer: {
         findUnique: jest
           .fn()
@@ -128,5 +129,14 @@ describe('TelegramCrmConversationAttachService', () => {
       }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(context.accountAccess.requireUsableSession).not.toHaveBeenCalled();
+  });
+
+  it('records a manual attach even when the peer had no previous contact', async () => {
+    const context = setup();
+    context.prisma.telegramCrmPeer.findUnique.mockResolvedValue(null as never);
+    await context.service.attach('user-1', 'contact-target', { accountId: 'account-1', reference: '@alice' });
+    expect(context.prisma.telegramAdvertiserActivity.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ workspaceId: 'workspace-1', advertiserId: 'contact-target', actorUserId: 'user-1', type: 'CONTACT_ADDED' }),
+    }));
   });
 });
