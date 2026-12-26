@@ -3,7 +3,7 @@ id: 10128
 title: "Сквозной тест очистки событий ссылок бота"
 project: nexeloq
 stage: 1
-status: in_progress
+status: done
 order: 10128
 depends: [10053]
 origin: agent
