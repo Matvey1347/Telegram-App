@@ -53,6 +53,17 @@ describe("section tabs", () => {
     expect(v2Tabs()).not.toHaveAttribute("data-action");
   });
 
+  it("draws the baseline on the content-width tab group inside the scrolling navigation", () => {
+    render(<SectionTabs label="Resources" tabs={[{ id: "channels", label: "Channels", active: true }]} />);
+    const navigation = screen.getByRole("navigation", { name: "Resources" });
+    const currentTab = screen.getByRole("button", { current: "page" });
+    expect(currentTab.parentElement).not.toBe(navigation);
+    expect(currentTab.parentElement?.parentElement).toBe(navigation);
+    const css = readFileSync(resolve(__dirname, "section-tabs.module.css"), "utf8");
+    expect(css).toMatch(/\.track \{[^}]*width: max-content;[^}]*box-shadow: inset 0 -1px var\(--nx-line\);/);
+    expect(css).not.toMatch(/\.row \{[^}]*box-shadow:/);
+  });
+
   it("brings the current tab back into view when the loaded font makes the tabs wider", () => {
     let grow = () => {};
     const disconnect = vi.fn();
