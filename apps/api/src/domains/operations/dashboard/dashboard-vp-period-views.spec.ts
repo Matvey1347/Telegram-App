@@ -58,9 +58,12 @@ describe('VP period views', () => {
       reason: null,
     });
     snapshots.splice(0, 1);
+    // One post has no opening snapshot: the sum is partial and says so.
     await expect(report()).resolves.toMatchObject({
-      views: null,
-      reason: 'missing_snapshots',
+      views: 50,
+      reason: null,
+      postsCounted: 1,
+      postsTotal: 2,
     });
     // Boundary offsets and expected results are independent worked examples.
     // prettier-ignore
@@ -91,13 +94,17 @@ describe('VP period views', () => {
       viewsCount: 180,
     };
     await expect(report(new Date('2026-12-22'))).resolves.toMatchObject({
-      views: null,
-      reason: 'missing_snapshots',
+      views: 50,
+      postsCounted: 1,
+      postsTotal: 2,
     });
     snapshots.splice(0);
+    // No post has data: no sum at all, never zero.
     await expect(report()).resolves.toMatchObject({
       views: null,
       reason: 'missing_snapshots',
+      postsCounted: 0,
+      postsTotal: 2,
     });
   });
 });

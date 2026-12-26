@@ -157,6 +157,46 @@ describe('VP period views from cross-promotion plans', () => {
     });
   });
 
+  const three = (withData: string[]) => {
+    const ids = ['a', 'b', 'c'];
+    return build(
+      [
+        plan(
+          'postcard',
+          ids.map((id) => [`m-${id}`, 'partner']),
+        ),
+      ],
+      ids.map((id) => managed(`m-${id}`, at(13), `tp-${id}`)),
+      withData.map((id) => ({
+        telegramPostId: `tp-${id}`,
+        collectedAt: to,
+        viewsCount: 10,
+      })),
+    );
+  };
+
+  it('sums the posts that have data and says how many of all, not a full sum', async () => {
+    await expect(three(['a', 'b']).run()).resolves.toMatchObject({
+      views: 20,
+      postsCounted: 2,
+      postsTotal: 3,
+    });
+  });
+
+  it('is complete only when every post has data and has no sum when none has', async () => {
+    await expect(three(['a', 'b', 'c']).run()).resolves.toMatchObject({
+      views: 30,
+      postsCounted: 3,
+      postsTotal: 3,
+    });
+    await expect(three([]).run()).resolves.toMatchObject({
+      views: null,
+      reason: 'missing_snapshots',
+      postsCounted: 0,
+      postsTotal: 3,
+    });
+  });
+
   it('says there is no data, not zero, for a post without a views snapshot', async () => {
     const t = build(
       [plan('postcard', [['mp', 'partner']])],

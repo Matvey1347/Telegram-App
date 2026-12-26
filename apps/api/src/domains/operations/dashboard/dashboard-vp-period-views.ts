@@ -24,6 +24,8 @@ export async function readVpPeriodViews(
     views: null,
     estimated: false,
     estimatedAgeHours: null,
+    postsCounted: null as number | null,
+    postsTotal: null as number | null,
     reason,
   });
   if (!channelIds.length || from > to) return missing('no_posts');
@@ -155,6 +157,7 @@ export async function readVpPeriodViews(
     return before ?? nearby.sort((a, b) => +a.collectedAt - +b.collectedAt)[0];
   };
   let views = 0;
+  let counted = 0;
   let reason: 'snapshot_after_boundary' | 'snapshot_before_boundary' | null =
     null;
   let estimatedAgeHours: number | null = null;
@@ -182,16 +185,26 @@ export async function readVpPeriodViews(
         ? undefined
         : pick(rows, from, post.publishedAt, lastValid);
     const closing = pick(rows, post.end, post.publishedAt, lastValid);
-    if (!closing || (post.publishedAt < from && !opening))
-      return missing('missing_snapshots');
+    // A post without usable snapshots is left out of the sum and counted as
+    // missing; the caller sees counted < total and must not call it complete.
+    if (!closing || (post.publishedAt < from && !opening)) continue;
     const delta = Number(closing.viewsCount) - Number(opening?.viewsCount ?? 0);
     if (delta < 0) return missing('inconsistent_snapshots');
     views += delta;
+    counted += 1;
     mark(closing, post.end);
     mark(opening, from);
   }
+  if (!counted)
+    return {
+      ...missing('missing_snapshots'),
+      postsCounted: 0,
+      postsTotal: posts.size,
+    };
   return {
     views,
+    postsCounted: counted,
+    postsTotal: posts.size,
     estimated: reason != null,
     estimatedAgeHours,
     reason,
