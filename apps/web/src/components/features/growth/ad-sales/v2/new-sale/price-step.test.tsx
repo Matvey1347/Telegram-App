@@ -22,10 +22,11 @@ function Lead({ start, load }: { start: AdSaleLeadPricing; load?: () => Promise<
 const type = (name: string, value: string) => fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
 const problem = () => screen.getByTestId("problem").textContent;
 
-function ChannelLead({ sale, channelPrices, selectedClientChannelId, visible = true, enabled = true }: {
+function ChannelLead({ sale, channelPrices, selectedClientChannelId, visible = true, enabled = true, load }: {
   sale: NewSale; channelPrices?: ClientChannelPrice[]; selectedClientChannelId?: string; visible?: boolean; enabled?: boolean;
+  load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
 }) {
-  useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled });
+  useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled, load });
   return visible ? <LeadStep sale={sale} channelPrices={channelPrices ?? []} /> : null;
 }
 
@@ -40,6 +41,77 @@ it("does not carry a lead price into another currency until it is entered again"
   expect(problem()).toBe("newSale.problem.leadCurrency");
   type("Price per lead", "1.2");
   expect(problem()).toBe("");
+});
+
+it("uses the client's last price when none of its channels has a price", async () => {
+  const prices: ClientChannelPrice[] = [{ id: "channel", leadUnitPrice: null, leadCurrency: null }];
+  const load = vi.fn(async (client: string) => ({ unitPrice: client === "a" ? "10" : "20" }));
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "" });
+    const [client, setClient] = useState("a");
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: client, advertiserContact: "" } as unknown as NewSale;
+    return <><button onClick={() => setClient(client === "a" ? "b" : "a")}>Other client</button><ChannelLead sale={sale} channelPrices={prices} load={load} /></>;
+  }
+  renderWithI18n(<Form />);
+  const field = screen.getByRole("textbox", { name: "Price per lead" });
+  await waitFor(() => expect(field).toHaveValue("10"));
+  fireEvent.click(screen.getByText("Other client"));
+  await waitFor(() => expect(field).toHaveValue("20"));
+  type("Price per lead", "30");
+  expect(field).toHaveValue("30");
+  expect(load).toHaveBeenCalledWith("b", "UAH");
+  const calls = load.mock.calls.length;
+  fireEvent.click(screen.getByText("Other client"));
+  expect(field).toHaveValue("30");
+  expect(load).toHaveBeenCalledTimes(calls);
+});
+
+it("does not use the last price when any channel has a price, even for an unpriced selected channel", async () => {
+  const load = vi.fn(async () => ({ unitPrice: "50" }));
+  const prices: ClientChannelPrice[] = [
+    { id: "a", leadUnitPrice: "10", leadCurrency: "UAH" }, { id: "b", leadUnitPrice: null, leadCurrency: null },
+  ];
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "" });
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: "client", advertiserContact: "" } as unknown as NewSale;
+    return <ChannelLead sale={sale} channelPrices={prices} selectedClientChannelId="b" load={load} />;
+  }
+  renderWithI18n(<Form />);
+  expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("");
+  expect(load).not.toHaveBeenCalled();
+});
+
+it("drops a late last-price answer and never replaces typed input", async () => {
+  let answerA: (value: { unitPrice: string | null }) => void = () => undefined;
+  const load = vi.fn((client: string) => client === "a" ? new Promise<{ unitPrice: string | null }>(resolve => { answerA = resolve; }) : Promise.resolve({ unitPrice: "20" }));
+  const prices: ClientChannelPrice[] = [];
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "" });
+    const [client, setClient] = useState("a");
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: client, advertiserContact: "" } as unknown as NewSale;
+    return <><button onClick={() => setClient("b")}>Other client</button><ChannelLead sale={sale} channelPrices={prices} load={load} /></>;
+  }
+  renderWithI18n(<Form />);
+  fireEvent.click(screen.getByText("Other client"));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("20"));
+  type("Price per lead", "30");
+  answerA({ unitPrice: "10" });
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("30"));
+});
+
+it("keeps a price typed while the last-price request is pending", async () => {
+  let answer: (value: { unitPrice: string | null }) => void = () => undefined;
+  const load = vi.fn(() => new Promise<{ unitPrice: string | null }>(resolve => { answer = resolve; }));
+  const prices: ClientChannelPrice[] = [];
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "" });
+    const sale = { leadPricing, setLeadPricing, paymentCurrency: "UAH", selectedAdvertiserId: "client", advertiserContact: "" } as unknown as NewSale;
+    return <ChannelLead sale={sale} channelPrices={prices} load={load} />;
+  }
+  renderWithI18n(<Form />);
+  type("Price per lead", "30");
+  answer({ unitPrice: "10" });
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("30"));
 });
 
 it("asks to enter the price of an older draft without a currency again, before and after a change of channels", () => {

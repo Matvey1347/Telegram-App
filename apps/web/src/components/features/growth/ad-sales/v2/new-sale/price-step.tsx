@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock, Gift } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { AccountField as AccountSelect } from "@/components/ui/v2/account-field";
@@ -82,25 +82,45 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
 export type ClientChannelPrice = { id: string; leadUnitPrice: string | null; leadCurrency: string | null };
 
 /** Lives with the wizard, including while its lead step is not on screen. */
-export function useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled }: {
+export function useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled, load }: {
   sale: NewSale; channelPrices?: ClientChannelPrice[]; selectedClientChannelId?: string; enabled: boolean;
+  load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
 }) {
   const { paymentCurrency: currency, selectedAdvertiserId, setLeadPricing } = sale;
+  const allowAuto = sale.leadPricing.source !== "manual" && (!sale.leadPricing.price || sale.leadPricing.source === "channel");
+  const loader = useRef(load), canLoad = Boolean(load);
+  useEffect(() => { loader.current = load; });
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !allowAuto) return;
+    setLeadPricing(previous => {
+      if (previous.source === "channel" && previous.sourceAdvertiserId !== undefined && previous.sourceAdvertiserId !== selectedAdvertiserId)
+        return { ...previous, price: "", currency: "", sourceAdvertiserId: selectedAdvertiserId };
+      return previous;
+    });
+    if (!channelPrices) return;
+    const priced = channelPrices.filter(channel => channel.leadUnitPrice);
+    if (!priced.length) {
+      if (!canLoad || !selectedAdvertiserId || !currency) return;
+      let active = true;
+      loader.current!(selectedAdvertiserId, currency).then(result => {
+        if (!active) return;
+        setLeadPricing(previous => {
+          if (previous.source === "manual" || previous.price && previous.source !== "channel") return previous;
+          const price = result.unitPrice ?? "";
+          if (previous.price === price && previous.currency === (price ? currency : "") && previous.sourceAdvertiserId === selectedAdvertiserId) return previous;
+          return { ...previous, price, currency: price ? currency : "", source: "channel", sourceAdvertiserId: selectedAdvertiserId };
+        });
+      }).catch(() => undefined);
+      return () => { active = false; };
+    }
     setLeadPricing(previous => {
       if (previous.source === "manual" || previous.price && previous.source !== "channel") return previous;
-      if (!channelPrices) {
-        return previous.source === "channel" && previous.sourceAdvertiserId !== undefined && previous.sourceAdvertiserId !== selectedAdvertiserId
-          ? { ...previous, price: "", currency: "", sourceAdvertiserId: selectedAdvertiserId } : previous;
-      }
-      const priced = channelPrices.filter(channel => channel.leadUnitPrice);
       const choice = selectedClientChannelId ? channelPrices.find(channel => channel.id === selectedClientChannelId) : priced.length === 1 ? priced[0] : undefined;
       const price = choice?.leadCurrency === currency ? choice.leadUnitPrice ?? "" : "";
       if (previous.price === price && previous.currency === (price ? currency : "") && previous.sourceAdvertiserId === selectedAdvertiserId) return previous;
       return { ...previous, price, currency: price ? currency : "", source: "channel", sourceAdvertiserId: selectedAdvertiserId };
     });
-  }, [channelPrices, selectedClientChannelId, currency, selectedAdvertiserId, setLeadPricing, enabled]);
+  }, [channelPrices, selectedClientChannelId, currency, selectedAdvertiserId, setLeadPricing, enabled, allowAuto, canLoad]);
 }
 
 export function LeadStep({ sale, load, channelPrices, children }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>; channelPrices?: ClientChannelPrice[]; children?: ReactNode }) {

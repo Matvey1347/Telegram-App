@@ -329,13 +329,26 @@ it.each([
 it("prefills the chosen client's sole channel price in a new leads deal", async () => {
   api.listAdvertiserChannels.mockResolvedValue([{ id: "client-channel", leadUnitPrice: "12.5", leadCurrency: "UAH", links: [] }]);
   const user = userEvent.setup();
-  renderSale({ initialChannelId: "channel-1" });
+  const load = vi.fn(async () => ({ unitPrice: "50" }));
+  renderSale({ initialChannelId: "channel-1", onLoadLeadPrice: load });
   const recent = await screen.findByRole("region", { name: "Recent buyers" });
   await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
   await user.click(button("Leads"));
   await next(); await question("When and for how long?"); await timesKnown();
   await next(); await question("How much per lead?");
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("12.5"));
+  expect(load).not.toHaveBeenCalled();
+});
+
+it("keeps the previous-client-price prefill when none of the client's channels has a price", async () => {
+  const load = vi.fn(async () => ({ unitPrice: "7.25" })), user = userEvent.setup();
+  renderSale({ initialChannelId: "channel-1", onLoadLeadPrice: load });
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("7.25"));
+  expect(load).toHaveBeenCalledWith("latest", "UAH");
 });
 
 it("uses the price of the channel belonging to the chosen client link", async () => {
@@ -391,7 +404,8 @@ it("does not submit the previous client's price while the next client's channels
     : new Promise((_, reject) => { fail = reject; }));
   const user = userEvent.setup(), queryClient = createAppQueryClient();
   queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
-  const { props } = renderSale({ initialChannelId: "channel-1" }, "v2", false, queryClient);
+  const load = vi.fn(async () => ({ unitPrice: "50" }));
+  const { props } = renderSale({ initialChannelId: "channel-1", onLoadLeadPrice: load }, "v2", false, queryClient);
   const recent = await screen.findByRole("region", { name: "Recent buyers" });
   await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
   await user.click(button("Leads"));
@@ -411,6 +425,7 @@ it("does not submit the previous client's price while the next client's channels
   await act(async () => fail(new Error("offline")));
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue(""));
   expect(props.onSubmit).not.toHaveBeenCalled();
+  expect(load).not.toHaveBeenCalled();
 });
 
 it("does not carry an automatic price to a newly typed client with the app query cache", async () => {

@@ -113,7 +113,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const chosenChannels = new Set(chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? "missing"));
   const selectedClientChannelId = chosenChannels.size === 1 ? [...chosenChannels][0] : chosenChannels.size > 1 ? "missing" : undefined;
   const channelPrices = useMemo(() => channelRows?.map(channel => ({ id: channel.id, leadUnitPrice: channel.leadUnitPrice ?? null, leadCurrency: channel.leadCurrency ?? null })), [channelRows]);
-  useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled: suggests && sale.leads && !locked && !held });
+  useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled: suggests && sale.leads && !locked && !held, load: props.onLoadLeadPrice });
   const times = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates: saleDays(sale), timezone, enabled: suggests });
   useSuggestedTime({ sale, times, enabled: suggests && !locked && !held });
   useListPrice({ sale, enabled: suggests && !locked && !held });
