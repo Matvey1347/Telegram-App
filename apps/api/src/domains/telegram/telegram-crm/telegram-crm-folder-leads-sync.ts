@@ -12,10 +12,32 @@ export async function syncLeadsFolderStatus(
   desired: Membership[],
 ) {
   if (!conversationIds.length) return;
+  const leadIds = new Set(leadsFolderIds);
+  const members = new Set(
+    desired
+      .filter((row) => leadIds.has(row.folderId))
+      .map((row) => row.conversationId),
+  );
+  const candidates = await tx.telegramCrmConversation.findMany({
+    where: {
+      ...scope,
+      id: { in: conversationIds },
+      OR: [
+        {
+          id: { in: [...members] },
+          OR: [{ leadsFolderProcessed: null }, { leadsFolderProcessed: false }],
+        },
+        { id: { notIn: [...members] }, leadsFolderProcessed: true },
+      ],
+    },
+    select: { id: true },
+  });
+  const candidateIds = candidates.map((row) => row.id);
+  if (!candidateIds.length) return;
   // Serialize against manual status edits; read again after locking contacts.
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramCrmConversation"
     WHERE "workspaceId" = ${scope.workspaceId} AND "mtprotoAccountId" = ${scope.mtprotoAccountId}
-      AND id IN (${Prisma.join(conversationIds)}) ORDER BY id FOR UPDATE`);
+      AND id IN (${Prisma.join(candidateIds)}) ORDER BY id FOR UPDATE`);
   const select = {
     id: true,
     contactId: true,
@@ -27,7 +49,7 @@ export async function syncLeadsFolderStatus(
     },
   } satisfies Prisma.TelegramCrmConversationSelect;
   let rows = await tx.telegramCrmConversation.findMany({
-    where: { ...scope, id: { in: conversationIds } },
+    where: { ...scope, id: { in: candidateIds } },
     select,
   });
   const contactIds = [
@@ -37,7 +59,7 @@ export async function syncLeadsFolderStatus(
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramAdvertiser"
       WHERE "workspaceId" = ${scope.workspaceId} AND id IN (${Prisma.join(contactIds)}) ORDER BY id FOR UPDATE`);
     rows = await tx.telegramCrmConversation.findMany({
-      where: { ...scope, id: { in: conversationIds } },
+      where: { ...scope, id: { in: candidateIds } },
       select,
     });
   }
@@ -74,12 +96,6 @@ export async function syncLeadsFolderStatus(
         peersByContact.set(contactId, ids);
       }
   }
-  const leadIds = new Set(leadsFolderIds);
-  const members = new Set(
-    desired
-      .filter((row) => leadIds.has(row.folderId))
-      .map((row) => row.conversationId),
-  );
   const mark: string[] = [],
     reset: string[] = [],
     conversations: string[] = [],
