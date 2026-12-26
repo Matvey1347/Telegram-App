@@ -37,7 +37,7 @@ const agents = {
   "agents.loadError": "Agents could not be loaded.",
   "agents.none": "No agents are available yet.",
   "agents.chat": "Talk to the agent",
-  "agents.chatEmpty": "Ask about money, channels, advertising or clients, or tell it to start another agent.",
+  "agents.chatEmpty": "Ask about money, channels, advertising or clients, discuss the plan, or tell it to start another agent.",
   "agents.chatPlaceholder": "For example: which channel needs attention?",
   "agents.chatLabel": "Message",
   "agents.send": "Send",
@@ -62,6 +62,7 @@ const agents = {
   "agents.planRejected": "Declined",
   "agents.planNote": "Nothing starts until you agree.",
   "agents.planFailed": "That did not work: the agent is off or already working, or the line has been decided. The plan is up to date again.",
+  "agents.planAdd": "Add to the plan",
 } as const;
 
 export default agents;

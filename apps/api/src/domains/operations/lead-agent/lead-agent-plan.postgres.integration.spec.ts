@@ -163,6 +163,24 @@ const command = {
     expect(await states()).toMatchObject({ Принято: 'DONE' });
   });
 
+  it('adds the owner’s own line as agreed, but not twice', async () => {
+    const line = { title: 'Поднять цену', reason: 'Спрос вырос' };
+    const clicks = await Promise.allSettled([
+      plan.add(workspaceId, 'owner', line),
+      plan.add(workspaceId, 'owner', line),
+    ]);
+    expect(clicks.map(({ status }) => status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(await plan.items(workspaceId)).toHaveLength(1);
+    await expect(plan.add(workspaceId, 'owner', line)).rejects.toThrow(
+      'AGENT_PLAN_ITEM_EXISTS',
+    );
+    await propose([], true);
+    expect(await states()).toEqual({ 'Поднять цену': 'ACCEPTED' });
+  });
+
   it('hides no open line and remembers every decision of a quarter', async () => {
     const day = (days: number) => new Date(Date.now() - days * 86_400_000);
     const rows = (

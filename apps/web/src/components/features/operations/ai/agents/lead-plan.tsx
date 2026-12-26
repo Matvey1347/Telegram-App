@@ -22,7 +22,7 @@ export function LeadPlan({
   reportId?: string;
 }) {
   const { t, locale } = useAgentsText();
-  const { query, items, decide } = useLeadPlan(
+  const { query, items, isPending, isError, decide } = useLeadPlan(
     workspaceId,
     reportId,
   );
@@ -34,11 +34,17 @@ export function LeadPlan({
     <Button
       variant={decision === "REJECT" ? "secondary" : "primary"}
       disabled={
-        decide.isPending ||
+        isPending ||
         (stopped && decision === "ACCEPT" && item.command !== null)
       }
       aria-label={`${text}: ${item.title}`}
-      onClick={() => decide.mutate({ item, decision })}
+      onClick={() =>
+        decide(
+          item.id,
+          decision,
+          decision === "ACCEPT" && item.command !== null,
+        )
+      }
     >
       {decision === "REJECT" ? (
         <X aria-hidden="true" />
@@ -82,7 +88,7 @@ export function LeadPlan({
       ) : query.isSuccess && !items.length ? (
         <p className="text-sm text-neutral-400">{t("planEmpty")}</p>
       ) : null}
-      {decide.isError ? (
+      {isError ? (
         <p role="alert" className="text-sm text-rose-300">
           {t("planFailed")}
         </p>

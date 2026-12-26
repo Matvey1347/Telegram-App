@@ -10,14 +10,12 @@ import type {
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AgentControlService } from '../agents/agent-control.service';
-import { DECISION_MEMORY_MS, type PlanDraft } from './lead-agent-plan';
+import {
+  DECIDABLE,
+  DECISION_MEMORY_MS,
+  type PlanDraft,
+} from './lead-agent-plan';
 import { LEAD_AGENT } from './lead-agent-snapshot';
-
-const FROM: Record<AgentPlanDecision, string[]> = {
-  ACCEPT: ['PROPOSED'],
-  REJECT: ['PROPOSED', 'ACCEPTED'],
-  DONE: ['ACCEPTED'],
-};
 
 /** The plan of the lead agent: it suggests, the owner decides, and only then something starts. */
 @Injectable()
@@ -71,6 +69,37 @@ export class LeadAgentPlanService {
       });
   }
 
+  /** The owner's own line or a new wording from the chat: it is agreed from the start. */
+  async add(
+    workspaceId: string,
+    userId: string,
+    line: { title: string; reason: string },
+  ) {
+    const scope = { workspaceId, agentKey: LEAD_AGENT };
+    await this.prisma.$transaction(async (tx) => {
+      // Two clicks on one offer must not write the line twice.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`agent-plan:${workspaceId}`}, 0))`;
+      const same = await tx.agentPlanItem.count({
+        where: {
+          ...scope,
+          title: line.title,
+          status: { in: ['PROPOSED', 'ACCEPTED'] },
+        },
+      });
+      if (same) throw new ConflictException('AGENT_PLAN_ITEM_EXISTS');
+      await tx.agentPlanItem.create({
+        data: {
+          ...scope,
+          ...line,
+          kind: 'DECISION',
+          status: 'ACCEPTED',
+          decidedAt: new Date(),
+          decidedByUserId: userId,
+        },
+      });
+    });
+  }
+
   async decide(
     workspaceId: string,
     userId: string,
@@ -87,7 +116,7 @@ export class LeadAgentPlanService {
       : { ACCEPT: 'ACCEPTED', REJECT: 'REJECTED', DONE: 'DONE' }[decision];
     const claim = async (tx: Prisma.TransactionClient) => {
       const claimed = await tx.agentPlanItem.updateMany({
-        where: { ...where, status: { in: FROM[decision] } },
+        where: { ...where, status: { in: DECIDABLE[decision] } },
         data: { status, decidedAt: new Date(), decidedByUserId: userId },
       });
       if (!claimed.count)
