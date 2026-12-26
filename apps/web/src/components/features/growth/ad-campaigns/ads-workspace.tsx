@@ -26,7 +26,6 @@ import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 import { PromoLibraryTabs, usePromoLibraryTab } from "./promo-library-tabs";
-import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { type AdCampaignsViewMode } from "@/components/features/growth/ad-campaigns/ad-campaign-route-state";
 import { Pagination, THREE_COLUMN_GRID_PAGE_SIZES } from "@/components/ui/pagination";
 import { usePagination } from "@/hooks/use-pagination";
@@ -37,7 +36,7 @@ import { useAdsWorkspaceReads } from "./use-ads-workspace-reads";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { PurchaseRows } from "./v2/purchase-rows";
-import { PurchasesHeader, PURCHASES_VIEWS } from "./v2/purchases-header";
+import { PurchasesHeader } from "./v2/purchases-header";
 import { useAdsFilterVisibility } from "./use-ads-filter-visibility";
 import { PromosSection } from "./ads-workspace-promos";
 import { CampaignSelectRow, HypothesesSection, HypothesisCampaignsModal, HypothesisInviteLinkHistoryModal } from "./ads-workspace-hypotheses";
@@ -85,13 +84,7 @@ export function AdCampaignsPage({
   const [search, setSearch] = useState("");
   const v2Purchases = useIsV2() && viewMode === "campaigns";
   const [, toggleFilters] = useAdsFilterVisibility();
-  const [purchasesView, setPurchasesView] = useRememberedTab({
-    scope: "ads-purchases-view",
-    workspaceId: authWorkspace?.id,
-    allowedValues: PURCHASES_VIEWS,
-    defaultValue: "rows",
-  });
-  const CampaignList = v2Purchases && purchasesView === "rows" ? PurchaseRows : AdCampaignsTable;
+  const CampaignList = v2Purchases ? PurchaseRows : AdCampaignsTable;
   const [sort, setSort] = useState<AdCampaignSort>("date_desc");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -288,11 +281,8 @@ const requestedPromoId = searchParams.get("promoId") || "";
           title={sectionHeader.title}
           createLabel={sectionHeader.actionLabel}
           onCreate={canCreateCampaign ? openCreateForCurrentView : undefined}
-          view={purchasesView}
-          onToggleView={() => setPurchasesView(purchasesView === "rows" ? "table" : "rows")}
           onFilters={() => filterPresentation.isMobile ? filterPresentation.setOpen(true) : toggleFilters()}
           activeFilter={filterSummary ? { label: filterSummary, clear: clearFilters } : undefined}
-          extra={<AdsHeaderActions>{null}</AdsHeaderActions>}
         />
       ) : <PageHeader
         title={sectionHeader.title}

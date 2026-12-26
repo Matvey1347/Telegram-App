@@ -26,10 +26,9 @@ import {
   campaignAttributedCount,
 } from "./ads-workspace-campaign-summary";
 import { displayCampaignTitleWithDate } from "./campaign-display-title";
-import { CampaignListTable, campaignTableRowClass } from "./campaign-list-presentation";
-import { CampaignPerformanceCard, CampaignPerformanceMetrics } from "./campaign-performance-card";
-import { KpiStatusBadge } from "./campaign-kpi-status-badge";
-import { kpiMetricTextClass } from "./campaign-performance-metrics";
+import { compactCampaignRowClass, compactCampaignTableClass, isInteractiveClickTarget } from "./campaign-list-presentation";
+import { useCampaignText } from "./use-campaign-text";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { SourceChip } from "./ads-workspace-source-chip";
 
 // recharts живёт в этих компонентах: не в начальном чанке.
@@ -111,6 +110,8 @@ export function HypothesesSection({
     excludeFromAnalytics: boolean,
   ) => void;
 }) {
+  const t = useCampaignText();
+  const i18n = useOptionalI18n();
   return (
     <>
       {loading ? <LoadingState /> : null}
@@ -121,171 +122,43 @@ export function HypothesesSection({
         <EmptyState text="No hypotheses yet." />
       ) : null}
       {hypotheses.length ? (
-        <CampaignListTable tableClassName="w-full min-w-[880px] table-fixed text-left text-sm">
-            <thead className="bg-slate-950 text-xs uppercase text-neutral-400">
-              <tr>
-                <th className="w-[52%] px-4 py-3 font-medium">Hypothesis</th>
-                <th className="w-[38%] px-4 py-3 font-medium">Performance</th>
-                <th className="w-[10%] px-4 py-3 text-right font-medium">
-                  Actions
+        <div className="mb-5 overflow-x-auto">
+          <table className={compactCampaignTableClass}>
+            <thead className="text-neutral-500"><tr>
+              <th className="text-left">{t("Hypothesis")}</th>
+              <th>{t("Spend")}</th><th>{t("Attributed")}</th>
+              <th>{i18n?.t("ads.per_request") ?? "Per request"}</th>
+              <th>{i18n?.t("ads.per_subscriber") ?? "Per subscriber"}</th>
+              <th>{i18n?.t("ads.unsubscribed_share") ?? "Unsubscribed"}</th>
+              <th><span className="sr-only">{t("Actions")}</span></th>
+            </tr></thead>
+            <tbody>{hypotheses.map((hypothesis) => {
+              const summary = hypothesis.summary;
+              const currency = summary?.displayCurrency ?? moneySettings.primaryCurrency;
+              const spend = summary?.totalSpendDisplay ?? (summary?.displaySpendByCurrency ? null : summary?.totalSpend);
+              const joined = summary?.totalJoinedSubscribers;
+              return <tr key={hypothesis.id} className={`${compactCampaignRowClass} cursor-pointer`}
+                onClick={(event) => { if (!isInteractiveClickTarget(event.target)) onOpenHistory(hypothesis); }}>
+                <th scope="row" className="min-w-60 text-left">
+                  <div className="flex items-center gap-3"><AdHypothesisAvatar hypothesis={hypothesis} />
+                    <div className="min-w-0"><button type="button" className="font-semibold hover:underline focus-visible:outline" onClick={() => onOpenHistory(hypothesis)}>{hypothesis.name}</button>
+                      {!hypothesis.isSystem && <button type="button" className="ml-2 text-xs text-neutral-500 hover:underline" onClick={() => onOpenCampaigns(hypothesis)}>{t("Campaigns")} {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</button>}
+                      {hypothesis.isSystem && <span className="ml-2 text-xs text-neutral-500">{t("Campaigns")} {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</span>}
+                      {hypothesis.assignedMember && <MemberChip member={hypothesis.assignedMember} />}
+                      {hypothesis.telegramChannel && <SourceChip source={hypothesis.telegramChannel} compact />}
+                      {hypothesis.description && <div className="text-xs font-normal text-neutral-500">{hypothesis.description}</div>}
+                    </div></div>
                 </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-800">
-              {hypotheses.map((hypothesis, index) => (
-                <tr
-                  key={hypothesis.id}
-                  className={campaignTableRowClass(index)}
-                >
-                  <td className="px-4 py-4">
-                    <div className="space-y-3">
-                      <div className="flex items-start gap-3">
-                        <AdHypothesisAvatar hypothesis={hypothesis} />
-                        <div className="min-w-0">
-                          <p className="font-semibold text-white">
-                            {hypothesis.name}
-                          </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-2">
-                            {hypothesis.isSystem ? (
-                              <span className="rounded-full border border-cyan-700/80 bg-cyan-950/40 px-2 py-0.5 text-xs font-medium text-cyan-200">
-                                System
-                              </span>
-                            ) : null}
-                            {hypothesis.assignedMember ? (
-                              <MemberChip member={hypothesis.assignedMember} />
-                            ) : null}
-                            {hypothesis.telegramChannel ? (
-                              <SourceChip
-                                source={hypothesis.telegramChannel}
-                                compact
-                              />
-                            ) : null}
-                            {hypothesis.isSystem ? (
-                              <span className="inline-flex items-center rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300">
-                                Campaigns{" "}
-                                {formatMetric(
-                                  hypothesis.summary?.campaignsCount ??
-                                    hypothesis.campaignsCount,
-                                )}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => onOpenCampaigns(hypothesis)}
-                                className="inline-flex items-center rounded-full border border-blue-700 px-2 py-0.5 text-xs text-blue-200 transition-colors hover:border-blue-500 hover:text-white"
-                              >
-                                Campaigns{" "}
-                                {formatMetric(
-                                  hypothesis.summary?.campaignsCount ??
-                                    hypothesis.campaignsCount,
-                                )}
-                              </button>
-                            )}
-                          </div>
-                          {hypothesis.description ? (
-                            <p className="mt-2 line-clamp-2 text-xs text-slate-500">
-                              {hypothesis.description}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-4">
-                    <CampaignPerformanceCard status={hypothesis.summary?.kpiStatus}>
-                      <CampaignPerformanceMetrics>
-                        <div>
-                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
-                            Spend
-                          </p>
-                          {hypothesis.summary?.displaySpendByCurrency
-                            ? hypothesis.summary.displaySpendByCurrency.map((money) => (
-                                <div key={money.currency} className="font-semibold leading-snug text-white">
-                                  <DisplayMoneyAmount money={money} compact={false} />
-                                </div>
-                              ))
-                            : <NativeMoney
-                            amount={
-                              hypothesis.summary?.totalSpendDisplay ??
-                              hypothesis.summary?.totalSpend
-                            }
-                            currency={
-                              hypothesis.summary?.displayCurrency ??
-                              moneySettings.primaryCurrency
-                            }
-                            displayMode={moneySettings.currencyDisplayMode}
-                            className="font-semibold leading-snug text-white"
-                          />}
-                        </div>
-                        <div>
-                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
-                            Attributed
-                          </p>
-                          <p
-                            className={`font-semibold leading-snug ${kpiMetricTextClass(hypothesis.summary?.kpiStatus)}`}
-                          >
-                            {formatMetric(
-                              hypothesis.summary?.totalAttributedSubscribers,
-                            )}
-                          </p>
-                          <div className="mt-0.5 space-y-0.5 text-[11px] leading-snug text-slate-500">
-                            <p>
-                              Joined{" "}
-                              {formatMetric(
-                                hypothesis.summary?.totalJoinedSubscribers,
-                              )}
-                            </p>
-                            {Number(
-                              hypothesis.summary?.totalPendingSubscribers ?? 0,
-                            ) > 0 ? (
-                              <p>
-                                Pending{" "}
-                                {formatMetric(
-                                  hypothesis.summary?.totalPendingSubscribers,
-                                )}
-                              </p>
-                            ) : null}
-                          </div>
-                        </div>
-                        <div>
-                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
-                            CPA
-                          </p>
-                          <NativeMoney
-                            amount={
-                              hypothesis.summary?.displaySpendByCurrency
-                                ? hypothesis.summary.avgCpaDisplay
-                                : hypothesis.summary?.avgCpaDisplay ?? hypothesis.summary?.avgCpa
-                            }
-                            currency={
-                              hypothesis.summary?.displayCurrency ??
-                              moneySettings.primaryCurrency
-                            }
-                            displayMode={moneySettings.currencyDisplayMode}
-                            className={`font-semibold leading-snug ${kpiMetricTextClass(hypothesis.summary?.kpiStatus)}`}
-                          />
-                        </div>
-                      </CampaignPerformanceMetrics>
-                      <div className="mt-2">
-                        <KpiStatusBadge status={hypothesis.summary?.kpiStatus} />
-                      </div>
-                    </CampaignPerformanceCard>
-                  </td>
-                  <td className="px-4 py-4">
-                    <div className="flex justify-end">
-                      <AdHypothesisRowActions
-                        hypothesis={hypothesis}
-                        onOpenHistory={onOpenHistory}
-                        onEdit={onEdit}
-                        onToggleExclude={onToggleExclude}
-                        onDelete={onDelete}
-                      />
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-        </CampaignListTable>
+                <td>{summary?.displaySpendByCurrency ? summary.displaySpendByCurrency.map((money) => <div key={money.currency}><DisplayMoneyAmount money={money} compact={false} /></div>) : <NativeMoney amount={spend} currency={currency} displayMode={moneySettings.currencyDisplayMode} />}</td>
+                <td><div>{t("Pending")} <strong>{formatMetric(summary?.totalPendingSubscribers)}</strong></div><div>{t("Joined")} <strong>{formatMetric(joined)}</strong></div></td>
+                <td><NativeMoney amount={summary?.displaySpendByCurrency ? summary.avgCpaDisplay : summary?.avgCpaDisplay ?? summary?.avgCpa} currency={currency} displayMode={moneySettings.currencyDisplayMode} /></td>
+                <td><NativeMoney amount={spend != null && joined ? spend / joined : null} currency={currency} displayMode={moneySettings.currencyDisplayMode} /></td>
+                <td>—</td>
+                <td><AdHypothesisRowActions hypothesis={hypothesis} onOpenHistory={onOpenHistory} onEdit={onEdit} onToggleExclude={onToggleExclude} onDelete={onDelete} /></td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
       ) : null}
     </>
   );

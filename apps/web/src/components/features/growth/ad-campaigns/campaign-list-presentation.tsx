@@ -8,8 +8,11 @@ export function CampaignListTable(props: Pick<ComponentProps<typeof Table>, "chi
 }
 
 export function campaignTableRowClass(index: number) {
-  return `align-top text-slate-200 transition-colors hover:bg-neutral-900 ${index % 2 ? "bg-neutral-950" : "bg-black"}`;
+  return `align-top text-slate-200 transition-colors hover:bg-neutral-900 ${index % 2 ? "bg-neutral-950" : "bg-neutral-900"}`;
 }
+
+export const compactCampaignTableClass = "w-full text-right text-sm tabular-nums [&_td]:whitespace-nowrap [&_td]:px-2 [&_th]:p-2";
+export const compactCampaignRowClass = "border-b border-neutral-800";
 
 export function CampaignChannelAvatar({ campaign, size }: {
   campaign: AdCampaign;
@@ -20,7 +23,7 @@ export function CampaignChannelAvatar({ campaign, size }: {
     ? { type: "image" as const, id: channel.id, name: channel.title, url: channel.photoUrl }
     : null;
   return <IconAvatar
-    icon={channel?.presentationIconPresentation ?? photo}
+    icon={photo ?? channel?.presentationIconPresentation}
     label={channel?.title || campaign.title}
     size={size}
     decorative

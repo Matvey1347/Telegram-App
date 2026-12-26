@@ -2,17 +2,15 @@
 
 import dynamic from "next/dynamic";
 import { useState, type ComponentProps } from "react";
-import { CampaignChannelAvatar, isInteractiveClickTarget } from "../campaign-list-presentation";
-import { Row, StatusPill } from "@/components/ui/v2/primitives";
+import { CampaignChannelAvatar, compactCampaignRowClass, compactCampaignTableClass, isInteractiveClickTarget } from "../campaign-list-presentation";
 import { useDisplayMoneyFormat } from "@/components/ui/use-display-money-format";
 import type { AdCampaign, AdCampaignKpiStatus } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { AdCampaignRowActions } from "../ad-campaign-row-actions";
 import type { AdCampaignsTable } from "../campaigns-table";
-import { displayCampaignTitle } from "../campaign-display-title";
+import { displayCampaignTitleWithDate } from "../campaign-display-title";
 import { campaignRowNumbers, subscriberPrice } from "../campaign-row-numbers";
 import { useCampaignText } from "../use-campaign-text";
-import { channelName } from "@/lib/channel-name";
 
 const CampaignInviteLinkHistoryModal = dynamic(
   () => import("../campaign-invite-link-history-modal").then((m) => m.CampaignInviteLinkHistoryModal),
@@ -29,57 +27,78 @@ export const KPI_PILL: Record<AdCampaignKpiStatus, { label: string; tone: "paid"
 type Props = Pick<ComponentProps<typeof AdCampaignsTable>,
   | "campaigns" | "rates" | "moneySettings" | "onEdit" | "onDelete" | "onToggleExclude">;
 
-/** Campaigns as rows: subscriber cost on the right and management actions under "⋯". */
+/** Campaigns as rows: what one subscriber cost on the right, every action under "⋯". */
 export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete, onToggleExclude }: Partial<Props> & { campaigns: AdCampaign[] }) {
   const t = useCampaignText();
   const i18n = useOptionalI18n();
   const formatMoney = useDisplayMoneyFormat();
   const mode = moneySettings?.currencyDisplayMode ?? "code";
   const [history, setHistory] = useState<AdCampaign | null>(null);
+  const rows = campaigns.map((campaign) => {
+    const numbers = campaignRowNumbers(campaign, rates);
+    const money = campaign.resultMoney;
+    const currency = money?.currency ?? campaign.currency;
+    const price = subscriberPrice(campaign, numbers.costPerJoined);
+    const title = displayCampaignTitleWithDate(campaign);
+    const avatar = <CampaignChannelAvatar campaign={campaign} size="md" />;
+    const link = <button type="button" onClick={() => setHistory(campaign)} className="block whitespace-normal [overflow-wrap:anywhere] text-left font-semibold hover:underline focus-visible:outline">{title}</button>;
+    const actions = (
+        <AdCampaignRowActions
+          campaign={campaign}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onToggleExclude={onToggleExclude}
+        />
+    );
+    const incomplete = campaign.periodCountsUnavailable;
+    const status = incomplete ? "unknown" : numbers.kpiStatus;
+    const tone = { good: "text-emerald-600", acceptable: "text-yellow-600", bad: "text-red-600", unknown: "" }[status ?? "unknown"];
+    const spend = money?.spend ?? numbers.cost;
+    const amount = (value: number | null) => value == null ? "—" : formatMoney(value, currency, mode);
+      const joined = incomplete ? campaign.analytics?.joinedCount : numbers.joined;
+      const pending = incomplete ? campaign.analytics?.requestedCount : numbers.pending;
+      const left = Math.max(0, numbers.left);
+      const peak = numbers.joined + left;
+      const churn = incomplete || !peak ? "—" : (left / peak).toLocaleString(i18n?.locale, { style: "percent", maximumFractionDigits: 1 });
+      return (
+        <tr key={campaign.id} id={`campaign-${campaign.id}`} className={`${compactCampaignRowClass} cursor-pointer`} onClick={(event) => { if (!isInteractiveClickTarget(event.target)) setHistory(campaign); }}>
+          <th scope="row" className="min-w-60 text-left">
+            <div className="flex items-center gap-3">{avatar}<div className="min-w-0">
+              {link}
+              {numbers.narrowed && <small>{t("total on links")} {numbers.narrowed.linkTotal}</small>}
+              {campaign.excludeFromAnalytics && <small>{t("Excluded")}</small>}
+            </div></div>
+          </th>
+          <td>{amount(spend)}{money?.rateUnavailable && <div>{t("Exchange rate unavailable")}</div>}</td>
+          <td>
+            <div>{t("Pending")} <strong>{pending ?? "—"}</strong></div>
+            <div>{t("Joined")} <strong>{joined ?? "—"}</strong></div>
+          </td>
+          <td className={tone} title={t(KPI_PILL[status ?? "unknown"].label)}>{amount(price)}</td>
+          <td>{amount(!incomplete && joined ? spend / joined : null)}</td>
+          <td>{churn}</td>
+          <td>{actions}</td>
+        </tr>
+      );
+  });
   return (
     <div className="mb-5">
-      {campaigns.map((campaign) => {
-        const numbers = campaignRowNumbers(campaign, rates);
-        const money = campaign.resultMoney;
-        const currency = money?.currency ?? campaign.currency;
-        const price = subscriberPrice(campaign, numbers.costPerJoined);
-        const channel = campaign.telegramChannel;
-        const date = campaign.placementDate || campaign.startedAt || campaign.createdAt;
-        const sources = (campaign.advertisingChannels || []).map((source) => source.title || ("name" in source ? source.name : "")).filter(Boolean);
-        const caption = [channelName(channel?.title), date && new Date(date).toLocaleDateString(i18n?.locale), ...sources.slice(0, 2),
-          campaign.excludeFromAnalytics && t("Excluded"),
-          numbers.narrowed && [numbers.narrowed.since && `${t("Counted since")} ${new Date(numbers.narrowed.since).toLocaleDateString(i18n?.locale)}`,
-            `${t("total on links")} ${numbers.narrowed.linkTotal.toLocaleString(i18n?.locale)}`].filter(Boolean).join(", ")];
-        const pill = KPI_PILL[numbers.kpiStatus ?? "unknown"];
-        return (
-          <div key={campaign.id} id={`campaign-${campaign.id}`} className="flex items-center gap-2 border-b border-neutral-800">
-            <div
-              className="min-w-0 flex-1 cursor-pointer"
-              onClick={(event) => {
-                if (!isInteractiveClickTarget(event.target)) setHistory(campaign);
-              }}
-            >
-              <Row
-                avatar={<CampaignChannelAvatar campaign={campaign} size="md" />}
-                title={<button type="button" onClick={() => setHistory(campaign)} className="block min-h-6 rounded text-left hover:underline focus-visible:outline">{displayCampaignTitle(campaign, "local")}</button>}
-                caption={caption.filter(Boolean).join(" · ")}
-                amount={<>
-                  <div>{price == null ? "—" : formatMoney(price, currency, mode)}</div>
-                  <div className="text-[13px] font-normal text-neutral-500">{formatMoney(money?.spend ?? numbers.cost, currency, mode)}</div>
-                  {money?.rateUnavailable ? <div className="text-[13px] font-normal text-neutral-500">{t("Exchange rate unavailable")}</div> : null}
-                </>}
-                status={<StatusPill value={t(pill.label)} tone={pill.tone} />}
-              />
-            </div>
-            <AdCampaignRowActions
-              campaign={campaign}
-              onEdit={onEdit}
-              onDelete={onDelete}
-              onToggleExclude={onToggleExclude}
-            />
-          </div>
-        );
-      })}
+      <div className="overflow-x-auto">
+          <table className={compactCampaignTableClass}>
+            <thead className="text-neutral-500">
+              <tr>
+                <th className="text-left">{t("Campaign")}</th>
+                <th>{t("Spend")}</th>
+                <th>{t("Attributed")}</th>
+                <th>{i18n?.t("ads.per_request") ?? "Per request"}</th>
+                <th>{i18n?.t("ads.per_subscriber") ?? "Per subscriber"}</th>
+                <th>{i18n?.t("ads.unsubscribed_share") ?? "Unsubscribed"}</th>
+                <th><span className="sr-only">{t("Actions")}</span></th>
+              </tr>
+            </thead>
+            <tbody>{rows}</tbody>
+          </table>
+      </div>
       {history ? <CampaignInviteLinkHistoryModal campaign={history} onClose={() => setHistory(null)} /> : null}
     </div>
   );

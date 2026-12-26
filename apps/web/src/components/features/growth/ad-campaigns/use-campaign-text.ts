@@ -16,6 +16,8 @@ const keys: Record<string, TranslationKey> = {
   "Performance": "ads.performance",
   "Actions": "ads.actions",
   "Hypotheses": "ads.hypotheses",
+  "Hypothesis": "ads.hypothesis_search",
+  "Campaigns": "ads.section_campaigns",
   "Spend": "ads.spend",
   "Attributed": "ads.attributed",
   "Joined": "ads.joined",
