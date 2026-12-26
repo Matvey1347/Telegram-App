@@ -84,6 +84,12 @@ describe("candidate human review and CRM boundaries", () => {
     for (const label of labels) expect(await screen.findByRole("option", { name: label })).toBeVisible();
     for (const code of ["NEEDS_REVIEW", "ACCEPTABLE", "SUSPICIOUS", "REJECTED"]) expect(screen.queryByRole("option", { name: code })).toBeNull();
   });
+  it.each([["ru", ru, "Допустимый риск"], ["en", en, "Acceptable risk"]] as const)("shows the risk status in candidate details in %s", async (locale, catalog, label) => {
+    vi.mocked(leadDiscoveryApi.candidate).mockResolvedValue({ ...candidateFixture(), riskStatus: "ACCEPTABLE" });
+    mount(<I18nProvider initialLocale={locale} preloadedCatalogs={{ "ad-sales/common": catalog }}><LeadCandidateDetails workspace="workspace-one" id="candidate-1" canReview={false} onClose={() => {}} /></I18nProvider>);
+    expect(await screen.findByText(new RegExp(label))).toBeVisible();
+    expect(screen.queryByText(/ACCEPTABLE/)).toBeNull();
+  });
   it("does not fetch detailed evidence or create/link clients on queue open", async () => {
     mount(<LeadCandidates workspace="workspace-one" canReview />);
     await screen.findByRole("button", { name: "Advertiser project 1" });

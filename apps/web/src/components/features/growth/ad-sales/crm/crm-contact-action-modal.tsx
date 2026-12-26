@@ -253,6 +253,7 @@ function ContactActionContent({
     () => contact.ownerMemberId ?? "",
   );
   const [avatarIconId, setAvatarIconId] = useState(contact.avatarIconId ?? "");
+  const [avatarIcon, setAvatarIcon] = useState(contact.avatarPresentation ?? null);
   if (action === "deals")
     return canViewSales ? (
       <CrmContactDeals contact={contact} />
@@ -272,14 +273,14 @@ function ContactActionContent({
               compact
               allowImages
               iconId={avatarIconId || null}
-              icon={contact.avatarPresentation}
+              icon={avatarIcon}
               bare={!avatarIconId}
               className="shrink-0 !bg-transparent !border-0"
               ariaLabel={t("crmClients.info.avatar")}
               avatarFallbackLabel={contact.displayName}
               transparentAvatarFallback
-              triggerContent={!avatarIconId || avatarIconId === contact.avatarIconId ? <ContactAvatar imageUrl={avatarIconId && contact.avatarPresentation?.type === "image" ? contact.avatarPresentation.url : undefined} icon={avatarIconId ? contact.avatarPresentation : null} /> : undefined}
-              onChange={(value) => setAvatarIconId(value || "")}
+              triggerContent={<ContactAvatar imageUrl={avatarIcon?.type === "image" ? avatarIcon.url : undefined} icon={avatarIcon} />}
+              onChange={(value, icon) => { setAvatarIconId(value || ""); setAvatarIcon(icon ?? null); }}
             />
             <span className="min-w-0 break-words text-xs text-neutral-400">
               {t("crmClients.info.customAvatar")}
@@ -336,8 +337,7 @@ function ContactAvatar({ imageUrl, icon }: { imageUrl?: string | null; icon?: Cr
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (icon && icon.type !== "image") return <IconAvatar icon={icon} decorative plain bordered={false} className="!bg-transparent" />;
   return <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center text-neutral-500">
-    <UserRound size={20} aria-hidden="true" />
-    {imageUrl && failedUrl !== imageUrl ? <img src={imageUrl} alt="" className="absolute inset-0 h-7 w-7 rounded-md object-cover" onError={() => setFailedUrl(imageUrl)} onLoad={(event) => { if (event.currentTarget.naturalWidth <= 1 || event.currentTarget.naturalHeight <= 1) setFailedUrl(imageUrl); }} /> : null}
+    {imageUrl && failedUrl !== imageUrl ? <img src={imageUrl} alt="" className="absolute inset-0 h-7 w-7 rounded-md object-cover" onError={() => setFailedUrl(imageUrl)} onLoad={(event) => { if (event.currentTarget.naturalWidth <= 1 || event.currentTarget.naturalHeight <= 1) setFailedUrl(imageUrl); }} /> : <UserRound size={20} aria-hidden="true" />}
   </span>;
 }
 
