@@ -95,7 +95,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     currentDraft,
     restoreDraft,
     setCheckoutKey,
-    continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, deleteDraft, createNewDraft,
+    continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, isMeaningfulDraft, storedDraftKey, deleteDraft, createNewDraft,
     showDraftPicker,
   } = useAdSaleModalSession(options, {
     postMode,
@@ -364,21 +364,21 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         Math.round(networkPricing.allocation.totalAmount * 100)));
 
   const background = useOptionalBackgroundModal();
-  async function submit() {
+  async function submit(rejectReplay = false) {
     if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
       setSubmissionError("Switch back to the original workspace to submit this sale.");
       return false;
     }
     const workspaceId = background?.workspaceId || getAdSaleCheckoutWorkspace();
-    if (background) return background.run({ title: advertiserContact.trim() || "Ad sale", type: "ad-sale" }, () => performSubmit(workspaceId));
-    return performSubmit(workspaceId);
+    if (background) return background.run({ title: advertiserContact.trim() || "Ad sale", type: "ad-sale" }, () => performSubmit(workspaceId, rejectReplay));
+    return performSubmit(workspaceId, rejectReplay);
   }
   /** The expected account to send. One that is not in the list yet is waited for: the draft must not lose it without a word. */
   async function awaitedAccount(load: NonNullable<AdSaleModalProps["onLoadAccounts"]>) {
     const loaded = await load();
     return loaded.some((account) => account.id === chosenAccountId && account.isActive && account.currency.toUpperCase() === paymentCurrency) ? chosenAccountId : "";
   }
-  async function performSubmit(workspaceId: string) {
+  async function performSubmit(workspaceId: string, rejectReplay: boolean) {
     setSubmissionError("");
     try {
       const sentAccountId = paymentLater && !accountId && chosenAccountId && options.onLoadAccounts ? await awaitedAccount(options.onLoadAccounts) : accountId;
@@ -389,6 +389,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
       const derivedAdvertiserName =
         selectedAdvertiser?.displayName || normalizedContact || "Direct sale";
       const payload: Parameters<AdSaleModalProps["onSubmit"]>[0] = {
+        ...(rejectReplay ? { rejectReplay: true } : {}),
         ...(externalSale ? { externalChannelOwner: externalChannelOwner.trim() } : {}),
         advertiserId: selectedAdvertiserId,
         createAdvertiser: !selectedAdvertiserId && hasAdvertiserDetails,
@@ -513,7 +514,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,
     productsByChannelId,
-    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, deleteDraft,
+    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, isMeaningfulDraft, storedDraftKey, deleteDraft,
     createNewDraft, showDraftPicker, currentDraft, setCheckoutKey, restoreDraft, clearCurrentDraft,
   };
 }

@@ -40,6 +40,7 @@ import type {
 } from "@telegram-system/shared";
 import type { PaginatedResponse, PaginationParams } from "../../api-types";
 import type { TelegramManagedPost } from "../../api-types/telegram/telegram-posts";
+import { AD_SALE_CHECKOUT_KEY_USED, AD_SALE_SAVED_WITHOUT_THIS_POST } from "@telegram-system/shared";
 
 import { createTelegramAdCrmApi } from "./telegram-ad-crm-api";
 import { ApiStreamError } from "../../http/api-progress";
@@ -202,7 +203,7 @@ export function createTelegramAdSalesApi({
           }),
         ]);
       } catch (error) {
-        if (error instanceof ApiStreamError && error.status >= 400 && error.status < 500) {
+        if (error instanceof ApiStreamError && error.status >= 400 && error.status < 500 && !error.afterProgress && error.code !== AD_SALE_CHECKOUT_KEY_USED && error.code !== AD_SALE_SAVED_WITHOUT_THIS_POST) {
           clearAdSaleCheckoutUncertainty(attempt);
         }
         throw error;
