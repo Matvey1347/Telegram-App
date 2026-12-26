@@ -4384,6 +4384,7 @@ model TelegramInviteLinkMember {
   workspaceId       String
   telegramChannelId String
   inviteLinkId      String?
+  joinSource        String?
   telegramUserId    String
   joinEventId       BigInt
   joinedAt          DateTime

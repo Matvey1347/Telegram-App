@@ -126,7 +126,7 @@ export async function readIntakeTest(
     telegramChannelId,
     joinedAt: { gte: since },
     OR: [
-      { inviteLinkId: null },
+      { inviteLinkId: null, joinSource: { in: ['request', 'link'] } },
       { inviteLink: { OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }] } },
     ],
   });
