@@ -27,6 +27,8 @@ export function CampaignInviteLinksSelect({
   windows,
   onWindowChange,
   observations = [],
+  loadingLabel = "Loading invite links…",
+  placeholder = "Select invite links",
 }: {
   channelId: string;
   campaignId?: string;
@@ -37,6 +39,8 @@ export function CampaignInviteLinksSelect({
   windows: Record<string, CampaignInviteRule>;
   observations?: CampaignInviteWindow[];
   onWindowChange: (id: string, rule: CampaignInviteRule) => void;
+  loadingLabel?: string;
+  placeholder?: string;
 }) {
   const [registeredLinks, setRegisteredLinks] = useState<TelegramInviteLinkOption[]>([]);
   const [openWindows, setOpenWindows] = useState<string[]>([]);
@@ -94,8 +98,8 @@ export function CampaignInviteLinksSelect({
       onChange={onChange}
       onOpen={query.requestAll}
       loading={query.loading}
-      loadingLabel="Loading invite links…"
-      placeholder="Select invite links"
+      loadingLabel={loadingLabel}
+      placeholder={placeholder}
       options={[...optionsById.values()].map((link) => ({
         value: link.id,
         label: telegramInviteLinkOptionLabel(link),

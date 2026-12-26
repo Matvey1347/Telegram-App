@@ -33,6 +33,8 @@ import {
 import { PromoFormView } from "./promo-form-view";
 
 import { useAppearance } from "@/providers/appearance-provider";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import type { TranslationKey } from "@/i18n/catalog";
 import {
   emptyPromoPost as emptyPost,
   emptyPromoModalDraft,
@@ -79,6 +81,8 @@ export function PromoFormModal({
   const [leadTypes, setLeadTypes] = useState<string[]>([]);
   // Picking a client belongs to the new design; the classic window stays as it was.
   const v2 = useAppearance().appearance.design === "v2";
+  const i18n = useOptionalI18n();
+  const tr = (key: TranslationKey, fallback: string) => (v2 ? i18n?.t(key) : undefined) ?? fallback;
   const [titleValue, setTitleValue] = useState("");
   const [post, setPost] = useState<ReusablePromoPost>(emptyPost);
   const [error, setError] = useState("");
@@ -251,8 +255,8 @@ export function PromoFormModal({
       formattedHtml: postWithLegacyLink.formattedHtml ?? undefined,
     },
     errorCopy: {
-      read: "Could not load the forwarded promo from the bot. Finish any active import and try again.",
-      preview: "Could not send the promo to the system bot.",
+      read: tr("ads.promo_import_error", "Could not load the forwarded promo from the bot. Finish any active import and try again."),
+      preview: tr("ads.promo_send_error", "Could not send the promo to the system bot."),
     },
   });
   const resetBotFlow = botFlow.reset;
@@ -330,7 +334,7 @@ export function PromoFormModal({
       });
       drafts.clearCurrentDraft();
     } catch {
-      setError("Could not save the promo. Your draft is still available.");
+      setError(tr("ads.promo_save_error", "Could not save the promo. Your draft is still available."));
     }
   };
 
