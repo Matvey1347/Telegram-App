@@ -23,6 +23,7 @@
 .entry { position: relative; display: grid; place-content: center; justify-items: center; width: 100%; min-height: 46px; padding: 3px 1px; overflow: hidden; border-radius: 10px; color: var(--color-neutral-300); font-size: 12px; font-weight: 660; line-height: 1.15; transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
 .entry:is(a, button:enabled) { cursor: pointer; }
 .entry:is(a, button:enabled):active { transform: scale(.96); }
+.conflictLabel { font-size: 10px; }
 .entry small { font-size: 10px; font-weight: 560; font-variant-numeric: tabular-nums; }
 .entry small[data-check="unknown"] { color: var(--color-amber-300); font-weight: 700; }
 .entry small[data-check="bad"] { color: var(--color-rose-300); font-weight: 700; }
@@ -98,3 +99,6 @@
 .custom > div:first-child { flex: 1; min-width: 0; }
 .custom > div:nth-child(2) { width: 98px; }
 .custom button:disabled { opacity: .5; }
+
+.conflictPosts { display: grid; gap: 8px; padding: 16px; }
+.conflictPosts button { height: auto; min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
