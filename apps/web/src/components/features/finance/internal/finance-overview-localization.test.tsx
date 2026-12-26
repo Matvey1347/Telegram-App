@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/providers/i18n-provider";
@@ -22,16 +23,40 @@ describe("Money v2 account and category forms", () => {
     rerender(wrap(<AccountModal v2 open initial={account} currencies={["USD"]} onClose={vi.fn()} onSubmit={submit} />));
     expect(screen.getByText(editAccount)).toBeInTheDocument();
     expect(screen.getByText(addInvestment)).toBeInTheDocument();
-    rerender(wrap(<CategoryModal v2 open initialType="expense" onClose={vi.fn()} onSubmit={submit} />));
-    for (const label of [createCategory, labels[1], type, expense, labels[5], labels[6]]) expect(screen.getByText(label)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: expense }));
-    expect(screen.getByText(income)).toBeInTheDocument();
-    fireEvent.click(screen.getAllByText(expense).at(-1)!);
-    fireEvent.change(screen.getByRole("textbox", { name: labels[1] }), { target: { value: "Travel" } });
-    fireEvent.click(screen.getByRole("button", { name: labels[6] }));
+    rerender(wrap(<CategoryModal v2 open initialType="income" onClose={vi.fn()} onSubmit={submit} />));
+    submit.mockClear();
+    for (const label of [createCategory, labels[1], type, labels[5], labels[6]]) expect(screen.getByText(label)).toBeInTheDocument();
+    const typeField = screen.getByRole("button", { name: type });
+    expect(typeField).toHaveTextContent(income);
+    expect(typeField.closest(".nx-box")?.querySelector("legend")).toHaveAttribute("data-label", type);
+    const user = userEvent.setup();
+    const nameField = screen.getByRole("textbox", { name: labels[1] });
+    nameField.focus();
+    await user.tab();
+    expect(typeField).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    const expenseOption = await screen.findByRole("option", { name: expense });
+    await waitFor(() => expect(expenseOption).toHaveFocus());
+    await user.keyboard("{Enter}");
+    expect(typeField).toHaveFocus();
+    expect(typeField).toHaveTextContent(expense);
+    await user.click(screen.getByRole("button", { name: labels[6] }));
+    expect(nameField).toBeInvalid();
+    expect(submit).not.toHaveBeenCalled();
+    await user.type(nameField, "Travel");
+    await user.click(screen.getByRole("button", { name: labels[6] }));
     await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ name: "Travel", type: "expense" }), expect.anything()));
-    rerender(wrap(<CategoryModal v2 open initial={category} initialType="expense" onClose={vi.fn()} onSubmit={submit} />));
+
+    submit.mockClear();
+    rerender(wrap(<CategoryModal v2 open initial={category} initialType="income" onClose={vi.fn()} onSubmit={submit} />));
     expect(screen.getByText(editCategory)).toBeInTheDocument();
+    const editName = screen.getByRole("textbox", { name: labels[1] });
+    expect(editName).toHaveValue("Travel");
+    expect(screen.queryByRole("button", { name: type })).not.toBeInTheDocument();
+    await user.clear(editName);
+    await user.type(editName, "New name");
+    await user.click(screen.getByRole("button", { name: labels[6] }));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ name: "New name", type: "expense" }), expect.anything()));
   });
 
   it("translates empty currency search in v2 and keeps classic labels in Russian", () => {

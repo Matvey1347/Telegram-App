@@ -2,6 +2,7 @@
 
 import { useEffect, useId } from "react";
 import { useForm } from "react-hook-form";
+import { StepField } from "@/components/ui/v2/step-parts";
 import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -69,12 +70,21 @@ export function CategoryModal({ open, initial, initialType, onClose, onSubmit, s
   const iconId = watch("iconId") ?? null;
   const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation as ResolvedEmoji | null : null, onChange: (iconId: string | null) => setValue("iconId", iconId) };
   const name = initial?.isSystem ? undefined : register("name", { required: true });
+  const typeLabel = label("money.formType", "Type");
+  const typeSelect = initial ? null : (
+    <Select {...register("type")} value={watch("type")} aria-label={v2 ? typeLabel : undefined}>
+      <option value="expense">{label("money.expense", "Expense")}</option>
+      <option value="income">{label("money.income", "Income")}</option>
+    </Select>
+  );
   return <Modal open={open} onClose={onClose} title={initial ? label("money.formEditCategory", "Edit category") : label("money.formCreateCategory", "Create category")} titleIcon={featureModalIcon("category")} size="xs" loading={saving} footer={<ModalActions formId={formId} onClose={onClose} saving={saving} cancelLabel={label("common.cancel", "Cancel")} saveLabel={label("common.save", "Save")} />}><form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
     {v2 && name ? <IconNameField label={label("money.formName", "Name")} picker={picker} input={{ ...name, required: true }} /> : <>
       <IconPicker {...picker} />
       {name && <FormField label={label("money.formName", "Name")} required><Input {...name} /></FormField>}
     </>}
-    {!initial ? <FormField label={label("money.formType", "Type")}><Select {...register("type")}><option value="expense">{label("money.expense", "Expense")}</option><option value="income">{label("money.income", "Income")}</option></Select></FormField> : null}
+    {typeSelect && (v2
+      ? <StepField label={typeLabel} plain>{typeSelect}</StepField>
+      : <FormField label={typeLabel}>{typeSelect}</FormField>)}
   </form></Modal>;
 }
 
