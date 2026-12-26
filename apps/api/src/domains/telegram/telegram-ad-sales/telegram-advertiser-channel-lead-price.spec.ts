@@ -43,15 +43,14 @@ it('saves the client channel price within its workspace without rounding the dec
     'UAH',
   );
   expect(saved).toMatchObject({ leadUnitPrice: '12.34', leadCurrency: 'UAH' });
-  expect(db.telegramAdvertiserChannel.updateMany).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: expect.objectContaining({
-        workspaceId: 'workspace',
-        advertiserId: 'client',
-        id: 'channel',
-      }),
-    }),
-  );
+  const calls = db.telegramAdvertiserChannel.updateMany.mock
+    .calls as unknown as Array<[{ where: Record<string, unknown> }]>;
+  const request = calls[0][0];
+  expect(request.where).toMatchObject({
+    workspaceId: 'workspace',
+    advertiserId: 'client',
+    id: 'channel',
+  });
 });
 
 it.each(['0', '-1', '0.125', '0.000000001', 'nan'])(
@@ -104,13 +103,12 @@ it('cannot change a channel outside the current workspace or client', async () =
   await expect(
     service.setLeadPrice('user', 'client', 'foreign', '1', 'UAH'),
   ).rejects.toThrow('Channel not found');
-  expect(db.telegramAdvertiserChannel.updateMany).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: expect.objectContaining({
-        workspaceId: 'workspace',
-        advertiserId: 'client',
-        id: 'foreign',
-      }),
-    }),
-  );
+  const calls = db.telegramAdvertiserChannel.updateMany.mock
+    .calls as unknown as Array<[{ where: Record<string, unknown> }]>;
+  const request = calls[0][0];
+  expect(request.where).toMatchObject({
+    workspaceId: 'workspace',
+    advertiserId: 'client',
+    id: 'foreign',
+  });
 });

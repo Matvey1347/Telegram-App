@@ -54,6 +54,13 @@ describe("the client's channels", () => {
     await waitFor(() => expect(api.setAdvertiserChannelLeadPrice).toHaveBeenCalledWith("client-1", "channel-1", "12.50", "UAH"));
   });
 
+  it("offers other currencies without requiring finance access", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit price per lead" }));
+    fireEvent.click(screen.getByRole("button", { name: "Currency" }));
+    expect(await screen.findByRole("button", { name: /GBP/ })).toBeVisible();
+  });
+
   it("shows a channel by its name without emoji, with its links once", async () => {
     show();
     expect(await screen.findByText("Cooking")).toBeInTheDocument();

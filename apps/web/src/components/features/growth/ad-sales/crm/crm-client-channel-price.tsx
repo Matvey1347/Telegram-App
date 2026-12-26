@@ -16,6 +16,7 @@ export function ClientChannelPrice({ channel, canEdit }: { channel: TelegramAdve
   const priceId = useId();
   const [editing, setEditing] = useState(false), [price, setPrice] = useState(channel.leadUnitPrice ?? "");
   const [currency, setCurrency] = useState(channel.leadCurrency ?? "");
+  const currencies = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : [...CURRENCIES];
   const normalized = price.trim().replace(",", ".");
   const valid = !normalized || (/^\d{1,13}(?:\.\d{1,2})?$/.test(normalized) && /[1-9]/.test(normalized) && Boolean(currency));
   const save = (event: FormEvent) => {
@@ -31,7 +32,7 @@ export function ClientChannelPrice({ channel, canEdit }: { channel: TelegramAdve
   return <form className="grid gap-2" onSubmit={save}>
     <label htmlFor={priceId} className="text-xs text-neutral-400">{t("crmClients.channels.leadPrice")}</label>
     <CurrencyAmountInput id={priceId} aria-label={t("crmClients.channels.leadPrice")} inputMode="decimal" currency={currency} value={price} onChange={event => setPrice(event.target.value)} />
-    <CurrencySelect ariaLabel={t("crmClients.channels.currency")} value={currency} onChange={setCurrency} currencies={[...CURRENCIES]} />
+    <CurrencySelect ariaLabel={t("crmClients.channels.currency")} value={currency} onChange={setCurrency} currencies={currencies} />
     <div className="flex gap-2"><Button type="submit" disabled={!valid || change.isPending}>{t("crmClients.channels.saveLeadPrice")}</Button>
       <Button type="button" variant="secondary" onClick={() => setEditing(false)}>{t("crmClients.links.cancel")}</Button></div>
     <LinkError errorKey={change.errorKey} />
