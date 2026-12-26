@@ -52,6 +52,7 @@ import { TelegramInvitePersistenceService } from '../telegram-invite-persistence
 import { TelegramInviteMembershipService } from '../telegram-invite-membership.service';
 import { TelegramInviteSnapshotStore } from '../telegram-invite-snapshot.store';
 import { TelegramInviteSyncService } from '../telegram-invite-sync.service';
+import { TelegramBotInviteCountersService } from '../telegram-bot-invite-counters.service';
 import { TelegramManagedPostBulkService } from '../telegram-managed-post-bulk.service';
 import { TelegramManagedPostCalendarService } from '../telegram-managed-post-calendar.service';
 import { TelegramManagedPostCommandService } from '../telegram-managed-post-command.service';
@@ -196,6 +197,7 @@ export function createTelegramChannelsTestHarness(
   };
   const instances = new Map<unknown, unknown>([
     [PrismaService, prisma],
+    [TelegramBotInviteCountersService, undefined],
     [ChannelAvatarEmojiService, { enqueue: jest.fn().mockResolvedValue(undefined), enqueueInitial: jest.fn().mockResolvedValue(undefined) }],
     [
       TelegramManagedPostDeliveryDispatcherService,

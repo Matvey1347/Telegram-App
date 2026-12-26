@@ -33,17 +33,26 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
         'Allocation order integration requires an explicitly named localhost ad_sales_qa_* scratch database',
       );
     }
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    // Read the clustered heap, even when PostgreSQL would prefer an index scan.
+    url.searchParams.set(
+      'options',
+      '-c enable_indexscan=off -c enable_indexonlyscan=off -c enable_bitmapscan=off',
+    );
+    db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url.toString() }),
+    });
   });
 
   afterAll(async () => {
     await db?.$disconnect();
   });
 
-  /** Rewrites the allocation table in ascending amount order, as CLUSTER does in production. */
-  async function clusterByAmount() {
+  /** Rewrites the allocation table in physical amount order. */
+  async function clusterByAmount(order: 'ASC' | 'DESC' | 'REGRESSION' = 'ASC') {
+    const indexOrder =
+      order === 'REGRESSION' ? '((amount < 1), amount)' : `(amount ${order})`;
     await db.$executeRawUnsafe(
-      'CREATE INDEX "qa_allocation_amount" ON "TelegramAdSalePaymentAllocation" (amount)',
+      `CREATE INDEX "qa_allocation_amount" ON "TelegramAdSalePaymentAllocation" ${indexOrder}`,
     );
     try {
       await db.$executeRawUnsafe(
@@ -233,6 +242,7 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
         ).rejects.toThrow('Allocation exceeds placement agreedPrice');
       };
 
+      await clusterByAmount('DESC');
       expect(await order()).toEqual([
         '100',
         '0.000000000000000004',
@@ -304,10 +314,11 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
         ).toBeCloseTo(100, 10);
       };
 
-      const inserted = await recognize();
-      expect(inserted.order[0]).toBe('99.99999999999999');
-      expect(inserted.order.at(-1)).toBe('0.00000000000000999439');
-      expectRecognized(inserted);
+      await clusterByAmount('REGRESSION');
+      const regressionOrder = await recognize();
+      expect(regressionOrder.order[0]).toBe('99.99999999999999');
+      expect(regressionOrder.order.at(-1)).toBe('0.00000000000000999439');
+      expectRecognized(regressionOrder);
       await clusterByAmount();
       const clustered = await recognize();
       expect(clustered.order[0]).toBe('0.00000000000000000051');
@@ -440,9 +451,10 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
     const thinFirst = await checkout([4e-19, 100]);
     const thinLast = await checkout([100, 4e-19]);
     try {
+      await clusterByAmount('DESC');
       expect(await recognize(thinFirst.workspaceId)).toEqual([
-        '0.0000000000000000004',
         '99.9999999999999999996',
+        '0.0000000000000000004',
       ]);
       expect(await recognize(thinLast.workspaceId)).toEqual(['100']);
       await clusterByAmount();

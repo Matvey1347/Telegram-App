@@ -46,6 +46,8 @@ const botFinance = {
   "botFinance.saveProfile": "Save profile",
   "botFinance.resetOnboarding": "Reset onboarding",
   "botFinance.giftTitle": "Gift subscription",
+  "botFinance.lifetimeGift": "{plan} · lifetime gift. Another gift cannot be issued while this gift is active.",
+  "botFinance.lifetimeGiftConflict": "This user already has an active lifetime gift. Close and reopen the user to see it.",
   "botFinance.plan": "Plan",
   "botFinance.selectPlan": "Select plan",
   "botFinance.duration": "Access duration",

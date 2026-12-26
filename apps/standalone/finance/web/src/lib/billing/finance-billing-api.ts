@@ -51,6 +51,7 @@ export const financeBillingApi = {
     });
     return {
       tier: catalog.current.tier === "FREE" ? "FREE" : "PLUS",
+      displayTier: catalog.current.tier === "ULTIMATE" ? "Ultimate" : catalog.current.tier === "FREE" ? "Free" : "Plus",
       activeUntil: catalog.current.activeUntil,
       cancelAtPeriodEnd: catalog.current.cancelAtPeriodEnd,
       activeAccess: catalog.activeAccess,

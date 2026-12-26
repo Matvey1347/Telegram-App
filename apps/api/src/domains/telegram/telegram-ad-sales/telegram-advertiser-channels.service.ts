@@ -18,6 +18,10 @@ import {
   linkUsage,
 } from './telegram-advertiser-link-usage';
 import {
+  readChannelAccess,
+  type ChannelAccess,
+} from './telegram-advertiser-channel-access';
+import {
   channelTitle,
   linkError,
   linkSelect,
@@ -36,6 +40,7 @@ const channelSelect = {
   title: true,
   photoUrl: true,
   telegramChannelId: true,
+  telegramChatId: true,
   archivedAt: true,
   links: {
     select: linkSelect,
@@ -47,7 +52,7 @@ type ChannelRow = Prisma.TelegramAdvertiserChannelGetPayload<{
   select: typeof channelSelect;
 }>;
 
-function present(row: ChannelRow, now: Date) {
+function present(row: ChannelRow, now: Date, known?: ChannelAccess) {
   const usage = linkUsage(
     row.links.flatMap((link) => link.placements),
     now,
@@ -56,8 +61,12 @@ function present(row: ChannelRow, now: Date) {
     id: row.id,
     advertiserId: row.advertiserId,
     title: row.title,
-    photoUrl: row.photoUrl,
-    telegramChannelId: row.telegramChannelId,
+    photoUrl: row.photoUrl ?? known?.photoUrl ?? null,
+    telegramChannelId: known?.telegramChannelId ?? row.telegramChannelId,
+    access: known?.access,
+    // One of ours is known by the link itself, nobody chose it.
+    chosen: Boolean(row.telegramChatId && !row.telegramChannelId),
+    chosenTitle: known?.chosenTitle ?? null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     lastUsedAt: usage.lastUsedAt?.toISOString() ?? null,
     plannedAt: usage.plannedAt?.toISOString() ?? null,
@@ -86,16 +95,22 @@ export class TelegramAdvertiserChannelsService {
     now = new Date(),
     archived = false,
   ) {
+    const client = await this.client(userId, advertiserId);
     const rows = await this.prisma.telegramAdvertiserChannel.findMany({
       where: {
-        ...(await this.client(userId, advertiserId)),
+        ...client,
         archivedAt: archived ? { not: null } : null,
       },
       select: channelSelect,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
+    const access = await readChannelAccess(
+      this.prisma,
+      client.workspaceId,
+      rows,
+    );
     return rows
-      .map((row) => present(row, now))
+      .map((row) => present(row, now, access.get(row.id)))
       .sort((a, b) => compareByFreshness(a.usage, b.usage))
       .map(({ channel }) => channel);
   }
@@ -199,15 +214,32 @@ export class TelegramAdvertiserChannelsService {
     });
   }
 
+  /** Says which chat it is; a channel recognised as ours is not touched. */
+  async setChat(
+    userId: string,
+    advertiserId: string,
+    id: string,
+    telegramChatId: string | null,
+  ) {
+    return this.write(
+      userId,
+      advertiserId,
+      id,
+      { telegramChatId },
+      { telegramChannelId: null },
+    );
+  }
+
   private async write(
     userId: string,
     advertiserId: string,
     id: string,
-    data: { title?: string; archivedAt?: Date | null },
+    data: Prisma.TelegramAdvertiserChannelUpdateManyMutationInput,
+    only: Prisma.TelegramAdvertiserChannelWhereInput = {},
   ) {
     const client = await this.client(userId, advertiserId);
     const { count } = await this.prisma.telegramAdvertiserChannel.updateMany({
-      where: { id, ...client },
+      where: { ...only, id, ...client },
       data,
     });
     if (!count) throw new NotFoundException('Channel not found');
@@ -224,7 +256,8 @@ export class TelegramAdvertiserChannelsService {
       select: channelSelect,
     });
     if (!row) throw new NotFoundException('Channel not found');
-    return present(row, new Date()).channel;
+    const access = await readChannelAccess(db, client.workspaceId, [row]);
+    return present(row, new Date(), access.get(id)).channel;
   }
 
   private async client(userId: string, advertiserId: string) {

@@ -15,7 +15,10 @@ describe('managed post deletion routes', () => {
     const module = await Test.createTestingModule({
       controllers: [TelegramChannelsController],
       providers: [
-        { provide: TelegramChannelsService, useValue: { deleteManagedPost } },
+        {
+          provide: TelegramChannelsService,
+          useValue: { deleteManagedPostForUser: deleteManagedPost },
+        },
       ],
     })
       .useMocker(() => ({ require: jest.fn() }))

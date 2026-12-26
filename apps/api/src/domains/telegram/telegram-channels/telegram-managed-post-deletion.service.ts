@@ -16,6 +16,19 @@ import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
+  assertNoScheduledLinkDependants,
+  linkWarningAfterCancellation,
+} from './telegram-managed-post-link-guard';
+import {
+  returnToDraftWhere,
+  returnedToDraftData,
+} from './telegram-managed-post-return-to-draft';
+import {
+  loadBatchDependants,
+  orderByDependants,
+  remainingDependants,
+} from './telegram-managed-post-batch-links';
+import {
   liveVpPlacementGuard,
   requireNonBatchManagedPosts,
 } from './telegram-managed-post-ownership';
@@ -99,6 +112,13 @@ export class TelegramManagedPostDeletionService {
       include: { telegramChannel: true },
     });
     const postById = new Map(posts.map((post) => [post.id, post]));
+    const dependants = await loadBatchDependants(
+      this.prisma,
+      workspaceId,
+      postIds,
+    );
+    const orderedPostIds = orderByDependants(postIds, dependants);
+    const completed = new Set<string>();
     // One query for the whole batch; the final delete re-checks atomically.
     const uncertainPostIds = new Set(
       (
@@ -132,7 +152,7 @@ export class TelegramManagedPostDeletionService {
     const results: BulkActionResultItem[] = [];
     const affectedGroupIds = new Set<string>();
 
-    for (const [offset, postId] of postIds.entries()) {
+    for (const [offset, postId] of orderedPostIds.entries()) {
       const index = offset + 1;
       let post = postById.get(postId);
       if (!post) {
@@ -148,6 +168,20 @@ export class TelegramManagedPostDeletionService {
             error: 'Post draft not found',
             errorCode: 'TELEGRAM_MANAGED_POST_NOT_FOUND',
           },
+          onProgress,
+        );
+        continue;
+      }
+      const links = remainingDependants(postId, dependants, completed);
+      if (links.length) {
+        await this.appendBulkResult(
+          results,
+          this.skippedBulkItem(
+            post,
+            index,
+            total,
+            `Scheduled posts link to this post: ${links.map(({ title, id }) => `"${title}" (${id})`).join(', ')}.`,
+          ),
           onProgress,
         );
         continue;
@@ -201,7 +235,13 @@ export class TelegramManagedPostDeletionService {
         continue;
       }
       const previousStatus = post.status;
+      let cancellationAcknowledged = false;
       try {
+        await assertNoScheduledLinkDependants(
+          this.prisma,
+          workspaceId,
+          post.id,
+        );
         let cancellation: string | undefined;
         if (
           post.status === TelegramManagedPostStatus.SCHEDULED &&
@@ -212,6 +252,71 @@ export class TelegramManagedPostDeletionService {
               workspaceId,
               post,
             );
+          cancellationAcknowledged = Boolean(cancellation);
+        }
+        let warning: string | null = null;
+        if (
+          post.status === TelegramManagedPostStatus.SCHEDULED &&
+          post.telegramScheduledMessageIds.length
+        ) {
+          if (cancellation)
+            warning = await linkWarningAfterCancellation(
+              this.prisma,
+              workspaceId,
+              post.id,
+            );
+          else
+            await assertNoScheduledLinkDependants(
+              this.prisma,
+              workspaceId,
+              post.id,
+            );
+        }
+        if (warning) {
+          await this.prisma.$transaction(async (tx) => {
+            await this.telegramManagedPostRevisionStore.createManagedPostRevision(
+              tx,
+              post,
+              'before_return_to_draft',
+              userId,
+            );
+            const updated = await tx.telegramManagedPost.updateMany({
+              where: {
+                id: post.id,
+                workspaceId,
+                telegramChannelId: channelId,
+                ...returnToDraftWhere(post, cancellation),
+                sendOperations: {
+                  none: { status: { in: UNCERTAIN_SEND_STATUSES } },
+                },
+              },
+              data: returnedToDraftData(false),
+            });
+            if (updated.count !== 1)
+              throw new Error(
+                'Post changed before returning to draft; reconcile before retrying',
+              );
+          });
+          completed.add(post.id);
+          if (post.groupId) affectedGroupIds.add(post.groupId);
+          await this.appendBulkResult(
+            results,
+            {
+              postId: post.id,
+              title: post.title,
+              index,
+              total,
+              previousStatus,
+              newStatus: TelegramManagedPostStatus.DRAFT,
+              action: 'FAILED',
+              success: false,
+              message: `Post ${index}/${total} returned to draft. ${warning}`,
+              error: warning,
+              errorCode: 'TELEGRAM_POST_PUBLISH_FAILED',
+            },
+            onProgress,
+          );
+          continue;
         }
         await this.prisma.$transaction(async (tx) => {
           await this.telegramManagedPostRevisionStore.createManagedPostRevision(
@@ -239,6 +344,7 @@ export class TelegramManagedPostDeletionService {
             },
           });
         });
+        completed.add(post.id);
         if (post.groupId) affectedGroupIds.add(post.groupId);
         await this.appendBulkResult(
           results,
@@ -255,8 +361,11 @@ export class TelegramManagedPostDeletionService {
           onProgress,
         );
       } catch (error) {
-        const message =
+        const detail =
           error instanceof Error ? error.message : 'Could not delete post';
+        const message = cancellationAcknowledged
+          ? `Telegram cancellation was acknowledged; reconcile the post before retrying. ${detail}`
+          : detail;
         await this.appendBulkResult(
           results,
           {
