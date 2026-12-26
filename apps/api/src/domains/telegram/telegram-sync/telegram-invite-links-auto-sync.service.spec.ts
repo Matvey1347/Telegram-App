@@ -68,7 +68,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   const remote = (codes: Array<[string, boolean?]>, scope = 'ALL_ADMINS') => ({
     scope,
     links: codes.map(([code, request]) => remoteLink(code, request)),
-    warnings: scope === 'ALL_ADMINS' ? [] : ['active links timed out'],
+    warnings: scope === 'ALL_ADMINS' ? [] : ['some links unavailable'],
   });
   const emptyMaps = {
     memberByTelegramUserId: new Map(),
@@ -555,6 +555,23 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     );
   });
 
+  it('settles a timed out channel as partial and skips that account for the rest of the batch', async () => {
+    const first = channel('a');
+    const second = channel('b');
+    const { mtproto, service, catalog } = setup([first, second], []);
+    mtproto.getAllChannelInviteLinks.mockResolvedValueOnce({
+      ...remote([['seen']], 'PARTIAL_ADMINS'), warnings: ['INVITE_READ_TIMEOUT'],
+    });
+
+    const result = await service.syncWorkspace('workspace-1');
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+    expect(mtproto.getChannelInviteMembershipEvents).not.toHaveBeenCalled();
+    expect(catalog.map(({ url }) => url)).toEqual(['https://t.me/+seen']);
+    expect(result.details).toMatchObject({ partial: 1, deferred: 1, remaining: 1 });
+    expect(first.inviteDiscoveryCheckedAt).toBeInstanceOf(Date);
+    expect(second.inviteDiscoveryCheckedAt).toBeNull();
+  });
+
   it.each(['FLOOD_WAIT_30', 'INVITE_READ_TIMEOUT'])(
     'keeps links but skips membership when the other administrator reports %s',
     async (warning) => {
@@ -567,7 +584,12 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         .mockRejectedValueOnce(new Error('CHANNEL_PRIVATE'))
         .mockResolvedValueOnce({ ...remote([['seen']], 'PARTIAL_ADMINS'), warnings: [warning] });
 
-      await service.syncWorkspace('workspace-1').catch(() => undefined);
+      const run = service.syncWorkspace('workspace-1');
+      if (warning === 'INVITE_READ_TIMEOUT') {
+        await expect(run).rejects.toThrow('1 partial');
+      } else {
+        await expect(run).resolves.toMatchObject({ details: { deferred: 1 } });
+      }
 
       expect(catalog.map(({ url }) => url)).toEqual(['https://t.me/+seen']);
       expect(mtproto.getChannelInviteMembershipEvents).not.toHaveBeenCalled();

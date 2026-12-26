@@ -311,11 +311,13 @@ export class TelegramChannelHistoricalSyncService {
           }
         : null;
     const ownRead = new Map(remote?.links.map((link) => [link.url, link]));
+    const stoppedAccountIds = new Set<string>();
     if (dto.syncInviteLinks && remote) {
       const { answered } = await addLinksOfOtherAdmins(
         { sources: this.sourceAccessService, access: this.telegramChannelAccessService, telegram: this.mtprotoClient },
         { workspaceId, channelId, accountId: account.id, channel: channelReference,
-          createdFrom: channel.inviteLinksSyncFrom ?? null, remote },
+          createdFrom: channel.inviteLinksSyncFrom ?? null, remote,
+          onStopped: (id) => stoppedAccountIds.add(id) },
       );
       if (inviteReadError && !answered) throw inviteReadError;
       if (answered) historical.inviteLinksUnavailable = false;
@@ -346,6 +348,7 @@ export class TelegramChannelHistoricalSyncService {
             account,
             channelReference,
             trackedLinks,
+            stoppedAccountIds,
             remote,
             importedCount: liveInviteLinkSync.importedCount,
             updatedCount: liveInviteLinkSync.updatedCount,
@@ -363,6 +366,7 @@ export class TelegramChannelHistoricalSyncService {
             account,
             channelReference,
             prefetchedRemote: remote,
+            stoppedAccountIds,
             onProgress,
             progressStep,
           });

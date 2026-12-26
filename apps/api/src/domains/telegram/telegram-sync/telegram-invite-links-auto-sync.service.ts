@@ -139,6 +139,12 @@ export class TelegramInviteLinksAutoSyncService {
     const channels = due.slice(0, this.budget.limits.maxChannelsPerRun);
     let settledChannels = 0;
     let maps: InviteAttributionMaps | undefined;
+    const stopped = new Set<string>();
+    const budget = {
+      deferred: (id: string) => stopped.has(id) || this.budget.deferred(id),
+      pace: () => this.budget.pace(),
+      recordFloodWait: (id: string, ...signals: unknown[]) => this.budget.recordFloodWait(id, ...signals),
+    };
     const counts = {
       complete: 0,
       partial: 0,
@@ -165,7 +171,12 @@ export class TelegramInviteLinksAutoSyncService {
         };
         let reader: InviteReader | null = null;
         let failure: unknown;
-        let limited = this.budget.deferred(accountId);
+        let timedOut = false;
+        const stop = (id: string, signals: unknown[]) => {
+          stopped.add(id);
+          if (signals.some((signal) => /INVITE_READ_TIMEOUT|timed out|temporarily unavailable after timeout/i.test(String(signal)))) timedOut = true;
+        };
+        let limited = budget.deferred(accountId);
         if (!limited) {
           try {
             const account = await this.access.connectedAccount(
@@ -180,10 +191,12 @@ export class TelegramInviteLinksAutoSyncService {
               createdFrom: channel.inviteLinksSyncFrom,
               sharedInviteRead: true,
             });
-            limited = this.budget.recordFloodWait(accountId, ...remote.warnings) || inviteReadStopped(remote.warnings);
+            limited = budget.recordFloodWait(accountId, ...remote.warnings) || inviteReadStopped(remote.warnings);
+            if (inviteReadStopped(remote.warnings)) stop(accountId, remote.warnings);
             if (!limited) reader = account;
           } catch (error) {
             this.budget.recordFloodWait(accountId, error);
+            if (inviteReadStopped([String(error)])) stop(accountId, [error]);
             failure = error;
           }
         }
@@ -201,7 +214,8 @@ export class TelegramInviteLinksAutoSyncService {
             channel: this.access.mtprotoChannelReference(channel),
             createdFrom: channel.inviteLinksSyncFrom,
             remote,
-            budget: this.budget,
+            budget,
+            onStopped: stop,
           },
         );
         if (failure && !other.answered) throw failure;
@@ -213,7 +227,10 @@ export class TelegramInviteLinksAutoSyncService {
             (maps ??= this.attribution.buildInviteAttributionMaps(workspaceId)),
         );
         reader ??= other.reader;
-        if (!reader) {
+        if (!reader && timedOut && (!failure || other.answered)) {
+          counts.partial += 1;
+          settled = true;
+        } else if (!reader) {
           // Cut short by a rate limit: links found are kept, the rest waits.
           counts.deferred += 1;
         } else {

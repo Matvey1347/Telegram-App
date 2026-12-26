@@ -80,6 +80,8 @@ export async function readOwnInviteLinks(
     warnings.push(
       seconds
         ? `FLOOD_WAIT_${seconds}: some own invite links could not be read.`
+        : /timed out/i.test(String(failure))
+          ? 'INVITE_READ_TIMEOUT: some own invite links could not be read.'
         : `Some own invite links could not be read: ${context.getTelegramErrorCode(failure).match(/^[A-Z][A-Z0-9_]{1,79}$/u)?.[0] ?? 'UNAVAILABLE'}`,
     );
   }
