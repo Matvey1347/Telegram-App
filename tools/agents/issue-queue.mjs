@@ -69,7 +69,7 @@ export function issueToTask(issue) {
   const ids = (field(issue.body, "depends") ?? "").match(/\d+/g) ?? [];
   const body = (issue.body ?? "").trim();
   return {
-    id: taskIdOf(issue), issue: issue.number, issueRef: `${/github\.com\/([^/]+\/[^/]+)\/issues/.exec(issue.html_url ?? "")?.[1] ?? ""}#${issue.number}`, title: issue.title, area, body,
+    id: taskIdOf(issue), issue: issue.number, issueRef: `${/github\.com\/([^/]+\/[^/]+)\/issues/.exec(issue.html_url ?? "")?.[1] ?? ""}#${issue.number}`, title: issue.title, area, labels: names(issue), body,
     project: area === "groshly" ? "groshly" : "nexeloq", stage: 1,
     order: { high: 0, normal: 1, low: 2 }[labelValue(issue, "priority")] ?? 1,
     // "manual": a separate chat works on it, so the dispatcher leaves it alone.

@@ -43,11 +43,152 @@ async function render(hash, selector = "#view", property = "innerHTML", data = s
   return el(selector)[property];
 }
 
+test("completed tasks are absent from task and expense lists", async () => {
+  const data = structuredClone(snapshot);
+  data.tasks.forEach((item) => { item.section = "fix"; });
+  const tasks = await render("#tasks", "#view", "innerHTML", data);
+  const spend = await render("#spend", "#view", "innerHTML", data);
+  assert.doesNotMatch(tasks, /#1 Задача 1/);
+  assert.doesNotMatch(spend, /#1 Задача 1/);
+  assert.match(tasks, /#2 Задача 2/);
+});
+
+test("issue queue snapshots omit private titles by default and do not fall back when missing", async () => {
+  const { buildSnapshot, applyQueueSnapshot } = await import("./snapshot.mjs");
+  const privateTitle = "Приватный заголовок клиента";
+  const queue = { readAt: "2026-12-26T10:00:00Z", tasks: [{ id: 8, issue: 99, title: privateTitle, status: "queued", order: 2, labels: ["section:design"], pr: 7, blockedBy: [42] }] };
+  const published = buildSnapshot({ tasks: snapshot.tasks, state: { accounts: [] }, queue });
+  assert.doesNotMatch(JSON.stringify(published), new RegExp(privateTitle));
+  assert.doesNotMatch(JSON.stringify(published.tasks), /blockedBy|\b42\b/);
+  assert.deepEqual(Object.keys(published.tasks[0]).sort(), ["id", "issue", "order", "pr", "section", "status", "unknownDependency"]);
+  assert.equal(published.tasks[0].section, "design");
+  assert.equal(published.queue.readAt, queue.readAt);
+  const local = buildSnapshot({ tasks: snapshot.tasks, state: { accounts: [] }, queue, includeIssueTitles: true });
+  assert.equal(local.tasks[0].title, privateTitle);
+  assert.deepEqual(local.tasks[0].blockedBy, [42]);
+  const ambiguous = { ...queue, tasks: [{ ...queue.tasks[0], labels: ["section:design", "section:fix"] }] };
+  assert.equal(buildSnapshot({ tasks: [], state: { accounts: [] }, queue: ambiguous }).tasks[0].section, "unassigned");
+  const unlabeled = { ...queue, tasks: [{ ...queue.tasks[0], labels: ["area:design"] }] };
+  assert.equal(buildSnapshot({ tasks: [], state: { accounts: [] }, queue: unlabeled }).tasks[0].section, "unassigned");
+  unlabeled.tasks[0].labels.push("section:design");
+  assert.equal(buildSnapshot({ tasks: [], state: { accounts: [] }, queue: unlabeled }).tasks[0].section, "design");
+  const missing = buildSnapshot({ tasks: snapshot.tasks, state: { accounts: [] }, queue: null });
+  assert.deepEqual(missing.tasks, []);
+  assert.equal(missing.queue.available, false);
+  const withDone = { ...queue, tasks: [...queue.tasks, { id: 9, issue: 42, title: "done private", status: "done", order: 3, labels: [], pr: null, blockedBy: [] }] };
+  const publicWithDone = buildSnapshot({ tasks: [], state: { accounts: [] }, queue: withDone });
+  assert.equal(publicWithDone.tasks.length, 1);
+  assert.equal(publicWithDone.queue.completedCount, 1);
+  assert.equal(buildSnapshot({ tasks: [], state: { accounts: [] }, queue: withDone, includeIssueTitles: true }).tasks.length, 2);
+  const passedIn = buildSnapshot({ tasks: snapshot.tasks, state: { accounts: [] }, plan: [privateTitle], merges: [{ title: privateTitle }] });
+  const safe = applyQueueSnapshot(passedIn, queue);
+  assert.doesNotMatch(JSON.stringify(safe), new RegExp(privateTitle));
+  assert.doesNotMatch(JSON.stringify(safe.tasks), /blockedBy|\b42\b/);
+  const allowed = applyQueueSnapshot(passedIn, queue, { includeIssueTitles: true, publicOutput: true });
+  assert.equal(allowed.tasks[0].title, privateTitle);
+  assert.deepEqual(allowed.tasks[0].blockedBy, [{ number: 42, status: "missing" }]);
+  assert.deepEqual(Object.keys(allowed.tasks[0]).sort(), ["blockedBy", "id", "issue", "section", "status", "title", "unknownDependency"]);
+  const disabled = applyQueueSnapshot(passedIn, queue, { publicOutput: true });
+  assert.deepEqual(Object.keys(disabled.tasks[0]).sort(), ["id", "issue", "section", "status", "unknownDependency"]);
+  const allowedWithDone = applyQueueSnapshot(passedIn, withDone, { includeIssueTitles: true, publicOutput: true });
+  assert.deepEqual(allowedWithDone.tasks[0].blockedBy, [{ number: 42, status: "done" }]);
+  assert.match(await render("#section-design", "#view", "innerHTML", allowedWithDone), /#42[^<]*закрыта/);
+});
+
+test("queue dependencies distinguish known issues, completed files and unknown tasks without leaking identifiers", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { writeQueueSnapshot, readQueueSnapshot } = await import("./progress-queue.mjs");
+  const { applyQueueSnapshot } = await import("./snapshot.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "progress-dependency-"));
+  try {
+    const base = { status: "queued", order: 1, labels: [] };
+    writeQueueSnapshot({ dir, tasks: [
+      { ...base, id: 1, issue: 101, title: "First", depends: [2, 3, 812345] },
+      { ...base, id: 2, issue: 202, title: "Open" },
+      { ...base, id: 3, status: "done", title: "Completed file" },
+    ] });
+    const queue = readQueueSnapshot(dir);
+    assert.deepEqual(queue.tasks[0].blockedBy, [202]);
+    assert.equal(queue.tasks[0].unknownDependency, true);
+    const publicView = applyQueueSnapshot(snapshot, queue, { includeIssueTitles: true, publicOutput: true });
+    assert.equal(publicView.tasks[0].unknownDependency, true);
+    assert.doesNotMatch(JSON.stringify(publicView), /812345|Completed file/);
+    const closedOnly = [{ ...base, id: 1, issue: 101, title: "First", depends: [3] }, { ...base, id: 3, status: "done" }];
+    writeQueueSnapshot({ dir, tasks: closedOnly });
+    assert.equal(readQueueSnapshot(dir).tasks[0].unknownDependency, false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the dispatcher queue snapshot stores only allowed fields with private permissions", async () => {
+  const { mkdtempSync, readFileSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { writeQueueSnapshot, readQueueSnapshot } = await import("./progress-queue.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "progress-queue-"));
+  writeQueueSnapshot({ dir, now: new Date("2026-12-26T10:00:00Z"), tasks: [{ id: 8, issue: 99, title: "private title", status: "queued", order: 2, depends: [9], labels: ["section:design"], body: "private body", comments: ["private comment"] }, { id: 9, issue: 42, title: "other", status: "done", order: 3 }], prs: [{ number: 7, taskId: 8 }] });
+  const snapshot = readQueueSnapshot(dir);
+  assert.equal(snapshot.readAt, "2026-12-26T10:00:00.000Z");
+  assert.deepEqual(snapshot.tasks[0], { id: 8, issue: 99, title: "private title", status: "queued", order: 2, labels: ["section:design"], pr: 7, blockedBy: [42], unknownDependency: false });
+  const file = join(dir, "progress-queue.json");
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.doesNotMatch(readFileSync(file, "utf8"), /private body|private comment/);
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(file, JSON.stringify({ readAt: "2026-12-26T10:00:00Z", tasks: [{ id: 8, labels: "invalid" }] }));
+  assert.equal(readQueueSnapshot(dir), null);
+});
+
+test("an issue deliberately in backlog is shown as not started", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { writeQueueSnapshot, readQueueSnapshot } = await import("./progress-queue.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "progress-backlog-"));
+  writeQueueSnapshot({ dir, tasks: [{ id: 8, issue: 99, title: "task", status: "blocked", order: 2, labels: ["status:backlog"] }] });
+  assert.equal(readQueueSnapshot(dir).tasks[0].status, "backlog");
+});
+
+test("queue tabs show only their open tasks in dispatch order and explain dependencies", async () => {
+  const data = structuredClone(snapshot);
+  data.queue = { available: true, readAt: "2026-12-26T10:00:00Z" };
+  data.tasks = [
+    task(11, "queued", 1, "nexeloq", { issue: 111, section: "design", order: 20, blockedBy: [142, 188], unknownDependency: true }),
+    task(12, "blocked", 1, "nexeloq", { issue: 112, section: "design", order: 10, blockedReason: "Ждёт ответа владельца" }),
+    task(13, "queued", 1, "nexeloq", { issue: 113, section: "fix", order: 1 }),
+    task(14, "done", 1, "nexeloq", { issue: 142, section: "design", order: 1 }),
+  ];
+  const view = await render("#section-design", "#view", "innerHTML", data);
+  assert.match(view, /Новый дизайн/);
+  assert.match(view, /Починить то, что сломано/);
+  assert.match(view, /Новый функционал/);
+  assert.match(view, /Автоматизация/);
+  assert.match(view, /Без раздела/);
+  assert.ok(view.indexOf("#112 Задача 12") < view.indexOf("#111 Задача 11"));
+  assert.doesNotMatch(view, /#113 Задача 13|#142 Задача 14/);
+  assert.match(view, /Ждёт ответа владельца/);
+  assert.match(view, /Ждёт другую задачу/);
+  assert.match(view, /#142[^<]*закрыта/);
+  assert.match(view, /#188[^<]*нет в снимке/);
+  assert.match(view, /Данные очереди на/);
+  assert.doesNotMatch(view, /Nexeloq|Groshly/);
+  const detail = await render("#task-11", "#view", "innerHTML", data);
+  assert.match(detail, /Новый дизайн/);
+  assert.doesNotMatch(detail, /Nexeloq|Этап 1/);
+  const overview = await render("#overview", "#view", "innerHTML", data);
+  assert.match(overview, /Починить то, что сломано/);
+  assert.match(overview, /#113 Задача 13/);
+  assert.doesNotMatch(overview, /#142 Задача 14/);
+  data.queue = { available: false, readAt: null };
+  data.tasks = [];
+  assert.match(await render("#tasks", "#view", "innerHTML", data), /Нет данных очереди/);
+});
+
 test("overview shows done-of-total and no stage goal line", async () => {
   const view = await render("#overview");
-  assert.match(view, /Текущее состояние<span class="r">готово 1 из 4/);
+  assert.match(view, /Текущее состояние<span class="r">готово 1/);
   assert.doesNotMatch(view, /Задач этапа:/);
-  assert.equal((view.match(/готово \d+ из \d+/g) ?? []).length, 1);
+  assert.equal((view.match(/готово \d+/g) ?? []).length, 1);
   assert.doesNotMatch(view, /готово 1 из 3/);
   assert.match(view, /brand\/claude\.svg/);
   assert.match(view, /brand\/codex\.svg/);
@@ -63,11 +204,11 @@ test("overview shows done-of-total and no stage goal line", async () => {
 });
 
 test("status view lists tasks with models and money, models rail scrolls", async () => {
-  const view = await render("#status-s1-done");
-  assert.match(view, /1 из 3/);
+  const view = await render("#status-s1-in_progress");
+  assert.match(view, /1 из 2/);
   assert.match(view, /class="rail"/);
-  assert.match(view, /Claude · opus-5-5 \$6/);
-  assert.match(view, /в деньгах \(API\): <b>\$10/);
+  assert.match(view, /Claude · sonnet-5-5 \$4/);
+  assert.match(view, /в деньгах \(API\): <b>\$5/);
 });
 
 test("models tab aggregates spend per model", async () => {
@@ -108,19 +249,18 @@ test("site and digest built from one snapshot show the same total and status cou
   const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   const site = text(await render("#overview"));
   const mail = text(renderOwnerDigest({ tasks: snapshot.tasks, state: { perTask: snapshot.spend.perTask, accounts: [] } }).html);
-  assert.match(site, /Текущее состояние готово 1 из 4/);
+  assert.match(site, /Текущее состояние готово 1/);
   assert.match(mail, /Всего задач двух проектов: 4/);
-  for (const [label, n] of [["Проверено на проде", 1], ["В работе", 1], ["Ожидают реализации", 2]]) {
-    assert.match(site, new RegExp(`${label} ${n}\\b`));
-    assert.match(mail, new RegExp(`${label} ${n}\\b`));
-  }
+  assert.match(site, /В работе 1\b/);
+  assert.match(site, /Не начаты 2\b/);
+  assert.match(mail, /Проверено на проде 1\b/);
   assert.match(mail, /Всего задач[^]*Все задачи 1\/4/);
 });
 
 test("tasks view lists both projects together with project badge and origin", async () => {
   snapshot.tasks[2].origin = "agent";
   snapshot.tasks[1].origin = "coordinator";
-  const view = await render("#tasks");
+  const view = await render("#section-unassigned");
   assert.match(view, /alt="Nexeloq"/);
   assert.match(view, /alt="Groshly"/);
   assert.match(view, /Задача 3/);
@@ -214,6 +354,7 @@ test("overview merged list tolerates snapshots without merges", async () => {
 
 test("task card shows review share next to each model sum and no false zero", async () => {
   const data = JSON.parse(JSON.stringify(snapshot));
+  data.tasks[0].status = "accepting";
   data.spend.perTask[1].modelDetails = {
     "claude-opus-5-5": { tokens: 1000, reviewUsd: 3 },
     "claude-sonnet-5-5": { tokens: 500, reviewUsd: 0 },
@@ -225,6 +366,7 @@ test("task card shows review share next to each model sum and no false zero", as
   assert.match(missing, /· ревью —/);
   assert.doesNotMatch(missing, /ревью 0%/);
   const none = JSON.parse(JSON.stringify(snapshot));
+  none.tasks[0].status = "accepting";
   delete none.spend.perTask[1].usdReview;
   assert.doesNotMatch(await render("#task-1", "#view", "innerHTML", none), /<div class="muted">Ревью<\/div><div class="big">0%/);
 });
@@ -254,7 +396,7 @@ test("a snapshot replaced after the index was read is loaded from a fresh index"
   vm.createContext(sandbox);
   vm.runInContext(script, sandbox);
   for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r));
-  assert.match(el("#view").innerHTML, /готово 1 из 4/);
+  assert.match(el("#view").innerHTML, /готово 1/);
 });
 
 test("the owner digest names a failed checkout update, and says nothing when it is current", async () => {

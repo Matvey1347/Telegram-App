@@ -12,10 +12,11 @@ import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { planEvidence, renderPlanEvidence } from "./plan-evidence.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, refreshCheckout, watchTick } from "./progress-publisher.mjs";
-import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, keepNewestSnapshot, pruneSnapshots, saveSnapshot } from "./snapshot.mjs";
+import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_DIR, SITE_URL, SNAP_DIR, applyQueueSnapshot, buildSite, buildSnapshot, keepNewestSnapshot, pruneSnapshots, saveSnapshot } from "./snapshot.mjs";
 import { activityMap, summarizeHealth } from "./health.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
+import { readQueueSnapshot } from "./progress-queue.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const STATUSES = {
@@ -303,7 +304,7 @@ export function keepPublishedT3(snap, readPublished) {
   return snap;
 }
 
-export function siteSignature({ tasks, spend, merges = [] }) {
+export function siteSignature({ tasks, spend, merges = [], queue = null }) {
   const cents = (usd) => Math.round((usd ?? 0) * 100);
   const totals = (row) => row && [
     cents(row.usd), cents(row.usdClaude), cents(row.usdCodex), cents(row.usdReview),
@@ -311,7 +312,8 @@ export function siteSignature({ tasks, spend, merges = [] }) {
   ];
   const t3 = spend.t3;
   return JSON.stringify([
-    tasks.map(({ id, status, origin, title, links }) => [id, status, origin, title, links]),
+    queue,
+    tasks.map(({ id, status, origin, title, links, order, section }) => [id, status, origin, title, links, order, section]),
     merges,
     Object.entries(spend.perTask).sort().map(([id, row]) => [id, totals(row)]),
     totals(spend.coordination),
@@ -362,6 +364,7 @@ export function acquireLock(lock) {
 export function publishNow({ tasks = null, minGapMs, force = false, deploy = true, snapshot = null, sha = null } = {}) {
   if (deploy && !isPublisherCheckout(ROOT)) return "not-publisher";
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
+  const config = readConfig(dir);
   const stamp = join(dir, deploy ? "site-last-publish" : "site-last-local-build");
   const lock = join(dir, "site-publish.lock");
   mkdirSync(dir, { recursive: true });
@@ -379,9 +382,13 @@ export function publishNow({ tasks = null, minGapMs, force = false, deploy = tru
     if ((!(deploy && previous.pending) && recent(stamp, gapOf(deploy ? 60 : 15))) || (deploy && recent(attempt, gapOf(15)))) return "throttled";
     if (!snapshot) {
       tasks ??= loadMainTasks(sha || TASKS_REF());
-      const state = collect({ tasks, config: readConfig() });
+      const state = collect({ tasks, config });
       if (deploy) saveUsageState(state);
       snapshot = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha });
+    }
+    if (config.issueQueue) {
+      const queue = readQueueSnapshot(dir);
+      snapshot = applyQueueSnapshot(snapshot, queue, { includeIssueTitles: !deploy || config.progressIssueTitles !== false, publicOutput: deploy });
     }
     const snap = snapshot;
     keepPublishedT3(snap, () => readPublishedSnapshot(previous));
@@ -522,7 +529,7 @@ async function main([cmd, ...rest]) {
         if (checkout.moved) { console.error("site: checkout updated, publishes on the next run"); return; }
         const sha = mainSha();
         const handledSha = existsSync(shaFile) ? readFileSync(shaFile, "utf8") : "";
-        console.error(`site: ${watchTick({ sha, handledSha, pending: readPublication(dir).pending, publish: () => publishNow({ sha }) })}`);
+        console.error(`site: ${watchTick({ sha, handledSha, pending: readPublication(dir).pending, queueEnabled: Boolean(readConfig(dir).issueQueue), publish: () => publishNow({ sha }) })}`);
       } catch (e) { console.error(`watch: ${e.message}`); }
     };
     tick();
