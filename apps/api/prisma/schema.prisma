@@ -1903,6 +1903,7 @@ model TelegramChannel {
   updatedAt                     DateTime                                      @updatedAt
 
   botAdLinks BotAdLink[]
+  advertiserChannels TelegramAdvertiserChannel[]
 
   @@index([workspaceId, username])
   @@index([workspaceId, telegramChatId])
@@ -3034,6 +3035,7 @@ model TelegramAdvertiser {
   crossPromotionPlans  CrossPromotionPlan[]
   discoveryCandidates TelegramLeadCandidate[]
   links                TelegramAdvertiserLink[]
+  channels             TelegramAdvertiserChannel[]
   promos               Promo[]
 
   @@unique([id, workspaceId])
@@ -3051,6 +3053,10 @@ model TelegramAdvertiserLink {
   workspaceId     String
   advertiserId    String
   channelName     String    @db.VarChar(160)
+  /// The client's channel the link leads to; links from before channels have only `channelName`.
+  advertiserChannelId String?
+  /// What we call this link among the others of its channel.
+  name            String?   @db.VarChar(160)
   addedOn         DateTime  @db.Date
   url             String    @db.VarChar(512)
   /// `normalizeClientLink(url)`: one link per client, however it is written.
@@ -3060,11 +3066,38 @@ model TelegramAdvertiserLink {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  advertiser TelegramAdvertiser        @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  advertiser TelegramAdvertiser         @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  channel    TelegramAdvertiserChannel? @relation(fields: [advertiserChannelId], references: [id], onDelete: SetNull)
   placements TelegramAdSalePlacement[]
 
   @@unique([workspaceId, advertiserId, normalizedUrl])
   @@index([advertiserId, workspaceId])
+  @@index([advertiserChannelId])
+}
+
+/// A channel of a client, mostly private and not ours. Any number of links lead to it.
+model TelegramAdvertiserChannel {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  advertiserId      String
+  title             String    @db.VarChar(160)
+  photoUrl          String?
+  /// Known only when an account of ours is in the channel.
+  telegramChatId    String?
+  /// The same channel in our own list, when it is there.
+  telegramChannelId String?
+  archivedAt        DateTime?
+  createdByUserId   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  advertiser      TelegramAdvertiser       @relation(fields: [advertiserId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  telegramChannel TelegramChannel?         @relation(fields: [telegramChannelId], references: [id], onDelete: SetNull)
+  links           TelegramAdvertiserLink[]
+
+  @@unique([workspaceId, advertiserId, telegramChatId])
+  @@index([advertiserId, workspaceId])
+  @@index([telegramChannelId])
 }
 
 model TelegramAdvertiserContact {

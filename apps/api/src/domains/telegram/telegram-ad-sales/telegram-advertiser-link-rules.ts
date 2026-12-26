@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { moveClientChannels } from './telegram-advertiser-channel-merge';
+import { liveLink } from './telegram-advertiser-link-values';
 
 type Links = Pick<
   PrismaClient | Prisma.TransactionClient,
@@ -25,12 +27,39 @@ export async function assertClientLinks(
           id: { in: ids },
           workspaceId,
           advertiserId,
-          archivedAt: null,
+          ...liveLink,
         },
       })
     : 0;
   if (found !== ids.length)
     throw new BadRequestException('The link does not belong to this client');
+}
+
+type MergedLink = {
+  archivedAt: Date | null;
+  channelName: string;
+  channel: { id: string; archivedAt: Date | null } | null;
+};
+
+const inUse = (link: MergedLink) =>
+  !link.archivedAt && !link.channel?.archivedAt;
+
+/**
+ * What the kept link takes from its copy. Live at either client means live after
+ * the merge, so a live link never ends up in an archived channel.
+ */
+function joinedLink(kept: MergedLink, copy: MergedLink) {
+  if (!inUse(kept) && !inUse(copy))
+    return { advertiserChannelId: (kept.channel ?? copy.channel)?.id };
+  const channel = [kept.channel, copy.channel].find(
+    (item) => item && !item.archivedAt,
+  );
+  return {
+    archivedAt: null,
+    advertiserChannelId: channel?.id ?? null,
+    // Without a channel the link shows its own name: that of the live one.
+    channelName: (inUse(kept) ? kept : copy).channelName,
+  };
 }
 
 /**
@@ -43,6 +72,7 @@ export async function moveClientLinks(
   sourceId: string,
   targetId: string,
 ) {
+  await moveClientChannels(tx, workspaceId, sourceId, targetId);
   const links = await tx.telegramAdvertiserLink.findMany({
     where: { workspaceId, advertiserId: { in: [sourceId, targetId] } },
     select: {
@@ -50,6 +80,8 @@ export async function moveClientLinks(
       advertiserId: true,
       normalizedUrl: true,
       archivedAt: true,
+      channelName: true,
+      channel: { select: { id: true, archivedAt: true } },
     },
   });
   const kept = new Map(
@@ -64,12 +96,10 @@ export async function moveClientLinks(
       where: { workspaceId, advertiserLinkId: link.id },
       data: { advertiserLinkId: twin.id },
     });
-    // Live at either client means live after the merge.
-    if (twin.archivedAt && !link.archivedAt)
-      await tx.telegramAdvertiserLink.update({
-        where: { id: twin.id },
-        data: { archivedAt: null },
-      });
+    await tx.telegramAdvertiserLink.update({
+      where: { id: twin.id },
+      data: joinedLink(twin, link),
+    });
     await tx.telegramAdvertiserLink.delete({ where: { id: link.id } });
   }
   return tx.telegramAdvertiserLink.updateMany({

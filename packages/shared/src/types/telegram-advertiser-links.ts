@@ -4,6 +4,10 @@ export type TelegramAdvertiserLink = {
   advertiserId: string;
   /** The client's channel the link leads to. */
   channelName: string;
+  /** The saved channel it belongs to; a link from before channels has none. */
+  channelId?: string | null;
+  /** What we call this link among the others of its channel. */
+  name?: string | null;
   /** The day the client gave it, `YYYY-MM-DD`. */
   addedOn: string;
   url: string;
@@ -15,7 +19,33 @@ export type TelegramAdvertiserLink = {
 };
 
 export type TelegramAdvertiserLinkInput = {
-  channelName: string;
+  /** Needed only without `channelId`: a saved channel has its own name. */
+  channelName?: string;
+  channelId?: string;
+  name?: string | null;
   url: string;
+  addedOn?: string;
+};
+
+/** A channel of a client with every live link that leads to it. */
+export type TelegramAdvertiserChannel = {
+  id: string;
+  advertiserId: string;
+  title: string;
+  photoUrl: string | null;
+  /** The same channel in our own list, when it is there. */
+  telegramChannelId: string | null;
+  archivedAt: string | null;
+  /** Over all of its links, archived ones too. */
+  lastUsedAt: string | null;
+  plannedAt: string | null;
+  links: TelegramAdvertiserLink[];
+};
+
+/** A channel is saved together with its first link. */
+export type TelegramAdvertiserChannelInput = {
+  title: string;
+  url: string;
+  linkName?: string | null;
   addedOn?: string;
 };
