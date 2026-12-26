@@ -82,7 +82,7 @@ it("shows a populated contact in Russian and uses an avatar placeholder", async 
   expect(await screen.findByRole("dialog", { name: /Ada Client.*О клиенте/ })).toBeVisible();
   expect(screen.getByLabelText("Имя")).toHaveValue("Ada Client");
   expect(screen.getByLabelText("Телефон")).toHaveValue("+123");
-  expect(screen.getByText("Контактные каналы")).toBeVisible();
+  expect(screen.getByText("Способы связи")).toBeVisible();
   const avatar = screen.getByRole("button", { name: "Аватар контакта" });
   expect(avatar).toHaveTextContent("A");
   expect(avatar.firstElementChild).toHaveClass("!bg-transparent");
