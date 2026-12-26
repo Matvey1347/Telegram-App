@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { ChevronDown } from "lucide-react";
 import { currencyPresentation } from "@telegram-system/shared";
@@ -159,7 +159,8 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   const update = tab?.update, values = tab?.values;
   const [transactionChosen, setTransactionChosen] = useState(tab?.values.transactionChosen ?? false);
   const { register, watch, setValue, type, formId, errors } = f;
-  useEffect(() => {
+  // An immediate Escape must see this edit before the next browser event.
+  useLayoutEffect(() => {
     if (edited) update?.({ kind: type, values: { ...values, transaction, transactionChosen } });
   }, [edited, update, type, values, transaction, transactionChosen]);
   const nameOf = categoryNames(f.availableCategories, t);
@@ -282,7 +283,7 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
     setValue("toAmount", different ? Number.NaN : amount ?? Number.NaN);
   }, [amount, different, fromCurrency, toCurrency, manualReceipt, setValue]);
   const update = tab?.update, values = tab?.values;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (edited) update?.({ kind: "transfer", values: { ...values, chosen,
       transfer: { ...transfer, toAmount: manualReceipt ? transfer.toAmount : undefined } } });
   }, [edited, update, values, chosen, transfer, manualReceipt]);
