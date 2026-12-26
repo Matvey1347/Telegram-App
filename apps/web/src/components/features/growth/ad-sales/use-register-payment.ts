@@ -8,7 +8,7 @@ import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { useDealText } from "../use-deal-text";
 import type { PaymentDraft } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
-import { isRecorded, keepPendingReceipt, pendingAfterFailure, readPendingReceipt, wasRecorded } from "./pending-receipt";
+import { forgetPendingReceipt, isRecorded, keepPendingReceipt, pendingAfterFailure, readPendingReceipt, wasRecorded } from "./pending-receipt";
 import type { RegisterPaymentPayload } from "./register-payment-form";
 
 /** The draft of a new payment: what is left of the deal, now, on the first active account of its currency. */
@@ -111,7 +111,8 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, paymentTim
     setSubmitting(true);
     setError("");
     const keep = (pending: RegisterPaymentPayload | null) => {
-      keepPendingReceipt(sale.id, pending);
+      if (pending) keepPendingReceipt(sale, pending);
+      else forgetPendingReceipt(sale.id, payload);
       setUnconfirmed(pending);
     };
     try {

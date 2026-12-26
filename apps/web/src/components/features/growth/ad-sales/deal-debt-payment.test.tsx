@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale } from "@telegram-system/shared";
@@ -205,6 +205,59 @@ describe.each(["classic", "v2"] as const)("paying the debt of a partly paid lead
     send(design);
     await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(2));
     expect(sentIn(onCreatePayment, 1)).toEqual(sentIn(onCreatePayment, 0));
+  });
+
+  it.each([
+    ["is recorded", undefined, false],
+    ["is refused", answer(400), false],
+    ["is lost again", new Error("Lost again"), false],
+    ["is recorded, when it was repeated only after the new one", undefined, true],
+  ])("keeps the new payment of one tab when the old one, repeated in another tab, %s", async (_name, outcome, late) => {
+    const tab = (onCreatePayment: ReturnType<typeof open>["onCreatePayment"]) => {
+      const { unmount } = open(design, {}, onCreatePayment);
+      const card = within(screen.getAllByRole("dialog").at(-1)!);
+      const press = (name: string) => fireEvent.click(card.getByRole("button", { name }));
+      press("Record payment");
+      return { card, unmount, send: () => press(design === "v2" ? "Record payment" : "Create transaction"), add: () => press("Record payment"),
+        amount: () => card.getByLabelText("Amount (USD)") };
+    };
+    const firstSends = failing(new Error("Response lost"));
+    const first = tab(firstSends);
+    fireEvent.change(first.amount(), { target: { value: "1" } });
+    first.send();
+    await first.card.findByText("Response lost");
+
+    let settle: () => void = () => undefined;
+    const secondSends = vi.fn((...sent: unknown[]) => new Promise<void>((resolve, reject) => { void sent; settle = () => outcome ? reject(outcome) : resolve(); }));
+    const second = tab(secondSends);
+    expect(second.amount()).toHaveValue("1");
+    if (!late) second.send();
+
+    firstSends.mockImplementationOnce(async () => undefined);
+    first.send();
+    await waitFor(() => expect(first.card.queryByLabelText("Amount (USD)")).toBeNull());
+    await first.card.findByRole("button", { name: "Record payment" });
+    first.add();
+    fireEvent.change(first.amount(), { target: { value: "2" } });
+    first.send();
+    await first.card.findByText("Response lost");
+    expect(sentIn(firstSends, 2)).toMatchObject({ amount: 2 });
+
+    if (late) second.send();
+    await waitFor(() => expect(secondSends).toHaveBeenCalledTimes(1));
+    expect(sentIn(secondSends, 0)).toEqual(sentIn(firstSends, 0));
+    settle();
+    await (outcome ? second.card.findByText(outcome.message) : waitFor(() => expect(second.card.queryByLabelText("Amount (USD)")).toBeNull()));
+    first.unmount();
+    second.unmount();
+
+    // Forgotten, the new payment would go out once more under another key.
+    const { onCreatePayment } = open(design);
+    add();
+    expect(amount()).toHaveValue("2");
+    send(design);
+    await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(1));
+    expect(sentIn(onCreatePayment, 0)).toEqual(sentIn(firstSends, 2));
   });
 
   it("does not call a receipt sent when the card stopped it", async () => {
