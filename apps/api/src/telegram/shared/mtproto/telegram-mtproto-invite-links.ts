@@ -588,7 +588,7 @@ export class TelegramMtprotoInviteLinks {
           ]);
           if (usage != null || requested != null || joinedWithinPeriod != null || pendingWithinPeriod != null) {
             return {
-              ...known,
+              ...known, revokedObserved: false,
               usage: usage ?? 0, requested: requested ?? 0,
               usageObserved: usage != null, requestedObserved: requested != null || !known.requestNeeded,
               joinedWithinPeriod, pendingWithinPeriod,

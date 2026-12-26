@@ -485,6 +485,10 @@ export class TelegramChannelAccessService {
     return account;
   }
 
+  public sourcesForChannel(workspaceId: string, channelId: string) {
+    return this.sourceAccessService.sourcesForChannel(workspaceId, channelId);
+  }
+
   public recoveryPublisherIds(workspaceId: string, channelId: string) {
     return recoveryPublisherIds(this.sourceAccessService, workspaceId, channelId);
   }

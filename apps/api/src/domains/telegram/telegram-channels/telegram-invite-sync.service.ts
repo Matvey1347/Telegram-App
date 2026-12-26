@@ -106,6 +106,7 @@ export class TelegramInviteSyncService {
             } : {}),
             ...(params.link.usageObserved === false ? { joinedCount: undefined } : {}),
             ...(params.link.requestedObserved === false ? { requestedCount: undefined } : {}),
+            ...(params.link.revokedObserved === false ? { isRevoked: undefined } : {}),
           },
         },
       );

@@ -1,5 +1,8 @@
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
-import { addLinksOfOtherAdmins } from './telegram-invite-read-union';
+import {
+  addLinksOfOtherAdmins,
+  mergeInviteObservation,
+} from './telegram-invite-read-union';
 
 const link = (url: string, requested = 1, extra = {}) =>
   ({ url, usage: 2, requested, revoked: false, ...extra }) as never;
@@ -61,7 +64,7 @@ describe('invite links of every connected administrator', () => {
     const result = remote([link('a', 9)]);
     await expect(
       addLinksOfOtherAdmins(deps, { ...input, remote: result }),
-    ).resolves.toBe(true);
+    ).resolves.toEqual({ id: 'third' });
     expect(result.links.map(({ url }) => url)).toEqual(['a', 'b', 'c']);
     expect(result.links[0].requested).toBe(9);
     expect(result.scope).toBe('PARTIAL_ADMINS');
@@ -94,9 +97,24 @@ describe('invite links of every connected administrator', () => {
   });
 });
 
+describe('two reads of one link', () => {
+  it('keeps a confirmed revocation and returns the same link when nothing is added', () => {
+    const guess = link('a', 7, { revokedObserved: false });
+    expect(
+      mergeInviteObservation(guess, link('a', 7, { revoked: true })),
+    ).toMatchObject({ revoked: true, revokedObserved: true, requested: 7 });
+    const complete = link('b');
+    expect(mergeInviteObservation(complete, link('b', 4))).toBe(complete);
+  });
+});
+
 describe('tracked links after a limited list read', () => {
-  it('keeps the listed counters and sends nothing more from that account', async () => {
-    const getChannelInviteLink = jest.fn();
+  async function refresh(
+    detail: unknown,
+    row: never,
+    warnings: string[],
+  ) {
+    const getChannelInviteLink = jest.fn(async () => detail);
     const service = new TelegramInviteSyncService(
       {
         telegramUserAccountIntegration: { findMany: async () => [] },
@@ -127,11 +145,27 @@ describe('tracked links after a limited list read', () => {
       trackedLinks: [{ url: 'a', creatorTelegramUserId: null }],
       affectedCampaignIds: new Set(),
       progressStep: { current: 1, total: 1 },
-      remote: remote([link('a', 7)], { warnings: ['FLOOD_WAIT_300'] }),
+      remote: remote([row], { warnings }),
     });
-    expect(getChannelInviteLink).not.toHaveBeenCalled();
-    expect(persist).toHaveBeenCalledWith(
-      expect.objectContaining({ link: expect.objectContaining({ requested: 7 }) }),
+    return { getChannelInviteLink, saved: persist.mock.calls[0][0].link };
+  }
+
+  it('keeps the listed counters and sends nothing more from that account', async () => {
+    const { getChannelInviteLink, saved } = await refresh(
+      undefined,
+      link('a', 7),
+      ['FLOOD_WAIT_300'],
     );
+    expect(getChannelInviteLink).not.toHaveBeenCalled();
+    expect(saved).toMatchObject({ requested: 7 });
+  });
+
+  it('does not reopen a revoked link when only its counters were re-read', async () => {
+    const { saved } = await refresh(
+      link('a', 8, { revokedObserved: false }),
+      link('a', 7, { revoked: true }),
+      [],
+    );
+    expect(saved).toMatchObject({ revoked: true, requested: 8 });
   });
 });
