@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { isAxiosError } from "axios";
 import { flushSync } from "react-dom";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,7 +8,7 @@ import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n } from "@/providers/i18n-provider";
 import { accountKeys } from "@/lib/query-keys";
-import { accountsApi, telegramAdSalesApi } from "@/lib/api";
+import { accountsApi, apiErrorMessage, telegramAdSalesApi } from "@/lib/api";
 import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
 import { buildPayLeadsPayload, localDateKey, localTimeKey, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
 
@@ -39,17 +40,75 @@ function normalizeForm(value: unknown, fallback: Form): Form {
   };
 }
 
-/** Form, drafts and the one request of «Оплатили заявки», shared by both designs. */
-export function usePayLeads(onClose: () => void) {
-  const { t } = useI18n();
+/** Accounts and leads deals that can take a payment, for the windows of both designs. */
+export function usePayableLeads() {
   const accounts = useQuery({
     queryKey: accountKeys.accounts(),
     queryFn: accountsApi.list,
     staleTime: 60_000,
   });
+  const unpaid = useQuery({
+    queryKey: ["telegram-ad-sales", "payable-leads"],
+    queryFn: async () => {
+      const items: TelegramAdSaleListItem[] = [];
+      for (let page = 1; page <= 50; page += 1) {
+        const result = await telegramAdSalesApi.listSalesPage({
+          payableLeads: "true",
+          page,
+          pageSize: 100,
+        });
+        items.push(...result.items);
+        if (!result.pagination?.hasNextPage) break;
+      }
+      return items;
+    },
+    staleTime: 0,
+  });
+  return {
+    active: (accounts.data ?? []).filter((account) => account.isActive),
+    sales: unpaid.data ?? [],
+    failed: accounts.isError || unpaid.isError,
+    loading: accounts.isLoading || unpaid.isLoading,
+    refresh: unpaid.refetch,
+  };
+}
+
+const isConflict = (error: unknown) => isAxiosError(error) && error.response?.status === 409;
+
+/** Sends one payment and refreshes everything counted from it. */
+export function useRecordPayLeads() {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const action = useModalAction();
-  const active = (accounts.data ?? []).filter((account) => account.isActive);
+  /** "changed": the server recorded nothing because the deals differ from what was sent. */
+  const record = async (payload: Parameters<typeof telegramAdSalesApi.payLeads>[0], changedMessage?: string) => {
+    const result = await action.run(
+      async () => {
+        await telegramAdSalesApi.payLeads(payload);
+        await invalidateTelegramAdSalesDerivedQueries(queryClient, {
+          availability: true,
+          analytics: true,
+          finance: true,
+          recognition: true,
+        });
+        await queryClient.invalidateQueries({
+          queryKey: ["telegram-ad-sales"],
+        });
+      },
+      { successMessage: t("adSale.paymentSaved"),
+        errorMessage: changedMessage ? (error) => isConflict(error) ? changedMessage : apiErrorMessage(error) : undefined },
+    );
+    if (result.status === "success") return "saved" as const;
+    return result.status === "error" && isConflict(result.error) ? "changed" as const : "failed" as const;
+  };
+  return { record, pending: action.pending };
+}
+
+/** Form, drafts and the one request of the classic «Оплатили заявки». */
+export function usePayLeads(onClose: () => void) {
+  const { t } = useI18n();
+  const { active, sales, failed, loading } = usePayableLeads();
+  const { record, pending } = useRecordPayLeads();
   const initial = useCallback(
     (): Form => ({
       accountId: "",
@@ -88,24 +147,7 @@ export function usePayLeads(onClose: () => void) {
     }),
   });
   const currency = active.find((a) => a.id === accountId)?.currency ?? "";
-  const unpaid = useQuery({
-    queryKey: ["telegram-ad-sales", "payable-leads"],
-    queryFn: async () => {
-      const items: TelegramAdSaleListItem[] = [];
-      for (let page = 1; page <= 50; page += 1) {
-        const result = await telegramAdSalesApi.listSalesPage({
-          payableLeads: "true",
-          page,
-          pageSize: 100,
-        });
-        items.push(...result.items);
-        if (!result.pagination?.hasNextPage) break;
-      }
-      return items;
-    },
-    staleTime: 0,
-  });
-  const deals = (unpaid.data ?? []).filter(
+  const deals = sales.filter(
     (sale) => sale.settlementCurrency === currency,
   );
   const dealIds = new Set(deals.map((sale) => sale.id));
@@ -123,31 +165,7 @@ export function usePayLeads(onClose: () => void) {
     const idempotencyKey = form.attempts[fingerprint] ?? crypto.randomUUID();
     if (!form.attempts[fingerprint])
       flushSync(() => setForm((f) => ({ ...f, attempts: { ...f.attempts, [fingerprint]: idempotencyKey } })));
-    const result = await action.run(
-      async () => {
-        await telegramAdSalesApi.payLeads(
-          buildPayLeadsPayload({
-            accountId,
-            currency,
-            paidAt,
-            unitPrice,
-            counts: scoped,
-            idempotencyKey,
-          }),
-        );
-        await invalidateTelegramAdSalesDerivedQueries(queryClient, {
-          availability: true,
-          analytics: true,
-          finance: true,
-          recognition: true,
-        });
-        await queryClient.invalidateQueries({
-          queryKey: ["telegram-ad-sales"],
-        });
-      },
-      { successMessage: t("adSale.paymentSaved") },
-    );
-    if (result.status === "success") {
+    if (await record(buildPayLeadsPayload({ accountId, currency, paidAt, unitPrice, counts: scoped, idempotencyKey })) === "saved") {
       drafts.clearCurrentDraft();
       onClose();
     }
@@ -157,9 +175,7 @@ export function usePayLeads(onClose: () => void) {
   const patch = (next: Partial<Omit<Form, "counts" | "attempts">>) => setForm((f) => ({ ...f, ...next }));
   return {
     form, patch, setCount, accountId, currency, active, deals, summary, paidAt, drafts, submit,
-    pending: action.pending,
-    failed: accounts.isError || unpaid.isError,
-    loading: accounts.isLoading || unpaid.isLoading,
-    disabled: summary.invalid || !currency || !paidAt || unpaid.isError || accounts.isError,
+    pending, failed, loading,
+    disabled: summary.invalid || !currency || !paidAt || failed,
   };
 }
