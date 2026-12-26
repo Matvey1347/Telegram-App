@@ -1,7 +1,6 @@
 "use client";
 
 import { FlaskConical, Images, Rows3, SlidersHorizontal, Table2 } from "lucide-react";
-import type { ReactNode } from "react";
 import { CardMenuAction, CardMenuLink } from "@/components/ui/card-actions-menu";
 import { Button, PageHeader } from "@/components/ui/v2/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -10,7 +9,7 @@ export type PurchasesView = "rows" | "table";
 export const PURCHASES_VIEWS: readonly PurchasesView[] = ["rows", "table"];
 
 /** Title, one primary button and everything else under "⋯"; an active filter stays visible. */
-export function PurchasesHeader({ title, createLabel, onCreate, view, onToggleView, onFilters, activeFilter, extra }: {
+export function PurchasesHeader({ title, createLabel, onCreate, view, onToggleView, onFilters, activeFilter }: {
   title: string;
   createLabel: string;
   onCreate?: () => void;
@@ -18,14 +17,13 @@ export function PurchasesHeader({ title, createLabel, onCreate, view, onToggleVi
   onToggleView: () => void;
   onFilters: () => void;
   activeFilter?: { label: string; clear: () => void };
-  extra?: ReactNode;
 }) {
   const i18n = useOptionalI18n();
   return (
     <div className="mb-4">
       <PageHeader
         title={title}
-        action={<>{extra}{onCreate ? <Button onClick={onCreate}>{createLabel}</Button> : null}</>}
+        action={onCreate ? <Button onClick={onCreate}>{createLabel}</Button> : null}
         filter={activeFilter}
         menu={{ label: i18n?.t("ads.more") ?? "More", children: <>
           <CardMenuAction

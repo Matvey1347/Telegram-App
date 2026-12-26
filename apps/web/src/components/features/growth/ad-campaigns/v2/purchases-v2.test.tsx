@@ -15,7 +15,7 @@ const campaign = {
 } as unknown as AdCampaign;
 
 describe("v2 purchases", () => {
-  it("shows the price per subscriber and keeps every old campaign action in the row menu", async () => {
+  it("shows the price per subscriber and keeps only the four requested actions in the row menu", async () => {
     const actions = { onEdit: vi.fn(), onDelete: vi.fn(), onToggleExclude: vi.fn(), onRefreshInviteLinks: vi.fn() };
     renderWithProviders(<PurchaseRows campaigns={[campaign]} rates={[]} {...actions} />);
     expect(screen.getByRole("link", { name: title })).toHaveAttribute("href", `/ad-campaigns/${run}`);
@@ -24,10 +24,33 @@ describe("v2 purchases", () => {
     expect(screen.getByText("50 USD")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: `Actions for ${title}` }));
     const items = within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent);
-    expect(items).toEqual(["Open trend", "Edit campaign", "Refresh invite-link data", "Exclude from analytics", "Delete campaign"]);
+    expect(items).toEqual(["Open trend", "Edit campaign", "Refresh invite-link data", "Delete campaign"]);
     await userEvent.click(screen.getByRole("menuitem", { name: "Edit campaign" }));
     expect(actions.onEdit).toHaveBeenCalledWith(campaign);
   });
+
+  it("shows the full dated title, both prices and one unsubscribe percentage in the table", () => {
+    const row = { ...campaign, placementDate: "2026-12-25T12:00:00Z", leftCount: 5 };
+    renderWithProviders(<PurchaseRows campaigns={[row]} table />);
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText(`2026-12-25 | ${title}`)).toBeVisible();
+    for (const value of ["50 USD", "5", "20", "2 USD", "2.50 USD", "20%"]) {
+      expect(table.getByText(value)).toBeVisible();
+    }
+    expect(table.queryByText(/KPI|Creative/)).toBeNull();
+  });
+
+  it.each([["good", "text-emerald-600"], ["acceptable", "text-yellow-600"], ["bad", "text-red-600"]] as const)(
+    "colors the server CPA for %s without a badge",
+    (status, color) => {
+      const kpi = { status, targetCpaFrom: null, targetCpa: 2, acceptableCpaFrom: null, acceptableCpa: 3, stopCpaFrom: 4 };
+      const resultMoney = { currency: "USD", rateUnavailable: false, spend: 60, cpa: 2.4, peakCpa: null, kpi };
+      renderWithProviders(<PurchaseRows campaigns={[{ ...campaign, resultMoney }]} table />);
+      expect(screen.getByText("2.40 USD")).toHaveClass(color);
+      expect(screen.getByText("3 USD")).toBeVisible();
+      expect(screen.queryByText(/KPI/)).toBeNull();
+    },
+  );
 
   it("shows a dash, not a zero price, without a subscriber, and says when there is no exchange rate", () => {
     const empty = { ...campaign, resultMoney: { currency: "USD", rateUnavailable: true, spend: 50, cpa: null, peakCpa: null, kpi: null } };
