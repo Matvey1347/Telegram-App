@@ -41,7 +41,6 @@ export function Accounts({ model: m, onOperations }: { model: FinanceOverview; o
     <State query={{ error: accounts.error, isLoading: loading }} empty={!items.length} />
     <AccountList key={scope} items={items} complete={(accounts.data?.pagination.totalPages ?? 1) <= 1} onOpen={choose} />
     {accounts.data && <FinancePagination data={accounts.data.pagination} loading={accounts.isFetching} state={m.accountPage} setState={m.setAccountPage} />}
-    {scope !== "archived" && <div className="mt-3"><WindowRow icon={plus} title={t("money.createAccount")} onClick={() => m.setEditor({ kind: "account" })} /></div>}
     {chosen && <Detail title={accountDisplayName(chosen)} onClose={() => choose(undefined)}
       remove={!chosen.isActive ? { label: t("money.restore"), onClick: () => m.restoreAccount.mutate(chosen.id) }
         : { label: t("money.archive"), onClick: () => m.archiveAccount.mutate(chosen.id) }}
