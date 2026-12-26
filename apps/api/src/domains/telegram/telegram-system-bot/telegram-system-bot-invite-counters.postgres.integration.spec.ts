@@ -69,6 +69,19 @@ integration('bot invite counters and owner snapshots', () => {
     expect((await db.telegramInviteLink.findUniqueOrThrow({ where: { id: saved.link.id } })).requestedCount).toBe(1);
   });
 
+  it('rebases the first imported snapshot over events received after its read', async () => {
+    const finishedAt = new Date(Date.now() - 3_000);
+    const startedAt = new Date(finishedAt.getTime() - 1_000);
+    await service.record(event(52, new Date(Date.now() - 1_000)));
+    const saved = await service.upsertSnapshot({
+      workspaceId, channelId, chatId, url,
+      create: { workspaceId, telegramChannelId: channelId, url, name: 'Test', creatorTelegramUserId: botId, createsJoinRequest: true, requestedCount: 4, requestedObservedAt: new Date(), requestedObserved: true },
+      update: {}, requested: { value: 4, startedAt, finishedAt },
+    });
+    expect(saved.snapshotWritten).toBe(true);
+    expect(saved.link.requestedCount).toBe(5);
+  });
+
   it('updates links in both workspaces for the same Telegram channel', async () => {
     const first = await link();
     const otherWorkspace = await db.workspace.create({ data: { name: `ZZ-10053-${randomUUID()}` } });
