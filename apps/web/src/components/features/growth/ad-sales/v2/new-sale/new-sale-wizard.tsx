@@ -41,7 +41,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const { accounts, channels, networks, workspaceTimezone: timezone, savedDrafts = [], open } = props;
   const i18n = useI18n(), { t } = i18n;
   const background = useOptionalBackgroundModal();
-  const sale = useAdSaleModalController(props, { clientByName: true, timeByDay: true });
+  const sale = useAdSaleModalController(props, { clientByName: true, everyFeed: true, timeByDay: true });
   const [choice, setChoice] = useState<PostChoice | null>(null);
   const [savedDraftId, setSavedDraftId] = useState<string>();
   const [viewingSaved, setViewingSaved] = useState(false);

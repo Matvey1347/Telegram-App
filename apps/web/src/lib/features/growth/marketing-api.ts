@@ -60,6 +60,8 @@ export function createMarketingApi({
 }) {
   const promoCrud = quietCrud<Promo>("/promos");
   const promosApi = {
+    leadTypes: async () =>
+      (await api.get<string[]>("/promos/lead-types")).data,
     get: promoCrud.get,
     create: promoCrud.create,
     update: promoCrud.update,
@@ -73,6 +75,8 @@ export function createMarketingApi({
         search?: string;
         archived?: boolean;
         isClient?: boolean;
+        isLeads?: boolean;
+        forAdvertiserId?: string;
       },
     ) => getPaginated<Promo>("/promos", params),
     uploadImage: async (file: File) => {
