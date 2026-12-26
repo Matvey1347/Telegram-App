@@ -35,7 +35,7 @@ it('refuses to return a target to drafts while a scheduled post links to it', as
   jest.spyOn(service, 'cancelScheduledManagedPost').mockImplementation(cancel);
 
   await expect(
-    service.returnManagedPostToDraft('user', 'channel', 'target'),
+    service.returnManagedPostToDraftForUser('user', 'channel', 'target'),
   ).rejects.toThrow('Dependent post');
   expect(cancel).not.toHaveBeenCalled();
 });
@@ -51,13 +51,14 @@ it('returns a scheduled group post to draft in one guarded write', async () => {
     updatedAt: new Date('2029-12-01T00:00:00Z'),
   };
   const canonical = { id: 'post', status: 'DRAFT' };
+  const findMany = jest.fn().mockResolvedValue([]);
   const update = jest.fn<Promise<object>, [Record<string, unknown>]>(() =>
     Promise.resolve({ id: 'post' }),
   );
   const prisma: Record<string, unknown> = {
     telegramManagedPost: {
       findFirst: () => Promise.resolve(post),
-      findMany: () => Promise.resolve([]),
+      findMany,
       findUnique: () => Promise.resolve(canonical),
       update,
     },
@@ -85,6 +86,7 @@ it('returns a scheduled group post to draft in one guarded write', async () => {
   await expect(
     service.returnManagedPostToDraft('user', 'channel', 'post'),
   ).resolves.toBe(canonical);
+  expect(findMany).not.toHaveBeenCalled();
 
   const [write] = update.mock.calls[0];
   expect(write.where).toStrictEqual({

@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -25,11 +24,6 @@ import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
-import {
-  assertNoScheduledLinkDependants,
-  assertScheduleLinks,
-  scheduledLinkDependantsForBatch,
-} from './telegram-managed-post-link-guard';
 import {
   postGroupNotFound,
   telegramPostsBadRequest,
@@ -228,11 +222,6 @@ export class TelegramManagedPostGroupBulkService {
         'TELEGRAM_POST_INVALID_SCHEDULE',
         'Post group is empty',
       );
-    const dependants = await scheduledLinkDependantsForBatch(
-      this.prisma,
-      workspaceId,
-      group.posts.map((post) => post.id),
-    );
     const total = group.posts.length;
     const results: BulkActionResultItem[] = [];
 
@@ -248,11 +237,6 @@ export class TelegramManagedPostGroupBulkService {
         continue;
       }
       try {
-        const links = dependants.get(post.id);
-        if (links?.length)
-          throw new ConflictException(
-            `Scheduled posts link to this post: ${links.join(', ')}.`,
-          );
         let cancellation: string | undefined;
         if (previousStatus === TelegramManagedPostStatus.SCHEDULED) {
           cancellation =
@@ -415,17 +399,7 @@ export class TelegramManagedPostGroupBulkService {
         continue;
       }
       const previousStatus = post.status;
-      let admitted = false;
       try {
-        await assertScheduleLinks(this.prisma, workspaceId, post, scheduledAt);
-        if (previousStatus === TelegramManagedPostStatus.SCHEDULED)
-          await assertNoScheduledLinkDependants(
-            this.prisma,
-            workspaceId,
-            post.id,
-            scheduledAt,
-          );
-        admitted = true;
         const scheduled =
           await this.telegramManagedPostPublicationService.publishManagedPost(
             workspaceId,
@@ -464,9 +438,7 @@ export class TelegramManagedPostGroupBulkService {
             index,
             total,
             previousStatus,
-            newStatus: admitted
-              ? TelegramManagedPostStatus.FAILED
-              : previousStatus,
+            newStatus: TelegramManagedPostStatus.FAILED,
             scheduledAt: scheduledAt.toISOString(),
             action: 'FAILED',
             success: false,

@@ -39,19 +39,6 @@ describe('TelegramManagedPostMoveRequestService.request', () => {
       ...overrides,
     });
 
-  it('refuses moving a target past a scheduled dependent', async () => {
-    const h = fresh();
-    h.prisma.telegramManagedPost.findMany.mockResolvedValueOnce([
-      {
-        id: 'dependent',
-        title: 'Dependent post',
-        text: '[target](tg-post:post-1)',
-      },
-    ] as never);
-    await expect(h.request()).rejects.toThrow('Dependent post');
-    expect(h.mtproto.editScheduledMessagesDate).not.toHaveBeenCalled();
-  });
-
   it('stores the intent and its chain, moves in place and looks once more a minute later', async () => {
     const { post, queue, request, from, to } = fresh();
 

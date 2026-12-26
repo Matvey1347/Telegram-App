@@ -53,8 +53,10 @@ describe('TelegramUnifiedImportService', () => {
   };
   const commands = { createManagedPost: jest.fn() };
   const history = { updateManagedPost: jest.fn() };
-  const moves = { deleteManagedPost: jest.fn() };
+  const moves = { deleteManagedPost: jest.fn(), get deleteManagedPostForUser() { return this.deleteManagedPost; } };
   const publication = {
+    get scheduleManagedPostForUser() { return this.scheduleManagedPost; },
+    get returnManagedPostToDraftForUser() { return this.returnManagedPostToDraft; },
     scheduleManagedPost: jest.fn(),
     returnManagedPostToDraft: jest.fn(),
   };

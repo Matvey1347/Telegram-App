@@ -139,30 +139,3 @@ export async function assertNoScheduledLinkDependants(
     );
   }
 }
-
-export async function scheduledLinkDependantsForBatch(
-  prisma: PrismaService,
-  workspaceId: string,
-  postIds: string[],
-) {
-  const candidates = await prisma.telegramManagedPost.findMany({
-    where: {
-      workspaceId,
-      status: 'SCHEDULED',
-      OR: postIds.map((id) => ({ text: { contains: `tg-post:${id}` } })),
-    },
-    select: { id: true, title: true, text: true },
-  });
-  const byTarget = new Map<string, string[]>();
-  const selected = new Set(postIds);
-  for (const post of candidates) {
-    for (const target of extractInternalPostLinkIds(post.text ?? '')) {
-      if (target === post.id || !selected.has(target)) continue;
-      byTarget.set(target, [
-        ...(byTarget.get(target) ?? []),
-        `"${post.title}" (${post.id})`,
-      ]);
-    }
-  }
-  return byTarget;
-}

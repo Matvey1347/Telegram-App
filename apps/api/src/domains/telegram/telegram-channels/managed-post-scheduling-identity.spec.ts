@@ -277,8 +277,7 @@ describe('Telegram managed post scheduled identity', () => {
         findMany: jest
           .fn()
           .mockResolvedValueOnce(posts)
-          .mockResolvedValueOnce([])
-          .mockResolvedValue([]),
+          .mockResolvedValueOnce([]),
       },
     };
     const service = createTelegramChannelsTestHarness(

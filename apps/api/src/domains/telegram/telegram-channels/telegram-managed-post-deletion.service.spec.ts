@@ -67,24 +67,6 @@ function setup(opts: {
 }
 
 describe('TelegramManagedPostDeletionService held schedule admission', () => {
-  it('skips a target linked by a scheduled post', async () => {
-    const { service, tx, prisma } = setup({ uncertainOps: 0 });
-    prisma.telegramManagedPost.findMany
-      .mockResolvedValueOnce([post()])
-      .mockResolvedValueOnce([
-        post({
-          id: 'p2',
-          title: 'Dependent post',
-          text: '[target](tg-post:p1)',
-        }),
-      ]);
-    const result = await service.deleteManagedPostsBatch('u1', 'c1', {
-      postIds: ['p1'],
-    });
-    expect(result.results[0]).toMatchObject({ skipped: true, success: false });
-    expect(result.results[0].errorParams?.reason).toContain('Dependent post');
-    expect(tx.telegramManagedPost.delete).not.toHaveBeenCalled();
-  });
   it('skips a FAILED post with an admission and unclear outcome, keeping the post and admission', async () => {
     const { service, tx, reconciliation, prisma } = setup({
       uncertainOps: 0,

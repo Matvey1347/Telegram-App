@@ -25,10 +25,6 @@ import { structuredErrorPayload } from '../../../common/http/structured-http-err
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
-import {
-  assertNoScheduledLinkDependants,
-  assertScheduleLinks,
-} from './telegram-managed-post-link-guard';
 
 @Injectable()
 export class TelegramManagedPostBulkService {
@@ -218,17 +214,7 @@ export class TelegramManagedPostBulkService {
         );
         continue;
       }
-      let admitted = false;
       try {
-        await assertScheduleLinks(this.prisma, workspaceId, post, scheduledAt);
-        if (post.status === TelegramManagedPostStatus.SCHEDULED)
-          await assertNoScheduledLinkDependants(
-            this.prisma,
-            workspaceId,
-            post.id,
-            scheduledAt,
-          );
-        admitted = true;
         const scheduled =
           await this.telegramManagedPostPublicationService.publishManagedPost(
             workspaceId,
@@ -280,9 +266,7 @@ export class TelegramManagedPostBulkService {
             total,
             previousStatus: post.status,
             previousScheduledAt,
-            newStatus: admitted
-              ? TelegramManagedPostStatus.FAILED
-              : post.status,
+            newStatus: TelegramManagedPostStatus.FAILED,
             scheduledAt: scheduledAt.toISOString(),
             action: 'FAILED',
             success: false,

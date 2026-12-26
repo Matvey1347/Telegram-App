@@ -72,7 +72,7 @@ export async function applyUnifiedImportSchedule(input: {
     }
     try {
       if (row.action === 'UNSCHEDULE') {
-        await publication.returnManagedPostToDraft(
+        await publication.returnManagedPostToDraftForUser(
           userId,
           channelId,
           row.postId!,
@@ -91,7 +91,7 @@ export async function applyUnifiedImportSchedule(input: {
       }
       const postId = row.postId ?? refs.get(row.postRef!);
       if (!postId) throw new Error('Post operation did not produce an id');
-      await publication.scheduleManagedPost(userId, channelId, postId, {
+      await publication.scheduleManagedPostForUser(userId, channelId, postId, {
         scheduledAt: row.scheduledAt!,
         publicationSlotId:
           row.placementMode === 'CUSTOM'
@@ -198,7 +198,7 @@ export async function applyUnifiedImportRootDeletes(input: {
   };
   for (const row of manifest.delete?.posts ?? [])
     await remove('posts', 'post', row, () =>
-      moves.deleteManagedPost(userId, channelId, row.id),
+      moves.deleteManagedPostForUser(userId, channelId, row.id),
     );
   for (const row of manifest.delete?.hypotheses ?? [])
     await remove('hypotheses', 'hypothesis', row, () =>

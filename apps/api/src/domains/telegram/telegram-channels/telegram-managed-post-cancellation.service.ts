@@ -100,8 +100,10 @@ export class ManagedPostCancellationService {
       return this.withIcons(canonical);
     }
     assertCanReturnToDraft(post, onlyIfMissing);
-    await assertNoScheduledLinkDependants(prisma, workspaceId, postId);
-    if (expectedScheduledAt && +expectedScheduledAt !== +(post.scheduledAt ?? 0))
+    if (
+      expectedScheduledAt &&
+      +expectedScheduledAt !== +(post.scheduledAt ?? 0)
+    )
       throw new ConflictException('The post was moved to another time');
     if (onlyIfMissing) {
       await verifyMissingNativeDraft(post, access, mtprotoClient);
@@ -165,6 +167,33 @@ export class ManagedPostCancellationService {
         throw error;
       });
     return this.withIcons(draftPost);
+  }
+
+  async returnManagedPostToDraftForUser(
+    userId: string,
+    channelId: string,
+    postId: string,
+    onlyIfMissing = false,
+    expectedScheduledAt?: Date,
+  ) {
+    const workspaceId = await this.deps.support.workspace(userId);
+    const post = await this.deps.prisma.telegramManagedPost.findFirst({
+      where: { id: postId, workspaceId, telegramChannelId: channelId },
+      select: { status: true },
+    });
+    if (post && post.status !== 'DRAFT')
+      await assertNoScheduledLinkDependants(
+        this.deps.prisma,
+        workspaceId,
+        postId,
+      );
+    return this.returnManagedPostToDraft(
+      userId,
+      channelId,
+      postId,
+      onlyIfMissing,
+      expectedScheduledAt,
+    );
   }
 
   private async withIcons<

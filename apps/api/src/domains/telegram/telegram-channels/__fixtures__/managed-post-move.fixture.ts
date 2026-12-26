@@ -98,11 +98,9 @@ export function setup(overrides: Row = {}) {
       // The due moves of a reconcile_due wake.
       findMany: jest.fn(({ where }: { where: Where }) =>
         Promise.resolve(
-          where.text
-            ? []
-            : stored.exists && matches(post, where)
-              ? [{ id: post.id, workspaceId: post.workspaceId }]
-              : [],
+          stored.exists && matches(post, where)
+            ? [{ id: post.id, workspaceId: post.workspaceId }]
+            : [],
         ),
       ),
       // The account-priority query, or the post itself.

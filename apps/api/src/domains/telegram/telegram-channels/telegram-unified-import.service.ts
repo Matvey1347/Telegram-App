@@ -538,7 +538,7 @@ export class TelegramUnifiedImportService {
             );
           results.posts.updated++;
         } else {
-          await this.moves.deleteManagedPost(userId, channelId, row.id!);
+          await this.moves.deleteManagedPostForUser(userId, channelId, row.id!);
           results.posts.deleted++;
         }
         row.imported = true;

@@ -105,6 +105,7 @@ describe('AI Posting Autopilot channel execution', () => {
       }),
     };
     const publication = {
+      get scheduleManagedPostForUser() { return this.scheduleManagedPost; },
       scheduleManagedPost: jest
         .fn()
         .mockResolvedValue({ scheduleMode: 'LOCAL' }),

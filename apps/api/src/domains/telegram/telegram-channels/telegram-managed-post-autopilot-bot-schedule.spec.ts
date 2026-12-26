@@ -90,7 +90,7 @@ function setup(overrides: Record<string, unknown> = {}) {
   );
   const scheduledAt = new Date(Date.now() + 60_000);
   const schedule = () =>
-    publication.scheduleManagedPost(
+    publication.scheduleManagedPostForUser(
       'editor',
       'channel',
       post.id,
