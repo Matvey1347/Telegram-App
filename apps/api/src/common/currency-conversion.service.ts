@@ -188,7 +188,11 @@ export class CurrencyConversionService {
       }
       if (!missing.length) return source;
       try {
-        await this.refreshCurrentPair(workspaceId, [...new Set([...missing, to])].sort());
+        await this.externalRates.ensureCurrentRates({
+          currencies: [...new Set([...missing, to])].sort(),
+          signal: AbortSignal.timeout(2_500),
+          shareTable: true,
+        });
       } catch {
         return source;
       }

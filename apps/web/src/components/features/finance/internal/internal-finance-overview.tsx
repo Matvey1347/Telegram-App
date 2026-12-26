@@ -114,8 +114,8 @@ function useFinanceOverview(v2: boolean) {
     [period, transferPage],
   );
   const accountQuery = useMemo(
-    () => ({ ...accountPage, scope: accountScope, ratePolicy: v2 ? "refresh" as const : undefined }),
-    [accountPage, accountScope, v2],
+    () => ({ ...accountPage, scope: accountScope }),
+    [accountPage, accountScope],
   );
   const accounts = useQuery({
     queryKey: accountKeys.accountPage(accountQuery, displayCurrency),

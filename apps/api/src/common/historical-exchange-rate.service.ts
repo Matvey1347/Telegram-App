@@ -38,16 +38,17 @@ const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 export class HistoricalExchangeRateService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async ensureCurrentRates(input: {
-    currencies: string[];
-    signal: AbortSignal;
-  }): Promise<number> {
-    const currencies = [
-      ...new Set(input.currencies.map((value) => value.toUpperCase())),
-    ].filter((currency) => currency !== 'EUR');
-    if (!currencies.length) return 0;
+  // One process-wide EUR response for concurrent account cards and totals.
+  // Cache failures too, so a missing currency cannot cause a request per view.
+  private accountTable?: {
+    expires: number;
+    rates: Promise<Record<string, number>>;
+    writes: Map<string, Promise<number>>;
+  };
+
+  private async currentTable(signal: AbortSignal) {
     const response = await fetch('https://open.er-api.com/v6/latest/EUR', {
-      signal: input.signal,
+      signal,
     });
     if (!response.ok)
       throw new Error(
@@ -61,11 +62,47 @@ export class HistoricalExchangeRateService {
       throw new Error(
         'Current exchange-rate provider returned an invalid response',
       );
+    return payload.rates;
+  }
+
+  async ensureCurrentRates(input: {
+    currencies: string[];
+    signal: AbortSignal;
+    shareTable?: boolean;
+  }): Promise<number> {
+    const currencies = [
+      ...new Set(input.currencies.map((value) => value.toUpperCase())),
+    ].filter((currency) => currency !== 'EUR');
+    if (!currencies.length) return 0;
+    if (!input.shareTable) {
+      return this.storeCurrent(currencies, await this.currentTable(input.signal));
+    }
+
+    const now = Date.now();
+    if (!this.accountTable || this.accountTable.expires <= now) {
+      this.accountTable = {
+        expires: now + 180_000,
+        rates: this.currentTable(input.signal),
+        writes: new Map(),
+      };
+    }
+    const { rates, writes } = this.accountTable;
+    const table = await rates;
+    const needed = currencies.filter(code => !writes.has(code));
+    if (needed.length) {
+      const saving = this.storeCurrent(needed, table);
+      for (const code of needed) writes.set(code, saving);
+    }
+    await Promise.all(currencies.map(code => writes.get(code)));
+    return currencies.filter(code => Number.isFinite(table[code]) && table[code] > 0).length;
+  }
+
+  private async storeCurrent(currencies: string[], rates: Record<string, number>) {
     const rows = currencies
       .map((targetCurrency) => ({
         baseCurrency: 'EUR',
         targetCurrency,
-        rate: payload.rates?.[targetCurrency],
+        rate: rates[targetCurrency],
         date: utcDay(new Date()),
         source: 'open.er-api.com',
       }))

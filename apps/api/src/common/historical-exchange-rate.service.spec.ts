@@ -41,6 +41,38 @@ describe('HistoricalExchangeRateService', () => {
     });
   });
 
+  it('shares the EUR table across overlapping account reads and cools down absent quotes', async () => {
+    const fetchRates = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true, json: async () => ({ result: 'success', rates: { PLN: 4, UAH: 48 } }),
+    } as Response);
+    const createMany = jest.fn().mockResolvedValue({ count: 1 });
+    const service = new HistoricalExchangeRateService({ exchangeRate: { createMany } } as never);
+    const load = (currencies: string[]) => service.ensureCurrentRates({
+      currencies, signal: new AbortController().signal, shareTable: true,
+    });
+    await Promise.all([load(['PLN', 'UAH']), load(['USD', 'UAH'])]);
+    expect(fetchRates).toHaveBeenCalledTimes(1);
+    expect(await load(['USD'])).toBe(0);
+    expect(fetchRates).toHaveBeenCalledTimes(1);
+    expect(createMany.mock.calls.flatMap(([input]) => input.data.map((row: { targetCurrency: string }) => row.targetCurrency)).sort())
+      .toEqual(['PLN', 'UAH']);
+  });
+
+  it('retries a failed account quote only after the cooldown', async () => {
+    jest.useFakeTimers();
+    const fetchRates = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
+    const service = new HistoricalExchangeRateService({} as never);
+    const load = () => service.ensureCurrentRates({
+      currencies: ['PLN'], signal: new AbortController().signal, shareTable: true,
+    });
+    await expect(load()).rejects.toThrow('offline');
+    await expect(load()).rejects.toThrow('offline');
+    expect(fetchRates).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(180_001);
+    await expect(load()).rejects.toThrow('offline');
+    expect(fetchRates).toHaveBeenCalledTimes(2);
+  });
+
   it('downloads one bounded range and stores the latest published rate for a weekend', async () => {
     const createMany = jest.fn().mockResolvedValue({ count: 2 });
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({

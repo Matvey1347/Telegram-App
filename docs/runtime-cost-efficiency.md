@@ -804,3 +804,11 @@ production resource measurements are pending.
   CLI again for every request.
 - The CLI adds about 414 MB to the root image and runs outside the API heap.
 - Provider messages are classified and dropped: nothing from the CLI is logged.
+
+### Account valuation (10082)
+
+Only an explicit current account valuation with a missing or stale conversion
+path requests the EUR table. Cards and totals share one provider request per
+API process for three minutes, including failures and absent quotes. The fetch
+times out after 2.5 seconds. Only requested currencies are persisted, with
+overlapping writes shared by currency. No timer runs while idle.

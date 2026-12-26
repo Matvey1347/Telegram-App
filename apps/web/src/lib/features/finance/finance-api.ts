@@ -47,7 +47,6 @@ export type TransactionQuery = {
 };
 
 export type AccountQuery = {
-  ratePolicy?: "refresh";
   displayCurrency?: string;
   assignedMemberId?: string;
   scope?: "mine" | "system" | "all" | "archived";
