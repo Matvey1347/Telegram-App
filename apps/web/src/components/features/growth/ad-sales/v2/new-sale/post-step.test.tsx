@@ -27,7 +27,7 @@ const written = (text: string) => ({ title: text, text, imageUrls: [], buttonRow
 const placement = (channelId: string, post: string | null, more: Partial<SalePlacementDraft> = {}) => ({ key: channelId, channelId, date: "2099-06-15", time: "12:00", timezone: "UTC",
   managedPostDraft: post && written(post), ...more }) as SalePlacementDraft;
 const channels = [{ id: "c1", title: "City" }, { id: "c2", title: "News" }, { id: "c3", title: "Client channel" }] as never;
-const bot = { connected: true, username: "bot", waitingFor: "", take: flows.take, cancel: flows.cancel, status: () => ({ state: "idle", failed: false }) } as PostChoiceBot;
+const bot = { connected: true, username: "bot", waitingFor: "", take: flows.take, cancel: flows.cancel, status: () => ({ state: "idle", failed: false, notListening: false }) } as PostChoiceBot;
 const problem = () => screen.getByTestId("problem").textContent;
 const state = () => screen.getByTestId("state").textContent;
 

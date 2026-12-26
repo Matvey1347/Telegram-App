@@ -76,6 +76,8 @@ export function usePostChoiceBot({ workspaceId, botUsername, connected, scope, w
   const status = (owner: string) => ({
     state: starting === owner ? "starting" as const : waiting === owner && flow.importStatus === "waiting" ? "waiting" as const : "idle" as const,
     failed: Boolean(flow.error) && (last || waiting) === owner,
+    /** The server does not hear the bot, so trying again changes nothing. */
+    notListening: flow.notListening,
   });
   return { connected: connected === true, username: botUsername?.trim().replace(/^@+/, "") || null, waitingFor: waiting, take, cancel, status };
 }

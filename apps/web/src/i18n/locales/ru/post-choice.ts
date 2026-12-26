@@ -29,6 +29,7 @@ const postChoice = {
   "postChoice.openBot": "Открыть бота",
   "postChoice.botNotConnected": "Системный бот ещё не подключён.",
   "postChoice.connectBot": "Подключить бота",
+  "postChoice.botNotListening": "Этот сервер не получает сообщения боту, пост сюда не придёт. Нужно настроить бота.",
   "postChoice.botError": "Бот не ответил. Попробуй ещё раз.",
 } as const satisfies Record<keyof typeof en, string>;
 
