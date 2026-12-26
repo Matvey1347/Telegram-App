@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMinorMoney } from "@/lib/features/finance/money";
 import { useQuery } from "@tanstack/react-query";
 import type { BotBillingAnalyticsView } from "@telegram-system/shared";
 import { Card } from "@/components/ui/primitives";
@@ -102,13 +103,5 @@ function MoneyCard({
 
 export function formatMinor(amountMinor: number, currency: string | null) {
   if (!currency) return `${amountMinor.toLocaleString()} minor units`;
-  if (currency === "XTR") return `${amountMinor.toLocaleString()} XTR`;
-  try {
-    return new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency,
-    }).format(amountMinor / 100);
-  } catch {
-    return `${(amountMinor / 100).toLocaleString()} ${currency}`;
-  }
+  return formatMinorMoney(amountMinor, currency);
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, withCurrency } from "@/lib/features/finance/currency-label";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { Button } from "@/components/ui/primitives";
 import type { Account } from "@/lib/api";
@@ -44,7 +45,7 @@ export function RegisterPaymentForm({
   return (
     <div className="space-y-4">
       <p className="text-xs text-neutral-400">{t("dealCard.finance.timeHint", { timezone: paymentTimezone })}</p>
-      {!preferredAccount && <p className="text-sm text-amber-300" role="status">{t("dealCard.payment.noAccount", { currency: sale.settlementCurrency })}</p>}
+      {!preferredAccount && <p className="text-sm text-amber-300" role="status">{t("dealCard.payment.noAccount", { currency: currencyLabel(sale.settlementCurrency) })}</p>}
       <fieldset className="contents" disabled={locked}>
         <PaymentEditor
           payment={payment}
@@ -62,7 +63,7 @@ export function RegisterPaymentForm({
       </div>
       {allocation.unallocatedAmount !== "0" ? (
         <p className="text-sm text-sky-300">
-          {t("dealCard.payment.unallocated", { amount: `${allocation.unallocatedAmount} ${payment.currency}` })}
+          {t("dealCard.payment.unallocated", { amount: withCurrency(allocation.unallocatedAmount, payment.currency) })}
         </p>
       ) : null}
       {unconfirmed ? <p role="status" className="text-sm text-amber-300">{t("dealCard.payment.unconfirmed")}</p> : null}

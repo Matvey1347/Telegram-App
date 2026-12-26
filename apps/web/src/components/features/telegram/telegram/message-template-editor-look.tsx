@@ -1,3 +1,4 @@
+import { withCurrency } from "@/lib/features/finance/currency-label";
 import type { ComponentType, ReactNode } from "react";
 import type { TelegramChannelMessageTemplateLayout } from "./telegram-channel-message-template-format";
 import { TelegramChannelMessageTemplateLayoutOptions } from "./telegram-channel-message-template-layout-options";
@@ -79,7 +80,7 @@ export const classicMessageTemplateEditorLook: MessageTemplateEditorLook = {
   targetTotalHint: (total, currency) => (
     <p className="mt-1 text-xs text-neutral-400">
       Prices are proportionally adjusted in the preview; actual total:{" "}
-      {total || "channel prices"} {currency || "UAH"}.
+      {withCurrency(total || "channel prices", currency || "UAH")}.
     </p>
   ),
 };

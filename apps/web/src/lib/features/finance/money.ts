@@ -1,4 +1,5 @@
 import { currencyPresentation } from "@telegram-system/shared";
+import { moneyLabel, moneyNumber, withCurrency } from "./currency-label";
 import type {
   CurrencyDisplayMode,
   CurrencySettings,
@@ -19,44 +20,22 @@ const SYMBOLS: Record<string, string> = {
   CNY: "¥",
 };
 
+/** Any amount with its currency: «200грн», «1 050,82грн», «200 USD», «₴ 200». */
 export function formatMoney(
   amount: number | string | null | undefined,
   currencyCode: string | null | undefined,
   currencyDisplayMode: CurrencyDisplayMode = "code",
+  locale?: string,
 ) {
-  const value = Number(amount ?? 0);
   const code = (currencyCode || "").toUpperCase();
-  const formatted = new Intl.NumberFormat(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-
-  if (currencyDisplayMode === "symbol") {
-    return `${SYMBOLS[code] ?? code} ${formatted}`.trim();
-  }
-
-  return `${formatted} ${code}`.trim();
+  const formatted = moneyNumber(Number(amount ?? 0), locale);
+  return currencyDisplayMode === "symbol"
+    ? `${SYMBOLS[code] ?? code} ${formatted}`.trim()
+    : withCurrency(formatted, code);
 }
 
-export function formatCompactMoney(
-  amount: number | string | null | undefined,
-  currencyCode: string | null | undefined,
-  currencyDisplayMode: CurrencyDisplayMode = "code",
-) {
-  const value = Number(amount ?? 0);
-  const code = (currencyCode || "").toUpperCase();
-  const hasCents = Math.round(Math.abs(value) * 100) % 100 !== 0;
-  const formatted = new Intl.NumberFormat(undefined, {
-    minimumFractionDigits: hasCents ? 2 : 0,
-    maximumFractionDigits: 2,
-  }).format(value);
-
-  if (currencyDisplayMode === "symbol") {
-    return `${SYMBOLS[code] ?? code} ${formatted}`.trim();
-  }
-
-  return `${formatted} ${code}`.trim();
-}
+/** Empty cents are hidden everywhere now, so this is the same formatter. */
+export const formatCompactMoney = formatMoney;
 
 export function formatRate(
   value: number | string | null | undefined,
@@ -160,15 +139,14 @@ export function formatDisplayMoney(
   currency: string | null | undefined,
   rates: ExchangeRate[] | undefined,
   currencyDisplayMode: CurrencyDisplayMode = "code",
-  options: { compact?: boolean; rateNote?: string } = {},
+  options: { compact?: boolean; rateNote?: string; locale?: string } = {},
 ) {
   const shown = toDisplayMoney(amount, currency, rates);
-  const format = options.compact ? formatCompactMoney : formatMoney;
   if (!shown.rateUnavailable) {
-    return format(shown.amount, shown.currency, currencyDisplayMode);
+    return formatMoney(shown.amount, shown.currency, currencyDisplayMode, options.locale);
   }
   const note = options.rateNote ?? "Exchange rate unavailable";
-  return `${format(shown.amount, shown.currency, "code")} · ${note}`;
+  return `${formatMoney(shown.amount, shown.currency, "code", options.locale)} · ${note}`;
 }
 
 export function getDominantMoneyAmount(
@@ -349,19 +327,45 @@ export function amountInDisplayCurrency(
   return converted != null && Number.isFinite(converted) ? converted : null;
 }
 
+/** The compact sign form («12 400 ₴»); empty cents are hidden here too. */
 export function formatFinanceAmount(
   value: number,
   currency: string,
   signDisplay?: Intl.NumberFormatOptions["signDisplay"],
-  trimZeroCents = false,
+  locale?: string,
 ) {
-  const wholeOnly = trimZeroCents && Math.round(Math.abs(value) * 100) % 100 === 0;
-  const number = new Intl.NumberFormat(undefined, { style: "currency", currency, signDisplay, ...(wholeOnly && { minimumFractionDigits: 0, maximumFractionDigits: 0 }) })
+  const language = locale === "ru" || locale === "en" ? locale : undefined;
+  const options = { style: "currency", currency, signDisplay } as const;
+  const full = new Intl.NumberFormat(language, options);
+  // Whole at the currency's own precision: KWD has three decimals, JPY none.
+  const scale = 10 ** (full.resolvedOptions().maximumFractionDigits ?? 2);
+  const whole = Math.round(Math.abs(value) * scale) % scale === 0;
+  const number = (whole
+    ? new Intl.NumberFormat(language, { ...options, minimumFractionDigits: 0, maximumFractionDigits: 0 })
+    : full)
     .formatToParts(value)
     .filter((part) => part.type !== "currency" && part.type !== "literal")
     .map((part) => part.value)
     .join("");
   return `${number} ${currencyPresentation(currency).symbol}`;
+}
+
+/** Minor units (kopecks, cents) of a bot price: «200грн», «$5», «5 XTR». */
+export function formatMinorMoney(amountMinor: number, currency: string) {
+  const code = currency.toUpperCase();
+  if (code === "XTR") return `${amountMinor.toLocaleString()} XTR`;
+  const value = amountMinor / 100;
+  if (code === "UAH") return moneyLabel(value, code);
+  const whole = Math.round(Math.abs(value) * 100) % 100 === 0;
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: code,
+      ...(whole && { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
+    }).format(value);
+  } catch {
+    return moneyLabel(value, code);
+  }
 }
 
 /** `formatFinanceAmount` with the CNY -> UAH display rule (R9443). */
