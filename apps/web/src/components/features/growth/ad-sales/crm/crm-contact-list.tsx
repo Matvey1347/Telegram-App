@@ -210,11 +210,7 @@ export function CrmContactList({
     }
     return result;
   }, [chatPreviews, openChatIds, query.data?.items]);
-  // Keep previous data for pagination, but make a tag-filter transition
-  // explicit: old cards must not look like they match the newly chosen tag.
-  const showContactsSkeleton =
-    query.isLoading ||
-    ((tagIds.length > 0 || segment !== "ALL") && query.isFetching);
+  const showContactsSkeleton = query.isLoading && !query.data;
   const downloadExport = async () => {
     if (exporting) return;
     setExporting(true);
