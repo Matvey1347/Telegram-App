@@ -194,7 +194,9 @@ export function createTelegramChannelsTestHarness(
     telegramManagedPost?: { findMany?: unknown };
   };
   fixturePrisma.telegramManagedPost ??= {};
-  fixturePrisma.telegramManagedPost.findMany ??= jest.fn().mockResolvedValue([]);
+  fixturePrisma.telegramManagedPost.findMany ??= jest
+    .fn()
+    .mockResolvedValue([]);
   fixturePrisma.telegramManagedPostSendOperation ??= {
     deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
   };

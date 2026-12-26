@@ -129,13 +129,20 @@ export class TelegramManagedPostPublicationService {
       ] as const;
       return preserveLocalSchedule
         ? await this.telegramManagedPostPublisherService.publishManagedPost(
-            ...args, undefined, manualSchedule, true,
+            ...args,
+            undefined,
+            manualSchedule,
+            true,
           )
         : manualSchedule
           ? await this.telegramManagedPostPublisherService.publishManagedPost(
-              ...args, undefined, manualSchedule,
+              ...args,
+              undefined,
+              manualSchedule,
             )
-          : await this.telegramManagedPostPublisherService.publishManagedPost(...args);
+          : await this.telegramManagedPostPublisherService.publishManagedPost(
+              ...args,
+            );
     } catch (error) {
       if (error instanceof ScheduleRefusedError) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;

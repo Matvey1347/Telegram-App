@@ -28,8 +28,13 @@ function setup(
       status: options.scheduledFirst ? 'SCHEDULED' : 'DRAFT',
       telegramChannelId: 'old',
       groupId: 'group',
-      scheduledAt: options.scheduledFirst && !options.missingScheduledAt ? new Date('2027-01-10T12:00:00Z') : null,
-      scheduleTargetAt: options.missingScheduledAt ? new Date('2027-01-10T12:00:00Z') : null,
+      scheduledAt:
+        options.scheduledFirst && !options.missingScheduledAt
+          ? new Date('2027-01-10T12:00:00Z')
+          : null,
+      scheduleTargetAt: options.missingScheduledAt
+        ? new Date('2027-01-10T12:00:00Z')
+        : null,
       scheduleMode: options.scheduledFirst ? 'LOCAL' : null,
       botOnlySchedule: Boolean(options.scheduledFirst && !options.localNonBot),
       deliveryClaimOwner: null,
@@ -55,15 +60,17 @@ function setup(
   const findMany = jest.fn().mockImplementation(() => {
     if (options.changeBeforeMove)
       rows[0].updatedAt = new Date('2026-01-02T00:00:00Z');
-    return Promise.resolve(options.external
-      ? [
-          {
-            id: 'external',
-            title: 'Outside',
-            text: '[target](tg-post:target)',
-          },
-        ]
-      : []);
+    return Promise.resolve(
+      options.external
+        ? [
+            {
+              id: 'external',
+              title: 'Outside',
+              text: '[target](tg-post:target)',
+            },
+          ]
+        : [],
+    );
   });
   const update = jest.fn(
     ({
@@ -87,7 +94,8 @@ function setup(
         where.id === 'target' &&
         data.telegramChannelId === 'new'
       ) {
-        if (options.changeFirstBeforeFailure) rows[0].telegramChannelId = 'third';
+        if (options.changeFirstBeforeFailure)
+          rows[0].telegramChannelId = 'third';
         if (options.editFirstBeforeFailure)
           rows[0].updatedAt = new Date('2026-01-02T00:00:00.000Z');
         throw new Error('move failed');
@@ -102,7 +110,16 @@ function setup(
       findFirst: jest.fn().mockResolvedValue({
         id: 'group',
         telegramChannelId: 'old',
-        posts: rows.map(({ id, text, status, scheduledAt, scheduleTargetAt, updatedAt }) => ({ id, text, status, scheduledAt, scheduleTargetAt, updatedAt })),
+        posts: rows.map(
+          ({ id, text, status, scheduledAt, scheduleTargetAt, updatedAt }) => ({
+            id,
+            text,
+            status,
+            scheduledAt,
+            scheduleTargetAt,
+            updatedAt,
+          }),
+        ),
       }),
       update: jest.fn(() =>
         options.failGroupUpdate
@@ -112,7 +129,9 @@ function setup(
     },
     telegramChannel: { findFirst: jest.fn().mockResolvedValue({ id: 'new' }) },
     telegramManagedPostScheduleAdmission: {
-      findFirst: jest.fn().mockResolvedValue(options.admissionHeld ? { postId: 'first' } : null),
+      findFirst: jest
+        .fn()
+        .mockResolvedValue(options.admissionHeld ? { postId: 'first' } : null),
     },
     telegramManagedPost: {
       findMany,
@@ -235,7 +254,11 @@ it('restores a refused move to its original LOCAL bot-only schedule', async () =
 });
 
 it('does not reschedule an uncertain Telegram outcome with an admission held', async () => {
-  const h = setup({ scheduledFirst: true, failFirstSchedule: true, admissionHeld: true });
+  const h = setup({
+    scheduledFirst: true,
+    failFirstSchedule: true,
+    admissionHeld: true,
+  });
   await expect(
     h.service.movePostGroup('user', 'group', {
       targetTelegramChannelId: 'new',
@@ -256,7 +279,11 @@ it('checks outgoing links of scheduled group posts before any move', async () =>
 });
 
 it('does not reschedule an earlier moved post while its admission is held', async () => {
-  const h = setup({ scheduledFirst: true, failSecond: true, admissionHeld: true });
+  const h = setup({
+    scheduledFirst: true,
+    failSecond: true,
+    admissionHeld: true,
+  });
   await expect(
     h.service.movePostGroup('user', 'group', {
       targetTelegramChannelId: 'new',
@@ -267,7 +294,11 @@ it('does not reschedule an earlier moved post while its admission is held', asyn
 });
 
 it('does not silently accept a changed schedule mode during a move', async () => {
-  const h = setup({ scheduledFirst: true, localNonBot: true, changeScheduleMode: true });
+  const h = setup({
+    scheduledFirst: true,
+    localNonBot: true,
+    changeScheduleMode: true,
+  });
   await expect(
     h.service.movePostGroup('user', 'group', {
       targetTelegramChannelId: 'new',
@@ -292,7 +323,11 @@ it('does not move a group post edited after dependency preflight', async () => {
 });
 
 it('does not retry a schedule with an unknown Telegram outcome', async () => {
-  const h = setup({ scheduledFirst: true, failFirstSchedule: true, remoteUnknown: true });
+  const h = setup({
+    scheduledFirst: true,
+    failFirstSchedule: true,
+    remoteUnknown: true,
+  });
   await expect(
     h.service.movePostGroup('user', 'group', {
       targetTelegramChannelId: 'new',

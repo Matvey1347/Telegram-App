@@ -121,7 +121,19 @@ describe('Autopilot Bot API scheduling', () => {
   it('preserves a LOCAL non-bot-only schedule when a group move requests it', async () => {
     const h = setup({ scheduleMode: 'LOCAL', botOnlySchedule: false });
     await expect(
-      h.publisher.publishManagedPost('workspace', 'channel', h.post.id, h.scheduledAt, 'IMAGES_THEN_TEXT', 'editor', false, undefined, undefined, undefined, true),
+      h.publisher.publishManagedPost(
+        'workspace',
+        'channel',
+        h.post.id,
+        h.scheduledAt,
+        'IMAGES_THEN_TEXT',
+        'editor',
+        false,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ),
     ).resolves.toMatchObject({
       status: 'SCHEDULED',
       scheduleMode: 'LOCAL',
