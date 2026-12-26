@@ -277,7 +277,7 @@ export function ConversationList({
                     </span>
                     <span className="mt-1 flex min-w-0 items-center gap-2">
                       <span className="min-w-0 flex-1 truncate text-xs text-neutral-400">{item.preview || "No message preview"}</span>
-                      {item.unreadCount > 0 ? <span className="grid size-5 shrink-0 place-items-center rounded-full bg-blue-500 tabular-nums text-[10px] font-semibold text-white" aria-label={`${item.unreadCount} unread`}>{item.unreadCount > 99 ? "99+" : item.unreadCount}</span> : null}
+                      {item.unreadCount > 0 ? <span className={`grid size-5 shrink-0 place-items-center rounded-full tabular-nums text-[10px] font-semibold ${item.muted ? "bg-neutral-700 text-neutral-300" : "bg-blue-500 text-white"}`} aria-label={`${item.unreadCount} unread`}>{item.unreadCount > 99 ? "99+" : item.unreadCount}</span> : null}
                     </span>
                     {Boolean((!item.statusIcon && item.status) || item.subtitle) && (
                       <span className="mt-0.5 block truncate text-[10px] text-neutral-400">

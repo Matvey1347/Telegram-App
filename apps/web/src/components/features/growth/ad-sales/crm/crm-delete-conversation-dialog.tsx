@@ -26,12 +26,15 @@ export function CrmDeleteConversationDialog({ id, title, onClose, onConfirmed }:
       else setFailed(true);
     },
   });
-  return <Modal open onClose={() => { if (!action.isPending) onClose(); }} title={t("crmThread.deleteConversation")} size="sm" loading={action.isPending}
-    footer={<Button variant="danger" loading={action.isPending} onClick={() => action.mutate()}>{t("crmThread.deleteConversation")}</Button>}>
-    <p className="mb-4 text-sm text-neutral-200">
-      <strong className="block break-words">{title}</strong>
+  return <Modal open onClose={() => { if (!action.isPending) onClose(); }} title={t("crmThread.deleteConversation")} size="sm" compactTitle loading={action.isPending}
+    footer={<div className="flex flex-wrap justify-end gap-2">
+      <Button variant="secondary" disabled={action.isPending} onClick={onClose}>{t("common.cancel")}</Button>
+      <Button variant="danger" loading={action.isPending} onClick={() => action.mutate()}>{t("crmThread.deleteConversation")}</Button>
+    </div>}>
+    <p className="text-sm text-neutral-200">
+      <strong className="mb-1 block break-words">{title}</strong>
       {t("crmThread.deleteConversationBody")}
     </p>
-    {failed && <p role="alert" className="mb-3 text-xs text-rose-300">{t("crmThread.deleteConversationFailed")}</p>}
+    {failed && <p role="alert" className="mt-3 text-xs text-rose-300">{t("crmThread.deleteConversationFailed")}</p>}
   </Modal>;
 }
