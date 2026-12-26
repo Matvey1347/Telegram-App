@@ -16,6 +16,7 @@ import { TelegramChannelAccessService } from '../telegram-channels/telegram-chan
 import { TelegramInviteAttributionService } from '../telegram-channels/telegram-invite-attribution.service';
 import { remoteInviteLinkPayload } from '../telegram-channels/telegram-invite-remote-payload';
 import { addLinksOfOtherAdmins } from '../telegram-channels/telegram-invite-read-union';
+import { savePendingJoinRequests } from '../telegram-channels/telegram-channel-pending-join-requests';
 import { TelegramInviteMembershipService } from '../telegram-channels/telegram-invite-membership.service';
 
 type InviteAttributionMaps = ReturnType<
@@ -75,7 +76,7 @@ export async function inviteLinkAutoSyncChannelWhere(
  * reports them. It only inserts links the catalog does not have yet, with an
  * insert that leaves a concurrently created row untouched: counters,
  * revocation and history of known links stay with the daily full sync and the
- * campaign/VP flows, so this frequent run writes nothing when nothing is new.
+ * campaign/VP flows. Besides that it keeps the size of the request queue current.
  * Accounts come from stored access records: the channel owner reads first, and
  * without a complete owner read the other administrators are read as well.
  */
@@ -211,6 +212,14 @@ export class TelegramInviteLinksAutoSyncService {
           remote.links,
           () =>
             (maps ??= this.attribution.buildInviteAttributionMaps(workspaceId)),
+        );
+        // This run reads the live queue anyway: dropping it left the number of
+        // the last full sync on screen after requests had been approved.
+        await savePendingJoinRequests(
+          this.prisma,
+          workspaceId,
+          channel.id,
+          remote.pendingJoinRequestsCount,
         );
         reader ??= other;
         if (!reader) {

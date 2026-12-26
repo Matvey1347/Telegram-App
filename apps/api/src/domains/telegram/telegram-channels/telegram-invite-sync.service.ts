@@ -24,6 +24,7 @@ import { loadTrackedPromotionLinks } from './telegram-invite-tracked-promotions'
 import { inviteReadStopped, mergeInviteObservation } from './telegram-invite-read-union';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { TelegramBotInviteCountersService } from './telegram-bot-invite-counters.service';
+import { savePendingJoinRequests } from './telegram-channel-pending-join-requests';
 import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 
@@ -242,33 +243,21 @@ export class TelegramInviteSyncService {
       Math.max(0, params.remote.expectedTotalLinks - fetchedTotalLinks);
     // Invite requested counters are link-specific and may omit revoked/deleted
     // links or pending metadata. They must never overwrite the channel queue.
-    const pendingJoinRequestsCount = params.remote.pendingJoinRequestsCount;
+    // Store a comparable audience point only when the pending-request value
+    // actually changed; this keeps the rolling request delta useful without
+    // creating idle snapshots on every invite-link sync.
     if (
-      typeof pendingJoinRequestsCount === 'number' &&
-      Number.isInteger(pendingJoinRequestsCount) &&
-      pendingJoinRequestsCount >= 0
+      await savePendingJoinRequests(
+        this.prisma,
+        params.workspaceId,
+        params.channelId,
+        params.remote.pendingJoinRequestsCount,
+      )
     ) {
-      const pendingRequestsUpdate =
-        await this.prisma.telegramChannel.updateMany({
-          where: {
-            id: params.channelId,
-            workspaceId: params.workspaceId,
-            OR: [
-              { pendingJoinRequestsVerified: false },
-              { pendingJoinRequestsCount: { not: pendingJoinRequestsCount } },
-            ],
-          },
-          data: { pendingJoinRequestsCount, pendingJoinRequestsVerified: true },
-        });
-      // Store a comparable audience point only when the pending-request value
-      // actually changed; this keeps the rolling request delta useful without
-      // creating idle snapshots on every invite-link sync.
-      if ((pendingRequestsUpdate?.count ?? 0) > 0) {
-        await this.telegramChannelsSupportService.createAudienceSnapshotSafely(
-          params.channelId,
-          'invite-links',
-        );
-      }
+      await this.telegramChannelsSupportService.createAudienceSnapshotSafely(
+        params.channelId,
+        'invite-links',
+      );
     }
     await this.sourceAccessService.recordDataSource({
       workspaceId: params.workspaceId,

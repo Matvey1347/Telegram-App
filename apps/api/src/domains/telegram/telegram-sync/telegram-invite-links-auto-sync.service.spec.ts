@@ -209,6 +209,36 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     telegramChannelId,
   });
 
+  it('keeps the request queue current and leaves it alone when Telegram did not return it', async () => {
+    const { prisma, mtproto, service } = setup([channel('channel-a')], []);
+    mtproto.getAllChannelInviteLinks.mockResolvedValue({
+      ...remote([['known']]),
+      pendingJoinRequestsCount: 1646,
+    });
+    await service.syncWorkspace('workspace-1');
+    expect(prisma.telegramChannel.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: 'channel-a',
+          workspaceId: 'workspace-1',
+        }) as unknown,
+        data: {
+          pendingJoinRequestsCount: 1646,
+          pendingJoinRequestsVerified: true,
+        },
+      }),
+    );
+
+    const unread = setup([channel('channel-a')], []);
+    unread.mtproto.getAllChannelInviteLinks.mockResolvedValue({
+      ...remote([['known']]),
+      pendingJoinRequestsCount: null,
+    });
+    await unread.service.syncWorkspace('workspace-1');
+    for (const [{ data }] of unread.prisma.telegramChannel.updateMany.mock.calls)
+      expect(data).not.toHaveProperty('pendingJoinRequestsCount');
+  });
+
   it.each([
     ['fails', new Error('CHANNEL_PRIVATE')],
     ['is rate limited', new Error('FLOOD_WAIT_300')],
