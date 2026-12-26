@@ -9,14 +9,18 @@ import type { RegisterPaymentPayload } from "./register-payment-form";
  */
 const storageKey = (saleId: string) => `ad-sales:pending-receipt:${selectedWorkspaceDraftScope()}:${saleId}`;
 
-export function readPendingReceipt(sale: Pick<TelegramAdSale, "id" | "payments">): RegisterPaymentPayload | null {
+function readStored(saleId: string): RegisterPaymentPayload | null {
   try {
-    const stored = JSON.parse(window.localStorage.getItem(storageKey(sale.id)) ?? "null") as RegisterPaymentPayload | null;
-    if (typeof stored?.idempotencyKey !== "string" || !Array.isArray(stored.allocations)) return null;
-    return isRecorded(sale, stored) ? null : stored;
+    const stored = JSON.parse(window.localStorage.getItem(storageKey(saleId)) ?? "null") as RegisterPaymentPayload | null;
+    return typeof stored?.idempotencyKey === "string" && Array.isArray(stored.allocations) ? stored : null;
   } catch {
     return null;
   }
+}
+
+export function readPendingReceipt(sale: Pick<TelegramAdSale, "id" | "payments">): RegisterPaymentPayload | null {
+  const stored = readStored(sale.id);
+  return stored && !isRecorded(sale, stored) ? stored : null;
 }
 
 /** The deal lists this receipt, so the lost answer was a success. */
@@ -24,13 +28,27 @@ export function isRecorded(sale: Pick<TelegramAdSale, "payments">, sent: Registe
   return Boolean(sale.payments?.some((payment) => payment.idempotencyKey === sent.idempotencyKey));
 }
 
-/** A browser that refuses to store it does not hold the money back: the open form still remembers the receipt. */
-export function keepPendingReceipt(saleId: string, payload: RegisterPaymentPayload | null) {
+/**
+ * A browser that refuses to store it does not hold the money back: the open form still remembers the receipt.
+ * Another unanswered receipt stays: a second tab could send it only after the outcome of this one was known there.
+ */
+export function keepPendingReceipt(sale: Pick<TelegramAdSale, "id" | "payments">, payload: RegisterPaymentPayload) {
+  const other = readPendingReceipt(sale);
+  if (other && other.idempotencyKey !== payload.idempotencyKey) return;
   try {
-    if (payload) window.localStorage.setItem(storageKey(saleId), JSON.stringify(payload));
-    else window.localStorage.removeItem(storageKey(saleId));
+    window.localStorage.setItem(storageKey(sale.id), JSON.stringify(payload));
   } catch {
     // Storage is full or switched off.
+  }
+}
+
+/** The outcome of `settled` is known. A newer receipt of another tab is not forgotten with it. */
+export function forgetPendingReceipt(saleId: string, settled: RegisterPaymentPayload) {
+  if (readStored(saleId)?.idempotencyKey !== settled.idempotencyKey) return;
+  try {
+    window.localStorage.removeItem(storageKey(saleId));
+  } catch {
+    // Storage is switched off.
   }
 }
 
