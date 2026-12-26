@@ -82,4 +82,35 @@ describe("Ad Sale draft normalization", () => {
       ),
     ).toBe(true);
   });
+
+  it("does not take what the window counted by itself for an answer, and takes every answer (#9895)", () => {
+    const place = {
+      key: "placement:channel-1:2026-08-26", channelId: "channel-1", date: "2026-08-26", time: "12:00", timezone: "UTC", productId: "product-1",
+      expectedViews: 1_000, targetCpm: "10", recommendedPrice: "10", minimumPrice: "10", agreedPrice: "10", pricingMode: "CPM" as const,
+      manualPriceReason: "", warnings: [], conflict: null, agreedPriceManuallyEdited: false, autoTime: { time: "12:00", free: false },
+    };
+    const opened: AdSaleModalDraft = { ...baseDraft, selectedChannelIds: ["channel-1"], placementDates: ["2026-08-26"], dayChosen: false,
+      networkTotalPrice: "10", priceTyped: false, placements: [place] };
+    // The price list answered, the total followed it, a free day and time were found.
+    const counted = { ...place, key: "placement:channel-1:2026-08-27", date: "2026-08-27", time: "18:10", autoTime: { time: "18:10", free: true },
+      expectedViews: 250, targetCpm: "12", recommendedPrice: "170.5", minimumPrice: "90", agreedPrice: "170.5", quotedCurrency: "UAH", warnings: ["Low reach"], conflict: "busy" };
+    const filled: AdSaleModalDraft = { ...opened, networkTotalPrice: "171", placementDates: ["2026-08-27"],
+      placementDateRange: { from: "2026-08-27", to: "2026-08-27" }, placements: [counted] };
+    expect(hasMeaningfulAdSaleDraft(filled, opened)).toBe(false);
+    // The same figures in another order of fields are still nobody's answer.
+    expect(hasMeaningfulAdSaleDraft({ ...filled, placements: [Object.fromEntries(Object.entries(counted).reverse()) as typeof counted] }, opened)).toBe(false);
+
+    const answersGiven: Partial<AdSaleModalDraft>[] = [
+      { priceTyped: true }, { networkTotalPrice: "", priceTyped: true }, { dayChosen: true }, { assignedMemberId: "member-2" }, { accountId: "account-2" },
+      { saleOrigin: "REPEAT" }, { financeSkipped: true }, { leadPrice: "5" }, { postMode: "none" }, { paymentDate: "2026-08-01" },
+      { placements: [{ ...counted, autoTime: undefined }] }, { placements: [{ ...counted, time: "19:00" }] }, { placements: [{ ...counted, productId: "product-2" }] },
+      { placements: [{ ...counted, inviteLinkUrl: "https://t.me/+abc" }] }, { placements: [{ ...counted, telegramPostId: "post-1" }] },
+      { placements: [{ ...counted, managedPostDraft: { title: "Ad", text: "Ad", imageUrls: [], buttonRows: [] } }] },
+      // Where the post is, is an answer without any post: "later", "none", "from the bot".
+      ...(["later", "none", "bot"] as const).map(postSource => ({ placements: [{ ...counted, postSource }] })),
+      { placements: [{ ...counted, postCreativeId: "creative-1" }] },
+      { networkPricingMode: "per-placement", placements: [{ ...counted, agreedPrice: "150", agreedPriceManuallyEdited: true }] },
+    ];
+    for (const answer of answersGiven) expect([answer, hasMeaningfulAdSaleDraft({ ...filled, ...answer }, opened)]).toEqual([answer, true]);
+  });
 });
