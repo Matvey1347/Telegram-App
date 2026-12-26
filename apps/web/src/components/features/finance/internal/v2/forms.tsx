@@ -5,7 +5,7 @@ import { currencyPresentation } from "@telegram-system/shared";
 import { NameAvatar } from "@/components/features/operations/dashboard/v2/name-avatar";
 import { memberOptionIcon } from "@/components/ui/option-icon";
 import { IconPicker } from "@/components/icons/icon-picker";
-import { DateInput, Input as TextInput, Modal } from "@/components/ui/primitives";
+import { DateInput, Modal } from "@/components/ui/primitives";
 import { Button, Input, SegmentedControl, Select } from "@/components/ui/v2/primitives";
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
@@ -15,6 +15,10 @@ import { useI18n } from "@/providers/i18n-provider";
 import { localDate, mergeTransferAccounts, type TransferFormValues, type TransferModal } from "../finance-overview-modals";
 import { transactionCategoryPurpose, useTransactionForm, type InternalTransactionValues, type TransactionModalProps } from "../transaction-modal";
 import { Amount, nativeBalance } from "./accounts";
+import { AccountField } from "@/components/ui/v2/account-field";
+import { StepField } from "@/components/ui/v2/step-parts";
+import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { Direction } from "./direction";
 import { categoryNames } from "./names";
 import styles from "./forms.module.css";
@@ -23,7 +27,10 @@ import { channelName } from "@/lib/channel-name";
 export type MoneyKind = "expense" | "income" | "transfer";
 export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; transfer?: Partial<TransferFormValues>; chosen?: { from: boolean; to: boolean }; transactionChosen?: boolean };
 /** Set when the form is one tab of the "Finance" window: `values` start the form, `leave` takes them to another tab. */
-export type MoneyTab = { values: MoneyValues; leave: (kind: MoneyKind, values: MoneyValues) => void };
+export type MoneyTab = {
+  standalone: boolean;
+  update: (value: { kind: MoneyKind; values: MoneyValues }) => void;
+  values: MoneyValues; leave: (kind: MoneyKind, values: MoneyValues) => void };
 
 function MoneyTabs({ kind, choose }: { kind: MoneyKind; choose: (kind: MoneyKind) => void }) {
   const { t } = useI18n();
@@ -50,18 +57,13 @@ function Sheet({ kind, title, question, form, action, saving, onClose, tabs, chi
   </Modal>;
 }
 
-function MoneyInput({ currency, label, hidden, big = true, placeholder, ...input }:
+function MoneyInput({ currency, label, big = true, placeholder, ...input }:
   ComponentProps<"input"> & { currency?: string; label: string; big?: boolean }) {
-  const id = useId();
-  const symbol = currency ? currencyPresentation(currency).symbol : "";
-  return <label className={styles.money} data-big={big}>
-    {!hidden && <span>{label}</span>}
-    <span className={styles.amount}>
-      <TextInput type="number" inputMode="decimal" min="0.01" step="0.01" aria-label={label} aria-describedby={symbol ? id : undefined}
-        placeholder={placeholder ?? `0 ${symbol}`.trim()} onFocus={e => e.currentTarget.select()} {...input} />
-      {symbol && <span id={id}>{symbol}</span>}
-    </span>
-  </label>;
+  return <StepField label={label} big={big}>
+    <CurrencyAmountInput currency={currency} type="number" inputMode="decimal" min="0.01" step="0.01"
+      aria-label={label} aria-description={currency ? currencyPresentation(currency).symbol : undefined}
+      placeholder={placeholder ?? "0"} onFocus={e => e.currentTarget.select()} {...input} />
+  </StepField>;
 }
 
 /**
@@ -91,14 +93,11 @@ function useRichestFirst(accounts: Account[]) {
 function Accounts({ label, accounts, value, choose }: {
   label: string; accounts: Account[]; value: string; choose: (value: string) => void;
 }) {
-  return <fieldset><legend>{label}</legend>
-    <SegmentedControl ariaLabel={label} value={value} onChange={choose}
-      options={accounts.map(account => {
-        const money = nativeBalance(account);
-        return { value: account.id, label: accountDisplayName(account),
-          icon: money && <small className="block"><Amount money={money} /></small> };
-      })} />
-  </fieldset>;
+  const { locale } = useI18n();
+  return <AccountField label={label} accounts={accounts} value={value} onChange={choose} meta={account => {
+    const balance = nativeBalance(account);
+    return balance ? moneyLabel(balance.amount, balance.currency, locale) : undefined;
+  }} />;
 }
 
 /** Spending more than the account holds is allowed, but said aloud. */
@@ -110,30 +109,46 @@ function LowBalance({ account, amount }: { account?: Account; amount?: number })
     {accountDisplayName(account)}: <Amount money={money} />. {t("moneyForm.lowBalanceNote")}</p>;
 }
 
-function Details({ date, description, children }: { date: string; description?: string; children: ReactNode }) {
+function Details({ date, description, children, dateInput, noteInput }: {
+  date: string; description?: string; children?: ReactNode;
+  dateInput: ComponentProps<typeof DateInput>; noteInput: ComponentProps<typeof Input>;
+}) {
   const { t } = useI18n();
   return <details className="rounded-2xl border border-neutral-800 px-3">
     <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-2 font-medium wrap-anywhere">
       {date === localDate() ? t("moneyForm.today") : date}, {description || t("moneyForm.noDescription")}
       <ChevronDown size={18} className="shrink-0" />
     </summary>
-    <div className="space-y-3 pb-3">{children}</div>
+    <div className="space-y-3 pb-3">
+      <StepField label={t("moneyForm.date")} plain><DateInput aria-label={t("moneyForm.date")} {...dateInput} value={date} /></StepField>
+      <StepField label={t("moneyForm.description")}><Input aria-label={t("moneyForm.description")} placeholder={t("moneyForm.description")} {...noteInput} /></StepField>
+      {children}
+    </div>
   </details>;
 }
 
 export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps, "title"> & { title?: string; tab?: MoneyTab }) {
   const { t } = useI18n();
   const { initial, accounts, members, onSubmit, saving, onClose } = props;
-  const f = useTransactionForm({ ...props, draft: tab?.values.transaction });
+  const [empty] = useState({});
+  const f = useTransactionForm({ ...props, draft: tab?.values.transaction ?? (tab && !initial ? empty : undefined) });
+  const [edited, edit] = useState(false);
+  const transaction = useWatch({ control: f.control });
+  const update = tab?.update, values = tab?.values;
   const [transactionChosen, setTransactionChosen] = useState(tab?.values.transactionChosen ?? false);
   const { register, watch, setValue, type, formId, errors } = f;
+  useEffect(() => {
+    if (edited) update?.({ kind: type, values: { ...values, transaction, transactionChosen } });
+  }, [edited, update, type, values, transaction, transactionChosen]);
   const nameOf = categoryNames(f.availableCategories, t);
   const income = type === "income";
   const title = income ? t("moneyForm.income") : t("moneyForm.expense");
   const question = income ? t("moneyForm.howMuchIn") : t("moneyForm.howMuchOut");
   const action = income ? t("moneyForm.recordIncome") : t("moneyForm.recordExpense");
-  const change = (key: "accountId" | "categoryId" | "memberId" | "telegramChannelId", value: string) =>
+  const change = (key: "accountId" | "categoryId" | "memberId" | "telegramChannelId", value: string) => {
+    edit(true);
     setValue(key, value, { shouldValidate: true, shouldDirty: true });
+  };
   const { choices, start } = useRichestFirst(initial?.account && !accounts.some(a => a.id === initial.accountId) ? [...accounts, initial.account] : accounts);
   const account = choices.find(a => a.id === f.accountId);
   const firstAccount = initial || f.accountId ? undefined : start[0]?.id;
@@ -154,10 +169,10 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   useEffect(() => { if (open && !initial && !brought) setValue("amount", Number.NaN); }, [open, initial, brought, initialType, resetBy, setValue]);
   return <Sheet kind={type} title={title} question={question} onClose={onClose} saving={saving} form={formId}
     // Once a transfer was typed, an expense and an income are its two sides, so they swap values too.
-    tabs={tab && <MoneyTabs kind={type} choose={kind => kind === "transfer" || tab.values.transfer
+    tabs={tab && !tab.standalone && <MoneyTabs kind={type} choose={kind => kind === "transfer" || tab.values.transfer
       ? tab.leave(kind, { ...tab.values, transactionChosen, transaction: f.getValues() }) : setValue("type", kind)} />}
     action={initial ? t("moneyForm.save") : action}>
-    <form id={formId} onSubmit={f.handleSubmit(value => onSubmit(value))}>
+    <form onChange={() => edit(true)} id={formId} onSubmit={f.handleSubmit(value => onSubmit(value))}>
       <MoneyInput label={t("moneyForm.amount")} currency={account?.currency}
         {...register("amount", { valueAsNumber: true, required: true, min: 0.01 })} />
       {!income && !initial && <LowBalance account={account} amount={amount} />}
@@ -169,13 +184,13 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
         <SegmentedControl value={f.categoryId} onChange={id => change("categoryId", id)}
           options={f.availableCategories.map(c => ({ value: c.id, label: nameOf(c) }))} />
       </fieldset>
-      {f.requiresMember && <fieldset><legend>{f.isInvestment ? t("moneyForm.investor") : t("moneyForm.member")}</legend>
+      {f.requiresMember && <StepField plain label={f.isInvestment ? t("moneyForm.investor") : t("moneyForm.member")}>
         <input type="hidden" {...register("memberId", { required: true })} />
-        <Select value={f.memberId} onChange={e => change("memberId", e.target.value)}>
+        <Select aria-label={f.isInvestment ? t("moneyForm.investor") : t("moneyForm.member")} value={f.memberId} onChange={e => change("memberId", e.target.value)}>
           <option value="" disabled>{t("moneyForm.select")}</option>
           {members.map(m => <option key={m.id} value={m.id} {...memberOptionIcon(m)}>{m.user.name}</option>)}
         </Select>
-      </fieldset>}
+      </StepField>}
       {f.showsTelegramChannel && <fieldset><legend>{t("moneyForm.channel")}</legend>
         <input type="hidden" {...register("telegramChannelId", { required: f.requiresTelegramChannel })} />
         <SegmentedControl ariaLabel={t("moneyForm.channel")} value={f.telegramChannelId}
@@ -184,11 +199,9 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
             icon: <span className={styles.channel}><NameAvatar name={c.title} photoUrl={c.photoUrl} channel /></span> }))} />
         {!f.requiresTelegramChannel && <small className={styles.hint}>{t("moneyForm.optional")}</small>}
       </fieldset>}
-      <Details date={watch("date")} description={watch("description")}>
-        <DateInput {...register("date", { required: true })} value={watch("date")} />
-        <Input aria-label={t("moneyForm.description")} placeholder={t("moneyForm.description")} {...register("description")} />
-        <IconPicker iconId={watch("iconId") ?? null} icon={initial?.iconPresentation} onChange={id => setValue("iconId", id)} />
-        {!tab && <SegmentedControl value={type} onChange={next => setValue("type", next)}
+      <Details dateInput={register("date", { required: true, onChange: () => edit(true) })} noteInput={register("description")} date={watch("date")} description={watch("description")}>
+        <IconPicker iconId={watch("iconId") ?? null} icon={initial?.iconPresentation} onChange={id => { edit(true); setValue("iconId", id); }} />
+        {(!tab || tab.standalone) && <SegmentedControl value={type} onChange={next => { edit(true); setValue("type", next); }}
           options={[{ value: "income", label: t("moneyForm.income") }, { value: "expense", label: t("moneyForm.expense") }]} />}
       </Details>
       {!!Object.keys(errors).length && <p role="alert">{t("moneyForm.check")}</p>}
@@ -207,9 +220,9 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
       date: localDate(initial?.date), description: initial?.description ?? "", ...tab?.values.transfer,
     },
   });
-  const [from, to, amount, date, description] = useWatch({
-    control, name: ["fromAccountId", "toAccountId", "fromAmount", "date", "description"],
-  });
+  const [edited, edit] = useState(false);
+  const transfer = useWatch({ control });
+  const { fromAccountId: from = "", toAccountId: to = "", fromAmount: amount, date = "", description } = transfer;
   const currency = (key: string) => choices.find(a => a.id === key)?.currency;
   const fromCurrency = currency(from) ?? (from === initial?.fromAccountId ? initial?.fromCurrency : undefined);
   const toCurrency = currency(to) ?? (to === initial?.toAccountId ? initial?.toCurrency : undefined);
@@ -225,35 +238,37 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
     Number(initial.fromAmount) !== Number(initial.toAmount))));
   useEffect(() => {
     if (manualReceipt || !fromCurrency || !toCurrency) return;
-    setValue("toAmount", different ? Number.NaN : amount);
+    setValue("toAmount", different ? Number.NaN : amount ?? Number.NaN);
   }, [amount, different, fromCurrency, toCurrency, manualReceipt, setValue]);
+  const update = tab?.update, values = tab?.values;
+  useEffect(() => {
+    if (edited) update?.({ kind: "transfer", values: { ...values, chosen,
+      transfer: { ...transfer, toAmount: manualReceipt ? transfer.toAmount : undefined } } });
+  }, [edited, update, values, chosen, transfer, manualReceipt]);
   return <Sheet kind="transfer" title={t("moneyForm.transfer")} question={t("moneyForm.howMuchMove")}
     onClose={onClose} saving={saving} form={id}
-    tabs={tab && <MoneyTabs kind="transfer" choose={kind => tab.leave(kind, { ...tab.values,
+    tabs={tab && !tab.standalone && <MoneyTabs kind="transfer" choose={kind => tab.leave(kind, { ...tab.values,
       chosen, transfer: { ...getValues(), toAmount: manualReceipt ? getValues("toAmount") : undefined } })} />}
     action={initial ? t("moneyForm.save") : t("moneyForm.doTransfer")}>
-    <form id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
+    <form onChange={() => edit(true)} id={id} onSubmit={handleSubmit(value => onSubmit({ ...value, toAmount: value.toAmount || value.fromAmount }))}>
       <MoneyInput label={t("moneyForm.amount")} currency={fromCurrency}
         {...register("fromAmount", { required: true, valueAsNumber: true, min: 0.01 })} />
       {!initial && <LowBalance account={choices.find(a => a.id === from)} amount={amount} />}
       <input type="hidden" {...register("fromAccountId", { required: true })} />
       <Accounts label={t("moneyForm.fromAccount")} accounts={choices} value={from}
-        choose={key => { setChosen(current => ({ ...current, from: true })); setValue("fromAccountId", key, { shouldValidate: true }); }} />
+        choose={key => { edit(true); setChosen(current => ({ ...current, from: true })); setValue("fromAccountId", key, { shouldValidate: true }); }} />
       <input type="hidden" {...register("toAccountId", { required: true, validate: value => value !== from })} />
       <Accounts label={t("moneyForm.toAccount")} accounts={choices} value={to}
-        choose={key => { setChosen(current => ({ ...current, to: true })); setValue("toAccountId", key, { shouldValidate: true }); }} />
-      <fieldset><legend>{t("moneyForm.received")}</legend>
-        <MoneyInput hidden big={false} label={t("moneyForm.received")} currency={toCurrency}
+        choose={key => { edit(true); setChosen(current => ({ ...current, to: true })); setValue("toAccountId", key, { shouldValidate: true }); }} />
+      <div>
+        <MoneyInput big={false} label={t("moneyForm.received")} currency={toCurrency}
           placeholder={different ? undefined : t("moneyForm.sameAmount")}
           {...register("toAmount", { valueAsNumber: true, required: different, min: 0.01,
             onChange: () => setManualReceipt(true),
           })} />
         <small className={styles.hint}>{t("moneyForm.receivedNote")}</small>
-      </fieldset>
-      <Details date={date} description={description}>
-        <DateInput {...register("date", { required: true })} value={date} />
-        <Input aria-label={t("moneyForm.description")} placeholder={t("moneyForm.description")} {...register("description")} />
-      </Details>
+      </div>
+      <Details dateInput={register("date", { required: true, onChange: () => edit(true) })} noteInput={register("description")} date={date} description={description} />
       {!!Object.keys(errors).length && <p role="alert">{errors.toAccountId?.type === "validate"
         ? t("moneyForm.otherAccount")
         : t("moneyForm.checkTransfer")}</p>}

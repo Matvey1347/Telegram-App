@@ -8,6 +8,7 @@ const moneyForms = {
   "moneyForm.whatToRecord": "Что записать",
   "moneyForm.today": "Сегодня",
   "moneyForm.noDescription": "без описания",
+  "moneyForm.date": "Дата",
   "moneyForm.description": "Описание",
   "moneyForm.income": "Доход",
   "moneyForm.expense": "Расход",

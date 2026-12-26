@@ -1,3 +1,4 @@
+import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render as renderPlain, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -7,6 +8,12 @@ import { currenciesApi, telegramChannelsApi, type Account, type ExchangeRate } f
 import { FinanceDisplayProvider } from "@/providers/finance-display-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { RecordTransaction, RecordTransfer } from "./forms";
+
+const field = (name: string | RegExp) => screen.getByRole("button", { name });
+function choose(account: string, label: string | RegExp = /^(From|To) account$/) {
+  fireEvent.click(field(label));
+  fireEvent.click(screen.getByRole("option", { name: new RegExp(account) }));
+}
 
 const accounts = ["Bank", "Wallet"].map(name => ({
   id: name, name, currency: "USD", isActive: true, isSystem: false, initialBalance: 0,
@@ -22,7 +29,7 @@ it("records an expense from the chosen account and category", async () => {
       onSubmit={submit} onClose={vi.fn()} />
   </QueryClientProvider>);
   fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "16.25" } });
-  fireEvent.click(screen.getByRole("button", { name: /Wallet/ }));
+  choose("Wallet");
   fireEvent.click(screen.getByText("Food"));
   fireEvent.click(screen.getByText("Record expense"));
   await waitFor(() => expect(submit.mock.calls[0]?.[0]).toMatchObject({
@@ -46,11 +53,11 @@ it("rejects a self-transfer, then defaults the received amount to the withdrawal
   const submit = vi.fn();
   render(<RecordTransfer open accounts={accounts} onClose={vi.fn()} onSubmit={submit} />);
   fireEvent.change(screen.getAllByRole("spinbutton")[0], { target: { value: "55" } });
-  for (const button of screen.getAllByRole("button", { name: /Bank/ })) fireEvent.click(button);
+  choose("Bank", "To account");
   fireEvent.click(screen.getByText("Transfer", { selector: "button" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("different account");
   expect(submit).not.toHaveBeenCalled();
-  fireEvent.click(screen.getAllByRole("button", { name: /Wallet/ })[1]);
+  choose("Wallet", "To account");
   fireEvent.click(screen.getByText("Transfer", { selector: "button" }));
   await waitFor(() => expect(submit.mock.calls[0]?.[0]).toMatchObject({
     fromAccountId: "Bank", toAccountId: "Wallet", fromAmount: 55, toAmount: 55,
@@ -80,12 +87,13 @@ it("requires a new receipt when switching an automatic transfer to another curre
   const euro = { ...accounts[1], name: "Travel", id: "euro", currency: "EUR" };
   render(<RecordTransfer open accounts={[...accounts, euro]} onSubmit={submit} onClose={vi.fn()} />);
   fireEvent.change(screen.getByRole("spinbutton", { name: "Amount" }), { target: { value: "75" } });
-  fireEvent.click(screen.getAllByRole("button", { name: /Bank/ })[0]);
-  fireEvent.click(screen.getAllByRole("button", { name: /Wallet/ })[1]);
+  choose("Bank", "From account");
+  choose("Wallet", "To account");
   const received = screen.getByRole("spinbutton", { name: "Received" });
   expect(received).toHaveValue(75);
-  fireEvent.click(screen.getAllByRole("button", { name: /Travel/ })[1]);
-  expect(received).toHaveValue(null);
+  choose("Travel", "To account");
+  expect(field("To account")).toHaveTextContent("Travel");
+  expect(screen.getByRole("spinbutton", { name: "Received" })).toHaveValue(null);
   fireEvent.click(screen.getByRole("button", { name: "Transfer" }));
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(submit).not.toHaveBeenCalled();
@@ -105,9 +113,7 @@ it("starts a new record with the richest account and an ordinary category, amoun
   // Accounts load after the window opens.
   const view = render(form([]));
   view.rerender(form([{ ...bank, balance: 5 }, { ...wallet, balance: 90 }]));
-  expect(screen.getAllByRole("button", { name: /Wallet|Bank/ }).map(button => button.textContent)).toEqual(
-    [expect.stringContaining("Wallet"), expect.stringContaining("Bank")]);
-  expect(screen.getByRole("button", { name: /Wallet/ })).toHaveAttribute("aria-pressed", "true");
+  expect(field("To account")).toHaveTextContent("Wallet");
   expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(null);
   fireEvent.change(screen.getByRole("spinbutton", { name: "Amount" }), { target: { value: "40" } });
   fireEvent.click(await screen.findByRole("button", { name: "City" }));
@@ -144,8 +150,8 @@ it("keeps the zero a sum below one starts with and names the currency next to th
 
 it("names the currency of both sums of a transfer", () => {
   render(<RecordTransfer open accounts={[accounts[0], { ...accounts[1], currency: "UAH" }]} onSubmit={vi.fn()} onClose={vi.fn()} />);
-  fireEvent.click(screen.getAllByRole("button", { name: /Bank/ })[0]);
-  fireEvent.click(screen.getAllByRole("button", { name: /Wallet/ })[1]);
+  choose("Bank", "From account");
+  choose("Wallet", "To account");
   for (const [name, symbol] of [["Amount", "$"], ["Received", "₴"]]) {
     const input = screen.getByRole("spinbutton", { name });
     fireEvent.change(input, { target: { value: "7" } });
@@ -162,18 +168,19 @@ const withRates = (rates: Partial<ExchangeRate>[]) => {
     </FinanceDisplayProvider>
   </QueryClientProvider>);
 };
-const names = () => screen.getAllByRole("button", { name: /Bank|Wallet/ }).map(button => /Bank|Wallet/.exec(button.textContent!)![0]);
-
 it("compares balances of different currencies by the rate", async () => {
   withRates([{ baseCurrency: "USD", targetCurrency: "UAH", rate: 41 }]);
-  await waitFor(() => expect(names()).toEqual(["Wallet", "Bank", "Wallet", "Bank"]));
-  expect(screen.getAllByRole("button", { name: /Wallet/ })[0]).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getAllByRole("button", { name: /Bank/ })[1]).toHaveAttribute("aria-pressed", "true");
+  await waitFor(() => expect(field("From account")).toHaveTextContent("Wallet"));
+  expect(field("To account")).toHaveTextContent("Bank");
+  fireEvent.click(field("From account"));
+  expect(screen.getAllByRole("option")[0]).toHaveTextContent("Wallet");
 });
 
 it("does not guess the richest account without a rate", async () => {
   withRates([]);
   await waitFor(() => expect(currenciesApi.listLatestRates).toHaveBeenCalled());
-  expect(names()).toEqual(["Bank", "Wallet", "Bank", "Wallet"]);
-  for (const button of screen.getAllByRole("button", { name: /Bank|Wallet/ })) expect(button).toHaveAttribute("aria-pressed", "false");
+  for (const label of ["From account", "To account"]) expect(field(label)).not.toHaveTextContent(/Bank|Wallet/);
+  fireEvent.click(field("From account"));
+  expect(screen.getAllByRole("option")[0]).toHaveTextContent("Bank");
+  expect(screen.queryByRole("option", { selected: true })).toBeNull();
 });

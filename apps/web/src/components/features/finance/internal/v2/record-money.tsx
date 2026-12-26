@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMoneyDrafts } from "./money-drafts";
+import type { FinanceEditor } from "../finance-overview-editors";
 import type { TransferFormValues } from "../finance-overview-modals";
 import type { InternalTransactionValues, TransactionModalProps } from "../transaction-modal";
 import { RecordTransaction, RecordTransfer, type MoneyKind, type MoneyValues } from "./forms";
@@ -48,13 +49,24 @@ function carry(to: MoneyKind, left: MoneyValues, from: { kind: MoneyKind; values
 }
 
 /** "Finance" of the "＋" menu: expense, income and transfer in one window, starting with an expense. */
-export function RecordMoney({ onSubmit, ...props }: Omit<TransactionModalProps, "onSubmit" | "title" | "initial" | "initialType"> & {
-  onSubmit: (kind: "transaction" | "transfer", value: InternalTransactionValues | TransferFormValues) => void;
+export function RecordMoney({ onSubmit, editor, ...props }: Omit<TransactionModalProps, "onSubmit" | "title" | "initial" | "initialType"> & {
+  editor?: Extract<FinanceEditor, { kind: "transaction" | "transfer" }>;
+  onSubmit: (kind: "transaction" | "transfer", value: InternalTransactionValues | TransferFormValues) => void | Promise<boolean>;
 }) {
-  const [state, setState] = useState<{ kind: MoneyKind; values: MoneyValues }>({ kind: "expense", values: { transaction: {} } });
+  const transaction = editor?.kind === "transaction" ? editor.item : undefined;
+  const transfer = editor?.kind === "transfer" ? editor.item : undefined;
+  const start = editor?.kind === "transfer" ? "transfer" : transaction?.type ?? editor?.type ?? "expense";
+  const session = useMoneyDrafts(editor ? editor.kind + ":" + (editor.item?.id ?? start) : "money", start, props.onClose, props.saving);
+  if (session.picker) return session.picker;
+  const { state, switchTab, update, close, clear } = session;
   const { kind, values } = state;
-  const tab = { values, leave: (next: MoneyKind, left: MoneyValues) => setState({ kind: next, values: carry(next, left, state) }) };
-  return kind === "transfer"
-    ? <RecordTransfer {...props} tab={tab} onSubmit={(value) => onSubmit("transfer", value)} />
-    : <RecordTransaction {...props} initialType={kind} tab={tab} onSubmit={(value) => onSubmit("transaction", value)} />;
+  const tab = { values, update, standalone: !!editor,
+    leave: (next: MoneyKind, left: MoneyValues) => switchTab({ kind: next, values: carry(next, left, state) }) };
+  const submit = async (...args: Parameters<typeof onSubmit>) => {
+    if (await onSubmit(...args)) clear();
+  };
+  return <>{kind === "transfer"
+    ? <RecordTransfer {...props} initial={transfer} onClose={close} tab={tab} onSubmit={value => submit("transfer", value)} />
+    : <RecordTransaction {...props} initial={transaction} onClose={close} initialType={kind} tab={tab} onSubmit={value => submit("transaction", value)} />}
+    {session.exit}</>;
 }

@@ -26,7 +26,7 @@ export function FinanceCreateWindow({ onClose }: { onClose: () => void }) {
       categories={categoryList.data}
       members={transactionMembers.data ?? []}
       onClose={onClose}
-      onSubmit={(target, value) => void submit(target, value)}
+      onSubmit={submit}
     />
   );
 }

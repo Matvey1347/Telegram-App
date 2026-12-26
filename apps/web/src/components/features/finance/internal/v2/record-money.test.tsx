@@ -1,9 +1,16 @@
+import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { telegramChannelsApi, type Account } from "@/lib/api";
 import { RecordMoney } from "./record-money";
+
+const field = (name: string | RegExp) => screen.getByRole("button", { name });
+function choose(account: string, label: string | RegExp = /^(From|To) account$/) {
+  fireEvent.click(field(label));
+  fireEvent.click(screen.getByRole("option", { name: new RegExp(account) }));
+}
 
 const accounts = ["Bank", "Wallet", "Euro"].map(name => ({
   id: name, name, currency: name === "Euro" ? "EUR" : "USD", isActive: true, isSystem: false, initialBalance: 0,
@@ -14,6 +21,7 @@ const categories = [
 ];
 const submit = vi.fn();
 beforeEach(() => {
+  localStorage.clear();
   submit.mockClear();
   vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
   const client = new QueryClient();
@@ -30,7 +38,7 @@ const tab = (name: string) => fireEvent.click(group("What to record").getByRole(
 const type = (name: string, value: string) => fireEvent.change(screen.getByRole("spinbutton", { name }), { target: { value } });
 // A labelled fieldset holds a group with the same name.
 const group = (name: string) => within(screen.getAllByRole("group", { name })[0]);
-const pressed = (name: string) => group(name).queryByRole("button", { pressed: true })?.textContent;
+const pressed = (name: string) => name.endsWith("account") ? field(name).textContent : group(name).queryByRole("button", { pressed: true })?.textContent;
 
 it("keeps an amount typed before the categories arrived", () => {
   expect(screen.getByText("Food")).toBeInTheDocument();
@@ -41,7 +49,7 @@ it("opens on an expense and keeps the amount, account and note on every tab", as
   expect(screen.getByRole("dialog", { name: "Finance" })).toBeInTheDocument();
   expect(pressed("What to record")).toBe("Expense");
   type("Amount", "16.25");
-  fireEvent.click(screen.getByRole("button", { name: /Wallet/ }));
+  choose("Wallet");
   fireEvent.click(screen.getByText("Food"));
   fireEvent.change(screen.getByPlaceholderText("Description"), { target: { value: "Lunch" } });
 
@@ -50,7 +58,7 @@ it("opens on an expense and keeps the amount, account and note on every tab", as
   expect(pressed("From account")).toContain("Wallet");
   expect(screen.getByPlaceholderText("Description")).toHaveValue("Lunch");
   type("Amount", "20");
-  fireEvent.click(group("To account").getByRole("button", { name: /Bank/ }));
+  choose("Bank", "To account");
 
   tab("Expense");
   expect(screen.getByRole("button", { name: "Food" })).toHaveAttribute("aria-pressed", "true");
@@ -65,7 +73,7 @@ it("records an income without the expense's category, and a transfer into the in
   fireEvent.click(screen.getByText("Food"));
   tab("Income");
   expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(50);
-  fireEvent.click(screen.getByRole("button", { name: /Bank/ }));
+  choose("Bank");
   fireEvent.click(screen.getByRole("button", { name: "Record income" }));
   // An income starts with its own first category, never with the one left on the expense.
   await waitFor(() => expect(submit).toHaveBeenCalledWith("transaction", expect.objectContaining({
@@ -74,7 +82,7 @@ it("records an income without the expense's category, and a transfer into the in
 
   tab("Transfer");
   expect(pressed("To account")).toContain("Bank");
-  fireEvent.click(group("From account").getByRole("button", { name: /Wallet/ }));
+  choose("Wallet", "From account");
   fireEvent.click(screen.getAllByRole("button", { name: "Transfer" }).at(-1)!);
   await waitFor(() => expect(submit).toHaveBeenCalledWith("transfer", expect.objectContaining({
     fromAccountId: "Wallet", toAccountId: "Bank", fromAmount: 50, toAmount: 50,
@@ -96,7 +104,7 @@ it.each([
 ])("keeps the selected account after %s → %s → Transfer and back", async (first, other, accountGroup, action, kind) => {
   if (first === "Income") tab(first);
   type("Amount", "12.5");
-  fireEvent.click(screen.getByRole("button", { name: /Wallet/ }));
+  choose("Wallet");
   const day = new Date().getDate() === 15 ? "16" : "15";
   fireEvent.click(screen.getByText(/^\d\d\.\d\d\.\d{4}$/));
   fireEvent.click(screen.getByRole("button", { name: day }));
@@ -117,7 +125,7 @@ it.each([
 it("keeps the automatic destination when returning to a transfer", () => {
   tab("Transfer");
   expect(pressed("To account")).toContain("Wallet");
-  fireEvent.click(group("From account").getByRole("button", { name: /Euro/ }));
+  choose("Euro", "From account");
   tab("Income");
   tab("Transfer");
   expect(pressed("From account")).toContain("Euro");
@@ -126,7 +134,7 @@ it("keeps the automatic destination when returning to a transfer", () => {
 
 it("keeps an automatic transfer destination paired with the received foreign currency amount", async () => {
   tab("Transfer");
-  fireEvent.click(group("From account").getByRole("button", { name: /Euro/ }));
+  choose("Euro", "From account");
   type("Amount", "100");
   type("Received", "90");
   tab("Income");
@@ -138,7 +146,7 @@ it("keeps an automatic transfer destination paired with the received foreign cur
 
 it("keeps the amount paired with the manually selected account when the other transfer side was automatic", () => {
   tab("Income");
-  fireEvent.click(screen.getByRole("button", { name: /Wallet/ }));
+  choose("Wallet");
   tab("Transfer");
   type("Amount", "100");
   type("Received", "90");
@@ -151,7 +159,7 @@ it("keeps the first foreign-currency income on the received side", () => {
   type("Amount", "");
   tab("Transfer");
   tab("Income");
-  fireEvent.click(screen.getByRole("button", { name: /Euro/ }));
+  choose("Euro");
   type("Amount", "90");
   tab("Transfer");
   expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(null);
@@ -168,8 +176,8 @@ describe("a transfer between currencies", () => {
   beforeEach(() => {
     tab("Transfer");
     type("Amount", "100");
-    fireEvent.click(group("From account").getByRole("button", { name: /Wallet/ }));
-    fireEvent.click(group("To account").getByRole("button", { name: /Euro/ }));
+    choose("Wallet", "From account");
+    choose("Euro", "To account");
     type("Received", "90");
     fireEvent.click(screen.getByText(/^\d\d\.\d\d\.\d{4}$/));
     fireEvent.click(screen.getByRole("button", { name: day }));
@@ -200,7 +208,7 @@ describe("a transfer between currencies", () => {
     type("Amount", "85");
     tab("Expense");
     type("Amount", "95");
-    fireEvent.click(screen.getByRole("button", { name: /Bank/ }));
+    choose("Bank");
     tab("Transfer");
     save();
     await sent({ ...typed, fromAccountId: "Bank", fromAmount: 95, toAmount: 85 });

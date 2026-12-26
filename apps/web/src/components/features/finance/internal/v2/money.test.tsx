@@ -223,7 +223,7 @@ it("edits both sides of a matching transfer and deletes it from the transfers li
   await open();
   fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
   const amount = await screen.findByRole("spinbutton", { name: "Amount" });
-  expect(screen.getAllByRole("button", { name: /^Archived$/ })).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "From account" })).toHaveTextContent("Archived");
   fireEvent.change(amount, { target: { value: "150" } });
   expect(screen.getByRole("spinbutton", { name: "Received" })).toHaveValue(150);
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -241,7 +241,7 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
   await open();
   fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
   const amount = await screen.findByRole("spinbutton", { name: "Amount" });
-  expect(screen.getByRole("button", { name: "Archived" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: type === "income" ? "To account" : "From account" })).toHaveTextContent("Archived");
   fireEvent.change(amount, { target: { value: "30" } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(transactionsApi.update).toHaveBeenCalledWith(type,

@@ -259,7 +259,7 @@ export function InternalFinanceOverview({ saleWindow }: InternalFinanceOverviewP
         categories={categories}
         members={transactionMembers.data ?? []}
         onClose={() => setEditor(null)}
-        onSubmit={(target, value) => void submit(target, value)}
+        onSubmit={submit}
       />
       <ConfirmDeleteModal
         open={!!deleting}

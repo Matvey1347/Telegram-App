@@ -6,6 +6,7 @@ const moneyForms = {
   "moneyForm.whatToRecord": "What to record",
   "moneyForm.today": "Today",
   "moneyForm.noDescription": "no description",
+  "moneyForm.date": "Date",
   "moneyForm.description": "Description",
   "moneyForm.income": "Income",
   "moneyForm.expense": "Expense",
