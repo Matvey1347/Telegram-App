@@ -79,7 +79,7 @@ export function useFinanceEditors(
         return target.item
           ? transactionCategoriesApi.update(
               target.item.id,
-              value as CategoryFormValues,
+              value as Omit<CategoryFormValues, "type">,
             )
           : transactionCategoriesApi.create(value as CategoryFormValues);
       return target.item

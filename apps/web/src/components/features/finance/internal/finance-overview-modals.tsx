@@ -52,14 +52,14 @@ export function AccountModal({ open, initial, currencies, onClose, onSubmit, sav
 }
 
 export type CategoryFormValues = { name: string; type: TransactionType; iconId?: string | null };
-export function CategoryModal({ open, initial, initialType, onClose, onSubmit, saving = false, v2 = false }: { open: boolean; initial?: TransactionCategory; initialType: TransactionType; onClose: () => void; onSubmit: (value: CategoryFormValues) => void; saving?: boolean; v2?: boolean }) {
+export function CategoryModal({ open, initial, initialType, onClose, onSubmit, saving = false, v2 = false }: { open: boolean; initial?: TransactionCategory; initialType: TransactionType; onClose: () => void; onSubmit: (value: CategoryFormValues | Omit<CategoryFormValues, "type">) => void; saving?: boolean; v2?: boolean }) {
   const i18n = useOptionalI18n();
   const label = (key: TranslationKey, fallback: string) => v2 && i18n ? i18n.t(key) : fallback;
   const defaults = { name: initial?.name || "", type: initial?.type || initialType, iconId: initial?.iconId };
   const formId = useId();
   const { register, handleSubmit, reset, watch, setValue } = useForm<CategoryFormValues>({ defaultValues: defaults });
   useEffect(() => { if (open) reset(defaults); }, [open, initial, initialType]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <Modal open={open} onClose={onClose} title={initial ? label("money.formEditCategory", "Edit category") : label("money.formCreateCategory", "Create category")} titleIcon={featureModalIcon("category")} size="xs" loading={saving} footer={<ModalActions formId={formId} onClose={onClose} saving={saving} cancelLabel={label("common.cancel", "Cancel")} saveLabel={label("common.save", "Save")} />}><form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
+  return <Modal open={open} onClose={onClose} title={initial ? label("money.formEditCategory", "Edit category") : label("money.formCreateCategory", "Create category")} titleIcon={featureModalIcon("category")} size="xs" loading={saving} footer={<ModalActions formId={formId} onClose={onClose} saving={saving} cancelLabel={label("common.cancel", "Cancel")} saveLabel={label("common.save", "Save")} />}><form id={formId} className="space-y-3" onSubmit={handleSubmit((value) => onSubmit(initial ? { name: value.name, iconId: value.iconId } : value))}>
     <IconPicker iconId={watch("iconId") ?? null} icon={initial?.iconPresentation as ResolvedEmoji | null} onChange={(iconId) => setValue("iconId", iconId)} />
     {!initial?.isSystem ? <FormField label={label("money.formName", "Name")} required><Input {...register("name", { required: true })} /></FormField> : null}
     {!initial ? <FormField label={label("money.formType", "Type")}><Select {...register("type")}><option value="expense">{label("money.expense", "Expense")}</option><option value="income">{label("money.income", "Income")}</option></Select></FormField> : null}
