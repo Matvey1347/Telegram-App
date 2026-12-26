@@ -53,6 +53,8 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
   it("shows posts in the same channel and minute as one conflict and opens either post", () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
     show({}, [], [post("First", "12:00"), post("Second", "12:00"), post("Later", "12:10")], "as is");
     const conflict = screen.getByRole("button", { name: "City, 12:00: 2 posts in one slot" });
     expect(conflict).toHaveAttribute("data-bad", "true");
