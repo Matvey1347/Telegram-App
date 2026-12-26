@@ -319,10 +319,13 @@ it("opens all operations for an account after another category was selected", as
   expect(screen.queryByRole("button", { name: "Remove filter: expense" })).toBeNull();
 });
 
-it("opens the other lists over the current tab and returns to it", async () => {
-  openMoney("categories");
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Money" })).getByRole("button", { name: "All transfers" }));
+it.each(["accounts", "categories"])("omits the Money menu on %s", tab => {
+  openMoney(tab);
+  expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+});
+
+it("returns from a bookmarked transfers list to the underlying tab", async () => {
+  openMoney("categories/transfers");
   const list = await screen.findByRole("dialog", { name: "Transfers between accounts" });
   expect(window.location.hash).toBe("#categories/transfers");
   fireEvent.click(within(list).getByRole("button", { name: "Close" }));

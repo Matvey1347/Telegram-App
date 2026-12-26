@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect } from "react";
 import { X } from "lucide-react";
 import { DateInput } from "@/components/ui/primitives";
 import { Input, SegmentedControl } from "@/components/ui/v2/primitives";
@@ -26,7 +26,7 @@ function useFilters(m: FinanceOverview) {
 }
 
 /** The filters of Operations; every choice applies at once. */
-export function FilterWindow({ model: m, onClose, children }: { model: FinanceOverview; onClose: () => void; children: ReactNode }) {
+export function FilterWindow({ model: m, onClose }: { model: FinanceOverview; onClose: () => void }) {
   const { t } = useI18n();
   const { f, setPeriod, accounts } = useFilters(m);
   const { setAccountFilterFocused } = m;
@@ -60,7 +60,6 @@ export function FilterWindow({ model: m, onClose, children }: { model: FinanceOv
       <span>{label}</span>
       <DateInput className={styles.dateButton} aria-label={label} placeholder={t("money.anyDate")} value={m.period[key]} onChange={e => setPeriod({ ...m.period, [key]: e.target.value })} />
     </div>)}
-    {children}
   </Window>;
 }
 
