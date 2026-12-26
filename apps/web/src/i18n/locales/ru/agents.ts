@@ -50,6 +50,20 @@ const agents = {
   "agents.offerEnable": "Включить",
   "agents.offerDisable": "Выключить",
   "agents.everywhere": "везде, где работает",
+  "agents.plan": "План",
+  "agents.planEmpty": "Плана пока нет. Он появится после первого отчёта.",
+  "agents.planError": "Не удалось загрузить план.",
+  "agents.planWaiting": "Ждёт вашего решения",
+  "agents.planAccepted": "Согласовано, в работе",
+  "agents.planDecided": "Решено раньше",
+  "agents.planTheory": "Эксперимент",
+  "agents.planAccept": "Согласен",
+  "agents.planStart": "Согласен, запустить",
+  "agents.planReject": "Не нужно",
+  "agents.planDone": "Сделано",
+  "agents.planRejected": "Отклонено",
+  "agents.planNote": "Пока вы не согласитесь, ничего не запускается.",
+  "agents.planFailed": "Не получилось: агент выключен или уже работает, либо пункт уже решён. План обновлён.",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default agents;

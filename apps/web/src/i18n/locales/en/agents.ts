@@ -48,6 +48,20 @@ const agents = {
   "agents.offerEnable": "Switch on",
   "agents.offerDisable": "Switch off",
   "agents.everywhere": "everywhere it works",
+  "agents.plan": "Plan",
+  "agents.planEmpty": "No plan yet. It appears after the first report.",
+  "agents.planError": "The plan could not be loaded.",
+  "agents.planWaiting": "Waiting for your decision",
+  "agents.planAccepted": "Agreed, in progress",
+  "agents.planDecided": "Decided earlier",
+  "agents.planTheory": "Experiment",
+  "agents.planAccept": "Agree",
+  "agents.planStart": "Agree and start",
+  "agents.planReject": "Decline",
+  "agents.planDone": "Done",
+  "agents.planRejected": "Declined",
+  "agents.planNote": "Nothing starts until you agree.",
+  "agents.planFailed": "That did not work: the agent is off or already working, or the line has been decided. The plan is up to date again.",
 } as const;
 
 export default agents;
