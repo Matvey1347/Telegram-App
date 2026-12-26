@@ -27,6 +27,7 @@ const postChoice = {
   "postChoice.openBot": "Open the bot",
   "postChoice.botNotConnected": "The system bot is not connected yet.",
   "postChoice.connectBot": "Connect the bot",
+  "postChoice.botNotListening": "This server does not get messages sent to the bot, so the post would not arrive. The bot needs setting up.",
   "postChoice.botError": "The bot did not answer. Try again.",
 } as const;
 
