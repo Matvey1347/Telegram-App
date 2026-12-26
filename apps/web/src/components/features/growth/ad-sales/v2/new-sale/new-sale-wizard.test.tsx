@@ -1963,6 +1963,11 @@ it.each([["the seller", "First ad", () => pickOnFirstStep("Sold by", "Not assign
     expect(props.onClose).not.toHaveBeenCalled();
     expect(onDeleteSavedDraft).not.toHaveBeenCalled();
     fireEvent.click(button("Record as a new one"));
+    await waitFor(() => {
+      const saved = JSON.parse(localStorage.getItem("telegram-ad-sales:draft:workspace-1") ?? "{}");
+      expect(saved.drafts?.[0]?.form.checkoutKey).toBeTruthy();
+      expect(saved.drafts[0].form.checkoutKey).not.toBe("draft-device-1");
+    });
     await next("Record the sale");
     await waitFor(() => expect(props.onClose).toHaveBeenCalled());
     expect(server.onSubmit.mock.calls[0][0]).toMatchObject(expected);

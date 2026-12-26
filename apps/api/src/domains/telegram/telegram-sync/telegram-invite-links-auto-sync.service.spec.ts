@@ -167,6 +167,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         [{ telegramChatId: string | null }]
       >((value) => ({ telegramChatId: value.telegramChatId })),
       verifiedSyncAccount: jest.fn(),
+      sourcesForChannel: jest.fn().mockResolvedValue([]),
     };
     const mtproto = {
       getAllChannelInviteLinks: jest
@@ -206,6 +207,46 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   const row = (url: string, telegramChannelId = 'channel-a'): CatalogRow => ({
     url,
     telegramChannelId,
+  });
+
+  it.each([
+    ['fails', new Error('CHANNEL_PRIVATE')],
+    ['is rate limited', new Error('FLOOD_WAIT_300')],
+    ['sees only own links', remote([['own']], 'PARTIAL_ADMINS')],
+  ])('reads the other administrators when the first %s', async (_case, first) => {
+    const { service, access, mtproto, catalog } = setup([channel('channel-a')], []);
+    access.connectedAccount.mockImplementation(
+      (_w: string, _c: string, id: string) => Promise.resolve({ id }),
+    );
+    access.accountCredentials.mockImplementation((account: unknown) => account);
+    access.sourcesForChannel.mockResolvedValue(
+      ['account-1', 'broken', 'account-2'].map((sourceId) => ({
+        sourceId,
+        role: 'ADMIN',
+        sourceType: 'MTPROTO',
+        permissions: { canManageInviteLinks: true },
+      })),
+    );
+    mtproto.getAllChannelInviteLinks.mockImplementation(({ id }: { id: string }) => {
+      if (id === 'account-2')
+        return Promise.resolve(remote([['other']], 'PARTIAL_ADMINS'));
+      return id === 'broken' || first instanceof Error
+        ? Promise.reject(first instanceof Error ? first : new Error('broken'))
+        : Promise.resolve(first);
+    });
+    await service.syncWorkspace('workspace-1').catch(() => undefined);
+    expect(catalog.map(({ url }) => url)).toEqual([
+      ...(first instanceof Error ? [] : ['https://t.me/+own']),
+      'https://t.me/+other',
+    ]);
+  });
+
+  it('discovers links through a connected publishing account', async () => {
+    const { service, access, mtproto } = setup([channel('channel-a')], []);
+    access.connectedAccount.mockResolvedValue({ id: 'account-1', mtprotoPublishingEnabled: true });
+    const result = await service.syncWorkspace('workspace-1');
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+    expect(result.details).toMatchObject({ complete: 1, failed: 0 });
   });
 
   it('adds only links the catalog does not have, as Telegram reports them', async () => {
@@ -251,7 +292,6 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       'workspace-1',
       'channel-a',
       TelegramChannelDataType.INVITE_LINKS,
-      { excludePublishingAccounts: true },
     );
     expect(access.connectedAccount).toHaveBeenCalledWith(
       'workspace-1',
@@ -509,6 +549,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     const result = await service.syncWorkspace('workspace-1');
 
     expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+    expect(mtproto.getChannelInviteMembershipEvents).not.toHaveBeenCalled();
     expect(result.summary).toBe(
       'Checked invite links of 0/2 channels; 1 new links, 2 deferred by rate limit.',
     );

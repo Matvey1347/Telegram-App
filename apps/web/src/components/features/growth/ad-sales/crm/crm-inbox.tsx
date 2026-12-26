@@ -32,6 +32,7 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmConversationTitle, toChatConversation } from "./crm-chat-adapter";
 import { CrmInboxConversation } from "./crm-inbox-conversation";
 import { CrmInboxDetails } from "./crm-inbox-details";
+import { CrmInboxDetailsV2 } from "./v2/crm-inbox-details-v2";
 import { useCrmTagCreation } from "./crm-tag-creation";
 import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "./crm-tag-presentation";
 import { useInboxViewport } from "./use-inbox-viewport";
@@ -40,7 +41,7 @@ import { CrmSuccessNotice } from "./crm-success-notice";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { CRM_UNSORTED_STATUS, CrmInboxFoldersV2, crmInboxFolders } from "./v2/crm-inbox-folders-v2";
-import { CrmInboxHeaderV2 } from "./v2/crm-inbox-header-v2";
+import { CrmInboxHeaderV2, crmHeadIconButton } from "./v2/crm-inbox-header-v2";
 import { useHideOnScroll } from "./use-hide-on-scroll";
 import styles from "./crm-inbox.module.css";
 
@@ -184,6 +185,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       remove: canSendManual ? { label: t("crmInbox.swipe.delete"), onTrigger: () => setDeleteTarget({ id, title: crmConversationTitle(item) }) } : undefined,
     };
   };
+  const Details = v2 ? CrmInboxDetailsV2 : CrmInboxDetails;
   const validDetail = detail.data && (!peerId || detail.data.telegramCrmPeerId === peerId);
   const preview = previewId && previewTitle ? <CrmInboxPreview conversationId={previewId} title={previewTitle}
     onClose={() => setPreviewId(null)} onOpen={() => { setPreviewId(null); if (previewId === conversationId) closeDetails(); else select(previewId); }} /> : null;
@@ -234,7 +236,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     <ChatShell selected={Boolean(conversationId)} list={<div className={styles.listLayout}>
       <div className={v2 ? styles.v2List : styles.listContent}>
       {v2 ? <>
-        <CrmInboxHeaderV2 selecting={selection.active} onToggleSelect={selection.active ? selection.exit : selection.enter} saved={<CrmSavedMessages />}
+        <CrmInboxHeaderV2 selecting={selection.active} onToggleSelect={selection.active ? selection.exit : selection.enter} saved={<CrmSavedMessages className={crmHeadIconButton} />}
           search={search} onSearch={setSearch} collapsed={head.hidden && !search}
           archived={archived} archivedCount={facets.data?.archived} onArchived={toggleArchived}
           unread={unread} unreadCount={facets.data?.unread} onUnread={() => { setArchived(false); setUnread((active) => !active); }}
@@ -285,10 +287,10 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       </div>
     </div>} thread={conversationId ? <CrmInboxConversation key={conversationId} conversationId={conversationId} peerId={peerId} detailsOpen={detailsOpen}
       canSendManual={canSendManual} displayName={selectedItem ? crmConversationTitle(selectedItem) : undefined} photoUrl={selectedItem?.peer.photoUrl} onBack={back} onOpenDetails={openDetails} /> : <div className="m-auto p-6 text-center"><Inbox size={36} className="mx-auto mb-4 text-neutral-600" /><h2 className="text-lg font-medium text-neutral-200">{v2 ? t("crmInbox.empty.title") : "Your conversations, in one place"}</h2><p className="mt-2 text-sm text-neutral-500">{v2 ? t("crmInbox.empty.hint") : "Choose a conversation to read or reply."}</p></div>}
-      details={detailsOpen ? <ChatDetailsPanel hideTitle title={selectedItem ? crmConversationTitle(selectedItem) : "Client details"} onClose={closeDetails}>
-        {validDetail ? <CrmInboxDetails key={detail.data!.id} conversation={detail.data!} canManage={canManage} canEditOwn={canEditOwn} currentMemberId={currentMemberId} canViewSales={canViewSales} /> : detail.error
-          ? <ErrorState text="Не удалось загрузить данные клиента." onRetry={() => void detail.refetch()} />
-          : <p className="text-sm text-neutral-400">Загружаем данные клиента…</p>}
+      details={detailsOpen ? <ChatDetailsPanel hideTitle floatingClose={v2} closeLabel={v2 ? t("crmDetails.close") : undefined} title={selectedItem ? crmConversationTitle(selectedItem) : v2 ? t("crmDetails.title") : "Client details"} onClose={closeDetails}>
+        {validDetail ? <Details key={detail.data!.id} conversation={detail.data!} item={selectedItem} canManage={canManage} canEditOwn={canEditOwn} currentMemberId={currentMemberId} canViewSales={canViewSales} /> : detail.error
+          ? <ErrorState text={v2 ? t("crmDetails.loadFailed") : "Не удалось загрузить данные клиента."} onRetry={() => void detail.refetch()} />
+          : <p className="text-sm text-neutral-400">{v2 ? t("crmDetails.loading") : "Загружаем данные клиента…"}</p>}
         {preview}
       </ChatDetailsPanel> : undefined} />
     {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canEditMenu} initialSubmenu={menu.submenu}
