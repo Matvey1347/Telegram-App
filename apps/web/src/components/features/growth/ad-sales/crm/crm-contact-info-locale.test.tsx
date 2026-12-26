@@ -130,3 +130,18 @@ it("translates the linked candidate risk level", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Источники AI-поиска и подготовленные предложения" }));
   expect(await screen.findByText("Высокий риск")).toBeVisible();
 });
+
+it("keeps the photo-less avatar from overlapping its caption on narrow screens", async () => {
+  openContact(contact);
+  const avatar = await screen.findByRole("button", { name: "Аватар контакта" });
+  const row = avatar.parentElement!;
+  expect(row).toHaveClass("min-w-0", "flex-wrap");
+  expect(avatar).toHaveClass("shrink-0");
+  expect(screen.getByText("Свой аватар контакта")).toHaveClass("min-w-0", "break-words");
+});
+
+it("lets the acquisition sources button take the full width on narrow screens", async () => {
+  openContact(contact);
+  const button = await screen.findByRole("button", { name: "Источники AI-поиска и подготовленные предложения" });
+  expect(button).toHaveClass("w-full", "sm:w-auto");
+});

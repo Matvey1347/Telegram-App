@@ -527,7 +527,7 @@ it('recovers a channel without any source before scheduled selection, without op
 
 it('counts channels with a failed section and warns about each without its links', async () => {
   const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-  const failedStep = { step: 'invite_links', status: 'failed', message: 'No reader for https://t.me/+secret and t.me/joinchat/x session=private-value' };
+  const failedStep = { step: 'invite_links', status: 'failed', message: 'No reader for https://t.me/+secret and t.me/joinchat/x session=private-value password="two private words" {"session":"a\\"b private"}' };
   const partialStep = { step: 'invite_links', status: 'partial', message: 'Invite-link visibility is partial' };
   const syncNow = jest.fn()
     .mockResolvedValueOnce({ status: 'partial', steps: [{ step: 'posts', status: 'success' }, failedStep] })
@@ -547,7 +547,7 @@ it('counts channels with a failed section and warns about each without its links
   expect(result).toMatchObject({ successful: 0, failed: 2, channelsWithErrors: 1 });
   const lines = warn.mock.calls.map(([line]) => String(line));
   expect(lines).toEqual([
-    'Channel sync incomplete for channel=c1, links not read=7: invite_links: No reader for [link] and [link] session=[REDACTED]',
+    'Channel sync incomplete for channel=c1, links not read=7: invite_links: No reader for [link] and [link] session=[REDACTED] password=[REDACTED] {"session":"[REDACTED]"}',
     'Channel sync incomplete for channel=c2, links not read=unknown: invite_links: Invite-link visibility is partial',
   ]);
   expect(count).toHaveBeenCalledWith({ where: {
