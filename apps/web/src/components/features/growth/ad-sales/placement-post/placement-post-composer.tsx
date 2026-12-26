@@ -19,6 +19,11 @@ export type PlacementManagedPostDraft = {
   imageUrls: string[];
   mediaItems?: TelegramPostMediaItem[];
   buttonRows: TelegramPostButtonRows;
+  /**
+   * A new address was asked for `link` and is not in the post yet: typed but not accepted, or to be created for a channel.
+   * It is a part of the post, so only an answer or another post ends it. The v2 sale window sets it; it is never sent.
+   */
+  openLink?: { link: string; typed?: string; channelId?: string };
 };
 
 const postEditorCopy = (t: DealText) => ({

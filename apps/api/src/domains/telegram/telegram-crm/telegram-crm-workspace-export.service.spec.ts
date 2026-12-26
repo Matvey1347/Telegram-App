@@ -142,6 +142,9 @@ describe('TelegramCrmWorkspaceExportService', () => {
         placements: [
           {
             id: 'ad-placement',
+            product: { workspaceId, name: '1/48' },
+            topDurationMinutesSnapshot: 120,
+            feedDurationHoursSnapshot: 48,
             network: {
               workspaceId: 'other-workspace',
               name: 'Restricted data',
@@ -189,7 +192,9 @@ describe('TelegramCrmWorkspaceExportService', () => {
     expect(records.find(({ type }) => type === 'deal')).toMatchObject({
       id: 'billable-deal',
       advertiserId: contactId,
-      placements: [{ id: 'ad-placement', network: null }],
+      placements: [
+        { id: 'ad-placement', network: null, product: { name: '2/48' } },
+      ],
       payments: [{ status: 'VOIDED' }, { amount: '18.37', currency: 'EUR' }],
       purchaseEvidence: { confirmed: true, firstPaidAt: sentAt.toISOString() },
     });

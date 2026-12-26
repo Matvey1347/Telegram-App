@@ -497,8 +497,11 @@ export function createTelegramAdSalesApi({
       accountId: string;
       currency: string;
       paidAt: string;
-      unitPrice: number;
-      sales: { saleId: string; count: number }[];
+      advertiserId?: string;
+      /** Either a price and a count of every deal, or one amount for all of them; `amount` and `paidAmount` are what the user saw. */
+      unitPrice?: number;
+      totalAmount?: number;
+      sales: { saleId: string; count?: number; unitPrice?: number; amount?: number; paidAmount?: number }[];
     }) =>
       (await api.post("/telegram-ad-sales/pay-leads", payload)).data,
     createPayment: async (
@@ -640,11 +643,13 @@ export function createTelegramAdSalesApi({
       saleId: string,
       placementId: string,
       payload?: Record<string, unknown>,
+      silent = false,
     ) =>
       (
         await api.post(
           `/telegram-ad-sales/${saleId}/placements/${placementId}/cancel`,
           payload ?? {},
+          silent ? silentFeedbackConfig : undefined,
         )
       ).data,
     cancelSalePublications: async (

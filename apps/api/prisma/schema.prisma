@@ -1175,6 +1175,7 @@ model Workspace {
   adCampaigns                            AdCampaign[]
   mutualPromotionFolders                 MutualPromotionFolder[]
   crossPromotionPlans                    CrossPromotionPlan[]
+  crossPromotionPendingPlacements        CrossPromotionPendingPlacement[]
   mutualPromotionParticipants            MutualPromotionFolderParticipant[]
   mutualPromotionPosts                   MutualPromotionFolderPost[]
   mutualPromotionDeliveries              MutualPromotionPostDelivery[]
@@ -1808,8 +1809,8 @@ model TelegramChannel {
   isActive                     Boolean                        @default(true)
   /// Lifecycle state for channels retained for historical reporting.
   archivedAt                   DateTime?
-  /// Keeps sandbox/test channels out of the production channel catalog without archiving them.
-  /// Retired: no code reads or writes this flag (task 165); kept until a later drop-column migration.
+  /// A sandbox channel nobody sells places in. Read only by the free-slot board of the v2 "Today"
+  /// (task 9821); every other screen shows the channel as usual (task 165). No screen writes it.
   isTest                       Boolean                        @default(false)
   /// Controls automatic analytics/background synchronization only. Manual operations remain available.
   autoSyncEnabled              Boolean                        @default(true)
@@ -2921,6 +2922,8 @@ model TelegramAdSalePlacement {
   isPermanentSnapshot        Boolean                   @default(false)
   manualPriceReason          String?
   managedPostId              String?
+  /// The leads creative its post was copied from.
+  promoId                    String?
   /// The client's link this placement advertises (leads deals).
   advertiserLinkId           String?
   attachmentIdempotencyKey   String?
@@ -2949,6 +2952,7 @@ model TelegramAdSalePlacement {
   pricingSnapshot      TelegramAdPriceSnapshot?                @relation("TelegramAdPlacementPricingSnapshot", fields: [pricingSnapshotId], references: [id], onDelete: SetNull)
   managedPost          TelegramManagedPost?                    @relation("TelegramAdPlacementManagedPost", fields: [managedPostId], references: [id], onDelete: SetNull)
   telegramPost         TelegramPost?                           @relation("TelegramAdPlacementTelegramPost", fields: [telegramPostId], references: [id], onDelete: SetNull)
+  promo                Promo?                                  @relation("PlacementPromo", fields: [promoId], references: [id], onDelete: SetNull)
   advertiserLink       TelegramAdvertiserLink?                 @relation(fields: [advertiserLinkId], references: [id], onDelete: SetNull)
   paymentAllocations   TelegramAdSalePaymentAllocation[]
   advertiserActivities TelegramAdvertiserActivity[]
@@ -2964,6 +2968,7 @@ model TelegramAdSalePlacement {
   @@index([workspaceId, telegramChannelId, scheduledAt], map: "TelegramAdSalePlacement_calendar_idx")
   @@index([managedPostId])
   @@index([advertiserLinkId])
+  @@index([promoId])
   @@index([telegramAdSaleId])
   @@index([status, scheduledAt])
   @@index([workspaceId, status, scheduledAt])
@@ -3678,6 +3683,9 @@ model Promo {
   createdByUserId     String?
   /// The CRM client a client promo is made for. Optional.
   advertiserId        String?
+  /// A «Заливы» creative: sold in leads deals, by type or to its pinned client.
+  isLeads             Boolean     @default(false)
+  leadTypes           String[]    @default([])
 
   workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   telegramChannel   TelegramChannel?    @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
@@ -3686,6 +3694,7 @@ model Promo {
   icon              Icon?               @relation(fields: [iconId], references: [id], onDelete: SetNull)
   assignedMember    WorkspaceMember?    @relation("PromoAssignedMember", fields: [assignedMemberId], references: [id], onDelete: SetNull)
   createdByUser     User?               @relation("PromoCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  salePlacements    TelegramAdSalePlacement[] @relation("PlacementPromo")
 
   primaryAdCampaigns AdCampaign[]      @relation("AdCampaignPrimaryPromo")
   campaignLinks      AdCampaignPromo[]
@@ -4430,6 +4439,7 @@ model CrossPromotionPlan {
   workspace  Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   advertiser TelegramAdvertiser? @relation(fields: [advertiserId], references: [id], onDelete: SetNull)
   holds      CrossPromotionPlanHold[]
+  pendingPlacements CrossPromotionPendingPlacement[]
   placementObservations AdPlacementObservation[]
 
   @@index([workspaceId, kind, scheduledAt], map: "CrossPromotionPlan_workspace_kind_date_idx")
@@ -4453,6 +4463,38 @@ model CrossPromotionPlanHold {
   plan CrossPromotionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
 
   @@index([planId])
+}
+
+enum CrossPromotionPendingSide {
+  MINE
+  PARTNER
+}
+
+/// A publication agreed with the partner whose post is added later. It never
+/// enters the publication queue and holds no slot. Open while neither
+/// `resolvedAt` (its post was added; the publication carries this id) nor
+/// `dismissedAt` (no longer needed) is set.
+model CrossPromotionPendingPlacement {
+  id               String                    @id @default(cuid())
+  workspaceId      String
+  planId           String
+  /// The id the form gave it: a repeated save does not add it twice.
+  clientId         String
+  side             CrossPromotionPendingSide
+  placements       Json                      @default("[]")
+  /// My channel the partner advertises, when it is known already.
+  targetChannelId  String?
+  /// Posts created for it before the plan recorded them (a stopped process).
+  placementPostIds Json                      @default("[]")
+  resolvedAt       DateTime?
+  dismissedAt      DateTime?
+  createdAt        DateTime                  @default(now())
+
+  /// NoAction: whoever deletes a plan says what becomes of these first.
+  plan      CrossPromotionPlan @relation(fields: [planId], references: [id], onDelete: NoAction)
+  workspace Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, clientId])
 }
 
 model MutualPromotionFolderParticipant {

@@ -9,6 +9,7 @@ import type { ChannelView } from "./channel-windows-v2";
 import styles from "./channels-v2.module.css";
 import { ConfirmDeleteV2 } from "./confirm-delete-v2";
 import { useChannelText } from "./use-channel-text";
+import { channelName } from "@/lib/channel-name";
 
 /** What may be done with a channel; a left out handler hides its action (no permission), and without `canEdit` there are no settings. */
 export type ChannelActions = Omit<TelegramChannelCatalogCardProps, "channel"> & { canEdit?: boolean };
@@ -22,7 +23,7 @@ export function ChannelMenuV2({ channel, onOpen, canEdit, onDelete }: { channel:
   const item = styles.item;
   return (
     <>
-      <CardActionsMenu keyboard label={say("channelsV2.actionsFor", { title: channel.title })} triggerClassName={styles.dots}>
+      <CardActionsMenu keyboard label={say("channelsV2.actionsFor", { title: channelName(channel.title) })} triggerClassName={styles.dots}>
         <CardMenuAction className={item} label={say("channelsV2.statistics")} icon={<ChartNoAxesCombined size={17} />} onClick={() => onOpen(channel, "stats")} />
         <CardMenuAction className={item} label={say("channelsV2.trafficSources")} icon={<Waypoints size={17} />} onClick={() => onOpen(channel, "sources")} />
         {canEdit ? <CardMenuAction className={item} label={say("channelsV2.channelSettings")} icon={<Settings size={17} />} onClick={() => onOpen(channel, "settings")} /> : null}
@@ -30,7 +31,7 @@ export function ChannelMenuV2({ channel, onOpen, canEdit, onDelete }: { channel:
         {onDelete ? <CardMenuAction danger className={item} label={say("channelsV2.deleteChannel")} icon={<Trash2 size={17} />} onClick={() => setDeleting(true)} /> : null}
       </CardActionsMenu>
       {deleting && onDelete ? (
-        <ConfirmDeleteV2 title={t(`Удалить канал «${channel.title}»?`, `Delete the channel “${channel.title}”?`)}
+        <ConfirmDeleteV2 title={t(`Удалить канал «${channelName(channel.title)}»?`, `Delete the channel “${channelName(channel.title)}”?`)}
           note={t("Вместе с ним удалятся его кампании, промо, пригласительные ссылки и статистика.", "Its campaigns, promos, invite links and stats are deleted with it.")}
           text={text} onKeep={() => setDeleting(false)} onDelete={() => onDelete(channel)} />
       ) : null}
