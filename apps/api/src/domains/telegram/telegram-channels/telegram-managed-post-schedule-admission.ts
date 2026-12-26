@@ -22,12 +22,20 @@ import {
 import {
   claimContentPublicationSlot,
   claimProtectedPublicationSlot,
+  ScheduleRefusedError,
 } from './telegram-managed-post-publication-slot';
 
 export type AutopilotBotSchedule = {
   publicationSlotId?: string;
   expectedUpdatedAt?: Date;
   exactSlot?: boolean;
+  /** The scheduled post whose exact time this draft takes over. */
+  replaces?: {
+    /** Last step before the transaction: takes the old post out of Telegram. */
+    cancel(source: { sourceId: string }): Promise<unknown>;
+    /** Returns the old post to drafts in the transaction that schedules this one. */
+    toDraft(tx: Prisma.TransactionClient): Promise<unknown>;
+  };
 };
 
 const contentFields = {
@@ -67,17 +75,22 @@ export function managedPostScheduleAdmissionHttpError(
   error: unknown,
   preflight = false,
 ) {
+  // A post changed by someone else is a refusal: nothing marks it FAILED.
+  const changed = (message: string) =>
+    new ScheduleRefusedError({
+      code: 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
+      message,
+    });
   if (error instanceof ManagedPostScheduleAdmissionError)
-    return telegramPostsBadRequest(error.code, error.message);
+    return error.code === 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING'
+      ? changed(error.message)
+      : telegramPostsBadRequest(error.code, error.message);
   if (
     preflight &&
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2025'
   )
-    return telegramPostsBadRequest(
-      'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
-      changedScheduleMessage,
-    );
+    return changed(changedScheduleMessage);
   return null;
 }
 
@@ -325,6 +338,8 @@ export async function releaseManagedPostSchedule(
 export type ManualScheduleCommit = {
   publicationSlotId: string | null;
   slotKind?: TelegramPublicationSlotKind;
+  /** The `updatedAt` of the draft a person looked at; its instant must be free. */
+  reviewedUpdatedAt?: Date;
 };
 
 async function claimRequestedSlot(
@@ -334,12 +349,13 @@ async function claimRequestedSlot(
   manualSchedule?: ManualScheduleCommit,
 ) {
   // Bulk moves and repair callers can carry a historical slot assignment.
-  if (!manualSchedule?.publicationSlotId) return;
+  if (!manualSchedule?.publicationSlotId && !manualSchedule?.reviewedUpdatedAt)
+    return;
   const occurrence = {
     workspaceId: post.workspaceId,
     channelId: post.telegramChannelId,
     postId: post.id,
-    publicationSlotId: manualSchedule.publicationSlotId,
+    publicationSlotId: manualSchedule.publicationSlotId ?? '',
     scheduledAt,
   };
   const organic = await tx.telegramManagedPost.findUnique({
@@ -415,15 +431,20 @@ export async function persistLocalManagedPostSchedule(
   recordRevision?: (tx: Prisma.TransactionClient) => Promise<unknown>,
   manualSchedule?: ManualScheduleCommit,
 ) {
+  await autopilotBotSchedule?.replaces?.cancel(source);
   return prisma
     .$transaction(async (tx) => {
-      if (autopilotBotSchedule?.publicationSlotId) {
+      await autopilotBotSchedule?.replaces?.toDraft(tx);
+      if (
+        autopilotBotSchedule?.publicationSlotId ||
+        autopilotBotSchedule?.replaces
+      ) {
         await claimContentPublicationSlot(tx, {
           workspaceId: post.workspaceId,
           channelId: post.telegramChannelId,
           postId: post.id,
           scheduledAt: scheduleAt,
-          publicationSlotId: autopilotBotSchedule.publicationSlotId,
+          publicationSlotId: autopilotBotSchedule.publicationSlotId ?? '',
           exactSlot: autopilotBotSchedule.exactSlot,
         });
       } else if (!autopilotBotSchedule) {
@@ -454,6 +475,11 @@ export async function persistLocalManagedPostSchedule(
             ...(autopilotBotSchedule.exactSlot && exactBotScheduleDraftWhere()),
             updatedAt: autopilotBotSchedule.expectedUpdatedAt ?? post.updatedAt,
             deliveryClaimOwner: null,
+          }),
+          // Placed from a preview: an edit since the read refuses the write.
+          ...(manualSchedule?.reviewedUpdatedAt && {
+            updatedAt: post.updatedAt,
+            status: TelegramManagedPostStatus.DRAFT,
           }),
           id: post.id,
         },
@@ -491,7 +517,7 @@ export async function persistLocalManagedPostSchedule(
       throw (
         managedPostScheduleAdmissionHttpError(
           error,
-          Boolean(autopilotBotSchedule),
+          Boolean(autopilotBotSchedule || manualSchedule?.reviewedUpdatedAt),
         ) ?? error
       );
     });

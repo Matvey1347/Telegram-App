@@ -49,6 +49,11 @@ async function writeHere(user: UserEvent) {
       onSubmit={vi.fn()} onSaveDraft={vi.fn()} onClose={vi.fn()} onKind={vi.fn()} />
   </QueryClientProvider>);
   await user.click(await screen.findByRole("button", { name: /Repeat the last promotion/ }));
+  await openPost(user, 1);
+}
+/** Opens the post of the numbered row: its editor is the last one shown. */
+async function openPost(user: UserEvent, row: number) {
+  await user.click(within(screen.getByRole("region", { name: `Publication ${row}` })).getByRole("button", { name: /^(Add the post|The partner post)/ }));
   await user.click(screen.getByRole("radio", { name: /Write here/ }));
 }
 const days = () => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button");
@@ -71,9 +76,8 @@ it("drops an upload whose publication was removed instead of writing it over the
   const first = days().find((day) => day.getAttribute("aria-pressed") === "true")!.textContent!;
   const uploaded = editor.changes.at(-1)!;
   await user.click(days()[2]);
-  await user.click(screen.getByRole("button", { name: "Another post: One more post 1" }));
+  await openPost(user, 2);
   act(() => editor.changes.at(-1)!(written("Second")));
-  await user.click(screen.getByRole("button", { name: "Done" }));
   await user.click(days().find((day) => day.textContent === first)!);
   expect(editor.drafts.at(-1)!.text).toBe("Second");
   act(() => uploaded(written("First picture")));
@@ -86,15 +90,17 @@ it("does not give a removed publication's picture to a repeat moved onto the sam
   const first = days().find((day) => day.getAttribute("aria-pressed") === "true")!.textContent!;
   const uploaded = editor.changes.at(-1)!;
   await user.click(days()[2]);
-  await user.click(screen.getByRole("button", { name: "Another post: One more post 1" }));
+  await openPost(user, 2);
   act(() => editor.changes.at(-1)!(written("Second")));
-  await user.click(screen.getByRole("button", { name: "Done" }));
   // The repeat moves onto the day of the main publication, picked in the calendar as a person would.
   const day = first.match(/\d+/)![0];
-  await user.click(screen.getByRole("button", { name: "Select Date: One more post 1" }));
+  await user.click(within(screen.getByRole("region", { name: "Publication 2" })).getByRole("button", { name: /^Publication 2/ }));
+  await user.click(screen.getByRole("button", { name: "Select Date: Publication 2" }));
   await user.click(screen.getByRole("button", { name: day }));
-  expect((screen.getByLabelText("Date: One more post 1") as HTMLInputElement).value).toMatch(new RegExp(`-${day.padStart(2, "0")}$`));
-  await user.click(days().find((chip) => chip.textContent === first)!);
+  expect((screen.getAllByLabelText(/^Date: Publication/)[0] as HTMLInputElement).value).toMatch(new RegExp(`-${day.padStart(2, "0")}$`));
+  await user.click(within(screen.getByRole("region", { name: "Publication 1" })).getByRole("button", { name: /^Publication 1/ }));
+  await user.click(screen.getByRole("button", { name: "Remove: Publication 1" }));
+  await openPost(user, 1);
   expect(editor.drafts.at(-1)!.text).toBe("Second");
   act(() => uploaded(written("First picture")));
   expect(editor.drafts.at(-1)!.text).toBe("Second");

@@ -637,13 +637,15 @@ export function createTelegramChannelsApi({
         stage: string;
         message?: string;
       }>,
+      /** The draft a person looked at: refused if it changed or the time is taken. */
+      reviewedDraftUpdatedAt?: string,
     ) =>
       streamProgressAction<
         TelegramManagedPost,
         { stage: string; message?: string }
       >(
         `/telegram-channels/${channelId}/managed-posts/${postId}/schedule-stream`,
-        { scheduledAt, longTextMode, publicationSlotId },
+        { scheduledAt, longTextMode, publicationSlotId, reviewedDraftUpdatedAt },
         onProgress ?? (() => undefined),
       ),
     returnManagedPostToDraft: async (channelId: string, postId: string) =>

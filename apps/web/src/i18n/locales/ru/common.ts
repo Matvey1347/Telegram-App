@@ -1,9 +1,11 @@
 import workspaceSettings from "./workspace-settings";
 import workspaceRoles from "./workspace-roles";
 import channelWindows from "./channel-windows";
+import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
 import messageTemplates from "./message-templates";
+import publicationSchedules from "./publication-schedules";
 import en from "@/i18n/locales/en/common";
 import money from "./money";
 import agents from "./agents";
@@ -21,6 +23,7 @@ const common = {
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
   ...channelWindows,
+  ...botsV2,
   ...channelsV2,
   "adSale.belowReceived": "Сумма меньше уже полученного — сначала измените поступление.",
   "adSale.unpaidBalance": "Получено {received}, не оплачено {outstanding}",
@@ -199,6 +202,7 @@ const common = {
   ...moneyForms,
   ...crmClients,
   ...messageTemplates,
+  ...publicationSchedules,
   "crmSales.status.needsReply": "Требует ответа",
   "crmSales.status.waiting": "Ждём ответа клиента",
   "crmSales.status.followUpDue": "Пора связаться",
@@ -207,6 +211,7 @@ const common = {
   "crmSales.status.doNotContact": "Не связываться",
   "crmSales.status.vip": "VIP",
   "crmSales.status.vp": "ВП",
+  "crmSales.status.leads": "Заливы",
   "crmSales.status.humanReview": "Решение менеджера",
   "crmSales.status.none": "Нет активности продаж",
   "crmThread.historyRefreshFailed": "Не удалось обновить историю Telegram.",
@@ -656,6 +661,10 @@ const common = {
     "Этого ВП больше нет.",
   "telegramPosts.errors.crossPromotionPlanHeld":
     "Этот ВП сейчас изменяется. Повторите через минуту.",
+  "telegramPosts.errors.crossPromotionPendingClosed":
+    "Этот выход уже добавлен или снят. Обновите страницу, чтобы увидеть, что сейчас в ВП.",
+  "telegramPosts.errors.crossPromotionPendingNotFound":
+    "Этого выхода больше нет в ВП. Обновите страницу и проверьте список выходов.",
   "telegramPosts.errors.crossPromotionRemovalUnconfirmed":
     "Не удалось подтвердить удаление в Telegram. ВП сохранён, повторите попытку.",
   "telegramPosts.errors.crossPromotionPlanCancelled":
