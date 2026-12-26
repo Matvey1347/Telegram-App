@@ -37,6 +37,9 @@ describe('TelegramAdSalesSaleReadService', () => {
       lostReason: null,
       nextActionAt: null,
       settlementCurrency: 'USD',
+      dealKind: 'LEADS',
+      leadUnitPrice: decimal('0.5'),
+      leadCount: 2,
       reservedUntil: null,
       // A legacy free deal later received a real payment.
       financeSkipped: true,
@@ -129,7 +132,12 @@ describe('TelegramAdSalesSaleReadService', () => {
     };
     const findSales = jest.fn((query: SaleListQuery) => {
       listQuery = query;
-      return Promise.resolve([sale]);
+      // Like the database: only the selected columns come back.
+      return Promise.resolve([
+        Object.fromEntries(
+          Object.entries(sale).filter(([column]) => query.select[column]),
+        ),
+      ]);
     });
     const prisma = {
       telegramAdvertiser: { findFirst: jest.fn() },
@@ -189,10 +197,13 @@ describe('TelegramAdSalesSaleReadService', () => {
     expect(result.items[0]).toEqual(
       expect.objectContaining({
         placementsCount: 1,
+        dealKind: 'LEADS',
+        leadUnitPrice: '0.5',
+        leadCount: 2,
         totalAgreedAmount: '100',
         totalPaidAmount: '40',
-        outstandingAmount: '0',
-        paymentStatus: 'PAID',
+        outstandingAmount: '60',
+        paymentStatus: 'PARTIALLY_PAID',
         paymentSummary: { amount: '40', currency: 'UAH' },
         financeSkipped: false,
         sellerMemberId: 'seller-1',

@@ -12,7 +12,6 @@ export type DashboardTodo =
       partlyPaid: boolean;
       at: string | null;
     }
-  | { kind: "AD_WITHOUT_POST"; saleId: string; title: string; places: { channel: string; at: string }[] }
   /** `at` is null while the draft has no date yet. */
   | { kind: "VP_WITHOUT_POST"; id: string; folder: boolean; title: string; at: string | null }
   /** Sent to the System Bot, no channel chosen there yet. */

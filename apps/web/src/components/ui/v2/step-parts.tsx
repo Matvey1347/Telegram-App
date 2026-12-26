@@ -7,6 +7,7 @@ import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/te
 
 /** The id of the message why this question is not answered yet; null until "Next" has refused the answer. */
 export const StepRefusal = createContext<string | null>(null);
+export const StepRefusalAttempt = createContext(0);
 
 /** Bordered box whose label stands in the line of the border. `plain` is for controls that are buttons (Select, dates):
  *  they carry the label in their own `aria-label`. The border is a `fieldset`, so its gap needs no background colour.
@@ -39,7 +40,8 @@ export function StepGroup({ title, hint, children }: { title?: string; hint?: Re
 /** Hidden settings; the controls stay mounted, so their defaults work before the first opening. A refused answer opens them. */
 export function StepFold({ title, invalid, children }: { title: ReactNode; invalid?: boolean; children: ReactNode }) {
   const foldRef = useRef<HTMLDetailsElement>(null), refused = Boolean(useContext(StepRefusal) && invalid);
-  useEffect(() => { if (refused && foldRef.current) foldRef.current.open = true; }, [refused]);
+  const attempt = useContext(StepRefusalAttempt);
+  useEffect(() => { if (refused && foldRef.current) foldRef.current.open = true; }, [refused, attempt]);
   return <details ref={foldRef} className="nx-fold"><summary><span className="min-w-0 wrap-anywhere">{title}</span><ChevronDown size={18} aria-hidden /></summary>
     <div className="pb-3">{children}</div>
   </details>;
@@ -48,7 +50,7 @@ export function StepFold({ title, invalid, children }: { title: ReactNode; inval
 export function StepAvatar({ name, url, channel, size = "md" }: { name: string; url?: string | null; channel?: boolean; size?: "sm" | "md" }) {
   let hue = 0;
   for (const char of name) hue = (hue * 31 + char.charCodeAt(0)) % 360;
-  return <span className={`shrink-0 ${size === "md" ? "[&>div]:size-10" : ""} ${channel && !url ? size === "md" ? "[&>div]:rounded-xl" : "[&>div]:rounded-lg" : ""}`}>
+  return <span className={`shrink-0 ${size === "md" ? "[&>div]:size-10" : ""}`}>
     <TelegramEntityAvatar imageUrl={url} size={size} kind={channel ? "channel" : "person"} alt=""
     fallback={<span className="grid size-full place-items-center text-sm font-[660]"
       style={channel ? { background: `hsl(${hue} 45% 32%)`, color: "#fff" } : { background: `hsl(${hue} 60% 88%)`, color: `hsl(${hue} 60% 28%)` }}>
@@ -85,10 +87,11 @@ export function StepChoice<T extends string>({ label, value, options, onChange }
   </div>;
 }
 
-export function StepSwitch({ label, caption, checked, onChange }:
-  { label: string; caption?: string; checked: boolean; onChange: (checked: boolean) => void }) {
+export function StepSwitch({ label, caption, Icon, checked, onChange }:
+  { label: string; caption?: string; Icon?: LucideIcon; checked: boolean; onChange: (checked: boolean) => void }) {
   return <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
     className="nx-line flex min-h-13 w-full items-center gap-3 border-b border-neutral-800 py-2 text-left text-[15px] last:border-0">
+    {Icon && <StepIcon Icon={Icon} tone={checked ? "green" : "plain"} />}
     <span className="min-w-0 flex-1">{label}{caption && <span className="block text-[13px] text-neutral-500">{caption}</span>}</span>
     <span aria-hidden className="nx-mark" data-mark="switch" data-on={checked || undefined} />
   </button>;

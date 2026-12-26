@@ -1,4 +1,5 @@
 import { managedPostDeliveryEligibility } from '../../telegram/telegram-channels/managed-post-delivery-eligibility';
+import { interruptedReplacementWhere } from '../../telegram/telegram-channels/telegram-managed-post-replacement-recovery';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   AD_DELETION_RETRY_MS,
@@ -228,7 +229,7 @@ export class DueTaskSchedule {
       scheduleMode: 'LOCAL',
       AND: [managedPostDeliveryEligibility(new Date())],
     };
-    const [scheduled, publishing, retry] = await Promise.all([
+    const [scheduled, publishing, retry, replacement] = await Promise.all([
       db.telegramManagedPost.findFirst({
         where: {
           ...ownership,
@@ -258,11 +259,17 @@ export class DueTaskSchedule {
         orderBy: { deliveryNextAttemptAt: 'asc' },
         select: { deliveryNextAttemptAt: true },
       }),
+      db.telegramManagedPost.findFirst({
+        where: interruptedReplacementWhere,
+        orderBy: { deliveryNextAttemptAt: 'asc' },
+        select: { deliveryNextAttemptAt: true },
+      }),
     ]);
     return earliest([
       scheduled?.scheduledAt,
       publishing?.deliveryClaimExpiresAt,
       retry?.deliveryNextAttemptAt,
+      replacement?.deliveryNextAttemptAt,
     ]);
   }
 

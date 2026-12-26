@@ -1,8 +1,13 @@
-import type { AxiosInstance } from "axios";
+import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type {
   TelegramAdCrmAdvertiserListItem,
   TelegramAdvertiser,
   TelegramAdvertiserLeadPrice,
+  TelegramAdvertiserChannel,
+  TelegramAdvertiserChannelInput,
+  TelegramPlacementChannelOption,
+  TelegramAdvertiserLink,
+  TelegramAdvertiserLinkInput,
   TelegramAdvertiserActivity,
   TelegramAdvertiserContact,
   TelegramAdvertiserTask,
@@ -13,12 +18,15 @@ import type {
 } from "@telegram-system/shared";
 import type { PaginatedResponse, PaginationParams } from "../../api-types";
 
+const advertiserChannels = (id: string) => `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/channels`;
+
 export function createTelegramAdCrmApi(
   api: AxiosInstance,
   getPaginated: <T>(
     path: string,
     params?: Record<string, unknown>,
   ) => Promise<PaginatedResponse<T>>,
+  silentFeedbackConfig?: AxiosRequestConfig,
 ) {
   return {
     listCrmAdvertisers: async (
@@ -96,6 +104,62 @@ export function createTelegramAdCrmApi(
           `/telegram-ad-sales/advertisers/${id}/restore`,
         )
       ).data,
+    listAdvertiserLinks: async (id: string, archived = false) =>
+      (
+        await api.get<TelegramAdvertiserLink[]>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links`,
+          { params: archived ? { archived } : undefined },
+        )
+      ).data,
+    createAdvertiserLink: async (id: string, payload: TelegramAdvertiserLinkInput) =>
+      (
+        await api.post<TelegramAdvertiserLink>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links`,
+          payload,
+        )
+      ).data,
+    updateAdvertiserLink: async (
+      id: string,
+      linkId: string,
+      payload: Partial<TelegramAdvertiserLinkInput>,
+    ) =>
+      (
+        await api.patch<TelegramAdvertiserLink>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}`,
+          payload,
+        )
+      ).data,
+    archiveAdvertiserLink: async (id: string, linkId: string) =>
+      (
+        await api.post<TelegramAdvertiserLink>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}/archive`,
+        )
+      ).data,
+    restoreAdvertiserLink: async (id: string, linkId: string) =>
+      (
+        await api.post<TelegramAdvertiserLink>(
+          `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}/restore`,
+        )
+      ).data,
+    listAdvertiserChannels: async (id: string, archived = false) =>
+      (
+        await api.get<TelegramAdvertiserChannel[]>(advertiserChannels(id), {
+          params: archived ? { archived } : undefined,
+        })
+      ).data,
+    // "Name the channel" is a step of the form, which shows every refusal itself.
+    createAdvertiserChannel: async (id: string, payload: TelegramAdvertiserChannelInput) =>
+      (await api.post<TelegramAdvertiserChannel>(advertiserChannels(id), payload, silentFeedbackConfig)).data,
+    renameAdvertiserChannel: async (id: string, channelId: string, title: string) =>
+      (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}`, { title })).data,
+    listAdvertiserChannelOptions: async (id: string) =>
+      (await api.get<TelegramPlacementChannelOption[]>(`${advertiserChannels(id)}/options`)).data,
+    chooseAdvertiserChannel: async (id: string, channelId: string, placementChannelId: string | null) =>
+      (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/telegram-channel`, { placementChannelId }, silentFeedbackConfig)).data,
+    archiveAdvertiserChannel: async (id: string, channelId: string) =>
+      (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/archive`)).data,
+    restoreAdvertiserChannel: async (id: string, channelId: string) =>
+      (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/restore`)).data,
     addAdvertiserContact: async (
       id: string,
       payload: Record<string, unknown>,

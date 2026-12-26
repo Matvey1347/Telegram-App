@@ -52,6 +52,8 @@ export type StreamErrorEvent = {
   /** English compatibility fallback. Consumers should resolve `code` first. */
   message?: string;
   correlationId?: string;
+  /** HTTP status of the underlying error, when the streaming server provides it. */
+  status?: number;
 };
 
 export type TelegramChannelSyncProgressPhase =

@@ -4,6 +4,7 @@ import {
   IsArray,
   IsDateString,
   IsIn,
+  IsNumber,
   IsOptional,
   IsObject,
   IsString,
@@ -11,7 +12,11 @@ import {
   ValidateNested,
   Matches,
 } from 'class-validator';
-import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
+import type {
+  CrossPromotionPendingSide,
+  CrossPromotionPlacementPost,
+  TelegramSystemBotPostDraft,
+} from '@telegram-system/shared';
 
 export class CrossPromotionTargetDto {
   @IsString() telegramChannelId!: string;
@@ -40,6 +45,48 @@ export class CreateCrossPromotionPlanDto {
   @IsObject() publicationPost!: CrossPromotionPlacementPost;
   @IsDateString() scheduledAt!: string;
   @IsOptional() @IsDateString() trackingEndsAt?: string | null;
+}
+
+export class CrossPromotionSlotDto {
+  @IsString() telegramChannelId!: string;
+  @IsOptional() @IsString() telegramAdProductId?: string | null;
+  @IsDateString() scheduledAt!: string;
+  @IsOptional() @IsDateString() deleteAt?: string | null;
+  @IsOptional() @IsNumber() expectedViews?: number | null;
+}
+
+export class CrossPromotionPendingPlacementDto {
+  @IsString() @Matches(/\S/) @MaxLength(64) clientId!: string;
+  @IsIn(['MINE', 'PARTNER']) side!: CrossPromotionPendingSide;
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => CrossPromotionSlotDto)
+  placements!: CrossPromotionSlotDto[];
+  @IsOptional() @IsString() targetChannelId?: string | null;
+}
+
+/** Only the routes that save a plan before its job take pending publications. */
+export class ScheduleCrossPromotionPlanDto extends CreateCrossPromotionPlanDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => CrossPromotionPendingPlacementDto)
+  pendingPlacements?: CrossPromotionPendingPlacementDto[];
+}
+
+export class AddCrossPromotionPendingPublicationDto {
+  @IsObject() post!: TelegramSystemBotPostDraft;
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => CrossPromotionSlotDto)
+  placements!: CrossPromotionSlotDto[];
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CrossPromotionTargetDto)
+  target?: CrossPromotionTargetDto;
 }
 
 /** A database-backed cross-promotion form draft may be intentionally partial. */

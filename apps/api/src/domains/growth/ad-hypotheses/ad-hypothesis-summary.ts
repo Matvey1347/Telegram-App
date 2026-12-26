@@ -1,3 +1,4 @@
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 import {
   effectiveCampaignAttributedSubscribers,
   effectiveCampaignJoinedSubscribers,
@@ -66,6 +67,7 @@ function campaignPending(campaign: any) {
       requestedCount:
         nullableNumber(campaign.analytics?.requestedCount) ??
         campaign.requestedCount,
+      botRequests: campaign.botRequests,
     }),
   );
 }
@@ -81,6 +83,7 @@ export function campaignAttributed(campaign: any) {
       requestedCount:
         nullableNumber(campaign.analytics?.requestedCount) ??
         campaign.requestedCount,
+      botRequests: campaign.botRequests,
       newSubscribers: campaign.newSubscribers,
     }),
   );
@@ -233,9 +236,11 @@ export function campaignSummary(campaign: any, resultMoney?: AdCampaignResultMon
   const pendingSubscribers = campaignPending(campaign);
   const attributedSubscribers = campaignAttributed(campaign);
   const leftSubscribers = campaignLeft(campaign);
-  const cpa = attributedSubscribers > 0 ? spend / attributedSubscribers : null;
+  const countsUnavailable = Boolean(campaign.countsUnavailable);
+  const counted = attributedSubscribers > 0 && !countsUnavailable;
+  const cpa = counted ? spend / attributedSubscribers : null;
   const nativeCpa =
-    attributedSubscribers > 0 ? nativeSpend / attributedSubscribers : null;
+    counted ? nativeSpend / attributedSubscribers : null;
   const views = nullableNumber(campaign.sourcePostViews);
   const reactions = null;
   const engagementRate =
@@ -257,6 +262,7 @@ export function campaignSummary(campaign: any, resultMoney?: AdCampaignResultMon
     joinedSubscribers,
     pendingSubscribers,
     attributedSubscribers,
+    countsUnavailable,
     leftSubscribers,
     cpa,
     views,
@@ -363,12 +369,14 @@ export function aggregateSummary(
     campaignSummaries
       .filter((campaign) => campaign.cpa != null)
       .sort((a, b) => Number(b.cpa) - Number(a.cpa))[0] || null;
+  const counted = totalAttributedSubscribers > 0 &&
+    !campaignSummaries.some((campaign) => campaign.countsUnavailable);
   const avgCpa =
-    totalAttributedSubscribers > 0
+    counted
       ? totalSpend / totalAttributedSubscribers
       : null;
   const avgCpaDisplay =
-    totalAttributedSubscribers > 0 && totalSpendDisplay != null
+    counted && totalSpendDisplay != null
       ? totalSpendDisplay / totalAttributedSubscribers
       : null;
   const kpiStatus = targetCurrency
@@ -463,6 +471,7 @@ export function enrichHypothesis(
     ...base,
     campaigns: campaignRows.map((campaign: any) => ({
       ...campaign,
+      inviteLinks: campaign.inviteLinks?.map((link: any) => ({ ...link, creatorIsSystemBot: isProductionBotInviteCreator(link.creatorTelegramUserId) })),
       resultMoney: valuation?.results.get(campaign.id),
     })),
     campaignSummaries,

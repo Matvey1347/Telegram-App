@@ -5,6 +5,10 @@ import type { TelegramManagedPostPublicationService } from './telegram-managed-p
 import type { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 import { assertManagedPostPublicationSlot } from './telegram-managed-post-publication-slot';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
+import {
+  assertScheduleLinks,
+  assertNoScheduledLinkDependants,
+} from './telegram-managed-post-link-guard';
 
 type Dependencies = {
   prisma: PrismaService;
@@ -108,7 +112,57 @@ export class ManagedPostScheduleService {
       userId,
       false,
       (stage, message) => onProgress?.({ stage, message }, 1, 1),
-      { publicationSlotId: dto.publicationSlotId ?? null, slotKind },
+      {
+        publicationSlotId: dto.publicationSlotId ?? null,
+        slotKind,
+        ...(dto.reviewedDraftUpdatedAt && {
+          reviewedUpdatedAt: new Date(dto.reviewedDraftUpdatedAt),
+        }),
+      },
+    );
+  }
+
+  async scheduleManagedPostForUser(
+    userId: string,
+    channelId: string,
+    postId: string,
+    dto: ScheduleTelegramManagedPostDto,
+    onProgress?: (
+      item: { stage: string; message?: string },
+      current: number,
+      total: number,
+    ) => void,
+    autopilotScheduleViaBot = false,
+  ) {
+    const scheduledAt = new Date(dto.scheduledAt);
+    if (scheduledAt.getTime() > Date.now()) {
+      const workspaceId = await this.deps.support.workspace(userId);
+      const post = await this.deps.prisma.telegramManagedPost.findFirst({
+        where: { id: postId, workspaceId, telegramChannelId: channelId },
+        select: { text: true, status: true },
+      });
+      if (post)
+        await assertScheduleLinks(
+          this.deps.prisma,
+          workspaceId,
+          { id: postId, text: post.text },
+          scheduledAt,
+        );
+      if (post?.status === 'SCHEDULED')
+        await assertNoScheduledLinkDependants(
+          this.deps.prisma,
+          workspaceId,
+          postId,
+          scheduledAt,
+        );
+    }
+    return this.scheduleManagedPost(
+      userId,
+      channelId,
+      postId,
+      dto,
+      onProgress,
+      autopilotScheduleViaBot,
     );
   }
 }

@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync, rmSync, utimesSync } from "node:fs";
+import { lstatSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { PREVIEW_BRANCH, classifyChanges, git, targetLabel } from "./dev-ai-posting-preview-git.mjs";
@@ -8,35 +8,41 @@ import { PREVIEW_BRANCH, classifyChanges, git, targetLabel } from "./dev-ai-post
 
 /**
  * Runs the follow-up steps of a merge. They are recorded as pending in the
- * state before they run, so a failure is retried by the next preview command
- * instead of being forgotten because the merge itself is already in place.
+ * state before they run and struck off one by one, so a failure is retried by
+ * the next preview command instead of being forgotten because the merge itself
+ * is already in place. Returns the check of the new API build when there is one,
+ * to be awaited after the preview lock is released: once the API is restarted a
+ * failed build is reported, not answered by more restarts.
  */
-export async function settle(state, files, { save, install, buildShared, reloadApi, restart }) {
+export async function settle(state, files, { save, install, buildShared, restartApi, restart }) {
   const changes = classifyChanges(files);
   const pending = {
     install: Boolean(state.pending?.install || changes.install),
     shared: Boolean(state.pending?.shared || changes.shared),
+    api: Boolean(state.pending?.api || state.pending?.shared || changes.shared),
     restart: Boolean(state.pending?.restart || changes.install || changes.prisma),
   };
-  if (!pending.install && !pending.shared && !pending.restart) return;
+  if (!Object.values(pending).some(Boolean)) return undefined;
   state.pending = pending;
   save(state);
-  if (pending.install) await install();
-  if (pending.shared) await buildShared();
-  if (pending.restart) await restart();
-  else if (pending.shared) await reloadApi();
+  const done = (step) => {
+    pending[step] = false;
+    save(state);
+  };
+  if (pending.install) {
+    await install();
+    done("install");
+  }
+  if (pending.shared) {
+    await buildShared();
+    done("shared");
+  }
+  let confirmBuild;
+  if (pending.restart) confirmBuild = await restart();
+  else if (pending.api) confirmBuild = await restartApi();
   delete state.pending;
   save(state);
-}
-
-/**
- * The API bundle keeps packages/shared external, so its watcher does not see a
- * new dist and the process holds the old one in memory. A new mtime of the
- * entry file makes the watcher restart the process; git sees no change.
- */
-export function touchApiEntry(worktree) {
-  const now = new Date();
-  utimesSync(join(worktree, "apps/api/src/main.ts"), now, now);
+  return confirmBuild;
 }
 
 /** Loud lines about tracked branches whose latest version is NOT in the preview; empty when there are none. */
@@ -45,7 +51,7 @@ export function conflictLines(state) {
   if (!conflicting.length) return [];
   return [
     `!!! КОНФЛИКТ, НЕ ВЛИТО веток: ${conflicting.length}. Их свежей версии на стенде НЕТ:`,
-    ...conflicting.map((target) => `!!!   ${targetLabel(target)}: с ${target.conflict.since ?? "?"}, файлы: ${target.conflict.files?.join(", ") || "не определены"}`),
+    ...conflicting.map((target) => `!!!   ${targetLabel(target)}: с ${target.conflict.since ?? "?"}, ${target.conflict.unavailable ? "ветку не удалось получить; " : ""}файлы: ${target.conflict.files?.join(", ") || "не определены"}`),
     "!!! Влей в ветку свежий origin/main и разреши конфликт (или договорись с веткой, которая меняет те же файлы). Повтор идёт при каждом обновлении, ветка вернётся сама",
   ];
 }

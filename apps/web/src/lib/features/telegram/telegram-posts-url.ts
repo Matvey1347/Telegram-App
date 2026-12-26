@@ -1,3 +1,6 @@
+/** The page of every channel at once; the other views belong to one channel. */
+export const PUBLICATION_SUMMARY_PATH = "/telegram-posts/summary";
+
 export type TelegramPostsRouteView =
   | "editor"
   | "calendar"

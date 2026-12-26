@@ -45,6 +45,8 @@ test("recognizes a successful Nest watch compilation", () => {
 test("recognizes the Nest webpack watcher compilation output", () => {
   assert.equal(isSuccessfulCompilationLine("webpack 5.106.0 compiled \x1b[32msuccessfully\x1b[0m in 42 ms"), true);
   assert.equal(isSuccessfulCompilationLine("webpack 5.106.0 compiled with 1 error"), false);
+  assert.equal(isSuccessfulCompilationLine("webpack 5.106.0 compiled with \x1b[33m1 warning\x1b[0m in 42 ms"), true);
+  assert.equal(isSuccessfulCompilationLine("webpack 5.106.0 compiled with 1 error and 2 warnings"), false);
 });
 
 test("recognizes readiness from the newly bootstrapped API process", () => {

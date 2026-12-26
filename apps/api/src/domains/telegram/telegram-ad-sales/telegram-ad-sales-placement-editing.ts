@@ -27,7 +27,20 @@ import {
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
-import { assertOwnPosts, withOwnPostIds, withOwnPosts } from './telegram-ad-sales-own-posts';
+import { withOwnPostIds, withOwnPosts } from './telegram-ad-sales-own-posts';
+import {
+  currentAdSalesProduct,
+  soldAdSalesTerms,
+} from './telegram-ad-sales-format-aliases';
+import {
+  assertOwnPosts,
+  chosenPlacementFormat,
+  isUnpublishedPlacement,
+  managedPostDeleteAfterHours,
+  moveManagedPostToFormat,
+  savedTimeKept,
+} from './telegram-ad-sales-placement-format';
+
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
@@ -54,7 +67,7 @@ export async function addPlacement(
       throw new BadRequestException('Selected network does not contain chosen channel');
     }
   }
-  const product = dto.telegramAdProductId
+  const storedProduct = dto.telegramAdProductId
     ? await operations.prisma.telegramAdProduct.findFirst({
         where: {
           id: dto.telegramAdProductId,
@@ -63,9 +76,10 @@ export async function addPlacement(
         },
       })
     : null;
-  if (dto.telegramAdProductId && !product) {
+  if (dto.telegramAdProductId && !storedProduct) {
     throw new NotFoundException('Telegram ad product not found');
   }
+  const product = storedProduct && currentAdSalesProduct(storedProduct);
   const snapshot = dto.pricingSnapshotId
     ? await operations.prisma.telegramAdPriceSnapshot.findFirst({
         where: {
@@ -113,11 +127,9 @@ export async function addPlacement(
           decimalOrNull(product?.defaultFixedPrice) ??
           decimal(0),
         currency,
-        topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
-        feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
-        deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
-        isPermanentSnapshot: product?.isPermanent ?? false,
+        ...soldAdSalesTerms(product, dto),
         manualPriceReason: dto.manualPriceReason?.trim() || null,
+        postPlan: dto.postPlan ?? null,
       },
     }));
   } catch (error) {
@@ -180,65 +192,95 @@ export async function updatePlacement(
   // Validate before any Telegram reschedule. Recheck in the write transaction
   // to reject allocations added concurrently with this financial edit.
   await guardFinance(operations.prisma);
-  await assertOwnPosts(operations.prisma, placement, dto);
-  const product =
-    dto.telegramAdProductId === undefined || dto.telegramAdProductId === null
-      ? null
-      : await operations.prisma.telegramAdProduct.findFirst({
-          where: {
-            id: dto.telegramAdProductId,
-            workspaceId,
-            telegramChannelId: placement.telegramChannelId,
-            isActive: true,
-          },
-        });
-  if (dto.telegramAdProductId && !product) {
-    throw new NotFoundException('Telegram ad product not found');
-  }
+  const replacement = await assertOwnPosts(operations.prisma, placement, dto);
+  const format = await chosenPlacementFormat(operations.prisma, placement, dto);
+
   const freshMissed =
     dto.status === TelegramAdPlacementStatus.MISSED && placement.status !== TelegramAdPlacementStatus.MISSED;
   if (freshMissed) {
     operations.assertPlacementTransition(placement.status, TelegramAdPlacementStatus.MISSED);
   }
   const nextScheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
-  const nextDeleteAfterHours =
-    dto.telegramAdProductId === undefined
-      ? placement.deleteAfterHoursSnapshot
-      : (product?.deleteAfterHours ?? null);
-  const nextIsPermanent =
-    dto.telegramAdProductId === undefined ? placement.isPermanentSnapshot : (product?.isPermanent ?? false);
-  const formatChanged =
-    dto.telegramAdProductId !== undefined &&
-    (product?.id ?? null) !== placement.telegramAdProductId;
   const scheduleChanged = nextScheduledAt.getTime() !== placement.scheduledAt.getTime();
+  const managedPostReplaced =
+    dto.managedPostId !== undefined && (dto.managedPostId || null) !== placement.managedPostId;
+  const telegramPostReplaced =
+    dto.telegramPostId !== undefined && (dto.telegramPostId || null) !== placement.telegramPostId;
+  // The format and the time go to the post the placement has after this edit; a post it loses is left alone.
+  const managedPostId = managedPostReplaced ? dto.managedPostId || null : placement.managedPostId;
+  const managedPost = managedPostReplaced ? replacement : placement.managedPost;
   const managedPostScheduleIsOutOfSync =
-    placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED &&
-    placement.managedPost.scheduledAt?.getTime() !== nextScheduledAt.getTime();
+    managedPost?.status === TelegramManagedPostStatus.SCHEDULED &&
+    managedPost.scheduledAt?.getTime() !== nextScheduledAt.getTime();
   const reschedulesManagedPost =
     !placement.publishedAt &&
-    placement.managedPost?.status !== TelegramManagedPostStatus.PUBLISHED &&
-    (formatChanged || (dto.scheduledAt !== undefined && (scheduleChanged || managedPostScheduleIsOutOfSync))) &&
+    managedPost?.status !== TelegramManagedPostStatus.PUBLISHED &&
+    dto.scheduledAt !== undefined &&
+    // Forms always send the time. A change of the format alone never moves the post in Telegram.
+    (scheduleChanged || (managedPostScheduleIsOutOfSync && (managedPostReplaced || !format))) &&
     (placement.status === TelegramAdPlacementStatus.SCHEDULED ||
-      placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED) &&
-    Boolean(placement.managedPostId);
+      managedPost?.status === TelegramManagedPostStatus.SCHEDULED) &&
+    Boolean(managedPostId);
   if (reschedulesManagedPost && financialChanged) {
     throw new BadRequestException(
       'Save placement price or currency separately before rescheduling a managed post',
     );
   }
-  if (reschedulesManagedPost) {
-    await operations.telegramManagedPostPublicationService.scheduleManagedPost(
-      userId,
-      placement.telegramChannelId,
-      placement.managedPostId!,
-      { scheduledAt: nextScheduledAt.toISOString() },
-    );
+  if (telegramPostReplaced && (format || reschedulesManagedPost)) {
+    throw new BadRequestException('Link the published post separately from a new format or publication time');
   }
-  const postLinkChanged =
-    (dto.managedPostId !== undefined &&
-      (dto.managedPostId || null) !== placement.managedPostId) ||
-    (dto.telegramPostId !== undefined &&
-      (dto.telegramPostId || null) !== placement.telegramPostId);
+  const postLinkChanged = managedPostReplaced || telegramPostReplaced;
+  // Also when the post is the one that was read: another request may have removed it since.
+  const linksPost = Boolean(dto.managedPostId || dto.telegramPostId);
+  const link = {
+    ...(postLinkChanged ? clearPlacementCreative : {}),
+    ...(linksPost ? { postPlan: null } : {}),
+    ...(dto.managedPostId === undefined ? {} : { managedPostId }),
+    ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
+  };
+  // A post that is not out yet takes the sold removal time, also when only the link changes.
+  const linksUnpublishedPost =
+    managedPostReplaced &&
+    Boolean(replacement) &&
+    replacement?.status !== TelegramManagedPostStatus.PUBLISHED &&
+    isUnpublishedPlacement(placement);
+  const checksPosts = Boolean(format) || linksUnpublishedPost ||
+    (managedPostReplaced && !placement.publishedAt && (scheduleChanged || reschedulesManagedPost));
+  // Telegram cannot be rolled back, so the format and the link are saved first: an ad that is already
+  // being published refuses the edit here, before any post moves.
+  const savedFirst = reschedulesManagedPost && checksPosts;
+  const saveFormat = async (tx: Prisma.TransactionClient) => {
+    if (checksPosts && !savedFirst) await moveManagedPostToFormat(tx, placement, format, managedPostId);
+  };
+  if (savedFirst) {
+    await operations.prisma.$transaction(async (tx) => {
+      await moveManagedPostToFormat(tx, placement, format, managedPostId);
+      await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data: { ...format, ...link } });
+    });
+  }
+  if (reschedulesManagedPost) {
+    try {
+      await operations.telegramManagedPostPublicationService.scheduleManagedPost(
+        userId,
+        placement.telegramChannelId,
+        managedPostId!,
+        { scheduledAt: nextScheduledAt.toISOString() },
+      );
+    } catch (error) {
+      throw savedFirst ? savedTimeKept(error, placementId, Boolean(format)) : error;
+    }
+  }
+  /** A plan is kept only while there is no post. Another request may have linked one after this
+   * placement was read, so the row itself decides; a post linked later clears the plan. */
+  const writePostPlan = async <T>(tx: Prisma.TransactionClient, row: T) => {
+    if (dto.postPlan === undefined || linksPost) return row;
+    const where = { id: placementId, workspaceId };
+    await tx.telegramAdSalePlacement.updateMany({
+      where: { ...where, managedPostId: null, telegramPostId: null },
+      data: { postPlan: dto.postPlan },
+    });
+    return tx.telegramAdSalePlacement.findUniqueOrThrow({ where });
+  };
   const data: Prisma.TelegramAdSalePlacementUpdateInput = {
     ...(freshMissed ? { status: TelegramAdPlacementStatus.MISSED } : {}),
     ...(dto.scheduledAt === undefined
@@ -247,22 +289,14 @@ export async function updatePlacement(
           scheduledAt: new Date(dto.scheduledAt),
         }),
     ...(reschedulesManagedPost ? { scheduledManagedAt: nextScheduledAt } : {}),
-    ...(dto.telegramAdProductId === undefined
-      ? {}
-      : {
-          telegramAdProductId: product?.id ?? null,
-          topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
-          feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
-          deleteAfterHoursSnapshot: nextDeleteAfterHours,
-          isPermanentSnapshot: nextIsPermanent,
-        }),
-    ...((scheduleChanged || formatChanged) && placement.publishedAt && !placement.deletedAt
+    ...(savedFirst ? {} : { ...format, ...link }),
+    ...(scheduleChanged && placement.publishedAt && !placement.deletedAt
       ? {
           plannedDeleteAt: calculateAdPlacementDeleteAt({
             scheduledAt: nextScheduledAt,
             publishedAt: placement.publishedAt,
-            deleteAfterHoursSnapshot: nextDeleteAfterHours,
-            isPermanentSnapshot: nextIsPermanent,
+            deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
+            isPermanentSnapshot: placement.isPermanentSnapshot,
           }),
         }
       : {}),
@@ -281,9 +315,6 @@ export async function updatePlacement(
     ...(dto.manualPriceReason === undefined
       ? {}
       : { manualPriceReason: dto.manualPriceReason?.trim() || null }),
-    ...(postLinkChanged ? clearPlacementCreative : {}),
-    ...(dto.managedPostId === undefined ? {} : { managedPostId: dto.managedPostId || null }),
-    ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
   };
   let notificationIds: string[] = [];
   const updated = freshMissed
@@ -291,6 +322,7 @@ export async function updatePlacement(
         .$transaction(
           async (tx) => {
             await guardFinance(tx);
+            await saveFormat(tx);
             const sale = await tx.telegramAdSale.findFirst({
               where: { id: saleId, workspaceId },
               select: { advertiserId: true },
@@ -313,9 +345,10 @@ export async function updatePlacement(
               throw new ConflictException(
                 'Placement changed before financial edit; reload and retry',
               );
-            const changed = await tx.telegramAdSalePlacement.findUniqueOrThrow({
+            const row = await tx.telegramAdSalePlacement.findUniqueOrThrow({
               where: { id: placementId },
             });
+            const changed = transition.count ? await writePostPlan(tx, row) : row;
             notificationIds =
               transition.count && operations.notificationProjector
                 ? (
@@ -339,7 +372,8 @@ export async function updatePlacement(
           .$transaction(
             async (tx) => {
               await guardFinance(tx);
-              return tx.telegramAdSalePlacement.update({
+              await saveFormat(tx);
+              const row = await tx.telegramAdSalePlacement.update({
                 where: {
                   id: placementId,
                   workspaceId,
@@ -349,13 +383,14 @@ export async function updatePlacement(
                 },
                 data,
               });
+              return writePostPlan(tx, row);
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           )
           .catch(rethrowPaymentWriteConflict)
-      : await operations.prisma.telegramAdSalePlacement.update({
-          where: { id: placementId },
-          data,
+      : await operations.prisma.$transaction(async (tx) => {
+          await saveFormat(tx);
+          return writePostPlan(tx, await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data }));
         });
   await operations.notificationProjector?.publish(notificationIds);
   if (data.plannedDeleteAt !== undefined) operations.notifyAdDeletionDueWorkChanged();
@@ -391,10 +426,13 @@ export async function createManagedPostFromPlacement(
   const placement = sale.placements.find((item: any) => item.id === placementId);
   if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
   const alreadyLinked = () => new ConflictException('Placement already has a managed post');
+  const changedMeanwhile = () =>
+    new ConflictException('The placement got a post or another format meanwhile. Reload the deal.');
   if (placement.managedPostId) throw alreadyLinked();
-  const managedPostDeleteAfterHours = placement.isPermanentSnapshot
-    ? null
-    : (([24, 48, 72] as const).find((hours) => hours === placement.deleteAfterHoursSnapshot) ?? null);
+  const deleteAfterHours = managedPostDeleteAfterHours({
+    deleteAfterHours: placement.deleteAfterHoursSnapshot,
+    isPermanent: placement.isPermanentSnapshot,
+  });
   const advertiseGroup = await operations.telegramPostGroupsService.ensureAdvertiseSystemGroup(
     workspaceId,
     placement.telegramChannelId,
@@ -413,7 +451,7 @@ export async function createManagedPostFromPlacement(
       icon: dto.icon ?? null,
       // Keep the managed post's removal policy in sync with the immutable
       // format snapshot stored on this placement.
-      deleteAfterHours: managedPostDeleteAfterHours,
+      deleteAfterHours,
       buttonRows: dto.buttonRows ?? [],
     },
     {
@@ -427,10 +465,13 @@ export async function createManagedPostFromPlacement(
             id: placementId,
             workspaceId,
             OR: [{ managedPostId: null }, { managedPost: { workspaceId: { not: workspaceId } } }],
+            deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
+            isPermanentSnapshot: placement.isPermanentSnapshot,
           },
-          data: { managedPostId: postId, ...creative },
+          data: { managedPostId: postId, postPlan: null, ...creative },
+
         });
-        if (linked.count !== 1) throw alreadyLinked();
+        if (linked.count !== 1) throw changedMeanwhile();
       },
     },
   );
@@ -506,6 +547,7 @@ export async function attachManagedPost(
       where: { id: placementId },
       data: {
         telegramPostId: telegramPost.id,
+        postPlan: null,
         ...snapshotPublishedPlacementCreative(telegramPost),
         status: TelegramAdPlacementStatus.PUBLISHED,
         publishedAt: telegramPost.postDate,
@@ -560,6 +602,7 @@ export async function attachManagedPost(
     where: { id: placementId },
     data: {
       managedPostId: managedPost.id,
+      postPlan: null,
       ...snapshotManagedPlacementCreative(managedPost),
       ...(isPublishedManagedPost
         ? {

@@ -1,155 +1,204 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "@/components/navigation/link";
 import { Plus } from "lucide-react";
 import { createActionsFor, createHrefForSlot } from "@/components/layout/v2/create-actions";
 import { CreateSheet } from "@/components/layout/v2/create-sheet";
 import type { ExactSlot } from "@/hooks/use-create-request";
+import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAuth } from "@/hooks/use-auth";
-import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
+import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { BoardEntry } from "./board-entry";
+import { PostWindow } from "./post-window";
+import { PlacePostWindow } from "./place-post-window";
+import { WeekSlots } from "./week-slots";
 import { buildBoard, type BoardMode } from "./day-board-model";
-import { chosenFormat, dayLabel, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
-import { postHref } from "./day-schedule";
-import { initials, NameAvatar } from "./name-avatar";
+import { dayLabel, type DayItem } from "./day-calendar-model";
+import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
 import type { DayCalendar } from "./use-day-calendar";
+import { useWakeAt } from "./use-wake-at";
+import { channelName } from "@/lib/channel-name";
 
-/** The owner wants every channel at once; only a very large workspace folds the rest. */
-const FIRST_CHANNELS = 20;
 const PROMOTION_KINDS = ["mutual-promotion", "own-channels"];
 const PLACE_KINDS = ["sale", ...PROMOTION_KINDS, "post"];
 
-/** Channels × slots of one day. Starts with ad slots only; one button shows every publication. */
-export function DayBoard({ calendar, onOpenSale }: { calendar: DayCalendar; onOpenSale: (saleId: string) => void }) {
+/** Channels × slots of one day. Starts with every publication; ads alone only when the owner asks. */
+export function DayBoard({ calendar, onOpenSale, dayAction }: {
+  calendar: DayCalendar;
+  onOpenSale?: (saleId: string) => void;
+  /** Inside another window the board only shows the days: nothing opens or is created, and this acts on the day in view. */
+  dayAction?: (day: string, name: string) => ReactNode;
+}) {
   const ru = useOptionalI18n()?.locale === "ru";
   const { workspace } = useAuth();
-  const { days, timezone, now, channels, postableChannels, items, slots, carriedTops } = calendar;
+  const { days, timezone, now, refreshNow, channels, postableChannels, items, slots, carriedTops } = calendar;
   const [picked, setPicked] = useState(days[0]);
   const day = days.includes(picked) ? picked : days[0];
-  const [mode, setMode] = useState<BoardMode>("ads");
-  const [showAll, setShowAll] = useState(false);
+  const [mode, setMode] = useState<BoardMode>("all");
+  const [week, setWeek] = useState(false);
   const [place, setPlace] = useState<ExactSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
+  const [missed, setMissed] = useState<string | null>(null);
+  const [openPost, setOpenPost] = useState<DayItem | null>(null);
+  const [placing, setPlacing] = useState<ExactSlot | null>(null);
+  useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
+  const expired = placeOpen && place && Date.parse(place.at) <= now.getTime() ? place.at : missed;
   const gridRef = useRef<HTMLDivElement>(null);
   const board = useMemo(
     () => buildBoard({ mode, day, timezone, now, channelIds: channels.map(({ id }) => id), items, slots, carriedTops }),
     [mode, day, timezone, now, channels, items, slots, carriedTops],
   );
-  const nowTime = channelLocalTime(now, timezone);
-  const current = day === days[0] ? board.columns.findLastIndex((time) => time <= nowTime) : 0;
+  const nowTime = channelLocalTime(now, timezone), today = channelLocalDateKey(now, timezone);
+  const current = day === today ? board.labels.findLastIndex((time) => time <= nowTime) : 0;
   // A long day opens at the present, with the hour before it still in view, not at midnight.
   useEffect(() => {
     const grid = gridRef.current;
     const column = grid?.querySelector<HTMLElement>("[data-start]");
-    if (grid) grid.scrollLeft = column ? column.offsetLeft - 46 : 0;
+    if (grid) grid.scrollLeft = column ? column.offsetLeft - 50 : 0;
   }, [current, day, mode]);
 
-  const actions = createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));
+  const actions = dayAction ? [] : createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));
   // Posts and sales need the right to post in this very channel; their own windows leave such channels out.
   const actionsFor = (id: string) => postableChannels.some((channel) => channel.id === id)
     ? actions : actions.filter(({ kind }) => PROMOTION_KINDS.includes(kind));
-  const titleOf = (id: string) => channels.find((channel) => channel.id === id)?.title ?? "";
+  const titleOf = (id: string) => channelName(channels.find((channel) => channel.id === id)?.title);
   const dateText = (key: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { ...options, timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`));
-  const dayName = (key: string) => key === days[0]
+  const dayName = (key: string) => key === today
     ? (ru ? "Сегодня" : "Today")
     : `${dateText(key, { weekday: "short" }).replace(/^./, (letter) => letter.toUpperCase())} ${Number(key.slice(8))}`;
   const freeText = ru
     ? `${board.free} ${{ one: "место", few: "места", many: "мест", other: "места", zero: "мест", two: "места" }[new Intl.PluralRules("ru").select(board.free)]}`
     : `${board.free} ${board.free === 1 ? "slot" : "slots"}`;
   const broken = board.rows.some(({ cells }) => cells.some((cell) => cell.items.some(({ ad }) => ad?.violation)));
-  const rows = showAll ? board.rows : board.rows.slice(0, FIRST_CHANNELS);
 
-  const entry = (item: DayItem, channel: string) => {
-    const { ad, kind } = item;
-    const check = ad && formatCheck(ad, ru);
-    const time = channelLocalTime(item.at, timezone);
-    const name = { AD: ru ? "Реклама" : "Ad", VP: ru ? "ВП" : "VP", CONTENT: ru ? "пост" : "post" }[kind];
-    const paid = ad?.paid == null ? null : ad.paid ? (ru ? "оплачено" : "paid") : (ru ? "ждёт оплату" : "unpaid");
-    const noPost = ad?.hasPost === false;
-    const label = [channel, time, [name, item.title].filter(Boolean).join(" "), ad && chosenFormat(ad, ru), check?.text, paid, noPost && (ru ? "поста ещё нет" : "no post yet")].filter(Boolean).join(", ");
-    const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
-    const props = { className: styles.entry, "data-tone": tone, "data-bad": check?.state === "bad", "data-no-post": noPost, "aria-label": label, title: label };
-    const content = <>
-      {mode === "all" && <small>{time}</small>}
-      <b>{kind === "AD" ? (item.title ? initials(item.title) : name) : name}</b>
-      {ad && shortFormat(ad, ru).map((text, index) => text && <small key={index} data-check={index ? check!.state : undefined}>{text}</small>)}
-    </>;
-    const href = postHref(item);
-    if (ad?.paid != null) return <button key={item.id} type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>;
-    if (href && !ad) return <Link key={item.id} href={href} prefetch={false} {...props}>{content}</Link>;
-    return <span key={item.id} role="img" {...props}>{content}</span>;
+  const create = (slot: ExactSlot) => {
+    setWeek(false);
+    // The screen can be older than the slot, so every press checks the clock.
+    const late = new Date(slot.at) <= new Date();
+    setMissed(late ? slot.at : null);
+    setPlaceOpen(!late);
+    if (late) return refreshNow();
+    setPlace(slot);
   };
+  /** Tracks before each column; a column with something beside a block takes more than one. */
+  const tracks = board.lanes.reduce((starts, lanes) => [...starts, starts.at(-1)! + lanes], [0]);
+  const across = (index: number, { lane, span }: { lane: number; span: number }) =>
+    `${tracks[index] + lane + 2}${span > 1 ? ` / span ${span}` : ""}`;
+  const entry = (row: DayItem[], covers?: boolean, column?: string) => (
+    <BoardEntry key={row[0].id} items={row} titles={row.map(({ channelId }) => titleOf(channelId))} timezone={timezone} ru={ru}
+      showTime={mode === "all" && covers === undefined && (row[0].kind === "CONTENT" || !column?.startsWith(channelLocalTime(row[0].at, timezone)))} covers={covers}
+      onOpenSale={onOpenSale && ((saleId) => { setWeek(false); onOpenSale(saleId); })}
+      onOpenPost={dayAction ? undefined : (item) => { setWeek(false); setOpenPost(item); }} />
+  );
 
   return (
     <section aria-label={ru ? "Доска дня" : "Day board"} className={styles.board}>
       <div className={styles.head}>
         <h2>{board.free ? `${ru ? "Свободно" : "Free:"} ${freeText}` : ru ? "Свободных мест нет" : "No free slots"}</h2>
-        <button type="button" className={styles.link} onClick={() => setMode(mode === "ads" ? "all" : "ads")}
-          title={mode === "ads" ? (ru ? "Показать все публикации дня" : "Show every publication of the day") : (ru ? "Показать только места под рекламу" : "Show ad slots only")}>
+        <button type="button" className={styles.link} onClick={() => setMode(mode === "ads" ? "all" : "ads")}>
           {mode === "ads" ? (ru ? "Все слоты" : "All slots") : (ru ? "Реклама" : "Ads")}
         </button>
-        <Link href="/publication-calendar" className={styles.link}>{ru ? "Вся неделя" : "Full week"}</Link>
+        {!dayAction && <button type="button" className={styles.link} disabled={!channels.length} onClick={() => setWeek(true)}>{ru ? "Вся неделя" : "Full week"}</button>}
       </div>
       <div className={styles.days}>
         {days.map((key) => <button key={key} type="button" aria-pressed={key === day} onClick={() => setPicked(key)}>{dayName(key)}</button>)}
       </div>
+      {expired && <p role="alert" className={styles.warning}>
+        {ru ? `Время ${channelLocalTime(expired, timezone)} уже прошло. Выберите другое.` : `${channelLocalTime(expired, timezone)} has already passed. Pick another time.`}
+      </p>}
       {!board.columns.length && <p className={styles.empty}>{ru ? "На этот день нет слотов и публикаций." : "No slots or publications on this day."}</p>}
       {board.columns.length > 0 && (
-        <div ref={gridRef} className={styles.grid} data-mode={mode} style={{ "--n": board.columns.length } as React.CSSProperties}>
+        <div ref={gridRef} className={styles.grid} data-mode={mode} style={{ "--n": tracks.at(-1) } as React.CSSProperties}>
           <span className={styles.corner} />
-          {board.columns.map((time, index) => <span key={time} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined}>{time}</span>)}
-          {rows.map(({ channelId, cells }) => {
+          {board.columns.map((column, index) => <span key={column} className={styles.time} data-start={index === Math.max(0, current - 1) || undefined} style={{ gridColumn: across(index, { lane: 0, span: board.lanes[index] }) }}>{board.labels[index]}</span>)}
+          {board.rows.map(({ channelId, cells }, row) => {
             const channel = channels.find(({ id }) => id === channelId)!;
+            const name = channelName(channel.title);
+            const face = <NameAvatar name={channel.title} photoUrl={channel.photoUrl} channel />;
             return [
-              <Link key={channelId} href={`/telegram/channels/${channelId}`} prefetch={false} className={styles.who} aria-label={channel.title} title={channel.title}>
-                <NameAvatar name={channel.title} photoUrl={channel.photoUrl} channel />
-              </Link>,
-              ...cells.map((cell, index) => (
-                <div key={`${channelId} ${board.columns[index]}`} className={styles.cell}>
-                  {cell.items.map((item) => entry(item, channel.title))}
-                  {cell.free.map(({ at, underTop }) => {
-                    const time = channelLocalTime(at, timezone);
-                    const label = `${channel.title}, ${time}: ${underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free")}`;
-                    return (
-                      <button key={at} type="button" className={styles.entry} data-tone={underTop ? "top" : "free"} aria-label={label} title={label}
-                        disabled={!actionsFor(channelId).length} onClick={() => { setPlace({ channelId, at }); setPlaceOpen(true); }}>
-                        {mode === "all" && <small>{time}</small>}
-                        {underTop ? (ru ? "топ" : "top") : <Plus size={16} aria-hidden />}
-                      </button>
-                    );
-                  })}
-                  {!cell.items.length && !cell.free.length && (cell.taken
-                    ? <span className={styles.entry} data-tone="plain">{ru ? "занято" : "taken"}</span>
-                    : cell.past && <span aria-hidden className={styles.past} />)}
-                </div>
-              )),
+              <span key={channelId} className={styles.who} style={{ gridRow: row + 2 }}>
+                <Tooltip content={name}>
+                  {dayAction ? <span role="img" aria-label={name}>{face}</span>
+                    : <Link href={`/telegram/channels/${channelId}`} prefetch={false} aria-label={name}>{face}</Link>}
+                </Tooltip>
+              </span>,
+              ...cells.flatMap((cell, index) => [
+                ...cell.blocks.map((block) => (
+                  <div key={`${channelId} ${block.items[0].id}`} className={styles.cell}
+                    style={{ gridColumn: across(index, block), gridRow: `${row + 2} / span ${block.items.length}` }}>
+                    {entry(block.items, undefined, board.labels[index])}
+                  </div>
+                )),
+                cell.place && (
+                  <div key={`${channelId} ${board.columns[index]}`} className={styles.cell}
+                    style={{ gridColumn: across(index, cell.place), gridRow: `${row + 2} / span 1` }}>
+                    {cell.rest.map((item) => entry([item], undefined, board.labels[index]))}
+                    {cell.free.map(({ at, underTop }) => {
+                      const time = channelLocalTime(at, timezone);
+                      const state = underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free");
+                      return (
+                        <Tooltip key={at} className={styles.tipHost} content={`${name}, ${time}: ${state}`}>
+                          <button type="button" className={styles.entry} data-tone={underTop ? "top" : "free"} aria-label={`${name}, ${time}: ${state}`}
+                            disabled={!actionsFor(channelId).length} onClick={() => create({ channelId, at })}>
+                            {mode === "all" && <small>{time}</small>}
+                            {underTop ? (ru ? "топ" : "top") : <Plus size={16} aria-hidden />}
+                          </button>
+                        </Tooltip>
+                      );
+                    })}
+                    {cell.past.map((at) => {
+                      const time = channelLocalTime(at, timezone);
+                      const text = `${name}, ${time}: ${ru ? "время прошло" : "the time has passed"}`;
+                      return (
+                        <Tooltip key={at} className={styles.tipHost} content={text}>
+                          <span role="img" className={styles.entry} data-tone="past" aria-label={text}>{mode === "all" && <small>{time}</small>}</span>
+                        </Tooltip>
+                      );
+                    })}
+                    {cell.taken && <span className={styles.entry} data-tone="plain">{ru ? "занято" : "taken"}</span>}
+                  </div>
+                ),
+              ]),
             ];
           })}
         </div>
-      )}
-      {channels.length > FIRST_CHANNELS && (
-        <button type="button" className={styles.link} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-          {showAll ? (ru ? "Свернуть" : "Show fewer") : `${ru ? "Показать все каналы" : "Show all channels"}: ${channels.length}`}
-        </button>
       )}
       <p className={styles.legend}>
         <span><i data-tone="paid" />{ru ? "оплачено" : "paid"}</span>
         <span><i data-tone="waiting" />{ru ? "ждёт оплату" : "unpaid"}</span>
         <span><i data-tone="vp" />{ru ? "ВП" : "VP"}</span>
         {mode === "all" && <span><i data-tone="post" />{ru ? "пост" : "post"}</span>}
-        <span><i data-no-post="true" />{ru ? "поста ещё нет" : "no post yet"}</span>
         {broken && <span><i data-bad="true" />{ru ? "формат нарушен" : "format broken"}</span>}
       </p>
+      {dayAction?.(day, dayName(day))}
+      {week && channels.length > 0 && createPortal(
+        <WeekSlots calendar={calendar} day={day} canCreate={(id) => !!actionsFor(id).length}
+          entry={(item, covers) => entry([item], covers)} onCreate={create} onClose={() => setWeek(false)} />, document.body,
+      )}
+      {openPost && createPortal(
+        <PostWindow item={openPost} channel={channels.find(({ id }) => id === openPost.channelId)} timezone={timezone} now={now} ru={ru}
+          close={() => setOpenPost(null)} />, document.body,
+      )}
+      {placing && createPortal(
+        <PlacePostWindow slot={placing} channels={channels.filter(({ id }) => postableChannels.some((channel) => channel.id === id))}
+          items={items} slots={slots} days={days} timezone={timezone} ru={ru} close={() => setPlacing(null)} />, document.body,
+      )}
       {createPortal(
         <CreateSheet
-          id="v2-create-place" open={placeOpen} onClose={() => setPlaceOpen(false)}
+          id="v2-create-place" open={placeOpen && !expired} onClose={() => setPlaceOpen(false)} slot={place}
           title={place ? `${dayLabel(place.at, days, timezone, ru)}, ${channelLocalTime(place.at, timezone)}` : ""}
           caption={place ? (ru ? `Канал «${titleOf(place.channelId)}»` : titleOf(place.channelId)) : undefined}
-          actions={place ? actionsFor(place.channelId).map((action) => ({ ...action, href: createHrefForSlot(action, place) })) : []}
+          actions={place ? actionsFor(place.channelId).map((action) => ({
+            ...action, href: createHrefForSlot(action, place),
+            onPick: action.kind === "post" && workspaceCan(workspace?.access, "posts.schedule")
+              ? () => { setPlaceOpen(false); setPlacing(place); } : undefined,
+          })) : []}
         />,
         document.body,
       )}

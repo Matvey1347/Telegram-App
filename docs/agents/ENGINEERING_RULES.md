@@ -66,8 +66,14 @@ apply to every agent (Claude, Codex, others) and to humans.
 - After the PR is merged and the scenario passes, update the task status and
   links in its `tasks/` file only (in the PR itself, or in the next PR if the status
   can only change after merge).
-- Merge and deploy outside publication windows: check scheduled ad and VP
-  publications and do not merge to `main` within 30 minutes before or after one.
+- Merge and deploy outside publication windows: do not merge to `main` within 30
+  minutes before or after a scheduled ad or VP publication. Run
+  `node tools/agents/merge-window.mjs` right before every merge and merge only on
+  exit code 0; 1 means wait until the printed time, 2 means the check failed, so
+  do not merge. Do not copy its output into a PR or issue: the repository is
+  public. Only a PR where **every commit**, not just the final diff, touches
+  nothing but `tasks/` and `docs/` is exempt: Railway looks at all pushed commits,
+  so an already merged code commit left in a task-card branch still restarts the API.
 - Rollback: redeploy the previous successful deployment in Railway, then revert
   the PR on `main`. Record the incident in the task's issue.
 
@@ -135,10 +141,10 @@ recommended option and report it.
 Development runs in T3 Code with Claude and Codex threads side by side. Full
 rules: `docs/agents/MULTI_AGENT.md`.
 
-- Default model is Claude Sonnet 5.5. Use Claude Opus 5.5 only for planning,
-  architecture, hard bugs, and review of publication/finance changes; Claude
-  Haiku 5.5 for search, summaries and text. Codex goes first for bulk backend,
-  test, refactor and migration work.
+- Standard tasks use Terra medium first and Opus medium as fallback for every
+  kind. Complex tasks use Terra high then Opus high; quick tasks use Luna then
+  Haiku. Reviews prefer a different provider from the author. Sonnet and Fable
+  are prohibited; see `docs/agents/MULTI_AGENT.md` for the full routing policy.
 - Hand work to another agent with `node tools/agents/delegate.mjs run`, not by
   doing it all in one thread. It picks the model, starts a T3 thread in its own
   worktree from `origin/main`, and falls back to the other provider when one is

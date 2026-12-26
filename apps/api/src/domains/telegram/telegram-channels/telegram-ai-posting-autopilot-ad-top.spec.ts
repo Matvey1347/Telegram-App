@@ -51,7 +51,7 @@ describe('AI Posting Autopilot next to a sold ad', () => {
         JSON.stringify(query).includes('topDurationMinutesSnapshot')
           ? tops[Math.min(read++, tops.length - 1)] : []),
     };
-    const publication = { scheduleManagedPost: jest.fn().mockResolvedValue({ scheduleMode: 'LOCAL' }) };
+    const publication = { get scheduleManagedPostForUser() { return this.scheduleManagedPost; }, scheduleManagedPost: jest.fn().mockResolvedValue({ scheduleMode: 'LOCAL' }) };
     const schedule = new TelegramPublicationSchedulesService(
       prisma as never, { resolveWorkspaceIdForUser: async () => 'workspace' } as never, {} as never,
     );

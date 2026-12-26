@@ -5,7 +5,8 @@ const messages = {
   "telegram.posts.autopilotReport.next": "Next post",
   "telegram.posts.autopilotReport.position": "Post {index} of {count}",
   "telegram.posts.autopilotReport.title": "Posts from the Autopilot run",
-  "telegram.posts.autopilotReport.unavailable": "Posts from this run are unavailable.",
+  "telegram.posts.autopilotReport.unavailable":
+    "Posts from this run are unavailable.",
   "telegram.posts.title": "Telegram posts",
   "telegram.posts.subtitle":
     "Create drafts, publish now, or schedule directly in Telegram",
@@ -13,6 +14,18 @@ const messages = {
   "telegram.posts.tabs.groups": "Groups",
   "telegram.posts.tabs.editor": "Editor",
   "telegram.posts.tabs.calendar": "Calendar",
+  "telegram.posts.summary.channel": "Channel",
+  "telegram.posts.summary.drafts": "Drafts",
+  "telegram.posts.summary.bot": "Scheduled via bot",
+  "telegram.posts.summary.until": "{count} until {date}",
+  "telegram.posts.summary.inTelegram": "{count} more in Telegram itself",
+  "telegram.posts.summary.unknownSender": "{count} more without a sender",
+  "telegram.posts.summary.none": "none",
+  "telegram.posts.summary.cost": "Post price, {days} days",
+  "telegram.posts.summary.costNone": "no data",
+  "telegram.posts.summary.costPartial": "some posts have no price",
+  "telegram.posts.summary.error": "Could not load the summary.",
+  "telegram.posts.summary.empty": "No channels yet",
   "telegram.posts.channelActions": "Channel actions",
   "telegram.posts.newPost": "New post",
   "telegram.posts.newGroup": "New group",
@@ -95,7 +108,8 @@ const messages = {
   "telegramPosts.status.failed": "Failed",
   "telegram.posts.status.synced": "Synced",
   "telegram.posts.remoteStatus.unknown": "Telegram status unknown",
-  "telegram.posts.remoteStatus.uncertainPublication": "The send result is unknown. Check with Telegram before deleting this post.",
+  "telegram.posts.remoteStatus.uncertainPublication":
+    "The send result is unknown. Check with Telegram before deleting this post.",
   "telegram.posts.remoteStatus.missing": "Missing in Telegram",
   "telegram.posts.remoteStatus.broken": "Telegram link broken",
   "telegram.posts.remoteStatus.autoDeleted":
@@ -145,7 +159,8 @@ const messages = {
   "telegram.posts.support.fileReadError": "Could not read this file.",
   "telegram.posts.support.importGroups": "Import groups",
   "telegram.posts.support.promptCopied": "Prompt copied.",
-  "telegram.posts.support.returnDrafts": "Return selected scheduled posts to drafts",
+  "telegram.posts.support.returnDrafts":
+    "Return selected scheduled posts to drafts",
   "telegram.posts.support.rescheduleAll": "Reschedule all scheduled posts",
   "telegram.posts.support.rescheduling": "Rescheduling…",
   "telegram.posts.support.rescheduleConfirm":
@@ -230,6 +245,13 @@ const messages = {
   "telegram.posts.support.returning": "Returning…",
   "telegram.posts.support.resetResult":
     "Deleted {deleted} scheduled Telegram messages and returned {returned} posts to drafts.",
+  "telegram.posts.support.resetIssuesTitle": "Posts requiring attention",
+  "telegram.posts.support.resetLinkedDependants":
+    "Scheduled posts link to this post: {posts}",
+  "telegram.posts.support.resetDependantsCheckFailed":
+    "Could not check scheduled dependants.",
+  "telegram.posts.support.resetNotEligible":
+    "Not an eligible ordinary schedule",
   "telegram.posts.support.resetEmpty":
     "No scheduled Telegram messages or system posts were found.",
   "telegram.posts.support.resetError":

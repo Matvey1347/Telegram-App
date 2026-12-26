@@ -8,6 +8,7 @@ import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtp
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
   PublishTelegramManagedPostDto,
+  ReplaceTelegramManagedPostDto,
   ScheduleTelegramManagedPostDto,
 } from './dto';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -24,9 +25,11 @@ import {
   type NativeCancellationPost,
 } from './telegram-managed-post-native-cancellation';
 import type { TelegramManagedPost } from '@prisma/client';
-import { PublicationSlotOccupiedError } from './telegram-managed-post-publication-slot';
+import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import type { ManualScheduleCommit } from './telegram-managed-post-schedule-admission';
 import { ManagedPostCancellationService } from './telegram-managed-post-cancellation.service';
+import type { NativeCancellationReplacement } from './telegram-managed-post-replacement-recovery';
+import { replaceScheduledPost } from './telegram-managed-post-replacement';
 import { ManagedPostScheduleService } from './telegram-managed-post-schedule.service';
 
 @Injectable()
@@ -125,7 +128,7 @@ export class TelegramManagedPostPublicationService {
         ...manual,
       );
     } catch (error) {
-      if (error instanceof PublicationSlotOccupiedError) throw error;
+      if (error instanceof ScheduleRefusedError) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       const message =
         error instanceof Error ? error.message : 'Telegram publish failed';
@@ -251,6 +254,28 @@ export class TelegramManagedPostPublicationService {
     );
   }
 
+  scheduleManagedPostForUser(
+    userId: string,
+    channelId: string,
+    postId: string,
+    dto: ScheduleTelegramManagedPostDto,
+    onProgress?: (
+      item: { stage: string; message?: string },
+      current: number,
+      total: number,
+    ) => void,
+    autopilotScheduleViaBot = false,
+  ) {
+    return this.scheduling.scheduleManagedPostForUser(
+      userId,
+      channelId,
+      postId,
+      dto,
+      onProgress,
+      autopilotScheduleViaBot,
+    );
+  }
+
   /**
    * Read-only reconciliation of a native schedule whose instant has passed.
    * Never sends, schedules or deletes anything: it only reports whether the
@@ -308,12 +333,14 @@ export class TelegramManagedPostPublicationService {
     post: NativeCancellationPost,
     eligibility?: Prisma.TelegramManagedPostWhereInput,
     conversion?: NativeCancellationBotConversion,
+    replacement?: NativeCancellationReplacement,
   ) {
     return this.cancellation.cancelScheduledManagedPost(
       workspaceId,
       post,
       eligibility,
       conversion,
+      replacement,
     );
   }
 
@@ -322,12 +349,59 @@ export class TelegramManagedPostPublicationService {
     channelId: string,
     postId: string,
     onlyIfMissing = false,
+    expectedScheduledAt?: Date,
   ) {
     return this.cancellation.returnManagedPostToDraft(
       userId,
       channelId,
       postId,
       onlyIfMissing,
+      expectedScheduledAt,
+    );
+  }
+
+  returnManagedPostToDraftForUser(
+    userId: string,
+    channelId: string,
+    postId: string,
+    onlyIfMissing = false,
+    expectedScheduledAt?: Date,
+  ) {
+    return this.cancellation.returnManagedPostToDraftForUser(
+      userId,
+      channelId,
+      postId,
+      onlyIfMissing,
+      expectedScheduledAt,
+    );
+  }
+
+  replaceScheduledPost(
+    userId: string,
+    channelId: string,
+    postId: string,
+    dto: ReplaceTelegramManagedPostDto,
+  ) {
+    return replaceScheduledPost(
+      {
+        prisma: this.prisma,
+        support: this.telegramChannelsSupportService,
+        revisions: this.telegramManagedPostRevisionStore,
+        groups: this.telegramPostGroupsService,
+        publisher: this.telegramManagedPostPublisherService,
+        cancelScheduled: (workspaceId, post, replacement) =>
+          this.cancelScheduledManagedPost(
+            workspaceId,
+            post,
+            undefined,
+            undefined,
+            replacement,
+          ),
+      },
+      userId,
+      channelId,
+      postId,
+      dto,
     );
   }
 }

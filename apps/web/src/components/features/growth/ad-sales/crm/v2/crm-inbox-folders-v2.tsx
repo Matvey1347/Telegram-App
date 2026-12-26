@@ -1,6 +1,6 @@
 "use client";
 
-import { Folder, Inbox, type LucideIcon } from "lucide-react";
+import { Folder, Inbox, Star, type LucideIcon } from "lucide-react";
 import { crmStatusColumns } from "../crm-status-presentation";
 import styles from "../crm-inbox.module.css";
 
@@ -11,15 +11,21 @@ export const CRM_UNSORTED_STATUS = "UNCLASSIFIED";
 
 /**
  * Folders of the chat list are client statuses. The set comes from the server's
- * counts, so a status added there shows up without a change here.
+ * counts, so a status added there shows up without a change here. «Заливы» waits
+ * for them: an API that does not count it refuses it as a filter.
  */
 export function crmInboxFolders(allLabel: string, counts?: Record<string, number>): CrmInboxFolder[] {
-  const known = crmStatusColumns.filter(({ key }) => key !== CRM_UNSORTED_STATUS && (!counts || key in counts));
-  const extra = Object.keys(counts ?? {}).filter((key) => key !== CRM_UNSORTED_STATUS && !crmStatusColumns.some((column) => column.key === key));
+  const known = crmStatusColumns.filter(({ key }) => key !== CRM_UNSORTED_STATUS && (counts ? key in counts : key !== "LEADS"));
+  const extra = Object.keys(counts ?? {}).filter((key) =>
+    key !== CRM_UNSORTED_STATUS &&
+    (key !== "VIP" || (counts?.VIP ?? 0) > 0) &&
+    !crmStatusColumns.some((column) => column.key === key),
+  );
   return [
     { key: CRM_UNSORTED_STATUS, label: allLabel, Icon: Inbox },
     ...known.map(({ key, label, Icon, iconClass }) => ({ key, label, Icon, iconClass })),
-    ...extra.map((key) => ({ key, label: key, Icon: Folder })),
+    // An older API still keeps these chats in a separate VIP folder.
+    ...extra.map((key) => ({ key, label: key, Icon: key === "VIP" ? Star : Folder })),
   ].map((folder) => ({ ...folder, count: counts?.[folder.key] }));
 }
 

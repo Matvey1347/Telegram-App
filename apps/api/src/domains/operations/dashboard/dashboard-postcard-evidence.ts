@@ -9,7 +9,7 @@ import {
 } from './dashboard-comparison-period';
 import { dashboardWallClock } from './dashboard-ad-sale-recognition';
 import { postcardVpFunnel } from './dashboard-postcard-funnel';
-import { readVpViews } from './dashboard-postcard-vp-views';
+import { readVpViewsByChannel } from './dashboard-vp-period-views';
 import { readVpPlanRequests } from './dashboard-postcard-vp-requests';
 import type { DashboardInsightsReadService } from './dashboard-insights-read.service';
 
@@ -59,8 +59,8 @@ export async function readPostcardEvidence(
         : [];
     const vpViews =
       ids.length && isValid
-        ? await readVpViews(prisma, workspaceId, ids, from, to)
-        : new Map<string, number>();
+        ? await readVpViewsByChannel(prisma, workspaceId, ids, from, to, now)
+        : undefined;
     const planRequests =
       ids.length && isValid && !strictRequests
         ? await readVpPlanRequests(prisma, workspaceId, ids, from, to)
@@ -102,7 +102,9 @@ export async function readPostcardEvidence(
           source('MUTUAL_PROMOTION', 'requests') ??
           planRequests.get(id) ??
           null;
-        const views = vpViews.get(id) ?? null;
+        const vp = vpViews?.get(id);
+        const views = vp?.views ?? null;
+        const partialViews = vp != null && vp.postsCounted !== vp.postsTotal;
         return {
           id,
           title,
@@ -116,13 +118,17 @@ export async function readPostcardEvidence(
           vpLeft,
           vpRequests,
           vpViews: views,
+          vpViewsPostsCounted: vp?.postsCounted ?? null,
+          vpViewsPostsTotal: vp?.postsTotal ?? null,
+          vpViewsEstimated: vp?.estimated ?? false,
           funnel: postcardVpFunnel({
             startSubscribers,
             endSubscribers,
             vpJoined,
             vpLeft,
             vpRequests,
-            vpViews: views,
+            // A ratio to a partial sum would overstate the conversion.
+            vpViews: partialViews ? null : views,
           }),
         };
       }),

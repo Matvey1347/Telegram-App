@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight, Eye, ImageIcon, MessageCircle } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   TelegramPreviewChat,
   TelegramPreviewMessage,
@@ -15,17 +15,15 @@ import {
 import type { TelegramCustomEmojiPackSummary } from "@telegram-system/shared";
 import { TelegramPostEngagement } from "./telegram-post-engagement";
 import type { TelegramPostEngagementMetrics } from "@telegram-system/shared";
-import { normalizeTelegramFormattedHtml } from "./telegram-formatted-html";
 import { telegramPreviewPlainText } from "./telegram-post-preview-markup";
 import { useI18n } from "@/providers/i18n-provider";
 import { TelegramPostMediaPreview } from "./telegram-post-media-preview";
 import { EditableTelegramPreviewText } from "./editable-telegram-preview-text";
 import {
-  handlePreviewContentClick,
   RenderedPreviewText,
-  TELEGRAM_PREVIEW_TEXT_CLASS,
   useRetainedCustomEmojiPacks,
 } from "./telegram-post-preview-content";
+import { hasPremiumEmoji, PreviewEmojiPacks } from "./telegram-preview-emoji-packs";
 export { EditableTelegramPreviewText } from "./editable-telegram-preview-text";
 
 type TelegramPostPreviewProps = {
@@ -49,9 +47,12 @@ type TelegramPostPreviewProps = {
   captionLengthMax?: number;
   messageLengthMax?: number;
   buttonRows?: TelegramPostButtonRows;
+  /** Without them the preview reads the packs itself, and only for a post with Premium emoji. */
   customEmojiPacks?: TelegramCustomEmojiPackSummary[];
   compact?: boolean;
   fitContent?: boolean;
+  /** Replaces the channel pill above the post. */
+  header?: ReactNode;
   /** When the post went out. Without it the preview shows the current time and no date. */
   publishedAt?: string | null;
 };
@@ -76,14 +77,18 @@ export function TelegramPostPreview({
   customEmojiPacks,
   compact = false,
   fitContent,
+  header,
   publishedAt,
 }: TelegramPostPreviewProps) {
   const { ensureNamespaces, locale, t } = useI18n();
   useEffect(() => {
     void ensureNamespaces(["telegram/posts/editor"]);
   }, [ensureNamespaces]);
-  const resolvedCustomEmojiPacks =
-    useRetainedCustomEmojiPacks(customEmojiPacks);
+  const [loadedPacks, setLoadedPacks] =
+    useState<TelegramCustomEmojiPackSummary[]>();
+  const resolvedCustomEmojiPacks = useRetainedCustomEmojiPacks(
+    customEmojiPacks ?? loadedPacks,
+  );
   const resolvedMediaItems = normalizeTelegramPostMediaItems(
     mediaItems,
     imageUrls,
@@ -134,12 +139,16 @@ export function TelegramPostPreview({
 
   return (
     <aside className="min-w-0">
+      {!customEmojiPacks && hasPremiumEmoji(`${text}\n${formattedHtml ?? ""}`, buttonRows) ? (
+        <PreviewEmojiPacks onPacks={setLoadedPacks} />
+      ) : null}
       <div className={compact ? undefined : "sticky top-4"}>
         <TelegramPreviewChat
           channelTitle={channelTitle}
           channelPhotoUrl={channelPhotoUrl}
           compact={compact}
           fitContent={fitContent}
+          header={header}
         >
           {hasContent ? (
             <div className="max-w-full space-y-2">
@@ -262,21 +271,14 @@ function TelegramMessageBubble({
               onUndo={onUndo}
               onRedo={onRedo}
             />
-          ) : formattedHtml &&
-            !/tg-emoji|tg:\/\/emoji/i.test(`${formattedHtml}\n${text}`) ? (
-            <div
-              className={TELEGRAM_PREVIEW_TEXT_CLASS}
-              dangerouslySetInnerHTML={{
-                __html: normalizeTelegramFormattedHtml(
-                  formattedHtml,
-                  t("telegram.posts.editorComponents.preview.copyCode"),
-                ),
-              }}
-              onClick={handlePreviewContentClick}
-            />
           ) : (
             <RenderedPreviewText
               text={text}
+              formattedHtml={
+                /tg:\/\/emoji/i.test(`${formattedHtml}\n${text}`)
+                  ? null
+                  : formattedHtml
+              }
               customEmojiPacks={customEmojiPacks}
             />
           )}

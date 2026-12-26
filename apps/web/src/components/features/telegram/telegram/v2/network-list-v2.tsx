@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { Eye, Smile, UserPlus } from "lucide-react";
 import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/primitives";
+import { EmptyState, ErrorState, LoadingState, MasonryGrid } from "@/components/ui/primitives";
 import { channelSpend } from "../channel-economics-summary";
 import { sortNetworksBySize } from "../telegram-overview-cards";
 import { paybackOf, pricesOf } from "./channel-figures";
@@ -17,6 +17,12 @@ import { networkName } from "./network-name";
 import { periodSay } from "./traffic-block-v2";
 import { useBrief } from "./use-brief";
 import { useChannelText } from "./use-channel-text";
+
+function NetworkPreview({ network }: { network: TelegramChannelNetwork }) {
+  return network.iconPresentation
+    ? <span aria-hidden><IconAvatar decorative icon={network.iconPresentation} size="lg" bordered={false} plain /></span>
+    : <Mosaic channels={network.channels} />;
+}
 
 /** Up to four photos of the network's channels; more than four end with a counter. */
 function Mosaic({ channels }: { channels: TelegramChannelNetwork["channels"] }) {
@@ -38,18 +44,17 @@ function NetworkRowV2({ network, onOpen }: { network: TelegramChannelNetwork; on
   const traffic = summary.trafficAttribution?.sources.length ? summary.trafficAttribution : null;
   return (
     <button type="button" className={styles.row} onClick={onOpen}>
-      <Mosaic channels={network.channels} />
+      <NetworkPreview network={network} />
       <span className={styles.grow}>
         <span className={styles.line}>
           <span className={styles.name}>
-            {network.iconPresentation ? <IconAvatar decorative icon={network.iconPresentation} size="xs" bordered={false} className={styles.emoji} /> : null}
             {networkName(network, text)}
           </span>
           <b>{num(summary.totalSubscribers)}</b>
         </span>
         <span className={styles.line}>
           <span className={styles.facts} data-wrap>
-            <span>{channels(summary.channelsCount)}</span>
+            {!network.iconPresentation && <span>{channels(summary.channelsCount)}</span>}
             <MonthChange month={summary.audienceTrend?.metrics.subscribers ?? null} text={text} />
             {traffic ? <span>{t("ушло", "lost")} {num(traffic.unsubscribed)}{periodSay(traffic.attributionPeriod?.startsAt, traffic.attributionPeriod?.endsAt, text)}</span> : null}
           </span>
@@ -81,10 +86,9 @@ function NetworkCardV2({ network, onOpen }: { network: TelegramChannelNetwork; o
   return (
     <article className={styles.card}>
       <div className={styles.top}>
-        <Mosaic channels={network.channels} />
+        <NetworkPreview network={network} />
         <div className={styles.grow}>
           <button type="button" title={name} className={`${styles.name} ${styles.open}`} onClick={onOpen}>
-            {network.iconPresentation ? <IconAvatar decorative icon={network.iconPresentation} size="xs" bordered={false} className={styles.emoji} /> : null}
             {name}
           </button>
           <small className={styles.figures}>
@@ -109,7 +113,7 @@ function NetworkCardV2({ network, onOpen }: { network: TelegramChannelNetwork; o
         ? <small className={styles.warning} data-tone="low">{say("channelsV2.noRate")}</small> : null}
       <PriceGrid figures={{ prices: pricesOf(pricing), priceCurrency: pricing?.currency || currency }} text={text} format={text.money} />
       <small className={styles.foot}>
-        <span>{channels(summary.channelsCount)}</span>
+        {!network.iconPresentation && <span>{channels(summary.channelsCount)}</span>}
         {traffic ? <span>{t("ушло", "lost")} {num(traffic.unsubscribed)}{periodSay(traffic.attributionPeriod?.startsAt, traffic.attributionPeriod?.endsAt, text)}</span> : null}
       </small>
     </article>
@@ -141,11 +145,9 @@ export function NetworkListV2({ networks, loading, failed, openId, onOpen, chann
         <h2>{num(networks.length)} <small>{say(plural(networks.length, ["channelsV2.networkOne", "channelsV2.networkFew", "channelsV2.networkMany"], ["channelsV2.networkOne", "channelsV2.networkMany"]) as "channelsV2.networkOne")}</small></h2>
         <button type="button" className={styles.link} onClick={toggleBrief}>{brief ? t("Подробно", "Detailed") : t("Кратко", "Brief")}</button>
       </div>
-      <div className={brief ? undefined : styles.cards}>
-        {sorted.map((network) => brief
-          ? <NetworkRowV2 key={network.id} network={network} onOpen={() => onOpen(network.id)} />
-          : <NetworkCardV2 key={network.id} network={network} onOpen={() => onOpen(network.id)} />)}
-      </div>
+      {brief
+        ? <div>{sorted.map((network) => <NetworkRowV2 key={network.id} network={network} onOpen={() => onOpen(network.id)} />)}</div>
+        : <div className={styles.columns}><MasonryGrid className={styles.cards}>{sorted.map((network) => <NetworkCardV2 key={network.id} network={network} onOpen={() => onOpen(network.id)} />)}</MasonryGrid></div>}
       {open ? <NetworkWindowV2 key={open.id} network={open} channels={channels} candidates={candidates} channelActions={channelActions} {...actions} onClose={() => onOpen(undefined)} /> : null}
     </>
   );

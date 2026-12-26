@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtempSync, writeFileSync as write } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchOutcome, plan, prTaskId, withLock, CLAUDE_BURN_UNTIL } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, rememberStarted, startedIssues, withStarted, withLock, CLAUDE_BURN_UNTIL, criticalArgs } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
+
+test("dispatcher prefers Claude below pace, keeps the normal cadence near it", () => {
+  const pace = { allowedPct: 60, slackPct: 3, targetPct: 87, usedPct: 55 };
+  const now = Date.parse("2026-12-28T12:00:00Z");
+  assert.deepEqual(preferFor(1, false, 0, now, pace), ["--prefer", "claude"]);
+  assert.deepEqual(preferFor(1, true, 0, now, pace), []);
+  assert.deepEqual(preferFor(1, false, 0, now, { ...pace, usedPct: 60 }), []);
+  assert.deepEqual(preferFor(1, false, 0, now, { ...pace, usedPct: 65 }), []);
+});
 
 test("fills verify, finish, build and Groshly lanes without exceeding the total", () => {
   const tasks = [t(1, "accepting"), t(2, "accepting"), t(3, "accepting"), t(4, "accepting"), t(5, "in_progress"), t(6, "in_progress"), t(7, "in_progress"),
@@ -146,7 +155,8 @@ test("a first retry stays on Codex with a stronger tier and a rewritten brief; t
 test("finish brief tells executors to take the next slice instead of stopping", () => {
   const text = brief("finish", { id: 7, title: "t", body: "b" }, "abc");
   assert.match(text, /следующий непокрытый срез/);
-  assert.match(text, /слоты UTC :10/);
+  assert.match(text, /node tools\/agents\/merge-window\.mjs/);
+  assert.doesNotMatch(text, /слоты UTC/); // a hand-written slot list goes stale (9977)
 });
 
 test("critical comes from the title only; trivial tasks use the quick tier", () => {
@@ -203,6 +213,17 @@ test("stage 2 builds use free slots when few stage 1 builds are ready, and wait 
   assert.ok(!ids.includes(2), "stage 2 waits while a stage 1 backlog fills the slots");
 });
 
+test("a draft PR with the number of an accepting task does not hold its verification", () => {
+  for (const [id, pr] of [[7, { head: "r7-other-work" }], [12, { head: "t3/other-work", title: "R12 · Other work" }]]) {
+    const lanes = (status, draft) => plan({ tasks: [t(id, status)], threads: [], prs: [{ ...pr, draft }], load: 1 }).launch.map((l) => l.lane);
+    assert.deepEqual(lanes("accepting", true), ["verify"]);
+    // A ready PR is unmerged work of the task, and a draft still belongs to unfinished work.
+    assert.deepEqual(lanes("accepting", false), ["finish"]);
+    assert.deepEqual(lanes("queued", true), ["finish"]);
+    assert.deepEqual(lanes("in_progress", true), ["finish"]);
+  }
+});
+
 test("build and finish attempts do not park a task that reached accepting", () => {
   const now = Date.parse("2026-12-22T07:00:00Z");
   const tasks = [{ id: 1, status: "accepting", title: "t" }];
@@ -214,4 +235,149 @@ test("build and finish attempts do not park a task that reached accepting", () =
 
 test("until the Claude reset every launch prefers Claude", () => {
   for (const critical of [false, true]) assert.deepEqual(preferFor(1, critical, 0, CLAUDE_BURN_UNTIL - 1), ["--prefer", "claude"]);
+});
+
+// 9981: the log named another task's budget warning instead of the real failure.
+const BUDGET_NOISE = "over budget #27 Процессы: 388501k tokens > budget 8990k (median of last 10 closed x1.5); 39 agent sessions\n";
+const exitWith = (status, { stdout = "", stderr = "" }) => () => { throw Object.assign(new Error("Command failed"), { status, stdout, stderr }); };
+
+test("a failed launch reports the provider's error, never the notices printed before it", () => {
+  const rejected = "Model gpt-6.1-luna is not advertised by provider codex_x. Advertised models: gpt-6-luna";
+  const notices = `${BUDGET_NOISE}  codex_4 not used: резерв\n  codex_x: weekly quota unknown; provider will check availability\nstarting on codex_x gpt-6.1-luna (reasoningEffort=low)\n`;
+  const json = JSON.stringify({ provider: "codex_x", error: rejected, exitCode: 1 }, null, 2);
+  assert.equal(launchOutcome(exitWith(1, { stdout: json, stderr: notices })).reason, rejected);
+  assert.equal(launchOutcome(exitWith(69, { stderr: `${notices}T3 Code data not found in /x. Open T3 Code once.\n` })).reason, "T3 Code data not found in /x. Open T3 Code once.");
+  const crash = `${BUDGET_NOISE}file:///x/delegate.mjs:10\n  throw new Error("boom")\n        ^\n\nError: boom\n    at main (file:///x:1:1)\n\nNode.js v24.18.0\n`;
+  assert.equal(launchOutcome(exitWith(1, { stderr: crash })).reason, "Error: boom");
+  assert.match(launchOutcome(exitWith(1, { stderr: BUDGET_NOISE })).reason, /exit code 1/);
+});
+
+test("a logged reason is one short line without credentials", () => {
+  const { reason } = launchOutcome(exitWith(1, { stdout: JSON.stringify({ error: `clone https://user:hunter2@host/x failed\nBearer abcdefghijklmnop1234 ${"x".repeat(900)}` }) }));
+  assert.doesNotMatch(reason, /hunter2|abcdefghijklmnop1234|\n/);
+  assert.ok(reason.length <= 300);
+  const leaks = 'GET https://host/path?token=s3cretvalue&x=1 failed: {"api_key": "s3cretvalue"} password=s3cretvalue access_token: s3cretvalue secret="two s3cretvalue" passwd=\'a s3cretvalue\' Authorization: Basic s3cretvalue';
+  const clean = launchOutcome(exitWith(1, { stderr: leaks })).reason;
+  assert.doesNotMatch(clean, /s3cretvalue/);
+  assert.match(clean, /GET https:\/\/host\/path\?\[redacted\] failed/);
+});
+
+test("an error that only mentions a notice phrase is still reported", () => {
+  for (const line of ["Provider refused: weekly quota unknown to the server", "Error: account x not used: disabled", "tasks: cannot read directory"])
+    assert.equal(launchOutcome(exitWith(1, { stderr: `${BUDGET_NOISE}${line}\n` })).reason, line);
+  assert.equal(launchOutcome(exitWith(1, { stderr: `${BUDGET_NOISE}  codex_x not used: login expired\n` })).reason, "delegate exit code 1: codex_x not used: login expired");
+});
+
+const entries = (...ids) => ids.map((id) => ({ lane: "finish", task: t(id, "in_progress") }));
+
+test("state is saved after every launch, so a pass killed midway keeps its attempts and pauses", () => {
+  const saved = [];
+  const state = {};
+  let beforeThird;
+  const start = ({ task }) => {
+    if (task.id === 3) beforeThird = [...saved];
+    return task.id === 1 ? { started: true, threadId: "mcp:1" } : { started: false, reason: "boom" };
+  };
+  launchAll({ launch: entries(1, 2, 3), state, start, save: (s) => saved.push({ ...s }), now: () => 5000, warn: () => {} });
+  assert.deepEqual(beforeThird, [
+    { "finish:1": 5000, "n:finish:1": 1 },
+    { "finish:1": 5000, "n:finish:1": 1, "fail:finish:2": 5000, "nf:finish:2": 1 },
+  ]);
+});
+
+test("a launch whose preparation throws is paused like any failed one and the pass goes on", () => {
+  const state = {};
+  const warned = [];
+  const start = ({ task }) => { if (task.id === 1) throw new Error("ENOSPC: no space left on device"); return { started: true }; };
+  const out = launchAll({ launch: entries(1, 2), state, start, save: () => {}, now: () => 7, warn: (l) => warned.push(l) });
+  assert.deepEqual(out.started, ["finish:2"]);
+  assert.equal(state["fail:finish:1"], 7);
+  assert.match(warned[0], /finish:1 not started: ENOSPC/);
+});
+
+test("a started launch clears earlier failures; account limits stop the pass and pause no task", () => {
+  const state = { "fail:finish:1": 1, "nf:finish:1": 3 };
+  const warned = [];
+  const start = ({ task }) => (task.id === 1 ? { started: true } : { started: false, reason: "limits" });
+  const out = launchAll({ launch: entries(1, 2, 3), state, start, save: () => {}, now: () => 9, warn: (l) => warned.push(l) });
+  assert.deepEqual(out, { planned: ["finish:1", "finish:2"], started: ["finish:1"], reason: "limits" });
+  assert.deepEqual(state, { "finish:1": 9, "n:finish:1": 1 });
+  assert.match(warned[0], /finish:2 not started: limits/);
+});
+
+test("pace-blocked ordinary work does not stop a later critical launch", () => {
+  const paceError = Object.assign(new Error("exit"), { status: 76 });
+  const blocked = launchOutcome(() => { throw paceError; });
+  assert.equal(blocked.reason, "pace");
+  const state = {};
+  const launch = [{ lane: "build", task: t(1, "queued") }, { lane: "build", task: t(2, "queued", { title: "публикация" }) }];
+  const result = launchAll({ launch, state, start: ({ task }) => task.id === 1 ? blocked : { started: true }, save: () => {}, now: () => 9, warn: () => {} });
+  assert.deepEqual(result.started, ["build:2"]);
+  assert.equal(state["fail:build:1"], undefined);
+});
+
+test("critical verification forwards the critical flag to the router", () => {
+  const task = { title: "публикация" };
+  assert.equal(tierFor("verify", task), "standard");
+  assert.deepEqual(criticalArgs(task), ["--critical"]);
+  assert.deepEqual(criticalArgs({ title: "иконки" }), []);
+});
+
+test("pace warning is not mistaken for a provider failure", () => {
+  const error = Object.assign(new Error("exit"), { status: 1, stderr: "  Claude: недельный темп 75% выше допустимых 60% (цель 87%)\nError: failed\n" });
+  assert.equal(launchOutcome(() => { throw error; }).reason, "Error: failed");
+  error.stderr = "  Claude: недельный темп 75% выше допустимых 60% (цель 87%)\n";
+  assert.equal(launchOutcome(() => { throw error; }).reason, "delegate exit code 1, no error text");
+});
+
+test("a task that failed to start waits like an attempt, without using one up", () => {
+  const now = 10_000_000_000;
+  const ids = (status, state) => plan({ tasks: [t(1, status)], threads: [], now, state, load: 1 }).launch.length;
+  const { cooldownMs, exhaustedRetryMs } = LIMITS;
+  for (const [lane, status] of [["finish", "in_progress"], ["build", "queued"], ["verify", "accepting"]]) {
+    assert.equal(ids(status, { [`fail:${lane}:1`]: now - 60_000, [`nf:${lane}:1`]: 1 }), 0, `${lane}: next pass`);
+    assert.equal(ids(status, { [`fail:${lane}:1`]: now - cooldownMs - 1, [`nf:${lane}:1`]: 1 }), 1, `${lane}: after the pause`);
+    assert.equal(ids(status, { [`fail:${lane}:1`]: now - cooldownMs - 1, [`nf:${lane}:1`]: 2 }), 0, `${lane}: second failure waits longer`);
+    assert.equal(ids(status, { [`fail:${lane}:1`]: now - exhaustedRetryMs - 1, [`nf:${lane}:1`]: 40 }), 1, `${lane}: the pause is capped`);
+  }
+  assert.equal(ids("accepting", { "fail:finish:1": now - 1000, "nf:finish:1": 1 }), 1, "a finish failure does not park verification");
+  const withPr = plan({ tasks: [t(1, "queued")], threads: [], prs: [{ head: "r1-x" }], now, state: { "fail:build:1": now - 1000, "nf:build:1": 1 }, load: 1 }).launch;
+  assert.deepEqual(withPr.map((l) => l.lane), ["finish"], "a build failure does not hold the finish run of its PR");
+});
+
+test("saveState replaces the file atomically and leaves no temporary file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dispatch-state-"));
+  const file = join(dir, "state.json");
+  saveState(file, { a: 1 });
+  saveState(file, { a: 2 });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { a: 2 });
+  assert.deepEqual(readdirSync(dir), ["state.json"]);
+});
+
+test("an Issue task waits for the deploy before verification and gets Issue commands", () => {
+  const tasks = [t(1, "accepting", { issue: 2700, waitDeploy: true }), t(2, "accepting", { issue: 2701, issueRef: "o/tasks#2701", area: "crm" }), t(3, "queued", { depends: [1] })];
+  const { launch } = plan({ tasks, threads: [], load: 1 });
+  assert.deepEqual(launch.map((l) => `${l.lane}:${l.task.id}`).sort(), ["build:3", "verify:2"]);
+  assert.match(brief("verify", tasks[1], "abc"), /issues\.mjs close 2701/);
+  assert.match(brief("build", tasks[1], "abc", 1), /areas\/crm\.md[\s\S]*status 2701 merged/);
+  assert.match(brief("build", tasks[1], "abc"), /Refs o\/tasks#2701/);
+  assert.equal(brief("build", tasks[1], "abc", 1).match(/ИСТОЧНИК/g).length, 1);
+  assert.doesNotMatch(brief("build", t(4, "queued"), "abc"), /issues\.mjs/);
+});
+
+test("a queued Issue with a live thread gets its label again", () => {
+  const tasks = [t(1, "queued", { issue: 11 }), t(2, "queued", { issue: 12 }), t(3, "queued", { issue: 13 }), t(4, "blocked", { issue: 14 }), t(5, "queued")];
+  const threads = [{ title: "R2 · x", status: "running" }, { title: "R3 · x", status: "completed" }, { title: "R4 · x", status: "running" }];
+  assert.deepEqual(startedIssues({ tasks, threads }), [12]);
+});
+
+test("a started Issue gets no second executor in any lane while its label is still new, even after the cooldown", () => {
+  const state = {};
+  const saved = [];
+  const tasks = [t(20001, "queued", { issue: 1 }), t(20002, "queued", { issue: 2 })];
+  launchAll({ launch: [{ lane: "build", task: tasks[0] }], state, now: () => 1000, save: (s) => saved.push(structuredClone(s)),
+    start: ({ task }) => { rememberStarted(state, task.issue); return { started: true }; } });
+  assert.deepEqual(saved[0]["issues:started"], [1], "saved together with the launch");
+  const { launch } = plan({ tasks: withStarted(tasks, state), threads: [], state, now: 1000 + LIMITS.cooldownMs * 10, load: 1 });
+  assert.deepEqual(launch.map((l) => `${l.lane}:${l.task.id}`).sort(), ["build:20002"]);
 });

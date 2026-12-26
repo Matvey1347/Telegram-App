@@ -27,6 +27,7 @@ import type {
   TelegramAdSalesWorkspaceSettings,
   TelegramAdSalesBulkCreateRequest,
   TelegramAdSalesBulkCreateResponse,
+  TelegramAdSaleCheckoutAttempt,
   TelegramAdSaleCheckoutRequest,
   TelegramAdSaleCheckoutResponse,
   TelegramAdSaleCheckoutWorkflowResponse,
@@ -39,6 +40,7 @@ import type {
 } from "@telegram-system/shared";
 import type { PaginatedResponse, PaginationParams } from "../../api-types";
 import type { TelegramManagedPost } from "../../api-types/telegram/telegram-posts";
+import { AD_SALE_CHECKOUT_KEY_USED, AD_SALE_SAVED_WITHOUT_THIS_POST } from "@telegram-system/shared";
 
 import { createTelegramAdCrmApi } from "./telegram-ad-crm-api";
 import { ApiStreamError } from "../../http/api-progress";
@@ -71,7 +73,7 @@ export function createTelegramAdSalesApi({
   streamProgressAction,
 }: TelegramAdSalesApiDeps) {
   return {
-    ...createTelegramAdCrmApi(api, getPaginated),
+    ...createTelegramAdCrmApi(api, getPaginated, silentFeedbackConfig),
     getWorkspaceSettings: async () =>
       (
         await api.get<TelegramAdSalesWorkspaceSettings>(
@@ -201,7 +203,7 @@ export function createTelegramAdSalesApi({
           }),
         ]);
       } catch (error) {
-        if (error instanceof ApiStreamError && error.status >= 400 && error.status < 500) {
+        if (error instanceof ApiStreamError && error.status >= 400 && error.status < 500 && !error.afterProgress && error.code !== AD_SALE_CHECKOUT_KEY_USED && error.code !== AD_SALE_SAVED_WITHOUT_THIS_POST) {
           clearAdSaleCheckoutUncertainty(attempt);
         }
         throw error;
@@ -209,6 +211,14 @@ export function createTelegramAdSalesApi({
         clearTimeout(timer);
       }
     },
+    /** What became of a checkout whose answer did not come, by the key it was sent with. */
+    findCheckoutAttempt: async (key: string, workspaceId: string) =>
+      (
+        await api.get<TelegramAdSaleCheckoutAttempt>(
+          `/telegram-ad-sales/checkout-attempts/${encodeURIComponent(key)}`,
+          workspaceId === "default" ? silentFeedbackConfig : { ...silentFeedbackConfig, headers: { "X-Workspace-Id": workspaceId } },
+        )
+      ).data,
     saveSaleWorkflow: async (
       saleId: string,
       payload: TelegramAdSaleEditWorkflowRequest,
@@ -497,8 +507,11 @@ export function createTelegramAdSalesApi({
       accountId: string;
       currency: string;
       paidAt: string;
-      unitPrice: number;
-      sales: { saleId: string; count: number }[];
+      advertiserId?: string;
+      /** Either a price and a count of every deal, or one amount for all of them; `amount` and `paidAmount` are what the user saw. */
+      unitPrice?: number;
+      totalAmount?: number;
+      sales: { saleId: string; count?: number; unitPrice?: number; amount?: number; paidAmount?: number }[];
     }) =>
       (await api.post("/telegram-ad-sales/pay-leads", payload)).data,
     createPayment: async (
@@ -640,11 +653,13 @@ export function createTelegramAdSalesApi({
       saleId: string,
       placementId: string,
       payload?: Record<string, unknown>,
+      silent = false,
     ) =>
       (
         await api.post(
           `/telegram-ad-sales/${saleId}/placements/${placementId}/cancel`,
           payload ?? {},
+          silent ? silentFeedbackConfig : undefined,
         )
       ).data,
     cancelSalePublications: async (

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   TelegramChannelDataType,
   TelegramDataSourceStatus,
@@ -21,7 +21,11 @@ import { TelegramInviteHistoryService } from './telegram-invite-history.service'
 import { TelegramInvitePersistenceService } from './telegram-invite-persistence.service';
 import { remoteInviteLinkPayload } from './telegram-invite-remote-payload';
 import { loadTrackedPromotionLinks } from './telegram-invite-tracked-promotions';
+import { inviteReadStopped, mergeInviteObservation } from './telegram-invite-read-union';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
+import { TelegramBotInviteCountersService } from './telegram-bot-invite-counters.service';
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
+import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 
 @Injectable()
 export class TelegramInviteSyncService {
@@ -36,6 +40,7 @@ export class TelegramInviteSyncService {
     private readonly telegramInvitePersistenceService: TelegramInvitePersistenceService,
     private readonly telegramInviteCampaignService: TelegramInviteCampaignService,
     private readonly telegramInviteSnapshotStore: TelegramInviteSnapshotStore,
+    @Optional() private readonly botCounters?: TelegramBotInviteCountersService,
   ) {}
 
   private readonly inviteLinkSyncExistingSelect = {
@@ -47,6 +52,7 @@ export class TelegramInviteSyncService {
     joinedCount: true,
     requestedCount: true,
     creatorTelegramUserId: true,
+    creatorFirstName: true,
     joinedObservedAt: true,
     requestedObservedAt: true,
   } as const;
@@ -54,6 +60,7 @@ export class TelegramInviteSyncService {
   public async persistInviteLinkFromRemote(params: {
     workspaceId: string;
     channelId: string;
+    chatId?: string | null;
     link: TelegramInviteLinksResult['links'][number];
     maps: Awaited<
       ReturnType<TelegramInviteAttributionService['buildInviteAttributionMaps']>
@@ -77,15 +84,23 @@ export class TelegramInviteSyncService {
     const joinedObserved = params.link.usageObserved !== false;
     const requestedObserved = params.link.requestedObserved !== false;
     const observedAt = new Date();
-    const preserveCreator = existing?.creatorTelegramUserId === params.link.telegramCreatorUserId &&
+    const sameBot = isProductionBotInviteCreator(existing?.creatorTelegramUserId) &&
+      (!params.link.telegramCreatorUserId || existing?.creatorTelegramUserId === params.link.telegramCreatorUserId);
+    const preserveCreator = (sameBot || existing?.creatorTelegramUserId === params.link.telegramCreatorUserId) &&
       !params.link.creatorUsername && !params.link.creatorFirstName && !params.link.creatorLastName && !params.link.creatorPhotoUrl;
     const { attribution, payload } = remoteInviteLinkPayload({
       link: params.link, maps: params.maps, existing, observedAt,
     });
+    if (sameBot && existing) {
+      payload.creatorFirstName = 'Nexeloq';
+      if (
+        params.link.title === Array.from(existing.name).slice(0, 32).join('')
+      ) {
+        payload.name = existing.name;
+      }
+    }
 
-    const upserted =
-      await this.telegramInvitePersistenceService.upsertInviteLinkWithRequestedCountFallback(
-        {
+    const write = {
           workspaceId: params.workspaceId,
           channelId: params.channelId,
           url: params.link.url,
@@ -99,15 +114,38 @@ export class TelegramInviteSyncService {
           update: {
             ...payload,
             ...(preserveCreator ? {
+              creatorTelegramUserId: undefined,
               creatorUsername: undefined, creatorFirstName: undefined,
               creatorLastName: undefined, creatorPhotoUrl: undefined,
               creatorMemberId: undefined, creatorMatchSource: undefined,
             } : {}),
             ...(params.link.usageObserved === false ? { joinedCount: undefined } : {}),
             ...(params.link.requestedObserved === false ? { requestedCount: undefined } : {}),
+            ...(params.link.revokedObserved === false ? { isRevoked: undefined } : {}),
           },
-        },
-      );
+        };
+    const isBot = isProductionBotInviteCreator(params.link.telegramCreatorUserId || existing?.creatorTelegramUserId);
+    let upserted: Awaited<ReturnType<TelegramInvitePersistenceService['upsertInviteLinkWithRequestedCountFallback']>>;
+    if (isBot) {
+      if (!this.botCounters) throw new Error('Bot invite counter service unavailable');
+      const channel = params.chatId ? null : await this.prisma.telegramChannel.findUnique({ where: { id: params.channelId }, select: { telegramChatId: true } });
+      const chatId = normalizeTelegramChannelId(params.chatId ?? channel?.telegramChatId ?? '');
+      if (!chatId) throw new Error('Bot invite channel ID unavailable');
+      const snapshot = (observed: boolean, value: number, startedAt?: Date, finishedAt?: Date) =>
+        observed && startedAt && finishedAt ? { value, startedAt, finishedAt } : null;
+      const result = await this.botCounters.upsertSnapshot({
+        workspaceId: params.workspaceId, channelId: params.channelId, chatId, url: params.link.url,
+        create: { ...write.create, joinedCount: write.create.joinedCount ?? 0, requestedCount: write.create.requestedCount ?? 0 },
+        update: { ...write.update, joinedCount: undefined, requestedCount: undefined },
+        joined: snapshot(joinedObserved, params.link.usage, params.link.joinedReadStartedAt, params.link.joinedReadFinishedAt),
+        requested: snapshot(requestedObserved, params.link.requested, params.link.requestedReadStartedAt, params.link.requestedReadFinishedAt),
+        joinedUnconfirmed: !joinedObserved || !params.link.joinedReadStartedAt || !params.link.joinedReadFinishedAt,
+        requestedUnconfirmed: !requestedObserved || !params.link.requestedReadStartedAt || !params.link.requestedReadFinishedAt,
+      });
+      upserted = result.link;
+    } else {
+      upserted = await this.telegramInvitePersistenceService.upsertInviteLinkWithRequestedCountFallback(write);
+    }
 
     await this.telegramChannelsSupportService.notifyInviteLinksProgress(
       params.onProgress,
@@ -126,8 +164,8 @@ export class TelegramInviteSyncService {
       existing,
       upserted,
       observedAt,
-      joinedObservation: joinedObserved ? params.link.usage : null,
-      requestedObservation: requestedObserved ? params.link.requested : null,
+      joinedObservation: !isBot && joinedObserved ? params.link.usage : null,
+      requestedObservation: !isBot && requestedObserved ? params.link.requested : null,
       matchedMember: Boolean(attribution.creatorMemberId),
       unresolved:
         attribution.creatorMatchSource ===
@@ -311,6 +349,9 @@ export class TelegramInviteSyncService {
         id: { not: params.account.id } },
     });
     let incompleteCount = 0;
+    const listed = new Map(params.remote.links.map((link) => [link.url, link]));
+    // A limited or stalled account gets no further requests in this pass.
+    const primaryStopped = inviteReadStopped(params.remote.warnings);
     for (const stored of tracked) {
       const { url } = stored;
       const knownInvite = stored.creatorTelegramUserId ? {
@@ -327,21 +368,15 @@ export class TelegramInviteSyncService {
           const result = await this.mtprotoClient.getChannelInviteLink({
             ...this.telegramChannelAccessService.accountCredentials(account),
             channel: params.channelReference, inviteLink: url, preferLivePending: true,
-            knownInvite,
+            knownInvite, sharedInviteRead: true,
           });
-          detail = {
-            ...result,
-            ...(result.usageObserved === false && detail?.usageObserved !== false && detail
-              ? { usage: detail.usage, usageObserved: true } : {}),
-            ...(result.requestedObserved === false && detail?.requestedObserved !== false && detail
-              ? { requested: detail.requested, requestedObserved: true } : {}),
-          };
+          detail = detail ? mergeInviteObservation(result, detail) : result;
           return detail.usageObserved !== false && detail.requestedObserved !== false;
         } catch {
           return false;
         }
       };
-      if (!await read(params.account)) {
+      if (primaryStopped || !await read(params.account)) {
         const accounts = await (alternatives ??= loadAlternatives());
         const ordered = [...accounts].sort((a, b) =>
           Number(b.telegramUserId === stored.creatorTelegramUserId) -
@@ -350,6 +385,9 @@ export class TelegramInviteSyncService {
           if (await read(account)) break;
         }
       }
+      // The list read moments ago already holds counters the exact read missed.
+      const row = listed.get(url);
+      if (row) detail = mergeInviteObservation(detail, row);
       if (!detail || detail.usageObserved === false || detail.requestedObserved === false) incompleteCount += 1;
       if (!detail) {
         const unavailable = {

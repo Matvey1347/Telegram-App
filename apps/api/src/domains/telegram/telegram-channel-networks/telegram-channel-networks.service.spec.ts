@@ -6,7 +6,11 @@ import {
 
 function harness() {
   const tx = {
-    telegramChannelNetwork: { update: jest.fn().mockResolvedValue({}) },
+    telegramChannelNetwork: {
+      update: jest.fn().mockResolvedValue({}),
+      delete: jest.fn().mockResolvedValue({}),
+    },
+    workspace: { updateMany: jest.fn() },
     telegramChannelNetworkMember: {
       deleteMany: jest.fn(),
       createMany: jest.fn(),
@@ -123,7 +127,7 @@ describe('TelegramChannelNetworksService icons', () => {
       select: { id: true },
     });
     expect(test.tx.telegramChannelNetwork.update).toHaveBeenCalledWith({
-      where: { id: 'network-1' },
+      where: { id: 'network-1', workspaceId: 'workspace-1' },
       data: expect.objectContaining({ iconId: 'icon-1' }),
     });
   });
@@ -386,6 +390,30 @@ describe('TelegramChannelNetworksService system All network', () => {
       data: { systemNetworkExcludedChannelIds: ['test-channel'] },
     });
     expect(result.excludedTelegramChannelIds).toEqual(['test-channel']);
+  });
+
+  it('sets one workspace default and clears only the network being deselected or deleted', async () => {
+    const test = harness();
+    test.prisma.telegramChannelNetwork.findFirst.mockResolvedValue({
+      id: 'network-1',
+      workspaceId: 'workspace-1',
+      channels: [],
+    });
+
+    await test.service.update('user-1', 'network-1', { isDefaultForVp: true });
+    await test.service.update('user-1', 'network-1', { isDefaultForVp: false });
+    await test.service.remove('user-1', 'network-1');
+
+    expect(test.tx.workspace.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'workspace-1' },
+      data: { defaultVpNetworkId: 'network-1' },
+    });
+    const clear = {
+      where: { id: 'workspace-1', defaultVpNetworkId: 'network-1' },
+      data: { defaultVpNetworkId: null },
+    };
+    expect(test.tx.workspace.updateMany).toHaveBeenNthCalledWith(2, clear);
+    expect(test.tx.workspace.updateMany).toHaveBeenNthCalledWith(3, clear);
   });
 
   it('still rejects deleting the system network', async () => {

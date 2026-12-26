@@ -37,7 +37,7 @@ import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
-import { summarizeSaveReport } from "./cross-promotion-save-report";
+import { FORMATS_LOADING_FALLBACK, savePartialProblem, summarizeSaveReport } from "./cross-promotion-save-report";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
@@ -77,7 +77,7 @@ export function CrossPromotionPlanModal({
   initial,
   mode = "create",
   channels,
-  networks,
+  networks, networkOptionsState,
   loading,
   saving,
   onClose,
@@ -102,6 +102,7 @@ export function CrossPromotionPlanModal({
   mode?: CrossPromotionModalMode;
   channels: TelegramChannel[];
   networks: TelegramChannelNetworkOption[];
+  networkOptionsState?: "refreshing" | "unavailable";
   loading: boolean;
   saving: boolean;
   onClose: () => void;
@@ -136,7 +137,9 @@ export function CrossPromotionPlanModal({
 }) {
   const backgroundSession = useOptionalBackgroundModal();
   const background = initial && initial.status !== "DRAFT" ? null : backgroundSession;
+  const v2 = useIsV2();
   const state = useCrossPromotionDraftState({
+    publisherDefaults: v2 ? { loading, networks, channels, networkOptionsState } : undefined,
     open,
     initial,
     kind,
@@ -171,8 +174,6 @@ export function CrossPromotionPlanModal({
     draftValue,
     drafts,
   } = state;
-  const v2 = useIsV2();
-  // New promotions and saved drafts are step by step; a promotion that went to Telegram keeps the full editor.
   const wizard = v2 && (!initial || canSaveCrossPromotionDraft(initial, mode));
   const wizardForm = promotionForm(state, kind);
   const [botFlowTarget, setBotFlowTarget] = useState("post");
@@ -192,9 +193,7 @@ export function CrossPromotionPlanModal({
         ? safeApiErrorMessage(cause, i18n.locale, i18n.t, apiErrorMessage(cause))
         : apiErrorMessage(cause)
       : cause.message;
-  const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(
-    null,
-  );
+  const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(null);
   const resolvedTargets = useRef(
     new Map<string, { promo?: Promo; inviteLink?: TelegramInviteLinkOption }>(),
   );
@@ -442,6 +441,7 @@ export function CrossPromotionPlanModal({
       setValidationReveal((current) => ({ token: current.token + 1, fields: invalidFields }));
       return fail(`Fix the highlighted fields before saving: ${formatInvalidCrossPromotionFields(invalidFields)}.`);
     }
+    if (placementChannelIds.length && !productsQuery.isSuccess) return fail(i18n?.t("telegramPosts.errors.formatsLoading") ?? FORMATS_LOADING_FALLBACK);
     if (!publicationPost) return;
     if (submittingScheduleRef.current) return;
     if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
@@ -452,7 +452,8 @@ export function CrossPromotionPlanModal({
     const workspaceId = background?.workspaceId || localStorage.getItem("selected-workspace-id") || undefined;
     setSubmittingSchedule(true);
     try {
-      const execute = async () => {
+      // Resolves true only when every channel was confirmed by Telegram.
+      const execute = async (): Promise<boolean> => {
       setShowValidationErrors(false);
       setError("");
       const advertiserId =
@@ -587,13 +588,19 @@ export function CrossPromotionPlanModal({
         // same save can be repeated for the rest.
         const report = summarizeSaveReport((saved as { saveReport?: CrossPromotionSaveReport } | undefined)?.saveReport);
         if (report.partial) {
-          problem = { message: `Telegram did not confirm ${report.failed} of ${report.total} channel changes.` };
-          return;
+          problem = fail(savePartialProblem(report, i18n?.t));
+          return false;
         }
       }
       drafts.clearCurrentDraft();
+      return true;
       };
-      if (background) await background.run({ title: effectiveTitle, type: "vp" }, async () => { await execute(); background.close(); });
+      // The window closes only after a full save; a partial one stays open with the entered data.
+      if (background) await background.run({ title: effectiveTitle, type: "vp" }, async () => {
+        const complete = await execute();
+        if (complete) background.close();
+        return complete;
+      });
       else await execute();
     } catch (cause) {
       problem = fail(
@@ -676,7 +683,7 @@ export function CrossPromotionPlanModal({
         drafts={drafts}
         meaningful={state.meaningful}
         timezone={timezone}
-        loading={loading || (!initial && !drafts.currentDraft)}
+        loading={loading || state.waitingForDefaultNetwork || (!initial && !drafts.currentDraft)}
         channels={ownChannels}
         networks={ownNetworks}
         products={productsByChannelId}

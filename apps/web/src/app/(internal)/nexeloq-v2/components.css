@@ -9,11 +9,22 @@ html[data-design="v2"] .nx-btn[data-variant="primary"]:enabled:active { backgrou
 html[data-design="v2"] .nx-btn[data-variant="secondary"] { background: color-mix(in srgb, var(--surface), var(--nx-line) 65%); color: var(--nx-ink); }
 html[data-design="v2"] .nx-btn[data-variant="danger"] { background: var(--color-rose-600); }
 html[data-design="v2"] .nx-btn[data-variant="danger-soft"] { background: color-mix(in srgb, var(--surface), var(--nx-line) 65%); color: var(--color-rose-300); }
-html[data-design="v2"] .nx-field { width: 100%; padding: 12px; font-size: 16px; font-weight: 450; text-align: left; color: var(--nx-ink); background: var(--surface); border: 1px solid var(--color-neutral-700); }
+/* An emoji stands on its own in v2: no tile behind it, whichever screen or theme drew it. */
+html[data-design="v2"] [data-emoji] { background: none !important; border-radius: 0 !important; }
+/* The "add" button of a page: small, beside the title or the tabs; on a phone in the tabs row only the plus is left. */
+html[data-design="v2"] .nx-btn.nx-add { flex: none; width: auto; min-height: 40px; padding: 6px 14px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+@media (max-width: 767px) {
+  html[data-design="v2"] [data-v2-section-tabs] .nx-btn.nx-add { width: 44px; min-height: 44px; padding: 0; }
+  html[data-design="v2"] [data-v2-section-tabs] .nx-add > span { display: none; }
+}
+html[data-design="v2"] .nx-field { width: 100%; padding: 10px 12px; font-size: 16px; line-height: 24px; font-weight: 450; text-align: left; color: var(--nx-ink); background: var(--surface); border: 1px solid var(--color-neutral-700); }
+/* One height for every field of v2: text, date, time and select, ours and the shared classic ones. A labelled box sizes its own line. */
+html[data-design="v2"] :is(.nx-field, [data-field]):not(textarea, .nx-box *) { box-sizing: border-box; min-height: 46px; }
 html[data-design="v2"] .nx-field[aria-invalid="true"] { border-color: var(--color-rose-400); }
 html[data-design="v2"] .nx-more svg { rotate: 90deg; }
 html[data-design="v2"] .nx-tabs { display: flex; overflow: auto; border-bottom: 1px solid var(--nx-line); }
-html[data-design="v2"] .nx-tabs button { white-space: nowrap; border-radius: 0; color: var(--text-muted); }
+/* A tab keeps its label width: the row scrolls sideways instead of squeezing labels into each other. */
+html[data-design="v2"] .nx-tabs button { flex: none; white-space: nowrap; border-radius: 0; color: var(--text-muted); }
 html[data-design="v2"] .nx-tabs [aria-pressed="true"] { color: var(--nx-ink); box-shadow: inset 0 -2px; }
 html[data-design="v2"] .nx-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 html[data-design="v2"] .nx-chips button { border: 1px solid var(--nx-line); }
@@ -41,7 +52,8 @@ html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head { display: grid; gri
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head button { justify-self: start; font-weight: 560; }
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head h2 { font-size: 17px; text-align: center; }
 /* Parts of a question: a labelled box, a line of a list, a fold. */
-html[data-design="v2"] .nx-box { position: relative; padding: 1px 14px; }
+/* 46 px outside, as every other field: the border is drawn over the control. */
+html[data-design="v2"] .nx-box { position: relative; padding: 0 14px; }
 html[data-design="v2"] .nx-box-control { display: flex; flex-direction: column; justify-content: center; min-height: 46px; }
 /* The visible label covers the gap that the invisible legend, the same text in the same font, opens in the border. */
 html[data-design="v2"] :is(.nx-box-label, .nx-box-line legend) { height: 16px; font-size: 12.5px; font-weight: 450; line-height: 16px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -76,7 +88,7 @@ html[data-design="v2"] .nx-fold { margin-top: 12px; padding: 0 14px; border: 1px
 html[data-design="v2"] .nx-fold summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 50px; padding: 8px 0; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
 html[data-design="v2"] .nx-fold summary::-webkit-details-marker { display: none; }
 html[data-design="v2"] .nx-fold[open] summary svg { rotate: 180deg; }
-html[data-design="v2"] .nx-qty { flex: none; width: 72px; min-height: 44px; padding: 0 8px; text-align: center; font-size: 16px; font-weight: 600; background: var(--surface); border: 1px solid var(--color-neutral-700); border-radius: 12px; }
+html[data-design="v2"] .nx-qty { flex: none; width: 72px; min-height: 46px; padding: 0 8px; text-align: center; font-size: 16px; font-weight: 600; background: var(--surface); border: 1px solid var(--color-neutral-700); border-radius: 12px; }
 html[data-design="v2"] .nx-chips [data-partial] { border: 1px dashed var(--action); }
 html[data-design="v2"] .nx-exit .nx-btn { padding-inline: 8px; font-size: 14px; }
 html[data-design="v2"] .nx-count { font-size: 13px; text-align: right; color: var(--text-muted); }
@@ -100,6 +112,9 @@ html[data-design="v2"] .nx-option small { display: block; color: var(--text-mute
 html[data-design="v2"] .nx-layer[data-menu] input { position: sticky; top: 0; }
 html[data-design="v2"] .nx-undo { position: fixed; z-index: 200; inset: auto 16px calc(84px + env(safe-area-inset-bottom)); margin: auto; max-width: 440px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 16px; background: var(--nx-ink); color: var(--surface); border-radius: 16px; }
 html[data-design="v2"] .nx-undo button { font-weight: 700; }
+/* A photo stands alone: the letters and their colour are a placeholder only while there is no picture. */
+html[data-design="v2"] [data-entity-avatar="photo"] { border: 0; background: none; }
+html[data-design="v2"] [data-entity-avatar="photo"] > div { display: none; }
 /* The shared classic Modal keeps its markup: on a phone it is the v2 sheet with 44 px targets. */
 @media (max-width: 767px) {
   html[data-design="v2"] .nx-sheet::before { content: ""; flex: none; align-self: center; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); }
