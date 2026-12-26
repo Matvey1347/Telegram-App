@@ -47,8 +47,10 @@ export class TelegramSystemBotInviteEventsService {
     const now = Date.now(),
       existing = this.channels.get(chatId);
     if (existing && existing.expiresAt > now) return existing.value;
-    if (this.channels.size >= 10_000)
-      this.channels.delete(this.channels.keys().next().value!);
+    if (this.channels.size >= 10_000) {
+      const oldest = Array.from(this.channels.keys())[0];
+      if (oldest !== undefined) this.channels.delete(oldest);
+    }
     const entry: CacheEntry = {
       expiresAt: now + 2_000,
       value: Promise.resolve([]),
