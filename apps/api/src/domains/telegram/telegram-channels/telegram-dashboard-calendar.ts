@@ -11,6 +11,7 @@ import type {
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
+import { withOwnPosts } from '../telegram-ad-sales/telegram-ad-sales-own-posts';
 import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
 import { readProtectedHistory } from './telegram-dashboard-protected-history';
@@ -77,7 +78,8 @@ export async function readDashboardCalendar(
   const scope = { workspaceId, telegramChannelId: { in: ids } };
   const limit = 5000;
   const seesAll = canReadSales && access.promotions;
-  const [channels, ads, managed, history, carriedTops] = await Promise.all([
+  const [channels, adRows, managed, history, carriedTops] = await Promise.all([
+
     db.telegramChannel.findMany({
       where: { workspaceId, id: { in: ids } },
       select: {
@@ -97,8 +99,11 @@ export async function readDashboardCalendar(
       take: limit + 1,
       select: {
         status: true,
+        workspaceId: true,
         managedPostId: true,
         telegramPostId: true,
+        managedPost: { select: { workspaceId: true } },
+        telegramPost: { select: { workspaceId: true } },
         id: true,
         telegramChannelId: true,
         telegramAdSaleId: true,
@@ -160,6 +165,7 @@ export async function readDashboardCalendar(
         AND "postDate" >= ${from} AND "postDate" < ${range.lt} ORDER BY "postDate", id LIMIT ${limit + 1}`,
     canReadSales ? readCarriedTops(db, workspaceId, ids, from) : [],
   ]);
+  const ads = adRows.map(withOwnPosts);
   if ([ads, managed, history].some((rows) => rows.length > limit))
     throw new BadRequestException(
       'Select fewer channels or a shorter calendar range',

@@ -13,8 +13,8 @@ import { organicManagedPostWhere } from './telegram-managed-draft-editorial';
  */
 export const soldAdTops = Prisma.sql`
     FROM "TelegramAdSalePlacement" p
-    LEFT JOIN "TelegramManagedPost" m ON m.id = p."managedPostId"
-    LEFT JOIN "TelegramPost" t ON t.id = p."telegramPostId"
+    LEFT JOIN "TelegramManagedPost" m ON m.id = p."managedPostId" AND m."workspaceId" = p."workspaceId"
+    LEFT JOIN "TelegramPost" t ON t.id = p."telegramPostId" AND t."workspaceId" = p."workspaceId"
     CROSS JOIN LATERAL (SELECT COALESCE(p."publishedAt", m."publishedAt", t."postDate", p."scheduledAt") AS at) s
     WHERE p.status NOT IN ('CANCELLED', 'DRAFT', 'MISSED')
       AND p."topDurationMinutesSnapshot" IS NOT NULL`;
