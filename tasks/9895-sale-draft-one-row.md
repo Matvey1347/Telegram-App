@@ -1,9 +1,9 @@
 ---
 id: 9895
-title: Продажа рекламы: нетронутое окно не оставляет черновика, один черновик это одна строка
+title: "Продажа рекламы: нетронутое окно не оставляет черновика, один черновик это одна строка"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 12
 depends: [9854]
 origin: agent
