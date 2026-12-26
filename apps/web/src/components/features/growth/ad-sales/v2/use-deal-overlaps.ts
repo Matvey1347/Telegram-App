@@ -5,7 +5,7 @@ import { useDashboardCalendars } from "@/lib/features/telegram/use-dashboard-cal
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import type { PlacementDraft } from "../ad-sales-sale-detail-editors";
 import { busyTimes, calendarWindows, ownTimes, placementOverlap, type DealTime } from "./placement-overlap";
-import { draftProduct, withDraftTime } from "./placement-draft";
+import { withDraftFormat, withDraftTime } from "./placement-draft";
 import { canCancelPlacement } from "./placement-stage";
 
 /** Conflicts of the placements still ahead, by placement id, for the dates typed in the card. */
@@ -17,9 +17,8 @@ export function useDealOverlaps(sale: TelegramAdSale, drafts: PlacementDraft[], 
     .map((placement): DealTime => {
       const draft = drafts.find((item) => item.id === placement.id);
       const at = Date.parse(placement.publishedAt ?? withDraftTime(placement, draft).scheduledAt);
-      const product = draftProduct(placement, draft, productsByChannelId);
       return { id: placement.id, channelId: placement.telegramChannelId, at, ahead: canCancelPlacement(placement) && at > now,
-        topMinutes: product === undefined ? placement.topDurationMinutesSnapshot : product?.topDurationMinutes ?? null };
+        topMinutes: withDraftFormat(placement, draft, productsByChannelId).topDurationMinutesSnapshot };
     }), [sale, drafts, productsByChannelId, now]);
   const ahead = useMemo(() => times.filter((item) => item.ahead), [times]);
   const windows = useMemo(() => calendarWindows(ahead.map((item) => item.at)), [ahead]);

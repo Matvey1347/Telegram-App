@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, openSync, realpathSync } from "nod
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { apiBuildStatusFile, previewHome, resolveAiPostingPorts, scheduledSyncHours } from "./dev-ai-posting-config.mjs";
+import { apiBuildStatusFile, assertLocalMachine, previewHome, resolveAiPostingPorts, scheduledSyncHours } from "./dev-ai-posting-config.mjs";
 import {
   PREVIEW_BRANCH,
   ensureClean,
@@ -206,6 +206,7 @@ function printMerged(label, files) {
 }
 
 async function main() {
+  assertLocalMachine();
   const startOnly = flag("--start");
   const positional = args.filter((arg) => !arg.startsWith("--"));
   const finish = await withLock(join(HOME, ".lock"), async () => {

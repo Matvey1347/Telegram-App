@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { entityOptionIcon } from "@/components/ui/option-icon";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
@@ -7,7 +8,6 @@ import { Select } from "@/components/ui/v2/primitives";
 import { Chip, StepField, StepGroup } from "@/components/ui/v2/step-parts";
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useDealText } from "../../use-deal-text";
 import type { PaymentDraft } from "../ad-sales-sale-detail-editors";
 
@@ -18,15 +18,15 @@ const CHIPS = 6;
 export function PaymentFields({ payment, accounts, timezone, onChange }: {
   payment: PaymentDraft; accounts: Account[]; timezone: string; onChange: (patch: Partial<PaymentDraft>) => void;
 }) {
-  const { t, locale } = useDealText();
+  const { t } = useDealText();
   const shown = accounts.filter((account) => account.isActive || account.id === payment.accountId);
   const mixed = new Set(shown.map((account) => account.currency)).size > 1;
-  const name = (account: Account) => mixed ? `${accountDisplayName(account)} (${currencyLabel(account.currency, locale)})` : accountDisplayName(account);
+  const name = (account: Account) => mixed ? `${accountDisplayName(account)} (${currencyLabel(account.currency)})` : accountDisplayName(account);
   const choose = (id: string) => onChange({ accountId: id, currency: accounts.find((account) => account.id === id)?.currency ?? payment.currency });
   return <>
     <StepField big label={t("dealCard.payment.amount")}>
-      <CurrencyAmountInput aria-label={t("dealCard.payment.amountIn", { currency: currencyLabel(payment.currency, locale) })} value={payment.amount}
-        inputMode="decimal" currency={currencyLabel(payment.currency, locale)} onChange={(event) => onChange({ amount: event.target.value })} />
+      <CurrencyAmountInput aria-label={t("dealCard.payment.amountIn", { currency: currencyLabel(payment.currency) })} value={payment.amount}
+        inputMode="decimal" currency={payment.currency} onChange={(event) => onChange({ amount: event.target.value })} />
     </StepField>
     {shown.length > 0 && <StepGroup title={t("dealCard.pay.toAccount")}>
       {shown.length > CHIPS

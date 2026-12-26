@@ -51,6 +51,6 @@ describe("AdSaleModalSummary", () => {
     renderSummary();
 
     expect(screen.queryByText("Free")).toBeNull();
-    expect(screen.getAllByText(/0\.00/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("0грн").length).toBeGreaterThan(0);
   });
 });

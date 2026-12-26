@@ -13,6 +13,8 @@ export function applyProductToPlacement(
   return {
     ...placement,
     productId: product?.id ?? "",
+    // Chosen by hand, also when it is the one the window had put there.
+    autoProductId: undefined,
     pricingMode: product?.defaultPricingMode ?? "CPM",
     expectedViews: product?.estimatedViews ?? 0,
     targetCpm: product?.defaultCpm ?? "0",

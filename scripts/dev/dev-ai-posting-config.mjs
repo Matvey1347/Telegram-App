@@ -199,21 +199,50 @@ export function persistedLocalSecrets(file = join(previewHome(), ".ai-posting-lo
   return { jwt: saved.jwt, botEncryption: saved.botEncryption };
 }
 
+/** @nexeloq_dev_bot, as in apps/api/src/config/local-dev-bot.ts. Env files can swap the two bots as a whole, this cannot. */
+export const DEV_BOT_ID = "8781524029";
+
+/** The children get a clean development environment, so only the launcher itself can still see that this is a server. */
+export function assertLocalMachine(environment = process.env) {
+  if (environment.NODE_ENV === "production" || Object.keys(environment).some((key) => key.startsWith("RAILWAY_")))
+    throw new Error("this is not a local machine: NODE_ENV=production or RAILWAY_* is set");
+}
+
+/** Why the LOCAL token must not be used, or null. An empty setting refuses: nothing would prove whose bot it is. */
+export function localDevBotProblem(envFileContents) {
+  const value = (key) => String(envFileContents[key] ?? "").trim();
+  const ids = (key) => value(key).split(",").map((id) => id.trim()).filter((id) => /^[1-9]\d*$/u.test(id));
+  const botId = (key) => /^([1-9]\d*):./u.exec(value(key))?.[1];
+  const local = botId("TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN"), production = botId("TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN");
+  if (!local) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is not set";
+  if (!production) return "TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN is not set, so the two bots cannot be told apart";
+  if (local === production) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is the production bot";
+  if (local !== DEV_BOT_ID) return "TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN is not the token of the Nexeloq dev bot";
+  if (!ids("TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS").includes(local)) return "the LOCAL bot is not listed in TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS";
+  if (!ids("TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS").length) return "TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS has no Telegram user id";
+  // Such a stand holds real clients, so it sends nothing at all; the API refuses the same.
+  if (value("TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS")) return "TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS is set: a stand that reads real accounts does not use the bot";
+  return null;
+}
+
 /**
- * Sending a draft "to the bot" needs the dev system bot, never the production one: only the LOCAL bot's token
- * (and only that token) is let through the otherwise closed Telegram transport. No token in .env, no Telegram.
+ * The dev system bot for the otherwise closed Telegram transport, never the production one. The API checks the same
+ * conditions again in its transport guard. Only the owner's preview also reads what is sent to the bot: a second
+ * reader would take its messages.
  */
-export function localSystemBotEnvironment(envFileContents) {
-  const token = envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN?.trim();
-  if (!token) return {};
-  // A "local" token that is really the production bot (same bot id) must never open the transport.
-  const botId = (value) => String(value ?? "").trim().split(":")[0];
-  if (botId(token) && botId(token) === botId(envFileContents.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN)) return {};
+export function localSystemBotEnvironment(envFileContents, environment = {}) {
+  if (localDevBotProblem(envFileContents)) return {};
+  const token = envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN.trim();
   return {
     TELEGRAM_SYSTEM_BOT_ENVIRONMENT: "LOCAL",
     TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: token,
     TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_USERNAME?.trim() ?? "",
+    TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_BOT_IDS.trim(),
+    TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS: envFileContents.TELEGRAM_SYSTEM_BOT_LOCAL_OWNER_IDS.trim(),
+    // The id is not a secret; the production token itself never gets into the stand.
+    TELEGRAM_SYSTEM_BOT_PRODUCTION_BOT_ID: envFileContents.TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN.trim().split(":")[0],
     TELEGRAM_TRANSPORT_ALLOWED_BOT_TOKEN: token,
+    TELEGRAM_SYSTEM_BOT_LOCAL_POLLING: environment.NEXELOQ_LOCAL_PREVIEW === "1" ? "true" : "",
   };
 }
 
@@ -236,6 +265,21 @@ export function localReadonlyMtprotoEnvironment(envFileContents, environment = p
   };
 }
 
+/**
+ * Lets the owner's stand show the production system bot from the database copy: the workspace it belongs to and
+ * its public name. The bot token is never passed, so the stand cannot act as that bot. A server, or any stand
+ * but the owner's preview, gives nothing.
+ */
+export function shownSystemBotEnvironment(envFileContents, environment = process.env) {
+  const value = (key) => String(envFileContents[key] ?? "").trim();
+  const TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID = value("TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID");
+  const TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME = value("TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME");
+  const server = environment.NODE_ENV === "production" || Object.keys(environment).some((key) => key.startsWith("RAILWAY_"));
+  if (server || environment.NEXELOQ_LOCAL_PREVIEW !== "1") return {};
+  if (!TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID || !TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME) return {};
+  return { TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID, TELEGRAM_SYSTEM_BOT_PRODUCTION_USERNAME };
+}
+
 export function aiPostingEnvironment({
   ports,
   databaseUrl,
@@ -245,6 +289,7 @@ export function aiPostingEnvironment({
   testBucket = {},
   systemBot = {},
   mtproto = {},
+  shownSystemBot = {},
   secrets = { jwt: randomBytes(32).toString("base64url"), botEncryption: randomBytes(32).toString("base64") },
 }) {
   const apiOrigin = `http://localhost:${ports.api}`;
@@ -286,6 +331,7 @@ export function aiPostingEnvironment({
       PRODUCTION_RECOVERY_ENABLED: "false",
       ...systemBot,
       ...mtproto,
+      ...shownSystemBot,
       ...testBucket,
     },
     web: {

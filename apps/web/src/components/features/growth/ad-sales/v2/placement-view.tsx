@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { ExternalLink, FileText, Link2, Pencil, Send, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
@@ -7,12 +8,13 @@ import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { Select, StatusPill } from "@/components/ui/v2/primitives";
 import { Chip, StepAvatar, StepChoice, StepField, StepFold, StepGroup, StepHint } from "@/components/ui/v2/step-parts";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
-import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
 import { AdSalePlacementBotActions } from "../ad-sale-placement-bot-actions";
 import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
 import { PostMetrics } from "../ad-sale-post-metrics";
+import { AD_DEFAULT_TOP_MINUTES } from "@telegram-system/shared";
+import { chosenFormatId, formatLabel } from "../ad-format-choice";
 import type { PlacementEditorProps } from "../ad-sales-sale-detail-editors";
 import { PlacementPostComposer } from "../placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "../placement-post/placement-post-content";
@@ -25,6 +27,7 @@ import { withDraftTime } from "./placement-draft";
 import { placementDateText, useMinuteClock } from "./placement-rows";
 import { canCancelPlacement, placementStage, stageTone } from "./placement-stage";
 import { placementStateText } from "./sales-list-model";
+import { TopChoice } from "./top-choice";
 import { useDealMoney } from "./use-deal-money";
 import { usePending } from "./use-pending";
 import { ViewFooter } from "./view-footer";
@@ -52,8 +55,7 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
   const post = usePlacementPost(props);
   usePending(post.pending, onPending);
   const now = useMinuteClock(props.sale);
-  const { sale, placement, draft, channelName } = props;
-  const currency = currencyLabel(props.currency, locale);
+  const { sale, placement, draft, currency, channelName } = props;
   const [source, setSource] = useState<Source | "">("");
   const [confirming, setConfirming] = useState(false);
   const stage = placementStage(placement);
@@ -65,6 +67,7 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
   // The server leaves the post of a cancelled placement in Telegram's queue, so it has to be deleted first (9862).
   const hasPost = hasLinkedPlacementPost(placement);
   const formats = [{ id: "", name: t("dealCard.placement.noFormat") }, ...props.products];
+  const chosen = chosenFormatId(draft.telegramAdProductId, props.products);
 
   const choose = (next: Source) => {
     setSource(next);
@@ -125,15 +128,19 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
       <TimeInput aria-label={t("dealCard.placement.time")} placeholder={t("dealCard.placement.timePlaceholder")} value={draft.time}
         onChange={(event) => props.onChange({ time: event.target.value })} />
     </StepField>
-    <div role="group" aria-label={t("dealCard.placement.format")} className="nx-chips mb-2.5">
-      {formats.map((product) => <Chip key={product.id} on={product.id === draft.telegramAdProductId}
-        onClick={() => props.onChange({ telegramAdProductId: product.id })}>{adProductLabel(product.name, locale === "ru")}</Chip>)}
-    </div>
+    {canCancelPlacement(placement) ? <div className="mb-2.5">
+      <div role="group" aria-label={t("dealCard.placement.format")} className="nx-chips">
+        {formats.map((product) => <Chip key={product.id} on={product.id === chosen} onClick={() => props.onChange({ telegramAdProductId: product.id })}>
+          {adProductLabel(product.id && product.id === chosen ? formatLabel(product.name, draft.topDurationMinutes) : product.name, locale === "ru")}</Chip>)}
+      </div>
+      {chosen && <TopChoice minutes={draft.topDurationMinutes ?? props.products.find((product) => product.id === chosen)?.topDurationMinutes ?? AD_DEFAULT_TOP_MINUTES}
+        onChange={(topDurationMinutes) => props.onChange({ topDurationMinutes })} />}
+    </div> : <StepHint>{t("dealCard.placement.formatFixed")}</StepHint>}
     </>}
     {part === "price" && <>
-    <StepField label={t("dealCard.placement.price", { currency })}
+    <StepField label={t("dealCard.placement.price", { currency: currencyLabel(currency) })}
       hint={Number(placement.recommendedPrice) > 0 && t("dealCard.placement.fullPrice", { amount: format(placement.recommendedPrice, placement.currency) })}>
-      <CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("dealCard.placement.price", { currency })} value={draft.agreedPrice}
+      <CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("dealCard.placement.price", { currency: currencyLabel(currency) })} value={draft.agreedPrice}
         onChange={(event) => props.onChange({ agreedPrice: event.target.value })} />
     </StepField>
     {paid && left !== null && left > 0 && <p className="mb-2.5 flex justify-between gap-3 text-[15px]">

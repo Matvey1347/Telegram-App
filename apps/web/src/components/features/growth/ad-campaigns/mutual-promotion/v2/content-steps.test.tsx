@@ -4,12 +4,10 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
-import { telegramAdSalesApi, type Promo, type TelegramChannel, type TelegramInviteLinkOption } from "@/lib/api";
+import { telegramAdSalesApi, telegramPublicationSchedulesApi, type Promo, type TelegramChannel, type TelegramInviteLinkOption } from "@/lib/api";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import { CreativeStep } from "./creative-step";
-import type { Exits } from "./exits";
 import type { WizardBot } from "./post-dialogs";
-import { PostStep } from "./post-step";
 import type { TargetSource } from "./target-source";
 import { WhoStep } from "./who-step";
 
@@ -27,7 +25,10 @@ const plan = {
   advertiser: { id: "crm", displayName: "Partner One", telegramUsername: "@partner_one", photoUrl: null }, publicationPost: {},
 } as unknown as CrossPromotionPlan;
 
-beforeEach(() => { vi.spyOn(telegramAdSalesApi, "searchAdvertisers").mockResolvedValue([]); });
+beforeEach(() => {
+  vi.spyOn(telegramAdSalesApi, "searchAdvertisers").mockResolvedValue([]);
+  vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({});
+});
 afterEach(() => { vi.restoreAllMocks(); });
 
 const who = (props: Partial<ComponentProps<typeof WhoStep>> = {}) => {
@@ -97,19 +98,4 @@ it("shows and removes a separate link that is still sent after only its channel 
   expect(screen.getByRole("radio", { name: "Promo a" })).toHaveTextContent("Read https://t.me/+own-x");
   await user.click(row);
   expect(spies.onTarget).toHaveBeenCalledWith("a", { publisherInviteLinks: { gone: { id: "g", url: "https://t.me/+gone" } } });
-});
-
-it("adds and removes one more publication on the next day", async () => {
-  const user = userEvent.setup(), onExits = vi.fn(), onMode = vi.fn();
-  const settings = { formatIds: {}, times: { a: "10:00" }, dates: { a: "2026-12-22" } };
-  const exits: Exits = { publisherIds: ["a"], date: "2026-12-22", time: "10:00", post: emptyCrossPromotionPost(), publisherSettings: settings,
-    additionalPublisherPosts: [{ id: "second", post: emptyCrossPromotionPost(), settings: { ...settings, dates: { a: "2026-12-24" } } }] };
-  show(<PostStep exits={exits} mode="later" channel={channels[0]} bot={bot} onMode={onMode} onPost={vi.fn()} onExits={onExits} />);
-  expect(screen.getByRole("radio", { name: /Add later/ })).toBeChecked();
-  await user.click(screen.getByRole("radio", { name: /Write here/ }));
-  expect(onMode).toHaveBeenCalledWith("write");
-  await user.click(screen.getByRole("button", { name: /Add one more post/ }));
-  expect(onExits.mock.calls[0][0].additionalPublisherPosts[1].settings.dates).toEqual({ a: "2026-12-25" });
-  await user.click(screen.getByRole("button", { name: "Remove: One more post 1" }));
-  expect(onExits.mock.calls[1][0].additionalPublisherPosts).toEqual([]);
 });

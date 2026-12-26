@@ -164,7 +164,7 @@ describe('TelegramCrmInboxConversationsService', () => {
     expect(compact.items[0].account).toMatchObject({ id: 'account-current', label: 'Sales', photoUrl: null });
   });
 
-  it.each(['VIP', 'VP'] as const)('keeps a priority status on an unread bot with scheduled messages', async (manualSalesStatus) => {
+  it.each(['VIP', 'VP', 'LEADS'] as const)('keeps a priority status on an unread bot with scheduled messages', async (manualSalesStatus) => {
     const bot = {
       ...row('bot', time, false),
       manualSalesStatus,
@@ -372,7 +372,7 @@ describe('TelegramCrmInboxConversationsService', () => {
       contact: {
         OR: [
           { manualSalesStatus: null },
-          { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } },
+          { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP', 'LEADS'] } },
         ],
         archivedAt: null,
         nextContactAt: { lte: expect.any(Date) as unknown },
@@ -508,7 +508,7 @@ describe('Inbox follow-up with manual business decisions', () => {
           contact: expect.objectContaining({
             OR: [
               { manualSalesStatus: null },
-              { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } },
+              { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP', 'LEADS'] } },
             ],
           }) as unknown,
         }),

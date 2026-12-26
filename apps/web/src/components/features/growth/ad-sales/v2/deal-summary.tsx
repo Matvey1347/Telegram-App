@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { workspaceMembersApi } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { memberKeys } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
@@ -15,8 +14,10 @@ import { useDealText } from "../../use-deal-text";
 import { hasLinkedPlacementPost, placementFormatLabel } from "../ad-placement-lifecycle";
 import { sumAdSalePostMetric } from "../ad-sale-post-metrics";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
+import { usableExpectedAccount } from "../deal-expected-account";
 import type { PaymentDraft } from "../ad-sales-sale-detail-editors";
-import { adSaleClientLabel, advertiserAvatarUrl } from "../ad-sales-sales-tab";
+import { storedClientName } from "../ad-sale-buyer";
+import { advertiserAvatarUrl } from "../ad-sales-sales-tab";
 import type { DealFigures } from "./deal-figures";
 import type { DealView } from "./deal-view";
 import { MoreActions } from "./more-actions";
@@ -24,7 +25,7 @@ import { originIcon } from "./new-sale/sale-summary";
 import { counted, dayLabel } from "./new-sale/shared";
 import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryIcon, SummaryValue } from "./new-sale/summary-value";
 import { PaymentStatus } from "./payment-status";
-import { draftProduct, withDraftTime } from "./placement-draft";
+import { withDraftFormat, withDraftTime } from "./placement-draft";
 import { useMinuteClock } from "./placement-rows";
 import { OverlapWarning } from "./placement-view";
 import { placementStage } from "./placement-stage";
@@ -46,12 +47,6 @@ function ReviewCard({ title, action, onOpen, rows }: { title: string; action?: s
 const withIcon = (Icon: LucideIcon, value: ReactNode, key?: string) => <SummaryValue key={key} icon={<SummaryIcon Icon={Icon} />}>{value}</SummaryValue>;
 const lines = (items: ReactNode[]) => <div className="grid gap-1.5">{items}</div>;
 
-/** A sale without a client is stored under this name; it is not one to show. */
-const storedClient = (sale: Parameters<typeof adSaleClientLabel>[0]) => {
-  const name = adSaleClientLabel(sale);
-  return !sale.advertiserId && name === "Direct sale" ? "" : name;
-};
-
 /** The first screen of the v2 deal: the same cards as the last step of a new sale, «Edit» opens the step. */
 export function DealSummary({ figures, overlaps, onView, ...props }: DealOverviewProps & { figures: DealFigures; overlaps: DealOverlaps; /** Absent when this member may not edit the deal. */ onView?: (view: DealView) => void }) {
   const { sale, channels, accounts, drafts, payments, paymentTimezone = "UTC" } = props;
@@ -61,13 +56,13 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   const now = useMinuteClock(sale);
   const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select() });
   // A sale is a list item with richer relations; the list helpers read only the shared fields.
-  const listed = sale as unknown as Parameters<typeof adSaleClientLabel>[0];
+  const listed = sale as unknown as Parameters<typeof advertiserAvatarUrl>[0];
   const active = activePlacements(listed) as typeof sale.placements;
   const shown = (active.length ? active : sale.placements).map((placement) => withDraftTime(placement, drafts.find((item) => item.id === placement.id)));
   const known = props.selectedClient?.id === props.selectedAdvertiserId ? props.selectedClient : null;
   const typed = props.buyerContact.trim().replace(/^@+/, "");
   // An emptied field is saved as a sale without a client, so the stored name is not shown for it.
-  const client = known?.displayName || (props.clientChanged ? canonicalTelegramUsername(typed).slice(1) || typed : storedClient(listed));
+  const client = known?.displayName || (props.clientChanged ? canonicalTelegramUsername(typed).slice(1) || typed : storedClientName(sale));
   const photo = known?.photoUrl ?? (known?.id === sale.advertiserId ? advertiserAvatarUrl(listed) : null);
   const member = members.data?.find((item) => item.id === props.sellerMemberId);
   const seller = member?.user.name ?? (props.sellerMemberId ? sale.sellerMember?.name ?? sale.assignedMember?.name : undefined);
@@ -79,8 +74,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   const missed = active.filter((placement) => placementStage(placement) === "missed").length;
   const formatOf = (placement: typeof shown[number]) => {
     const draft = drafts.find((item) => item.id === placement.id);
-    const product = draftProduct(placement, draft, props.productsByChannelId);
-    return product ? adProductLabel(product.name, ru) : product === null ? null : placementFormatLabel(placement, d);
+    return placementFormatLabel(withDraftFormat(placement, draft, props.productsByChannelId), d);
   };
   const outings = [...new Set(shown.map((placement) => {
     const day = (at: string | Date) => channelLocalDateKey(at, placement.timezone), at = placement.publishedAt ?? placement.scheduledAt;
@@ -91,10 +85,11 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   const currency = sale.settlementCurrency;
   const account = (payment: PaymentDraft) => accounts.find((item) => item.id === payment.accountId);
   const paidAt = (payment: PaymentDraft) => `${dayLabel(i18n, payment.paidDate, channelLocalDateKey(new Date(now), paymentTimezone))} ${payment.paidTime}`;
-  const accountPicture = (payment: PaymentDraft) => {
-    const item = account(payment);
+  const picture = (item?: typeof accounts[number]) => {
     return item?.iconPresentation ? <SummaryEmoji icon={item.iconPresentation} name={item.name} /> : <SummaryIcon Icon={Wallet} />;
   };
+  const accountPicture = (payment: PaymentDraft) => picture(account(payment));
+  const expected = props.expectedAccount && usableExpectedAccount(sale, accounts, props.expectedAccount.value);
   const accountName = (payment: PaymentDraft) => { const item = account(payment); return item ? accountDisplayName(item) : "—"; };
   const [only] = payments;
   const value = figures.repriced
@@ -113,7 +108,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   return <>
     <div className="mb-3 mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <h3 tabIndex={-1} data-initial-focus className="text-2xl font-[640] leading-tight tracking-[-.04em] tabular-nums outline-none">
-        {priced ? <DisplayMoneyAmounts amounts={value} locale={i18n.locale} /> : d("dealCard.noSum")}</h3>
+        {priced ? <DisplayMoneyAmounts amounts={value} /> : d("dealCard.noSum")}</h3>
       <PaymentStatus sale={paid} ru={ru} mixed={foreign.length > 0} />
     </div>
     {overlapped && <OverlapWarning overlap={overlaps.get(overlapped.id)!} timezone={overlapped.timezone}
@@ -139,13 +134,14 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       ]} />
     </>}
     <ReviewCard title={t("newSale.card.price")} action={edit} onOpen={opens("price")} rows={[
-      [t("newSale.total"), withIcon(free ? Gift : Banknote, free ? t("newSale.free") : priced ? <DisplayMoneyAmounts amounts={value} locale={i18n.locale} /> : d("dealCard.noSum"))],
+      [t("newSale.total"), withIcon(free ? Gift : Banknote, free ? t("newSale.free") : priced ? <DisplayMoneyAmounts amounts={value} /> : d("dealCard.noSum"))],
       ...(props.leadDraft && Number(props.leadDraft.count) > 0 ? [
         [t("adSale.pricePerLead"), withIcon(Tag, format(props.leadDraft.price.replace(",", "."), currency))] as const,
         [t("adSale.leadCount"), withIcon(Users, props.leadDraft.count)] as const] : []),
       ...(foreign.length || received > 0 && received !== total ? [[d("dealCard.summary.received"),
         [...(received > 0 ? [{ amount: received, currency }] : []), ...foreign].map((money) => format(money.amount, money.currency)).join(" + ")] as const] : []),
       ...(received > 0 && outstanding !== null && outstanding > 0 ? [[d("dealCard.summary.left"), format(outstanding, currency)] as const] : []),
+      ...(expected ? [[t("newSale.expectedAccount"), <SummaryValue key="expected" icon={picture(expected)}>{accountDisplayName(expected)}</SummaryValue>] as const] : []),
       ...(payments.length === 1 ? [
         [t("newSale.account"), <SummaryValue key="account" icon={accountPicture(only)}>{accountName(only)}</SummaryValue>] as const,
         [t("newSale.paidAt"), withIcon(CalendarCheck, paidAt(only))] as const]

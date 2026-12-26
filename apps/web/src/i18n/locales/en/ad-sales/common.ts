@@ -167,11 +167,13 @@ const messages = {
   "leadQualification.missing_information": "Missing information",
   "leadQualification.more_acquisition_records_exist_use_the_review_queue_for_the_remaining_candidates":
     "More acquisition records exist. Use the review queue for the remaining candidates.",
+  "leadQualification.state_acceptable": "Acceptable",
   "leadQualification.state_needs_review": "Needs review",
   "leadQualification.state_new": "New",
   "leadQualification.needs_review": "Needs review",
   "leadQualification.no_conversation_is_created_here_candidate_approval_does_not_authorize_a_telegram_send":
     "No conversation is created here. Candidate approval does not authorize a Telegram send.",
+  "leadQualification.add_reviewed_advertising_material": "Add reviewed advertising material in AI Leads",
   "leadQualification.no_linked_discovery_evidence":
     "No linked Discovery evidence.",
   "leadQualification.no_qualification_yet_confirm_the_business_contact_and_inspect_evidence_first":
@@ -515,6 +517,12 @@ const messages = {
   "ads.promo_field_category": "Category",
   "ads.promo_category_own": "Own promo",
   "ads.promo_category_client": "Client",
+  "ads.promo_tab_leads": "Leads",
+  "ads.promo_category_leads": "Leads",
+  "ads.promo_pinned_client": "Only for one client",
+  "ads.promo_types": "Types",
+  "ads.promo_new_type": "New type",
+  "ads.promo_types_hint": "Pick a type or write a new one. A creative pinned to a client needs none.",
   "ads.promo_field_client": "Client",
   "ads.promo_no_client": "No client",
   "ads.promo_client_search": "Search clients",

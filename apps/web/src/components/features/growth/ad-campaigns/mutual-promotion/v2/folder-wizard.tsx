@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, withCurrency } from "@/lib/features/finance/currency-label";
 import { ChevronRight, Link2, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -59,7 +60,7 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
   const recorded = paid || separate.length > 0;
   const expense = (amount: string, id: string) => {
     const from = accounts.find((item) => item.id === id);
-    return [`${amount} ${from?.currency ?? ""}`.trim(), from?.name].filter(Boolean).join(" · ");
+    return [withCurrency(amount, from?.currency), from?.name].filter(Boolean).join(" · ");
   };
   const checkMoney = () => {
     const broken = separate.find((item) => !isAmount(item.amount) || !accounts.some(({ id }) => id === item.accountId));
@@ -147,7 +148,7 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
         <PickRow role="switch" aria-checked={recorded} title={say("Платное участие", "Paid participation")} caption={say("записать расход", "record an expense")}
           right={<span className={styles.switch} />} onClick={recorded ? dropExpenses : shareExpense} />
         {paid && <>
-          <LabelledInput label={`${say("Сумма", "Amount")}${account ? `, ${account.currency}` : ""}`} inputMode="decimal" placeholder={say("на всех", "for all")} value={totalAmount}
+          <LabelledInput label={`${say("Сумма", "Amount")}${account ? `, ${currencyLabel(account.currency)}` : ""}`} inputMode="decimal" placeholder={say("на всех", "for all")} value={totalAmount}
             onChange={(event) => edit({ bulkExpense: { ...draft.bulkExpense, totalAmount: event.target.value.replace(",", ".") } })} />
           <h4 className={styles.title}>{say("Счёт", "Account")}</h4>
           <Select value={accountId} aria-label={say("Счёт", "Account")} onChange={(event) => edit({ bulkExpense: { ...draft.bulkExpense, accountId: event.target.value } })}>{accountOptions}</Select>
@@ -157,7 +158,7 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
           {separate.map((item) => {
             const title = channelOf(item.channelId)?.title ?? "—", currency = accounts.find(({ id }) => id === item.accountId)?.currency;
             return <div key={item.channelId} className={styles.group}>
-              <LabelledInput label={[title, currency].filter(Boolean).join(", ")} inputMode="decimal" value={item.amount}
+              <LabelledInput label={[title, currencyLabel(currency)].filter(Boolean).join(", ")} inputMode="decimal" value={item.amount}
                 onChange={(event) => editEach({ amount: event.target.value.replace(",", ".") }, item.channelId)} />
               <Select value={item.accountId} aria-label={`${say("Счёт", "Account")}: ${title}`}
                 onChange={(event) => editEach({ accountId: event.target.value }, item.channelId)}>{accountOptions}</Select>

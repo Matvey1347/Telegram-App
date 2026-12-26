@@ -4,19 +4,26 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { boardDays, boardRange, calendarItems, chosenFormat, formatCheck } from "./day-calendar-model";
+import { useChannelOrder } from "./use-channel-order";
 import { useDayCalendar } from "./use-day-calendar";
 
 const read = vi.hoisted(() => vi.fn(() => ({})));
 const listOptions = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({ telegramChannelNetworksApi: { listOptions } }));
+// The real hook, wrapped so that one test can stand in for it.
+vi.mock("./use-channel-order", async (original) => {
+  const { useChannelOrder: real } = await original<typeof import("./use-channel-order")>();
+  return { useChannelOrder: vi.fn(real) };
+});
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws" } }) }));
 vi.mock("@/hooks/use-workspace-timezone", () => ({ useWorkspaceTimezone: () => "UTC" }));
 vi.mock("@/lib/features/telegram/use-dashboard-calendar", () => ({ useDashboardCalendar: read }));
-vi.mock("@/components/features/growth/ad-sales/use-ad-sales-channels", () => {
-  const channels = [{ id: "city", title: "City", currentSubscribersCount: 9 }, { id: "lab", title: "Lab", isTest: true },
+const owned = vi.hoisted(() => ({ channels: [] as Array<{ id: string; title: string; isTest?: boolean; currentSubscribersCount?: number }> }));
+const CHANNELS = [{ id: "city", title: "City", currentSubscribersCount: 9 }, { id: "lab", title: "Lab", isTest: true },
     { id: "sea", title: "Test drive", isTest: false, currentSubscribersCount: 5 }, { id: "town", title: "Town", currentSubscribersCount: 1 }];
-  return { useAdSalesChannels: () => ({ query: {}, channels, saleableChannels: channels }) };
-});
+vi.mock("@/components/features/growth/ad-sales/use-ad-sales-channels", () => ({
+  useAdSalesChannels: () => ({ query: {}, channels: owned.channels, saleableChannels: owned.channels }),
+}));
 
 const ad = (over: Partial<DashboardAdPlacement> = {}): DashboardAdPlacement => ({
   id: "ad-1", channelId: "city", adSaleId: "sale-1", title: "Anna Kim", scheduledAt: "2026-12-22T08:00:00.000Z",
@@ -70,11 +77,17 @@ describe("day calendar", () => {
 });
 
 describe("board channels", () => {
-  const board = () => renderHook(() => useDayCalendar(), {
+  const board = (skip?: number) => renderHook(() => useDayCalendar(skip), {
     wrapper: ({ children }: { children: ReactNode }) =>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>,
   });
-  beforeEach(() => { listOptions.mockReset(); read.mockClear(); });
+  beforeEach(() => { listOptions.mockReset(); read.mockClear(); owned.channels = CHANNELS; });
+
+  it("reads the days further on, without a gap or a repeat", () => {
+    const [first, second] = [board().result.current.days, board(5).result.current.days];
+    expect(new Set([...first, ...second]).size).toBe(10);
+    expect(Date.parse(second[0]) - Date.parse(first.at(-1)!)).toBe(86_400_000);
+  });
 
   it("leaves channels marked as test ones out, whatever their name is, and keeps a network together", async () => {
     listOptions.mockResolvedValue([{ id: "towns", name: "Towns", channels: [{ id: "town" }, { id: "city" }, { id: "lab" }] }]);
@@ -97,6 +110,44 @@ describe("board channels", () => {
       expect(result.current.loading).toBeFalsy();
       expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
     } finally { vi.useRealTimers(); }
+  });
+
+  it("keeps the order it opened with when the networks answer late", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: (value: unknown) => void = () => {};
+      listOptions.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      const { result } = board();
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
+      await act(async () => {
+        answer([{ id: "towns", name: "Towns", channels: [{ id: "town" }, { id: "city" }] }]);
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("keeps the rows in place when the subscribers change during the visit", async () => {
+    listOptions.mockResolvedValue([]);
+    const { result, rerender } = board();
+    await waitFor(() => expect(result.current.loading).toBeFalsy());
+    expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
+    owned.channels = [...CHANNELS.map((channel) => (channel.id === "town" ? { ...channel, currentSubscribersCount: 90 } : channel)),
+      { id: "new", title: "New", currentSubscribersCount: 500 }];
+    rerender();
+    expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town", "new"]);
+    expect(result.current.channels[2].currentSubscribersCount).toBe(90);
+  });
+
+  it("takes the order from the hook the publications summary uses", () => {
+    const shared = vi.mocked(useChannelOrder);
+    const real = shared.getMockImplementation()!;
+    shared.mockImplementation(((channels: Array<{ id: string }>) => ({ channels: [...channels].reverse(), settling: false })) as typeof useChannelOrder);
+    try {
+      listOptions.mockResolvedValue([]);
+      expect(board().result.current.channels.map(({ id }) => id)).toEqual(["town", "sea", "city"]);
+    } finally { shared.mockImplementation(real); }
   });
 
   it("moves to the next slot's time by one timer, with no repeated work in between", () => {

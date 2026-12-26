@@ -3,12 +3,11 @@
 import { useEffect, useState } from "react";
 import { StatusPill } from "@/components/ui/v2/primitives";
 import { StepAvatar } from "@/components/ui/v2/step-parts";
-import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { useDealText } from "../../use-deal-text";
 import { hasLinkedPlacementPost, placementFormatLabel } from "../ad-placement-lifecycle";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
-import { draftProduct, withDraftTime } from "./placement-draft";
+import { withDraftFormat, withDraftTime } from "./placement-draft";
 import { placementStage, stageTone } from "./placement-stage";
 import { placementStateText } from "./sales-list-model";
 import { useDealMoney } from "./use-deal-money";
@@ -46,8 +45,7 @@ export function PlacementRows({ sale, drafts, freeDeal, channels, productsByChan
       const channel = channels.get(placement.telegramChannelId);
       const name = channel?.title ?? t("dealCard.channelFallback");
       const stage = placementStage(placement);
-      const product = draftProduct(stored, draft, productsByChannelId);
-      const formatName = product ? adProductLabel(product.name, locale === "ru") : product === null ? null : placementFormatLabel(placement, t);
+      const formatName = placementFormatLabel(withDraftFormat(placement, draft, productsByChannelId), t);
       // A cleared price is saved as zero, so it is shown as zero.
       const price = freeDeal ? "0" : draft ? draft.agreedPrice || "0" : placement.agreedPrice;
       const noPost = stage !== "cancelled" && stage !== "completed" && !hasLinkedPlacementPost(placement);

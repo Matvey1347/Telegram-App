@@ -31,8 +31,8 @@ const wrap = (node: React.ReactNode, locale: "ru" | "en", design: "v2" | "classi
   <AppearanceProvider initialAppearance={{ design, theme: "light" }}><I18nProvider initialLocale={locale} preloadedCatalogs={locale === "ru" ? { "ad-sales/common": adSalesRu } : undefined}>
     <QueryClientProvider client={new QueryClient()}><ToastProvider>{node}</ToastProvider></QueryClientProvider>
   </I18nProvider></AppearanceProvider>);
-const open = (locale: "ru" | "en" = "ru", sale = deal, design?: "classic") => wrap(<SaleDetailsModal open sale={sale} onClose={vi.fn()} accounts={accounts}
-  channels={[{ id: "c", title: "Город" }] as unknown as TelegramChannel[]} productsByChannelId={{ c: [] }} settings={undefined} rates={undefined}
+const open = (locale: "ru" | "en" = "ru", sale = deal, design?: "classic", title = "Город") => wrap(<SaleDetailsModal open sale={sale} onClose={vi.fn()} accounts={accounts}
+  channels={[{ id: "c", title }] as unknown as TelegramChannel[]} productsByChannelId={{ c: [] }} settings={undefined} rates={undefined}
   onSave={vi.fn(async () => undefined)} onAction={vi.fn(async () => undefined)} onDeletePayment={vi.fn(async () => undefined)}
   onCreatePayment={vi.fn(async () => undefined)} onChangeCurrency={vi.fn(async () => undefined)} />, locale, design);
 
@@ -45,8 +45,8 @@ beforeEach(() => { auth.access = { isOwner: true, permissionKeys: [] }; });
 
 it("writes hryvnias as «грн» on every screen of the Russian deal", () => {
   open();
-  expect(screen.getByRole("heading", { name: /^1\s200 грн$/ })).toBeInTheDocument();
-  expect(review("Оплата").textContent!.replace(/\s/g, " ")).toMatch(/Пришло300 грн.*Осталось900 грн/);
+  expect(screen.getByRole("heading", { name: /^1\s200грн$/ })).toBeInTheDocument();
+  expect(review("Оплата").textContent!.replace(/\s/g, " ")).toMatch(/Пришло300грн.*Осталось900грн/);
   const seen = [read()];
   const visit = (...names: (string | RegExp)[]) => { for (const name of names) { click(name); seen.push(read()); } };
   visit("Изменить: Оплата", /^\+300/);
@@ -57,26 +57,32 @@ it("writes hryvnias as «грн» on every screen of the Russian deal", () => {
   visit("Назад", /^Город/);
   expect(screen.getByLabelText("Цена (грн)")).toHaveValue("1200");
   visit("Назад", "Назад", "Записать оплату");
-  expect(seen.at(-1)).toMatch(/пришло 300 грн, осталось 900 грн/);
+  expect(seen.at(-1)).toMatch(/пришло 300грн, осталось 900грн/);
   expect(seen.filter((text) => text.includes("UAH"))).toEqual([]);
 });
 
-it("keeps the code of the currency in English and in the classic design", () => {
-  const { unmount } = open("en");
-  expect(screen.getByRole("heading", { name: "1,200 UAH" })).toBeInTheDocument();
-  expect(read()).not.toContain("грн");
+it("writes «грн» in English too", () => {
+  open("en");
+  expect(screen.getByRole("heading", { name: "1,200грн" })).toBeInTheDocument();
+  expect(read()).not.toContain("UAH");
+});
+
+it("shows the channel without the emoji of its title on every screen, and the full title in the classic design", () => {
+  const { unmount } = open("ru", deal, undefined, "🔥 Город | Новости 🏙");
+  const seen = [read()];
+  for (const name of ["Изменить: Где", "Назад", "Изменить: Оплата", /^\+300/]) { click(name); seen.push(read()); }
+  for (const text of seen) { expect(text).toContain("Город | Новости"); expect(text).not.toMatch(/🔥|🏙/u); }
   unmount();
-  open("ru", deal, "classic");
-  expect(read()).toContain("UAH");
-  expect(read()).not.toContain("грн");
+  open("ru", deal, "classic", "🔥 Город");
+  expect(read()).toContain("🔥 Город");
 });
 
 it("writes the sums of the Russian deals list the same way as the window it opens", () => {
   const { container } = wrap(<SalesListV2 channels={[]} loading={false} error={null} page={1} pageSize={20} search="" settings={undefined} rates={undefined}
     onPageChange={vi.fn()} onPageSizeChange={vi.fn()} onSearchChange={vi.fn()} onOpenSale={vi.fn()} onDeleteSale={vi.fn()}
     sales={[deal as unknown as TelegramAdSaleListItem]} />, "ru");
-  expect(container.textContent!.replace(/\s/g, " ")).toMatch(/1 200 грн/);
-  expect(within(container).getByTestId("leads-outstanding")).toHaveTextContent("900 грн");
+  expect(container.textContent!.replace(/\s/g, " ")).toMatch(/1 200грн/);
+  expect(within(container).getByTestId("leads-outstanding")).toHaveTextContent("900грн");
   expect(container).not.toHaveTextContent("UAH");
 });
 

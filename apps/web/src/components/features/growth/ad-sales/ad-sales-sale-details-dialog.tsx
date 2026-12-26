@@ -6,6 +6,7 @@ import type {
   TelegramAdProduct,
   TelegramAdSale,
 } from "@telegram-system/shared";
+import { AD_FORMAT_SAVED_TIME_KEPT } from "@telegram-system/shared";
 import type { Account, TelegramChannel } from "@/lib/api";
 import {
   getAllTelegramChannelPosts,
@@ -23,7 +24,8 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAppToast } from "@/providers/toast-provider";
 import { useDealText } from "../use-deal-text";
 import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
-import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
+import { savedBuyer } from "./ad-sale-buyer";
+import { SaleDetailsModal, SavedInPartError } from "./ad-sales-sale-details-modal";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
 
@@ -109,8 +111,8 @@ export function AdSalesSaleDetailsDialog({
           await telegramAdSalesApi.createPayment(sale.id, payload, v2);
           if (v2) pushToast(t("dealCard.pay.recorded"), "success");
         } catch (error) {
-          // The v2 form shows the server's reason itself.
-          throw v2 ? new Error(apiErrorMessage(error)) : error;
+          // The v2 form shows the server's reason itself; whether the money may be recorded is told by the answer behind it.
+          throw v2 ? new Error(apiErrorMessage(error), { cause: error }) : error;
         } finally {
           await refreshSaleAfterMutation(
             sale.id,
@@ -145,18 +147,11 @@ export function AdSalesSaleDetailsDialog({
         }
       }}
       onSave={async (sale, draft) => {
-        const currentBuyer = sale.advertiserId
-          ? sale.advertiserTelegramSnapshot ??
-            sale.advertiserTelegram ??
-            sale.advertiserContact ??
-            sale.advertiserNameSnapshot ??
-            sale.advertiserName ??
-            ""
-          : "";
-        const buyerChanged = draft.buyerContact !== currentBuyer || draft.advertiserId !== sale.advertiserId;
+        const buyerChanged = draft.buyerContact !== savedBuyer(sale, v2) || draft.advertiserId !== sale.advertiserId;
         const saleChanges = {
           // Free deal also zeroes the external agreed amount, which feeds the deal total.
           ...(draft.freeDeal ? { externalAgreedAmount: 0 } : {}),
+          ...(draft.expectedAccountId === undefined || draft.expectedAccountId === (sale.expectedAccountId ?? null) ? {} : { expectedAccountId: draft.expectedAccountId }),
           ...(draft.returnType === (sale.returnType ?? "UNSPECIFIED") ? {} : { returnType: draft.returnType }),
           ...(draft.returnComment === (sale.returnComment ?? null) ? {} : { returnComment: draft.returnComment }),
           ...(draft.origin !== sale.origin
@@ -236,6 +231,8 @@ export function AdSalesSaleDetailsDialog({
             sale.placements.map((item) => item.telegramChannelId),
             Boolean(draft.pricing) || draft.payments.length > 0,
           ).catch(() => undefined);
+          const refused = error as { code?: string; params?: { reason?: unknown; placementId?: unknown } } | null;
+          if (refused?.code === AD_FORMAT_SAVED_TIME_KEPT) throw new SavedInPartError(t("dealCard.error.formatSavedTimeKept", { reason: String(refused.params?.reason ?? "") }), String(refused.params?.placementId ?? ""));
           throw error;
         }
       }}

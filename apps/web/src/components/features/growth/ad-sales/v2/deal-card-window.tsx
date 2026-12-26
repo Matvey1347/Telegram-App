@@ -155,7 +155,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
         {t("dealCard.stale")}
         <button type="button" onClick={onReload} className="block min-h-11 text-left font-medium underline">{t("dealCard.reload")}</button>
       </div>}
-      {error && (root || view === "who" || view === "where" || view === "post" && !inside) && <p role="alert" className="mb-3 text-sm text-rose-300">{error}</p>}
+      {error && (root || view === "when" && !inside || view === "who" || view === "where" || view === "post" && !inside) && <p role="alert" className="mb-3 text-sm text-rose-300">{error}</p>}
       <div className="contents" onChangeCapture={typingPost}>
         {inside}
         {!inside && view === "bot-post" && <DealBotPostView overview={overview} bot={bot} onSave={onSavePost} onPending={setPending} />}

@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useEffect, useId, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -389,7 +390,7 @@ export function InternalTransactionModal(props: TransactionModalProps) {
                     value={account.id}
                     {...entityOptionIcon(account)}
                   >
-                    {accountDisplayName(account)} ({account.currency})
+                    {accountDisplayName(account)} ({currencyLabel(account.currency)})
                   </option>
                 ))}
               </Select>

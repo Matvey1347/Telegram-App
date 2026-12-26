@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useMemo } from "react";
 import type {
   TelegramAdProduct,
@@ -18,7 +19,10 @@ import {
 import type { Account } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { useDealText } from "../use-deal-text";
+import { chosenFormatId } from "./ad-format-choice";
+import { placementProductLabel } from "./ad-placement-lifecycle";
 import { DealChannelAvatar } from "./deal-placements";
+import { canCancelPlacement } from "./v2/placement-stage";
 import { usePlacementPost } from "./use-placement-post";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { PlacementCountdown } from "./placement-countdown";
@@ -38,6 +42,8 @@ export type PlacementDraft = {
   minimumPrice: string;
   manualPriceReason: string;
   telegramAdProductId: string;
+  /** Minutes on top; null while the deal has no format. */
+  topDurationMinutes: number | null;
   managedPostId: string;
   telegramPostId: string;
 };
@@ -116,15 +122,16 @@ export function PlacementEditor(props: PlacementEditorProps) {
           </FormField>
           <FormField label={t("dealCard.placement.format")}>
             <CustomSelect
-              value={props.draft.telegramAdProductId}
+              value={chosenFormatId(props.draft.telegramAdProductId, props.products)}
+              disabled={!canCancelPlacement(props.placement)}
               onChange={(v) => props.onChange({ telegramAdProductId: v })}
               options={[
                 { value: "", label: t("dealCard.placement.noFormat") },
-                ...props.products.map((p) => ({ value: p.id, label: p.name })),
+                ...props.products.map((p) => ({ value: p.id, label: placementProductLabel(props.placement, p) })),
               ]}
             />
           </FormField>
-          <FormField label={t("dealCard.placement.price", { currency: props.currency })}>
+          <FormField label={t("dealCard.placement.price", { currency: currencyLabel(props.currency) })}>
             <CurrencyAmountInput
               currency={props.currency}
               value={props.draft.agreedPrice}
@@ -351,7 +358,7 @@ export function PaymentEditor(props: {
         .filter((a) => a.isActive || a.id === props.payment.accountId)
         .map((a) => ({
           value: a.id,
-          label: `${accountDisplayName(a)} (${a.currency})`,
+          label: `${accountDisplayName(a)} (${currencyLabel(a.currency)})`,
           iconPresentation: a.iconPresentation ?? undefined,
           iconFallback: a.name,
         })),
@@ -377,7 +384,7 @@ export function PaymentEditor(props: {
       </FormField>
       <FormField label={t("dealCard.payment.amount")}>
         <CurrencyAmountInput
-          aria-label={t("dealCard.payment.amountIn", { currency: props.payment.currency })}
+          aria-label={t("dealCard.payment.amountIn", { currency: currencyLabel(props.payment.currency) })}
           value={props.payment.amount}
           inputMode="decimal"
           currency={props.payment.currency}

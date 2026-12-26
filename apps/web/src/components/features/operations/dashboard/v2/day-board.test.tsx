@@ -28,7 +28,7 @@ const ad = (over: Partial<DashboardAdPlacement> = {}): DashboardAdPlacement => (
 const post = (id: string, time: string, kind: "CONTENT" | "VP" = "CONTENT"): DashboardPublication =>
   ({ id, channelId: "city", title: id, kind, status: "SCHEDULED", at: at(time), managedPostId: id });
 
-function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")], shell = false) {
+function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications = [post("morning", "10:34"), post("swap", "15:00", "VP")], opened: "ads" | "as is" = "ads", shell = false) {
   const onOpenSale = vi.fn();
   const now = over.now ?? new Date(at("11:20"));
   vi.setSystemTime(now);
@@ -38,6 +38,8 @@ function show(over: Partial<DayCalendar> = {}, placements = [ad()], publications
     slots: { city: [slot("08:00", "PAST"), slot("10:00", "OCCUPIED"), slot("12:00"), slot("18:30"), slot("09:00", "AVAILABLE", 23)] },
     ...over,
   } as unknown as DayCalendar} /></QueryClientProvider>, shell ? { wrapper: ({ children }) => <CreateWindowHost pathname="/">{children}</CreateWindowHost> } : undefined);
+  // The board opens with every publication; most cases below are about the ads alone.
+  if (opened === "ads") fireEvent.click(screen.getByRole("button", { name: "Ads" }));
   return onOpenSale;
 }
 const columns = () => screen.queryAllByText(/^\d\d:\d\d$/, { selector: "span" }).map((node) => node.textContent);
@@ -50,17 +52,43 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
-  it("starts with ad slots only and shows every publication of the day on a tap", () => {
+  it("inside another window only shows the day and acts on it", () => {
+    vi.setSystemTime(new Date(at("06:00")));
+    const pick = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}><DayBoard dayAction={(day, name) => <button onClick={() => pick(day)}>Pick {name}</button>} calendar={{
+      now: new Date(at("06:00")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }], postableChannels: [{ id: "city" }],
+      items: calendarItems({ placements: [ad()], publications: [post("morning", "10:34")] }), slots: { city: [slot("12:00"), slot("09:00", "AVAILABLE", 23)] },
+    } as unknown as DayCalendar} /></QueryClientProvider>);
+    expect(screen.getByRole("img", { name: /^City, 10:04, Ad Anna Kim/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "City, 10:34, post morning" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 12:00: free" })).toBeDisabled();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Full week" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Wed 23" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pick Wed 23" }));
+    expect(pick).toHaveBeenCalledWith("2026-12-23");
+  });
+
+  it("shows the posts at once and narrows to ads only when asked", () => {
+    show({}, undefined, undefined, "as is");
+    expect(screen.getByRole("button", { name: "City, 10:34, post morning" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ads" }));
+    expect(screen.queryByRole("button", { name: /morning/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All slots" }));
+    expect(screen.getByRole("button", { name: "City, 10:34, post morning" })).toBeInTheDocument();
+  });
+
+  it("narrows to ad slots and shows every publication of the day on a tap", () => {
     show();
     // 08:00 has passed unsold: it stays till the end of the day, but is no longer offered or counted.
     expect(columns()).toEqual(["08:00", "10:00", "12:00", "15:00", "18:30"]);
     expect(screen.getByRole("img", { name: "City, 08:00: the time has passed" })).toHaveAttribute("data-tone", "past");
     expect(screen.queryByRole("button", { name: /08:00/ })).toBeNull();
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /morning/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /morning/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
     expect(columns()).toEqual(["08:00", "10:00", "12:00", "15:00", "18:00"]);
-    expect(screen.getByRole("link", { name: "City, 10:34, post morning" })).toHaveAttribute("href", "/telegram-posts/city/editor?postId=morning");
+    expect(screen.getByRole("button", { name: "City, 10:34, post morning" })).toBeEnabled();
     expect(screen.getByRole("heading", { name: "Free: 2 slots" })).toBeInTheDocument();
   });
 
@@ -100,7 +128,7 @@ describe("day board", () => {
     expect(deal).toHaveTextContent("on top 10 min: at 12:10 an ordinary post");
     // A free place of the same minute stands in the same column.
     expect(screen.getByRole("button", { name: "Sea, 12:00: free" }).closest("div")).toHaveStyle({ gridColumn: "3" });
-    expect(screen.getByRole("link", { name: "City, 12:10, post lunch" }).closest("div")).toHaveStyle({ gridColumn: "4" });
+    expect(screen.getByRole("button", { name: "City, 12:10, post lunch" }).closest("div")).toHaveStyle({ gridColumn: "4" });
   });
 
   // Times are stored in UTC and the schedule is in Kyiv: ads at 10:10, 14:10 and 18:10, content in between.
@@ -122,7 +150,7 @@ describe("day board", () => {
 
   it("keeps a VP in the slot it was planned for when it came out a little later", () => {
     show({ slots: { city: [slot("10:00", "PAST"), slot("18:30")] } }, [], [{ ...post("swap", "10:03", "VP"), scheduledAt: at("10:00") }]);
-    expect(screen.getByRole("link", { name: "City, 10:03, VP swap" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "City, 10:03, VP swap" })).toBeVisible();
     expect(columns()).toEqual(["10:00", "18:30"]);
   });
 
@@ -148,7 +176,7 @@ describe("day board", () => {
     show({ slots: {} }, [ad()], [post("swap", "15:00", "VP")]);
     expect(columns()).toEqual(["10:00", "15:00"]);
     expect(screen.getByRole("button", { name: /10:04, Ad Anna Kim/ })).toBeVisible();
-    expect(screen.getByRole("link", { name: /15:00, VP swap/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /15:00, VP swap/ })).toBeVisible();
   });
 
   it("does not offer a hidden deal or a post this app does not manage", () => {
@@ -203,7 +231,7 @@ describe("day board", () => {
       expect(block).toHaveTextContent("Anna Kim₴1,650≈ 5.1k1/24");
       fireEvent.click(block);
       expect(onOpenSale).toHaveBeenCalledWith("sale-1");
-      const vp = screen.getByRole("link", { name: /^NEWS, CARDS, 15:00, VP Koby, ≈ 1.6k views$/ });
+      const vp = screen.getByRole("button", { name: /^NEWS, CARDS, 15:00, VP Koby, ≈ 1.6k views$/ });
       expect(vp.closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
       expect(vp).toHaveTextContent("+13");
     });
@@ -214,11 +242,11 @@ describe("day board", () => {
       const slots = Object.fromEntries(channels.map(({ id }) => [id, [slot("10:10", "PAST")]]));
       show({ now: new Date(at("09:00", 23)), channels: channels as never, slots }, [], [out("news", "03.485"), out("cards", "03.648")]);
       expect(columns()).toEqual(["10:10"]);
-      expect(screen.getByRole("link", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
+      expect(screen.getByRole("button", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
       expect(screen.getAllByRole("img", { name: /the time has passed/ })).toHaveLength(1);
       fireEvent.click(screen.getByRole("button", { name: "All slots" }));
       expect(columns()).toEqual(["10:10"]);
-      expect(screen.getByRole("link", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
+      expect(screen.getByRole("button", { name: /^NEWS, CARDS, 10:10, VP Koby/ }).closest("div")).toHaveStyle({ gridRow: "3 / span 2" });
     });
 
     it("has its own column among all publications, so posts of the same hour do not tear it", () => {
@@ -242,7 +270,7 @@ describe("day board", () => {
         [{ ...other, scheduledAt: at("15:00") }], channels.map(({ id }) => swap(id)));
       if (mode === "All slots") fireEvent.click(screen.getByRole("button", { name: mode }));
       expect(columns()).toEqual(["15:00", mode === "Ads" ? "18:30" : "18:00"]);
-      const vp = screen.getByRole("link", { name: /^CITY, NEWS, CARDS, 15:00, VP Koby/ }).closest("div")!;
+      const vp = screen.getByRole("button", { name: /^CITY, NEWS, CARDS, 15:00, VP Koby/ }).closest("div")!;
       expect(vp).toHaveStyle({ gridColumn: "2", gridRow: "2 / span 3" });
       // The other sale stands beside it under the same time, and the next column makes room.
       expect(screen.getByRole("button", { name: /^NEWS, 15:00, Ad Oleg/ }).closest("div")).toHaveStyle({ gridColumn: "3", gridRow: "3 / span 1" });
@@ -258,8 +286,8 @@ describe("day board", () => {
       show({ channels: [...channels, { id: "sea", title: "SEA" }] as never, slots: { sea: [slot("15:00")] } }, [],
         [swap("city"), swap("news"), second("news"), second("cards")]);
       expect(columns()).toEqual(["15:00"]);
-      expect(screen.getByRole("link", { name: /^CITY, NEWS, 15:00, VP Koby/ }).closest("div")).toHaveStyle({ gridColumn: "2", gridRow: "2 / span 2" });
-      expect(screen.getByRole("link", { name: /^NEWS, CARDS, 15:00, VP Lena/ }).closest("div")).toHaveStyle({ gridColumn: "3", gridRow: "3 / span 2" });
+      expect(screen.getByRole("button", { name: /^CITY, NEWS, 15:00, VP Koby/ }).closest("div")).toHaveStyle({ gridColumn: "2", gridRow: "2 / span 2" });
+      expect(screen.getByRole("button", { name: /^NEWS, CARDS, 15:00, VP Lena/ }).closest("div")).toHaveStyle({ gridColumn: "3", gridRow: "3 / span 2" });
       expect(screen.getByRole("button", { name: "SEA, 15:00: free" }).closest("div")).toHaveStyle({ gridColumn: "2 / span 2" });
     });
 
@@ -268,7 +296,7 @@ describe("day board", () => {
         [swap("city"), swap("news"), { ...post("tea", "15:00"), channelId: "cards" }, { ...post("late", "15:40"), channelId: "news" }]);
       fireEvent.click(screen.getByRole("button", { name: "All slots" }));
       expect(columns()).toEqual(["15:00", "15:40"]);
-      const place = (name: RegExp) => screen.getByRole("link", { name }).closest("div")!.style.gridColumn;
+      const place = (name: RegExp) => screen.getByRole("button", { name }).closest("div")!.style.gridColumn;
       expect([place(/VP Koby/), place(/post tea/), place(/post late/)]).toEqual(["2", "2", "3"]);
     });
 
@@ -303,19 +331,18 @@ describe("day board", () => {
       expect.stringMatching(/^\/ad-sales\/sales\?create-new=sale&create-channel=city&create-at=2026-12-22T18%3A30/),
       expect.stringMatching(/create-new=mutual-promotion&create-channel=city/),
       expect.stringMatching(/create-new=own-channels&create-channel=city/),
-      expect.stringMatching(/^\/telegram-posts\/city\/editor\?create-channel=city/),
     ]);
+    // A post is placed in a window over the board, so its row is not a link.
+    expect(within(sheet).getByRole("button", { name: "navigation.create.post" })).toBeInTheDocument();
   });
 
-  it("opens the sale of a free slot over the main page, with its channel and time, and keeps the post a page", async () => {
+  it("opens the sale of a free slot over the main page, with its channel and time; no row leaves the page", async () => {
     window.history.replaceState(null, "", "/new");
-    show({}, undefined, undefined, true);
+    show({}, undefined, undefined, "ads", true);
     fireEvent.click(screen.getByRole("button", { name: "City, 18:30: free" }));
     const sheet = screen.getByRole("dialog", { name: "today, 18:30" });
-    expect(within(sheet).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      expect.stringMatching(/^\/telegram-posts\/city\/editor\?create-channel=city/),
-    ]);
-    expect(within(sheet).getByRole("button", { name: "navigation.create.mutual" })).toBeVisible();
+    expect(within(sheet).queryAllByRole("link")).toEqual([]);
+    for (const kind of ["mutual", "post"]) expect(within(sheet).getByRole("button", { name: `navigation.create.${kind}` })).toBeVisible();
     fireEvent.click(within(sheet).getByRole("button", { name: "navigation.create.sale" }));
     expect(await screen.findByRole("dialog", { name: "window sale" })).toHaveTextContent("city 2026-12-22T18:30:00.000Z");
     expect(window.location.pathname).toBe("/new");
@@ -370,7 +397,7 @@ describe("day board", () => {
     const [label, column] = mode === "Ads" ? ["03:30", "3"] : ["03:00", "3"];
     expect(screen.getByText(label, { selector: "span" })).toBeInTheDocument();
     expect(screen.getByText(`${label} (2)`)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "City, 03:30, VP first" }).closest("div")).toHaveStyle({ gridColumn: "2" });
+    expect(screen.getByRole("button", { name: "City, 03:30, VP first" }).closest("div")).toHaveStyle({ gridColumn: "2" });
     expect(screen.getByRole("button", { name: "City, 03:30: free" }).closest("div")).toHaveStyle({ gridColumn: column });
     expect(screen.getByRole("heading", { name: "Free: 1 slot" })).toBeInTheDocument();
   });
@@ -407,7 +434,7 @@ describe("day board", () => {
     expect(screen.queryByRole("img", { name: /passed/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "All slots" }));
     expect(screen.getAllByText("taken")).toHaveLength(2);
-    expect(screen.getByRole("link", { name: "City, 20:20, post tea" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 20:20, post tea" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "No free slots" })).toBeInTheDocument();
   });
 
@@ -459,6 +486,20 @@ it("changes channel and week and sends a custom workspace time to the same menu"
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   const menu = within(screen.getByRole("dialog", { name: /16:17/ }));
   expect(menu.getAllByRole("link")[0]).toHaveAttribute("href", expect.stringContaining("create-channel=sea&create-at=2026-12-28T15%3A17"));
+});
+
+it("names the channels of the week without emoji, like the rest of the board", async () => {
+  reads.dashboardCalendar.mockResolvedValue({ publications: [], placements: [], adSlotsByChannel: { city: [slot("18:30")] } });
+  reads.occurrences.mockResolvedValue([]);
+  show({ channels: [{ id: "city", title: "🏙 City" }, { id: "sea", title: "Sea 🌊" }] as never });
+  fireEvent.click(screen.getByRole("button", { name: "Full week" }));
+  const week = within(screen.getByRole("dialog", { name: "Slot calendar" }));
+  expect(await week.findByRole("button", { name: /18:30.*free/ })).toHaveAccessibleName(/^City,/);
+  fireEvent.click(week.getByRole("button", { name: "Channel" }));
+  expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+    expect.stringMatching(/City$/), expect.stringMatching(/Sea$/),
+  ]);
+  expect(screen.queryByText(/🏙|🌊/)).toBeNull();
 });
 
 it("marks coverage carried from Sunday only until the promised top ends and respects creation rights", async () => {
@@ -651,4 +692,13 @@ it("checks the clock when a slot of the week is pressed and keeps both 03:30 of 
   // The week stays open and says it itself; the choice of what to create does not open.
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(week.getByRole("alert")).toHaveTextContent("03:30 has already passed");
+});
+
+it("opens the post window of a free slot over the board instead of leaving the page", () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "City, 12:00: free" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "today, 12:00" })).getByRole("button", { name: "navigation.create.post" }));
+  expect(screen.getByText("Post: today, 12:00")).toBeInTheDocument();
 });

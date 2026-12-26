@@ -6,6 +6,7 @@ import { Bot, Trash2 } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { CardActionsMenu, CardMenuAction } from "@/components/ui/card-actions-menu";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { NativeMoney } from "@/components/ui/native-money";
 import { Pagination } from "@/components/ui/pagination";
 import { ConfirmDeleteModal, EmptyState, ErrorState, TableLoadingState } from "@/components/ui/primitives";
 import { StepAvatar } from "@/components/ui/v2/step-parts";
@@ -18,16 +19,14 @@ import { adSaleClientLabel, advertiserAvatarUrl, type SalesTab } from "../ad-sal
 import { isUnpaidLeadsDeal } from "../pay-leads-model";
 import { PaymentStatus } from "./payment-status";
 import { activePlacements, groupDeals, hasRunningSpan, placementStateText, shownPlacement, type DealGroup } from "./sales-list-model";
-import { useDealMoney } from "./use-deal-money";
 import { channelName } from "@/lib/channel-name";
 
 /** The deal's sum, as the prototype shows it; what has arrived is on the deal card. */
 function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
-  const format = useDealMoney(), locale = useOptionalI18n()?.locale;
   if (sale.financeSkipped) return null;
   const agreed = sale.displayAgreedByCurrency ?? (sale.displayAgreedAmount ? [sale.displayAgreedAmount] : null);
-  if (agreed) return agreed.map((money) => <span key={money.currency} className="block"><DisplayMoneyAmount money={money} locale={locale} /></span>);
-  return format(sale.totalAgreedAmount ?? "0", sale.settlementCurrency);
+  if (agreed) return agreed.map((money) => <span key={money.currency} className="block"><DisplayMoneyAmount money={money} /></span>);
+  return <NativeMoney amount={sale.totalAgreedAmount ?? "0"} currency={sale.settlementCurrency} displayMode="code" />;
 }
 
 /** The prototype's one line: when, what is missing, where, how many runs, the single run's state. */

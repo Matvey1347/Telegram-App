@@ -27,6 +27,7 @@ import type {
   TelegramAdSalesWorkspaceSettings,
   TelegramAdSalesBulkCreateRequest,
   TelegramAdSalesBulkCreateResponse,
+  TelegramAdSaleCheckoutAttempt,
   TelegramAdSaleCheckoutRequest,
   TelegramAdSaleCheckoutResponse,
   TelegramAdSaleCheckoutWorkflowResponse,
@@ -71,7 +72,7 @@ export function createTelegramAdSalesApi({
   streamProgressAction,
 }: TelegramAdSalesApiDeps) {
   return {
-    ...createTelegramAdCrmApi(api, getPaginated),
+    ...createTelegramAdCrmApi(api, getPaginated, silentFeedbackConfig),
     getWorkspaceSettings: async () =>
       (
         await api.get<TelegramAdSalesWorkspaceSettings>(
@@ -209,6 +210,14 @@ export function createTelegramAdSalesApi({
         clearTimeout(timer);
       }
     },
+    /** What became of a checkout whose answer did not come, by the key it was sent with. */
+    findCheckoutAttempt: async (key: string, workspaceId: string) =>
+      (
+        await api.get<TelegramAdSaleCheckoutAttempt>(
+          `/telegram-ad-sales/checkout-attempts/${encodeURIComponent(key)}`,
+          workspaceId === "default" ? silentFeedbackConfig : { ...silentFeedbackConfig, headers: { "X-Workspace-Id": workspaceId } },
+        )
+      ).data,
     saveSaleWorkflow: async (
       saleId: string,
       payload: TelegramAdSaleEditWorkflowRequest,
@@ -497,8 +506,11 @@ export function createTelegramAdSalesApi({
       accountId: string;
       currency: string;
       paidAt: string;
-      unitPrice: number;
-      sales: { saleId: string; count: number }[];
+      advertiserId?: string;
+      /** Either a price and a count of every deal, or one amount for all of them; `amount` and `paidAmount` are what the user saw. */
+      unitPrice?: number;
+      totalAmount?: number;
+      sales: { saleId: string; count?: number; unitPrice?: number; amount?: number; paidAmount?: number }[];
     }) =>
       (await api.post("/telegram-ad-sales/pay-leads", payload)).data,
     createPayment: async (

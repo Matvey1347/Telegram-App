@@ -90,6 +90,13 @@ describe("DashboardChannelRating", () => {
     expect(screen.queryByText(/No measurements/)).toBeNull();
   });
 
+  it("shows the CPA target with all its decimals", () => {
+    const d = data({ a: { reach72: 150 } }, { a: { reach72: 100 } });
+    Object.assign(d.periods[0].channels[0], { ratingInputs: { cpm: 100, targetCpa: 0.125 } });
+    const { container } = render(<DashboardChannelRating data={d} />);
+    expect(container.textContent).toMatch(/0[.,]125грн/);
+  });
+
   it("shows best, worst and the class of every channel", () => {
     render(
       <DashboardChannelRating

@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { TelegramAdSaleComputedPaymentStatus } from "@telegram-system/shared";
 import { CheckCircle2, CircleDashed, Clock3 } from "lucide-react";
@@ -91,7 +92,7 @@ export function CalendarSlotCard({
           </div>
           {(displayPrice || agreedPrice) && !financeSkipped ? (
             <p className="pt-1 text-xs opacity-90">
-              Agreed {displayPrice ? <DisplayMoneyAmount money={displayPrice} /> : `${agreedPrice} ${agreedCurrency || slot.currency}`}
+              Agreed {displayPrice ? <DisplayMoneyAmount money={displayPrice} /> : moneyLabel(agreedPrice, agreedCurrency || slot.currency)}
             </p>
           ) : null}
           {slot.existingPlacement.status !== "RESERVED" ? (
