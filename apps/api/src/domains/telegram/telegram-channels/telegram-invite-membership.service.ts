@@ -178,6 +178,7 @@ export class TelegramInviteMembershipService {
       _count: { _all: true },
     });
     for (const row of rows) {
+      if (row.inviteLinkId === null) continue;
       const entry = stats.get(row.inviteLinkId);
       if (!entry) continue;
       entry.joined += row._count._all;
