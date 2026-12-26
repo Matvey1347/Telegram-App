@@ -147,23 +147,121 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
     ).toBe(1);
   });
 
+  const save = (sourceId: string, checkedAt: Date, ids: string[]) =>
+    savePlacementChannels(db, {
+      workspaceId,
+      sourceId,
+      sourceType: 'MTPROTO',
+      complete: true,
+      checkedAt,
+      channels: ids.map((id) => ({
+        id,
+        title: `${id} at ${checkedAt.getTime()}`,
+        canManageInviteLinks: true,
+      })),
+    });
+
   it('does not let an older read override a newer one', async () => {
-    const save = (checkedAt: Date, ids: string[]) =>
-      savePlacementChannels(db, {
-        workspaceId,
-        sourceId: 'a',
-        sourceType: 'MTPROTO',
-        complete: true,
-        checkedAt,
-        channels: ids.map((id) => ({
-          id,
-          title: id,
-          canManageInviteLinks: true,
-        })),
+    const { id } = await account();
+    await save(id, new Date(1000), ['520', '521']);
+    await save(id, new Date(3000), ['520']);
+    // It neither takes away, nor gives back, nor renames.
+    await save(id, new Date(2000), ['521']);
+    expect(await listPlacementChannels(db, workspaceId)).toMatchObject([
+      { telegramChatId: '520', title: '520 at 3000' },
+    ]);
+  });
+
+  it('does not lose the right one source gets while another one leaves', async () => {
+    const [leaving, coming] = [await account(), await account()];
+    await save(leaving.id, new Date(), ['525']);
+    let removal: Promise<void> | undefined;
+    // The last right goes away after the write has found the channel and before
+    // it adds its own right there.
+    const interrupted = db.$extends({
+      query: {
+        telegramPlacementChannelAccess: {
+          async createMany({ args, query }) {
+            removal = removePlacementAccess(db, {
+              workspaceId,
+              sourceId: leaving.id,
+              sourceType: 'MTPROTO',
+            });
+            await Promise.race([
+              removal,
+              new Promise((resolve) => setTimeout(resolve, 400)),
+            ]);
+            return query(args);
+          },
+        },
+      },
+    }) as unknown as PrismaClient;
+    await savePlacementChannels(interrupted, {
+      workspaceId,
+      sourceId: coming.id,
+      sourceType: 'MTPROTO',
+      complete: true,
+      checkedAt: new Date(),
+      channels: [{ id: '525', title: 'Shared', canManageInviteLinks: true }],
+    });
+    await removal;
+    expect(await listed()).toEqual([['525', 'MTPROTO:true']]);
+  });
+
+  /** Somebody else's write that does not end. */
+  const whileBusy = async (work: () => Promise<void>) => {
+    let release: () => void = () => undefined;
+    let taken: () => void = () => undefined;
+    const isTaken = new Promise<void>((resolve) => (taken = resolve));
+    const holder = db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`placement:${workspaceId}`}, 0))`;
+        taken();
+        await new Promise<void>((resolve) => (release = resolve));
+      },
+      { timeout: 20_000 },
+    );
+    await isTaken;
+    try {
+      await work();
+    } finally {
+      release();
+      await holder;
+    }
+  };
+
+  it("does not keep the account's own sync waiting, and catches up at the next read", async () => {
+    const { id } = await account();
+    await whileBusy(async () => {
+      const started = Date.now();
+      await expect(scan(id, [scanned('526')])).resolves.toMatchObject({
+        success: true,
       });
-    await save(new Date(2000), ['520']);
-    await save(new Date(1000), []);
-    expect(await listed()).toEqual([['520', 'MTPROTO:true']]);
+      expect(Date.now() - started).toBeLessThan(2_500);
+    });
+    expect(await listed()).toEqual([]);
+    await scan(id, [scanned('526')]);
+    expect(await listed()).toEqual([['526', 'MTPROTO:true']]);
+  });
+
+  it("fails the bot's update when its turn does not come, so that it is delivered again", async () => {
+    const { id } = await account();
+    await scan(id, [scanned('527')]);
+    await whileBusy(async () => {
+      await expect(
+        botRights('527', 'stranger', 'administrator'),
+      ).rejects.toBeDefined();
+    });
+    await botRights('527', 'stranger', 'administrator');
+    expect((await listed())[0]).toContain('BOT:true');
+  });
+
+  it('clears what a removed account left at the next read of another one', async () => {
+    const [gone, other] = [await account(), await account()];
+    await scan(gone.id, [scanned('528')]);
+    await db.telegramUserAccountIntegration.delete({ where: { id: gone.id } });
+    await scan(other.id, [scanned('529')]);
+    expect(await listed()).toEqual([['529', 'MTPROTO:true']]);
   });
 
   it('leaves a channel out the moment it becomes ours, and drops it at the next read', async () => {

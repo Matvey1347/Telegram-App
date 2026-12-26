@@ -74,8 +74,9 @@ it('detaches Discovery sources atomically before account deletion while preservi
     telegramChannelAdminLink: { deleteMany: jest.fn() },
     telegramChannelSourceAccess: { deleteMany: jest.fn() },
     telegramChannelDataSource: { deleteMany: jest.fn() },
+    $executeRaw: jest.fn(),
     telegramPlacementChannelAccess: {
-      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      deleteMany: jest.fn().mockRejectedValue(new Error('busy')),
     },
   };
   const prisma = {
