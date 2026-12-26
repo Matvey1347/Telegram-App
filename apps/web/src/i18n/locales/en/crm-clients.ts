@@ -106,6 +106,7 @@ const crmClients = {
   "crmClients.links.channel": "Client's channel",
   "crmClients.links.url": "Link",
   "crmClients.links.addedOn": "Given on",
+  "crmClients.links.pickDate": "Select date",
   "crmClients.links.add": "Add link",
   "crmClients.links.save": "Save",
   "crmClients.links.cancel": "Cancel",

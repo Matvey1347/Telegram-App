@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { UserRound } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type {
   CrmContactDetail,
@@ -188,6 +189,7 @@ function CrmContactDetailActionModal({
               alt=""
               kind="person"
               size="sm"
+              fallback={<UserRound size={16} aria-hidden="true" />}
             />
             <span className="truncate">
               {headerContact.displayName.replace(/^@+/, "")} ·{" "}
