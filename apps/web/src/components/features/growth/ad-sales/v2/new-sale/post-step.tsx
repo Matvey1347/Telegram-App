@@ -14,8 +14,10 @@ import { useI18n } from "@/providers/i18n-provider";
 import { promoContainsInviteToken } from "../../../ad-campaigns/promo-invite-template";
 import { creativeClient } from "../../ad-sale-client-link";
 import type { SalePlacementDraft } from "../../ad-sale-types";
+import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
 import { CreativePost } from "./creative-post";
 import { updatePlacement } from "./placement-settings";
+import { postLinks } from "./post-link";
 import { PostLinkField } from "./post-link-field";
 import { ALL_PLACEMENTS, postValue, sharedPost, withoutPublished, withPostValue } from "./sale-post";
 import { dayLabel, type NewSale } from "./shared";
@@ -46,7 +48,8 @@ export function PostStep({ sale, bot, channels, workspaceId, onEdit }: {
       creatives={leads ? <CreativePost workspaceId={workspaceId} draft={draft}
         client={creativeClient(sale.clientLink, sale.selectedAdvertiserId ?? null, items.map(item => item.key), placements.length)}
         onChoose={next => { onEdit(); bot.cancel(owner); change(current => ({ ...current, creativeId: next.promoId, draft: titledPost(next) })); }} /> : undefined}
-      below={draft && (leads || promoContainsInviteToken(draft)) && <PostLinkField draft={draft} channels={leads ? linkChannels : []} linkName={linkName}
+      // Without a Telegram link there is nothing to replace here: the creative itself says what is missing.
+      below={draft && !(leads && (draft as PlacementManagedPostDraft).creativeLink && !postLinks(draft).length) && (leads || promoContainsInviteToken(draft)) && <PostLinkField draft={draft} channels={leads ? linkChannels : []} linkName={linkName}
         onEdit={() => bot.cancel(owner)} onChange={next => { onEdit(); change(current => ({ ...current, draft: titledPost(next) })); }} />} />;
   };
   // The sale is written down afterwards: all that is left to say of a placement is whether another service has published its post.

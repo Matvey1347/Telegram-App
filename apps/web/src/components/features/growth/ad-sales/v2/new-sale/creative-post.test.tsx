@@ -115,3 +115,21 @@ it("reads every page, so a creative pinned to the client is never left out", asy
   await open();
   expect(options()).toContain("Dima late");
 });
+
+it.each([["text", { text: "Go https://example.com/offer" }, "site|Go https://t.me/+client"],
+  ["button", { text: "Go", buttonRows: [[{ text: "Open", url: "https://example.com/offer" }]] }, "site|Go"]])(
+  "offers to put the client's link instead of another site in the %s", async (_, more, after) => {
+    api.list.mockResolvedValue({ items: [promo("site", "Site", "", more)] });
+    renderWithI18n(<Picker />);
+    await choose("Site");
+    fireEvent.click(await screen.findByRole("button", { name: "https://example.com/offer" }));
+    expect(post()).toBe(after);
+    expect(screen.queryByRole("button", { name: "https://example.com/offer" })).toBeNull();
+  });
+
+it("says that a creative without any address has no link of the client, and which one to add", async () => {
+  api.list.mockResolvedValue({ items: [promo("bare", "Bare", "Just text")] });
+  renderWithI18n(<Picker />);
+  await choose("Bare");
+  expect(screen.getByRole("alert")).toHaveTextContent("https://t.me/+client");
+});

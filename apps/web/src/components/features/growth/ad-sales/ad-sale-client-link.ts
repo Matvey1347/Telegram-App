@@ -1,6 +1,6 @@
 import { placementKey } from "./ad-sale-placement-draft";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
-import { postLinks, sameLink } from "./v2/new-sale/post-link";
+import { postAddresses, postLeadsTo } from "./v2/new-sale/post-link";
 
 /** The client's link a leads deal advertises, chosen for one client. */
 export type AdSaleClientLink = {
@@ -108,8 +108,8 @@ export function creativeProblem(sale: {
     const client = creativeClient(sale.clientLink, sale.selectedAdvertiserId, sale.postMode === "individual" ? [key] : keys, keys.length);
     if (client.mixed) return "newSale.creativeMixedLinks" as const;
     if (post.creativeFor !== creativeKey(client) || (client.linkId && !post.creativeLink)) return "newSale.creativeStale" as const;
-    const links = post.creativeLink ? postLinks(post) : [];
-    if (links.length && !links.some((link) => sameLink(link, post.creativeLink!))) return "newSale.creativeLinkOpen" as const;
+    if (post.creativeLink && !postLeadsTo(post, post.creativeLink))
+      return postAddresses(post).length ? "newSale.creativeLinkOpen" as const : "newSale.creativeLinkAbsent" as const;
   }
   return null;
 }

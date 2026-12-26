@@ -2199,13 +2199,13 @@ it("keeps a day chosen by hand in a draft, and moves on only from a suggested on
 });
 
 /** A leads deal of two channels at 20:00 today, City with the common link and News with its own. */
-const withOwnLink = async (more: Partial<Props> = {}) => {
+const withOwnLink = async (more: Partial<Props> = {}, form: object = {}) => {
   api.listAdvertiserLinks.mockResolvedValue([{ id: "a", channelName: "Cooking", url: "t.me/a" }, { id: "b", channelName: "Travel", url: "t.me/b" }]);
   const placed = (channelId: string, productId: string) => ({ ...savedPlacement(channelId, productId), date: "2026-06-15", time: "20:00", key: `placement:${channelId}:2026-06-15`, autoTime: null });
   const view = renderSale({ ...more, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedAdvertiserId: "older", postMode: "none",
     clientLink: { advertiserId: "older", linkId: "a", label: "Cooking", own: { "placement:channel-2:2026-06-15": "b" } },
     selectedChannelIds: ["channel-1", "channel-2"], placementDates: ["2026-06-15"], placementDateRange: { from: "2026-06-15", to: "2026-06-15" },
-    placements: [placed("channel-1", "a-24"), placed("channel-2", "b-24")] }) });
+    placements: [placed("channel-1", "a-24"), placed("channel-2", "b-24")], ...form }) });
   await openSaved(); await timesKnown();
   return view;
 };
@@ -2763,4 +2763,25 @@ it("does not leave the post step with a creative that needs a link and has none"
   expect(screen.getByRole("alert")).toHaveTextContent("still has a place for the link");
   await question("Where is the post?");
   expect(props.onSubmit).not.toHaveBeenCalled();
+});
+
+it("records a leads deal with a creative without links only after the client's link is added by hand", async () => {
+  const user = userEvent.setup();
+  vi.spyOn((await import("@/lib/api")).promosApi, "listPage").mockResolvedValue({ items: [{ id: "bare", title: "Bare", text: "Just text", imageUrls: [], buttonRows: [] }] } as never);
+  const { props } = await withOwnLink({}, { postMode: "shared", clientLink: { advertiserId: "older", linkId: "a", label: "Cooking", own: {} } });
+  await next(); await question("How much per lead?");
+  await next(); await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Saved creative/ }));
+  await waitFor(() => expect(button("Saved creative")).toBeEnabled());
+  await user.click(button("Saved creative"));
+  await user.click(await screen.findByRole("option", { name: "Bare" }));
+  await next();
+  await question("Where is the post?");
+  expect(screen.getAllByRole("alert").at(-1)).toHaveTextContent("does not have the client's link");
+  fireEvent.click(button("Edit"));
+  fireEvent.change(screen.getByPlaceholderText("Post text"), { target: { value: "Just text https://t.me/a" } });
+  await next(); await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0]).toMatchObject({ promoId: "bare", advertiserLinkId: "a", managedPostDraft: { text: "Just text https://t.me/a" } });
 });

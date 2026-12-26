@@ -137,6 +137,7 @@ const newSale = {
   "newSale.creativeForeign": "This creative is not for this client: choose another one.",
   "newSale.creativeMixedLinks": "The placements have different links, and one post cannot carry them all. Turn on separate posts and choose a creative for each.",
   "newSale.creativeLinkOpen": "The post does not lead to the client's link yet: choose which link of the creative to replace, or choose the creative again.",
+  "newSale.creativeLinkAbsent": "The post does not have the client's link. Add it to the text or to a button, choose another creative or another source of the post.",
   "newSale.creativeWhichLink": "Which link to replace with “{name}”?",
   "newSale.postPast": "The time has passed, so the post will not go out from here. The sale is saved without a post.",
   "newSale.postReady": "Post added",

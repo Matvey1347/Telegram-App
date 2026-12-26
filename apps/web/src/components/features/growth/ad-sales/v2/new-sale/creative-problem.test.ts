@@ -59,3 +59,22 @@ it("still asks for the missing link of a creative without a client's link", () =
   expect(problem(post, none)).toBe("newSale.problem.link");
   expect(problem({ ...post, text: "Join https://t.me/+old" }, none)).toBeNull();
 });
+
+const go = (url: string) => ({ buttonRows: [[{ text: "Go", url }]] });
+it.each([
+  ["only another site", copied("Go https://example.com/offer"), "newSale.creativeLinkOpen"],
+  ["another site in a button", copied("Go", go("https://example.com/offer")), "newSale.creativeLinkOpen"],
+  ["no address at all", copied("Go"), "newSale.creativeLinkAbsent"],
+  ["the client's link next to another site", copied("Go https://example.com/offer", go("t.me/+a")), null],
+  ["the client's link in a named one", copied("[Go](https://t.me/+a)"), null],
+  ["an address that only begins like the client's", copied("Go https://t.me/+ab"), "newSale.creativeLinkOpen"],
+])("lets a creative go only with the client's link in it: %s", (_, post, answer) => expect(problem(post)).toBe(answer));
+
+it("holds the post to a client's link that is not of Telegram too", () => {
+  for (const creativeLink of ["https://shop.example/join?x=1&y=2", "https://shop.example/join_(new)"]) {
+    expect(problem(copied(`Go ${creativeLink}.`, { creativeLink }))).toBeNull();
+    expect(problem(copied("Go", { creativeLink, ...go(creativeLink) }))).toBeNull();
+    expect(problem(copied("Go https://t.me/+old", { creativeLink }))).toBe("newSale.creativeLinkOpen");
+    expect(problem(copied("Go", { creativeLink }))).toBe("newSale.creativeLinkAbsent");
+  }
+});
