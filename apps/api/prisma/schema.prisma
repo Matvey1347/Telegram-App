@@ -1051,6 +1051,7 @@ model Workspace {
   dashboardTheoryTests DashboardTheoryTest[]
   botRequestDays                DashboardBotRequestDay[]
   avatarIconId                    String?
+  defaultVpNetworkId             String?
   systemNetworkExcludedChannelIds String[]            @default([])
   publicationNotificationsEnabled          Boolean  @default(false)
   publicationNotificationExcludedChannelIds String[] @default([])
@@ -4406,14 +4407,15 @@ model TelegramInviteLinkMember {
   id                String    @id @default(cuid())
   workspaceId       String
   telegramChannelId String
-  inviteLinkId      String
+  inviteLinkId      String?
+  joinSource        String?
   telegramUserId    String
   joinEventId       BigInt
   joinedAt          DateTime
   leftEventId       BigInt?
   leftAt            DateTime?
 
-  inviteLink TelegramInviteLink @relation(fields: [inviteLinkId], references: [id], onDelete: Cascade)
+  inviteLink TelegramInviteLink? @relation(fields: [inviteLinkId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
 
