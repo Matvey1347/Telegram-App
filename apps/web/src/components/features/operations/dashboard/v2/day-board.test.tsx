@@ -96,6 +96,13 @@ describe("day board", () => {
     rerender(board([first]));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "City, 12:00, post First" })).toBeVisible();
+    rerender(board([first, second]));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "City, 12:00: 2 posts in one slot" }));
+    fireEvent.click(screen.getByRole("button", { name: "Second" }));
+    rerender(board([first]));
+    fireEvent.click(screen.getByRole("button", { name: "City, 12:00, post First" }));
+    expect(screen.getByRole("dialog", { name: "Post, 12:00" })).toBeVisible();
   });
 
   it("inside another window only shows the day and acts on it", () => {

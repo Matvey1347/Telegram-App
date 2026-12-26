@@ -97,12 +97,14 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
     <BoardEntry key={row[0].id} items={row} titles={row.map(({ channelId }) => titleOf(channelId))} timezone={timezone} ru={ru}
       showTime={mode === "all" && covers === undefined && (row[0].kind === "CONTENT" || !column?.startsWith(channelLocalTime(row[0].at, timezone)))} covers={covers}
       onOpenSale={onOpenSale && ((saleId) => { setWeek(false); onOpenSale(saleId); })}
-      onOpenPost={dayAction ? undefined : (item) => { setWeek(false); setOpenPost(item); }} />
+      onOpenPost={dayAction ? undefined : (item) => { setWeek(false); setConflictPostId(null); setOpenPost(item); }} />
   );
 
   const conflictingPosts = conflict ? items.filter((item) =>
     item.channelId === conflict.channelId && boardPostMinute(item) === conflict.minute && isBoardConflictPost(item, now)) : [];
+  if (conflict && conflictingPosts.length < 2) setConflict(null);
   const selectedPost = conflictPostId ? items.find((item) => item.id === conflictPostId) : openPost;
+  if (conflictPostId && !selectedPost) setConflictPostId(null);
   const closePost = () => { setOpenPost(null); setConflictPostId(null); };
   const conflictLabel = (posts: DayItem[]) => {
     const time = channelLocalTime(posts[0].at, timezone);
