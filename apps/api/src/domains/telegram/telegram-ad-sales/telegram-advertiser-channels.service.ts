@@ -82,6 +82,26 @@ function present(row: ChannelRow, now: Date, known?: ChannelAccess) {
   return { channel, usage };
 }
 
+/** A positive price with its currency, or both cleared. */
+function leadPriceValues(price: string | null, currency: string | null) {
+  if (price === null && currency === null)
+    return { leadUnitPrice: null, leadCurrency: null };
+  if (
+    !price ||
+    !currency ||
+    !/^[A-Z]{3}$/.test(currency) ||
+    !/^\d{1,13}(?:\.\d{1,2})?$/.test(price) ||
+    new Prisma.Decimal(price).lte(0)
+  )
+    throw new UnprocessableEntityException(
+      'Enter a positive price and currency',
+    );
+  return {
+    leadUnitPrice: new Prisma.Decimal(price),
+    leadCurrency: currency,
+  };
+}
+
 /** The channels a client advertises; the caller has already checked CRM access. */
 @Injectable()
 export class TelegramAdvertiserChannelsService {
@@ -249,26 +269,39 @@ export class TelegramAdvertiserChannelsService {
     price: string | null,
     currency: string | null,
   ) {
-    if (price === null && currency === null)
-      return this.write(userId, advertiserId, id, {
-        leadUnitPrice: null,
-        leadCurrency: null,
-      });
-    if (
-      !price ||
-      !currency ||
-      !/^[A-Z]{3}$/.test(currency) ||
-      !/^\d{1,13}(?:\.\d{1,2})?$/.test(price) ||
-      new Prisma.Decimal(price).lte(0)
-    ) {
-      throw new UnprocessableEntityException(
-        'Enter a positive price and currency',
-      );
-    }
-    return this.write(userId, advertiserId, id, {
-      leadUnitPrice: new Prisma.Decimal(price),
-      leadCurrency: currency,
+    return this.write(
+      userId,
+      advertiserId,
+      id,
+      leadPriceValues(price, currency),
+    );
+  }
+
+  async clientLeadPrice(userId: string, advertiserId: string) {
+    const { workspaceId } = await this.client(userId, advertiserId);
+    const row = await this.prisma.telegramAdvertiser.findFirstOrThrow({
+      where: { id: advertiserId, workspaceId },
+      select: { leadUnitPrice: true, leadCurrency: true },
     });
+    return {
+      leadUnitPrice: row.leadUnitPrice?.toFixed() ?? null,
+      leadCurrency: row.leadCurrency,
+    };
+  }
+
+  async setClientLeadPrice(
+    userId: string,
+    advertiserId: string,
+    price: string | null,
+    currency: string | null,
+  ) {
+    const data = leadPriceValues(price, currency);
+    const { workspaceId } = await this.client(userId, advertiserId);
+    await this.prisma.telegramAdvertiser.updateMany({
+      where: { id: advertiserId, workspaceId },
+      data,
+    });
+    return this.clientLeadPrice(userId, advertiserId);
   }
 
   async setArchived(

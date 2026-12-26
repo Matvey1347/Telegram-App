@@ -1,33 +1,68 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
-import { CURRENCIES, type TelegramAdvertiserChannel } from "@telegram-system/shared";
+import { useQuery } from "@tanstack/react-query";
+import { CURRENCIES, type TelegramAdvertiserChannel, type TelegramClientLeadPrice } from "@telegram-system/shared";
 import { Button, CurrencySelect } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { telegramAdSalesApi } from "@/lib/api";
 import { moneyLabel } from "@/lib/features/finance/currency-label";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { LinkError } from "./crm-client-link-row";
-import { useClientChange, useLinkText } from "./crm-client-link-text";
+import { clientLeadPriceKey, useClientChange, useLinkText, type LinkTextKey } from "./crm-client-link-text";
 
+/** The client's price; an API without it answers 404 and `data` stays empty. */
+export function useClientLeadPrice(advertiserId: string, enabled = true) {
+  return useQuery({
+    queryKey: clientLeadPriceKey(advertiserId),
+    queryFn: () => telegramAdSalesApi.getClientLeadPrice(advertiserId),
+    enabled: enabled && Boolean(advertiserId),
+    retry: false,
+  });
+}
+
+/** One price for all of the client's channels, set even before there is a channel. */
+export function ClientLeadPrice({ advertiserId, canEdit }: { advertiserId: string; canEdit: boolean }) {
+  const v2 = useAppearance().appearance.design === "v2";
+  const { data } = useClientLeadPrice(advertiserId, v2);
+  return v2 && data ? <LeadPrice advertiserId={advertiserId} price={data} canEdit={canEdit}
+    onSave={(price, currency) => telegramAdSalesApi.setClientLeadPrice(advertiserId, price, currency)} /> : null;
+}
+
+/** A channel without a price of its own shows the client's one and can be given its own. */
 export function ClientChannelPrice({ channel, canEdit }: { channel: TelegramAdvertiserChannel; canEdit: boolean }) {
-  const { t } = useLinkText(), change = useClientChange(channel.advertiserId);
+  const { data: client } = useClientLeadPrice(channel.advertiserId);
+  const own = Boolean(channel.leadUnitPrice);
+  const save = (price: string | null, currency: string | null) =>
+    telegramAdSalesApi.setAdvertiserChannelLeadPrice(channel.advertiserId, channel.id, price, currency);
+  return <LeadPrice advertiserId={channel.advertiserId} price={own || !client?.leadUnitPrice ? { leadUnitPrice: channel.leadUnitPrice ?? null, leadCurrency: channel.leadCurrency ?? null } : client}
+    note={!own && client?.leadUnitPrice ? "crmClients.channels.fromClient" : undefined} canEdit={canEdit} onSave={save}
+    onReset={own && client?.leadUnitPrice ? () => save(null, null) : undefined} />;
+}
+
+function LeadPrice({ advertiserId, price: saved, note, canEdit, onSave, onReset }: {
+  advertiserId: string; price: TelegramClientLeadPrice; note?: LinkTextKey; canEdit: boolean;
+  onSave: (price: string | null, currency: string | null) => Promise<unknown>; onReset?: () => Promise<unknown>;
+}) {
+  const { t } = useLinkText(), change = useClientChange(advertiserId);
   const locale = useOptionalI18n()?.locale;
   const priceId = useId();
-  const [editing, setEditing] = useState(false), [price, setPrice] = useState(channel.leadUnitPrice ?? "");
-  const [currency, setCurrency] = useState(channel.leadCurrency ?? "");
+  const [editing, setEditing] = useState(false), [price, setPrice] = useState("");
+  const [currency, setCurrency] = useState("");
   const currencies = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : [...CURRENCIES];
   const normalized = price.trim().replace(",", ".");
   const valid = !normalized || (/^\d{1,13}(?:\.\d{1,2})?$/.test(normalized) && /[1-9]/.test(normalized) && Boolean(currency));
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (!valid) return;
-    change.mutate(() => telegramAdSalesApi.setAdvertiserChannelLeadPrice(channel.advertiserId, channel.id, normalized || null, normalized ? currency : null),
-      { onSuccess: () => setEditing(false) });
+    change.mutate(() => onSave(normalized || null, normalized ? currency : null), { onSuccess: () => setEditing(false) });
   };
-  if (!editing) return <div className="flex items-center gap-2 text-xs text-neutral-400">
-    <span>{t("crmClients.channels.leadPrice")}: {channel.leadUnitPrice ? moneyLabel(channel.leadUnitPrice, channel.leadCurrency, locale) : "—"}</span>
-    {canEdit && <button type="button" className="text-blue-300" onClick={() => { setPrice(channel.leadUnitPrice ?? ""); setCurrency(channel.leadCurrency ?? ""); setEditing(true); }}>{t("crmClients.channels.editLeadPrice")}</button>}
+  if (!editing) return <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+    <span>{t("crmClients.channels.leadPrice")}: {saved.leadUnitPrice ? moneyLabel(saved.leadUnitPrice, saved.leadCurrency, locale) : "—"}{note ? ` · ${t(note)}` : null}</span>
+    {canEdit && <button type="button" className="text-blue-300" onClick={() => { change.reset(); setPrice(saved.leadUnitPrice ?? ""); setCurrency(saved.leadCurrency ?? ""); setEditing(true); }}>{t("crmClients.channels.editLeadPrice")}</button>}
+    {canEdit && onReset && <button type="button" className="text-blue-300" disabled={change.isPending} onClick={() => change.mutate(onReset)}>{t("crmClients.channels.useClientPrice")}</button>}
+    <LinkError errorKey={change.errorKey} />
   </div>;
   return <form className="grid gap-2" onSubmit={save}>
     <label htmlFor={priceId} className="text-xs text-neutral-400">{t("crmClients.channels.leadPrice")}</label>

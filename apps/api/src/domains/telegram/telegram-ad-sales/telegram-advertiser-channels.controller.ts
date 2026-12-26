@@ -135,3 +135,34 @@ export class TelegramAdvertiserChannelsController {
     return this.channels.remove(user.sub, id, channelId);
   }
 }
+
+/** The client's own price per lead; the same CRM rights as its channels. */
+@UseGuards(JwtAuthGuard)
+@Controller('telegram-ad-sales/advertisers/:id/lead-price')
+export class TelegramAdvertiserLeadPriceController {
+  constructor(
+    private readonly channels: TelegramAdvertiserChannelsService,
+    private readonly authorization: TelegramCrmLegacyAuthorizationService,
+  ) {}
+
+  @Get()
+  async get(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.authorization.requireReadContact(user.sub, id);
+    return this.channels.clientLeadPrice(user.sub, id);
+  }
+
+  @Patch()
+  async set(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateChannelLeadPriceDto,
+  ) {
+    await this.authorization.requireEditContact(user.sub, id);
+    return this.channels.setClientLeadPrice(
+      user.sub,
+      id,
+      dto.price,
+      dto.currency,
+    );
+  }
+}

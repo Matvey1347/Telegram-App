@@ -33,6 +33,7 @@ export function useLinkText() {
 }
 
 export const clientLinksKey = (advertiserId: string) => ["telegram-advertiser-links", advertiserId];
+export const clientLeadPriceKey = (advertiserId: string) => ["telegram-advertiser-lead-price", advertiserId];
 export const clientChannelsKey = (advertiserId: string) => ["telegram-advertiser-channels", advertiserId];
 
 type Failure = { response?: { status?: number; data?: { code?: string; message?: string } } };
@@ -49,6 +50,7 @@ export function useClientChange(advertiserId: string) {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: clientLinksKey(advertiserId) }),
         queryClient.invalidateQueries({ queryKey: clientChannelsKey(advertiserId) }),
+        queryClient.invalidateQueries({ queryKey: clientLeadPriceKey(advertiserId) }),
       ]),
   });
   const failure = failureOf(change.error);

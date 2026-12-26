@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { SegmentedControl } from "@/components/ui/v2/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useAppearance } from "@/providers/appearance-provider";
+import { ClientLeadPrice } from "./crm-client-channel-price";
 import { AddClientChannel, ClientChannelCard } from "./crm-client-channel";
 import { AddLinkForm, LinkRow } from "./crm-client-link-row";
 import { clientChannelsKey, clientLinksKey, failureOf, useLinkText } from "./crm-client-link-text";
@@ -56,6 +57,7 @@ function ClientLinks({ advertiserId, canEdit }: Props) {
         <h3 className="text-sm font-semibold text-white">{t(texts.title)}</h3>
         <p className="text-xs text-neutral-500">{t(texts.hint)}</p>
       </div>
+      <ClientLeadPrice advertiserId={advertiserId} canEdit={canEdit} />
       <SegmentedControl tabs ariaLabel={t(texts.title)} value={archived ? "archive" : "active"} onChange={(value) => setArchived(value === "archive")} options={[
         { value: "active", label: t("crmClients.links.active") },
         { value: "archive", label: t("crmClients.links.archiveTab") },
