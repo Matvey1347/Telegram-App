@@ -49,6 +49,29 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
   const rates = useFinanceDisplay().rates;
   const number = (value: number) =>
     new Intl.NumberFormat(ru ? "ru-RU" : "en-US").format(value);
+  const result = report?.postcardResult;
+  if (result) {
+    const observed = result.observedFrom && result.observedTo
+      ? new Intl.DateTimeFormat(ru ? "ru-RU" : "en-GB", { timeZone: "Europe/Kyiv", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }).formatRange(new Date(result.observedFrom), new Date(result.observedTo))
+      : null;
+    const unknown = ru ? "Нет данных" : "No data";
+    const counterDetail = ru
+      ? `По счётчикам ссылок${observed ? ` на ${observed}` : ""}; они могут включать заявки вне периода и повторные заявки одного человека. Неотнесённые заявки неизвестны.`
+      : `Link counters${observed ? ` observed ${observed}` : ""}; these may include requests outside the period and repeat requests by the same person. Unattributed requests are unknown.`;
+    const daysDetail = ru
+      ? `Данные с ${result.availableFrom ?? "—"} по ${result.through ?? "—"}; полных дней с данными: ${result.observedDays} из ${result.expectedDays}. Текущий день не включён.`
+      : `Data from ${result.availableFrom ?? "—"} through ${result.through ?? "—"}; ${result.observedDays} of ${result.expectedDays} complete days have data. Today is excluded.`;
+    const balance = result.difference == null ? unknown : result.difference >= 0
+      ? (ru ? `Предварительно в плюсе на ${number(result.difference)}` : `Preliminary gain: ${number(result.difference)}`)
+      : (ru ? `Предварительно в минусе на ${number(-result.difference)}` : `Preliminary loss: ${number(-result.difference)}`);
+    return [
+      { label: ru ? "Отписались" : "Unsubscribed", value: result.departures == null ? unknown : number(result.departures), detail: daysDetail },
+      { label: ru ? "Заявки по счётчикам" : "Requests from link counters", value: result.requests == null ? unknown : number(result.requests), detail: counterDetail },
+      ...result.promotions.map((promotion, index) => ({ label: `${ru ? "ВП" : "Cross-promotion"} ${index + 1} · ${promotion.date}`, value: promotion.requests == null ? unknown : number(promotion.requests), detail: null })),
+      { label: ru ? "Итог" : "Result", value: balance, detail: ru ? "Предварительно: счётчики не подтверждают число уникальных людей." : "Preliminary: counters do not establish the number of unique people." },
+      { label: ru ? "Впущено" : "Admitted", value: unknown, detail: ru ? "Нет данных о впуске этих заявок." : "Admission data for these requests is unavailable." },
+    ];
+  }
   const missing = (reason?: string | null) =>
     `${ru ? "Нет данных" : "No data"}: ${reasonText(reason, ru)}`;
   const money = (value: number | null | undefined) =>

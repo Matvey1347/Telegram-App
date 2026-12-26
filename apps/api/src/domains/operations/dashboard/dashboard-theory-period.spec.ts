@@ -30,6 +30,8 @@ describe('theory evidence period report', () => {
     const prisma = {
       workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ timezone: 'Europe/Warsaw', primaryCurrency: 'UAH' }) },
       telegramChannel: { findMany: jest.fn().mockResolvedValue([{ id: 'c', title: 'Улюблені листівки' }]) },
+      telegramChannelStatsPoint: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
       crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([]) },
       mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([{ telegramChannelId: 'other', publishedAt: from, deletedAt: null, managedPost: { telegramPost: { id: 'post', viewsCount: 400 } }, folderPost: { folder: { participants: [{ telegramChannelId: 'c' }] } } }]) },
       telegramPostMetricSnapshot: { findMany: jest.fn().mockResolvedValue([{ telegramPostId: 'post', collectedAt: to, viewsCount: 400 }]) },
@@ -138,6 +140,7 @@ describe('theory evidence period report', () => {
     prisma.mutualPromotionFolderParticipant.findMany.mockResolvedValue([
       {
         telegramChannelId: 'c',
+        folderId: 'folder', inviteLinkId: 'link', folder: { startsAt: from, posts: [] },
         inviteRequestedAtStart: 2,
         inviteRequestedAtEnd: 14,
       },

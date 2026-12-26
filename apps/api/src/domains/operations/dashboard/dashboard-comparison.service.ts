@@ -38,6 +38,7 @@ import {
 import { readComparisonSales } from './dashboard-comparison-sales';
 import { readPostcardEvidence } from './dashboard-postcard-evidence';
 import { theoryPeriodReport } from './dashboard-theory-period';
+import { readPostcardResult } from './dashboard-postcard-result-read';
 import { isDashboardAdvertisingRevenueTransaction } from './dashboard-financial-metrics';
 import { valueDashboardTransactions } from './dashboard-transaction-valuation';
 import { buildChannelBreakEven } from './dashboard-channel-break-even';
@@ -349,7 +350,8 @@ export class DashboardComparisonService {
     ).selected;
     return {
       ...evidence,
-      periodReport: await theoryPeriodReport(
+      periodReport: {
+        ...await theoryPeriodReport(
         this.prisma,
         this.conversion,
         context.workspaceId,
@@ -359,7 +361,13 @@ export class DashboardComparisonService {
         now,
         evidence,
         access.finance,
-      ),
+        ),
+        postcardResult: await readPostcardResult(
+          this.prisma, context.workspaceId,
+          evidence.channels.filter((channel) => channel.isPostcard).map(({ id }) => id),
+          range, now, timezone,
+        ),
+      },
     };
   }
 

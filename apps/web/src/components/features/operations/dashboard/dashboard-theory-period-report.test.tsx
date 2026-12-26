@@ -22,6 +22,25 @@ const report: Report = {
 };
 
 describe("theory period report", () => {
+  it("shows the postcard balance without prices while other reports keep them", () => {
+    const postcard: Report = {
+      ...report,
+      postcardResult: {
+        requests: 91, departures: 125, difference: -34, admitted: null,
+        preliminary: true, complete: false, availableFrom: "2026-12-12", through: "2026-12-25",
+        observedDays: 14, expectedDays: 14, observedFrom: null, observedTo: null,
+        promotions: [{ id: "p", date: "2026-12-12", requests: 23 }],
+      },
+    };
+    const { rerender } = render(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={postcard} ru />);
+    expect(screen.getByText("Предварительно в минусе на 34")).toBeInTheDocument();
+    expect(screen.getByText("Впущено")).toBeInTheDocument();
+    expect(screen.queryByText("Потрачено")).not.toBeInTheDocument();
+    expect(screen.queryByText("Цена заявки")).not.toBeInTheDocument();
+    rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={report} ru />);
+    expect(screen.getByText("Потрачено")).toBeInTheDocument();
+    expect(screen.getByText("Цена заявки")).toBeInTheDocument();
+  });
   it("shows the ongoing period, VP metrics, prices and estimate reason", () => {
     render(
       <TheoryPeriodReport
