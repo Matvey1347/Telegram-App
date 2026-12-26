@@ -6,7 +6,7 @@ stage: 1
 status: queued
 order: 10002
 depends: []
-links: "найдено при проверке 9897"
+links: "https://github.com/Matvey1347/Telegram-App/issues/2521; найдено при проверке 9897"
 origin: agent
 estimate: 1
 ---
