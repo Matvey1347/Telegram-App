@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import {
   CalendarDays,
   Users,
@@ -36,10 +37,7 @@ export function AdSaleModalSummary({
     ? [{ date: dateLabel, time: "Not set" }]
     : []);
   // Without a currency the sum is shown bare, not in one it was not typed in.
-  const formattedAmount = new Intl.NumberFormat(undefined, {
-    ...(currency ? { style: "currency" as const, currency } : {}),
-    maximumFractionDigits: 2,
-  }).format(amount);
+  const formattedAmount = moneyLabel(amount, currency);
   return (
     <aside className="hidden lg:sticky lg:top-2 lg:block lg:rounded-2xl lg:border lg:border-neutral-800 lg:bg-neutral-950/70 lg:p-5">
       <div className="hidden items-center justify-between gap-2 lg:flex">

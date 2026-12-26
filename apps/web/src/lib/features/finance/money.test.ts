@@ -4,7 +4,6 @@ import {
   formatFinanceDisplayAmount,
   formatCompactMoney,
   formatDisplayMoney,
-  formatFinanceAmount,
   formatMoneyPreview,
   getDominantMoneyAmount,
   getMoneyPreview,
@@ -15,13 +14,7 @@ describe("compact money", () => {
   it("hides zero cents but keeps real cents", () => {
     expect(formatCompactMoney(500, "UAH", "symbol")).toBe("₴ 500");
     expect(formatCompactMoney(500.65, "UAH", "symbol")).toBe("₴ 500.65");
-    expect(formatCompactMoney(493.5, "UAH", "code")).toBe("493.50 UAH");
-  });
-
-  it("drops zero cents of a finance amount only when asked", () => {
-    expect(formatFinanceAmount(12400, "USD")).toBe("12,400.00 $");
-    expect(formatFinanceAmount(12400, "USD", undefined, true)).toBe("12,400 $");
-    expect(formatFinanceAmount(12400.5, "USD", undefined, true)).toBe("12,400.50 $");
+    expect(formatCompactMoney(493.5, "UAH", "code")).toBe("493.50грн");
   });
 });
 const rates = [
@@ -59,7 +52,7 @@ describe("money preview", () => {
 
     expect(
       formatMoneyPreview({ amount: 100, currency: "USD", settings, rates }),
-    ).toBe("100.00 USD / 50.00 EUR\n4,000.00 UAH");
+    ).toBe("100 USD / 50 EUR\n4,000грн");
   });
 
   it("keeps preview currencies unique when UAH is already secondary", () => {
@@ -85,7 +78,7 @@ describe("money preview", () => {
 
     expect(
       formatMoneyPreview({ amount: 4000, currency: "UAH", settings, rates }),
-    ).toBe("₴ 4,000.00 / $ 100.00\nzł 363.97");
+    ).toBe("₴ 4,000 / $ 100\nzł 363.97");
   });
 
   it("keeps the source transaction currency first when it is not the workspace primary", () => {
@@ -98,7 +91,7 @@ describe("money preview", () => {
 
     expect(
       formatMoneyPreview({ amount: 1200, currency: "PLN", settings, rates }),
-    ).toBe("1,200.00 PLN / 329.69 USD\n13,187.78 UAH");
+    ).toBe("1,200 PLN / 329.69 USD\n13,187.78грн");
   });
 
   it("uses the largest normalized currency total for mixed-currency aggregates", () => {
@@ -123,9 +116,9 @@ describe("CNY is displayed as UAH (R9443)", () => {
       currency: "UAH",
       rateUnavailable: false,
     });
-    expect(formatDisplayMoney(100, "CNY", cnyRates, "code")).toBe("600.00 UAH");
-    expect(formatDisplayMoney(100, "CNY", cnyRates, "symbol")).toBe("₴ 600.00");
-    expect(formatDisplayMoney(100, "CNY", cnyRates, "code", { compact: true })).toBe("600 UAH");
+    expect(formatDisplayMoney(100, "CNY", cnyRates, "code")).toBe("600грн");
+    expect(formatDisplayMoney(100, "CNY", cnyRates, "symbol")).toBe("₴ 600");
+    expect(formatDisplayMoney(100, "CNY", cnyRates, "code", { compact: true })).toBe("600грн");
   });
 
   it("keeps the CNY code and a note instead of 0 or NaN when the rate is missing", () => {
@@ -135,14 +128,14 @@ describe("CNY is displayed as UAH (R9443)", () => {
       rateUnavailable: true,
     });
     expect(formatDisplayMoney(100, "CNY", [], "symbol", { rateNote: "курс недоступен" })).toBe(
-      "100.00 CNY · курс недоступен",
+      "100 CNY · курс недоступен",
     );
-    expect(formatDisplayMoney(100, "CNY", [], "code")).toBe("100.00 CNY · Exchange rate unavailable");
+    expect(formatDisplayMoney(100, "CNY", [], "code")).toBe("100 CNY · Exchange rate unavailable");
   });
 
   it("leaves UAH and other currencies unchanged", () => {
-    expect(formatDisplayMoney(500, "UAH", cnyRates, "code")).toBe("500.00 UAH");
-    expect(formatDisplayMoney(10, "USD", cnyRates, "symbol")).toBe("$ 10.00");
+    expect(formatDisplayMoney(500, "UAH", cnyRates, "code")).toBe("500грн");
+    expect(formatDisplayMoney(10, "USD", cnyRates, "symbol")).toBe("$ 10");
     expect(toDisplayMoney(10, "USD", cnyRates)).toEqual({ amount: 10, currency: "USD", rateUnavailable: false });
   });
 
@@ -153,11 +146,11 @@ describe("CNY is displayed as UAH (R9443)", () => {
   });
 
   it("converts CNY in finance amounts and keeps CNY with a note without a rate", () => {
-    expect(formatFinanceDisplayAmount(100, "CNY", cnyRates)).toBe("600.00 ₴");
+    expect(formatFinanceDisplayAmount(100, "CNY", cnyRates)).toBe("600 ₴");
     expect(formatFinanceDisplayAmount(100, "CNY", [], undefined, "курс недоступен")).toBe(
-      "100.00 CNY · курс недоступен",
+      "100 CNY · курс недоступен",
     );
-    expect(formatFinanceDisplayAmount(100, "UAH", cnyRates)).toBe("100.00 ₴");
+    expect(formatFinanceDisplayAmount(100, "UAH", cnyRates)).toBe("100 ₴");
   });
 
   it("labels a CNY preview currency as UAH", () => {
@@ -168,7 +161,7 @@ describe("CNY is displayed as UAH (R9443)", () => {
       currencyDisplayMode: "code" as const,
     };
     expect(formatMoneyPreview({ amount: 10, currency: "USD", settings, rates: cnyRates })).toBe(
-      "10.00 USD / 420.00 UAH\n420.00 UAH",
+      "10 USD / 420грн\n420грн",
     );
   });
 });

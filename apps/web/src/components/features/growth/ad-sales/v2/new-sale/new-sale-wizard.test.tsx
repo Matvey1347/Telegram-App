@@ -20,7 +20,7 @@ import { useAdSaleCheckout } from "../../use-ad-sale-window";
 configure({ asyncUtilTimeout: 5_000 });
 vi.setConfig({ testTimeout: 20_000 });
 
-const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleWorkflow: vi.fn() }));
+const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleWorkflow: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]) }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
 const bot = vi.hoisted(() => ({ startPostImport: vi.fn(), readPostImport: vi.fn(), cancelPostImport: vi.fn() }));
@@ -508,7 +508,7 @@ it("asks for the lead price again when a channel in another currency is chosen",
   await next(); await timesKnown(); await next();
   await question("How much per lead?");
   await next();
-  expect(screen.getByRole("alert")).toHaveTextContent("given in UAH, but the chosen channels sell in EUR");
+  expect(screen.getByRole("alert")).toHaveTextContent("given in грн, but the chosen channels sell in EUR");
   fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "1.2" } });
   await next();
   await question("Where is the post?");
@@ -588,7 +588,7 @@ it("records both written posts of an older draft that was left on an unpicked pu
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => [item.channelId, item.managedPostDraft?.text])).toEqual([["channel-1", "First ad"], ["channel-2", "Second ad"]]);
 });
 
-it.each([["an older draft without a currency", undefined, "does not say in which currency"], ["a draft of the classic window", "UAH", "given in UAH, but the chosen channels sell in EUR"]])(
+it.each([["an older draft without a currency", undefined, "does not say in which currency"], ["a draft of the classic window", "UAH", "given in грн, but the chosen channels sell in EUR"]])(
   "does not record the lead price of %s in another currency", async (_name, leadCurrency, message) => {
     const user = userEvent.setup();
     const mixed = { ...products, "channel-2": [{ ...product("b-24", "1/24", "300"), currency: "EUR" }] };
@@ -2199,6 +2199,75 @@ it("keeps a day chosen by hand in a draft, and moves on only from a suggested on
   await waitFor(() => expect(chosen()).toEqual([expect.stringMatching(/17/), "20:00", "1/24"]));
 });
 
+/** A leads deal of two channels at 20:00 today, City with the common link and News with its own. */
+const withOwnLink = async () => {
+  api.listAdvertiserLinks.mockResolvedValue([{ id: "a", channelName: "Cooking", url: "t.me/a" }, { id: "b", channelName: "Travel", url: "t.me/b" }]);
+  const placed = (channelId: string, productId: string) => ({ ...savedPlacement(channelId, productId), date: "2026-06-15", time: "20:00", key: `placement:${channelId}:2026-06-15`, autoTime: null });
+  const view = renderSale({ savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedAdvertiserId: "older", postMode: "none",
+    clientLink: { advertiserId: "older", linkId: "a", label: "Cooking", own: { "placement:channel-2:2026-06-15": "b" } },
+    selectedChannelIds: ["channel-1", "channel-2"], placementDates: ["2026-06-15"], placementDateRange: { from: "2026-06-15", to: "2026-06-15" },
+    placements: [placed("channel-1", "a-24"), placed("channel-2", "b-24")] }) });
+  await openSaved(); await timesKnown();
+  return view;
+};
+const sendLeads = async () => {
+  if (!screen.queryByRole("textbox", { name: "Own time" })) fireEvent.click(button("Own time"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Own time" }), { target: { value: "20:00" } });
+  await next(); await question("How much per lead?");
+  await next(); await question("Where is the post?");
+  await next(); await question("Review");
+  await next("Record the sale");
+};
+const linksSent = (props: Props) => vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => [item.scheduledAt.slice(0, 10), item.advertiserLinkId]);
+
+it("keeps a publication's own link of the client when the window itself moves the day of a leads deal", async () => {
+  const slots = [ad("2026-06-16T18:10")];
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": slots, "channel-2": slots });
+  const placed = (channelId: string, productId: string) => ({ ...savedPlacement(channelId, productId), date: "2026-06-15",
+    key: `placement:${channelId}:2026-06-15`, autoTime: { time: "14:00", free: true, channels: 2 } });
+  api.listAdvertiserLinks.mockResolvedValue([{ id: "a", channelName: "Cooking", url: "t.me/a" }, { id: "b", channelName: "Travel", url: "t.me/b" }]);
+  const { props } = renderSale({ savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedAdvertiserId: "older", postMode: "none",
+    clientLink: { advertiserId: "older", linkId: "a", label: "Cooking", own: { "placement:channel-2:2026-06-15": "b" } }, dayChosen: false,
+    selectedChannelIds: ["channel-1", "channel-2"], placementDates: ["2026-06-15"], placementDateRange: { from: "2026-06-15", to: "2026-06-15" },
+    placements: [placed("channel-1", "a-24"), placed("channel-2", "b-24")] }) });
+  await openSaved(); await timesKnown();
+  await next(); await question("How much per lead?");
+  expect(await screen.findByRole("radio", { name: /Cooking/ })).toBeChecked();
+  await next(); await question("Where is the post?");
+  await next(); await question("Review");
+  expect(screen.getByText("Cooking · own links: 1")).toBeInTheDocument();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => [item.scheduledAt, item.advertiserLinkId]))
+    .toEqual([["2026-06-16T18:10:00.000Z", "a"], ["2026-06-16T18:10:00.000Z", "b"]]);
+});
+
+it.each([["the new day is added first", ["Tue 16", "Today"], ["Today", "Tue 16"]], ["the old day is taken off first", ["Today", "Tue 16"], ["Tue 16", "Today"]]])(
+  "takes a publication's own link along when its day is changed by hand and back: %s", async (_, there, back) => {
+    const { props } = await withOwnLink();
+    for (const day of there) fireEvent.click(button(day));
+    await sendLeads();
+    await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+    expect(linksSent(props)).toEqual([["2026-06-16", "a"], ["2026-06-16", "b"]]);
+    cleanup(); localStorage.clear(); localStorage.setItem("selected-workspace-id", "workspace-1");
+    const again = await withOwnLink();
+    for (const day of [...there, ...back]) fireEvent.click(button(day));
+    await sendLeads();
+    await waitFor(() => expect(again.props.onSubmit).toHaveBeenCalledOnce());
+    expect(linksSent(again.props)).toEqual([["2026-06-15", "a"], ["2026-06-15", "b"]]);
+  });
+
+it("forgets a publication's own link when its channel is taken off and added again", async () => {
+  const { props } = await withOwnLink();
+  await next("Back"); await question("In which channels?");
+  const news = () => screen.findByRole("checkbox", { name: /News/ });
+  fireEvent.click(await news()); fireEvent.click(await news());
+  await next("Next: 2 channels"); await question("When and for how long?");
+  await sendLeads();
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(linksSent(props).map(([, link]) => link)).toEqual(["a", "a"]);
+});
+
 it("takes the posts and the prices along when the last slot of the day passes in the open window", async () => {
   vi.setSystemTime(new Date("2026-06-15T13:59:58.000Z"));
   const slots = [ad("2026-06-15T14:00"), ad("2026-06-16T18:10")];
@@ -2577,10 +2646,10 @@ it.each([["are refused", [], "Not chosen"], ["have lost it", [{ id: "account-1",
     await alertSays("account of the draft is not available");
     await user.click(expected());
     await user.click(await screen.findByRole("option", { name: choice }));
-    expect(unit()).toBe("UAH");
+    expect(unit()).toBe("грн");
     expect(amount()).toHaveValue("100");
     await next(); await next(); await question("Review");
-    expect(screen.getByText("100 UAH")).toBeVisible();
+    expect(screen.getByText("100грн")).toBeVisible();
     await next("Record the sale");
     await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
     expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentLater: true, paymentCurrency: "UAH", paymentAmount: 100 });
@@ -2605,7 +2674,7 @@ it("holds such a draft in the classic window too, and says why", async () => {
   expect(button("Create sale")).toBeDisabled();
   await user.click(screen.getByRole("button", { name: /Account from the draft/ }));
   await user.click(await screen.findByRole("button", { name: "Not chosen" }));
-  expect(total().parentElement).toHaveTextContent("UAH");
+  expect(total().parentElement).toHaveTextContent("грн");
   await waitFor(() => expect(button("Create sale")).toBeEnabled());
   fireEvent.click(button("Create sale"));
   await waitFor(() => expect(classic.props.onSubmit).toHaveBeenCalledOnce());

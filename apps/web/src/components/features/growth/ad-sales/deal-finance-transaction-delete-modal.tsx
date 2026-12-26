@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { useState } from "react";
 import { Button, Modal } from "@/components/ui/primitives";
 import { Button as ButtonV2, Modal as ModalV2 } from "@/components/ui/v2/primitives";
@@ -37,7 +38,7 @@ export function DealFinanceTransactionDeleteModal({
         {t("dealCard.finance.delete")}</ButtonV2>}>
       <StepHint>{t("dealCard.finance.deleteText")}</StepHint>
       <StepSwitch label={t("dealCard.finance.clearValue")} checked={clearDealAmount} onChange={setClearDealAmount}
-        caption={t("dealCard.finance.clearValueHint", { amount: `${dealAmount} ${currency}` })} />
+        caption={t("dealCard.finance.clearValueHint", { amount: moneyLabel(dealAmount, currency) })} />
     </ModalV2>
   );
   return (
@@ -75,7 +76,7 @@ export function DealFinanceTransactionDeleteModal({
             {t("dealCard.finance.clearValue")}
           </span>
           <span className="mt-0.5 block text-xs leading-5 text-neutral-400">
-            {t("dealCard.finance.clearValueHint", { amount: `${dealAmount} ${currency}` })}
+            {t("dealCard.finance.clearValueHint", { amount: moneyLabel(dealAmount, currency) })}
           </span>
         </span>
       </label>

@@ -1,3 +1,4 @@
+import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
@@ -121,7 +122,7 @@ export function DealLeadFields({ draft, onChange, disabled, total, currency, rec
   return (
     <div className="min-w-0 space-y-1 xl:col-span-2">
       <div className="grid min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0">
-        <FormField label={`${price}${currency ? `, ${currency}` : ""}`}>
+        <FormField label={`${price}${currency ? `, ${currencyLabel(currency)}` : ""}`}>
           <CurrencyAmountInput currency={currency} aria-label={price} inputMode="decimal" value={draft.price} disabled={disabled}
             onChange={(event) => onChange({ ...draft, price: event.target.value })} />
         </FormField>
@@ -131,13 +132,13 @@ export function DealLeadFields({ draft, onChange, disabled, total, currency, rec
         </FormField>
       </div>
       <output className="block break-words text-right text-sm font-semibold tabular-nums text-neutral-100">
-        {total ? `${total} ${currency}` : "—"}
+        {total ? moneyLabel(total, currency) : "—"}
       </output>
       {received > 0 && total && Number(total) !== received && (
         <p data-testid="lead-balance" className="break-words text-right text-sm text-amber-300">
           {Number(total) > received
-            ? (i18n?.t("adSale.unpaidBalance", { received: `${received.toFixed(2)} ${currency}`, outstanding: `${(Number(total) - received).toFixed(2)} ${currency}` })
-              ?? `Received ${received.toFixed(2)} ${currency}, not paid ${(Number(total) - received).toFixed(2)} ${currency}`)
+            ? (i18n?.t("adSale.unpaidBalance", { received: moneyLabel(received, currency), outstanding: moneyLabel(Number(total) - received, currency) })
+              ?? `Received ${moneyLabel(received, currency)}, not paid ${moneyLabel(Number(total) - received, currency)}`)
             : (i18n?.t("adSale.belowReceived") ?? "Less than already received: edit the payment first.")}
         </p>
       )}

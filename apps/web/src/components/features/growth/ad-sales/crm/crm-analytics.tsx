@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import {
@@ -93,7 +94,7 @@ export function CrmAnalytics() {
           label={t("crmClients.analytics.average")}
           value={data.displayAveragePaidOrderValue ? (
             <DisplayMoneyAmount compact={false} money={data.displayAveragePaidOrderValue} />
-          ) : `${data.averagePaidOrderValue} ${data.currency}`}
+          ) : moneyLabel(data.averagePaidOrderValue, data.currency)}
           hint={t("crmClients.analytics.averageHint")}
         />
       </div>

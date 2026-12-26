@@ -62,6 +62,7 @@ const navigation = {
   "navigation.collapseMenu": "Свернуть меню",
   "navigation.expandMenu": "Развернуть меню",
   "navigation.sub.analytics": "Аналитика",
+  "navigation.sub.postSummary": "Сводка",
   "navigation.sub.postCalendar": "Календарь канала",
   "navigation.sub.postEditor": "Редактор постов",
   "navigation.sub.inbox": "Входящие",

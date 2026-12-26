@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { TelegramAdvertiserLink } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { CrmClientLinks } from "./crm-client-links";
 
 const mocks = vi.hoisted(() => ({
@@ -39,14 +40,14 @@ const link = (over: Partial<TelegramAdvertiserLink>): TelegramAdvertiserLink => 
   ...over,
 });
 
-function show(canEdit = true) {
+function show(canEdit = true, locale: "en" | "ru" = "en") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
-    <QueryClientProvider client={client}>
+    <I18nProvider initialLocale={locale} preloadedCatalogs={{}}><QueryClientProvider client={client}>
       <CrmClientLinks advertiserId="client-1" canEdit={canEdit} />
-    </QueryClientProvider>,
+    </QueryClientProvider></I18nProvider>,
   );
 }
 
@@ -94,6 +95,11 @@ describe("CrmClientLinks", () => {
         url: "t.me/books",
       }),
     );
+  });
+
+  it.each([["ru", "Выбрать дату"], ["en", "Select date"]] as const)("names the date picker of a new link in the interface language: %s", async (locale, name) => {
+    show(true, locale);
+    expect(await screen.findByRole("button", { name })).toBeVisible();
   });
 
   it("says the client already has the link", async () => {

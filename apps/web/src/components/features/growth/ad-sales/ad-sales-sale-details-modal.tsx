@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { DealKindSwitch, DealLeadFields, pricingDraft, useDealPricing, useRememberedLeadPrice } from "./deal-pricing";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -448,7 +449,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         throw new Error(t("dealCard.error.allocations"));
       }
       if (paymentsToSave.some((item) => item.currency !== sale.settlementCurrency)) {
-        throw new Error(t("dealCard.error.currency", { currency: sale.settlementCurrency }));
+        throw new Error(t("dealCard.error.currency", { currency: currencyLabel(sale.settlementCurrency) }));
       }
       if (paymentsToSave.some((item) => normalizedPaymentAllocations(item).some((allocation) =>
         sale.placements.find((placement) => placement.id === allocation.placementId)?.currency !== sale.settlementCurrency))) {
