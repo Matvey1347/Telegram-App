@@ -6,12 +6,12 @@ import { useFinanceValuationCurrency } from "@/providers/finance-display-provide
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { AccountScope } from "./account-groups";
 
-export function useAccountTotal(scope: AccountScope) {
+export function useAccountTotal(scope: AccountScope, ratePolicy?: "refresh") {
   const currency = useFinanceValuationCurrency();
   const i18n = useOptionalI18n();
   const total = useQuery({
-    queryKey: accountKeys.balanceTotal(scope, currency),
-    queryFn: () => accountsApi.balances({ scope, displayCurrency: currency }),
+    queryKey: accountKeys.balanceTotal(scope, currency, ratePolicy),
+    queryFn: () => accountsApi.balances({ scope, displayCurrency: currency, ratePolicy }),
     enabled: Boolean(currency),
   });
   const amounts = total.data?.length

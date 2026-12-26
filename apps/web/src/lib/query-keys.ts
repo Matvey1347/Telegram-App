@@ -39,8 +39,8 @@ export const accountKeys = {
   balanceTotals: () => ["accounts", "balance-totals"] as const,
   accountPage: (filters: object, displayCurrency?: string) =>
     [...accountKeys.accounts(), "overview", filters, displayCurrency] as const,
-  balanceTotal: (scope: string, displayCurrency?: string) =>
-    [...accountKeys.balanceTotals(), scope, displayCurrency] as const,
+  balanceTotal: (scope: string, displayCurrency?: string, ratePolicy?: "refresh") =>
+    [...accountKeys.balanceTotals(), scope, displayCurrency, ...(ratePolicy ? [ratePolicy] : [])] as const,
   investments: () => ["investments"] as const,
   transactions: () => ["transactions"] as const,
   transactionPage: (filters: object, displayCurrency?: string) =>
