@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps, MouseEventHandler } from "react";
+import type { ComponentProps } from "react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -10,7 +10,6 @@ import { AdHypothesisRowActions } from "@/components/features/growth/ad-campaign
 import {
   adHypothesesApi,
   type AdCampaign,
-  type AdCampaignKpiStatus,
   type AdHypothesis,
   type ExchangeRate,
   type TelegramInviteLink,
@@ -27,6 +26,14 @@ import {
   campaignAttributedCount,
 } from "./ads-workspace-campaign-summary";
 import { displayCampaignTitleWithDate } from "./campaign-display-title";
+import { CampaignListTable, campaignTableRowClass, compactCampaignRowClass, compactCampaignTableClass, isInteractiveClickTarget } from "./campaign-list-presentation";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { CampaignPerformanceCard, CampaignPerformanceMetrics } from "./campaign-performance-card";
+import { KpiStatusBadge } from "./campaign-kpi-status-badge";
+import { kpiMetricTextClass } from "./campaign-performance-metrics";
+import { ClassicHypothesisRowActions } from "./classic-hypothesis-row-actions";
+import { useCampaignText } from "./use-campaign-text";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { SourceChip } from "./ads-workspace-source-chip";
 
 // recharts живёт в этих компонентах: не в начальном чанке.
@@ -43,19 +50,6 @@ type CampaignMoneySettings = NonNullable<
   ComponentProps<typeof MoneyStack>["settings"]
 >;
 
-function kpiMetricTextClass(status?: AdCampaignKpiStatus | null) {
-  if (status === "good") return "text-emerald-300";
-  if (status === "acceptable") return "text-yellow-200";
-  if (status === "bad") return "text-rose-200";
-  return "text-white";
-}
-
-function performanceCardClass(status?: AdCampaignKpiStatus | null) {
-  if (status === "good") return "border-emerald-700/70 bg-emerald-950/20";
-  if (status === "acceptable") return "border-yellow-700/70 bg-yellow-950/20";
-  if (status === "bad") return "border-rose-700/70 bg-rose-950/20";
-  return "border-slate-800 bg-slate-950/40";
-}
 function MemberChip({
   member,
 }: {
@@ -97,49 +91,96 @@ function MemberChip({
     </a>
   );
 }
-function kpiStatusClass(status?: AdCampaignKpiStatus | null) {
-  if (status === "good")
-    return "border-emerald-700 bg-emerald-950/20 text-emerald-200";
-  if (status === "acceptable")
-    return "border-yellow-700 bg-yellow-950/20 text-yellow-200";
-  if (status === "bad") return "border-rose-700 bg-rose-950/20 text-rose-200";
-  return "border-slate-700 bg-slate-950/30 text-slate-300";
-}
-
-function kpiStatusLabel(status?: AdCampaignKpiStatus | null) {
-  if (status === "good") return "KPI hit";
-  if (status === "acceptable") return "KPI ok";
-  if (status === "bad") return "KPI missed";
-  return "KPI unknown";
-}
-
-function kpiStatusTitle(status?: AdCampaignKpiStatus | null) {
-  if (status === "good") return "CPA is inside target KPI range.";
-  if (status === "acceptable") return "CPA is inside acceptable KPI range.";
-  if (status === "bad") return "CPA is inside stop KPI range.";
-  return "KPI range or enough CPA data is missing.";
-}
-
-function KpiStatusBadge({
-  status,
-  onMouseEnter,
-  onMouseLeave,
+function CompactHypothesesSection({
+  hypotheses,
+  loading,
+  error,
+  moneySettings,
+  onEdit,
+  onDelete,
+  onOpenCampaigns,
+  onOpenHistory,
+  onToggleExclude,
 }: {
-  status?: AdCampaignKpiStatus | null;
-  onMouseEnter?: MouseEventHandler<HTMLSpanElement>;
-  onMouseLeave?: MouseEventHandler<HTMLSpanElement>;
+  hypotheses: AdHypothesis[];
+  loading: boolean;
+  error: unknown;
+  moneySettings: CampaignMoneySettings;
+  onEdit: (hypothesis: AdHypothesis) => void;
+  onDelete: (hypothesis: AdHypothesis) => void;
+  onOpenCampaigns: (hypothesis: AdHypothesis) => void;
+  onOpenHistory: (hypothesis: AdHypothesis) => void;
+  onToggleExclude: (
+    hypothesis: AdHypothesis,
+    excludeFromAnalytics: boolean,
+  ) => void;
 }) {
+  const t = useCampaignText();
+  const i18n = useOptionalI18n();
   return (
-    <span
-      className={`inline-flex rounded border px-2 py-0.5 text-xs ${kpiStatusClass(status)} ${status && status !== "unknown" && onMouseEnter ? "cursor-help" : ""}`}
-      title={kpiStatusTitle(status)}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-    >
-      {kpiStatusLabel(status)}
-    </span>
+    <>
+      {loading ? <LoadingState /> : null}
+      {error ? (
+        <ErrorState text="Failed to load hypotheses." />
+      ) : null}
+      {!loading && !error && !hypotheses.length ? (
+        <EmptyState text="No hypotheses yet." />
+      ) : null}
+      {hypotheses.length ? (
+        <div className="mb-5 overflow-x-auto">
+          <table className={compactCampaignTableClass}>
+            <thead className="text-neutral-500"><tr>
+              <th className="text-left">{t("Hypothesis")}</th>
+              <th>{t("Spend")}</th><th>{t("Attributed")}</th>
+              <th>{i18n?.t("ads.per_request") ?? "Per request"}</th>
+              <th>{i18n?.t("ads.per_subscriber") ?? "Per subscriber"}</th>
+              <th>{i18n?.t("ads.unsubscribed_share") ?? "Unsubscribed"}</th>
+              <th><span className="sr-only">{t("Actions")}</span></th>
+            </tr></thead>
+            <tbody>{hypotheses.map((hypothesis) => {
+              const summary = hypothesis.summary;
+              const currency = summary?.displayCurrency ?? moneySettings.primaryCurrency;
+              const spend = summary?.totalSpendDisplay ?? (summary?.displaySpendByCurrency ? null : summary?.totalSpend);
+              const joined = summary?.totalJoinedSubscribers;
+              const left = summary?.totalLeftSubscribers;
+              const peak = joined != null && left != null ? joined + left : 0;
+              const churn = peak && left != null ? (left / peak).toLocaleString(i18n?.locale, { style: "percent", maximumFractionDigits: 1 }) : "—";
+              const cpa = summary?.displaySpendByCurrency ? summary.avgCpaDisplay : summary?.avgCpaDisplay ?? summary?.avgCpa;
+              const tone = { good: "text-emerald-600", acceptable: "text-yellow-600", bad: "text-red-600", unknown: "" }[summary?.kpiStatus ?? "unknown"];
+              const label = hypothesis.isSystem && hypothesis.systemScope?.kind === "all_channels"
+                ? i18n?.t("ads.all_channels") ?? "All channels"
+                : hypothesis.isSystem && hypothesis.systemScope?.kind === "network"
+                  ? `${i18n?.t("ads.network") ?? "Network"}: ${hypothesis.name.replace(/^Network:\s*/, "")}`
+                  : hypothesis.name;
+              const amount = (value: number | null | undefined) => value == null ? "—" : <DisplayMoneyAmount money={{ amount: String(value), currency }} compact={false} />;
+              return <tr key={hypothesis.id} className={`${compactCampaignRowClass} cursor-pointer`}
+                onClick={(event) => { if (!isInteractiveClickTarget(event.target)) onOpenHistory(hypothesis); }}>
+                <th scope="row" className="min-w-60 text-left">
+                  <div className="flex items-center gap-3"><AdHypothesisAvatar hypothesis={hypothesis} compactTable displayName={label} />
+                    <div className="min-w-0"><button type="button" className="font-semibold hover:underline focus-visible:outline" onClick={() => onOpenHistory(hypothesis)}>{label}</button>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-normal text-neutral-500">
+                      {!hypothesis.isSystem ? <button type="button" className="hover:underline" onClick={() => onOpenCampaigns(hypothesis)}>{i18n?.t("ads.campaign_count") ?? "Campaigns"}: {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</button> : <span>{i18n?.t("ads.campaign_count") ?? "Campaigns"}: {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</span>}
+                      {hypothesis.assignedMember && <MemberChip member={hypothesis.assignedMember} />}
+                      {hypothesis.telegramChannel && <SourceChip source={hypothesis.telegramChannel} compact />}
+                      </div>
+                      {hypothesis.description && <div className="text-xs font-normal text-neutral-500">{hypothesis.description}</div>}
+                    </div></div>
+                </th>
+                <td>{summary?.displaySpendByCurrency ? summary.displaySpendByCurrency.map((money) => <div key={money.currency}><DisplayMoneyAmount money={money} compact={false} /></div>) : amount(spend)}</td>
+                <td><div>{t("Pending")} <strong>{formatMetric(summary?.totalPendingSubscribers)}</strong></div><div>{t("Joined")} <strong>{formatMetric(joined)}</strong></div></td>
+                <td className={tone}>{amount(cpa)}</td>
+                <td>{amount(cpa != null && spend != null && joined ? spend / joined : null)}</td>
+                <td>{churn}</td>
+                <td><AdHypothesisRowActions hypothesis={hypothesis} onEdit={onEdit} onToggleExclude={onToggleExclude} onDelete={onDelete} /></td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      ) : null}
+    </>
   );
 }
+
 export function HypothesesSection({
   hypotheses,
   loading,
@@ -164,6 +205,8 @@ export function HypothesesSection({
     excludeFromAnalytics: boolean,
   ) => void;
 }) {
+  const isV2 = useIsV2();
+  if (isV2) return <CompactHypothesesSection hypotheses={hypotheses} loading={loading} error={error} moneySettings={moneySettings} onEdit={onEdit} onDelete={onDelete} onOpenCampaigns={onOpenCampaigns} onOpenHistory={onOpenHistory} onToggleExclude={onToggleExclude} />;
   return (
     <>
       {loading ? <LoadingState /> : null}
@@ -174,8 +217,7 @@ export function HypothesesSection({
         <EmptyState text="No hypotheses yet." />
       ) : null}
       {hypotheses.length ? (
-        <div className="table-scroll mb-5 w-full rounded-lg border border-neutral-800">
-          <table className="w-full min-w-[880px] table-fixed text-left text-sm">
+        <CampaignListTable tableClassName="w-full min-w-[880px] table-fixed text-left text-sm">
             <thead className="bg-slate-950 text-xs uppercase text-neutral-400">
               <tr>
                 <th className="w-[52%] px-4 py-3 font-medium">Hypothesis</th>
@@ -189,7 +231,7 @@ export function HypothesesSection({
               {hypotheses.map((hypothesis, index) => (
                 <tr
                   key={hypothesis.id}
-                  className={`align-top text-slate-200 transition-colors hover:bg-neutral-900 ${index % 2 ? "bg-neutral-950" : "bg-black"}`}
+                  className={campaignTableRowClass(index)}
                 >
                   <td className="px-4 py-4">
                     <div className="space-y-3">
@@ -246,17 +288,10 @@ export function HypothesesSection({
                     </div>
                   </td>
                   <td className="px-4 py-4">
-                    <div
-                      className={`rounded-xl border p-3 ${performanceCardClass(hypothesis.summary?.kpiStatus)}`}
-                    >
-                      <div className="mb-3 flex items-start justify-between gap-2">
-                        <KpiStatusBadge
-                          status={hypothesis.summary?.kpiStatus}
-                        />
-                      </div>
-                      <div className="grid grid-cols-[minmax(90px,1fr)_minmax(80px,0.75fr)_minmax(80px,0.85fr)] gap-3">
+                    <CampaignPerformanceCard status={hypothesis.summary?.kpiStatus}>
+                      <CampaignPerformanceMetrics>
                         <div>
-                          <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
                             Spend
                           </p>
                           {hypothesis.summary?.displaySpendByCurrency
@@ -279,7 +314,7 @@ export function HypothesesSection({
                           />}
                         </div>
                         <div>
-                          <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
                             Attributed
                           </p>
                           <p
@@ -289,7 +324,7 @@ export function HypothesesSection({
                               hypothesis.summary?.totalAttributedSubscribers,
                             )}
                           </p>
-                          <div className="mt-1 space-y-0.5 text-xs leading-snug text-slate-500">
+                          <div className="mt-0.5 space-y-0.5 text-[11px] leading-snug text-slate-500">
                             <p>
                               Joined{" "}
                               {formatMetric(
@@ -309,7 +344,7 @@ export function HypothesesSection({
                           </div>
                         </div>
                         <div>
-                          <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
                             CPA
                           </p>
                           <NativeMoney
@@ -326,12 +361,15 @@ export function HypothesesSection({
                             className={`font-semibold leading-snug ${kpiMetricTextClass(hypothesis.summary?.kpiStatus)}`}
                           />
                         </div>
+                      </CampaignPerformanceMetrics>
+                      <div className="mt-2">
+                        <KpiStatusBadge status={hypothesis.summary?.kpiStatus} />
                       </div>
-                    </div>
+                    </CampaignPerformanceCard>
                   </td>
                   <td className="px-4 py-4">
                     <div className="flex justify-end">
-                      <AdHypothesisRowActions
+                      <ClassicHypothesisRowActions
                         hypothesis={hypothesis}
                         onOpenHistory={onOpenHistory}
                         onEdit={onEdit}
@@ -343,12 +381,12 @@ export function HypothesesSection({
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </CampaignListTable>
       ) : null}
     </>
   );
 }
+
 
 export function HypothesisCampaignsModal({
   hypothesis,
@@ -406,6 +444,8 @@ export function HypothesisInviteLinkHistoryModal({
   hypothesis: AdHypothesis | null;
   onClose: () => void;
 }) {
+  const i18n = useOptionalI18n();
+  const t = useCampaignText();
   const [previewLink, setPreviewLink] = useState<TelegramInviteLink | null>(
     null,
   );
@@ -420,29 +460,30 @@ export function HypothesisInviteLinkHistoryModal({
     <Modal
       open={Boolean(hypothesis)}
       onClose={onClose}
-      title={hypothesis ? `${hypothesis.name} trend` : "Hypothesis trend"}
+      title={hypothesis?.name ?? i18n?.t("ads.hypothesis_history") ?? "Hypothesis invite-link trend"}
       size="xl"
     >
       {historyQuery.isLoading ? <LoadingState /> : null}
       {historyQuery.error ? (
-        <ErrorState text="Failed to load hypothesis trend." onRetry={() => void historyQuery.refetch()} />
+        <ErrorState text={i18n?.t("ads.hypothesis_history_error") ?? "Failed to load hypothesis trend."} onRetry={() => void historyQuery.refetch()} />
       ) : null}
       {history ? (
         <div className="space-y-4">
           <InviteLinkHistoryPanel
-            title="Hypothesis invite-link trend"
-            subtitle="Aggregate joined and pending requests across all linked campaigns after each sync."
+            flat
+            title={i18n?.t("ads.hypothesis_history") ?? "Hypothesis invite-link trend"}
+            subtitle={i18n?.t("ads.hypothesis_history_subtitle") ?? "Aggregate joined and pending requests across all linked campaigns after each sync."}
             points={history.points}
             summary={history.summary}
           />
-          <div className="rounded-lg border border-slate-800 bg-slate-900/20 p-4">
+          <div>
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-300">
-                Invite links breakdown
+                {t("Invite links breakdown")}
               </h3>
               <span className="text-xs text-slate-500">
-                {formatMetric(history.summary.campaignsCount)} campaigns ·{" "}
-                {formatMetric(history.summary.inviteLinksCount)} links
+                {formatMetric(history.summary.campaignsCount)} {t("Campaigns")} ·{" "}
+                {formatMetric(history.summary.inviteLinksCount)} {t("links")}
               </span>
             </div>
             <div className="space-y-2">
@@ -459,17 +500,17 @@ export function HypothesisInviteLinkHistoryModal({
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                       <p>
-                        current {formatMetric(link.summary.currentJoinedCount)}{" "}
-                        / peak {formatMetric(link.summary.peakJoinedCount)}
+                        {t("current")} {formatMetric(link.summary.currentJoinedCount)}{" "}
+                        / {t("peak")} {formatMetric(link.summary.peakJoinedCount)}
                       </p>
                       <p>
-                        pending{" "}
+                        {t("Pending")}{" "}
                         {formatMetric(link.summary.currentRequestedCount)}
                       </p>
                     </div>
                   </div>
                   <span className="rounded-full border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-200">
-                    drop {formatMetric(link.summary.drawdownPercent, 1)}%
+                    {t("drop")} {formatMetric(link.summary.drawdownPercent, 1)}%
                   </span>
                 </button>
               ))}

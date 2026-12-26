@@ -1,5 +1,4 @@
 import { screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AdHypothesisRowActions } from "./ad-hypothesis-row-actions";
 import type { AdHypothesis } from "@/lib/api";
@@ -27,28 +26,8 @@ function hypothesis(isSystem: boolean): AdHypothesis {
 }
 
 describe("AdHypothesisRowActions", () => {
-  it("opens trend for a system hypothesis without exposing mutation actions", async () => {
-    const user = userEvent.setup();
-    const row = hypothesis(true);
-    const onOpenHistory = vi.fn();
-    renderWithProviders(
-      <AdHypothesisRowActions
-        hypothesis={row}
-        onOpenHistory={onOpenHistory}
-        onEdit={vi.fn()}
-        onToggleExclude={vi.fn()}
-        onDelete={vi.fn()}
-      />,
-    );
-
-    await user.click(
-      screen.getByRole("button", { name: "Actions for All channels" }),
-    );
-    expect(
-      screen.queryByRole("menuitem", { name: "Edit hypothesis" }),
-    ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("menuitem", { name: "Open trend" }));
-
-    expect(onOpenHistory).toHaveBeenCalledWith(row);
+  it("does not offer mutation or trend actions for a system hypothesis", () => {
+    renderWithProviders(<AdHypothesisRowActions hypothesis={hypothesis(true)} onEdit={vi.fn()} onToggleExclude={vi.fn()} onDelete={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Actions for All channels" })).not.toBeInTheDocument();
   });
 });

@@ -43,6 +43,7 @@ html[data-design="v2"] {
 
 /* Dark is derived from the forest palette. Telegram previews keep it in light too:
    they imitate the Telegram client, not the app. */
+html[data-design="v2"][data-theme="dark"] { color-scheme: dark; }
 html[data-design="v2"][data-theme="dark"],
 html[data-design="v2"] :is(
   .telegram-preview-wallpaper, .telegram-preview-text,

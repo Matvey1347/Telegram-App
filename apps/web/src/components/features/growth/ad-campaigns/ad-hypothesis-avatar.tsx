@@ -4,8 +4,12 @@ import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/te
 
 export function AdHypothesisAvatar({
   hypothesis,
+  compactTable = false,
+  displayName,
 }: {
   hypothesis: AdHypothesis;
+  compactTable?: boolean;
+  displayName?: string;
 }) {
   const channel =
     hypothesis.isSystem && hypothesis.systemScope?.kind === "channel"
@@ -13,6 +17,10 @@ export function AdHypothesisAvatar({
       : null;
 
   if (channel) {
+    if (compactTable) {
+      const photo = channel.photoUrl ? { type: "image" as const, id: channel.id, name: channel.title, url: channel.photoUrl } : null;
+      return <IconAvatar icon={photo ?? channel.presentationIconPresentation} label={channel.title} size="md" bordered={false} decorative className="!rounded-full" />;
+    }
     return (
       <TelegramEntityAvatar
         imageUrl={channel.photoUrl}
@@ -23,13 +31,13 @@ export function AdHypothesisAvatar({
     );
   }
 
-  return hypothesis.iconPresentation ? (
+  return hypothesis.iconPresentation || compactTable ? (
     <IconAvatar
       icon={hypothesis.iconPresentation}
-      label={hypothesis.name}
-      size="xs"
+      label={displayName ?? hypothesis.name}
+      size={compactTable ? "md" : "xs"}
       bordered={false}
-      className="!bg-transparent"
+      className={compactTable ? "!rounded-full" : "!bg-transparent"}
     />
   ) : null;
 }

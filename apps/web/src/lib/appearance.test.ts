@@ -26,6 +26,10 @@ function palette(marker: string) {
 }
 
 describe("appearance", () => {
+  it("sets the native control scheme for each v2 theme", () => {
+    expect(css).toMatch(/html\[data-design="v2"\]\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark/);
+    expect(css).toMatch(/html\[data-design="v2"\]\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light/);
+  });
   beforeEach(() => {
     root.removeAttribute("data-design");
     root.removeAttribute("data-theme");

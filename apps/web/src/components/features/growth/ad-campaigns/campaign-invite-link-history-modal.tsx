@@ -7,6 +7,8 @@ import {
   type AdCampaign,
   type TelegramInviteLink,
 } from "@/lib/api";
+import { adCampaignKeys } from "@/lib/query-keys";
+import { useCampaignText } from "./use-campaign-text";
 import { Modal } from "@/components/ui/primitives";
 import { InviteLinkHistoryPanel } from "@/components/features/telegram/telegram/invite-link-history-panel";
 import { InviteLinkPreviewModal } from "@/components/features/telegram/telegram/invite-link-preview-modal";
@@ -59,10 +61,11 @@ export function CampaignInviteLinkHistoryModal({
   campaign: AdCampaign | null;
   onClose: () => void;
 }) {
+  const t = useCampaignText();
   const [previewLink, setPreviewLink] = useState<TelegramInviteLink | null>(null);
   const embeddedHistory = campaign?.inviteLinkHistory ?? null;
   const historyQuery = useQuery({
-    queryKey: ["campaign-invite-link-history", campaign?.id],
+    queryKey: adCampaignKeys.inviteLinkHistory(campaign?.id),
     queryFn: () => adCampaignsApi.inviteLinkHistory(campaign!.id),
     enabled: !embeddedHistory && Boolean(campaign?.id),
   });
@@ -73,34 +76,36 @@ export function CampaignInviteLinkHistoryModal({
     <Modal
       open={Boolean(campaign)}
       onClose={onClose}
-      title={campaign?.title || "Campaign invite-link history"}
+      title={campaign?.title || t("Campaign invite-link trend")}
       size="xl"
     >
       {campaign ? (
         <div className="space-y-4">
           {isLoadingHistory ? (
-            <div className="rounded-lg border border-slate-800 bg-slate-900/20 p-4 text-sm text-slate-400">
-              Loading campaign history...
+            <div className="text-sm text-slate-400">
+              {t("Loading campaign history…")}
             </div>
           ) : null}
 
-          {!isLoadingHistory ? (
+          {historyQuery.isError && !embeddedHistory ? (
+            <p role="alert" className="text-sm text-slate-400">{t("Failed to load campaign history.")}</p>
+          ) : !isLoadingHistory ? (
             <>
               <InviteLinkHistoryPanel
-                title="Campaign invite-link trend"
-                subtitle="Aggregate joined and pending requests across all campaign invite links after each sync."
+                title={t("Campaign invite-link trend")}
+                flat
                 points={resolvedHistory?.points || []}
                 summary={resolvedHistory?.summary || null}
               />
 
-              <div className="rounded-lg border border-slate-800 bg-slate-900/20 p-4">
+              <div>
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-300">
-                    Invite links breakdown
+                    {t("Invite links breakdown")}
                   </h3>
                   <span className="text-xs text-slate-500">
-                    {formatNumber(resolvedHistory?.summary.inviteLinksCount || 0)}{" "}
-                    links
+                    {formatNumber(resolvedHistory?.summary?.inviteLinksCount || 0)}{" "}
+                    {t("links")}
                   </span>
                 </div>
                 <div className="space-y-2">
@@ -124,12 +129,12 @@ export function CampaignInviteLinkHistoryModal({
                           </p>
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                             <p>
-                              current {formatNumber(link.summary.currentTotalAttributed)} /
-                              peak {formatNumber(link.summary.peakTotalAttributed)}
+                              {t("current")} {formatNumber(link.summary.currentTotalAttributed)} /
+                              {t("peak")} {formatNumber(link.summary.peakTotalAttributed)}
                             </p>
                             {showDrop ? (
                               <p>
-                                Drop from peak{" "}
+                                {t("Drop from peak")}{" "}
                                 <span
                                   className={`font-semibold ${drawdownValueClass(link.summary.drawdownFromPeak)}`}
                                 >
@@ -143,7 +148,7 @@ export function CampaignInviteLinkHistoryModal({
                           <span
                             className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${drawdownClass(link.summary.drawdownPercent)}`}
                           >
-                            drop {formatPercent(link.summary.drawdownPercent)}
+                            {t("drop")} {formatPercent(link.summary.drawdownPercent)}
                           </span>
                         ) : null}
                       </button>
