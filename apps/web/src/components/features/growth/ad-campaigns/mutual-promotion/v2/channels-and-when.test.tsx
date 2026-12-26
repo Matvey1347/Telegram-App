@@ -9,6 +9,7 @@ import { telegramPublicationSchedulesApi, type TelegramChannel } from "@/lib/api
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import { ChannelPicker, describeChannels } from "./channel-picker";
 import { changePublication, exitSlots, publications, withPublishers, type Exits } from "./exits";
+import { nearestVpSlot } from "./use-promotion-slots";
 import { dayLabel, WhenStep } from "./when-step";
 
 const channel = (id: string, currentSubscribersCount = 1000) => ({ id, title: `Channel ${id}`, currentSubscribersCount }) as TelegramChannel;
@@ -228,4 +229,11 @@ it("starts a mutual promotion on the nearest free slot kept for it and leaves a 
   // The 14:10 of that day is taken in one of the channels.
   await waitFor(() => expect(suggested).toHaveBeenCalledWith(expect.objectContaining({ date: "2030-01-15", time: "18:10" })));
   vi.useRealTimers();
+});
+
+it("does not look past the last day in the workspace time zone", () => {
+  const slot = (scheduledAt: string) => ({ slotId: "s", scheduledAt, title: "", kind: "AD", time: "00:30", timezone: "Europe/Warsaw", state: "AVAILABLE", forVp: true });
+  const nearest = (at: string) => nearestVpSlot({ a: [slot(at)] } as never, "Europe/Warsaw", "2030-01-28");
+  expect(nearest("2030-01-27T23:30:00.000Z")).toEqual({ date: "2030-01-28", time: "00:30" });
+  expect(nearest("2030-01-28T23:30:00.000Z")).toBeUndefined();
 });

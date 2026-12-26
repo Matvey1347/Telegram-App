@@ -16,10 +16,11 @@ export type SlotOption = { time: string; taken: boolean; title: string };
 const DAYS_AHEAD = 14;
 
 /** The nearest slot kept for mutual promotion that is free in every chosen channel. A channel without slots does not hold it back. */
-export function nearestVpSlot(byChannel: TelegramPublicationSlotOccurrencesByChannel, timezone: string) {
+export function nearestVpSlot(byChannel: TelegramPublicationSlotOccurrencesByChannel, timezone: string, lastDay: string) {
   const channels = Object.values(byChannel).map((items) => items.filter(({ kind }) => kind === "AD")).filter((items) => items.length);
   const at = [...new Set(channels.flat().filter(({ forVp }) => forVp).map(({ scheduledAt }) => scheduledAt))].sort()
-    .find((instant) => channels.every((items) => items.some((item) => item.scheduledAt === instant && item.state === "AVAILABLE" && !item.adSold)));
+    // The request is a day wider on both sides for the time zones.
+    .find((instant) => channelLocalDateKey(instant, timezone) <= lastDay && channels.every((items) => items.some((item) => item.scheduledAt === instant && item.state === "AVAILABLE" && !item.adSold)));
   return at ? { date: channelLocalDateKey(at, timezone), time: channelLocalTime(at, timezone) } : undefined;
 }
 
@@ -33,7 +34,7 @@ export function useNearestVpSlot(channelIds: readonly string[], timezone: string
     enabled: enabled && ids.length > 0,
     staleTime: 60_000,
   });
-  return { slot: enabled && query.data ? nearestVpSlot(query.data, timezone) : undefined, loading: query.isLoading };
+  return { slot: enabled && query.data ? nearestVpSlot(query.data, timezone, new Date(today + DAYS_AHEAD * DAY).toISOString().slice(0, 10)) : undefined, loading: query.isLoading };
 }
 
 /** Advertising slots of the chosen channels, shown in the workspace time zone the promotion is saved in. */
