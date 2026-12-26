@@ -1,3 +1,4 @@
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 import { NotFoundException } from '@nestjs/common';
 import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
 import { loadCampaignListHistorySummaries } from './ad-campaign-list-history-summary';
@@ -69,6 +70,7 @@ export class AdCampaignDetailRead {
       Array.isArray(row.inviteLinks) ? row.inviteLinks : []
     ).map((link: any) => ({
       ...link,
+      creatorIsSystemBot: isProductionBotInviteCreator(link.creatorTelegramUserId),
       creatorMember: presentMember(link.creatorMember),
     }));
     const normalizedLegacySources = await Promise.all(

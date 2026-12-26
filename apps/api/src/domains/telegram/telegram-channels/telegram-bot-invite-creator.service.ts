@@ -78,6 +78,9 @@ export class TelegramBotInviteCreatorService {
       canCreate: cached.canCreate,
       ...(!cached.canCreate
         ? {
+            unavailableCode: unavailableReason
+              ? ('checkFailed' as const)
+              : ('permission' as const),
             unavailableReason:
               unavailableReason ??
               'Give Nexeloq the Add Users permission in the channel.',

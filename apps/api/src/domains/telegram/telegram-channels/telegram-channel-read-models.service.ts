@@ -15,6 +15,7 @@ import { TelegramInvitePersistenceService } from './telegram-invite-persistence.
 import { TelegramInviteMembershipService } from './telegram-invite-membership.service';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { hydrateTelegramInviteCreatorProfiles } from '@api/telegram/shared/invites/telegram-invite-creator-profile';
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
 @Injectable()
 export class TelegramChannelReadModelsService {
@@ -29,6 +30,10 @@ export class TelegramChannelReadModelsService {
     private readonly telegramChannelCatalogService: TelegramChannelCatalogService,
     private readonly telegramInviteMembershipService: TelegramInviteMembershipService,
   ) {}
+
+  private isSystemBot(creatorTelegramUserId: string | null | undefined) {
+    return isProductionBotInviteCreator(creatorTelegramUserId);
+  }
 
   async inviteLinks(
     userId: string,
@@ -82,6 +87,7 @@ export class TelegramChannelReadModelsService {
     return createPaginatedResponse(
       items.map((link) => ({
         ...link,
+        creatorIsSystemBot: this.isSystemBot(link.creatorTelegramUserId),
         membership: membership.get(link.id) ?? null,
         isPublicForChannel: link.id === channel.publicInviteLinkId,
         isDefaultForChannel: link.id === channel.defaultInviteLinkId,
@@ -197,6 +203,7 @@ export class TelegramChannelReadModelsService {
     // unnecessarily expensive for channels with many invite links.
     return hydratedLinks.map((link) => ({
       ...link,
+      creatorIsSystemBot: this.isSystemBot(link.creatorTelegramUserId),
       isPublicForChannel: link.id === channel.publicInviteLinkId,
       isDefaultForChannel: link.id === channel.defaultInviteLinkId,
       isDefaultForBot: link.id === channel.botInviteLinkId,
