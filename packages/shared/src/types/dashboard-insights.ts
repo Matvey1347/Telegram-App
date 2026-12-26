@@ -181,23 +181,13 @@ export type DashboardPostcardFunnel = {
 export type DashboardPostcardEvidence = {
   periodReport?: {
     postcardResult?: {
-      pending: number | null;
-      knownLinks: number;
-      totalLinks: number;
-      departures: number | null;
-      difference: number | null;
-      admitted: number | null;
-      preliminary: boolean;
-      complete: boolean;
-      periodComplete: boolean;
-      coverageComplete: boolean;
-      availableFrom: string | null;
-      through: string | null;
-      observedDays: number;
-      expectedDays: number;
-      observedFrom: string | null;
-      observedTo: string | null;
-      promotions: Array<{ id: string; date: string; pending: number | null }>;
+      startedOn: string;
+      channels: Array<{ id: string; title: string; startCount: number | null; startDate: string | null; currentCount: number | null }>;
+      /** People waiting on the promotions' links now; dated requests are not kept. */
+      waiting: number | null;
+      /** How many of these links' requests already waited when the test began. */
+      beforeStart: number | null;
+      missingPromotions: number;
     };
     views: number | null;
     leads: number | null;

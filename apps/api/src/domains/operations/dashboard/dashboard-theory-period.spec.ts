@@ -30,7 +30,7 @@ describe('theory evidence period report', () => {
     const prisma = {
       workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ timezone: 'Europe/Warsaw', primaryCurrency: 'UAH' }) },
       telegramChannel: { findMany: jest.fn().mockResolvedValue([{ id: 'c', title: 'Улюблені листівки' }]) },
-      telegramChannelStatsPoint: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramChannelAudienceSnapshot: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
       crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([]) },
       mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([{ telegramChannelId: 'other', publishedAt: from, deletedAt: null, managedPost: { telegramPost: { id: 'post', viewsCount: 400 } }, folderPost: { folder: { participants: [{ telegramChannelId: 'c' }] } } }]) },
@@ -173,7 +173,7 @@ describe('theory evidence period report', () => {
     const withoutPostcards = await service.theoryEvidence('actor', {
       dateFrom: '2026-11-01', dateTo: '2026-11-02',
     });
-    expect(withoutPostcards.periodReport?.postcardResult).toBeUndefined();
+    expect(withoutPostcards).not.toHaveProperty('periodReport.postcardResult');
     jest.useRealTimers();
   });
 });

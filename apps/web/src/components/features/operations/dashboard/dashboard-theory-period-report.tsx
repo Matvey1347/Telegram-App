@@ -51,30 +51,25 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
     new Intl.NumberFormat(ru ? "ru-RU" : "en-US").format(value);
   const result = report?.postcardResult;
   if (result) {
-    const people = (count: number) => new Intl.PluralRules("ru").select(count) === "one" ? "человека" : "человек";
-    const observed = result.observedFrom && result.observedTo
-      ? new Intl.DateTimeFormat(ru ? "ru-RU" : "en-GB", { timeZone: "Europe/Kyiv", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }).formatRange(new Date(result.observedFrom), new Date(result.observedTo))
-      : null;
     const unknown = ru ? "Нет данных" : "No data";
-    const counterDetail = ru
-      ? `По счётчикам ссылок${observed ? ` на ${observed}` : ""}; доступно ${result.knownLinks} из ${result.totalLinks} ссылок. Размещения партнёра учтены по плану. Один человек мог подать заявку по нескольким ссылкам; отклонённые и отозванные заявки не видны. Данные могут включать время вне периода.`
-      : `Link counters${observed ? ` observed ${observed}` : ""}; ${result.knownLinks} of ${result.totalLinks} links have data. Partner placements are based on the plan. One person may request through multiple links; declined and withdrawn requests are unavailable. Counters may include time outside the period.`;
-    const daysDetail = ru
-      ? `Данные с ${result.availableFrom ?? "—"} по ${result.through ?? "—"}; полных дней с данными: ${result.observedDays} из ${result.expectedDays}.${result.periodComplete ? "" : " Текущий день не включён."}`
-      : `Data from ${result.availableFrom ?? "—"} through ${result.through ?? "—"}; ${result.observedDays} of ${result.expectedDays} complete days have data.${result.periodComplete ? "" : " Today is excluded."}`;
-    const balance = result.coverageComplete && result.pending != null && result.departures != null && result.admitted != null && result.knownLinks === result.totalLinks
-      ? (ru
-        ? `${result.admitted === 0 ? (result.departures > 0 ? "Впущенных пока нет, отписки каналов пока не покрыты." : "Впущенных пока нет.") : `Впущено ${number(result.admitted)}.`} Если впустить ещё и всех ожидающих, это не больше ${number(result.pending + result.admitted)} ${people(result.pending + result.admitted)} против ${number(result.departures)} отписок.`
-        : `${result.admitted === 0 ? (result.departures > 0 ? "No one has been admitted yet, so channel departures are not yet covered." : "No one has been admitted yet.") : `${number(result.admitted)} admitted.`} If everyone waiting is also admitted, that is at most ${number(result.pending + result.admitted)} people against ${number(result.departures)} departures.`)
-      : (ru ? "Нет данных для сравнения: наблюдения неполные." : "No comparison available: observations are incomplete.");
+    const date = (value: string) => new Intl.DateTimeFormat(ru ? "ru-RU" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`)).replace(".", "");
+    const count = (value: number | null) => value == null ? unknown : number(value);
     return [
-      { label: ru ? "Отписались" : "Unsubscribed", value: result.departures == null ? unknown : number(result.departures), detail: daysDetail },
-      { label: ru ? "Ожидают решения" : "Awaiting decision", value: result.pending == null ? unknown : number(result.pending), detail: counterDetail },
-      ...result.promotions.map((promotion, index) => ({ label: `${ru ? "ВП" : "Cross-promotion"} ${index + 1} · ${promotion.date}`, value: promotion.pending == null ? unknown : number(promotion.pending), detail: promotion.pending == null ? (ru ? "Связь или счётчик недоступны, либо ссылка общая для нескольких ВП." : "Attribution or counter unavailable, or the link is shared by multiple promotions.") : null })),
-      { label: ru ? "Впущено по ссылкам" : "Admitted through links", value: result.admitted == null ? unknown : number(result.admitted), detail: counterDetail },
-      { label: ru ? "Предварительно" : "Preliminary", value: balance, detail: ru ? "Это предел по ожидающим заявкам, а не результат теста." : "This is an upper bound for pending requests, not the test result." },
+      { label: ru ? "Сеть" : "Network", value: "Листівки", detail: null },
+      ...result.channels.map((channel) => ({
+        label: channel.title,
+        value: `${count(channel.startCount)} → ${count(channel.currentCount)}`,
+        detail: `${channel.startDate ? date(channel.startDate) : date(result.startedOn)} → ${ru ? "сейчас" : "now"}`,
+      })),
+      {
+        label: ru ? "Сейчас ждут заявок по ссылкам ВП" : "Requests now waiting on cross-promotion links",
+        value: count(result.waiting),
+        detail: result.beforeStart ? (ru ? `до ${date(result.startedOn)} уже ждали ${number(result.beforeStart)}` : `${number(result.beforeStart)} already waited before ${date(result.startedOn)}`) : null,
+      },
+      { label: ru ? "ВП, по которым пока нет данных" : "Cross-promotions without data", value: number(result.missingPromotions), detail: null },
     ].map((item) => ({ ...item, main: true }));
   }
+
   const missing = (reason?: string | null) =>
     `${ru ? "Нет данных" : "No data"}: ${reasonText(reason, ru)}`;
   const money = (value: number | null | undefined) =>

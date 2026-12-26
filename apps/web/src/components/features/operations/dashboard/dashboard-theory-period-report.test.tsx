@@ -22,28 +22,32 @@ const report: Report = {
 };
 
 describe("theory period report", () => {
-  it("shows the postcard balance without prices while other reports keep them", () => {
+  it("shows the postcard network, requests and missing VPs without prices", () => {
     const postcard: Report = {
       ...report,
       postcardResult: {
-        pending: 91, knownLinks: 1, totalLinks: 1, departures: 125, difference: null, admitted: 0,
-        preliminary: true, complete: false, periodComplete: false, coverageComplete: true, availableFrom: "2026-12-12", through: "2026-12-25",
-        observedDays: 14, expectedDays: 14, observedFrom: null, observedTo: null,
-        promotions: [{ id: "p", date: "2026-12-12", pending: 23 }],
+        startedOn: "2026-12-12", waiting: 91, beforeStart: 33, missingPromotions: 0,
+        channels: [
+          { id: "a", title: "Канал A", startCount: 2726, startDate: "2026-12-12", currentCount: 2681 },
+          { id: "b", title: "Канал B", startCount: 8602, startDate: "2026-12-11", currentCount: 8517 },
+        ],
       },
     };
     const { rerender } = render(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={postcard} ru />);
-    expect(screen.getByText(/не больше 91 человека против 125 отписок/)).toBeInTheDocument();
-    expect(screen.getByText("Впущено по ссылкам")).toBeInTheDocument();
+    expect(screen.getByText("Листівки")).toBeInTheDocument();
+    expect(screen.getByText("Канал A")).toBeInTheDocument();
+    expect(screen.getByText(/2\s?726 → 2\s?681/)).toBeInTheDocument();
+    expect(screen.getByText("11 дек → сейчас")).toBeInTheDocument();
+    expect(screen.getByText("Сейчас ждут заявок по ссылкам ВП")).toBeInTheDocument();
+    expect(screen.getByText("91")).toBeInTheDocument();
+    expect(screen.getByText("до 12 дек уже ждали 33")).toBeInTheDocument();
+    expect(screen.getByText("ВП, по которым пока нет данных")).toBeInTheDocument();
     expect(screen.queryByText("Потрачено")).not.toBeInTheDocument();
-    expect(screen.queryByText("Цена заявки")).not.toBeInTheDocument();
-    rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={{ ...postcard, postcardResult: { ...postcard.postcardResult!, pending: 90, admitted: 1 } }} ru />);
-    expect(screen.getByText(/Впущено 1.*не больше 91 человека против 125 отписок/)).toBeInTheDocument();
-    rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={{ ...postcard, postcardResult: { ...postcard.postcardResult!, pending: 92 } }} ru />);
-    expect(screen.getByText(/не больше 92 человек против 125 отписок/)).toBeInTheDocument();
+    expect(screen.queryByText("Отписались")).not.toBeInTheDocument();
+    rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={{ ...postcard, postcardResult: { ...postcard.postcardResult!, beforeStart: null } }} ru />);
+    expect(screen.queryByText(/уже ждали/)).not.toBeInTheDocument();
     rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={report} ru />);
     expect(screen.getByText("Потрачено")).toBeInTheDocument();
-    expect(screen.getByText("Цена заявки")).toBeInTheDocument();
   });
   it("shows the ongoing period, VP metrics, prices and estimate reason", () => {
     render(

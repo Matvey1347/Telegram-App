@@ -1,24 +1,24 @@
-/** Link counters are snapshots, so their sum and any balance remain provisional. */
-export function calculatePostcardResult(input: {
-  links: Array<{ id: string; pending: number | null }>;
-  departures: number | null;
-  complete: boolean;
-}) {
-  const links = new Map(input.links.map((link) => [link.id, link.pending]));
+export type PostcardPromotion = {
+  published: boolean;
+  links: Array<{ id: string; pending: number | null; beforeStart: number | null }>;
+};
+
+/** Count observed link counters once; an unpublished or unobserved VP is missing. */
+export function calculatePostcardResult({ promotions }: { promotions: PostcardPromotion[] }) {
+  const links = new Map<string, { pending: number | null; beforeStart: number | null }>();
+  let missingPromotions = 0;
+  for (const promotion of promotions) {
+    if (!promotion.published || !promotion.links.length || promotion.links.some((link) => link.pending == null)) missingPromotions++;
+    if (!promotion.published) continue;
+    for (const link of promotion.links) {
+      links.set(link.id, { pending: link.pending, beforeStart: link.beforeStart });
+    }
+  }
   const values = [...links.values()];
-  const known = values.filter((value): value is number => value != null);
-  const pending = known.length
-    ? known.reduce((total, value) => total + value, 0)
-    : null;
-  const complete = input.complete && known.length === values.length && pending != null && input.departures != null;
+  const waiting = values.filter((link) => link.pending != null);
   return {
-    pending,
-    knownLinks: known.length,
-    totalLinks: values.length,
-    departures: input.departures,
-    difference: complete ? pending! - input.departures! : null,
-    admitted: null,
-    preliminary: true,
-    complete,
+    waiting: waiting.length ? waiting.reduce((sum, link) => sum + (link.pending ?? 0), 0) : null,
+    beforeStart: values.length && values.every((link) => link.beforeStart != null) ? values.reduce((sum, link) => sum + (link.beforeStart ?? 0), 0) : null,
+    missingPromotions,
   };
 }

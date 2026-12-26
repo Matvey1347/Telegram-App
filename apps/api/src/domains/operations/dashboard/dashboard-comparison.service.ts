@@ -348,7 +348,7 @@ export class DashboardComparisonService {
         true,
       )
     ).selected;
-    const postcardIds = evidence.channels.filter((channel) => channel.isPostcard).map(({ id }) => id);
+    const postcardChannels = evidence.channels.filter((channel) => channel.isPostcard).map(({ id, title }) => ({ id, title }));
     return {
       ...evidence,
       periodReport: {
@@ -363,8 +363,8 @@ export class DashboardComparisonService {
         evidence,
         access.finance,
         ),
-        ...(postcardIds.length ? { postcardResult: await readPostcardResult(
-          this.prisma, context.workspaceId, postcardIds, range, now, timezone,
+        ...(postcardChannels.length ? { postcardResult: await readPostcardResult(
+          this.prisma, context.workspaceId, postcardChannels, range, now, timezone,
         ) } : {}),
       },
     };
