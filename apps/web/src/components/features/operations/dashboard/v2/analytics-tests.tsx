@@ -66,7 +66,7 @@ function TheoryCard({ ru, evidence, period }: { ru: boolean; evidence?: Dashboar
       {isVp && (selection.isFetching ? <Skeleton className="mt-3 h-24 w-full" />
         : selection.isError
           ? <ErrorState text={ru ? "Не удалось загрузить метрики теста" : "Could not load experiment metrics"} onRetry={() => void selection.refetch()} />
-          : report?.viewsReason === "no_posts"
+          : report?.viewsReason === "no_posts" && report.leads == null && report.left == null && report.cost == null
             ? <p className={`${styles.caption} mt-3`}>
               {ru
                 ? "Считать пока нечего: ни одного поста ВП за эти дни. После первого поста появятся просмотры, заявки, отписки и цены."

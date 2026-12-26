@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { readCrossPromotionPosts } from './dashboard-vp-plan-posts';
 
 // Match the existing dashboard evidence freshness window.
 const TOLERANCE = 48 * 60 * 60 * 1000;
@@ -23,6 +24,8 @@ export async function readVpPeriodViews(
     views: null,
     estimated: false,
     estimatedAgeHours: null,
+    postsCounted: null as number | null,
+    postsTotal: null as number | null,
     reason,
   });
   if (!channelIds.length || from > to) return missing('no_posts');
@@ -84,6 +87,27 @@ export async function readVpPeriodViews(
         deleted: delivery.deletedAt != null && delivery.deletedAt <= to,
       });
   }
+  // Direct mutual plans are the current VP; the folders above are the old one.
+  // A post known to both is counted once (same Telegram post id).
+  for (const managed of await readCrossPromotionPosts(
+    prisma,
+    workspaceId,
+    channelIds,
+    from,
+    to,
+  )) {
+    if (!managed.telegramPost || !managed.publishedAt)
+      return missing('missing_post');
+    // Only an actual removal ends the post; a planned or failed one does not.
+    const removedAt =
+      managed.telegramRemoteStatus === 'AUTO_DELETED' ? managed.deleteAt : null;
+    if (!posts.has(managed.telegramPost.id))
+      posts.set(managed.telegramPost.id, {
+        publishedAt: managed.publishedAt,
+        end: removedAt && removedAt < to ? removedAt : to,
+        deleted: removedAt != null && removedAt <= to,
+      });
+  }
   if (!posts.size) return missing('no_posts');
   const boundaries = [from, ...Array.from(posts.values(), (post) => post.end)];
   const ranges = boundaries
@@ -136,6 +160,7 @@ export async function readVpPeriodViews(
     return before ?? nearby.sort((a, b) => +a.collectedAt - +b.collectedAt)[0];
   };
   let views = 0;
+  let counted = 0;
   let reason: 'snapshot_after_boundary' | 'snapshot_before_boundary' | null =
     null;
   let estimatedAgeHours: number | null = null;
@@ -163,16 +188,26 @@ export async function readVpPeriodViews(
         ? undefined
         : pick(rows, from, post.publishedAt, lastValid);
     const closing = pick(rows, post.end, post.publishedAt, lastValid);
-    if (!closing || (post.publishedAt < from && !opening))
-      return missing('missing_snapshots');
+    // A post without usable snapshots is left out of the sum and counted as
+    // missing; the caller sees counted < total and must not call it complete.
+    if (!closing || (post.publishedAt < from && !opening)) continue;
     const delta = Number(closing.viewsCount) - Number(opening?.viewsCount ?? 0);
     if (delta < 0) return missing('inconsistent_snapshots');
     views += delta;
+    counted += 1;
     mark(closing, post.end);
     mark(opening, from);
   }
+  if (!counted)
+    return {
+      ...missing('missing_snapshots'),
+      postsCounted: 0,
+      postsTotal: posts.size,
+    };
   return {
     views,
+    postsCounted: counted,
+    postsTotal: posts.size,
     estimated: reason != null,
     estimatedAgeHours,
     reason,

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- Jest asymmetric matchers */
 import { BadRequestException } from '@nestjs/common';
 import { TelegramBotInviteCreatorService } from './telegram-bot-invite-creator.service';
+import { TelegramBotApiError } from '@api/telegram/shared/bot/telegram-bot-api.types';
 
 describe('TelegramBotInviteCreatorService', () => {
   const channel = {
@@ -132,6 +133,27 @@ describe('TelegramBotInviteCreatorService', () => {
       }),
     );
   });
+
+  it('explains that the bot needs to be added when Telegram reports chat not found', async () => {
+    const { api, service } = harness();
+    api.getChatMember.mockRejectedValue(new TelegramBotApiError('Bad Request: chat not found', 'PERMANENT', { explicitRejected: true, errorCode: 400 }));
+    await expect(service.account('workspace', channel)).resolves.toEqual(expect.objectContaining({
+      canCreate: false, unavailableCode: 'botMissing', unavailableReason: 'Add Nexeloq as a channel administrator with permission to add users.',
+    }));
+  });
+  it('explains that the bot needs to be added when Telegram reports it left', async () => {
+    const { api, service } = harness();
+    api.getChatMember.mockResolvedValue({ status: 'left' });
+    await expect(service.account('workspace', channel)).resolves.toEqual(expect.objectContaining({ canCreate: false, unavailableCode: 'botMissing' }));
+  });
+
+  it.each([new Error('network'), new TelegramBotApiError('Too Many Requests', 'TRANSIENT', { explicitRejected: true, errorCode: 429 }), new TelegramBotApiError('chat not found', 'TRANSIENT', { explicitRejected: false, errorCode: 500 }), new TelegramBotApiError('chat not found', 'TRANSIENT', { explicitRejected: false, errorCode: 400 })])(
+    'keeps transient permission failures retryable', async (error) => {
+      const { api, service } = harness();
+      api.getChatMember.mockRejectedValue(error);
+      await expect(service.account('workspace', channel)).resolves.toEqual(expect.objectContaining({ canCreate: false, unavailableCode: 'checkFailed' }));
+    },
+  );
 
   it.each([true, false])(
     'does not cache or store the stale answer when permission changes to %s during a check',

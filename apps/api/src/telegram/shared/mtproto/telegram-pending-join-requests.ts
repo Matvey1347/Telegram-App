@@ -50,3 +50,19 @@ export async function readInviteImporterCount(
     return null;
   }
 }
+
+export async function timedInviteRead<T>(read: () => Promise<T>) {
+  const startedAt = new Date();
+  const value = await read();
+  return { value, startedAt, finishedAt: new Date() };
+}
+
+type ReadTimes = { startedAt?: Date; finishedAt?: Date } | null;
+export function inviteReadTimes(joined: ReadTimes, requested: ReadTimes, fallback: ReadTimes) {
+  return {
+    joinedReadStartedAt: joined?.startedAt ?? fallback?.startedAt,
+    joinedReadFinishedAt: joined?.finishedAt ?? fallback?.finishedAt,
+    requestedReadStartedAt: requested?.startedAt ?? fallback?.startedAt,
+    requestedReadFinishedAt: requested?.finishedAt ?? fallback?.finishedAt,
+  };
+}
