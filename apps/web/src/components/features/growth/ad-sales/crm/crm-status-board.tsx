@@ -6,7 +6,7 @@ import {
   type CrmBoardManualStatus, type CrmBoardStatus, type CrmContactListItem,
 } from "@telegram-system/shared";
 import { useCrmSalesCopy } from "./crm-sales-copy";
-import { crmStatusColumns } from "./crm-status-presentation";
+import { useCrmStatusColumns } from "./use-crm-status-columns";
 import { useEffect, useState, type ReactNode } from "react";
 import { CrmUnansweredFollowUp } from "./crm-unanswered-follow-up";
 import { ErrorState } from "@/components/ui/primitives";
@@ -25,6 +25,7 @@ export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = 
   canMove: (contact: CrmContactListItem) => boolean;
 }) {
   const t = useCrmSalesCopy();
+  const columns = useCrmStatusColumns();
   const client = useQueryClient();
   const [dragging, setDragging] = useState<string | null>(null);
   const move = useMutation({
@@ -53,7 +54,9 @@ export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = 
   }, [contacts, now]);
   const groups = new Map<CrmBoardStatus, CrmContactListItem[]>();
   for (const contact of contacts) {
-    const key = deriveCrmBoardStatus(contact, now);
+    const status = deriveCrmBoardStatus(contact, now);
+    // A client whose column is not offered here must not vanish from the board.
+    const key = columns.some((column) => column.key === status) ? status : "UNCLASSIFIED";
     const group = groups.get(key);
     if (group) group.push(contact);
     else groups.set(key, [contact]);
@@ -69,7 +72,7 @@ export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = 
       {view === "cards" ? <div data-crm-list className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {contacts.map((contact) => <div key={contact.id}>{renderCard(contact, requestMove(contact))}</div>)}
       </div> : <div className="grid snap-x auto-cols-[min(85vw,19rem)] grid-flow-col gap-3 overflow-x-auto pb-3">
-        {crmStatusColumns.map(({ key, Icon, iconClass }) => {
+        {columns.map(({ key, Icon, iconClass }) => {
           const label = t(`crmClients.status.${key}`);
           const items = groups.get(key) ?? [];
           return (

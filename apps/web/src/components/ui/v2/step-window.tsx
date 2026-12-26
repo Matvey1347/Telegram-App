@@ -19,7 +19,7 @@ export type StepNavigation = {
 };
 
 /** One titled block of the review: rows of a caption and its value. */
-export type ReviewBlock = { title: string; rows: ReadonlyArray<readonly [string, ReactNode]> };
+export type ReviewBlock = { title: string; icon?: ReactNode; rows: ReadonlyArray<readonly [string, ReactNode]> };
 
 export type WindowStep = {
   id: string;
@@ -239,7 +239,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
           const button = (subject: string) => <button type="button" className="min-h-11 min-w-11 shrink-0 text-sm font-[560] text-blue-300"
             aria-label={`${action} ${subject}`} onClick={() => go(item, true)}>{action}</button>;
           if (item.review) return item.review.map((block, i) => <section key={item.id + i} className="nx-review">
-            <header><b>{block.title}</b>{button(block.title)}</header>
+            <header>{block.icon ? <div className="flex min-w-0 items-center gap-2">{block.icon}<b>{block.title}</b></div> : <b>{block.title}</b>}{button(block.title)}</header>
             {block.rows.map(([caption, value], row) => <div key={row}><span>{caption}</span><span>{value}</span></div>)}
           </section>);
           return <div key={item.id} className="flex items-center justify-between gap-3 border-b border-neutral-800 py-3">

@@ -50,6 +50,13 @@ describe("bulk status, tag and archive", () => {
       expect(vi.mocked(setCrmConversationArchive).mock.calls).toEqual([["a", true], ["b", true]]);
     });
 
+  it("does not offer «Заливы» until the server is known to count it", () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Статус" }));
+    expect(screen.getByRole("menuitem", { name: "VIP" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Заливы" })).toBeNull();
+  });
+
   it("reports the chats that did not change and hands back only the changed ones", async () => {
     vi.mocked(setCrmConversationArchive).mockRejectedValueOnce(new Error("no"));
     const onApplied = mount();

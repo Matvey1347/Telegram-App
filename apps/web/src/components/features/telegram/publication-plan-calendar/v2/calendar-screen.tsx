@@ -17,7 +17,8 @@ import { PublicationSchedulesModal } from "../../telegram/publication-schedules-
 import { PublicationCalendarEventEditor } from "../publication-calendar-event-editor";
 import { calendarDateKey } from "../publication-calendar-index";
 import { calendarDays, isOpenSlot, shift, type Event, type Period, type Slot } from "./calendar-data";
-import { Avatar, CalendarViews, ChannelDay, dateLabel, heading, type ViewProps } from "./calendar-views";
+import { Avatar } from "./calendar-avatar";
+import { CalendarViews, ChannelDay, dateLabel, heading, type ViewProps } from "./calendar-views";
 import { calendarCopy } from "./calendar-copy";
 import { useCalendar } from "./use-calendar";
 import { useNow } from "./use-now";
@@ -59,7 +60,7 @@ export function CalendarScreen() {
   const days = calendarDays(period,cursor||today);
   const day = selected || cursor || today;
   const { channels, allChannels, schedules, scheduleId, result, failed, partial, loading, refresh, displayCurrency } = useCalendar(days,schedule);
-  const networks = useQuery({queryKey:networkKeys.options(),queryFn:telegramChannelNetworksApi.listOptions,enabled:panel==="menu",staleTime:300000});
+  const networks = useQuery({queryKey:networkKeys.options(),queryFn:telegramChannelNetworksApi.listOptions,staleTime:300000});
   const visible = channels.filter(c=>!ids.length || ids.includes(c.id));
   const shown = new Set(visible.map(c=>c.id));
   const data = new Map(days.map(d=>{
@@ -72,7 +73,7 @@ export function CalendarScreen() {
   // Paging keeps the date inside the period, so forward and back returns to it.
   const anchor = period==="day" ? day : cursor||today;
   const p: ViewProps = {
-    allChannels, partial, withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, now, ru, period, channels:visible, data, kind,
+    allChannels, partial, networks:networks.data, withPosts:workspaceCan(workspace?.access,"dashboard.view"), days, day, today, now, ru, period, channels:visible, data, kind,
     select:setSelected, open:group=>setPanel({group}), showDay:d=>setPanel({day:d}),
     add:(add,slot)=>setPanel({add,slot}), canMove:e=>canMove(e,workspace?.access,now),
     move:(move,initial)=>setPanel({move,initial}),
@@ -98,7 +99,7 @@ export function CalendarScreen() {
     <div className={s.plans}>
       <Select aria-label={copy.plan} value={scheduleId} onChange={e=>{setSchedule(e.target.value);setIds([]);}}>
         <option value="">{copy.all}</option>
-        {schedules.map(plan=><option data-icon-fallback="🗓️" key={plan.id} value={plan.id}>{plan.name}</option>)}
+        {schedules.map(plan=><option data-icon={plan.iconPresentation} data-icon-fallback="🗓️" key={plan.id} value={plan.id}>{plan.name}</option>)}
       </Select>
       {workspaceCan(workspace?.access,"channels.editAny") &&
         <Button variant="secondary" onClick={()=>setPanel("plans")}>{copy.schedules}</Button>}

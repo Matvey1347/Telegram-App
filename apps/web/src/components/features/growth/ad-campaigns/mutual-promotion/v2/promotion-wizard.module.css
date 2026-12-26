@@ -60,4 +60,6 @@
 .exit { padding: 10px 0; border-top: 1px solid var(--nx-line); }
 .exit header { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 640; }
 .exit header b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.publication { border-top: 1px solid var(--nx-line); }
+.publication > .row:first-child { border-bottom: 0; padding-bottom: 4px; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }

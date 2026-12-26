@@ -1,5 +1,6 @@
 // STRUCT-09: pins the exact write of a return to draft, seen through the
 // publication facade, across the move into ManagedPostCancellationService.
+import { Prisma } from '@prisma/client';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 
 it('returns a scheduled group post to draft in one guarded write', async () => {
@@ -62,6 +63,9 @@ it('returns a scheduled group post to draft in one guarded write', async () => {
     status: 'DRAFT',
     deliveryClaimOwner: null,
     deliveryClaimExpiresAt: null,
+    // A replacement interrupted earlier leaves no intent on the draft (9931).
+    botApiConversionIntent: Prisma.DbNull,
+    deliveryNextAttemptAt: null,
     telegramRemoteStatus: 'NONE',
     scheduledAt: null,
     scheduleMode: null,

@@ -4,8 +4,10 @@ import type { TranslationCatalog } from "@/i18n/types";
 import moneyForms from "./money-forms";
 import crmClients from "./crm-clients";
 import messageTemplates from "./message-templates";
+import publicationSchedules from "./publication-schedules";
 import actions from "./common-actions";
 import channelWindows from "./channel-windows";
+import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
 import feedback from "./common-feedback";
 import money from "./money";
@@ -24,6 +26,7 @@ const common = {
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
   ...channelWindows,
+  ...botsV2,
   ...channelsV2,
   "common.previousMonth": "Previous month",
   "common.nextMonth": "Next month",
@@ -208,6 +211,7 @@ const common = {
   ...moneyForms,
   ...crmClients,
   ...messageTemplates,
+  ...publicationSchedules,
   "crmSales.status.needsReply": "Needs reply",
   "crmSales.status.waiting": "Waiting for client",
   "crmSales.status.followUpDue": "Follow-up due",
@@ -216,6 +220,7 @@ const common = {
   "crmSales.status.doNotContact": "Do not contact",
   "crmSales.status.vip": "VIP",
   "crmSales.status.vp": "Mutual promotion",
+  "crmSales.status.leads": "Lead deals",
   "crmSales.status.humanReview": "Human review",
   "crmSales.status.none": "No sales activity",
   "crmThread.historyRefreshFailed": "Could not refresh Telegram history.",
