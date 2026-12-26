@@ -73,7 +73,7 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
       ...result.promotions.map((promotion, index) => ({ label: `${ru ? "ВП" : "Cross-promotion"} ${index + 1} · ${promotion.date}`, value: promotion.pending == null ? unknown : number(promotion.pending), detail: promotion.pending == null ? (ru ? "Связь или счётчик недоступны, либо ссылка общая для нескольких ВП." : "Attribution or counter unavailable, or the link is shared by multiple promotions.") : null })),
       { label: ru ? "Впущено по ссылкам" : "Admitted through links", value: result.admitted == null ? unknown : number(result.admitted), detail: counterDetail },
       { label: ru ? "Предварительно" : "Preliminary", value: balance, detail: ru ? "Это предел по ожидающим заявкам, а не результат теста." : "This is an upper bound for pending requests, not the test result." },
-    ];
+    ].map((item) => ({ ...item, main: true }));
   }
   const missing = (reason?: string | null) =>
     `${ru ? "Нет данных" : "No data"}: ${reasonText(reason, ru)}`;
