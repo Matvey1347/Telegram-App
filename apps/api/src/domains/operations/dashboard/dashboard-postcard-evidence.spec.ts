@@ -142,6 +142,9 @@ describe('postcard theory observations', () => {
         vpLeft: null,
         vpRequests: null,
         vpViews: null,
+        vpViewsPostsCounted: null,
+        vpViewsPostsTotal: null,
+        vpViewsEstimated: false,
         funnel: expect.objectContaining({ change: -9, vpRemaining: null, naturalChange: null }),
       },
       {
@@ -158,6 +161,9 @@ describe('postcard theory observations', () => {
         vpRequests: 4,
         // Only the delivery in ANOTHER channel counts; its own post is excluded.
         vpViews: 400,
+        vpViewsPostsCounted: 1,
+        vpViewsPostsTotal: 1,
+        vpViewsEstimated: false,
         funnel: expect.objectContaining({
           change: 5,
           vpRemaining: 1,
@@ -167,6 +173,61 @@ describe('postcard theory observations', () => {
         }),
       },
     ]);
+  });
+
+  it('counts direct-plan posts per channel, marks a partial sum and reads once for all channels', async () => {
+    const day = (value: number) => new Date(Date.UTC(2026, 10, value));
+    const prisma = {
+      crossPromotionPlan: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            targets: [{ telegramChannelId: 'a' }, { telegramChannelId: 'b' }],
+            placementPostIds: [
+              { managedPostId: 'in-b', telegramChannelId: 'b' },
+              { managedPostId: 'in-a', telegramChannelId: 'a' },
+              { managedPostId: 'gone', telegramChannelId: 'a' },
+            ],
+          },
+        ]),
+      },
+      telegramManagedPost: {
+        findMany: jest.fn().mockResolvedValue(
+          [['in-b', 'tp-b'], ['in-a', 'tp-a'], ['gone', null]].map(([id, tp]) => ({
+            id, publishedAt: day(5), deleteAt: null, telegramRemoteStatus: 'PUBLISHED', telegramPost: tp ? { id: tp } : null,
+          })),
+        ),
+      },
+      mutualPromotionPostDelivery: { findMany: jest.fn().mockResolvedValue([]) },
+      mutualPromotionFolderParticipant: {
+        findMany: jest.fn().mockResolvedValue(
+          ['a', 'b'].map((telegramChannelId) => ({ telegramChannelId, inviteRequestedAtStart: 0, inviteRequestedAtEnd: 7 })),
+        ),
+      },
+      telegramPostMetricSnapshot: {
+        findMany: jest.fn().mockResolvedValue([
+          { telegramPostId: 'tp-b', collectedAt: new Date('2026-11-30T20:00:00Z'), viewsCount: 70 },
+          { telegramPostId: 'tp-a', collectedAt: new Date('2026-11-30T10:00:00Z'), viewsCount: 30 },
+        ]),
+      },
+    };
+    const { selected } = await readPostcardEvidence(
+      prisma as never,
+      { periodLinkActivities: jest.fn().mockResolvedValue([[]]) } as never,
+      { subscriberChangeForPeriod: jest.fn().mockResolvedValue([]) } as never,
+      'workspace',
+      [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }],
+      { from: day(1), to: new Date('2026-11-30T23:59:59.999Z') },
+      new Date('2026-12-05'),
+    );
+    expect(selected.channels).toMatchObject([
+      { id: 'a', vpViews: 70, vpViewsPostsCounted: 1, vpViewsPostsTotal: 1, vpViewsEstimated: false, funnel: { viewsToRequests: 0.1 } },
+      // One of its two posts has no Telegram post: no ratio over a partial sum.
+      { id: 'b', vpViews: 30, vpViewsPostsCounted: 1, vpViewsPostsTotal: 2, vpViewsEstimated: true, funnel: { viewsToRequests: null } },
+    ]);
+    expect(prisma.crossPromotionPlan.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.mutualPromotionPostDelivery.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramPostMetricSnapshot.findMany).toHaveBeenCalledTimes(1);
   });
 
   it('takes VP requests from VP plan counters when link activity is unobserved', async () => {
