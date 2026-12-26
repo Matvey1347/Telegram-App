@@ -29,6 +29,7 @@ import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
 import {
   PublicationScheduleEditor,
+  publicationSlotPurpose,
   sortPublicationSlots,
 } from "./publication-schedule-editor";
 import { usePublicationScheduleText } from "./use-publication-schedule-text";
@@ -111,7 +112,7 @@ export function PublicationSchedulesModal({
       iconId: schedule.iconId,
       isDefault: schedule.isDefault,
       slots: sortPublicationSlots(schedule.slots).map(
-        ({ id, title, kind, time, position, isActive, isOptional }) => ({
+        ({ id, title, kind, time, position, isActive, isOptional, isForVp }) => ({
           id,
           title,
           kind,
@@ -119,6 +120,7 @@ export function PublicationSchedulesModal({
           position,
           isActive,
           isOptional,
+          isForVp,
         }),
       ),
     });
@@ -363,7 +365,7 @@ function ScheduleOverview({
                     (timezone) => timezone.value === schedule.timezone,
                   )?.flag ?? "🌐"}{" "}
                   {schedule.timezone} · {slot.time} ·{" "}
-                  {say(`publicationSchedules.kind.${slot.kind}`)}
+                  {say(`publicationSchedules.kind.${publicationSlotPurpose(slot)}`)}
                 </span>
               ))}
             </div>

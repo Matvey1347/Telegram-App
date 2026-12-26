@@ -26,6 +26,8 @@ export class TelegramPublicationScheduleSlotInputDto {
   @IsOptional() @IsInt() @Min(0) position?: number;
   @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsBoolean() isOptional?: boolean;
+  /** Omitted by a page opened before the field existed: the saved mark then stays. */
+  @IsOptional() @IsBoolean() isForVp?: boolean;
   @IsOptional() @IsString() iconId?: string | null;
 }
 

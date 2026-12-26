@@ -32,6 +32,15 @@ describe('TelegramPublicationSchedulesService', () => {
     expect(slots.map((slot: any) => slot.isOptional)).toEqual([true, false, false]);
   });
 
+  it('keeps the VP mark only for advertising and leaves it alone when a page does not send it', () => {
+    const slots = (service as any).slotsForPersistence([
+      { title: 'VP', kind: 'AD', time: '14:10', isForVp: true },
+      { title: 'Content', kind: 'CONTENT', time: '12:00', isForVp: true },
+      { title: 'Opened before the release', kind: 'AD', time: '18:10' },
+    ], 'UTC');
+    expect(slots.map((slot: any) => slot.isForVp)).toEqual([true, false, undefined]);
+  });
+
   it('rejects SUBSET assignments without selected slots', async () => {
     prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1' });
     prisma.telegramPublicationSchedule.findFirst.mockResolvedValue({
@@ -132,6 +141,7 @@ describe('TelegramPublicationSchedulesService', () => {
       kind: 'AD',
       time: '07:00',
       isActive: true,
+      isForVp: true,
     };
     prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue(
       [
@@ -201,6 +211,7 @@ describe('TelegramPublicationSchedulesService', () => {
         scheduledAt: '2026-10-24T05:00:00.000Z',
         state: 'OCCUPIED',
         postId: 'post-1',
+        forVp: true,
       }),
       expect.objectContaining({ scheduledAt: '2026-10-25T06:00:00.000Z' }),
     ]);
