@@ -31,7 +31,7 @@ import { AdSalePlacementCard } from "./ad-sale-placement-card";
 import { FormSectionNumber } from "../form-section-number";
 import { AdSaleModalSummary } from "./ad-sale-modal-summary";
 import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date-builder";
-import { getAdSaleCheckoutAttempt, getAdSaleCheckoutWorkspace, isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt, getAdSaleCheckoutWorkspace, isAdSaleCheckoutUncertain, setAdSaleCheckoutAttempt, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { findAdSaleAttempt, shareAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { useI18n } from "@/providers/i18n-provider";
 import { Handshake, Plus, Radio, Save, Users } from "lucide-react";
@@ -138,7 +138,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     canSubmit,
     submit,
     sharedPostActive,
-    continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, draftId,
+    continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, isMeaningfulDraft, draftId,
     deleteDraft,
     createNewDraft,
     showDraftPicker,
@@ -173,18 +173,24 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
   const isLocalDraft = (id: string) => pendingDrafts.some((draft) => draft.id === id);
   const uncertain = isAdSaleCheckoutUncertain();
   const creatingSale = useRef(false);
+  const sentDraft = useRef<string | null>(null);
   const createSale = async () => {
     if (creatingSale.current || isAdSaleCheckoutUncertain()) return;
     creatingSale.current = true;
-    const workspace = background?.workspaceId || getAdSaleCheckoutWorkspace(), sentKey = getAdSaleCheckoutAttempt(workspace);
+    const workspace = background?.workspaceId || getAdSaleCheckoutWorkspace();
+    if (currentDraft.checkoutKey) setAdSaleCheckoutAttempt(currentDraft.checkoutKey, workspace);
+    else if (sentDraft.current && sentDraft.current !== draftId) clearAdSaleCheckoutAttempt(getAdSaleCheckoutAttempt(workspace), workspace);
+    const sentKey = getAdSaleCheckoutAttempt(workspace);
+    sentDraft.current = draftId;
+    const emptySnapshot = !currentDraft.checkoutKey && !currentDraft.savedDraftId && !isMeaningfulDraft(currentDraft) ? currentDraft : undefined;
     try {
       // Until the answer comes the sale may be there, also when the tab is closed or the answer is lost. The draft
       // carries the key it went out under, so whoever sends it again sends the same sale.
       if (draftId) setDraftKey(draftId, sentKey);
-      const published = await submit();
+      const published = await submit(Boolean(currentDraft.checkoutKey));
       // A refusal means that there is no sale: the draft is as it was. The tab forgets the key of a recorded one.
       const refused = !published && !isAdSaleCheckoutUncertain(workspace) && getAdSaleCheckoutAttempt(workspace) === sentKey;
-      if (draftId && refused) setDraftKey(draftId, currentDraft.checkoutKey);
+      if (draftId && refused) setDraftKey(draftId, currentDraft.checkoutKey, emptySnapshot);
       if (published && savedDraftId && onDeleteSavedDraft) {
         await onDeleteSavedDraft(savedDraftId, background?.workspaceId || undefined);
       }

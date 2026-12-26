@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { accountsApi, authApi, currenciesApi, telegramAdSalesApi, telegramChannelNetworksApi, telegramSystemBotApi, type Account, type TelegramChannelNetwork } from "@/lib/api";
-import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { AD_SALE_CHECKOUT_KEY_USED, AD_SALE_SAVED_WITHOUT_THIS_POST } from "@telegram-system/shared";
+import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import { adFormatRequest } from "./ad-format-choice";
@@ -176,11 +177,13 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
   }
 
   async function submitAdSale(payload: SalePayload, workspaceId?: string) {
-    const attemptWorkspaceId = getAdSaleCheckoutAttemptContext(workspaceId).workspaceId;
+    const attempt = getAdSaleCheckoutAttemptContext(workspaceId), attemptWorkspaceId = attempt.workspaceId;
     const create = async () => {
       try {
         return await createSale(payload, workspaceId);
       } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (!isV2 && (code === AD_SALE_CHECKOUT_KEY_USED || code === AD_SALE_SAVED_WITHOUT_THIS_POST) && getAdSaleCheckoutAttemptContext(attemptWorkspaceId).key === attempt.key) markAdSaleCheckoutUncertain(attemptWorkspaceId);
         if (isAdSaleCheckoutWorkspace(attemptWorkspaceId)) void invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
         throw refusal(error);
       }

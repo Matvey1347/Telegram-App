@@ -328,6 +328,11 @@ export function useAdSaleModalSession(
     ],
   );
   const background = useOptionalBackgroundModal();
+  const isMeaningfulDraft = (draft: AdSaleModalDraft) => hasMeaningfulAdSaleDraft(draft, openedDraft && {
+    ...openedDraft,
+    assignedMemberId: openedDraft.assignedMemberId || defaultSeller,
+    accountId: accountManuallySelectedRef.current ? openedDraft.accountId : draft.accountId,
+  });
   const drafts = useWorkspaceModalDrafts<AdSaleModalDraft>({
     namespace: "telegram-ad-sales:draft",
     // The website workspace owns this financial draft; an asynchronously
@@ -340,14 +345,7 @@ export function useAdSaleModalSession(
     createInitialValue: createInitialDraft,
     normalize: normalizeAdSaleModalDraft,
     onRestore: restoreDraft,
-    isMeaningful: (draft) => {
-      // The seller and the account that the window filled in are not answers, so they alone make no draft.
-      return hasMeaningfulAdSaleDraft(draft, openedDraft && {
-        ...openedDraft,
-        assignedMemberId: openedDraft.assignedMemberId || defaultSeller,
-        accountId: accountManuallySelectedRef.current ? openedDraft.accountId : draft.accountId,
-      });
-    },
+    isMeaningful: isMeaningfulDraft,
     previewFor: (draft) => ({
       title: draft.advertiserContact || "Unfinished Ad Sale draft",
       subtitle: draft.externalSale ? draft.externalChannelOwner || "External channels" : `${draft.selectedChannelIds.length || draft.placements.length} channels`,
@@ -455,8 +453,10 @@ export function useAdSaleModalSession(
       }
     },
     /** The key the draft `id` was sent under, on the screen or not by now; without one the draft goes out under a key of its own again. */
-    setDraftKey: (id: string, key: string | undefined) => {
-      const sent = drafts.renameDraft(id, id, form => ({ ...form, checkoutKey: key }), form => form);
+    isMeaningfulDraft,
+    setDraftKey: (id: string, key: string | undefined, emptySnapshot?: AdSaleModalDraft) => {
+      const sent = drafts.renameDraft(id, id, form => ({ ...form, checkoutKey: key }), form => form,
+        emptySnapshot ? form => JSON.stringify(form) !== JSON.stringify(emptySnapshot) : undefined);
       if (sent?.onScreen) setCheckoutKey(key);
     },
     deleteDraft: drafts.deleteDraft,

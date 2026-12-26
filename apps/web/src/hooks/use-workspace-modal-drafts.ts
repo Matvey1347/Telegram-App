@@ -289,7 +289,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
    * id `to` (the server saved over that draft) keeps what was typed in it, under an id of its own.
    * Tells what happened to the draft on the screen, and the id that other copy has now.
    */
-  const renameDraft = useCallback((from: string, to: string, linked: (form: T) => T, unlinked: (form: T) => T) => {
+  const renameDraft = useCallback((from: string, to: string, linked: (form: T) => T, unlinked: (form: T) => T, retain?: (form: T) => boolean) => {
     if (!enabled) return undefined;
     const current = currentRef.current;
     const find = (id: string) => readWorkspaceModalDrafts(window.localStorage, config).find((draft) => draft.id === id);
@@ -314,7 +314,13 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
       }
     }
     const stored = find(from);
-    if (stored) move(stored, to, linked(stored.form));
+    if (stored) {
+      const form = linked(stored.form);
+      if (retain && !retain(form)) {
+        removeWorkspaceModalDraft(window.localStorage, config, stored.id);
+        setPendingDrafts(list => list.filter(item => item.id !== stored.id));
+      } else move(stored, to, form);
+    }
     if (current?.id === from) {
       if (from !== to) rename(current, to);
       onScreen = "renamed";

@@ -109,6 +109,49 @@ const sold = () => [...deals().values()].map(deal => deal.sent.advertiserTelegra
 /** The step window has asked about the key and says that the deal is there, without a second one. */
 const saidRecorded = async () => { expect(await screen.findAllByText(/already recorded/)).not.toHaveLength(0); };
 
+it("does not record a second sale when a lost classic submission is continued in another classic tab", async () => {
+  const first = openTab("classic", true);
+  await sendFromClassic("@newclient");
+  first.unmount();
+  openTab("classic");
+  await press(/Continue draft/);
+  await press("Create sale");
+  await waitFor(() => expect(checkout).toHaveBeenCalledTimes(2));
+  expect(sold()).toEqual(["@newclient"]);
+});
+
+it("lets the seller start another sale when the server refuses a previously used key", async () => {
+  const first = openTab("classic", true);
+  await sendFromClassic("@first");
+  first.unmount();
+  openTab("classic", true);
+  await press(/Continue draft/);
+  await press("Create sale");
+  await screen.findByRole("button", { name: "Start a different sale" });
+  expect(sold()).toEqual(["@first"]);
+  await press("Start a different sale");
+  await type("@second");
+  await press("Create sale");
+  await waitFor(() => expect(sold()).toEqual(["@first", "@second"]));
+});
+
+it("does not give a new draft the key of a different draft after a refusal", async () => {
+  const first = openTab("classic", true);
+  await sendFromClassic("@first");
+  first.unmount();
+  openTab("classic", true);
+  await press("Continue draft @first");
+  server.refuse = true;
+  await press("Create sale");
+  expect(await screen.findAllByText("The slot is taken")).not.toHaveLength(0);
+  server.refuse = false;
+  fireEvent.click(screen.getByRole("button", { name: "Back to saved drafts" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Create new" }));
+  await type("@second");
+  await press("Create sale");
+  await waitFor(() => expect(sold()).toEqual(["@first", "@second"]));
+});
+
 it.each(["after «Save draft»", "without «Save draft»"])("records a sale once when the classic window lost its answer and the draft is sent from the new window of another tab %s", async how => {
   const first = openTab("classic", true);
   await sendFromClassic("@newclient");
@@ -214,6 +257,28 @@ it.each(["refused", "recorded"])("leaves no draft of a form nobody answered when
   if (server.refuse) expect(await screen.findAllByText("The slot is taken")).not.toHaveLength(0);
   else await waitFor(() => expect(deals().size).toBe(1));
   await waitFor(() => expect(local()).toEqual([]));
+});
+
+it("removes an unanswered form after refusal even when another draft is open", async () => {
+  const seeded = openTab("classic", true);
+  await type("@earlier");
+  await waitFor(() => expect(local()).toHaveLength(1));
+  seeded.unmount();
+  openTab("classic", true);
+  await press("Continue draft @earlier");
+  fireEvent.click(screen.getByRole("button", { name: "Back to saved drafts" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Create new" }));
+  let go!: () => void;
+  const held = new Promise<void>(resolve => { go = resolve; }), answerNow = checkout.getMockImplementation()!;
+  checkout.mockImplementationOnce(async (...request) => { await held; return answerNow(...request); });
+  await press("Create sale");
+  await waitFor(() => expect(local()).toHaveLength(2));
+  fireEvent.click(screen.getByRole("button", { name: "Back to saved drafts" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Create new" }));
+  await type("@other_sale");
+  server.refuse = true;
+  await act(async () => { go(); await new Promise(resolve => setTimeout(resolve, 50)); });
+  await waitFor(() => expect(local().map(draft => draft.form.advertiserContact).sort()).toEqual(["@earlier", "@other_sale"]));
 });
 
 it("removes the draft and its copy when the sale is recorded", async () => {
