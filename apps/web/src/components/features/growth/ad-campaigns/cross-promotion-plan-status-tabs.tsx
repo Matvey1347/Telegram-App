@@ -69,12 +69,14 @@ export function CrossPromotionPlanStatusTabs({
   value,
   onChange,
   ariaLabel = "Promotion status",
+  v2 = false,
 }: {
   plans: CrossPromotionPlan[];
   folderCounts?: Partial<Record<CrossPromotionPlanTab, number>>;
   value: CrossPromotionPlanTab;
   onChange: (value: CrossPromotionPlanTab) => void;
   ariaLabel?: string;
+  v2?: boolean;
 }) {
   const i18n = useOptionalI18n();
   return (
@@ -93,6 +95,7 @@ export function CrossPromotionPlanStatusTabs({
             type="button"
             role="tab"
             aria-selected={active}
+            style={v2 && active ? { background: "var(--action)", color: "#fff" } : undefined}
             onClick={() => onChange(tab.value)}
             className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition ${
               active

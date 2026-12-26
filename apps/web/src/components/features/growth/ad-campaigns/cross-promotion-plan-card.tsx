@@ -22,6 +22,7 @@ export function CrossPromotionPlanCard({
   onSendToBot,
   sendingToBot,
   onOpenPromo,
+  v2 = false,
 }: {
   plan: CrossPromotionPlan;
   onEdit: (plan: CrossPromotionPlan) => void;
@@ -30,6 +31,7 @@ export function CrossPromotionPlanCard({
   onSendToBot?: (plan: CrossPromotionPlan) => void;
   sendingToBot?: boolean;
   onOpenPromo?: (promoId: string) => void;
+  v2?: boolean;
 }) {
   const workspaceTimezone = useWorkspaceTimezone();
   const i18n = useOptionalI18n();
@@ -106,6 +108,7 @@ export function CrossPromotionPlanCard({
               )}
               <h2 className="min-w-0 truncate font-semibold text-white" title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
               <PromotionTypeBadge kind={plan.kind} />
+              {v2 && !ownPromotion && channelList}
             </div>
             {displayTitle ? null : <time
               dateTime={cardScheduledAt}
@@ -148,7 +151,7 @@ export function CrossPromotionPlanCard({
             </div>
           </div>
         </div>
-        {!ownPromotion && ((plan.advertiser && !displayTitle) || channelList) ? (
+        {!ownPromotion && ((plan.advertiser && !displayTitle) || (!v2 && channelList)) ? (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             {plan.advertiser && !displayTitle ? (
               <div className="flex min-w-0 items-center gap-2">
@@ -161,7 +164,7 @@ export function CrossPromotionPlanCard({
                 <span className="truncate text-xs text-neutral-200">{advertiser.label}</span>
               </div>
             ) : null}
-            {channelList}
+            {!v2 && channelList}
           </div>
         ) : null}
         {postsKept ? (
@@ -193,7 +196,7 @@ export function CrossPromotionPlanCard({
       ) : null}
 
       {plan.targetResults.length ? (
-        <div className="pointer-events-none relative mx-3 mt-2 divide-y divide-neutral-800 overflow-hidden rounded-lg border border-neutral-800 bg-black/20">
+        <div data-promotion-results className="pointer-events-none relative mx-3 mt-2 divide-y divide-neutral-800 overflow-hidden rounded-lg border border-neutral-800 bg-black/20" style={v2 ? { background: "transparent", border: 0 } : undefined}>
           {plan.targetResults.map((target, index) => (
             <div
               key={`target:${target.telegramChannelId}:${target.inviteLinkId}`}
