@@ -20,8 +20,12 @@ import {
   isTemporaryInviteLinkReadFailure,
 } from './telegram-invite-link-read-failure';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
-import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
+import {
+  TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
+  TelegramSourceAccessService,
+} from '@api/telegram/shared/imports/telegram-source-access.service';
 import { InviteCreationAccessLost, TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
+import { TelegramBotInviteCreatorService } from './telegram-bot-invite-creator.service';
 
 @Injectable()
 export class TelegramInviteLinkRegistrationService {
@@ -38,6 +42,7 @@ export class TelegramInviteLinkRegistrationService {
     private readonly attribution: TelegramInviteAttributionService,
     private readonly inviteSync: TelegramInviteSyncService,
     private readonly sourceAccess: TelegramSourceAccessService,
+    private readonly botInviteCreator: TelegramBotInviteCreatorService,
   ) {}
 
   async register(
@@ -251,7 +256,12 @@ export class TelegramInviteLinkRegistrationService {
     const workspaceId = await this.workspaceService.resolveWorkspaceIdForUser(userId);
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { id: channelId, workspaceId, isActive: true },
-      select: { username: true, telegramChatId: true, inviteLink: true },
+      select: {
+        id: true,
+        username: true,
+        telegramChatId: true,
+        inviteLink: true,
+      },
     });
     if (!channel) throw new NotFoundException('Telegram channel not found');
     const accounts = await this.prisma.telegramUserAccountIntegration.findMany({
@@ -287,7 +297,8 @@ export class TelegramInviteLinkRegistrationService {
         return null;
       }
     });
-    return verified
+    const bot = await this.botInviteCreator.account(workspaceId, channel);
+    return [...verified, bot?.canCreate ? bot : null]
       .filter((account): account is TelegramInviteLinkAccount => account != null)
       .sort((left, right) =>
         Number(right.isPreferredInviteLinkAccount) - Number(left.isPreferredInviteLinkAccount) ||
@@ -345,6 +356,16 @@ export class TelegramInviteLinkRegistrationService {
     }
     let remote: Awaited<ReturnType<TelegramInviteLinkCreatorService['create']>> | undefined;
     for (const sourceId of candidates) {
+      if (sourceId === TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID) {
+        remote = await this.botInviteCreator.create(workspaceId, channel, {
+          title,
+          requestNeeded: input.requestNeeded,
+          expiresAt,
+          usageLimit: input.usageLimit,
+          monthlyFeeStars: input.monthlyFeeStars,
+        });
+        break;
+      }
       const account = await this.access.connectedAccount(workspaceId, channelId, sourceId).catch((error: unknown) => {
         if (requestedAccountId) throw error;
         return null;

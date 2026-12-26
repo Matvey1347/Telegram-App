@@ -73,6 +73,7 @@ import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.
 import { TelegramChannelGptContextExporter } from './telegram-channel-gpt-context-exporter.service';
 import { TelegramChannelAiPlanningContextService } from './telegram-channel-ai-planning-context.service';
 import { TelegramSystemBotConfigService } from '../telegram-system-bot/telegram-system-bot-config.service';
+import { TelegramBotInviteCreatorService } from './telegram-bot-invite-creator.service';
 import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.service';
 import { TelegramChannelAdmissionSyncService } from './telegram-channel-admission-sync.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -258,6 +259,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelGptContextExporter,
     TelegramChannelAiPlanningContextService,
     TelegramSystemBotConfigService,
+    TelegramBotInviteCreatorService,
     TelegramChannelsSupportService,
     TelegramChannelAdmissionSyncService,
     TelegramChannelAccessService,

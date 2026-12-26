@@ -98,6 +98,11 @@ describe('invite links of every connected administrator', () => {
 });
 
 describe('two reads of one link', () => {
+  it('does not turn a guessed revocation into a confirmed one when merging reads', () => {
+    const confirmedActive = link('a', 7, { revoked: false, revokedObserved: true });
+    const guess = link('a', 8, { revoked: true, revokedObserved: false });
+    expect(mergeInviteObservation(confirmedActive, guess)).toMatchObject({ revoked: false, revokedObserved: true });
+  });
   it('keeps a confirmed revocation and returns the same link when nothing is added', () => {
     const guess = link('a', 7, { revokedObserved: false });
     expect(

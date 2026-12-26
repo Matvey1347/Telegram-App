@@ -48,6 +48,7 @@ export class TelegramInviteSyncService {
     joinedCount: true,
     requestedCount: true,
     creatorTelegramUserId: true,
+    creatorFirstName: true,
     joinedObservedAt: true,
     requestedObservedAt: true,
   } as const;
@@ -83,6 +84,17 @@ export class TelegramInviteSyncService {
     const { attribution, payload } = remoteInviteLinkPayload({
       link: params.link, maps: params.maps, existing, observedAt,
     });
+    const sameBot =
+      existing?.creatorFirstName === 'Nexeloq' &&
+      existing.creatorTelegramUserId === params.link.telegramCreatorUserId;
+    if (sameBot) {
+      payload.creatorFirstName = 'Nexeloq';
+      if (
+        params.link.title === Array.from(existing.name).slice(0, 32).join('')
+      ) {
+        payload.name = existing.name;
+      }
+    }
 
     const upserted =
       await this.telegramInvitePersistenceService.upsertInviteLinkWithRequestedCountFallback(

@@ -259,6 +259,31 @@ describe('TelegramSystemBotChannelAccessService', () => {
     );
   });
 
+  it.each(['1234567890', '-1001234567890'])(
+    'updates bot permissions for stored channel id %s',
+    async (storedId) => {
+      const { service, prisma, api, sourceAccess } = harness();
+      api.getMe.mockResolvedValue({ id: 8 });
+      prisma.telegramChannel.findMany.mockImplementation(({ where }) =>
+        where.OR.some((condition: { telegramChatId?: string }) =>
+          condition.telegramChatId === storedId,
+        )
+          ? [{ id: 'channel-1', workspaceId: 'workspace-1', title: 'News' }]
+          : [],
+      );
+
+      await service.handleMyChatMember({
+        chat: { id: -1001234567890, type: 'channel' },
+        old_chat_member: { status: 'administrator', user: { id: 8 } },
+        new_chat_member: { status: 'administrator', user: { id: 8 } },
+      });
+
+      expect(sourceAccess.upsertAccess).toHaveBeenCalledWith(
+        expect.objectContaining({ channelId: 'channel-1' }),
+      );
+    },
+  );
+
   it('does not notify when the bot was already an administrator', async () => {
     const { service, prisma, api } = harness();
     api.getMe.mockResolvedValue({ id: 7 });
