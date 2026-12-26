@@ -113,6 +113,23 @@ describe('checkout replay price allocation (#342)', () => {
     );
   });
 
+  // The channel has no such format, so the sale itself names the feed.
+  it.each([
+    ['the same hours', { feedDurationHoursSnapshot: 24 }, { feedDurationHours: 24 }, true],
+    ['other hours', { feedDurationHoursSnapshot: 24 }, { feedDurationHours: 48 }, false],
+    ['for good instead of hours', { feedDurationHoursSnapshot: 24 }, { isPermanent: true }, false],
+    ['hours instead of for good', { isPermanentSnapshot: true }, { feedDurationHours: 24 }, false],
+    ['for good again', { isPermanentSnapshot: true }, { isPermanent: true }, true],
+    ['hours of the format itself', { telegramAdProductId: 'f', feedDurationHoursSnapshot: 24 }, { telegramAdProductId: 'f' }, true],
+  ])('compares the feed of a placement without a format: %s (#2206)', (_name, saved, requested, matches) => {
+    const deal = sale([0.01, 0.01]) as { placements: object[] }, intent = dto() as { placements: object[] };
+    Object.assign(deal.placements[1], saved);
+    Object.assign(intent.placements[1], requested);
+    const replay = () => assertCheckoutReplayMatches(deal as never, intent as never, 'k');
+    if (matches) return expect(replay).not.toThrow();
+    expect(replay).toThrow(expect.objectContaining({ response: expect.objectContaining({ code: 'AD_SALE_CHECKOUT_KEY_USED' }) }));
+  });
+
   it('other prices are still a conflict', () => {
     expect(() =>
       assertCheckoutReplayMatches(sale([0.015, 0.005]), dto(), 'k'),
