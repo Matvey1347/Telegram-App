@@ -10,7 +10,7 @@ vi.mock("./api-client", () => ({
   beginApiRequest: () => "correlation-test",
 }));
 
-import { ApiStreamError, streamProgressAction } from "./api-progress";
+import { ApiStreamError, isAnsweredRefusal, streamProgressAction } from "./api-progress";
 
 function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -164,5 +164,8 @@ describe("streamProgressAction successful and mid-stream behaviour", () => {
 
     expect(error.message).toBe("Step failed midway.");
     expect(error.correlationId).toBe("stream-cid");
+    expect(isAnsweredRefusal(error)).toBe(true);
+    expect(isAnsweredRefusal(new ApiStreamError("Gateway unavailable", { status: 502 }))).toBe(false);
+    expect(isAnsweredRefusal(new TypeError("Failed to fetch"))).toBe(false);
   });
 });
