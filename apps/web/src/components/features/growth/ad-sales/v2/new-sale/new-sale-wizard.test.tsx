@@ -2199,10 +2199,10 @@ it("keeps a day chosen by hand in a draft, and moves on only from a suggested on
 });
 
 /** A leads deal of two channels at 20:00 today, City with the common link and News with its own. */
-const withOwnLink = async () => {
+const withOwnLink = async (more: Partial<Props> = {}) => {
   api.listAdvertiserLinks.mockResolvedValue([{ id: "a", channelName: "Cooking", url: "t.me/a" }, { id: "b", channelName: "Travel", url: "t.me/b" }]);
   const placed = (channelId: string, productId: string) => ({ ...savedPlacement(channelId, productId), date: "2026-06-15", time: "20:00", key: `placement:${channelId}:2026-06-15`, autoTime: null });
-  const view = renderSale({ savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedAdvertiserId: "older", postMode: "none",
+  const view = renderSale({ ...more, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedAdvertiserId: "older", postMode: "none",
     clientLink: { advertiserId: "older", linkId: "a", label: "Cooking", own: { "placement:channel-2:2026-06-15": "b" } },
     selectedChannelIds: ["channel-1", "channel-2"], placementDates: ["2026-06-15"], placementDateRange: { from: "2026-06-15", to: "2026-06-15" },
     placements: [placed("channel-1", "a-24"), placed("channel-2", "b-24")] }) });
@@ -2255,6 +2255,32 @@ it.each([["the new day is added first", ["Tue 16", "Today"], ["Today", "Tue 16"]
     await waitFor(() => expect(again.props.onSubmit).toHaveBeenCalledOnce());
     expect(linksSent(again.props)).toEqual([["2026-06-15", "a"], ["2026-06-15", "b"]]);
   });
+
+it.each(["browser", "workspace"])("keeps a link that waits for a day in a draft of the %s: opening it changes nothing, and the next day gets the link", async kept => {
+  const key = "telegram-ad-sales:draft:workspace-1", local = () => localStorage.getItem(key), onSaveDraft = vi.fn().mockResolvedValue("draft-1");
+  const settle = () => act(async () => { vi.advanceTimersByTime(1_000); await new Promise(resolve => setTimeout(resolve, 600)); });
+  const first = await withOwnLink({ onSaveDraft });
+  fireEvent.click(button("Today"));
+  await waitFor(() => expect(local()).toContain('"placementDates":[]'));
+  let again: Partial<Props> = {};
+  if (kept === "workspace") {
+    fireEvent.click(button("Cancel"));
+    fireEvent.click(await screen.findByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(onSaveDraft).toHaveBeenCalled());
+    again = { savedDrafts: savedSale(JSON.parse(JSON.stringify(onSaveDraft.mock.calls[0][0]))) };
+  }
+  first.unmount();
+  const before = local(), form = () => JSON.parse(local() ?? "{}").drafts?.map((draft: { form: object }) => draft.form), forms = form();
+  const { props } = renderSale(again);
+  if (kept === "workspace") await openSaved();
+  else { fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ })); await question("When and for how long?"); }
+  await timesKnown(); await settle();
+  if (kept === "workspace") expect(local()).toBe(before); else expect(form()).toEqual(forms);
+  fireEvent.click(button("Tue 16"));
+  await sendLeads();
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(linksSent(props)).toEqual([["2026-06-16", "a"], ["2026-06-16", "b"]]);
+});
 
 it("forgets a publication's own link when its channel is taken off and added again", async () => {
   const { props } = await withOwnLink();

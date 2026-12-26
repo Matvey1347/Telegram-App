@@ -127,7 +127,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
       }),
     [channelSelectionMode, networks, selectedChannelIds, selectedNetworkId],
   );
-  useOwnLinks({ placements, channelIds: effectiveChannelIds, setClientLink });
+  useOwnLinks({ placements, setClientLink,
+    channelIds: channelSelectionMode === "network" && selectedNetworkId && !networks.some((network) => network.id === selectedNetworkId) ? null : effectiveChannelIds });
   const missingProductChannelIds = useMemo(
     () =>
       effectiveChannelIds.filter(

@@ -1,3 +1,4 @@
+import { placementKey } from "./ad-sale-placement-draft";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { postLinks, sameLink } from "./v2/new-sale/post-link";
 
@@ -30,7 +31,8 @@ export type LinkedPlacement = { key: string; channelId: string };
 
 /**
  * The own links after the days or the channels have changed. A new publication takes the link all the previous ones of
- * its channel had, also when the last day was taken off first; when they differ, or the channel is gone, it is forgotten.
+ * its channel had; when they differ, or the channel is gone, it is forgotten. The link of a channel left without a day
+ * waits for the next one under its old key, so it is in the draft and does not depend on what this window has seen.
  */
 export function followOwnLinks(
   choice: AdSaleClientLink,
@@ -40,16 +42,27 @@ export function followOwnLinks(
 ): AdSaleClientLink {
   const old = Object.entries(choice.own);
   if (!old.length) return choice;
+  const of = (channelId: string, items: readonly LinkedPlacement[]) => items.filter((item) => item.channelId === channelId);
+  /** The links that wait for a day; a draft may bring them into a window that showed other publications before. */
+  const waiting = (channelId: string) => old.filter(([key]) => key.startsWith(placementKey(channelId, "")) && ![...before, ...after].some((item) => item.key === key));
+  /** What the channel had: such links, or its last publications. */
+  const had = (channelId: string): (readonly [string, string | undefined])[] => {
+    const links = waiting(channelId);
+    return links.length ? links : of(channelId, before).map(({ key }) => [key, choice.own[key]] as const);
+  };
+  const common = (links: ReturnType<typeof had>) => links.every(([, link]) => link === links[0][1]) ? links[0]?.[1] : undefined;
   const own: Record<string, string> = {};
   for (const { key, channelId } of after) {
-    const [first, ...rest] = before.filter((item) => item.channelId === channelId);
-    const moved = !first || before.some((item) => item.key === key) || rest.some((item) => choice.own[item.key] !== choice.own[first.key])
-      ? undefined : choice.own[first.key];
-    const link = choice.own[key] ?? moved;
+    const link = choice.own[key] ?? (before.some((item) => item.key === key) ? undefined : common(had(channelId)));
     if (link !== undefined) own[key] = link;
   }
-  for (const { key, channelId } of before)
-    if (choice.own[key] !== undefined && channelIds.includes(channelId) && !after.some((item) => item.channelId === channelId)) own[key] = choice.own[key];
+  for (const channelId of channelIds) {
+    if (of(channelId, after).length) continue;
+    const links = had(channelId);
+    // Several days taken off at once with different links: it is not known which one the next day gets.
+    if (!waiting(channelId).length && common(links) === undefined) continue;
+    for (const [key, link] of links) if (link !== undefined) own[key] = link;
+  }
   return old.length === Object.keys(own).length && old.every(([key, link]) => own[key] === link) ? choice : { ...choice, own };
 }
 
