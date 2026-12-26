@@ -145,8 +145,6 @@ const crmClients = {
   "crmClients.info.loadError": "Не удалось загрузить контакт.",
   "crmClients.info.saveError": "Не удалось сохранить изменения контакта.",
   "crmClients.info.owner": "Ответственный",
-  "crmClients.info.unassigned": "Не назначен",
-  "crmClients.info.name": "Имя",
   "crmClients.info.username": "Имя пользователя Telegram",
   "crmClients.info.usernamePlaceholder": "имя пользователя",
   "crmClients.info.sync": "Синхронизировать",
@@ -155,7 +153,6 @@ const crmClients = {
   "crmClients.info.email": "Эл. почта",
   "crmClients.info.website": "Сайт",
   "crmClients.info.description": "Описание",
-  "crmClients.info.save": "Сохранить изменения",
   "crmClients.info.noPermission": "У вас нет прав на изменение контакта.",
   "crmClients.info.channels": "Контактные каналы",
   "crmClients.info.channelsHint": "Сохраняйте все способы связи с клиентом и отметьте активный.",
@@ -167,7 +164,6 @@ const crmClients = {
   "crmClients.info.channelLink": "Ссылка на контактный канал",
   "crmClients.info.profilePlaceholder": "Ссылка на профиль или имя пользователя",
   "crmClients.info.adding": "Добавление…",
-  "crmClients.info.add": "Добавить",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default crmClients;

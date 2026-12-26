@@ -66,8 +66,8 @@ export function CrmContactInfoForm({
   return (
     <form className="space-y-4" onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label={t("crmClients.info.name")} required>
-          <Input {...field("displayName")} aria-label={t("crmClients.info.name")} required />
+        <FormField label={t("common.memberForm.name")} required>
+          <Input {...field("displayName")} aria-label={t("common.memberForm.name")} required />
         </FormField>
         <FormField label={t("crmClients.info.username")}>
           <div className="flex gap-2">
@@ -104,7 +104,7 @@ export function CrmContactInfoForm({
       {canEdit ? (
         <div className="flex justify-end">
           <Button type="submit" loading={pending}>
-            {t("crmClients.info.save")}
+            {t("crmThread.saveEdit")}
           </Button>
         </div>
       ) : (

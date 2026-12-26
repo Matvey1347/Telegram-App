@@ -288,14 +288,14 @@ function ContactActionContent({
           {canEditAll ? (
             <MemberSelect
               allowAssignOthers
-              unassignedLabel={t("crmClients.info.unassigned")}
+              unassignedLabel={t("channelReminders.unassigned")}
               aria-label={t("crmClients.info.owner")}
               value={ownerMemberId}
               onChange={setOwnerMemberId}
             />
           ) : (
             <span className="self-center text-sm text-neutral-500">
-              {t("crmClients.info.owner")}: {contact.ownerMember?.name || t("crmClients.info.unassigned")}
+              {t("crmClients.info.owner")}: {contact.ownerMember?.name || t("channelReminders.unassigned")}
             </span>
           )}
           {updateError ? (

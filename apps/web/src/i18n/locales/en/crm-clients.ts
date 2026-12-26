@@ -145,8 +145,6 @@ const crmClients = {
   "crmClients.info.loadError": "Contact could not be loaded.",
   "crmClients.info.saveError": "Contact changes could not be saved.",
   "crmClients.info.owner": "Owner",
-  "crmClients.info.unassigned": "Unassigned",
-  "crmClients.info.name": "Name",
   "crmClients.info.username": "Telegram username",
   "crmClients.info.usernamePlaceholder": "username",
   "crmClients.info.sync": "Sync",
@@ -155,7 +153,6 @@ const crmClients = {
   "crmClients.info.email": "Email",
   "crmClients.info.website": "Website",
   "crmClients.info.description": "Description",
-  "crmClients.info.save": "Save changes",
   "crmClients.info.noPermission": "You do not have permission to edit this contact.",
   "crmClients.info.channels": "Contact channels",
   "crmClients.info.channelsHint": "Keep every place where you contacted this client; mark one as active.",
@@ -167,7 +164,6 @@ const crmClients = {
   "crmClients.info.channelLink": "Contact channel link",
   "crmClients.info.profilePlaceholder": "Profile link or username",
   "crmClients.info.adding": "Adding…",
-  "crmClients.info.add": "Add",
 } as const satisfies TranslationCatalog;
 
 export default crmClients;

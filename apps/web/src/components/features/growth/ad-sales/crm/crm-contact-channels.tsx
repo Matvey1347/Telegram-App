@@ -239,7 +239,7 @@ export function CrmContactChannels({
               })
             }
           >
-            {add.isPending ? t("crmClients.info.adding") : t("crmClients.info.add")}
+            {add.isPending ? t("crmClients.info.adding") : t("common.add")}
           </Button>
         </div>
       ) : null}
