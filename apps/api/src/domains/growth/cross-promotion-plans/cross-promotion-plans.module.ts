@@ -1,4 +1,6 @@
 import { forwardRef, Module } from '@nestjs/common';
+import { CrossPromotionPendingPlacementsController } from './cross-promotion-pending-placements.controller';
+import { CrossPromotionPendingPlacementsService } from './cross-promotion-pending-placements.service';
 import { CrossPromotionPlansController } from './cross-promotion-plans.controller';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
@@ -23,7 +25,10 @@ import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-j
     forwardRef(() => TelegramSystemBotModule),
     WorkspaceJobsModule,
   ],
-  controllers: [CrossPromotionPlansController],
+  controllers: [
+    CrossPromotionPlansController,
+    CrossPromotionPendingPlacementsController,
+  ],
   providers: [
     CrossPromotionPlansService,
     CrossPromotionPlanReadService,
@@ -31,6 +36,7 @@ import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-j
     CrossPromotionPlanLifecycleService,
     CrossPromotionPlanBotNotificationService,
     CrossPromotionPlanDraftService,
+    CrossPromotionPendingPlacementsService,
     CrossPromotionPlanHoldService,
     CrossPromotionPublicationPostResolverService,
     CrossPromotionPublicationTimeMoveService,

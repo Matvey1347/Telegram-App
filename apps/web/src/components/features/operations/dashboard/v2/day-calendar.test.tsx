@@ -1,9 +1,22 @@
 import type { DashboardAdPlacement, DashboardPublication } from "@telegram-system/shared";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { boardDays, boardRange, calendarItems, chosenFormat, formatCheck } from "./day-calendar-model";
-import { DaySchedule } from "./day-schedule";
-import type { DayCalendar } from "./use-day-calendar";
+import { useDayCalendar } from "./use-day-calendar";
+
+const read = vi.hoisted(() => vi.fn(() => ({})));
+const listOptions = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", () => ({ telegramChannelNetworksApi: { listOptions } }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "ws" } }) }));
+vi.mock("@/hooks/use-workspace-timezone", () => ({ useWorkspaceTimezone: () => "UTC" }));
+vi.mock("@/lib/features/telegram/use-dashboard-calendar", () => ({ useDashboardCalendar: read }));
+vi.mock("@/components/features/growth/ad-sales/use-ad-sales-channels", () => {
+  const channels = [{ id: "city", title: "City", currentSubscribersCount: 9 }, { id: "lab", title: "Lab", isTest: true },
+    { id: "sea", title: "Test drive", isTest: false, currentSubscribersCount: 5 }, { id: "town", title: "Town", currentSubscribersCount: 1 }];
+  return { useAdSalesChannels: () => ({ query: {}, channels, saleableChannels: channels }) };
+});
 
 const ad = (over: Partial<DashboardAdPlacement> = {}): DashboardAdPlacement => ({
   id: "ad-1", channelId: "city", adSaleId: "sale-1", title: "Anna Kim", scheduledAt: "2026-12-22T08:00:00.000Z",
@@ -56,33 +69,70 @@ describe("day calendar", () => {
   });
 });
 
-describe("today's schedule", () => {
-  const show = (placements: DashboardAdPlacement[], publications: DashboardPublication[] = []) => {
-    const onOpenSale = vi.fn();
-    render(<DaySchedule onOpenSale={onOpenSale} calendar={{
-      timezone: "UTC", days: ["2026-12-22", "2026-12-23"], channels: [{ id: "city", title: "City" }],
-      items: calendarItems({ placements, publications }),
-    } as unknown as DayCalendar} />);
-    return onOpenSale;
-  };
+describe("board channels", () => {
+  const board = (skip?: number) => renderHook(() => useDayCalendar(skip), {
+    wrapper: ({ children }: { children: ReactNode }) =>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>,
+  });
+  beforeEach(() => { listOptions.mockReset(); read.mockClear(); });
 
-  it("opens the deal from an ad and the post from a publication, and leaves tomorrow out", () => {
-    const onOpenSale = show(
-      [ad({ actualTopMinutes: 30, violation: true, reason: "TOP_SHORT", paid: false, hasPost: false })],
-      [publication({}), publication({ id: "next", title: "Tomorrow", at: "2026-12-23T09:00:00.000Z" })],
-    );
-    const row = screen.getByRole("button", { name: /08:00.*Anna Kim.*City · 1\/24.*on top 30 min instead of 1 h.*no post yet.*unpaid/ });
-    expect(screen.getByText("on top 30 min instead of 1 h")).toHaveAttribute("data-check", "bad");
-    fireEvent.click(row);
-    expect(onOpenSale).toHaveBeenCalledWith("sale-1");
-    expect(screen.getByRole("link", { name: /Morning/ })).toHaveAttribute("href", expect.stringContaining("post-1"));
-    expect(screen.queryByText(/Tomorrow/)).not.toBeInTheDocument();
+  it("reads the days further on, without a gap or a repeat", () => {
+    const [first, second] = [board().result.current.days, board(5).result.current.days];
+    expect(new Set([...first, ...second]).size).toBe(10);
+    expect(Date.parse(second[0]) - Date.parse(first.at(-1)!)).toBe(86_400_000);
   });
 
-  it("does not offer a hidden deal or a post this app does not manage", () => {
-    show([ad({ title: "", paid: null, reason: "UNSYNCED" })], [publication({ managedPostId: null })]);
-    expect(screen.getByText("time on top unknown: no fresh data")).toHaveAttribute("data-check", "unknown");
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  it("leaves channels marked as test ones out, whatever their name is, and keeps a network together", async () => {
+    listOptions.mockResolvedValue([{ id: "towns", name: "Towns", channels: [{ id: "town" }, { id: "city" }, { id: "lab" }] }]);
+    const { result } = board();
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.loading).toBeFalsy());
+    expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "town", "sea"]);
+    // The same read before and after the networks arrive.
+    expect(new Set(read.mock.calls.map((call: unknown[]) => String(call[1])))).toEqual(new Set(["city,sea,town"]));
+  });
+
+  it("does not wait for hanging networks for long", () => {
+    vi.useFakeTimers();
+    try {
+      listOptions.mockReturnValue(new Promise(() => {}));
+      const { result } = board();
+      act(() => { vi.advanceTimersByTime(2900); });
+      expect(result.current.loading).toBe(true);
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(result.current.loading).toBeFalsy();
+      expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("moves to the next slot's time by one timer, with no repeated work in between", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-22T09:59:00Z"));
+      listOptions.mockReturnValue(new Promise(() => {}));
+      const slot = (time: string, state = "AVAILABLE") => ({ state, scheduledAt: `2026-12-22T${time}:00.000Z` });
+      const data = { placements: [], publications: [], adSlotsByChannel: { city: [slot("11:00"), slot("08:00", "PAST")], sea: [slot("10:00")] } };
+      read.mockReturnValue({ data });
+      const { result } = board();
+      act(() => { vi.advanceTimersByTime(5_000); });
+      const reads = read.mock.calls.length;
+      act(() => { vi.advanceTimersByTime(54_000); });
+      expect(result.current.now.toISOString()).toBe("2026-12-22T09:59:00.000Z");
+      expect(vi.getTimerCount()).toBe(1);
+      expect(read.mock.calls.length).toBe(reads);
+      act(() => { vi.advanceTimersByTime(2_000); });
+      expect(result.current.now.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T10:00:00Z"));
+      act(() => { vi.advanceTimersByTime(3_600_000); });
+      expect(result.current.now.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T11:00:00Z"));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { read.mockReturnValue({}); vi.useRealTimers(); }
+  });
+
+  it("still opens, ordered by size, when the networks could not be read", async () => {
+    listOptions.mockRejectedValue(new Error("offline"));
+    const { result } = board();
+    await waitFor(() => expect(result.current.loading).toBeFalsy());
+    expect(result.current.failed).toBeFalsy();
+    expect(result.current.channels.map(({ id }) => id)).toEqual(["city", "sea", "town"]);
   });
 });

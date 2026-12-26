@@ -13,7 +13,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { useAdSaleLeadFields } from "../../ad-sale-lead-fields";
 import { PlacementSettings } from "./placement-settings";
 import { saleProblem } from "./sale-problems";
-import { dayLabel, isDate, type NewSale } from "./shared";
+import { dayLabel, isDate, quoteProblem, type NewSale } from "./shared";
 
 /** `expected`: the money has not come yet, so the account may stay unchosen. */
 export function AccountField({ accounts, value, invalid, expected, onChange }: { accounts: Account[]; value: string; invalid?: boolean; expected?: boolean; onChange: (id: string) => void }) {
@@ -73,7 +73,7 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
     </div>
     {!financeSkipped && <>
       {amount}
-      {quotePreview.errors[0] && <p role="alert" className="mb-3 text-sm text-rose-300">{quotePreview.errors[0]}</p>}
+      {quotePreview.errors[0] && <p role="alert" className="mb-3 text-sm text-rose-300">{quoteProblem(i18n, sale)}</p>}
       {paid}
       <PlacementSettings sale={sale} channels={channels} prices onEdit={onEdit} />
     </>}

@@ -19,6 +19,7 @@ export type AdSaleModalDraft = {
   advertiserContact: string;
   selectedAdvertiserId: string | null;
   assignedMemberId: string;
+  sellerChosen?: boolean;
   saleOrigin: TelegramAdSaleOrigin;
   financeSkipped?: boolean;
   /** «Оплата будет позже»: the price stays, the payment is recorded another time. Never together with `financeSkipped`. */
@@ -121,7 +122,7 @@ const stable = (value: unknown) =>
 
 /**
  * What the seller answered. The rest is counted by the window itself and makes no draft: the figures of the price
- * list, a total that follows them, a suggested day and a time that nobody chose.
+ * list, a total that follows them, a format that came after the window opened, a suggested day and a time that nobody chose.
  */
 function answers(draft: AdSaleModalDraft) {
   const dayOpen = draft.dayChosen === false, oneTotal = draft.networkPricingMode === "total";
@@ -129,11 +130,13 @@ function answers(draft: AdSaleModalDraft) {
     ...draft,
     savedDraftId: null,
     ...(dayOpen ? { placementDates: null, placementDateRange: null } : {}),
-    ...(oneTotal && draft.priceTyped === false ? { networkTotalPrice: null } : {}),
+    ...(draft.priceTyped === false ? { networkTotalPrice: null } : {}),
     placements: draft.placements.map((item) => ({
       ...item,
       expectedViews: null, targetCpm: null, recommendedPrice: null, minimumPrice: null, quotedCurrency: null,
       warnings: null, conflict: null, autoTime: null,
+      autoProductId: null,
+      ...(!item.productId || item.autoProductId === item.productId ? { productId: null, pricingMode: null } : {}),
       ...(isTimeOpen(item) ? { time: null } : {}),
       ...(dayOpen ? { key: null, date: null } : {}),
       // A share of the total, or the price of the list.
@@ -150,6 +153,8 @@ export function hasMeaningfulAdSaleDraft(
   if (initialValue)
     return stable(answers(draft)) !== stable(answers(initialValue));
   return Boolean(
+    // A seller picked by hand is an answer, even with nothing else filled in.
+    draft.sellerChosen ||
     draft.externalChannelOwner?.trim() || draft.externalAmount ||
     draft.advertiserContact.trim() ||
     draft.selectedNetworkId ||

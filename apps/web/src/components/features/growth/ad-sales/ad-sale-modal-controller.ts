@@ -12,6 +12,7 @@ import {
   isValidZonedDateTimeInput,
   sumMoneyAmounts,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { withEveryFeed } from "./ad-format-choice";
 import { payLeadsSummary } from "./pay-leads-model";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 // prettier-ignore
@@ -41,10 +42,12 @@ export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
 /**
  * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
+ * `everyFeed`: also feeds the channel has no format for.
  * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ.
+ * `asksForPost`: a placement without a post is sent as "add later", or as "no post" if that was chosen.
  * `ownTotal`: the window fills in the total price itself.
  */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false, ownTotal = false } = {}) {
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, everyFeed = false, timeByDay = false, asksForPost = false, ownTotal = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -76,20 +79,20 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
-    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller,
+    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
     saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped, paymentLater: laterChosen, setPaymentLater,
-    accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
+    accountId: chosenAccountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
     submissionError, setSubmissionError,
-    pendingDrafts, currentDraftId, publishedPostsByPlacement,
+    pendingDrafts, draftId, publishedPostsByPlacement,
     setPublishedPostsByPlacement, postsLoadingByPlacement, setPostsLoadingByPlacement,
     clearCurrentDraft,
     currentDraft,
     restoreDraft,
     setCheckoutKey,
-    continueDraft, continueSavedDraft, keepDraftAs, deleteDraft, createNewDraft,
+    continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, deleteDraft, createNewDraft,
     showDraftPicker,
   } = useAdSaleModalSession(options, {
     postMode,
@@ -97,10 +100,13 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     placements,
     setPlacements,
     networkPricing,
+    trackSellerChoice: clientByName,
   });
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   // Every window keeps it, also one without the switch: a shared draft must not turn into money that never came.
   const paymentLater = !externalSale && !financeSkipped && laterChosen;
+  // The expected account is only a hint: one that is closed, or that this member may not see, is neither shown nor sent.
+  const accountId = paymentLater && !accounts.some((account) => account.id === chosenAccountId && account.isActive) ? "" : chosenAccountId;
   /** Nothing is written to Finance now: a free deal, or one whose money comes later. */
   const unpaid = financeSkipped || paymentLater;
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
@@ -130,11 +136,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     staleTime: 60_000,
   });
   const productsByChannelId = useMemo(
-    () => ({
-      ...providedProductsByChannelId,
-      ...(modalProductsQuery.data ?? {}),
-    }),
-    [modalProductsQuery.data, providedProductsByChannelId],
+    () => {
+      const own = { ...providedProductsByChannelId, ...(modalProductsQuery.data ?? {}) };
+      return everyFeed ? withEveryFeed(own, (channelId) => channels.find((channel) => channel.id === channelId)?.adBaseCurrency ?? defaultCurrency) : own;
+    },
+    [channels, defaultCurrency, everyFeed, modalProductsQuery.data, providedProductsByChannelId],
   );
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === accountId),
@@ -212,11 +218,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           ? currentFormatNames[0]
           : undefined;
       const slot = { channelId: initialChannelId, date: initialScheduledAt?.slice(0, 10), time: initialTime };
-      const sharedDraft =
+      const sharedPost =
         postMode === "shared"
-          ? current.find((placement) => placement.managedPostDraft)
-              ?.managedPostDraft
-          : null;
+          ? (current.find((placement) => placement.managedPostDraft) ??
+            current.find((placement) => placement.postSource))
+          : undefined;
       const sharedInviteLink =
         postMode === "shared"
           ? (current.find((placement) => placement.inviteLinkUrl?.trim())
@@ -237,6 +243,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
             return {
               ...existing,
               productId: defaultProduct.id,
+              autoProductId: defaultProduct.id,
               expectedViews: defaultProduct.estimatedViews ?? 0,
               targetCpm: defaultProduct.defaultCpm ?? "0",
               recommendedPrice: price,
@@ -247,19 +254,22 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
               pricingMode: defaultProduct.defaultPricingMode,
             };
           }
-          return createPlacementDraft({
+          const added = createPlacementDraft({
             channelId,
             product: defaultProduct,
             date,
             ...inheritedPlacementTime({ current, channelId, date, slot, byDay: timeByDay }),
             timezone: workspaceTimezone,
-            ...(sharedDraft
+            ...(sharedPost
               ? {
-                  managedPostDraft: sharedDraft,
+                  managedPostDraft: sharedPost.managedPostDraft,
                   inviteLinkUrl: sharedInviteLink,
                 }
               : {}),
           });
+          return sharedPost?.postSource
+            ? { ...added, postSource: sharedPost.postSource, postCreativeId: sharedPost.postCreativeId, keptPosts: sharedPost.keptPosts }
+            : added;
         }),
       );
     });
@@ -320,7 +330,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     (financeSkipped || quotePreview.errors.length === 0) &&
     (financeSkipped || quotePreview.hasResolvedQuote) &&
     (unpaid || !!accountId) &&
-    (financeSkipped || paymentAmount > 0) &&
+    (financeSkipped || (paymentAmount > 0 && !networkPricing.priceMissing)) &&
     effectiveChannelIds.length > 0 &&
     placements.length > 0 &&
     placements.every((placement) =>
@@ -374,7 +384,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         ...(leads ? { dealKind: "LEADS" as const } : {}),
         ...(leadFilled ? { leadUnitPrice: Number(leadPricing.price.replace(",", ".")), leadCount: leadSummary.quantity } : {}),
         origin: leads ? undefined : saleOrigin,
-        assignedMemberId: assignedMemberId || null,
+        assignedMemberId: assignedMemberId || (clientByName && !sellerChosen ? undefined : null),
         financeSkipped,
         ...(paymentLater ? { paymentLater } : {}),
         accountId: financeSkipped ? undefined : accountId || undefined,
@@ -385,6 +395,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         placements: (externalSale ? [] : placements).map((placement) => ({
           channelId: placement.channelId,
           productId: placement.productId || undefined,
+          topMinutes: placement.topMinutes,
           inventoryOpportunityKey:
             placement.inventoryOpportunityKey ?? undefined,
           scheduledAt: zonedDateTimeToUtc(
@@ -406,11 +417,13 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           managedPostDraft:
             postMode !== "none" &&
             hasPlacementPostContent(placement.managedPostDraft)
-              ? renderAdSaleInviteLink(
+              ? { ...renderAdSaleInviteLink(
                   placement.managedPostDraft!,
                   placement.inviteLinkUrl ?? "",
-                )
+                ), openLink: undefined }
               : null,
+          postPlan: !asksForPost || postMode !== "none" && (placement.telegramPostId || hasPlacementPostContent(placement.managedPostDraft)) ? undefined
+            : placement.postSource === "none" ? "NONE" : "LATER",
           inviteLinkUrl:
             postMode === "none"
               ? undefined
@@ -468,7 +481,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
-    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller,
+    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
     saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped, paymentLater, unpaid,
     // One answer about the money at a time: a free deal is not one paid later.
     choosePayment: (kind: "free" | "later", on: boolean) => { setFinanceSkipped(kind === "free" && on); setPaymentLater(kind === "later" && on); },
@@ -476,12 +489,12 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
-    postMode, setPostMode, placements, setPlacements, submissionError, setSubmissionError, pendingDrafts, currentDraftId,
+    postMode, setPostMode, placements, setPlacements, submissionError, setSubmissionError, pendingDrafts, draftId,
     publishedPostsByPlacement, postsLoadingByPlacement, paymentAmount, networkPricing,
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,
     productsByChannelId,
-    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, continueSavedDraft, keepDraftAs, deleteDraft,
+    loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, deleteDraft,
     createNewDraft, showDraftPicker, currentDraft, setCheckoutKey, restoreDraft, clearCurrentDraft,
   };
 }

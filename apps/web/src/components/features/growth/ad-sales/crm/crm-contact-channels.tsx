@@ -17,6 +17,8 @@ import {
   type CrmContactChannelName,
 } from "./crm-contact-channel-mark";
 
+import { useContactInfoText } from "./crm-contact-info-text";
+
 const channels = [
   { label: "Telegram", type: "TELEGRAM_USERNAME" },
   { label: "Instagram", type: "INSTAGRAM" },
@@ -49,6 +51,7 @@ export function CrmContactChannels({
   peerUsername?: string | null;
   initialChannels?: CrmContactDetail["contactChannels"];
 }) {
+  const t = useContactInfoText();
   const queryClient = useQueryClient();
   const [channelLabel, setChannelLabel] = useState("Instagram");
   const [value, setValue] = useState("");
@@ -129,9 +132,9 @@ export function CrmContactChannels({
   return (
     <section className="space-y-3 border-t border-neutral-800 pt-4">
       <div>
-        <h3 className="text-sm font-semibold text-white">Contact channels</h3>
+        <h3 className="text-sm font-semibold text-white">{t("crmClients.info.channels")}</h3>
         <p className="text-xs text-neutral-500">
-          Keep every place where you contacted this client; mark one as active.
+          {t("crmClients.info.channelsHint")}
         </p>
       </div>
       <div className="space-y-2">
@@ -148,7 +151,7 @@ export function CrmContactChannels({
                 className="h-5 w-5 shrink-0"
               />
               <span className="w-20 text-sm text-neutral-300">
-                {item.label}
+                {item.label === "Other" ? t("crmClients.info.other") : item.label}
               </span>
               <div className="min-w-0 flex-1 break-all text-sm">
                 {href ? (
@@ -171,7 +174,7 @@ export function CrmContactChannels({
                 disabled={!canEdit || contact.isPrimary || setPrimary.isPending}
                 onClick={() => setPrimary.mutate(contact.id)}
               >
-                {contact.isPrimary ? "Active" : "Set active"}
+                {contact.isPrimary ? t("crmClients.info.active") : t("crmClients.info.setActive")}
               </Button>
             </div>
           );
@@ -192,13 +195,12 @@ export function CrmContactChannels({
             })
           }
         >
-          Add detected Telegram explicitly
+          {t("crmClients.info.addTelegram")}
         </Button>
       ) : null}
       {add.isError || setPrimary.isError ? (
         <p role="alert" className="text-xs text-amber-200">
-          Contact change failed. Review identity conflicts, workspace
-          permissions and retry.
+          {t("crmClients.info.channelError")}
         </p>
       ) : null}
       {canEdit && selected ? (
@@ -206,7 +208,7 @@ export function CrmContactChannels({
           <CustomSelect
             value={selected.label}
             onChange={setChannelLabel}
-            ariaLabel="Contact channel"
+            ariaLabel={t("crmClients.info.channel")}
             searchable={false}
             options={availableChannels.map((item) => ({
               value: item.label,
@@ -222,8 +224,8 @@ export function CrmContactChannels({
           <Input
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            placeholder="Profile link or username"
-            aria-label="Contact channel link"
+            placeholder={t("crmClients.info.profilePlaceholder")}
+            aria-label={t("crmClients.info.channelLink")}
           />
           <Button
             type="button"
@@ -237,7 +239,7 @@ export function CrmContactChannels({
               })
             }
           >
-            {add.isPending ? "Adding…" : "Add"}
+            {add.isPending ? t("crmClients.info.adding") : t("common.add")}
           </Button>
         </div>
       ) : null}

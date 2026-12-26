@@ -1,21 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { Button } from "@/components/ui/primitives";
 import type { Account } from "@/lib/api";
-import {
-  autoAllocatePayment,
-  channelLocalDateKey,
-  channelLocalTime,
-  toNumber,
-} from "@/lib/features/growth/telegram-ad-sales";
-import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
-import { resolvePaymentTime } from "./payment-time";
-import {
-  PaymentEditor,
-  type PaymentDraft,
-} from "./ad-sales-sale-detail-editors";
+import { useDealText } from "../use-deal-text";
+import { PaymentEditor } from "./ad-sales-sale-detail-editors";
+import { useRegisterPayment } from "./use-register-payment";
 
 export type RegisterPaymentPayload = {
   accountId: string;
@@ -47,67 +37,35 @@ export function RegisterPaymentForm({
   onSubmit: (payload: RegisterPaymentPayload) => Promise<void>;
   busy?: boolean;
 }) {
-  const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
-  const preferredAccount = matchingAccounts.find((account) => account.isActive && account.id === preferredAccountId) ??
-    matchingAccounts.find((account) => account.isActive);
-  const initialAmount = toNumber(
-    sale.outstandingAmount || sale.totalAgreedAmount,
-  );
-  const now = new Date();
-  const [payment, setPayment] = useState<PaymentDraft>({
-    id: "new-payment",
-    accountId: preferredAccount?.id ?? "",
-    amount: initialAmount ? String(initialAmount) : "",
-    currency: preferredAccount?.currency ?? defaultCurrency,
-    paidDate: channelLocalDateKey(now, paymentTimezone),
-    paidTime: channelLocalTime(now, paymentTimezone),
-    notes: "",
-  });
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const amount = toNumber(payment.amount);
-  const allocation = useMemo(
-    () =>
-      autoAllocatePayment({
-        amount,
-        placements: sale.placements.filter((placement) => placement.currency === sale.settlementCurrency).map((placement) => ({
-          id: placement.id,
-          agreedPrice: placement.agreedPrice,
-          paidAllocatedAmount: placement.paidAllocatedAmount,
-        })),
-      }),
-    [amount, sale.placements, sale.settlementCurrency],
-  );
-  const isBusy = busy || submitting;
+  const { t } = useDealText();
+  const { payment, allocation, matchingAccounts, preferredAccount, isBusy, blocked, error, submit, change, locked, unconfirmed } =
+    useRegisterPayment({ sale, accounts, defaultCurrency, preferredAccountId, paymentTimezone, busy, onSubmit });
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-neutral-400">Actual payment time ({paymentTimezone}), independent of the placement schedule.</p>
-      {!preferredAccount && <p className="text-sm text-amber-300" role="status">No active account in the deal currency ({sale.settlementCurrency}). Select or create a matching account in Finance. Cross-currency allocations are not supported.</p>}
-      <PaymentEditor
-        payment={payment}
-        accounts={matchingAccounts}
-        onChange={(patch) =>
-          setPayment((current) => ({ ...current, ...patch }))
-        }
-      />
+      <p className="text-xs text-neutral-400">{t("dealCard.finance.timeHint", { timezone: paymentTimezone })}</p>
+      {!preferredAccount && <p className="text-sm text-amber-300" role="status">{t("dealCard.payment.noAccount", { currency: sale.settlementCurrency })}</p>}
+      <fieldset className="contents" disabled={locked}>
+        <PaymentEditor
+          payment={payment}
+          accounts={matchingAccounts}
+          onChange={change}
+        />
+      </fieldset>
       <div className="rounded-lg border border-sky-900/60 bg-sky-950/25 px-3 py-2.5 text-sm text-sky-100">
-        The payment will be split automatically across the unpaid channel
-        placements.
+        {t("dealCard.payment.split")}
         {allocation.allocations.length ? (
           <span className="ml-1 text-sky-300">
-            {allocation.allocations.length} placement
-            {allocation.allocations.length === 1 ? "" : "s"} covered.
+            {t(allocation.allocations.length === 1 ? "dealCard.payment.coveredOne" : "dealCard.payment.coveredMany", { count: allocation.allocations.length })}
           </span>
         ) : null}
       </div>
       {allocation.unallocatedAmount !== "0" ? (
         <p className="text-sm text-sky-300">
-          {allocation.unallocatedAmount} {payment.currency} will be recorded as
-          an unallocated payment amount, not attributed to a placement.
+          {t("dealCard.payment.unallocated", { amount: `${allocation.unallocatedAmount} ${payment.currency}` })}
         </p>
       ) : null}
+      {unconfirmed ? <p role="status" className="text-sm text-amber-300">{t("dealCard.payment.unconfirmed")}</p> : null}
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
       <div className="flex justify-end gap-2">
         <Button
@@ -116,52 +74,14 @@ export function RegisterPaymentForm({
           onClick={onCancel}
           disabled={isBusy}
         >
-          Cancel
+          {t("dealCard.payment.cancel")}
         </Button>
         <Button
           type="button"
-          disabled={
-            isBusy ||
-            !matchingAccounts.some((account) => account.id === payment.accountId && account.isActive) ||
-            payment.currency !== sale.settlementCurrency ||
-            amount <= 0 ||
-            !payment.paidDate ||
-            !payment.paidTime
-          }
-          onClick={async () => {
-            const paidAt = resolvePaymentTime(payment.paidDate, payment.paidTime, paymentTimezone);
-            if (!paidAt) {
-              setError("Choose a valid payment date and time.");
-              return;
-            }
-            if (!fitsMoneyColumn(sent(amount))) {
-              setError("Amounts can have at most 30 digits after the decimal point.");
-              return;
-            }
-            setSubmitting(true);
-            setError("");
-            try {
-              await onSubmit({
-                idempotencyKey,
-                accountId: payment.accountId,
-                amount,
-                currency: payment.currency,
-                paidAt: paidAt.toISOString(),
-                notes: payment.notes.trim() || undefined,
-                allocations: allocation.allocations,
-              });
-            } catch (cause) {
-              setError(
-                cause instanceof Error
-                  ? cause.message
-                  : "Could not create the finance transaction.",
-              );
-            } finally {
-              setSubmitting(false);
-            }
-          }}
+          disabled={blocked}
+          onClick={submit}
         >
-          {isBusy ? "Saving…" : "Create transaction"}
+          {isBusy ? t("dealCard.payment.saving") : t("dealCard.payment.submit")}
         </Button>
       </div>
     </div>

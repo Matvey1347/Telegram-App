@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import dynamic from "next/dynamic";
 import { MessagesSquare } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
@@ -32,6 +32,6 @@ export function CrmSavedMessages() {
     <Button variant="primary" className="!size-8 !min-h-0 !p-0" aria-label="Сохранённые сообщения" title="Сохранённые сообщения" onClick={() => setOpen(true)}>
       <MessagesSquare size={16} aria-hidden />
     </Button>
-    {open && <SavedMessagesModal onClose={() => setOpen(false)} />}
+    {open && <Suspense fallback={null}><SavedMessagesModal onClose={() => setOpen(false)} /></Suspense>}
   </>;
 }

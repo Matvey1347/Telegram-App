@@ -1,18 +1,21 @@
 import "@/components/ui/v2/dialog-test";
 import type { ComponentProps } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
+import { useAdSaleModalController } from "../../ad-sale-modal-controller";
+import { normalizeAdSaleModalDraft, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
 
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn() }));
+const auth = vi.hoisted(() => ({ role: "owner" }));
 const members = vi.hoisted(() => ({ select: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: auth.role } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, workspaceMembersApi: members,
@@ -54,7 +57,7 @@ const saved = [{ id: "draft-1", title: "Unfinished", createdAt: "2026-06-14T10:0
   placements: [createPlacementDraft({ channelId: "channel-1", date: "2026-06-16", time: "14:00", timezone: "UTC", product: product as never })] } }] as never;
 
 beforeEach(() => {
-  localStorage.clear(); sessionStorage.clear();
+  localStorage.clear(); sessionStorage.clear(); auth.role = "owner";
   localStorage.setItem("selected-workspace-id", "workspace-1");
   vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
   quotes.mockClear();
@@ -65,6 +68,7 @@ beforeEach(() => {
 
 const openings: [string, Partial<Props>][] = [
   ["empty", {}], ["on a pressed slot", slot], ["on a channel without a time", { initialChannelId: "channel-1" }],
+  ["for a repeat client", { initialAdvertiser: { id: "older", displayName: "Older", telegramUsername: "@Older", totalSalesCount: 2 } as never }],
   ["for a client", { initialAdvertiser: { id: "older", displayName: "Older", telegramUsername: "@older" } as never }],
 ];
 it.each((["v2", "classic"] as const).flatMap(design => openings.map(([name, props]) => [design, name, props] as const)))(
@@ -86,6 +90,52 @@ it.each(["v2", "classic"] as const)("the %s window lists a saved draft alone, ho
   await filled(false);
   fireEvent.click(await screen.findByRole("button", { name: /saved drafts/i }));
   expect(await screen.findAllByRole("button", { name: /Continue draft/ })).toHaveLength(1);
+});
+
+it("takes nothing the window fills in for an answer when the list is opened before that is on the screen", async () => {
+  const client = new QueryClient(), none = async () => ({ items: [] }) as never;
+  const props = { open: true, onClose: vi.fn(), accounts, channels: [], networks: [], productsByChannelId: { "channel-1": [product] } as never, defaultCurrency: "UAH", workspaceTimezone: "UTC",
+    initialChannelId: "channel-1", onLoadPublishedPosts: none, onRequestQuotePreview: none, onSearchAdvertisers: none, onSubmit: none };
+  const { result } = renderHook(() => useAdSaleModalController(props, { clientByName: true }), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  // The members have come, and «Saved drafts» is pressed before the next render: on a slow machine that is a visible while.
+  act(() => { result.current.fillSeller("member-1"); result.current.showDraftPicker(); });
+  expect(result.current.assignedMemberId).toBe("member-1");
+  expect(drafts()).toEqual([]);
+  // The same for the window's rule that leaves the seller of an opened draft to the default.
+  const [{ payload }] = saved as { payload: AdSaleModalDraft }[];
+  act(() => result.current.restoreDraft({ ...normalizeAdSaleModalDraft(payload)!, sellerChosen: true }));
+  act(() => { result.current.dropSellerChoice(); result.current.showDraftPicker(); });
+  expect(drafts()).toEqual([]);
+});
+
+it.each(["v2", "classic"] as const)("the %s window leaves no draft when the formats of its channel come after it has opened", async design => {
+  let come!: () => void;
+  api.listProductsByChannels.mockReturnValue(new Promise(resolve => { come = () => resolve({ "channel-1": [product, { ...product, id: "a-48", name: "1/48" }] }); }));
+  sale(design, { initialChannelId: "channel-1", productsByChannelId: {}, savedDrafts: saved });
+  await filled(false);
+  await act(async () => { come(); });
+  await filled(true);
+  expect(drafts()).toEqual([]);
+  await press(/saved drafts/i);
+  await waitFor(() => expect(rows()).toHaveLength(1));
+});
+
+it("keeps the draft when the format the window filled in late is chosen by hand after another one", async () => {
+  let come!: () => void;
+  api.listProductsByChannels.mockReturnValue(new Promise(resolve => { come = () => resolve({ "channel-1": [product, { ...product, id: "a-48", name: "1/48" }] }); }));
+  sale("v2", { initialChannelId: "channel-1", productsByChannelId: {} });
+  await filled(false);
+  await act(async () => { come(); });
+  await filled(true);
+  expect(drafts()).toEqual([]);
+  await press(/^Next/);
+  // The step window drops a click that follows a move too soon; it counts real time.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
+  await press(/48/);
+  await waitFor(() => expect(drafts()).toHaveLength(1));
+  await press(/24/);
+  await filled(true);
+  expect(drafts().map(draft => (draft.form as unknown as AdSaleModalDraft).placements[0].productId)).toEqual(["a-24"]);
 });
 
 it.each(["v2", "classic"] as const)("the %s window keeps the draft from the first answer on", async design => {
@@ -208,6 +258,26 @@ it.each(["v2", "classic"] as const)("the %s window keeps a seller chosen by hand
   await waitFor(() => expect(drafts().map(draft => draft.form.assignedMemberId)).toEqual(["member-2"]));
 });
 
+it.each(["owner", "member"])("makes no copy of a saved draft without a seller opened by the %s", async role => {
+  auth.role = role;
+  sale("v2", { savedDrafts: withoutSeller });
+  await filled(false);
+  await press(/saved drafts/i);
+  await press(/Continue draft/);
+  await filled(true);
+  expect(drafts()).toEqual([]);
+});
+
+it("the classic window makes no copy of a draft saved by the v2 one with a chosen seller", async () => {
+  const [row] = withoutSeller as { payload: object }[];
+  sale("classic", { savedDrafts: [{ ...row, payload: { ...row.payload, assignedMemberId: "member-1", sellerChosen: true } }] as never });
+  await filled(false);
+  await press(/saved drafts/i);
+  await press(/Continue draft/);
+  await filled(true);
+  expect(drafts()).toEqual([]);
+});
+
 it("keeps a payment day changed in a draft that was saved without one", async () => {
   sale("classic", { savedDrafts: saved });
   await filled(false);
@@ -254,6 +324,39 @@ it("the classic window keeps the saved draft that was on the screen untouched wh
   await filled(true);
   await server.answer();
   await waitFor(() => expect(kept()).toEqual([["draft-1", "@first"], ["own", "@newclient"]]));
+});
+
+/** What this browser knows by the id of a draft: the sale sent from it and the post it waits for. */
+const attempts = () => Object.fromEntries((JSON.parse(localStorage.getItem("telegram-ad-sale:sent-attempts:workspace-1") ?? "[]") as { key: string; draftIds: string[] }[]).map(({ key, draftIds }) => [key, draftIds]));
+const IMPORT = "telegram-system-bot-post-import:workspace-1:single:ad-sale:";
+const waits = () => Object.fromEntries(Object.keys(localStorage).filter(key => key.startsWith(IMPORT) && !/:(owner|row)$/.test(key)).map(key => [localStorage.getItem(key), key.slice(IMPORT.length)]));
+const known = (list: [name: string, id: string][]) => {
+  localStorage.setItem("telegram-ad-sale:sent-attempts:workspace-1", JSON.stringify(list.map(([name, id]) => ({ key: `key-${name}`, draftIds: [id], sent: "sent", at: Date.now() }))));
+  for (const [name, id] of list) for (const [end, value] of [["", `post-${name}`], [":owner", `ad-sale:${id}`], [":row", "all"]]) localStorage.setItem(`${IMPORT}${id}${end}`, value);
+};
+
+it("leaves the draft on the screen its own sent sale and awaited post when another one is saved over it", async () => {
+  const server = savingLate();
+  sale("classic", { savedDrafts: saved, onSaveDraft: server.onSaveDraft, systemBotWorkspaceId: "workspace-1" });
+  await filled(false);
+  await answer("classic", "@first");
+  const first = drafts()[0].id;
+  known([["first", first], ["second", "draft-1"], ["other", "elsewhere"]]);
+  await press("Save draft");
+  // The step window sent it, so it goes to the workspace with the key it was sent under.
+  expect(server.onSaveDraft).toHaveBeenCalledWith(expect.objectContaining({ checkoutKey: "key-first" }), undefined);
+  await press("Back to saved drafts");
+  await press(/Continue draft (Unfinished|@newclient)/);
+  await filled(true);
+  await answer("classic", "@second");
+  await server.answer();
+  await waitFor(() => expect(kept()).toEqual([["draft-1", "@first"], ["own", "@second"]]));
+  const second = drafts().find(draft => draft.id !== "draft-1")!;
+  expect(attempts()).toEqual({ "key-first": [first, "draft-1"], "key-second": [second.id], "key-other": ["elsewhere"] });
+  expect(waits()).toEqual({ "post-first": "draft-1", "post-second": second.id, "post-other": "elsewhere" });
+  expect(localStorage.getItem(`${IMPORT}${second.id}:owner`)).toBe(`ad-sale:${second.id}`);
+  expect((second.form as { checkoutKey?: string }).checkoutKey).toBeUndefined();
+  expect((drafts().find(draft => draft.id === "draft-1")!.form as { checkoutKey?: string }).checkoutKey).toBe("key-first");
 });
 
 it("the classic window keeps the link of a draft whose save was answered on the list of drafts", async () => {

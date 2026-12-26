@@ -51,11 +51,26 @@ it("says the post is ready once every channel has it", () => {
 });
 
 it("hides a zero price and names the broken format", () => {
-  open([{ ...ad("a",true,"0"), payment:"FREE", placement:{ ...placement("a",true), violation:true, reason:"TOP_SHORT" } }]);
+  open([{ ...ad("a",true,"0"), payment:"FREE", placement:{ ...placement("a",true), violation:true, reason:"TOP_SHORT", projectedTopMinutes:20 } }]);
   expect(screen.queryByText("Цена")).toBeNull();
   expect(screen.getByText("бесплатно")).toBeVisible();
-  expect(screen.getByText("Пост был в топе меньше обещанного")).toBeVisible();
+  expect(screen.getByText("будет в топе 20 мин вместо 1 ч")).toBeVisible();
   expect(screen.getByRole("button",{name:"Перенести"})).toBeVisible();
+});
+
+it("speaks of a broken format as it is: ahead for a planned ad, past for one already out", () => {
+  const broken = (over: Partial<NonNullable<Event["placement"]>>) => [{ ...ad("a",true,"5"), placement:{ ...placement("a",true), violation:true, reason:"TOP_SHORT" as const, ...over } }];
+  const planned = open(broken({ projectedTopMinutes:10 }));
+  expect(screen.getByText("будет в топе 10 мин вместо 1 ч")).toBeVisible();
+  planned.unmount();
+  open(broken({ publishedAt:at, actualTopMinutes:10 }));
+  expect(screen.getByText("в топе 10 мин вместо 1 ч")).toBeVisible();
+});
+
+it("writes half an hour on top like the calendar tile does", () => {
+  const short = ad("a",true,"5");
+  open([{ ...short, placement:{ ...short.placement!, topMinutes:30 } }]);
+  expect(screen.getByText("30 мин/24, в топе до 18:30")).toBeVisible();
 });
 
 it("lists regular posts of a day, each with its own editor", () => {

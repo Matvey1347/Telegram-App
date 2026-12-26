@@ -6,6 +6,13 @@ import { Bot } from "lucide-react";
 import { Button, Card, Input, ToggleRow } from "@/components/ui/primitives";
 import { financeAiConfigApi } from "@/lib/features/finance/bot-billing-api";
 import { botBillingKeys } from "@/lib/query-keys";
+import { useBotFinanceText } from "./use-bot-finance-text";
+
+const aiStatus = {
+  CONNECTED: "botFinance.connected",
+  INVALID: "botFinance.attention",
+  NOT_CONFIGURED: "botFinance.notConfigured",
+} as const;
 
 export function FinanceAiSettings({
   botId,
@@ -16,6 +23,7 @@ export function FinanceAiSettings({
   editable?: boolean;
   inline?: boolean;
 }) {
+  const { say, v2 } = useBotFinanceText();
   const client = useQueryClient();
   const queryKey = botId
     ? botBillingKeys.financeAi(botId)
@@ -46,22 +54,22 @@ export function FinanceAiSettings({
       </h2>
       <p className="text-sm text-neutral-400">
         {config.isPending
-          ? "Loading configuration…"
+          ? say("botFinance.loadingAi")
           : config.isError
-            ? "Could not load OpenAI configuration."
+            ? say("botFinance.aiFailed")
             : config.data?.source === "ENV"
-              ? "Use API key from ENV"
+              ? say("botFinance.aiEnv")
               : custom
-                ? `Custom API key · ${config.data?.status.toLowerCase()}`
+                ? say("botFinance.aiCustom", { status: v2 && config.data ? say(aiStatus[config.data.status]).toLowerCase() : (config.data?.status.toLowerCase() ?? "") })
                 : config.data?.source === "WORKSPACE_DEFAULT"
-                  ? "Inherited from Global settings"
-                  : "No API key configured"}
+                  ? say("botFinance.aiGlobal")
+                  : say("botFinance.aiNone")}
       </p>
       {editable && !config.isPending && !config.isError && (
         <>
           {!inline && (
             <ToggleRow
-              label="Custom OpenAI settings"
+              label={say("botFinance.aiToggle")}
               checked={custom || editing}
               disabled={update.isPending}
               onChange={(enabled) => {
@@ -76,7 +84,7 @@ export function FinanceAiSettings({
               <Input
                 type="password"
                 autoComplete="off"
-                aria-label="OpenAI API key"
+                aria-label={say("botFinance.aiKey")}
                 value={key}
                 onChange={(event) => setKey(event.target.value)}
               />
@@ -84,14 +92,14 @@ export function FinanceAiSettings({
                 disabled={!key.trim() || update.isPending}
                 onClick={() => update.mutate(false)}
               >
-                Save and validate
+                {say("botFinance.aiSave")}
               </Button>
             </div>
           )}
           {(update.isError || config.data?.lastValidationError) && (
             <p role="alert" className="text-sm text-rose-300">
               {config.data?.lastValidationError ||
-                "Could not update the OpenAI configuration."}
+                say("botFinance.aiUpdateFailed")}
             </p>
           )}
         </>

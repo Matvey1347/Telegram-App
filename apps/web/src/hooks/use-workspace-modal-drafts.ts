@@ -141,6 +141,8 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
   const readyRef = useRef(false);
   const currentRef = useRef(currentDraft);
   useLayoutEffect(() => { currentRef.current = currentDraft; }, [currentDraft]);
+  /** What a draft on the screen became when it was renamed: a call that began before that still means the same draft. */
+  const renamedRef = useRef(new WeakMap<WorkspaceFormDraft<T>, WorkspaceFormDraft<T>>());
   const generationRef = useRef(0);
   const latestRef = useRef({
     createInitialValue,
@@ -270,19 +272,22 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
   );
 
   const clearCurrentDraft = useCallback(() => {
-    // By id as it is now: a rename just before this call has not rendered yet.
-    const current = currentRef.current;
-    if (!enabled || !current) return;
-    removeWorkspaceModalDraft(window.localStorage, config, current.id);
+    if (!enabled || !currentDraft) return;
+    // A rename just before this call has not rendered yet.
+    let draft = currentDraft;
+    for (let next = renamedRef.current.get(draft); next; next = renamedRef.current.get(draft)) draft = next;
+    removeWorkspaceModalDraft(window.localStorage, config, draft.id);
+    // Another draft may have been opened since then, and it stays.
+    if (currentRef.current && currentRef.current !== draft) return;
     readyRef.current = false;
     setCurrentDraft(null);
-  }, [config, enabled]);
+  }, [config, currentDraft, enabled]);
 
   /**
    * The draft `from` got its id elsewhere, on the server: its copy in this browser goes on under that id. The answer
    * may come late, so the draft is found by its id, on the screen or not. A copy of another draft that already has the
    * id `to` (the server saved over that draft) keeps what was typed in it, under an id of its own.
-   * Tells what happened to the draft on the screen.
+   * Tells what happened to the draft on the screen, and the id that other copy has now.
    */
   const renameDraft = useCallback((from: string, to: string, linked: (form: T) => T, unlinked: (form: T) => T) => {
     if (!enabled) return undefined;
@@ -293,23 +298,28 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
       const moved = writeWorkspaceModalDraft(window.localStorage, config, { ...draft, id, form });
       setPendingDrafts((list) => list.map((item) => (item.id === draft.id ? moved : item)));
     };
-    let result: "renamed" | "unlinked" | undefined;
+    const rename = (draft: WorkspaceFormDraft<T>, id: string) => {
+      const next = { ...draft, id };
+      renamedRef.current.set(draft, next);
+      setCurrentDraft(currentRef.current = next);
+    };
+    let onScreen: "renamed" | "unlinked" | undefined, freed: string | undefined;
     const other = from === to ? undefined : find(to);
     if (from !== to && (other || current?.id === to)) {
-      const free = crypto.randomUUID();
+      const free = freed = crypto.randomUUID();
       if (other) move(other, free, unlinked(other.form));
       if (current?.id === to) {
-        setCurrentDraft({ ...current, id: free });
-        result = "unlinked";
+        rename(current, free);
+        onScreen = "unlinked";
       }
     }
     const stored = find(from);
     if (stored) move(stored, to, linked(stored.form));
     if (current?.id === from) {
-      if (from !== to) setCurrentDraft(currentRef.current = { ...current, id: to });
-      result = "renamed";
+      if (from !== to) rename(current, to);
+      onScreen = "renamed";
     }
-    return result;
+    return { onScreen, freed };
   }, [config, enabled]);
 
   const storageKey = workspaceModalDraftStorageKey(namespace, workspaceId);
