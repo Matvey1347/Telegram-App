@@ -47,6 +47,7 @@ export function defaultAdSaleAccountId(
 }
 
 type AdSalePlacementSession = {
+  trackSellerChoice: boolean;
   postMode: "shared" | "individual" | "none";
   setPostMode: Dispatch<SetStateAction<"shared" | "individual" | "none">>;
   placements: SalePlacementDraft[];
@@ -74,6 +75,7 @@ export function useAdSaleModalSession(
     placements,
     setPlacements,
     networkPricing,
+    trackSellerChoice,
   }: AdSalePlacementSession,
 ) {
   const [leads, setLeads] = useState(false);
@@ -92,6 +94,7 @@ export function useAdSaleModalSession(
     TelegramAdvertiser[]
   >([]);
   const [assignedMemberId, setAssignedMemberId] = useState("");
+  const [sellerChosen, setSellerChosen] = useState(false);
   const [saleOrigin, setSaleOrigin] = useState<TelegramAdSaleOrigin>("DIRECT");
   const [financeSkipped, setFinanceSkipped] = useState(false);
   const [accountId, setAccountId] = useState("");
@@ -127,6 +130,11 @@ export function useAdSaleModalSession(
     defaultSellerRef.current ??= id || null;
     setAssignedMemberId(id);
   }, []);
+  /** The window's own rule leaves the seller to the default again; an opened draft is not changed by that. */
+  const dropSellerChoice = useCallback(() => {
+    if (initialDraftRef.current) initialDraftRef.current = { ...initialDraftRef.current, sellerChosen: false };
+    setSellerChosen(false);
+  }, []);
   const createInitialDraft = useCallback((): AdSaleModalDraft => {
     const initialDate =
       initialScheduledAt?.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
@@ -153,6 +161,7 @@ export function useAdSaleModalSession(
         "",
       selectedAdvertiserId: initialAdvertiser?.id ?? null,
       assignedMemberId: "",
+      ...(trackSellerChoice ? { sellerChosen: false } : {}),
       saleOrigin: "DIRECT",
       financeSkipped: false,
       accountId: defaultAdSaleAccountId(accounts, ""),
@@ -187,6 +196,7 @@ export function useAdSaleModalSession(
     initialTime,
     productsByChannelId,
     workspaceTimezone,
+    trackSellerChoice,
   ]);
 
   /** The key the sale goes out under. It is part of the draft, so every copy of the draft sends it under the same one. */
@@ -203,7 +213,9 @@ export function useAdSaleModalSession(
       const now = new Date();
       const paymentDay = draft.paymentDate ?? channelLocalDateKey(now, workspaceTimezone);
       const paymentHour = draft.paymentTime ?? channelLocalTime(now, workspaceTimezone);
-      initialDraftRef.current = storedDraft ? null : { ...draft, paymentDate: paymentDay, paymentTime: paymentHour };
+      // Nor does it say whether its seller was chosen; the classic window never does.
+      initialDraftRef.current = storedDraft ? null : { ...draft, paymentDate: paymentDay, paymentTime: paymentHour,
+        sellerChosen: trackSellerChoice ? draft.sellerChosen ?? true : undefined };
       setSavedDraftId(draft.savedDraftId);
       defaultSellerRef.current = draft.assignedMemberId ? null : undefined;
       setCheckoutKey(draft.checkoutKey);
@@ -222,6 +234,7 @@ export function useAdSaleModalSession(
       setSelectedAdvertiserId(draft.selectedAdvertiserId);
       setAdvertiserMatches([]);
       setAssignedMemberId(draft.assignedMemberId);
+      setSellerChosen(draft.sellerChosen ?? true);
       setSaleOrigin(draft.saleOrigin);
       setFinanceSkipped(draft.financeSkipped ?? false);
       accountManuallySelectedRef.current = Boolean(draft.accountId);
@@ -240,14 +253,13 @@ export function useAdSaleModalSession(
       setDayChosen(draft.dayChosen ?? true);
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
+      networkPricing.restoreTotal(draft);
       networkPricing.setMode(draft.networkPricingMode);
-      networkPricing.setTotalPrice(draft.networkTotalPrice);
-      networkPricing.setTyped(draft.priceTyped ?? true);
       setSubmissionError("");
       setPublishedPostsByPlacement({});
       setPostsLoadingByPlacement({});
     },
-    [initialAdvertiser, networkPricing, setPlacements, setPostMode, workspaceTimezone],
+    [initialAdvertiser, networkPricing, setPlacements, setPostMode, trackSellerChoice, workspaceTimezone],
   );
 
   const currentDraft = useMemo<AdSaleModalDraft>(
@@ -257,6 +269,7 @@ export function useAdSaleModalSession(
       advertiserContact,
       selectedAdvertiserId,
       assignedMemberId,
+      ...(trackSellerChoice ? { sellerChosen } : {}),
       saleOrigin,
       financeSkipped,
       accountId, paymentDate, paymentTime,
@@ -282,6 +295,8 @@ export function useAdSaleModalSession(
       advertiserContact,
       advertiserTelegram,
       assignedMemberId,
+      sellerChosen,
+      trackSellerChoice,
       channelSelectionMode,
       networkPricing.mode,
       networkPricing.totalPrice,
@@ -363,6 +378,9 @@ export function useAdSaleModalSession(
     assignedMemberId,
     setAssignedMemberId,
     fillSeller,
+    sellerChosen,
+    setSellerChosen,
+    dropSellerChoice,
     saleOrigin,
     setSaleOrigin,
     financeSkipped,
@@ -386,7 +404,7 @@ export function useAdSaleModalSession(
     submissionError,
     setSubmissionError,
     pendingDrafts: drafts.pendingDrafts,
-    currentDraftId: drafts.currentDraft?.id,
+    draftId: drafts.currentDraft?.id ?? null,
     publishedPostsByPlacement,
     setPublishedPostsByPlacement,
     postsLoadingByPlacement,

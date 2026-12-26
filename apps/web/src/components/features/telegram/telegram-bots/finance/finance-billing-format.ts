@@ -14,8 +14,8 @@ export function formatBillingMoney(
     return `${(amountMinor / 100).toFixed(2)} ${code}`;
   }
 }
-export function formatBillingDate(value: string | null | undefined) {
-  return value ? formatDate(value) : "—";
+export function formatBillingDate(value: string | null | undefined, locale?: string) {
+  return value ? formatDate(value, locale) : "—";
 }
 export function toMinorUnits(value: string) {
   const parsed = Number(value.replace(",", "."));

@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { AD_SALE_CHECKOUT_KEY_USED } from "@telegram-system/shared";
+import { AD_SALE_CHECKOUT_KEY_USED, AD_SALE_SAVED_WITHOUT_THIS_POST } from "@telegram-system/shared";
 import { AdSalePostFailure, getAdSaleCheckoutAttempt, isAdSaleCheckoutUncertain, markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { saveAdSaleAttempt, untoldAdSaleAttempts } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { ApiStreamError } from "@/lib/http/api-progress";
@@ -106,8 +106,8 @@ it.each([["its reason", () => { throw new AdSalePostFailure("1 failed", "The bot
 
 it("keeps the key after the server refused other answers, until the seller says it is another sale", async () => {
   const send = sending(() => { throw refusal(AD_SALE_CHECKOUT_KEY_USED); }), result = mount(send);
-  findCheckoutAttempt.mockResolvedValue(found());
-  // Another device sent the same saved draft: this one knows nothing about it.
+  // Another device records the same saved draft right after this one asked: only the server's refusal tells.
+  findCheckoutAttempt.mockResolvedValueOnce(none).mockResolvedValue(found());
   result.current.formRef.current.savedDraftId = "saved-1";
   await waitFor(() => expect(untoldAdSaleAttempts("workspace-1")).toEqual([]));
   for (let count = 0; count < 3; count++) await refused(result, "already recorded with the earlier answers");
@@ -118,6 +118,29 @@ it("keeps the key after the server refused other answers, until the seller says 
   findCheckoutAttempt.mockResolvedValue(none);
   await refused(result, "Refused");
   expect(keys.at(-1)).not.toBe("draft-saved-1");
+});
+
+const published = (telegramPostId: string) => sale({ placements: [{ channelId: "c1", scheduledAt: at, telegramPostId }] });
+it.each([["inside the answer", refusal(AD_SALE_SAVED_WITHOUT_THIS_POST)], ["before it", new ApiStreamError("Refused", { status: 409, code: AD_SALE_SAVED_WITHOUT_THIS_POST })]])(
+  "does not call the sale done when its deal has lost the post, refused %s", async (_, error) => {
+    let recorded = false;
+    const send = sending(() => { if (recorded) throw error; recorded = true; return lost(); }), result = mount(send);
+    findCheckoutAttempt.mockResolvedValueOnce(none).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValue(found(false));
+    await refused(result, "The server did not answer", published("post-1"));
+    for (let press = 0; press < 2; press++) await refused(result, "Refused", published("post-1"));
+    expect(result.current.recorded).toMatchObject([{ kind: "noPost", saleId: "sale-1" }]);
+    expect([pushToast.mock.calls, push.mock.calls]).toEqual([[], []]);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+it("says that the deal has the earlier answers when another post was chosen after a lost answer", async () => {
+  const send = sending(lost), result = mount(send);
+  findCheckoutAttempt.mockResolvedValueOnce(none).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValue(found(false));
+  await refused(result, "The server did not answer", published("post-1"));
+  await refused(result, "already recorded with the earlier answers", published("post-2"));
+  expect(send).toHaveBeenCalledOnce();
+  expect(result.current.recorded).toMatchObject([{ kind: "changed", saleId: "sale-1" }]);
+  expect([pushToast.mock.calls, push.mock.calls]).toEqual([[], []]);
 });
 
 it("does not name a deal that the member may not open", async () => {
@@ -162,21 +185,34 @@ it("does not make a second deal of a sale the classic window left without an ans
 const draftKept = (result: ReturnType<typeof mount>) => waitFor(() => expect(result.current.recorded.map(deal => deal.kind)).toEqual(["earlierChanged"]));
 const absent = () => Object.assign(new Error("Not Found"), { response: { status: 404 } });
 
-it("does not take the deal another device recorded for this form's own answers", async () => {
-  // Device B changed the price of a saved draft that device A had recorded; the refusal and the question are both lost.
-  findCheckoutAttempt.mockResolvedValueOnce(found()).mockRejectedValue(new Error("Network Error"));
-  const send = sending(lost), result = mount(send, ["draft-b"], "saved-1");
-  await refused(result, "The server did not answer", sale({ assignedMemberId: "edited" }));
-  send.mockImplementation(async () => { throw new ApiStreamError("Used", { status: 409, code: AD_SALE_CHECKOUT_KEY_USED }); });
-  findCheckoutAttempt.mockReset().mockResolvedValue(found());
-  await refused(result, /recorded/i, sale({ assignedMemberId: "edited" }));
-  expect(send).toHaveBeenCalledTimes(2);
-  expect(push).not.toHaveBeenCalled();
+it.each([["the seller", sale({ assignedMemberId: "edited" })], ["the origin", sale({ origin: "REPEAT" })],
+  ["the post", sale({ placements: [{ channelId: "c1", scheduledAt: at, managedPostDraft: { text: "Edited" } }] })], ["nothing", sale()]])(
+  "does not take the deal another device recorded for this form's own when %s was changed here", async (_, payload) => {
+    // The server does not compare these answers: it would say "yes" with the deal of the other device.
+    findCheckoutAttempt.mockResolvedValue(found());
+    const send = sending(() => ({ sale: { id: "sale-1" } })), result = mount(send, ["draft-b"], "saved-1");
+    for (let count = 0; count < 2; count++) await refused(result, "already recorded with the earlier answers", payload);
+    expect(send).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(result.current.recorded).toMatchObject([{ kind: "changed", saleId: "sale-1" }]);
+    act(() => { result.current.startAnother(); });
+    findCheckoutAttempt.mockResolvedValue(none);
+    await press(result, payload);
+    expect(send).toHaveBeenCalledOnce();
+    expect(keys[0]).not.toBe("draft-saved-1");
+  });
+
+it("does not send a draft shared with other devices while the server cannot say whether they recorded it", async () => {
+  findCheckoutAttempt.mockRejectedValue(new Error("Network Error"));
+  const send = sending(() => ({ sale: { id: "sale-1" } })), result = mount(send, ["draft-b"], "saved-1");
+  await refused(result, "The server did not answer");
+  expect(send).not.toHaveBeenCalled();
+  findCheckoutAttempt.mockResolvedValue(none);
+  await press(result);
+  expect(send.mock.calls.map(([payload]) => payload.rejectReplay)).toEqual([true]);
 });
 
-it.each([["was there before the form was sent", found()], ["could not be asked about", undefined]])("keeps the draft when the deal %s and the answer was lost", async (_, before) => {
-  if (before) findCheckoutAttempt.mockResolvedValueOnce(before);
-  else findCheckoutAttempt.mockRejectedValueOnce(new Error("Network Error"));
+it("keeps the draft when the deal could not be asked about and the answer was lost", async () => {
   findCheckoutAttempt.mockRejectedValue(new Error("Network Error"));
   const first = mount(sending(lost), ["draft-b"]);
   await refused(first, /./);

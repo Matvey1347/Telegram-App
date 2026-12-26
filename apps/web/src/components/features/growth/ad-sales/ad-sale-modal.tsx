@@ -26,6 +26,7 @@ import { AdSaleSharedPost } from "./ad-sale-shared-post";
 import { AdSaleClientField } from "./ad-sale-client-field";
 import { AdSaleLeadFields } from "./ad-sale-lead-fields";
 import { applyProductToPlacement } from "./ad-sale-placement-draft";
+import { PostsUnderTopsNotice } from "../../telegram/telegram/posts-under-tops-notice";
 import { AdSalePlacementCard } from "./ad-sale-placement-card";
 import { FormSectionNumber } from "../form-section-number";
 import { AdSaleModalSummary } from "./ad-sale-modal-summary";
@@ -136,7 +137,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     canSubmit,
     submit,
     sharedPostActive,
-    continueDraft, continueSavedDraft, keepDraftAs, currentDraftId,
+    continueDraft, continueSavedDraft, keepDraftAs, draftId,
     deleteDraft,
     createNewDraft,
     showDraftPicker,
@@ -149,7 +150,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     if (!onSaveDraft) return;
     setSavingDraft(true);
     try {
-      const from = currentDraftId;
+      const from = draftId;
       const id = await onSaveDraft(
         currentDraft,
         savedDraftId,
@@ -162,7 +163,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
   };
   const storedDrafts = savedSaleDraftRows(savedDrafts);
   // The copy of a saved draft names it itself; an older copy is known by its id once the list has loaded.
-  const savedDraftId = currentDraft.savedDraftId ?? storedDrafts.find(({ id }) => id === currentDraftId)?.id;
+  const savedDraftId = currentDraft.savedDraftId ?? storedDrafts.find(({ id }) => id === draftId)?.id;
   const pickerDrafts = viewingSavedDrafts ? saleDraftRows(pendingDrafts, storedDrafts) : pendingDrafts;
   const isLocalDraft = (id: string) => pendingDrafts.some((draft) => draft.id === id);
   const uncertain = isAdSaleCheckoutUncertain();
@@ -511,6 +512,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                         ) : null}
                       </div>
                     </div>
+                    <PostsUnderTopsNotice placements={placements} productsByChannelId={productsByChannelId} channels={channels} />
                     {placements.length ? expandPlacementSettings ? (
                       <div className="space-y-2">
                         {placements.map((placement) => {

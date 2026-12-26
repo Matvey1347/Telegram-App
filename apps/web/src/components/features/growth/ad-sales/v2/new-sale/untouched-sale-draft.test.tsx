@@ -10,9 +10,10 @@ import { AdSaleModal } from "../../ad-sale-modal";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
 
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn() }));
+const auth = vi.hoisted(() => ({ role: "owner" }));
 const members = vi.hoisted(() => ({ select: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: auth.role } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, workspaceMembersApi: members,
@@ -54,7 +55,7 @@ const saved = [{ id: "draft-1", title: "Unfinished", createdAt: "2026-06-14T10:0
   placements: [createPlacementDraft({ channelId: "channel-1", date: "2026-06-16", time: "14:00", timezone: "UTC", product: product as never })] } }] as never;
 
 beforeEach(() => {
-  localStorage.clear(); sessionStorage.clear();
+  localStorage.clear(); sessionStorage.clear(); auth.role = "owner";
   localStorage.setItem("selected-workspace-id", "workspace-1");
   vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
   quotes.mockClear();
@@ -206,6 +207,26 @@ it.each(["v2", "classic"] as const)("the %s window keeps a seller chosen by hand
   await user.click(await screen.findByRole("button", { name: design === "v2" ? "Sold by" : /Sam/ }));
   await user.click(await screen.findByRole("option", { name: /Kim/ }));
   await waitFor(() => expect(drafts().map(draft => draft.form.assignedMemberId)).toEqual(["member-2"]));
+});
+
+it.each(["owner", "member"])("makes no copy of a saved draft without a seller opened by the %s", async role => {
+  auth.role = role;
+  sale("v2", { savedDrafts: withoutSeller });
+  await filled(false);
+  await press(/saved drafts/i);
+  await press(/Continue draft/);
+  await filled(true);
+  expect(drafts()).toEqual([]);
+});
+
+it("the classic window makes no copy of a draft saved by the v2 one with a chosen seller", async () => {
+  const [row] = withoutSeller as { payload: object }[];
+  sale("classic", { savedDrafts: [{ ...row, payload: { ...row.payload, assignedMemberId: "member-1", sellerChosen: true } }] as never });
+  await filled(false);
+  await press(/saved drafts/i);
+  await press(/Continue draft/);
+  await filled(true);
+  expect(drafts()).toEqual([]);
 });
 
 it("keeps a payment day changed in a draft that was saved without one", async () => {

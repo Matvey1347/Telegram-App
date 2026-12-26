@@ -3,7 +3,7 @@ id: 9954
 title: "CI: прогоны main не забивают очередь"
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 9954
 depends: []
 links: ""

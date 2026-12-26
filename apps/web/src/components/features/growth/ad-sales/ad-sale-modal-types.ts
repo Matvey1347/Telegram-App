@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type {
+  TelegramAdPlacementPostPlan,
   TelegramAdProduct,
   TelegramAdQuotePreviewBatchResponse,
   TelegramAdQuotePreviewRequest,
@@ -61,6 +62,7 @@ export type AdSaleModalProps = {
     placements: Array<{
       channelId: string;
       productId?: string;
+      topMinutes?: number;
       inventoryOpportunityKey?: string | null;
       scheduledAt: string;
       timezone: string;
@@ -72,6 +74,7 @@ export type AdSaleModalProps = {
       manualPriceReason?: string;
       telegramPostId?: string | null;
       managedPostDraft?: PlacementManagedPostDraft | null;
+      postPlan?: TelegramAdPlacementPostPlan;
       inviteLinkUrl?: string;
     }>;
   }, workspaceId?: string) => Promise<{

@@ -12,7 +12,7 @@ import { handoffBlock } from "./coordinator-context.mjs";
 import { loadMainTasks } from "./progress.mjs";
 import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { checkPolicy, enabledProviderInstances, quotaObservationFresh } from "./limits-policy.mjs";
+import { checkPolicy, enabledProviderInstances, quotaObservationFresh, weeklyPace } from "./limits-policy.mjs";
 import { CODEX_READ_SOURCE, isProPlan } from "./codex-quota-read.mjs";
 import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
@@ -24,6 +24,9 @@ const STATE_FILE =
   join(homedir(), ".config", "nexeloq-agents", "limits.json");
 const LIMIT_PATTERN =
   /usage limit|rate limit|limit (was )?reached|out of usage|quota|overloaded|too many requests|429/i;
+// T3 refuses a model outside the provider's catalog before it creates a thread,
+// so the next candidate can start safely (9981).
+const REJECTED_MODEL = /is not advertised by provider/;
 // How long a provider is skipped after a limit error before it is tried again.
 // A failed attempt costs no tokens, so a short re-check is cheap.
 const COOLDOWN_MS = { claude: 60 * 60 * 1000, codex: 5 * 60 * 60 * 1000 };
@@ -55,13 +58,13 @@ const CODEX_FIRST_KINDS = new Set([
 const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
 const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
 
-export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, starts = [], now = new Date() }) {
+export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, pace, starts = [], now = new Date() }) {
   // Owner 2026-12-25: no Sonnet and no Fable; Claude work runs on Opus, the
   // quick tier on Haiku. docs/agents/MULTI_AGENT.md.
   let list;
   const opus = (effort) => CLAUDE("claude-opus-5-6", effort);
   if (tier === "quick")
-    list = [CODEX("low", "gpt-6.1-luna"), CLAUDE("claude-haiku-5-5", "low"), CODEX("low")];
+    list = [CODEX("low", "gpt-6-luna"), CLAUDE("claude-haiku-5-5", "low"), CODEX("low")];
   else if (tier === "critical")
     // Owner 2026-12-15: Sol is ~44% of spend; it is a last resort here.
     list = [CODEX("high"), opus("high"), CODEX("high", "gpt-6.2-sol")];
@@ -86,6 +89,11 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
       ...list.filter((c) => c.family === prefer),
       ...list.filter((c) => c.family !== prefer),
     ];
+  if (pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct)) {
+    const fallback = critical || tier === "critical" || tier === "review" || kind === "review";
+    list = fallback ? [...list.filter(c => c.family === "codex"), ...list.filter(c => c.family === "claude")]
+      : list.filter(c => c.family !== "claude");
+  }
   const age = now.getTime() - Date.parse(reading?.observedAt);
   const today = now.toISOString().slice(0, 10);
   if (trial?.enabled === true && trial.model === "gpt-6.3-astra" &&
@@ -104,6 +112,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
 
 export function plannedCandidates(opts) {
   if (!opts.plan) return routeCandidates(opts);
+  if (opts.pace && (opts.pace.usedPct > opts.pace.targetPct || opts.pace.usedPct > opts.pace.allowedPct + opts.pace.slackPct)) return [];
   return [CLAUDE("claude-haiku-5-5", "medium")];
 }
 
@@ -343,6 +352,7 @@ export function parseArgs(argv) {
       opts.plan = readFileSync(path, "utf8").trim();
       if (!opts.plan) throw new Error("--plan file is empty");
     }
+    else if (a === "--usage-base") opts.usageBase = JSON.parse(readFileSync(next(), "utf8"));
     else if (a === "--wait") opts.wait = true;
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--no-report") opts.noReport = true;
@@ -354,16 +364,18 @@ export function parseArgs(argv) {
 }
 
 // If collection fails, keep the last observations for established accounts.
-async function currentUsage(config) {
+// With `base` (one spend read per dispatcher pass) only the limits are read
+// again; the dispatcher prints the budget warnings itself.
+async function currentUsage(config, base) {
   let tasks = [];
   try {
-    tasks = loadMainTasks();
+    if (!base) tasks = loadMainTasks();
   } catch (error) {
     console.error(`tasks not read (${error.message}); budget flags skipped`);
   }
   let usage;
   try {
-    usage = await collectWithQuotaReads({ tasks, config, t3Home: T3_HOME });
+    usage = await collectWithQuotaReads({ tasks, config, t3Home: T3_HOME, base });
     saveUsageState(usage, dirname(STATE_FILE));
   } catch {
     console.error("Quota collection failed; using last saved account observations");
@@ -410,7 +422,7 @@ async function main() {
   }
   if (command === "run" && (argv.includes("--help") || argv.includes("-h"))) {
     console.log(
-      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--plan <file>] [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
+      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--plan <file>] [--worktree <ref>|--here] [--usage-base <file>] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
     );
     return;
   }
@@ -446,11 +458,16 @@ async function main() {
   const state = loadState();
   const config = readConfig(dirname(STATE_FILE));
   const instances = providerInstances(config);
-  const usage = await currentUsage(config);
+  const usage = await currentUsage(config, opts.usageBase);
   const trial = config.astraTrial;
   const trialState = readJson(TRIAL_STATE, {});
-  const routing = { ...opts, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
+  const pace = weeklyPace(config.accounts?.claude?.pace, usage.accounts?.find(a => a.id === "claude"));
+  const paceBlocked = pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct);
+  if (paceBlocked)
+    console.error(`  Claude: недельный темп ${pace.usedPct}% выше допустимых ${pace.allowedPct.toFixed(1)}% (цель ${pace.targetPct}%)`);
+  const routing = { ...opts, pace, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
+  let rejected = null;
   for (const candidate of plannedCandidates(routing)) {
     for (const instance of instances[candidate.family]) {
       if (candidate.trialInstance && candidate.trialInstance !== instance) continue;
@@ -473,9 +490,9 @@ async function main() {
       // later attempt gets its own suffix instead of failing on a duplicate.
       if (!providerInstances(config)[candidate.family].includes(instance) ||
           checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
-            usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config) : usage })) continue;
+            usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config, opts.usageBase) : usage })) continue;
       if (candidate.trialInstance) {
-        const live = await currentUsage(config);
+        const live = await currentUsage(config, opts.usageBase);
         const lock = `${TRIAL_STATE}.lock`;
         try {
           mkdirSync(dirname(TRIAL_STATE), { recursive: true });
@@ -502,6 +519,11 @@ async function main() {
         console.error(`  ${instance} is out of usage, trying the next model`);
         continue;
       }
+      if (result.error && !result.threadId && REJECTED_MODEL.test(result.error)) {
+        rejected = { provider: instance, model: candidate.model, ...result };
+        console.error(`  ${instance} does not offer ${candidate.model}, trying the next model`);
+        continue;
+      }
       if (!result.error) refreshSite();
       console.log(
         JSON.stringify(
@@ -512,6 +534,15 @@ async function main() {
       );
       process.exit(result.error ? 1 : 0);
     }
+  }
+  // A model name T3 does not know is a routing bug, not a limit: name it.
+  if (rejected) {
+    console.log(JSON.stringify(rejected, null, 2));
+    process.exit(1);
+  }
+  if (paceBlocked && !opts.critical && opts.tier !== "critical" && opts.tier !== "review" && opts.kind !== "review") {
+    console.error("Claude закрыт по недельному темпу; Codex недоступен.");
+    process.exit(76);
   }
   console.error(
     "Every provider is out of usage. Run `delegate.mjs status` for when they come back.",

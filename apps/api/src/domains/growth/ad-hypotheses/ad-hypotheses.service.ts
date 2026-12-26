@@ -13,7 +13,7 @@ import {
 } from './dto/update-ad-hypothesis.dto';
 import { AD_HYPOTHESIS_DETAIL_INCLUDE } from './ad-hypothesis-read-selects';
 import { AdHypothesisQueryDto } from './dto/ad-hypothesis-query.dto';
-import { AdSystemHypothesesService } from './ad-system-hypotheses.service';
+import { AdSystemHypothesesService, countHypothesisCampaigns } from './ad-system-hypotheses.service';
 import { buildHypothesisInviteLinkHistoryPayload } from './ad-hypothesis-invite-link-history';
 import {
   campaignSummary,
@@ -108,13 +108,26 @@ export class AdHypothesesService {
     );
   }
 
-  async getById(userId: string, hypothesisId: string, displayCurrency?: string) {
-    const workspaceId = await this.workspace(userId);
+  private async findHypothesis(workspaceId: string, hypothesisId: string) {
     const hypothesis = await this.prisma.adHypothesis.findFirst({
       where: { id: hypothesisId, workspaceId },
       include: this.includeHypothesisCampaigns(),
     });
     if (!hypothesis) throw new NotFoundException('Ad hypothesis not found');
+    return hypothesis;
+  }
+
+  /** History is what the links themselves had, so no window applies here. */
+  private async manualHistoryScope(workspaceId: string, hypothesisId: string) {
+    const row = await this.findHypothesis(workspaceId, hypothesisId);
+    return { ...row, campaigns: (row.campaigns ?? []).map(({ adCampaign }) => adCampaign) };
+  }
+
+  async getById(userId: string, hypothesisId: string, displayCurrency?: string) {
+    const workspaceId = await this.workspace(userId);
+    const [hypothesis] = await countHypothesisCampaigns(this.prisma, workspaceId, [
+      await this.findHypothesis(workspaceId, hypothesisId),
+    ]);
     const valuation = await this.systemHypothesesService.valueCampaigns(
       workspaceId,
       displayCurrency,
@@ -281,7 +294,7 @@ export class AdHypothesesService {
       (await this.systemHypothesesService.resolveInviteLinkHistoryScope(
         workspaceId,
         hypothesisId,
-      )) ?? ((await this.getById(userId, hypothesisId)) as any);
+      )) ?? (await this.manualHistoryScope(workspaceId, hypothesisId));
     const campaignIds = (hypothesis.campaigns || []).map(
       (campaign: any) => campaign.id,
     );
