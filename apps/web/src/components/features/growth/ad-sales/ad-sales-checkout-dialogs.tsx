@@ -22,6 +22,22 @@ import { AdSaleModal } from "./ad-sale-modal";
 import type { AdSaleModalDraft } from "./ad-sale-modal-draft";
 import type { AdSaleSeedSlot } from "./ad-sale-seed-slot";
 
+const ignoreMissing = (error: unknown) => {
+  if ((error as { response?: { status?: number } }).response?.status !== 404) throw error;
+};
+
+/** A draft deleted on another device cannot be updated: what is on this screen is then saved as a new one. */
+export async function saveSaleDraft(draft: Parameters<typeof telegramAdSalesApi.createDraft>[0], existingDraftId?: string) {
+  if (existingDraftId) {
+    try {
+      return await telegramAdSalesApi.updateDraft(existingDraftId, draft);
+    } catch (error) {
+      ignoreMissing(error);
+    }
+  }
+  return telegramAdSalesApi.createDraft(draft);
+}
+
 export function telegramMessageIdFromUrl(value?: string) {
   if (!value) return undefined;
   try {
@@ -109,17 +125,13 @@ export function AdSalesCheckoutDialogs({
         savedDrafts={draftsQuery.data ?? []}
         onSaveDraft={async (draft: AdSaleModalDraft, existingDraftId) => {
           const title = draft.advertiserContact.trim() || "Unfinished ad sale";
-          const saved = existingDraftId
-            ? await telegramAdSalesApi.updateDraft(existingDraftId, {
-                title,
-                payload: draft,
-              })
-            : await telegramAdSalesApi.createDraft({ title, payload: draft });
+          const saved = await saveSaleDraft({ title, payload: draft }, existingDraftId);
           await draftsQuery.refetch();
           return saved.id;
         }}
         onDeleteSavedDraft={async (draftId, workspaceId) => {
-          await telegramAdSalesApi.deleteDraft(draftId, workspaceId);
+          // Deleted on another device already: nothing is left to delete.
+          await telegramAdSalesApi.deleteDraft(draftId, workspaceId).catch(ignoreMissing);
           if (!workspaceId || localStorage.getItem("selected-workspace-id") === workspaceId) await draftsQuery.refetch();
         }}
         onLoadLeadPrice={(advertiserId, currency) =>
