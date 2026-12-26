@@ -40,10 +40,10 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
     await db?.$disconnect();
   });
 
-  /** Rewrites the allocation table in ascending amount order, as CLUSTER does in production. */
-  async function clusterByAmount() {
+  /** Rewrites the allocation table in physical amount order. */
+  async function clusterByAmount(direction: 'ASC' | 'DESC' = 'ASC') {
     await db.$executeRawUnsafe(
-      'CREATE INDEX "qa_allocation_amount" ON "TelegramAdSalePaymentAllocation" (amount)',
+      `CREATE INDEX "qa_allocation_amount" ON "TelegramAdSalePaymentAllocation" (amount ${direction})`,
     );
     try {
       await db.$executeRawUnsafe(
@@ -233,6 +233,7 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
         ).rejects.toThrow('Allocation exceeds placement agreedPrice');
       };
 
+      await clusterByAmount('DESC');
       expect(await order()).toEqual([
         '100',
         '0.000000000000000004',
@@ -304,10 +305,11 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
         ).toBeCloseTo(100, 10);
       };
 
-      const inserted = await recognize();
-      expect(inserted.order[0]).toBe('99.99999999999999');
-      expect(inserted.order.at(-1)).toBe('0.00000000000000999439');
-      expectRecognized(inserted);
+      await clusterByAmount('DESC');
+      const descending = await recognize();
+      expect(descending.order[0]).toBe('99.99999999999999');
+      expect(descending.order.at(-1)).toBe('0.00000000000000000051');
+      expectRecognized(descending);
       await clusterByAmount();
       const clustered = await recognize();
       expect(clustered.order[0]).toBe('0.00000000000000000051');
@@ -440,6 +442,7 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
     const thinFirst = await checkout([4e-19, 100]);
     const thinLast = await checkout([100, 4e-19]);
     try {
+      await clusterByAmount();
       expect(await recognize(thinFirst.workspaceId)).toEqual([
         '0.0000000000000000004',
         '99.9999999999999999996',
