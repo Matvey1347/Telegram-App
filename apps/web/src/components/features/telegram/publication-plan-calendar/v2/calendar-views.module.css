@@ -22,9 +22,9 @@
 .event[data-alert=true] { border-color:var(--color-rose-500); }
 .event[data-past=true][data-kind=CONTENT] { background:var(--surface); }
 .event[data-kind=VP],.event[data-kind=AD] {
-  --fill:28%; background:color-mix(in srgb,var(--tone) var(--fill),var(--surface)); color:var(--nx-ink);
+  --fill:38%; background:color-mix(in srgb,var(--tone) var(--fill),var(--surface)); color:var(--nx-ink);
 }
-.event[data-kind][data-past=true] { --fill:18%; }
+.event[data-kind][data-past=true] { --fill:24%; }
 .places button:disabled { opacity:.64; cursor:default; }
 @media(pointer:coarse) { .event { min-height:44px; } }
 /* A channel is a circle; only the small tiles of a group stay square. */
