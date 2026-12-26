@@ -173,6 +173,7 @@ export function useCrmThread(conversation: CrmConversationListItem) {
       try {
         if (query.hasNextPage) {
           const next = await query.fetchNextPage();
+          if (next.isError) return;
           const before = history.before;
           const crossesRemoteCursor = before !== undefined && next.data?.pages.at(-1)?.items.some(
             (message) => message.telegramMessageIdNumeric != null && message.telegramMessageIdNumeric < before,

@@ -261,6 +261,8 @@ export type CrmContactListItem = CrmContact & {
 };
 
 export type CrmContactDetail = CrmContact & {
+  /** Messages wait in Telegram's own schedule; an older API does not say. */
+  hasScheduledTelegramMessages?: boolean;
   ownerMember: CrmMemberSummary | null;
   peers: CrmPeerSummary[];
   conversationAccounts: CrmAccountSummary[];

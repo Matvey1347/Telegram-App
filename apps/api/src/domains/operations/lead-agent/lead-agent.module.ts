@@ -7,6 +7,8 @@ import { DashboardModule } from '../dashboard/dashboard.module';
 import { LeadAgentChatController } from './lead-agent-chat.controller';
 import { LeadAgentChatService } from './lead-agent-chat.service';
 import { LeadAgentDataService } from './lead-agent-data.service';
+import { LeadAgentPlanController } from './lead-agent-plan.controller';
+import { LeadAgentPlanService } from './lead-agent-plan.service';
 import { LEAD_AGENT } from './lead-agent-snapshot';
 import { LeadAgentWorker } from './lead-agent.worker';
 
@@ -17,8 +19,13 @@ import { LeadAgentWorker } from './lead-agent.worker';
     DashboardModule,
     TelegramContentAgentModule,
   ],
-  controllers: [LeadAgentChatController],
-  providers: [LeadAgentDataService, LeadAgentChatService, LeadAgentWorker],
+  controllers: [LeadAgentChatController, LeadAgentPlanController],
+  providers: [
+    LeadAgentDataService,
+    LeadAgentChatService,
+    LeadAgentPlanService,
+    LeadAgentWorker,
+  ],
 })
 export class LeadAgentModule implements OnModuleInit {
   constructor(private readonly registry: AgentRegistry) {}
@@ -28,7 +35,7 @@ export class LeadAgentModule implements OnModuleInit {
       key: LEAD_AGENT,
       name: 'Главный агент',
       description:
-        'Каждый день проверяет каналы, деньги, рекламу, клиентов, расходы на AI и других агентов. Раз в неделю присылает выводы, решения и теории для проверки, а о проблеме пишет сразу.',
+        'Каждый день проверяет каналы, деньги, рекламу, клиентов, расходы на AI и других агентов. Раз в неделю присылает выводы и план, а о проблеме пишет сразу. Сам ничего не запускает: решаете вы.',
       category: 'AGENT_LEAD',
       intervalMs: 86_400_000,
       worker: LeadAgentWorker,

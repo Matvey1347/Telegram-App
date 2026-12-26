@@ -274,6 +274,7 @@ export function mapCrmContactDetail(
   paymentSummary: PaymentSummaryRow[],
   dealCount: number,
   unreadCount: number,
+  hasScheduledTelegramMessages: boolean,
 ): CrmContactDetail {
   const accounts = new Map(
     row.crmConversations.map((conversation) => [
@@ -283,6 +284,7 @@ export function mapCrmContactDetail(
   );
   return {
     ...mapCrmContact(row),
+    hasScheduledTelegramMessages,
     ownerMember: mapCrmMemberSummary(row.ownerMember),
     unreadCount,
     peers: row.crmPeers.map(mapCrmPeerSummary),
