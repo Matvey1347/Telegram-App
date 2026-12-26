@@ -47,7 +47,7 @@ import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
 import {
   currentAdSalesProduct,
-  soldAdSalesProduct,
+  soldAdSalesTerms,
 } from './telegram-ad-sales-format-aliases';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
 import { CreateTelegramAdSaleCheckoutDto } from './dto';
@@ -472,7 +472,7 @@ export class TelegramAdSalesCheckoutService {
           'Selected network does not contain chosen channel',
         );
       }
-      return soldAdSalesProduct(product, placement.topDurationMinutes);
+      return product;
     });
 
     const agreedPrices = checkoutAgreedPrices(dto);
@@ -606,6 +606,7 @@ export class TelegramAdSalesCheckoutService {
           const createdPlacements: CreatedPlacement[] = [];
           for (const [inputIndex, input] of dto.placements.entries()) {
             const product = soldProducts[inputIndex];
+            const terms = soldAdSalesTerms(product, input);
             const scheduledAt = new Date(input.scheduledAt);
             const linkedPublishedAt = input.telegramPostId
               ? (postById.get(input.telegramPostId)?.postDate ?? null)
@@ -614,8 +615,8 @@ export class TelegramAdSalesCheckoutService {
               ? calculateAdPlacementDeleteAt({
                   scheduledAt,
                   publishedAt: linkedPublishedAt,
-                  deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
-                  isPermanentSnapshot: product?.isPermanent ?? false,
+                  deleteAfterHoursSnapshot: terms.deleteAfterHoursSnapshot,
+                  isPermanentSnapshot: terms.isPermanentSnapshot,
                 })
               : null;
             const placement = await tx.telegramAdSalePlacement.create({
@@ -646,10 +647,7 @@ export class TelegramAdSalesCheckoutService {
                   decimal(0),
                 agreedPrice: decimal(agreedPrices[inputIndex]),
                 currency: input.currency,
-                topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
-                feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
-                deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
-                isPermanentSnapshot: product?.isPermanent ?? false,
+                ...terms,
                 manualPriceReason: input.manualPriceReason?.trim() || null,
                 telegramPostId: input.telegramPostId ?? null,
                 postPlan: input.telegramPostId ? null : input.postPlan ?? null,

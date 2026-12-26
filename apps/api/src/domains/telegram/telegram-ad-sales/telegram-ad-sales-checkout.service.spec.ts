@@ -992,32 +992,45 @@ describe('TelegramAdSalesCheckoutService', () => {
     },
   );
 
-  it('refuses two hours on top for another format before anything is saved', async () => {
-    const { service, prisma } = setup();
-    prisma.telegramAdProduct.findMany.mockResolvedValue([
-      { ...product48, name: '1/72' },
-    ]);
+  it('sells a feed the channel has no format for, at the price written by hand', async () => {
+    const { service, tx } = setup();
     const dto = checkoutDto();
     Object.assign(dto.placements[0], {
-      telegramAdProductId: product48.id,
-      topDurationMinutes: 120,
+      telegramAdProductId: null,
+      feedDurationHours: 72,
+      topDurationMinutes: 180,
     });
 
-    await expect(service.create('user-1', dto)).rejects.toThrow(
-      BadRequestException,
-    );
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    await service.create('user-1', dto);
+
+    const [{ data }] = tx.telegramAdSalePlacement.create.mock.calls[0] as [
+      { data: Record<string, unknown> },
+    ];
+    expect(data).toMatchObject({
+      telegramAdProductId: null,
+      topDurationMinutesSnapshot: 180,
+      feedDurationHoursSnapshot: 72,
+      deleteAfterHoursSnapshot: 72,
+      isPermanentSnapshot: false,
+    });
   });
 
   it.each([
-    [120, 0],
-    [60, 0],
-    [180, 1],
-    ['120', 1],
-  ])('accepts only known times on top (%s)', (topDurationMinutes, errors) => {
+    [{ topDurationMinutes: 120 }, 0],
+    [{ topDurationMinutes: 180 }, 0],
+    [{ topDurationMinutes: 45 }, 0],
+    [{ topDurationMinutes: 0 }, 1],
+    [{ topDurationMinutes: 1441 }, 1],
+    [{ topDurationMinutes: 90.5 }, 1],
+    [{ topDurationMinutes: '120' }, 1],
+    [{ feedDurationHours: 72 }, 0],
+    [{ feedDurationHours: 36 }, 1],
+    [{ isPermanent: true }, 0],
+    [{ isPermanent: 'yes' }, 1],
+  ])('validates the chosen format %j', (choice, errors) => {
     const dto = plainToInstance(CreateTelegramAdSaleCheckoutDto, {
       ...checkoutDto(),
-      placements: [{ ...checkoutDto().placements[0], topDurationMinutes }],
+      placements: [{ ...checkoutDto().placements[0], ...choice }],
     });
 
     expect(validateSync(dto)).toHaveLength(errors);

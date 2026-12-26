@@ -33,7 +33,7 @@ import {
 } from 'class-validator';
 import { normalizeCurrency } from './telegram-ad-sales-dto-currency';
 import { FitsMoneyColumn } from './telegram-ad-sales-dto-money';
-import { AD_PLACEMENT_TOP_MINUTES } from './telegram-ad-sales-format-aliases';
+import { AD_FEED_HOURS, AD_MAX_TOP_MINUTES } from '@telegram-system/shared';
 import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-formatted-html';
 
 export class CreateTelegramAdSaleDto {
@@ -131,9 +131,11 @@ export class CreateTelegramAdSalePlacementDto {
   @IsString() telegramChannelId!: string;
   @IsOptional() @IsString() telegramChannelNetworkId?: string | null;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
-  @IsOptional() @IsIn(AD_PLACEMENT_TOP_MINUTES) topDurationMinutes?:
+  @IsOptional() @IsInt() @Min(1) @Max(AD_MAX_TOP_MINUTES) topDurationMinutes?:
     | number
     | null;
+  @IsOptional() @IsIn(AD_FEED_HOURS) feedDurationHours?: number | null;
+  @IsOptional() @IsBoolean() isPermanent?: boolean | null;
   @IsOptional() @IsString() inventoryOpportunityKey?: string | null;
   @IsOptional() @IsString() pricingSnapshotId?: string | null;
   @IsDateString() scheduledAt!: string;
@@ -174,6 +176,11 @@ export class UpdateTelegramAdSalePlacementDto {
   @IsIn([TelegramAdPlacementStatus.MISSED])
   status?: TelegramAdPlacementStatus;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(AD_MAX_TOP_MINUTES) topDurationMinutes?:
+    | number
+    | null;
+  @IsOptional() @IsIn(AD_FEED_HOURS) feedDurationHours?: number | null;
+  @IsOptional() @IsBoolean() isPermanent?: boolean | null;
   @IsOptional() @IsDateString() scheduledAt?: string;
   @IsOptional() @IsString() timezone?: string;
   @IsOptional()
@@ -356,6 +363,11 @@ export class TelegramAdSaleEditWorkflowPlacementDto {
   currency!: string;
   @IsOptional() @IsString() manualPriceReason?: string | null;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(AD_MAX_TOP_MINUTES) topDurationMinutes?:
+    | number
+    | null;
+  @IsOptional() @IsIn(AD_FEED_HOURS) feedDurationHours?: number | null;
+  @IsOptional() @IsBoolean() isPermanent?: boolean | null;
   @IsOptional() @IsString() managedPostId?: string | null;
   @IsOptional()
   @ValidateNested()

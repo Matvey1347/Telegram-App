@@ -377,6 +377,11 @@ export class MovePostChannelDto {
   @IsString() targetTelegramChannelId!: string;
 }
 
+export class SlotDraftsQueryDto {
+  @IsDateString()
+  at!: string;
+}
+
 export class ManagedPostsCalendarQueryDto {
   @IsDateString()
   from!: string;

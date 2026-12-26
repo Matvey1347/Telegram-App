@@ -1,16 +1,14 @@
-import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { LONG_TOP_AD_FORMAT } from '@telegram-system/shared';
+import {
+  AD_DEFAULT_TOP_MINUTES,
+  PERMANENT_AD_FORMAT_NAME,
+  type AdFormatChoice,
+} from '@telegram-system/shared';
 
-/** An ad always stays on top for one hour (owner's rule, 2026-12-24). */
-export const AD_SALES_TOP_DURATION_MINUTES = 60;
+/** A channel's format keeps an ad on top for one hour (owner's rule, 2026-12-24). */
+export const AD_SALES_TOP_DURATION_MINUTES = AD_DEFAULT_TOP_MINUTES;
 
-export const AD_PLACEMENT_TOP_MINUTES: number[] = [
-  AD_SALES_TOP_DURATION_MINUTES,
-  LONG_TOP_AD_FORMAT.topDurationMinutes,
-];
-
-export const PERMANENT_AD_SALES_FORMAT = 'No auto-delete';
+export const PERMANENT_AD_SALES_FORMAT = PERMANENT_AD_FORMAT_NAME;
 
 /**
  * Names used before the one-hour rule. An API instance that is still running
@@ -45,25 +43,41 @@ export function currentAdSalesProduct<
 }
 
 /**
- * The format one placement is sold in. A channel offers one hour on top; a
- * second hour is an explicit choice for that sale and changes nothing else.
+ * The terms one placement is sold on. The feed and the removal time are the
+ * channel format's own; the sale names them only where the channel has no such
+ * format, and then nothing is added to the price list. The time on top is the
+ * format's (one hour) unless the sale names another.
  */
-export function soldAdSalesProduct<
-  T extends { name: string; topDurationMinutes: number | null },
->(product: T | null | undefined, topDurationMinutes?: number | null) {
-  if (
-    topDurationMinutes == null ||
-    product?.topDurationMinutes === topDurationMinutes
-  )
-    return product;
-  if (
-    product?.name.trim() !== LONG_TOP_AD_FORMAT.baseName ||
-    topDurationMinutes !== LONG_TOP_AD_FORMAT.topDurationMinutes
-  )
-    throw new BadRequestException(
-      'This format is not sold with that time on top',
-    );
-  return { ...product, topDurationMinutes };
+export function soldAdSalesTerms(
+  product:
+    | {
+        topDurationMinutes: number | null;
+        feedDurationHours: number | null;
+        deleteAfterHours: number | null;
+        isPermanent: boolean;
+      }
+    | null
+    | undefined,
+  choice: AdFormatChoice,
+) {
+  if (product)
+    return {
+      topDurationMinutesSnapshot:
+        choice.topDurationMinutes ?? product.topDurationMinutes,
+      feedDurationHoursSnapshot: product.feedDurationHours,
+      deleteAfterHoursSnapshot: product.deleteAfterHours,
+      isPermanentSnapshot: product.isPermanent,
+    };
+  const isPermanent = choice.isPermanent === true;
+  const feed = isPermanent ? null : (choice.feedDurationHours ?? null);
+  return {
+    topDurationMinutesSnapshot:
+      choice.topDurationMinutes ??
+      (isPermanent || feed != null ? AD_SALES_TOP_DURATION_MINUTES : null),
+    feedDurationHoursSnapshot: feed,
+    deleteAfterHoursSnapshot: feed,
+    isPermanentSnapshot: isPermanent,
+  };
 }
 
 /**

@@ -3,7 +3,7 @@ import {
   currentAdSalesProductKeys,
   currentAdSalesProductName,
   soldAdSalesFormatName,
-  soldAdSalesProduct,
+  soldAdSalesTerms,
 } from './telegram-ad-sales-format-aliases';
 
 describe('ad sales format aliases', () => {
@@ -71,32 +71,62 @@ describe('ad sales format aliases', () => {
     },
   );
 
-  it('sells 1/48 with a second hour on top only when it is chosen', () => {
-    const product = {
-      name: '1/48',
-      topDurationMinutes: 60,
-      deleteAfterHours: 48,
-      defaultFixedPrice: '500',
-    };
-    expect(soldAdSalesProduct(product)).toBe(product);
-    expect(soldAdSalesProduct(product, 60)).toBe(product);
-    expect(soldAdSalesProduct(product, 120)).toEqual({
-      ...product,
-      topDurationMinutes: 120,
-    });
+  const format48 = {
+    topDurationMinutes: 60,
+    feedDurationHours: 48,
+    deleteAfterHours: 48,
+    isPermanent: false,
+  };
+  const sold = (
+    top: number | null,
+    feed: number | null,
+    permanent = false,
+  ) => ({
+    topDurationMinutesSnapshot: top,
+    feedDurationHoursSnapshot: feed,
+    deleteAfterHoursSnapshot: feed,
+    isPermanentSnapshot: permanent,
   });
 
-  it.each(['1/24', '1/72', 'Weekend', null])(
-    'refuses a second hour for %s',
-    (name) => {
-      expect(() =>
-        soldAdSalesProduct(
-          name === null ? null : { name, topDurationMinutes: 60 },
-          120,
-        ),
-      ).toThrow('not sold with that time on top');
+  it.each([
+    [{}, 60],
+    [{ topDurationMinutes: 60 }, 60],
+    [{ topDurationMinutes: 120 }, 120],
+    [{ topDurationMinutes: 180 }, 180],
+    [{ topDurationMinutes: 45 }, 45],
+    // The feed is the format's own: a sale cannot rename it.
+    [
+      { topDurationMinutes: 120, feedDurationHours: 24, isPermanent: true },
+      120,
+    ],
+  ])(
+    "sells a channel's 1/48 asked with %j as %s minutes on top",
+    (choice, top) => {
+      expect(soldAdSalesTerms(format48, choice)).toEqual(sold(top, 48));
     },
   );
+
+  it('keeps the time on top of a custom format unless the sale names another', () => {
+    const weekend = { ...format48, topDurationMinutes: 120 };
+    expect(soldAdSalesTerms(weekend, {})).toEqual(sold(120, 48));
+    expect(soldAdSalesTerms(weekend, { topDurationMinutes: 60 })).toEqual(
+      sold(60, 48),
+    );
+  });
+
+  it.each([
+    [{ feedDurationHours: 48 }, sold(60, 48)],
+    [{ feedDurationHours: 24, topDurationMinutes: 180 }, sold(180, 24)],
+    [{ isPermanent: true }, sold(60, null, true)],
+    [
+      { isPermanent: true, feedDurationHours: 48, topDurationMinutes: 120 },
+      sold(120, null, true),
+    ],
+    [{ topDurationMinutes: 120 }, sold(120, null)],
+    [{}, sold(null, null)],
+  ])('sells in a channel without such a format: %j', (choice, expected) => {
+    expect(soldAdSalesTerms(null, choice)).toEqual(expected);
+  });
 
   it('does not touch a partial update without a name', () => {
     const patch = { topDurationMinutes: 90 };
