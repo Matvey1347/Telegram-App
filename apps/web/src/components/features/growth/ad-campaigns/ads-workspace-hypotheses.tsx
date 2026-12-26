@@ -21,6 +21,8 @@ import { NativeMoney } from "@/components/ui/native-money";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { adHypothesisKeys } from "@/lib/query-keys";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
+import { useI18n } from "@/providers/i18n-provider";
+import type { TranslationKey } from "@/i18n/catalog";
 import {
   formatMetric,
   campaignPendingCount,
@@ -61,7 +63,8 @@ function MemberChip({
 }: {
   member: NonNullable<AdCampaign["assignedMember"]>;
 }) {
-  const label = member.user?.name || "Member";
+  const { t } = useI18n();
+  const label = member.user?.name || t("ads.workspace.memberFallback");
   const avatarImageUrl =
     member.avatarPresentation?.type === "image"
       ? member.avatarPresentation.url
@@ -73,7 +76,7 @@ function MemberChip({
   return (
     <a
       href="/workspace-members"
-      title={`Assigned member: ${label}\nClick to open workspace members.\nCtrl/Cmd + click opens it in a new tab.`}
+      title={t("ads.workspace.assignedMemberTitle", { name: label })}
       className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/70 px-2 py-1 text-xs text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
     >
       {avatarImageUrl ? (
@@ -106,18 +109,18 @@ function kpiStatusClass(status?: AdCampaignKpiStatus | null) {
   return "border-slate-700 bg-slate-950/30 text-slate-300";
 }
 
-function kpiStatusLabel(status?: AdCampaignKpiStatus | null) {
-  if (status === "good") return "KPI hit";
-  if (status === "acceptable") return "KPI ok";
-  if (status === "bad") return "KPI missed";
-  return "KPI unknown";
+function kpiStatusLabel(status?: AdCampaignKpiStatus | null): TranslationKey {
+  if (status === "good") return "ads.kpi_hit";
+  if (status === "acceptable") return "ads.kpi_ok";
+  if (status === "bad") return "ads.kpi_missed";
+  return "ads.kpi_unknown";
 }
 
-function kpiStatusTitle(status?: AdCampaignKpiStatus | null) {
-  if (status === "good") return "CPA is inside target KPI range.";
-  if (status === "acceptable") return "CPA is inside acceptable KPI range.";
-  if (status === "bad") return "CPA is inside stop KPI range.";
-  return "KPI range or enough CPA data is missing.";
+function kpiStatusTitle(status?: AdCampaignKpiStatus | null): TranslationKey {
+  if (status === "good") return "ads.cpa_is_inside_target_kpi_range";
+  if (status === "acceptable") return "ads.cpa_is_inside_acceptable_kpi_range";
+  if (status === "bad") return "ads.cpa_is_inside_stop_kpi_range";
+  return "ads.kpi_range_or_enough_cpa_data_is_missing";
 }
 
 function KpiStatusBadge({
@@ -129,14 +132,15 @@ function KpiStatusBadge({
   onMouseEnter?: MouseEventHandler<HTMLSpanElement>;
   onMouseLeave?: MouseEventHandler<HTMLSpanElement>;
 }) {
+  const { t } = useI18n();
   return (
     <span
       className={`inline-flex rounded border px-2 py-0.5 text-xs ${kpiStatusClass(status)} ${status && status !== "unknown" && onMouseEnter ? "cursor-help" : ""}`}
-      title={kpiStatusTitle(status)}
+      title={t(kpiStatusTitle(status))}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
-      {kpiStatusLabel(status)}
+      {t(kpiStatusLabel(status))}
     </span>
   );
 }
@@ -164,24 +168,25 @@ export function HypothesesSection({
     excludeFromAnalytics: boolean,
   ) => void;
 }) {
+  const { t } = useI18n();
   return (
     <>
       {loading ? <LoadingState /> : null}
       {error ? (
-        <ErrorState text="Failed to load hypotheses." />
+        <ErrorState text={t("ads.workspace.hypothesesLoadError")} />
       ) : null}
       {!loading && !error && !hypotheses.length ? (
-        <EmptyState text="No hypotheses yet." />
+        <EmptyState text={t("ads.workspace.noHypotheses")} />
       ) : null}
       {hypotheses.length ? (
         <div className="table-scroll mb-5 w-full rounded-lg border border-neutral-800">
           <table className="w-full min-w-[880px] table-fixed text-left text-sm">
             <thead className="bg-slate-950 text-xs uppercase text-neutral-400">
               <tr>
-                <th className="w-[52%] px-4 py-3 font-medium">Hypothesis</th>
-                <th className="w-[38%] px-4 py-3 font-medium">Performance</th>
+                <th className="w-[52%] px-4 py-3 font-medium">{t("ads.workspace.hypothesisLabel")}</th>
+                <th className="w-[38%] px-4 py-3 font-medium">{t("ads.performance")}</th>
                 <th className="w-[10%] px-4 py-3 text-right font-medium">
-                  Actions
+                  {t("ads.actions")}
                 </th>
               </tr>
             </thead>
@@ -202,7 +207,7 @@ export function HypothesesSection({
                           <div className="mt-1 flex flex-wrap items-center gap-2">
                             {hypothesis.isSystem ? (
                               <span className="rounded-full border border-cyan-700/80 bg-cyan-950/40 px-2 py-0.5 text-xs font-medium text-cyan-200">
-                                System
+                                {t("ads.workspace.systemTag")}
                               </span>
                             ) : null}
                             {hypothesis.assignedMember ? (
@@ -216,7 +221,7 @@ export function HypothesesSection({
                             ) : null}
                             {hypothesis.isSystem ? (
                               <span className="inline-flex items-center rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300">
-                                Campaigns{" "}
+                                {t("ads.workspace.campaignsLabel")}{" "}
                                 {formatMetric(
                                   hypothesis.summary?.campaignsCount ??
                                     hypothesis.campaignsCount,
@@ -228,7 +233,7 @@ export function HypothesesSection({
                                 onClick={() => onOpenCampaigns(hypothesis)}
                                 className="inline-flex items-center rounded-full border border-blue-700 px-2 py-0.5 text-xs text-blue-200 transition-colors hover:border-blue-500 hover:text-white"
                               >
-                                Campaigns{" "}
+                                {t("ads.workspace.campaignsLabel")} {" "}
                                 {formatMetric(
                                   hypothesis.summary?.campaignsCount ??
                                     hypothesis.campaignsCount,
@@ -257,7 +262,7 @@ export function HypothesesSection({
                       <div className="grid grid-cols-[minmax(90px,1fr)_minmax(80px,0.75fr)_minmax(80px,0.85fr)] gap-3">
                         <div>
                           <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">
-                            Spend
+                            {t("ads.spend")}
                           </p>
                           {hypothesis.summary?.displaySpendByCurrency
                             ? hypothesis.summary.displaySpendByCurrency.map((money) => (
@@ -280,7 +285,7 @@ export function HypothesesSection({
                         </div>
                         <div>
                           <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">
-                            Attributed
+                            {t("ads.attributed")}
                           </p>
                           <p
                             className={`font-semibold leading-snug ${kpiMetricTextClass(hypothesis.summary?.kpiStatus)}`}
@@ -291,7 +296,7 @@ export function HypothesesSection({
                           </p>
                           <div className="mt-1 space-y-0.5 text-xs leading-snug text-slate-500">
                             <p>
-                              Joined{" "}
+                              {t("ads.joined")}{" "}
                               {formatMetric(
                                 hypothesis.summary?.totalJoinedSubscribers,
                               )}
@@ -300,7 +305,7 @@ export function HypothesesSection({
                               hypothesis.summary?.totalPendingSubscribers ?? 0,
                             ) > 0 ? (
                               <p>
-                                Pending{" "}
+                                {t("ads.pending")}{" "}
                                 {formatMetric(
                                   hypothesis.summary?.totalPendingSubscribers,
                                 )}
@@ -361,6 +366,7 @@ export function HypothesisCampaignsModal({
   rates: ExchangeRate[] | undefined;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const displayCurrency = useFinanceValuationCurrency();
   const detailQuery = useQuery({
     queryKey: adHypothesisKeys.detail(hypothesis?.id, displayCurrency),
@@ -372,14 +378,12 @@ export function HypothesisCampaignsModal({
     <Modal
       open={Boolean(hypothesis)}
       onClose={onClose}
-      title={
-        hypothesis ? `${hypothesis.name} campaigns` : "Hypothesis campaigns"
-      }
+      title={hypothesis ? t("ads.workspace.hypothesisCampaignsTitleForName", { name: hypothesis.name }) : t("ads.workspace.hypothesisCampaignsTitle")}
       size="xl"
     >
       {detailQuery.isLoading ? <LoadingState /> : null}
       {detailQuery.error ? (
-        <ErrorState text="Failed to load hypothesis campaigns." onRetry={() => void detailQuery.refetch()} />
+        <ErrorState text={t("ads.workspace.hypothesisCampaignsLoadError")} onRetry={() => void detailQuery.refetch()} />
       ) : null}
       {detailQuery.data?.campaigns?.length ? (
         <AdCampaignsTable
@@ -393,10 +397,15 @@ export function HypothesisCampaignsModal({
       {!detailQuery.isLoading &&
       !detailQuery.error &&
       !detailQuery.data?.campaigns?.length ? (
-        <EmptyState text="No campaigns in this hypothesis." />
+        <HypothesisCampaignsEmptyState />
       ) : null}
     </Modal>
   );
+}
+
+export function HypothesisCampaignsEmptyState() {
+  const { t } = useI18n();
+  return <EmptyState text={t("ads.workspace.noCampaignsInHypothesis")} />;
 }
 
 export function HypothesisInviteLinkHistoryModal({
@@ -406,6 +415,7 @@ export function HypothesisInviteLinkHistoryModal({
   hypothesis: AdHypothesis | null;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const [previewLink, setPreviewLink] = useState<TelegramInviteLink | null>(
     null,
   );
@@ -420,29 +430,31 @@ export function HypothesisInviteLinkHistoryModal({
     <Modal
       open={Boolean(hypothesis)}
       onClose={onClose}
-      title={hypothesis ? `${hypothesis.name} trend` : "Hypothesis trend"}
+      title={hypothesis ? t("ads.workspace.hypothesisTrendTitleForName", { name: hypothesis.name }) : t("ads.workspace.hypothesisTrendTitle")}
       size="xl"
     >
       {historyQuery.isLoading ? <LoadingState /> : null}
       {historyQuery.error ? (
-        <ErrorState text="Failed to load hypothesis trend." onRetry={() => void historyQuery.refetch()} />
+        <ErrorState text={t("ads.workspace.hypothesisTrendLoadError")} onRetry={() => void historyQuery.refetch()} />
       ) : null}
       {history ? (
         <div className="space-y-4">
           <InviteLinkHistoryPanel
-            title="Hypothesis invite-link trend"
-            subtitle="Aggregate joined and pending requests across all linked campaigns after each sync."
+            title={t("ads.workspace.hypothesisInviteLinkTrendTitle")}
+            subtitle={t("ads.workspace.hypothesisInviteLinkTrendDescription")}
             points={history.points}
             summary={history.summary}
           />
           <div className="rounded-lg border border-slate-800 bg-slate-900/20 p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-300">
-                Invite links breakdown
+                {t("ads.workspace.inviteLinksBreakdown")}
               </h3>
               <span className="text-xs text-slate-500">
-                {formatMetric(history.summary.campaignsCount)} campaigns ·{" "}
-                {formatMetric(history.summary.inviteLinksCount)} links
+                {t("ads.workspace.campaignsAndLinksCount", {
+                  campaigns: formatMetric(history.summary.campaignsCount),
+                  links: formatMetric(history.summary.inviteLinksCount),
+                })}
               </span>
             </div>
             <div className="space-y-2">
@@ -459,17 +471,22 @@ export function HypothesisInviteLinkHistoryModal({
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                       <p>
-                        current {formatMetric(link.summary.currentJoinedCount)}{" "}
-                        / peak {formatMetric(link.summary.peakJoinedCount)}
+                        {t("ads.workspace.currentAndPeakJoined", {
+                          current: formatMetric(link.summary.currentJoinedCount),
+                          peak: formatMetric(link.summary.peakJoinedCount),
+                        })}
                       </p>
                       <p>
-                        pending{" "}
-                        {formatMetric(link.summary.currentRequestedCount)}
+                        {t("ads.workspace.pendingCount", {
+                          count: formatMetric(link.summary.currentRequestedCount),
+                        })}
                       </p>
                     </div>
                   </div>
                   <span className="rounded-full border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-200">
-                    drop {formatMetric(link.summary.drawdownPercent, 1)}%
+                    {t("ads.workspace.dropPercent", {
+                      percent: formatMetric(link.summary.drawdownPercent, 1),
+                    })}
                   </span>
                 </button>
               ))}
@@ -498,6 +515,7 @@ export function CampaignSelectRow({
   moneySettings: CampaignMoneySettings;
   onToggle: () => void;
 }) {
+  const { t } = useI18n();
   const joined = campaign.analytics?.joinedCount ?? campaign.joinedCount ?? 0;
   const pending = campaignPendingCount(campaign);
   const attributed = campaignAttributedCount(campaign);
@@ -530,9 +548,9 @@ export function CampaignSelectRow({
             : <NativeMoney amount={campaign.price ?? campaign.costAmount} currency={campaign.currency} displayMode={moneySettings.currencyDisplayMode} />}
         </div>
         <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-400">
-          <span>Attributed {formatMetric(attributed)}</span>
-          <span>Joined {formatMetric(joined)}</span>
-          {pending > 0 ? <span>Pending {formatMetric(pending)}</span> : null}
+          <span>{t("ads.workspace.attributedCount", { count: formatMetric(attributed) })}</span>
+          <span>{t("ads.workspace.joinedCount", { count: formatMetric(joined) })}</span>
+          {pending > 0 ? <span>{t("ads.workspace.pendingCount", { count: formatMetric(pending) })}</span> : null}
         </div>
       </div>
     </label>
