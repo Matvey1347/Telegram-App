@@ -555,6 +555,25 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     );
   });
 
+  it.each(['FLOOD_WAIT_30', 'INVITE_READ_TIMEOUT'])(
+    'keeps links but skips membership when the other administrator reports %s',
+    async (warning) => {
+      const { access, mtproto, service, catalog } = setup([channel('a')], []);
+      access.sourcesForChannel.mockResolvedValue([{
+        sourceId: 'account-2', role: 'ADMIN', sourceType: 'MTPROTO',
+        permissions: { canManageInviteLinks: true },
+      }]);
+      mtproto.getAllChannelInviteLinks
+        .mockRejectedValueOnce(new Error('CHANNEL_PRIVATE'))
+        .mockResolvedValueOnce({ ...remote([['seen']], 'PARTIAL_ADMINS'), warnings: [warning] });
+
+      await service.syncWorkspace('workspace-1').catch(() => undefined);
+
+      expect(catalog.map(({ url }) => url)).toEqual(['https://t.me/+seen']);
+      expect(mtproto.getChannelInviteMembershipEvents).not.toHaveBeenCalled();
+    },
+  );
+
   it('reads at most one batch and continues the pass after a pause, so every channel is read once', async () => {
     let now = Date.now();
     const budget = new InviteLinkDiscoveryBudget(

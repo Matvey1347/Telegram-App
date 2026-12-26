@@ -71,9 +71,9 @@ export async function addLinksOfOtherAdmins(
       recordFloodWait(accountId: string, ...signals: unknown[]): unknown;
     };
   },
-): Promise<ConnectedAccount | null> {
+): Promise<{ answered: ConnectedAccount | null; reader: ConnectedAccount | null }> {
   const { remote } = input;
-  if (remote.scope === 'ALL_ADMINS') return null;
+  if (remote.scope === 'ALL_ADMINS') return { answered: null, reader: null };
   const others = (
     await deps.sources.sourcesForChannel(input.workspaceId, input.channelId)
   )
@@ -85,6 +85,7 @@ export async function addLinksOfOtherAdmins(
     )
     .sort((a, b) => Number(b.role === 'OWNER') - Number(a.role === 'OWNER'));
   let answered: ConnectedAccount | null = null;
+  let reader: ConnectedAccount | null = null;
   for (const source of others) {
     if (input.budget?.deferred(source.sourceId)) continue;
     try {
@@ -102,6 +103,7 @@ export async function addLinksOfOtherAdmins(
       });
       answered = account;
       input.budget?.recordFloodWait(source.sourceId, ...read.warnings);
+      if (!inviteReadStopped(read.warnings)) reader = account;
       if (read.warnings.length)
         remote.warnings.push(
           'Another connected administrator was read only in part.',
@@ -129,5 +131,5 @@ export async function addLinksOfOtherAdmins(
       );
     }
   }
-  return answered;
+  return { answered, reader };
 }

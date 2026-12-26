@@ -312,7 +312,7 @@ export class TelegramChannelHistoricalSyncService {
         : null;
     const ownRead = new Map(remote?.links.map((link) => [link.url, link]));
     if (dto.syncInviteLinks && remote) {
-      const answered = await addLinksOfOtherAdmins(
+      const { answered } = await addLinksOfOtherAdmins(
         { sources: this.sourceAccessService, access: this.telegramChannelAccessService, telegram: this.mtprotoClient },
         { workspaceId, channelId, accountId: account.id, channel: channelReference,
           createdFrom: channel.inviteLinksSyncFrom ?? null, remote },

@@ -64,7 +64,7 @@ describe('invite links of every connected administrator', () => {
     const result = remote([link('a', 9)]);
     await expect(
       addLinksOfOtherAdmins(deps, { ...input, remote: result }),
-    ).resolves.toEqual({ id: 'third' });
+    ).resolves.toEqual({ answered: { id: 'third' }, reader: { id: 'third' } });
     expect(result.links.map(({ url }) => url)).toEqual(['a', 'b', 'c']);
     expect(result.links[0].requested).toBe(9);
     expect(result.scope).toBe('PARTIAL_ADMINS');

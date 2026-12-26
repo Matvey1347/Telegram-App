@@ -15,7 +15,7 @@ import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtp
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
 import { TelegramInviteAttributionService } from '../telegram-channels/telegram-invite-attribution.service';
 import { remoteInviteLinkPayload } from '../telegram-channels/telegram-invite-remote-payload';
-import { addLinksOfOtherAdmins } from '../telegram-channels/telegram-invite-read-union';
+import { addLinksOfOtherAdmins, inviteReadStopped } from '../telegram-channels/telegram-invite-read-union';
 import { TelegramInviteMembershipService } from '../telegram-channels/telegram-invite-membership.service';
 
 type InviteAttributionMaps = ReturnType<
@@ -180,7 +180,7 @@ export class TelegramInviteLinksAutoSyncService {
               createdFrom: channel.inviteLinksSyncFrom,
               sharedInviteRead: true,
             });
-            limited = this.budget.recordFloodWait(accountId, ...remote.warnings);
+            limited = this.budget.recordFloodWait(accountId, ...remote.warnings) || inviteReadStopped(remote.warnings);
             if (!limited) reader = account;
           } catch (error) {
             this.budget.recordFloodWait(accountId, error);
@@ -204,7 +204,7 @@ export class TelegramInviteLinksAutoSyncService {
             budget: this.budget,
           },
         );
-        if (failure && !other) throw failure;
+        if (failure && !other.answered) throw failure;
         counts.imported += await this.insertMissing(
           workspaceId,
           channel.id,
@@ -212,7 +212,7 @@ export class TelegramInviteLinksAutoSyncService {
           () =>
             (maps ??= this.attribution.buildInviteAttributionMaps(workspaceId)),
         );
-        reader ??= other;
+        reader ??= other.reader;
         if (!reader) {
           // Cut short by a rate limit: links found are kept, the rest waits.
           counts.deferred += 1;
