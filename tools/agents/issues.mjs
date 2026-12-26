@@ -1,0 +1,181 @@
+#!/usr/bin/env node
+// Development-only commands for the Issue queue, no model calls.
+//   labels              create or update the labels
+//   status <n> <status> set the status label (executors use this)
+//   close <n>           write the cost and close a checked Issue
+//   sync                deploy statuses, costs, archive and the report Issue
+// Add --dry-run to print the writes instead of sending them.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { STATUSES, costLabel, costLine, costOf, deployTargets, inQueue, labelSet, labelValue, mergeQueue, nextStatus, prTaskId, reportBody, taskIdOf, toArchive, when, withLabel } from "./issue-queue.mjs";
+import { readConfig } from "./usage-collect.mjs";
+
+const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents");
+const STATE = join(STATE_DIR, "issues-state.json");
+export const QUEUE_FILE = join(STATE_DIR, "issue-queue.json");
+const STAND = join(STATE_DIR, "local-preview", "worktree");
+const HEALTH = { api: "https://api.nexeloq.com/api/health", web: "https://www.nexeloq.com/health", groshly: "https://groshly.nexeloq.com/health" };
+const ROOT = new URL("../..", import.meta.url).pathname;
+const REPORT_TITLE = "Отчёт: что на localhost и на проде";
+
+const git = (args, cwd = ROOT, opts = {}) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], ...opts });
+const read = (file, fallback) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : fallback);
+function write(file, data) {
+  mkdirSync(STATE_DIR, { recursive: true });
+  writeFileSync(`${file}.tmp`, JSON.stringify(data), { mode: 0o600 });
+  renameSync(`${file}.tmp`, file);
+}
+
+// The token comes from the git credential helper and never leaves this process.
+export function client({ dryRun = false } = {}) {
+  const token = /^password=(.*)$/m.exec(git(["credential", "fill"], ROOT, { input: "protocol=https\nhost=github.com\n\n" }))?.[1];
+  const repo = /github\.com[/:]([^/]+\/[^/.\s]+)/.exec(git(["remote", "get-url", "origin"]))?.[1];
+  if (!token || !repo) throw new Error("no GitHub credential or remote");
+  // config.json "issuesRepo" keeps Issues in another repository, e.g. a private one;
+  // pull requests are always read from the code repository.
+  const issuesRepo = readConfig().issuesRepo ?? repo;
+  const call = async (path, { method = "GET", body, code = false } = {}) => {
+    if (dryRun && method !== "GET") { console.log(method, path, JSON.stringify(body).slice(0, 200)); return {}; }
+    const r = await fetch(`https://api.github.com/repos/${code || path.startsWith("/pulls") ? repo : issuesRepo}${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" }, body: body && JSON.stringify(body) });
+    if (!r.ok) throw Object.assign(new Error(`GitHub ${r.status} ${method} ${path}`), { status: r.status });
+    return r.status === 204 ? null : r.json();
+  };
+  const all = async (path, opts) => {
+    const out = [];
+    for (let page = 1; ; page++) {
+      const rows = await call(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`, opts);
+      out.push(...rows);
+      if (rows.length < 100) return out;
+    }
+  };
+  return { repo: issuesRepo, call, all };
+}
+
+export const queueIssues = (gh) => gh.all("/issues?state=all&labels=queue");
+
+async function labels(gh) {
+  const have = new Map((await gh.all("/labels")).map((l) => [l.name, l]));
+  for (const l of labelSet()) {
+    const old = have.get(l.name);
+    if (!old) await gh.call("/labels", { method: "POST", body: l });
+    else if (old.color !== l.color || old.description !== l.description) await gh.call(`/labels/${encodeURIComponent(l.name)}`, { method: "PATCH", body: { color: l.color, description: l.description } });
+  }
+}
+
+export async function setStatus(gh, issue, status) {
+  if (!STATUSES[status]) throw new Error(`unknown status ${status}; use ${Object.keys(STATUSES).join(", ")}`);
+  await gh.call(`/issues/${issue.number}/labels`, { method: "PUT", body: { labels: withLabel(issue, "status", status) } });
+}
+const comment = (gh, n, body) => gh.call(`/issues/${n}/comments`, { method: "POST", body: { body } });
+
+async function runningVersions() {
+  const out = {};
+  for (const [name, url] of Object.entries(HEALTH)) {
+    try {
+      const { version } = await (await fetch(url, { signal: AbortSignal.timeout(15_000) })).json();
+      if (/^[0-9a-f]{40}$/.test(version ?? "")) out[name] = version;
+    } catch {}
+  }
+  try { out.localhost = git(["rev-parse", "HEAD"], STAND).trim(); } catch {}
+  return out;
+}
+
+// true/false from git, null when the version or the commit is unknown here.
+function containsIn(versions) {
+  return (place, sha) => {
+    if (!versions[place]) return null;
+    try { git(["merge-base", "--is-ancestor", sha, versions[place]]); return true; } catch (e) { return e.status === 1 ? false : null; }
+  };
+}
+
+async function pullRequests(gh, wanted) {
+  const byTask = new Map();
+  for (const pr of await gh.all("/pulls?state=all")) {
+    const id = prTaskId({ head: pr.head.ref, title: pr.title });
+    if (!wanted.has(id) || (pr.state === "closed" && !pr.merged_at)) continue;
+    const row = byTask.get(id) ?? { open: [], merged: [] };
+    (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha });
+    byTask.set(id, row);
+  }
+  return byTask;
+}
+
+async function reviewRounds(gh, prs) {
+  let rounds = 0;
+  for (const pr of prs) rounds += (await gh.all(`/issues/${pr.number}/comments`, { code: true })).filter((c) => /\b(REQUEST CHANGES|APPROVED?)\b/.test(c.body)).length;
+  return rounds;
+}
+
+async function writeCost(gh, issue, prs) {
+  // Two passes save spend, the dispatcher and the Progress site; the later one is used.
+  const usage = ["dispatch-usage.json", "usage-state.json"].map((f) => read(join(STATE_DIR, f), {})).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+  const cost = costOf(usage.perTask?.[taskIdOf(issue)], usage.recent, await reviewRounds(gh, prs));
+  if (!cost) return null;
+  await comment(gh, issue.number, costLine(cost));
+  await gh.call(`/issues/${issue.number}/labels`, { method: "POST", body: { labels: [`cost:${costLabel(cost)}`] } });
+  return cost;
+}
+
+// Issue and file tasks together, for the dispatcher.
+export async function loadQueue(gh, fileTasks) {
+  return mergeQueue(await queueIssues(gh), fileTasks).tasks;
+}
+
+export async function sync(gh, { dryRun = false } = {}) {
+  const { loadMainTasks } = await import("./progress.mjs");
+  try { git(["fetch", "--quiet", "origin", "main"]); } catch {}
+  const state = read(STATE, { times: {}, costs: {} });
+  const save = () => { if (!dryRun) write(STATE, state); };
+  let issues = await queueIssues(gh);
+  const { tasks, missing } = mergeQueue(issues, loadMainTasks());
+  if (!dryRun) write(QUEUE_FILE, tasks.filter((t) => t.issue).map((t) => t.id));
+
+  const waiting = issues.filter((i) => i.state === "open" && ["merged", "on-localhost"].includes(labelValue(i, "status")));
+  const uncosted = issues.filter((i) => i.state === "closed" && i.state_reason !== "not_planned" && !state.costs[i.number]);
+  const prs = waiting.length || uncosted.length ? await pullRequests(gh, new Set([...waiting, ...uncosted].map(taskIdOf))) : new Map();
+  const contains = containsIn(waiting.length ? await runningVersions() : {});
+  for (const issue of waiting) {
+    const { open = [], merged = [] } = prs.get(taskIdOf(issue)) ?? {};
+    for (const pr of merged) pr.targets ??= deployTargets((await gh.all(`/pulls/${pr.number}/files`)).map((f) => f.filename));
+    const next = nextStatus({ status: labelValue(issue, "status"), open, merged, contains });
+    if (!next) continue;
+    const now = Date.now();
+    const times = (state.times[issue.number] ??= {});
+    if (!times.localhost && merged.every((pr) => contains("localhost", pr.sha) === true)) times.localhost = now;
+    if (next === "on-prod") times.prod = now;
+    await setStatus(gh, issue, next);
+    save();
+    await comment(gh, issue.number, next === "on-prod" ? `На проде с ${when(now)}. Осталась проверка.` : `На localhost с ${when(now)}.`);
+  }
+  for (const issue of uncosted) {
+    const cost = await writeCost(gh, issue, prs.get(taskIdOf(issue))?.merged ?? []);
+    if (cost) { state.costs[issue.number] = cost; save(); }
+  }
+  for (const issue of toArchive(issues)) await gh.call(`/issues/${issue.number}/labels`, { method: "POST", body: { labels: ["archived"] } });
+
+  if (!dryRun) issues = await queueIssues(gh);
+  const body = reportBody({ issues, times: state.times, costs: state.costs, missing, repo: gh.repo });
+  const report = (await gh.all("/issues?state=open&labels=report"))[0];
+  if (!report) await gh.call("/issues", { method: "POST", body: { title: REPORT_TITLE, body, labels: ["report"] } });
+  // The first line is the time; the report is rewritten only when something else changed.
+  else if (report.body?.replaceAll("\r", "").split("\n").slice(1).join("\n") !== body.split("\n").slice(1).join("\n")) await gh.call(`/issues/${report.number}`, { method: "PATCH", body: { body } });
+  if (dryRun) console.log(body);
+}
+
+async function main([command, number, value]) {
+  const dryRun = process.argv.includes("--dry-run");
+  const gh = client({ dryRun });
+  if (command === "labels") return labels(gh);
+  if (command === "sync") return sync(gh, { dryRun });
+  if (command !== "status" && command !== "close") throw new Error("usage: issues.mjs labels | sync | status <issue> <status> | close <issue>");
+  const issue = await gh.call(`/issues/${Number(number)}`);
+  if (!inQueue(issue)) throw new Error(`Issue ${number} is not in the queue`);
+  if (command === "status") return setStatus(gh, issue, value);
+  if (labelValue(issue, "status") !== "on-prod") throw new Error(`Issue ${number} is not on production yet`);
+  return gh.call(`/issues/${issue.number}`, { method: "PATCH", body: { state: "closed", state_reason: "completed" } });
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href)
+  main(process.argv.slice(2).filter((a) => !a.startsWith("--"))).catch((e) => { console.error(e.message); process.exit(1); });

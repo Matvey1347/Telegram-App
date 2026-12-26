@@ -1,0 +1,152 @@
+// Development-only: GitHub Issues as the work queue. Pure functions, no network
+// and no model calls; the commands are in issues.mjs. Rules: docs/agents/ISSUES_WORKFLOW.md.
+
+export const ARCHIVE_DAYS = 7;
+export const AREAS = {
+  design: "Внешний вид, тексты, телефон", functional: "Логика и новые функции", ads: "Реклама, сделки, ВП",
+  crm: "Клиенты и переписка", finance: "Деньги Nexeloq", publications: "Публикации, каналы, боты",
+  analytics: "Аналитика, ссылки, гипотезы", ai: "AI Posting и агенты", groshly: "Groshly", process: "Процесс разработки",
+};
+export const STATUSES = {
+  new: ["Новая, ждёт свободного исполнителя", "d4c5f9"], "in-progress": ["В работе", "fbca04"],
+  "needs-owner": ["Ждёт ответа владельца", "d93f0b"], merged: ["Код в main, ждёт стенда и прода", "bfd4f2"],
+  "on-localhost": ["Есть на localhost", "1d76db"], "on-prod": ["Есть на проде, идёт проверка", "0e8a16"],
+};
+export const PRIORITIES = { high: ["Срочно", "b60205"], normal: ["Обычный", "ededed"], low: ["Не срочно", "f9f9f9"] };
+export const COSTS = { "<5": "меньше $5", "5-20": "$5–20", "20-50": "$20–50", ">50": "больше $50" };
+
+export function labelSet() {
+  return [
+    ...Object.entries(AREAS).map(([k, d]) => ({ name: `area:${k}`, description: d, color: "c2e0c6" })),
+    ...Object.entries(STATUSES).map(([k, [d, color]]) => ({ name: `status:${k}`, description: d, color })),
+    ...Object.entries(PRIORITIES).map(([k, [d, color]]) => ({ name: `priority:${k}`, description: d, color })),
+    ...Object.entries(COSTS).map(([k, d]) => ({ name: `cost:${k}`, description: `Стоимость: ${d}`, color: "fef2c0" })),
+    { name: "queue", description: "Правка из общей очереди", color: "5319e7" },
+    { name: "archived", description: `Сделано давно (закрыто больше ${ARCHIVE_DAYS} дней назад)`, color: "cfd3d7" },
+    { name: "report", description: "Отчёт, пишет скрипт", color: "0052cc" },
+  ];
+}
+
+const names = (issue) => (issue.labels ?? []).map((l) => (typeof l === "string" ? l : l.name));
+export const labelValue = (issue, kind) => names(issue).find((n) => n.startsWith(`${kind}:`))?.slice(kind.length + 1) ?? null;
+// Only Issues opened by the repository owner's account are work: an executor follows the
+// text of an Issue, and in a public repository anybody can open one.
+export const inQueue = (issue) => !issue.pull_request && issue.author_association === "OWNER" && names(issue).includes("queue");
+
+// Replaces the one label of a kind and keeps all the others.
+export const withLabel = (issue, kind, value) => [...names(issue).filter((n) => !n.startsWith(`${kind}:`)), ...(value ? [`${kind}:${value}`] : [])];
+
+// An Issue made from a tasks/ file keeps that task id (branches, PR titles and
+// spend already use it); a new Issue uses its own number.
+const field = (body, key) => new RegExp(`^<!-- ${key}: *(.*?) *-->`, "m").exec(body ?? "")?.[1] ?? null;
+export const taskIdOf = (issue) => Number(field(issue.body, "task")) || issue.number;
+
+const TASK_STATUS = { new: "queued", "in-progress": "in_progress", "needs-owner": "blocked", merged: "accepting", "on-localhost": "accepting", "on-prod": "accepting" };
+export function issueToTask(issue) {
+  const status = labelValue(issue, "status");
+  const area = labelValue(issue, "area");
+  const ids = (field(issue.body, "depends") ?? "").match(/\d+/g) ?? [];
+  const body = (issue.body ?? "").trim();
+  return {
+    id: taskIdOf(issue), issue: issue.number, title: issue.title, area, body,
+    project: area === "groshly" ? "groshly" : "nexeloq", stage: 1,
+    order: { high: 0, normal: 1, low: 2 }[labelValue(issue, "priority")] ?? 1,
+    status: issue.state === "closed" ? "done" : TASK_STATUS[status] ?? "blocked",
+    // Nothing to verify until the code has reached production.
+    waitDeploy: issue.state === "open" && ["merged", "on-localhost"].includes(status),
+    depends: ids.map(Number), links: "", estimate: 2, origin: "owner",
+    raw: `#${taskIdOf(issue)} ${issue.title}\n\n${body}`,
+  };
+}
+
+// Issues decide what is worked on. A task file only supplies finished work for
+// `depends`; an open file without an Issue is returned in `missing`, never lost silently.
+export function mergeQueue(issues, fileTasks) {
+  const tasks = issues.filter(inQueue).map(issueToTask);
+  const seen = new Map();
+  for (const t of tasks) {
+    if (seen.has(t.id)) throw new Error(`task ${t.id} is in Issues ${seen.get(t.id)} and ${t.issue}`);
+    seen.set(t.id, t.issue);
+  }
+  const rest = fileTasks.filter((t) => !seen.has(t.id));
+  return { tasks: [...tasks, ...rest.filter((t) => t.status === "done")], missing: rest.filter((t) => t.status !== "done") };
+}
+
+// Task id of an open PR: head r<id>-*, v<id>-*, task-<id>-* (optionally under
+// a prefix such as t3/), or a title starting with R<id>/V<id>.
+export const TITLE_ID = /^(?:R|V|Task |Задача )(\d+)\b/;
+export function prTaskId(pr) {
+  const head = /^(?:[\w.-]+\/)?(?:r|v|task-|verify-)(\d+)-/i.exec(pr.head ?? "")?.[1];
+  return Number(head ?? TITLE_ID.exec(pr.title ?? "")?.[1]) || null;
+}
+
+// Which running apps must contain a commit before the change is live there.
+export function deployTargets(files) {
+  const out = new Set();
+  for (const f of files) {
+    if (/^(apps\/api|packages)\//.test(f)) out.add("api");
+    if (/^(apps\/web|packages)\//.test(f)) out.add("web");
+    if (/^(products\/finance|apps\/standalone\/finance)\//.test(f)) out.add("groshly");
+  }
+  return [...out];
+}
+
+// Next status of an Issue from facts only. `contains(place, sha)` answers true,
+// false or null (unknown); an unknown answer never moves an Issue forward.
+export function nextStatus({ status, open, merged, contains }) {
+  if (!["merged", "on-localhost"].includes(status) || open.length || !merged.length) return null;
+  const everywhere = (check) => merged.every((pr) => check(pr) === true);
+  if (everywhere((pr) => pr.targets.every((t) => contains(t, pr.sha) === true))) return "on-prod";
+  if (status === "merged" && everywhere((pr) => contains("localhost", pr.sha))) return "on-localhost";
+  return null;
+}
+
+export function toArchive(issues, now = Date.now(), days = ARCHIVE_DAYS) {
+  return issues.filter((i) => inQueue(i) && i.state === "closed" && !names(i).includes("archived") && now - Date.parse(i.closed_at) > days * 86_400_000);
+}
+
+// Coordination is not recorded per task, so its part is an estimate: the task's
+// own spend times the overall share of the last days.
+export function costOf(row, recent, rounds = 0) {
+  if (!row?.usd) return null;
+  const review = row.usdReview ?? 0;
+  const coordination = recent?.devUsd > 0 ? row.usd * (recent.coordUsd / recent.devUsd) : 0;
+  return { total: row.usd + coordination, work: row.usd - review, review, coordination, rounds };
+}
+const usd = (n) => `$${n.toFixed(2)}`;
+export const costLabel = ({ total }) => (total < 5 ? "<5" : total < 20 ? "5-20" : total <= 50 ? "20-50" : ">50");
+export const costLine = (c) => `стоимость ${usd(c.total)}, работа ${usd(c.work)}, ревью ${usd(c.review)}, координация ${usd(c.coordination)} (оценка), раундов ревью ${c.rounds}`;
+
+const TIME = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Warsaw", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+export const when = (at) => (at ? TIME.format(new Date(at)) : "—");
+
+// The text of the pinned report Issue. `times` is {[number]: {localhost, prod}}.
+export function reportBody({ issues, times = {}, costs = {}, missing = [], repo, now = Date.now(), days = ARCHIVE_DAYS }) {
+  const queue = issues.filter((i) => inQueue(i) && !names(i).includes("archived"));
+  const by = (...s) => queue.filter((i) => i.state === "open" && s.includes(labelValue(i, "status")));
+  const done = queue.filter((i) => i.state === "closed" && i.state_reason !== "not_planned");
+  const cell = (s) => String(s).replaceAll("|", "\\|");
+  const table = (rows, empty) => rows.length
+    ? ["| Правка | localhost | Прод | Стоимость |", "|---|---|---|---|", ...rows.map((i) =>
+      `| #${i.number} ${cell(i.title)} | ${when(times[i.number]?.localhost)} | ${when(times[i.number]?.prod)} | ${costs[i.number] ? usd(costs[i.number].total) : "—"} |`)].join("\n")
+    : empty;
+  const list = (rows, empty) => (rows.length ? rows.map((i) => `- #${i.number} ${i.title}`).join("\n") : empty);
+  const link = (text, q) => `[${text}](https://github.com/${repo}/issues?q=${encodeURIComponent(q)})`;
+  const expensive = queue.filter((i) => costs[i.number]).sort((a, b) => costs[b.number].total - costs[a.number].total).slice(0, 10);
+  const share = (c) => `${Math.round((100 * (c.coordination + c.review)) / c.total)}%`;
+  return [
+    `Обновлено ${when(now)}. Пишет скрипт, без AI.`,
+    `${link("В работе", "is:open label:queue label:status:in-progress")} · ${link("Все текущие", "is:open label:queue")} · ${link("Сделано давно", "is:closed label:archived")}`,
+    "## Ждут вас", list(by("needs-owner"), "Ничего."),
+    `## Сделано за ${days} дней`, table(done, "Пока ничего."),
+    "## Уже на проде, идёт проверка", table(by("on-prod"), "Ничего."),
+    "## На localhost", table(by("on-localhost"), "Ничего."),
+    "## Код готов, ждёт localhost", list(by("merged"), "Ничего."),
+    "## В работе", list(by("in-progress"), "Ничего."),
+    `## В очереди: ${by("new").length}`,
+    "## Самые дорогие", expensive.length
+      ? ["| Правка | Стоимость | Ревью и координация |", "|---|---|---|", ...expensive.map((i) => `| #${i.number} ${cell(i.title)} | ${usd(costs[i.number].total)} | ${share(costs[i.number])} |`)].join("\n")
+      : "Нет данных.",
+    ...(missing.length ? [`## Задачи без Issue: ${missing.length}`, "Не запускаются, пока для них нет Issue.", missing.map((t) => `- ${t.id} ${t.title}`).join("\n")] : []),
+  ].join("\n\n");
+}

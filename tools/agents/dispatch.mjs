@@ -18,6 +18,9 @@ import { overBudget } from "./token-budget.mjs";
 import { collect, readConfig } from "./usage-collect.mjs";
 import { weeklyPace } from "./limits-policy.mjs";
 import { join } from "node:path";
+import { TITLE_ID, prTaskId } from "./issue-queue.mjs";
+
+export { prTaskId };
 
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
@@ -59,14 +62,6 @@ const PREFACE = {
 };
 const COMMON = `Ты исполнитель. Тяжёлые проверки (tsc, jest, vitest, сборки) запускай только через \`~/.config/nexeloq-agents/heavy.sh <команда>\`, тесты — не больше 2 воркеров (\`--maxWorkers=2\`): Mac общий. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (прямо перед мержем запусти \`node tools/agents/merge-window.mjs\`: вливай только при коде 0; при 1 жди названного времени и проверь снова; при 2 проверка не удалась: не вливай, повтори, а если не проходит, напиши причину в отчёте; правило и исключение: ENGINEERING_RULES.md, Development workflow), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status только в своём файле tasks/ (docs/ROADMAP.md не трогай). Проверки на проде Nexeloq делай ТОЛЬКО в workspace Test под пользователем Test Agent из .env.users (читай значения внутри процесса, не печатай, не передавай в argv); в рабочий workspace Business никаких тестовых записей. В Test подключены каналы «Test Hi Bot» и «Test 2», MTProto @tgManage770 и группа уведомлений «Test Nexeloq Group». Groshly: только тестовый админ из .env.users, никогда личный Groshly владельца. Все созданные данные помечай маркером ZZ-<задача>-<дата>, записывай ID, сразу после проверки удаляй через приложение и убеждайся, что их нет. Если создал что-то в Business, сразу удали и сообщи ID. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа. Статус после мержа: всегда accepting, никогда сразу done: done ставит проверяющий после дымовой проверки прода (обычные задачи) или после полной прод-приёмки (классы из ENGINEERING_RULES.md#acceptance-local-first: публикация и планирование, Telegram-интеграции, миграции с данными, деньги, деплой и инфраструктура, а также задачи, чей сценарий локально не воспроизводится).`;
 
-// Task id of an open PR: head r<id>-*, v<id>-*, task-<id>-* (optionally under
-// a prefix such as t3/), or a title starting with R<id>/V<id>.
-const TITLE_ID = /^(?:R|V|Task |Задача )(\d+)\b/;
-export function prTaskId(pr) {
-  const head = /^(?:[\w.-]+\/)?(?:r|v|task-|verify-)(\d+)-/i.exec(pr.head ?? "")?.[1];
-  return Number(head ?? TITLE_ID.exec(pr.title ?? "")?.[1]) || null;
-}
-
 // Wait after the n-th attempt: cooldown, then doubled per further attempt.
 export const backoffMs = (n, limits = LIMITS) => (n <= 0 ? 0 : limits.cooldownMs * 2 ** (n - 1));
 
@@ -96,7 +91,7 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   const free = (lane, t) => !liveIds.has(t.id) && !cool(t.id) && !failing(lane, t.id);
   const open = (t) => prIds.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
   const lanes = {
-    verify: tasks.filter((t) => t.status === "accepting" && !prIds.has(t.id) && verifyFree(t)),
+    verify: tasks.filter((t) => t.status === "accepting" && !t.waitDeploy && !prIds.has(t.id) && verifyFree(t)),
     finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free("finish", t)),
     build: tasks.filter((t) => t.status === "queued" && !prIds.has(t.id) && (t.depends ?? []).every((d) => okIds.has(d)) && free("build", t)),
   };
@@ -128,8 +123,18 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
 const SMOKE_PREFACE = "Ты только проверяющий: код не правь. Задача не из классов обязательной прод-приёмки и уже принята локально. Сделай только дымовую проверку: версия деплоя из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health) содержит коммит PR (git merge-base --is-ancestor <коммит PR> <SHA деплоя>) и приложение открывается. Данные на проде не создавай; общие инструкции выше про тестовые данные и preflight на прод к этой задаче не относятся. Если проверка прошла, поставь status: done; если нет, верни в in_progress с описанием.";
 
 const RETRY_PREFACE = "ПОВТОРНЫЙ ЗАПУСК: прошлая попытка остановилась без PR или результата. «Невозможно» и «нужен ответ» здесь почти всегда неверно. Задача переписана: сначала git status/log и открытые PR по задаче, потом одним непрерывным ходом доведи до PR и зелёного CI; блокер обходи (локальная приёмка и тестовый пользователь НЕ блокеры PR, приёмку сделает верификатор). Не пиши план вместо работы.";
+// A task from a GitHub Issue keeps its status there, not in tasks/.
+const issueNote = (lane, task) => `
+
+ИСТОЧНИК: Issue #${task.issue} (docs/agents/ISSUES_WORKFLOW.md). Это отменяет всё, что выше сказано про status в tasks/: файл задачи не создавай и не меняй.${task.area ? ` Сначала прочитай правила области: docs/agents/areas/${task.area}.md.` : ""} Ветка r${task.id}-…, PR «R${task.id} · …», в описании PR пиши «Refs #${task.issue}», не «Closes». ${lane === "verify"
+    ? `Проверка прошла: \`node tools/agents/issues.mjs close ${task.issue}\`. Не прошла: опиши причину комментарием в Issue и выполни \`node tools/agents/issues.mjs status ${task.issue} in-progress\`.`
+    : `Когда все PR влиты: \`node tools/agents/issues.mjs status ${task.issue} merged\`; localhost и прод дальше отметит скрипт. Нужен ответ владельца: задай один вопрос комментарием в Issue и поставь status needs-owner.`}
+`;
 export function brief(lane, task, sha, attempts = 0) {
-  if (attempts >= 1 && lane !== "verify") return `${RETRY_PREFACE}\n\n${brief(lane, task, sha, 0)}`;
+  return baseBrief(lane, task, sha, attempts) + (task.issue ? issueNote(lane, task) : "");
+}
+function baseBrief(lane, task, sha, attempts) {
+  if (attempts >= 1 && lane !== "verify") return `${RETRY_PREFACE}\n\n${baseBrief(lane, task, sha, 0)}`;
   if (lane === "verify" && !needsProdAcceptance(task)) return `${COMMON}\n\nРежим: verify. ${SMOKE_PREFACE}\n\nЗАДАЧА:\n${task.raw ?? `#${task.id} ${task.title}\n${task.body ?? ""}`}\n`;
   return `${COMMON}\n\nРежим: ${lane}. ${PREFACE[lane]}${lane === "verify" ? ` HEAD main: ${sha} (это не версия деплоя). Версию на проде бери из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health): приёмка допустима, если SHA деплоя содержит коммит с кодом этой задачи (git merge-base --is-ancestor <коммит PR> <SHA деплоя>); коммиты после него только с docs/tasks деплоя не требуют. Для production:acceptance-preflight строки каналов уже выгружены координатором (SELECT-only, без чатов и токенов) в ~/.config/nexeloq-agents/preflight-channels.json: передай этот файл в --channels, доступ к БД не нужен и не запрашивай. Сейчас там два приватных тестовых канала workspace Test («Test Hi Bot» и «Test 2», оба без публичного username): --required-channels 2 допустим. Задачи Groshly без каналов: --required-channels 1 тоже допустим, проверяй версию деплоя; Groshly-проверки только тестовым админом из .env.users, в личном Groshly владельца ничего не создавай.` : ""}\n\nЗАДАЧА:\n${task.raw ?? `#${task.id} ${task.title}\n${task.body ?? ""}`}\n`;
 }
@@ -307,9 +312,32 @@ export async function tick(opts = {}) {
   if (res?.locked) console.log(JSON.stringify({ at: new Date().toISOString(), reason: "locked", launched: [] }));
 }
 
+// Marks started Issues and, every 10 minutes, runs the deploy, cost and report sync.
+// A GitHub error here only delays a label or the report, never a launch.
+const SYNC_EVERY_MS = 10 * 60_000;
+async function afterPass({ queue, issuesApi, tasks, started, state }) {
+  try {
+    const numbers = started.filter((e) => e.startsWith("build:")).map((e) => tasks.find((t) => t.id === Number(e.slice(6)))?.issue).filter(Boolean);
+    for (const n of numbers) await queue.setStatus(issuesApi, await issuesApi.call(`/issues/${n}`), "in-progress");
+    if (Date.now() - (state["issues:sync"] ?? 0) < SYNC_EVERY_MS) return;
+    await queue.sync(issuesApi);
+    state["issues:sync"] = Date.now();
+    saveState(STATE, state);
+  } catch (e) { console.error(`issues: ${oneLine(e.message)}`); }
+}
+
 async function tickUnlocked({ dryRun = false } = {}) {
   const { loadMainTasks } = await import("./progress.mjs");
-  const tasks = loadMainTasks();
+  let tasks = loadMainTasks();
+  // config.json "issueQueue": GitHub Issues decide what is worked on (ISSUES_WORKFLOW.md).
+  const queue = readConfig().issueQueue ? await import("./issues.mjs") : null;
+  const issuesApi = queue?.client({ dryRun });
+  if (queue) {
+    try { tasks = await queue.loadQueue(issuesApi, tasks); } catch (e) {
+      console.log(JSON.stringify({ at: new Date().toISOString(), reason: "issues", error: oneLine(e.message), launched: [] }));
+      return;
+    }
+  }
   const raw = JSON.parse(sh("t3", ["thread", "list", "--project", PROJECT, "--json"]));
   const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {};
   // A stopped thread stays live until it settles, so its task is not relaunched meanwhile.
@@ -346,6 +374,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
   const all = verdict.launch.map(({ lane, task }) => `${lane}:${task.id}`);
   const outcome = dryRun ? { planned: all, started: all, reason: verdict.reason }
     : launchAll({ launch: verdict.launch, state, start, save: (s) => saveState(STATE, s) });
+  if (queue && !dryRun) await afterPass({ queue, issuesApi, tasks, started: outcome.started, state });
   const reason = verdict.launch.length ? outcome.reason : verdict.reason;
   console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, handoffs, planned: outcome.planned, launched: outcome.started }));
 }

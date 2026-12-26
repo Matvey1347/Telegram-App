@@ -353,3 +353,13 @@ test("saveState replaces the file atomically and leaves no temporary file", () =
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { a: 2 });
   assert.deepEqual(readdirSync(dir), ["state.json"]);
 });
+
+test("an Issue task waits for the deploy before verification and gets Issue commands", () => {
+  const tasks = [t(1, "accepting", { issue: 2700, waitDeploy: true }), t(2, "accepting", { issue: 2701, area: "crm" }), t(3, "queued", { depends: [1] })];
+  const { launch } = plan({ tasks, threads: [], load: 1 });
+  assert.deepEqual(launch.map((l) => `${l.lane}:${l.task.id}`).sort(), ["build:3", "verify:2"]);
+  assert.match(brief("verify", tasks[1], "abc"), /issues\.mjs close 2701/);
+  assert.match(brief("build", tasks[1], "abc", 1), /areas\/crm\.md[\s\S]*status 2701 merged/);
+  assert.equal(brief("build", tasks[1], "abc", 1).match(/ИСТОЧНИК/g).length, 1);
+  assert.doesNotMatch(brief("build", t(4, "queued"), "abc"), /issues\.mjs/);
+});
