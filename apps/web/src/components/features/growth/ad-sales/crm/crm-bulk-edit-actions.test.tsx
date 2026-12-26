@@ -31,7 +31,7 @@ describe("bulk status, tag and archive", () => {
     vi.mocked(addCrmConversationTags).mockResolvedValue([]);
   });
 
-  it.each([["ru", "Статус", "ВП", "Тег", "В архив"], ["en", "Status", "VP", "Tag", "Archive"]] as const)(
+  it.each([["ru", "Статус", "ВП", "Тег", "В архив"], ["en", "Status", "Mutual promotion", "Tag", "Archive"]] as const)(
     "moves every chosen chat to a status, tags it and archives it (%s)", async (locale, status, vp, tag, archive) => {
       const setStatus = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockResolvedValue({} as never);
       const onApplied = mount({}, locale);

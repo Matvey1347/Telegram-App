@@ -288,7 +288,7 @@ describe("CrmInbox", () => {
     expect(setCrmConversationTags).toHaveBeenLastCalledWith("bot-actions", []);
     await userEvent.click(screen.getByRole("menuitem", { name: "Move to status" }));
     const menu = screen.getByRole("menu", { name: "Move to status" });
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "ВП" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Mutual promotion" }));
     await waitFor(() => expect(status).toHaveBeenCalledWith("bot-actions", { manualStatus: "VP" }));
     expect(menu).toBeVisible();
     expect(screen.queryByRole("menu", { name: "Назначить теги" })).not.toBeInTheDocument();

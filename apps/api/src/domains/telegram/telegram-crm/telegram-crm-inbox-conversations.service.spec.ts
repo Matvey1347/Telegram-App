@@ -103,6 +103,7 @@ function setup(rows: ReturnType<typeof row>[] = [], own = false) {
     .fn<Promise<ReturnType<typeof row>[]>, [InboxQuery]>()
     .mockResolvedValue(rows);
   const prisma = {
+    telegramAdvertiser: { fields: { lastOutboundAt: outboundField } },
     telegramCrmFolder: {
       findFirst: jest
         .fn()
