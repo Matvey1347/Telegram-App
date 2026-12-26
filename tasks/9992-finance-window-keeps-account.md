@@ -3,7 +3,7 @@ id: 9992
 title: "Окно «Финансы»: выбранный счёт не подменяется после вкладки «Перевод» (повтор задачи 9822)"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 9
 depends: []
 links:
