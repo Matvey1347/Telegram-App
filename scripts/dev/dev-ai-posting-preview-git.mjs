@@ -205,9 +205,9 @@ export function heldLines({ held }) {
  * kept) or cleared. `onStand`: an older version was visible when the conflict
  * began, and stays so, because a rebuild that would drop it is discarded.
  */
-export function markConflict({ conflict: previous, ...target }, files, now = new Date()) {
+export function markConflict({ conflict: previous, ...target }, files, now = new Date(), removed = false) {
   if (!files) return target;
-  const onStand = !previous || previous.onStand;
+  const onStand = !removed && (!previous || previous.onStand);
   return { ...target, conflict: { files, since: previous?.since ?? now.toISOString(), ...(onStand ? { onStand } : {}) } };
 }
 
@@ -219,8 +219,8 @@ export function markConflict({ conflict: previous, ...target }, files, now = new
  * is rebuilt from origin/main plus the tracked branches when main cannot be
  * merged on top of what it holds (typically a squash-merged branch whose later
  * changes differ) or when it holds a rewritten version of a conflicting branch.
- * A rebuild that would drop a branch from the stand is discarded: the preview
- * stays on its previous commit (`state.held`) until the branch is reconciled.
+ * A branch conflicting with main is removed from the stand and retried. Other
+ * losses still hold the previous preview until they can be reconciled.
  * Everything is built aside; the worktree only ever moves to the final result.
  */
 export function refreshPreview(cwd, { held, ...state }, { now = new Date() } = {}) {
@@ -260,7 +260,8 @@ export function refreshPreview(cwd, { held, ...state }, { now = new Date() } = {
     plan = mergeTracked(main);
   }
   const lost = rebuilt
-    ? plan.entries.filter((entry) => (!entry.result || entry.result.status === "conflict") && isInPreview(cwd, before, entry))
+    ? plan.entries.filter((entry) => (!entry.result || entry.result.status === "conflict") && isInPreview(cwd, before, entry) &&
+      (!entry.result || !blockedBy(cwd, entry, plan.entries).with.includes("origin/main")))
     : [];
   if (lost.length) {
     const blocked = lost.map((entry) => blockedBy(cwd, entry, plan.entries));
@@ -272,12 +273,12 @@ export function refreshPreview(cwd, { held, ...state }, { now = new Date() } = {
   }
   switchTo(cwd, before, plan.head);
   if (rebuilt) notes.push(`превью пересобрано с нуля из origin/main (${rebuilt})`);
-  if (held) notes.push("ветки сведены, превью снова обновляется с origin/main");
+  if (held) notes.push("превью снова обновляется с origin/main");
   const refs = plan.entries.map(({ target, result }) => {
     if (!result) return target;
     if (result.status === "conflict") {
-      if (!target.conflict) notes.push(`${targetLabel(target)}: конфликт (${result.conflicts.join(", ")}), осталась в списке и повторится при каждом обновлении`);
-      return markConflict(target, result.conflicts, now);
+      if (!target.conflict) notes.push(`${targetLabel(target)}: конфликт (${result.conflicts.join(", ")}), ${rebuilt ? "снята со стенда, " : ""}осталась в списке и повторится при каждом обновлении`);
+      return markConflict(target, result.conflicts, now, Boolean(rebuilt));
     }
     if (target.conflict) notes.push(`${targetLabel(target)}: конфликт ушёл, ветка снова в превью`);
     return markConflict(target, null);
