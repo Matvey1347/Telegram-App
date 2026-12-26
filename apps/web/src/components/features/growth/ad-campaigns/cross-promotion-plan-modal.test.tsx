@@ -5,6 +5,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import "@/components/ui/v2/dialog-test";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
+import { telegramAdSalesApi } from "@/lib/api";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
 
 const appearance = vi.hoisted(() => ({ v2: false }));
@@ -12,7 +13,10 @@ vi.mock("@/components/layout/v2/section-tabs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/layout/v2/section-tabs")>()),
   useIsV2: () => appearance.v2,
 }));
-beforeEach(() => { appearance.v2 = false; });
+beforeEach(() => {
+  appearance.v2 = false;
+  vi.spyOn(telegramAdSalesApi, "listProductsByChannels").mockResolvedValue({});
+});
 const draftSpy = vi.hoisted(() => ({ clearCurrentDraft: vi.fn() }));
 vi.mock("@/hooks/use-workspace-modal-drafts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/use-workspace-modal-drafts")>();
@@ -494,3 +498,25 @@ it("R9872: a direct (calendar) partial save keeps the window open", async () => 
   expect(screen.getByRole("dialog")).toBeVisible();
   expect(screen.getByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
 });
+
+it.each([["classic form", false], ["calendar editor", true]])(
+  "9995: a save while channel formats are loading is refused and sends no placement (%s)",
+  async (_name, hosted) => {
+    let loaded!: (value: Record<string, never>) => void;
+    vi.mocked(telegramAdSalesApi.listProductsByChannels).mockReturnValueOnce(
+      new Promise((resolve) => { loaded = resolve; }),
+    );
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderDraftPlan(onSubmit, hosted);
+    await act(async () => {});
+    fireEvent.click(submitButton());
+    await act(async () => {});
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText(/Channel formats are still loading/)).toBeVisible();
+    await act(async () => loaded({}));
+    await waitFor(() => {
+      fireEvent.click(submitButton());
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+  },
+);

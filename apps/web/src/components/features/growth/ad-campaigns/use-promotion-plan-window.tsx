@@ -12,7 +12,7 @@ import { useAppToast } from "@/providers/toast-provider";
 import { CrossPromotionKindChoice, type PromotionKind } from "./cross-promotion-create-steps";
 import { CrossPromotionDraftChooser } from "./cross-promotion-draft-chooser";
 import { crossPromotionSavePath } from "./cross-promotion-plan-save-mode";
-import { summarizeSaveReport } from "./cross-promotion-save-report";
+import { MOVE_LIMIT_FALLBACK, summarizeSaveReport } from "./cross-promotion-save-report";
 import { useCrossPromotionRescheduleJob, useCrossPromotionScheduleJob } from "./use-cross-promotion-schedule-job";
 
 /** First step of a new promotion: its type, then a saved draft of that type or a clean form. */
@@ -95,8 +95,10 @@ export function usePromotionPlanWindow({ open, modalKind, alsoChannels = false, 
         // what the user entered; saving again repeats only what is still
         // different from Telegram (the server compares with its own state).
         pushToast(
-          i18n?.t("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
-            `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`,
+          report.moveLimit
+            ? i18n?.t("telegramPosts.saveReport.moveLimit") ?? MOVE_LIMIT_FALLBACK
+            : i18n?.t("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
+              `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`,
           "error",
         );
         return;

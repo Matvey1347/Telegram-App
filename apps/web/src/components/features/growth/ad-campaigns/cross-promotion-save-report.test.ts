@@ -6,7 +6,7 @@ const slot = (managedPostId: string) => ({ publicationId: "p", telegramChannelId
 describe("summarizeSaveReport", () => {
   it("is not partial without a report or without failures", () => {
     expect(summarizeSaveReport(undefined).partial).toBe(false);
-    expect(summarizeSaveReport({ moved: [slot("a")], failed: [] })).toEqual({ failed: 0, total: 1, partial: false });
+    expect(summarizeSaveReport({ moved: [slot("a")], failed: [] })).toEqual({ failed: 0, total: 1, partial: false, moveLimit: false });
   });
 
   it("counts every confirmed and failed channel change", () => {
@@ -16,6 +16,12 @@ describe("summarizeSaveReport", () => {
       edited: [slot("c")],
       failed: [{ ...slot("d"), action: "edit" as const, error: "x" }],
     };
-    expect(summarizeSaveReport(report)).toEqual({ failed: 1, total: 4, partial: true });
+    expect(summarizeSaveReport(report)).toEqual({ failed: 1, total: 4, partial: true, moveLimit: false });
+  });
+
+  it("flags a save whose every failure is the move limit (9995)", () => {
+    const limited = { ...slot("d"), error: "x", reason: "move-limit" as const };
+    expect(summarizeSaveReport({ failed: [limited] })).toMatchObject({ partial: true, moveLimit: true });
+    expect(summarizeSaveReport({ failed: [limited, { ...slot("e"), error: "y" }] })).toMatchObject({ moveLimit: false });
   });
 });
