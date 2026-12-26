@@ -148,7 +148,7 @@ const newSale = {
   "newSale.clientLinkHint": "The post has several Telegram links. The others stay as they are.",
   "newSale.postLink": "Link in the post",
   "newSale.leadChannel": "Where the ad leads",
-  "newSale.leadChannelHint": "For a channel we manage the link is created by itself.",
+  "newSale.leadChannelHint": "Choose a channel and a link creator.",
   "newSale.leadChannelOther": "I will paste the link",
   "newSale.leadLinkName": "Leads",
   "newSale.linkCreating": "Creating the link in Telegram…",

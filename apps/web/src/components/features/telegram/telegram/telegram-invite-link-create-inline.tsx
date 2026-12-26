@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Slider from "@radix-ui/react-slider";
@@ -147,11 +147,9 @@ export function TelegramInviteLinkCreateInline({
     },
   });
   const unknownCreation = unknownQuery.data;
-  const [reviewed, setReviewed] = useState(false);
-  const [reviewLinks, setReviewLinks] = useState<TelegramInviteLinkOption[] | null>(null);
-  const activeChannel = useRef(channelId);
-  activeChannel.current = channelId;
-  useEffect(() => { setReviewed(false); setReviewLinks(null); }, [channelId]);
+  const [review, setReview] = useState<{ channelId: string; links: TelegramInviteLinkOption[] } | null>(null);
+  const reviewed = review?.channelId === channelId;
+  const reviewLinks = reviewed ? review.links : null;
   const setUnknownCreation = (id: string, value: { url?: string } | null) => {
     queryClient.setQueryData(unknownKey(id), value);
     try { if (value) sessionStorage.setItem(storageKey(id), JSON.stringify(value)); else sessionStorage.removeItem(storageKey(id)); } catch { /* cache still protects this session */ }
@@ -191,7 +189,7 @@ export function TelegramInviteLinkCreateInline({
     onError: (error, submission) => {
       if (!ambiguous(error)) return;
       const url = axios.isAxiosError(error) ? error.response?.data?.details?.url : undefined;
-      setReviewed(false); setReviewLinks(null);
+      setReview(null);
       setUnknownCreation(submission.channelId, { ...(typeof url === "string" && /^https:\/\/t\.me\/\+[a-zA-Z0-9_-]+$/.test(url) ? { url } : {}) });
     },
     onSuccess: (link, submission) => {
@@ -423,12 +421,12 @@ export function TelegramInviteLinkCreateInline({
           <p>{say("channelWindows.newLink.unknown")}</p>
           {unknownCreation.url ? <p className="break-all">{unknownCreation.url}</p> : null}
           <Button type="button" variant="secondary" onClick={() => {
-            setReviewed(false);
+            setReview(null);
             const requestedChannel = channelId;
-            void withFreshApiReads(() => getAllTelegramChannelInviteLinks(channelId)).then((links) => { if (activeChannel.current === requestedChannel) { setReviewLinks(links); setReviewed(true); } }).catch(() => { if (activeChannel.current === requestedChannel) setReviewLinks(null); });
+            void withFreshApiReads(() => getAllTelegramChannelInviteLinks(channelId)).then((links) => setReview({ channelId: requestedChannel, links })).catch(() => setReview(null));
           }}>{say("channelWindows.newLink.reviewLinks")}</Button>
           {reviewLinks && <ul>{reviewLinks.map((link) => <li key={link.id} className="break-all">{link.name || link.url}: {link.url}</li>)}</ul>}
-          {reviewed && <Button type="button" variant="secondary" onClick={() => { setUnknownCreation(channelId, null); setReviewed(false); setReviewLinks(null); }}>{say("channelWindows.newLink.retryConfirmed")}</Button>}
+          {reviewed && <Button type="button" variant="secondary" onClick={() => { setUnknownCreation(channelId, null); setReview(null); }}>{say("channelWindows.newLink.retryConfirmed")}</Button>}
         </div>
       ) : null}
       {create.isError && !unknownCreation ? (

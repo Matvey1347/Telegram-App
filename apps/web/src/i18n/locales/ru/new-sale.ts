@@ -148,7 +148,7 @@ const newSale = {
   "newSale.clientLinkHint": "В посте несколько ссылок на Telegram. Остальные не изменятся.",
   "newSale.postLink": "Ссылка в посте",
   "newSale.leadChannel": "Куда ведёт реклама",
-  "newSale.leadChannelHint": "Для канала, который у нас есть, ссылка создастся сама.",
+  "newSale.leadChannelHint": "Выберите канал и создателя ссылки.",
   "newSale.leadChannelOther": "Вставлю ссылку сам",
   "newSale.leadLinkName": "Заявки",
   "newSale.linkCreating": "Создаю ссылку в Telegram…",

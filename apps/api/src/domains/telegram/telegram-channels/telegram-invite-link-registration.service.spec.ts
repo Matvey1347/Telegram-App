@@ -414,6 +414,7 @@ describe('TelegramInviteLinkRegistrationService', () => {
       name: 'Legacy link',
       url: 'https://t.me/+valid',
       creatorTelegramUserId: '42',
+      creatorIsSystemBot: false,
       creatorUsername: 'owner',
       creatorFirstName: 'Owner',
       creatorLastName: null,
