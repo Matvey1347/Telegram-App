@@ -27,6 +27,7 @@ import {
 import { InviteCreationAccessLost, TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
 import { TelegramBotInviteCreatorService } from './telegram-bot-invite-creator.service';
 import { inviteCreationUnknown } from '@api/telegram/shared/invites/telegram-invite-creation-unknown';
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
 @Injectable()
 export class TelegramInviteLinkRegistrationService {
@@ -122,9 +123,9 @@ export class TelegramInviteLinkRegistrationService {
         remote = {
           ...result,
           ...(result.usageObserved === false && remote && remote.usageObserved !== false
-            ? { usage: remote.usage, usageObserved: true } : {}),
+            ? { usage: remote.usage, usageObserved: true, joinedReadStartedAt: remote.joinedReadStartedAt, joinedReadFinishedAt: remote.joinedReadFinishedAt } : {}),
           ...(result.requestedObserved === false && remote && remote.requestedObserved !== false
-            ? { requested: remote.requested, requestedObserved: true } : {}),
+            ? { requested: remote.requested, requestedObserved: true, requestedReadStartedAt: remote.requestedReadStartedAt, requestedReadFinishedAt: remote.requestedReadFinishedAt } : {}),
           ...(period ? {
             joinedWithinPeriod: result.joinedWithinPeriod ?? remote?.joinedWithinPeriod ?? null,
             pendingWithinPeriod: result.pendingWithinPeriod ?? remote?.pendingWithinPeriod ?? null,
@@ -256,7 +257,7 @@ export class TelegramInviteLinkRegistrationService {
     };
   }
 
-  async accounts(userId: string, channelId: string): Promise<TelegramInviteLinkAccount[]> {
+  async accounts(userId: string, channelId: string, includeUnavailable = false): Promise<TelegramInviteLinkAccount[]> {
     const workspaceId = await this.workspaceService.resolveWorkspaceIdForUser(userId);
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { id: channelId, workspaceId, isActive: true },
@@ -302,7 +303,7 @@ export class TelegramInviteLinkRegistrationService {
       }
     });
     const bot = await this.botInviteCreator.account(workspaceId, channel);
-    return [...verified, bot?.canCreate ? bot : null]
+    return [...verified, bot && (bot.canCreate || includeUnavailable) ? bot : null]
       .filter((account): account is TelegramInviteLinkAccount => account != null)
       .sort((left, right) =>
         Number(right.isPreferredInviteLinkAccount) - Number(left.isPreferredInviteLinkAccount) ||
@@ -416,6 +417,7 @@ export class TelegramInviteLinkRegistrationService {
       name: remote.title || title,
       url: remote.url,
       creatorTelegramUserId: remote.telegramCreatorUserId,
+      creatorIsSystemBot: isProductionBotInviteCreator(remote.telegramCreatorUserId),
       creatorUsername: remote.creatorUsername,
       creatorFirstName: remote.creatorFirstName,
       creatorLastName: remote.creatorLastName,

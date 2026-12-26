@@ -27,11 +27,11 @@ export function mergeInviteObservation(
   if (!preferred) return other;
   const added: Partial<InviteLink> = {
     ...(preferred.usageObserved === false && other.usageObserved !== false
-      ? { usage: other.usage, usageObserved: true }
+      ? { usage: other.usage, usageObserved: true, joinedReadStartedAt: other.joinedReadStartedAt, joinedReadFinishedAt: other.joinedReadFinishedAt }
       : {}),
     ...(preferred.requestedObserved === false &&
     other.requestedObserved !== false
-      ? { requested: other.requested, requestedObserved: true }
+      ? { requested: other.requested, requestedObserved: true, requestedReadStartedAt: other.requestedReadStartedAt, requestedReadFinishedAt: other.requestedReadFinishedAt }
       : {}),
     ...(other.revokedObserved !== false &&
     (preferred.revokedObserved === false ||

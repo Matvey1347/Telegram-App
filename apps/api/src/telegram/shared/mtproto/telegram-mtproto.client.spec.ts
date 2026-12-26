@@ -274,6 +274,10 @@ describe('TelegramMtprotoClient import resolution', () => {
       creatorPhotoUrl: 'data:image/jpeg;base64,emoji-avatar',
       usage: 3,
       requested: 1,
+      joinedReadStartedAt: expect.any(Date),
+      joinedReadFinishedAt: expect.any(Date),
+      requestedReadStartedAt: expect.any(Date),
+      requestedReadFinishedAt: expect.any(Date),
       permanent: true,
       joinedWithinPeriod: 1,
       pendingWithinPeriod: 1,
@@ -288,7 +292,7 @@ describe('TelegramMtprotoClient import resolution', () => {
       apiId: '1', apiHash: 'hash', session: 'session',
       channel: { telegramChatId: '123456', telegramAccessHash: '7' },
       inviteLink: 'https://t.me/+legacy', preferLivePending: true,
-    })).resolves.toMatchObject({ requested: 3, requestedObserved: true });
+    })).resolves.toMatchObject({ requested: 3, requestedObserved: true, requestedReadStartedAt: expect.any(Date), requestedReadFinishedAt: expect.any(Date) });
     const previousInvoke = fakeClient.invoke.getMockImplementation()!;
     fakeClient.invoke.mockImplementation((request: unknown) => {
       if (
@@ -347,6 +351,17 @@ describe('TelegramMtprotoClient import resolution', () => {
         requestNeeded: true, permanent: false, revoked: false,
       },
     })).resolves.toMatchObject({ usage: 11, requested: 83, usageObserved: true, requestedObserved: true });
+  });
+
+  it('dates the known zero pending count when an exported direct link is hidden', async () => {
+    const entity = new Api.Channel({ id: returnBigInt('123456'), title: 'Channel', accessHash: returnBigInt('7'), broadcast: true } as any);
+    fakeClient.getEntity.mockResolvedValue(entity);
+    fakeClient.invoke.mockImplementation((request: unknown) => {
+      if (request instanceof Api.messages.GetExportedChatInvite) throw Object.assign(new Error('refused'), { errorMessage: 'CHAT_ADMIN_REQUIRED' });
+      if (request instanceof Api.messages.GetChatInviteImporters) return { count: 11 };
+      throw new Error('Unexpected invoke');
+    });
+    await expect(client.getChannelInviteLink({ apiId: '1', apiHash: 'hash', session: 'session', channel: { telegramChatId: '123456', telegramAccessHash: '7' }, inviteLink: 'https://t.me/+legacy', knownInvite: { url: 'https://t.me/+legacy', title: 'Legacy', telegramCreatorUserId: '42', creatorFirstName: null, creatorLastName: null, creatorUsername: null, creatorPhotoUrl: null, createdAt: null, startDate: null, expireDate: null, usageLimit: null, requestNeeded: false, permanent: false, revoked: false } })).resolves.toMatchObject({ requested: 0, requestedObserved: true, requestedReadStartedAt: expect.any(Date), requestedReadFinishedAt: expect.any(Date) });
   });
 
   it('resolves a public username to a real entity', async () => {

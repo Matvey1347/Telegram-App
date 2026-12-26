@@ -2,6 +2,7 @@ type InviteLinkCreator = {
   name?: string | null;
   creatorUsername?: string | null;
   creatorFirstName?: string | null;
+  creatorIsSystemBot?: boolean;
   creatorMember?: {
     user?: { name?: string | null } | null;
     name?: string | null;
@@ -14,6 +15,7 @@ function firstNonBlank(values: Array<string | null | undefined>) {
 
 /** Stable label used by invite-link creator avatars when Telegram has no photo. */
 export function inviteLinkCreatorFallback(link: InviteLinkCreator) {
+  if (link.creatorIsSystemBot) return "Nexeloq";
   return (
     firstNonBlank([
       link.creatorMember?.user?.name,

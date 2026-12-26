@@ -9,6 +9,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { DashboardPeriod } from "../dashboard-period";
 import { useTheoryReportItems } from "../dashboard-theory-period-report";
 import { useDashboardTheories, useIntakeTest } from "../use-dashboard-theories";
+import { IntakeChannels } from "./analytics-intake";
 import styles from "./analytics-v2.module.css";
 import { channelName } from "@/lib/channel-name";
 
@@ -37,15 +38,8 @@ function IntakeCard({ ru, onDetails }: { ru: boolean; onDetails: () => void }) {
   return (
     <div className={styles.card}>
       <h3>{ru ? `Тест: впуск ${data.sample} заявок` : `Test: admit ${data.sample} requests`}</h3>
-      <dl className={styles.rows}>
-        {data.channels.map((channel) => (
-          <div key={channel.id}>
-            <dt><span className={styles.testAvatar}><IconAvatar icon={channel.avatarPresentation} label={channel.title} decorative /></span>{channelName(channel.title)}</dt>
-            <dd>{channel.admitted} {ru ? "из" : "of"} {data.sample}</dd>
-          </div>
-        ))}
-      </dl>
-      {data.channels.every((channel) => channel.reachedAt) &&
+      <IntakeChannels data={data} ru={ru} />
+      {data.channels.some((channel) => channel.firstAt) &&
         <button type="button" className={styles.more} onClick={onDetails}>{ru ? "Сравнить результаты" : "Compare the results"}</button>}
     </div>
   );
@@ -72,7 +66,7 @@ function TheoryCard({ ru, evidence, period }: { ru: boolean; evidence?: Dashboar
       {isVp && (selection.isFetching ? <Skeleton className="mt-3 h-24 w-full" />
         : selection.isError
           ? <ErrorState text={ru ? "Не удалось загрузить метрики теста" : "Could not load experiment metrics"} onRetry={() => void selection.refetch()} />
-          : report?.viewsReason === "no_posts"
+          : report?.viewsReason === "no_posts" && report.leads == null && report.left == null && report.cost == null
             ? <p className={`${styles.caption} mt-3`}>
               {ru
                 ? "Считать пока нечего: ни одного поста ВП за эти дни. После первого поста появятся просмотры, заявки, отписки и цены."
