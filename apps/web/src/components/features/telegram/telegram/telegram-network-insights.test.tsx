@@ -192,7 +192,7 @@ describe("network insight summaries", () => {
         <NetworkTrafficAttributionSummary networkId="n" networkName="N" traffic={cny} />
       </QueryClientProvider>,
     );
-    expect(view.container).toHaveTextContent("30 UAH");
+    expect(view.container).toHaveTextContent("30грн");
     expect(view.container).not.toHaveTextContent("CNY");
     view.unmount();
     display.rates = undefined;

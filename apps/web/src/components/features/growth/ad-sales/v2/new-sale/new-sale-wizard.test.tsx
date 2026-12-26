@@ -508,7 +508,7 @@ it("asks for the lead price again when a channel in another currency is chosen",
   await next(); await timesKnown(); await next();
   await question("How much per lead?");
   await next();
-  expect(screen.getByRole("alert")).toHaveTextContent("given in UAH, but the chosen channels sell in EUR");
+  expect(screen.getByRole("alert")).toHaveTextContent("given in грн, but the chosen channels sell in EUR");
   fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "1.2" } });
   await next();
   await question("Where is the post?");
@@ -588,7 +588,7 @@ it("records both written posts of an older draft that was left on an unpicked pu
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => [item.channelId, item.managedPostDraft?.text])).toEqual([["channel-1", "First ad"], ["channel-2", "Second ad"]]);
 });
 
-it.each([["an older draft without a currency", undefined, "does not say in which currency"], ["a draft of the classic window", "UAH", "given in UAH, but the chosen channels sell in EUR"]])(
+it.each([["an older draft without a currency", undefined, "does not say in which currency"], ["a draft of the classic window", "UAH", "given in грн, but the chosen channels sell in EUR"]])(
   "does not record the lead price of %s in another currency", async (_name, leadCurrency, message) => {
     const user = userEvent.setup();
     const mixed = { ...products, "channel-2": [{ ...product("b-24", "1/24", "300"), currency: "EUR" }] };
@@ -2577,10 +2577,10 @@ it.each([["are refused", [], "Not chosen"], ["have lost it", [{ id: "account-1",
     await alertSays("account of the draft is not available");
     await user.click(expected());
     await user.click(await screen.findByRole("option", { name: choice }));
-    expect(unit()).toBe("UAH");
+    expect(unit()).toBe("грн");
     expect(amount()).toHaveValue("100");
     await next(); await next(); await question("Review");
-    expect(screen.getByText("100 UAH")).toBeVisible();
+    expect(screen.getByText("100грн")).toBeVisible();
     await next("Record the sale");
     await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
     expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentLater: true, paymentCurrency: "UAH", paymentAmount: 100 });
@@ -2605,7 +2605,7 @@ it("holds such a draft in the classic window too, and says why", async () => {
   expect(button("Create sale")).toBeDisabled();
   await user.click(screen.getByRole("button", { name: /Account from the draft/ }));
   await user.click(await screen.findByRole("button", { name: "Not chosen" }));
-  expect(total().parentElement).toHaveTextContent("UAH");
+  expect(total().parentElement).toHaveTextContent("грн");
   await waitFor(() => expect(button("Create sale")).toBeEnabled());
   fireEvent.click(button("Create sale"));
   await waitFor(() => expect(classic.props.onSubmit).toHaveBeenCalledOnce());

@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { ExternalLink, FileText, Link2, Pencil, Send, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
@@ -137,9 +138,9 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
     </div> : <StepHint>{t("dealCard.placement.formatFixed")}</StepHint>}
     </>}
     {part === "price" && <>
-    <StepField label={t("dealCard.placement.price", { currency })}
+    <StepField label={t("dealCard.placement.price", { currency: currencyLabel(currency) })}
       hint={Number(placement.recommendedPrice) > 0 && t("dealCard.placement.fullPrice", { amount: format(placement.recommendedPrice, placement.currency) })}>
-      <CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("dealCard.placement.price", { currency })} value={draft.agreedPrice}
+      <CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("dealCard.placement.price", { currency: currencyLabel(currency) })} value={draft.agreedPrice}
         onChange={(event) => props.onChange({ agreedPrice: event.target.value })} />
     </StepField>
     {paid && left !== null && left > 0 && <p className="mb-2.5 flex justify-between gap-3 text-[15px]">

@@ -1,4 +1,5 @@
 "use client";
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useEffect, useRef, useState } from "react";
 import Link from "@/components/navigation/link";
@@ -588,7 +589,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                               .filter((account) => account.isActive)
                               .map((account) => ({
                                 value: account.id,
-                                label: `${accountDisplayName(account)} (${account.currency})`,
+                                label: `${accountDisplayName(account)} (${currencyLabel(account.currency)})`,
                                 iconUrl:
                                   account.iconPresentation?.type === "image"
                                     ? account.iconPresentation.url
@@ -603,7 +604,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                           {unknownAccount && <p role="status" className="mt-1 text-xs text-amber-300">{t(unknownAccountText(unknownAccount))}</p>}
                         </FormField>
                         {externalSale ? (
-                          <FormField label={`Amount received (${paymentCurrency})`} required>
+                          <FormField label={`Amount received (${currencyLabel(paymentCurrency)})`} required>
                             <CurrencyAmountInput currency={paymentCurrency} aria-label="Amount received" value={externalAmount} inputMode="decimal"
                               onChange={(event) => setExternalAmount(event.target.value)} />
                           </FormField>

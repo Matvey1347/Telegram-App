@@ -26,7 +26,7 @@ export function AccountField({ accounts, value, invalid, expected, unknown, onCh
       {accounts.filter(account => account.isActive).map(account => <option key={account.id} value={account.id}
         data-icon-url={account.iconPresentation?.type === "image" ? account.iconPresentation.url : undefined}
         data-icon-emoji={account.iconPresentation?.type === "unicode" ? account.iconPresentation.value : undefined}
-        data-icon-fallback={account.name}>{`${accountDisplayName(account)} (${currencyLabel(account.currency, locale)})`}</option>)}
+        data-icon-fallback={account.name}>{`${accountDisplayName(account)} (${currencyLabel(account.currency)})`}</option>)}
     </Select>
   </StepField>;
 }
@@ -56,12 +56,12 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
   const wrongTotal = Boolean(problem) && problem !== "newSale.quoting" && !wrongAccount && !wrongPaidAt;
   const amount = externalSale
     ? <StepField label={t("newSale.received")} big invalid={wrongTotal}>
-      <CurrencyAmountInput currency={currencyLabel(currency, i18n.locale)} aria-label={t("newSale.received")} inputMode="decimal" value={sale.externalAmount}
+      <CurrencyAmountInput currency={currency} aria-label={t("newSale.received")} inputMode="decimal" value={sale.externalAmount}
         onChange={event => sale.setExternalAmount(event.target.value)} />
     </StepField>
     : <StepField label={t("newSale.total")} big invalid={wrongTotal} hint={!ready ? quotePreview.errors.length ? undefined : t("newSale.quoting")
       : networkPricing.recommendedTotal > 0 ? undefined : t("newSale.noListPrice")}>
-      <CurrencyAmountInput currency={currencyLabel(currency, i18n.locale)} aria-label={t("newSale.total")} inputMode="decimal" value={total} disabled={!ready}
+      <CurrencyAmountInput currency={currency} aria-label={t("newSale.total")} inputMode="decimal" value={total} disabled={!ready}
         onChange={event => { onEdit(); networkPricing.setTotalPrice(event.target.value); }} />
     </StepField>;
   const paid = <>
@@ -91,7 +91,7 @@ export function LeadStep({ sale, load }: { sale: NewSale; load?: (advertiserId: 
   const problem = saleProblem(sale, "lead"), wrongCount = problem === "newSale.problem.lead" && !(Number.isInteger(Number(draft.count)) && Number(draft.count) > 0);
   return <>
     <div className="grid grid-cols-2 gap-x-2">
-      <StepField label={t("adSale.pricePerLead")} invalid={Boolean(problem) && !(wrongCount && Number(draft.price.replace(",", ".")) > 0)}><CurrencyAmountInput currency={currencyLabel(currency, locale)} aria-label={t("adSale.pricePerLead")}
+      <StepField label={t("adSale.pricePerLead")} invalid={Boolean(problem) && !(wrongCount && Number(draft.price.replace(",", ".")) > 0)}><CurrencyAmountInput currency={currency} aria-label={t("adSale.pricePerLead")}
         inputMode="decimal" value={draft.price} onChange={event => change({ ...draft, price: event.target.value })} /></StepField>
       <StepField label={t("adSale.leadCount")} invalid={wrongCount}><input aria-label={t("adSale.leadCount")} inputMode="numeric" value={draft.count}
         onChange={event => change({ ...draft, count: event.target.value })} /></StepField>

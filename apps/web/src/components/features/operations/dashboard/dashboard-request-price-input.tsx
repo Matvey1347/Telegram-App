@@ -1,4 +1,5 @@
 "use client";
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useState } from "react";
 import type { DashboardRequestPrice } from "@telegram-system/shared";
 import { Button, FormField } from "@/components/ui/primitives";
@@ -26,7 +27,7 @@ export function DashboardRequestPriceInput({
   return (
     <div className="flex flex-wrap items-end gap-2">
       <FormField
-        label={`${ru ? "Сохранённая цена заявки" : "Saved cost per request"} (${actualCurrency})`}
+        label={`${ru ? "Сохранённая цена заявки" : "Saved cost per request"} (${currencyLabel(actualCurrency)})`}
       >
         <CurrencyAmountInput
           currency={actualCurrency}

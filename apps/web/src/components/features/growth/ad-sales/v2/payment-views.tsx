@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, withCurrency } from "@/lib/features/finance/currency-label";
 import { ArrowUpRight } from "lucide-react";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button } from "@/components/ui/v2/primitives";
@@ -90,17 +91,17 @@ export function PaymentView({ overview, payment, dirty }: { overview: DealOvervi
       </ul>
     </StepGroup>}
     {change.pending && <div role="status" className="mb-3 space-y-3 rounded-2xl bg-amber-950 p-3.5 text-sm text-amber-300">
-      <p>{t("dealCard.finance.confirmCurrency", { from: currency, to: change.pending.currency })}</p>
+      <p>{t("dealCard.finance.confirmCurrency", { from: currencyLabel(currency), to: currencyLabel(change.pending.currency) })}</p>
       {change.changeError && <p role="alert" className="text-rose-300">{change.changeError}</p>}
       <div className="grid gap-2">
-        <Button loading={change.changing} onClick={() => void change.confirmCurrencyChange()}>{t("dealCard.finance.changeCurrency", { currency: change.pending.currency })}</Button>
-        <Button variant="secondary" disabled={change.changing} onClick={change.keepCurrency}>{t("dealCard.finance.keepCurrency", { currency })}</Button>
+        <Button loading={change.changing} onClick={() => void change.confirmCurrencyChange()}>{t("dealCard.finance.changeCurrency", { currency: currencyLabel(change.pending.currency) })}</Button>
+        <Button variant="secondary" disabled={change.changing} onClick={change.keepCurrency}>{t("dealCard.finance.keepCurrency", { currency: currencyLabel(currency) })}</Button>
       </div>
     </div>}
     <StepFold title={t("dealCard.pay.details")}>
       {payment.currency !== currency && <p className="mb-2.5 text-[13px] text-amber-300">{t("dealCard.finance.historical")}</p>}
       <PaymentFields payment={payment} accounts={change.editorAccounts} timezone={paymentTimezone} onChange={(patch) => change.patchPayment(payment.id, patch)} />
-      <StepHint>{t(overview.onChangeCurrency ? "dealCard.finance.currencyHint" : "dealCard.finance.sameCurrencyHint", { currency })}</StepHint>
+      <StepHint>{t(overview.onChangeCurrency ? "dealCard.finance.currencyHint" : "dealCard.finance.sameCurrencyHint", { currency: currencyLabel(currency) })}</StepHint>
       <div className="mt-3"><PaymentAllocationEditor payment={payment} sale={sale} channelTitles={new Map([...channels].map(([id, item]) => [id, channelName(item.title)]))}
         onChange={(allocations) => overview.onPayment(payment.id, { allocations })} /></div>
     </StepFold>
@@ -125,7 +126,7 @@ export function NewPaymentView({ overview, onSubmit }: { overview: DealOverviewP
   return <>
     {leads && rest > 0 && <p className="mb-3 text-center text-[13px] text-neutral-500">{t("dealCard.pay.summary", {
       total: format(sale.totalAgreedAmount, currency), received: format(received, currency), left: format(rest, currency) })}</p>}
-    {!form.preferredAccount && <p role="status" className="mb-3 text-sm text-amber-300">{t("dealCard.payment.noAccount", { currency })}</p>}
+    {!form.preferredAccount && <p role="status" className="mb-3 text-sm text-amber-300">{t("dealCard.payment.noAccount", { currency: currencyLabel(currency) })}</p>}
     <fieldset className="contents" disabled={form.locked}>
       <PaymentFields payment={form.payment} accounts={form.matchingAccounts} timezone={paymentTimezone} onChange={form.change} />
     </fieldset>
@@ -133,7 +134,7 @@ export function NewPaymentView({ overview, onSubmit }: { overview: DealOverviewP
       {covered > 0 && <p>{t(covered === 1 ? "dealCard.payment.coveredOne" : "dealCard.payment.coveredMany", { count: covered })}</p>}
       {rest > 0 && <p>{after > 0 ? t("dealCard.pay.after", { amount: format(after, currency) }) : t("dealCard.pay.afterPaid")}</p>}
       {form.allocation.unallocatedAmount !== "0" && <p className="text-[13px] text-neutral-500">
-        {t("dealCard.payment.unallocated", { amount: `${form.allocation.unallocatedAmount} ${form.payment.currency}` })}</p>}
+        {t("dealCard.payment.unallocated", { amount: withCurrency(form.allocation.unallocatedAmount, form.payment.currency) })}</p>}
     </div>}
     {form.unconfirmed && <p role="status" className="mb-3 text-sm text-amber-300">{t("dealCard.payment.unconfirmed")}</p>}
     <ViewFooter error={form.error} loading={form.isBusy} disabled={form.blocked} onClick={() => void form.submit()}>{t("dealCard.pay.record")}</ViewFooter>

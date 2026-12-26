@@ -78,6 +78,6 @@ it("reads hryvnias in the Russian review as «грн», for a regular sale and f
   const rows = saleSummary({ sale, i18n, accounts: [], channels: [], networks: [], timezone: "UTC" });
   renderWithI18n(<>{[...rows.price, ...rows.lead].map(([, value], index) => <div key={index} data-testid="value">{value}</div>)}</>);
   const values = screen.getAllByTestId("value").map(row => row.textContent?.replace(/\s/g, " "));
-  expect(values).toEqual(expect.arrayContaining(["1 050 грн", "12,50 грн", "250 грн"]));
+  expect(values).toEqual(expect.arrayContaining(["1 050грн", "12,50грн", "250грн"]));
   expect(values.join()).not.toContain("UAH");
 });

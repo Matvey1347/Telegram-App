@@ -196,7 +196,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     if (id === "who" && sellerState === "gone") return t("newSale.problem.seller");
     const key = saleProblem(sale, id);
     if (key === "newSale.problem.quote") return quoteProblem(i18n, sale);
-    if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: currencyLabel(sale.leadPricing.currency, i18n.locale), to: currencyLabel(sale.paymentCurrency, i18n.locale) });
+    if (key === "newSale.problem.leadCurrency" || key === "newSale.problem.leadCurrencyUnknown") return t(key, { from: currencyLabel(sale.leadPricing.currency), to: currencyLabel(sale.paymentCurrency) });
     return key && t(key);
   };
   /** Why a placement has no time yet: nobody chose one and no free one could be suggested, or an older draft waits for its time to be confirmed. */
