@@ -184,10 +184,11 @@ describe('TelegramCrmInboxConversationsService', () => {
   it('shows retired VIP chats in All whether or not they are linked to a client', async () => {
     const linked = row('linked');
     const bot = row('bot', time, false);
-    const { service, findMany } = setup([
+    const retiredVipRows = [
       { ...linked, contact: { ...linked.contact!, manualSalesStatus: 'VIP' as const } },
       { ...bot, manualSalesStatus: 'VIP' as const },
-    ]);
+    ];
+    const { service, findMany } = setup(retiredVipRows);
     const result = await service.list('user', { clientStatus: 'UNCLASSIFIED' });
     expect(result.items.map((item) => item.clientStatus)).toEqual(['UNCLASSIFIED', 'UNCLASSIFIED']);
     expect(findMany.mock.calls[0][0].where.AND).toContainEqual({
