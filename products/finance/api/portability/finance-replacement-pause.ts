@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from "@nestjs/common";
+import { ServiceUnavailableException } from '@nestjs/common';
 
 /**
  * Task 10129: replacing or restoring Finance data loses payment history and
@@ -6,8 +6,8 @@ import { ServiceUnavailableException } from "@nestjs/common";
  */
 export function assertFinanceReplacementAvailable(): void {
   throw new ServiceUnavailableException({
-    code: "FINANCE_REPLACEMENT_PAUSED",
+    code: 'FINANCE_REPLACEMENT_PAUSED',
     message:
-      "Replacing data and rolling back imports are temporarily unavailable. Your data was not changed.",
+      'Replacing data and rolling back imports are temporarily unavailable. Your data was not changed.',
   });
 }
