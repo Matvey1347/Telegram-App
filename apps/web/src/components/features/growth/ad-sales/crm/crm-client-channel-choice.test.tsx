@@ -51,6 +51,14 @@ describe("choosing which channel of ours it is", () => {
     expect(await screen.findByRole("button", { name: "Choose the channel" })).toBeInTheDocument();
   });
 
+  it("names the chosen channel so that a wrong one is seen, also to who cannot change it", async () => {
+    rights(false);
+    show({ chosen: true, chosenTitle: "🍳 Cooking" });
+    expect(await screen.findByText("Chosen: Cooking")).toBeInTheDocument();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(button("Change the channel")).toBeNull();
+  });
+
   it("takes a wrong choice back", async () => {
     show({ chosen: true, access: { state: "links", through: [] } });
     await press("Change the channel");

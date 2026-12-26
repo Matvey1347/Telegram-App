@@ -66,6 +66,7 @@ function present(row: ChannelRow, now: Date, known?: ChannelAccess) {
     access: known?.access,
     // One of ours is known by the link itself, nobody chose it.
     chosen: Boolean(row.telegramChatId && !row.telegramChannelId),
+    chosenTitle: known?.chosenTitle ?? null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     lastUsedAt: usage.lastUsedAt?.toISOString() ?? null,
     plannedAt: usage.plannedAt?.toISOString() ?? null,

@@ -145,6 +145,7 @@ const crmClients = {
   "crmClients.channels.accessNoneHint": "Ссылки не подтянуть: ни аккаунт, ни бот не админ с правом на ссылки",
   "crmClients.channels.own": "Наш канал в Nexeloq",
   "crmClients.channels.choose": "Выбрать канал",
+  "crmClients.channels.chosen": "Выбран: {name}",
   "crmClients.channels.change": "Сменить канал",
   "crmClients.channels.unchoose": "Убрать выбор",
   "crmClients.channels.chooseFor": "Какой это канал: {name}",

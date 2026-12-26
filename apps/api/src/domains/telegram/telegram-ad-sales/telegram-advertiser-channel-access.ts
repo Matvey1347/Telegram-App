@@ -20,6 +20,7 @@ export type ChannelAccess = {
   access: Access;
   telegramChannelId: string | null;
   photoUrl: string | null;
+  chosenTitle: string | null;
 };
 type Source = {
   sourceId: string;
@@ -115,6 +116,7 @@ export async function readChannelAccess(
       id: row.id,
       telegramChannelId: ours?.id ?? row.telegramChannelId,
       photoUrl: ours?.photoUrl ?? null,
+      chosenTitle: (row.telegramChatId && place?.title) || null,
       sources: ours?.sourceAccesses ?? place?.accesses,
     };
   });
