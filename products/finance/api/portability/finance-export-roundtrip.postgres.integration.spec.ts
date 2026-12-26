@@ -15,19 +15,27 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
   () => {
     it("preserves the original payment account after the recurring payment account changes", async () => {
       const url = new URL(connection!);
+      const scratchDatabase = /^\/finance_debt_qa_[a-zA-Z0-9_]+$/.test(
+        url.pathname,
+      );
+      const ciDatabase =
+        process.env.CI === "true" && url.pathname === "/telegram_system_qa_ci";
       if (
         !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
-        !/^\/finance_debt_qa_[a-zA-Z0-9_]+$/.test(url.pathname)
+        !(scratchDatabase || ciDatabase)
       )
         throw new Error("Requires an isolated localhost scratch database");
       const db = new PrismaClient({
         adapter: new PrismaPg({ connectionString: connection! }),
       });
+      let workspaceId: string | undefined;
+      let profileId: string | undefined;
       try {
         const marker = randomUUID();
         const workspace = await db.workspace.create({
           data: { name: marker, primaryCurrency: "USD", timezone: "UTC" },
         });
+        workspaceId = workspace.id;
         const bot = await db.telegramBotIntegration.create({
           data: { workspaceId: workspace.id, label: "QA" },
         });
@@ -46,6 +54,7 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
             timezone: "UTC",
           },
         });
+        profileId = profile.id;
         const oldAccount = await db.financeAccount.create({
           data: {
             profileId: profile.id,
@@ -185,7 +194,23 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
         await importer.rollback(profile.id, applied.importId);
         expect(await history()).toEqual([["Old", "New", "5"]]);
       } finally {
-        await db.$disconnect();
+        try {
+          if (profileId) {
+            await db.financeRecurringPaymentOccurrence.deleteMany({
+              where: { profileId },
+            });
+            await db.financeDebtGrowth.deleteMany({ where: { profileId } });
+            await db.financeDebtSettlementReceipt.deleteMany({
+              where: { profileId },
+            });
+            await db.financeDebt.deleteMany({ where: { profileId } });
+            await db.financeTransaction.deleteMany({ where: { profileId } });
+          }
+          if (workspaceId)
+            await db.workspace.delete({ where: { id: workspaceId } });
+        } finally {
+          await db.$disconnect();
+        }
       }
     });
   },
