@@ -68,7 +68,35 @@ export async function setStatus(gh, issue, status) {
   if (!STATUSES[status]) throw new Error(`unknown status ${status}; use ${Object.keys(STATUSES).join(", ")}`);
   await gh.call(`/issues/${issue.number}/labels`, { method: "PUT", body: { labels: withLabel(issue, "status", status) } });
 }
-const comment = (gh, n, body) => gh.call(`/issues/${n}/comments`, { method: "POST", body: { body } });
+// The hidden key makes a repeated write harmless: after a failure in the middle, the
+// next pass finds the comment and only finishes the rest.
+async function commentOnce(gh, n, key, body) {
+  const mark = `<!-- ${key} -->`;
+  if ((await gh.all(`/issues/${n}/comments`)).some((c) => c.body?.includes(mark))) return;
+  await gh.call(`/issues/${n}/comments`, { method: "POST", body: { body: `${body}\n\n${mark}` } });
+}
+
+// Issues whose executor has started leave `new`. The status is read again first: a
+// fast executor may already have set its own. One failure does not stop the others.
+export async function markStarted(gh, numbers, warn = console.error) {
+  for (const n of numbers) {
+    try {
+      const issue = await gh.call(`/issues/${n}`);
+      if (labelValue(issue, "status") === "new") await setStatus(gh, issue, "in-progress");
+    } catch (e) { warn(`issue ${n}: ${e.message}`); }
+  }
+}
+
+// The comment comes before the status, so a failure between them repeats the step.
+export async function advance(gh, issue, { merged, next, contains, times, now = Date.now() }) {
+  const code = merged.map((pr) => pr.number).sort((a, b) => a - b).join(",");
+  // A reopened Issue with new code starts its times again.
+  const row = times[issue.number]?.code === code ? times[issue.number] : (times[issue.number] = { code });
+  if (!row.localhost && merged.every((pr) => contains("localhost", pr.sha) === true)) row.localhost = now;
+  if (next === "on-prod") row.prod ??= now;
+  await commentOnce(gh, issue.number, `${next}:${code}`, next === "on-prod" ? `На проде с ${when(row.prod)}. Осталась проверка.` : `На localhost с ${when(row.localhost)}.`);
+  await setStatus(gh, issue, next);
+}
 
 async function runningVersions() {
   const out = {};
@@ -108,15 +136,18 @@ async function reviewRounds(gh, prs) {
   return rounds;
 }
 
-async function writeCost(gh, issue, prs) {
-  // Two passes save spend, the dispatcher and the Progress site; the later one is used.
-  const usage = ["dispatch-usage.json", "usage-state.json"].map((f) => read(join(STATE_DIR, f), {})).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+export async function writeCost(gh, issue, prs, usage) {
   const cost = costOf(usage.perTask?.[taskIdOf(issue)], usage.recent, await reviewRounds(gh, prs));
   if (!cost) return null;
-  await comment(gh, issue.number, costLine(cost));
-  await gh.call(`/issues/${issue.number}/labels`, { method: "POST", body: { labels: [`cost:${costLabel(cost)}`] } });
-  return cost;
+  await commentOnce(gh, issue.number, `cost:${issue.closed_at}`, costLine(cost));
+  await gh.call(`/issues/${issue.number}/labels`, { method: "PUT", body: { labels: withLabel(issue, "cost", costLabel(cost)) } });
+  return { ...cost, closedAt: issue.closed_at };
 }
+
+// Two passes save spend, the dispatcher and the Progress site; the later one is used.
+const latestUsage = () => ["dispatch-usage.json", "usage-state.json"].map((f) => read(join(STATE_DIR, f), {})).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+// An Issue closed without any recorded spend is tried for a day, then left without a cost.
+const COST_TRY_MS = 86_400_000;
 
 // Issue and file tasks together, for the dispatcher.
 export async function loadQueue(gh, fileTasks) {
@@ -133,7 +164,7 @@ export async function sync(gh, { dryRun = false } = {}) {
   if (!dryRun) write(QUEUE_FILE, tasks.filter((t) => t.issue).map((t) => t.id));
 
   const waiting = issues.filter((i) => i.state === "open" && ["merged", "on-localhost"].includes(labelValue(i, "status")));
-  const uncosted = issues.filter((i) => i.state === "closed" && i.state_reason !== "not_planned" && !state.costs[i.number]);
+  const uncosted = issues.filter((i) => i.state === "closed" && i.state_reason !== "not_planned" && state.costs[i.number]?.closedAt !== i.closed_at && Date.now() - Date.parse(i.closed_at) < COST_TRY_MS);
   const prs = waiting.length || uncosted.length ? await pullRequests(gh, new Set([...waiting, ...uncosted].map(taskIdOf))) : new Map();
   const contains = containsIn(waiting.length ? await runningVersions() : {});
   for (const issue of waiting) {
@@ -141,17 +172,15 @@ export async function sync(gh, { dryRun = false } = {}) {
     for (const pr of merged) pr.targets ??= deployTargets((await gh.all(`/pulls/${pr.number}/files`)).map((f) => f.filename));
     const next = nextStatus({ status: labelValue(issue, "status"), open, merged, contains });
     if (!next) continue;
-    const now = Date.now();
-    const times = (state.times[issue.number] ??= {});
-    if (!times.localhost && merged.every((pr) => contains("localhost", pr.sha) === true)) times.localhost = now;
-    if (next === "on-prod") times.prod = now;
-    await setStatus(gh, issue, next);
+    try { await advance(gh, issue, { merged, next, contains, times: state.times }); } catch (e) { console.error(`issue ${issue.number}: ${e.message}`); }
     save();
-    await comment(gh, issue.number, next === "on-prod" ? `На проде с ${when(now)}. Осталась проверка.` : `На localhost с ${when(now)}.`);
   }
+  const usage = latestUsage();
   for (const issue of uncosted) {
-    const cost = await writeCost(gh, issue, prs.get(taskIdOf(issue))?.merged ?? []);
-    if (cost) { state.costs[issue.number] = cost; save(); }
+    try {
+      const cost = await writeCost(gh, issue, prs.get(taskIdOf(issue))?.merged ?? [], usage);
+      if (cost) { state.costs[issue.number] = cost; save(); }
+    } catch (e) { console.error(`issue ${issue.number}: ${e.message}`); }
   }
   for (const issue of toArchive(issues)) await gh.call(`/issues/${issue.number}/labels`, { method: "POST", body: { labels: ["archived"] } });
 

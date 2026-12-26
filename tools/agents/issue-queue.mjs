@@ -83,9 +83,14 @@ export function prTaskId(pr) {
 }
 
 // Which running apps must contain a commit before the change is live there.
+// Only folders known to ship nothing are left out: any other file (a lockfile, a
+// Dockerfile) may change every app.
+const NOT_SHIPPED = /^(docs|tools|tasks|\.github|\.claude|\.codex|scripts\/(qa|dev|quality|ai))\/|^[^/]+\.md$/;
 export function deployTargets(files) {
   const out = new Set();
   for (const f of files) {
+    if (NOT_SHIPPED.test(f)) continue;
+    if (!/^(apps|packages|products)\//.test(f)) return ["api", "web", "groshly"];
     if (/^(apps\/api|packages)\//.test(f)) out.add("api");
     if (/^(apps\/web|packages)\//.test(f)) out.add("web");
     if (/^(products\/finance|apps\/standalone\/finance)\//.test(f)) out.add("groshly");

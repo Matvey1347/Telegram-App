@@ -586,7 +586,7 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
     if (!newer(codex.accounts[id]?.observedAt, prior.observedAt)) codex.accounts[id] = prior;
   const spend = base ? [] : [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since, { recentSince })];
   const accounts = buildAccounts({ t3, codex, config, codexQuotaReads, now: new Date(now) });
-  const { perTask, coordination, otherProjects, unassignedDev, recent } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks: withIssueIds(tasks) });
+  const { perTask, coordination, otherProjects, unassignedDev, recent } = base ?? attribute({ accounts: accounts.filter((a) => a.id), spend, tasks: config.issueQueue ? withIssueIds(tasks) : tasks });
   return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), perTask, coordination, otherProjects, unassignedDev, recent };
 }
 

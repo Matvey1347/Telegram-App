@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, withLock, CLAUDE_BURN_UNTIL, criticalArgs } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, startedIssues, withLock, CLAUDE_BURN_UNTIL, criticalArgs } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -363,4 +363,10 @@ test("an Issue task waits for the deploy before verification and gets Issue comm
   assert.match(brief("build", tasks[1], "abc"), /Refs o\/tasks#2701/);
   assert.equal(brief("build", tasks[1], "abc", 1).match(/ИСТОЧНИК/g).length, 1);
   assert.doesNotMatch(brief("build", t(4, "queued"), "abc"), /issues\.mjs/);
+});
+
+test("a queued Issue counts as started from this pass or from a live thread", () => {
+  const tasks = [t(1, "queued", { issue: 11 }), t(2, "queued", { issue: 12 }), t(3, "queued", { issue: 13 }), t(4, "blocked", { issue: 14 }), t(5, "queued")];
+  const threads = [{ title: "R2 · x", status: "running" }, { title: "R3 · x", status: "completed" }, { title: "R4 · x", status: "running" }];
+  assert.deepEqual(startedIssues({ tasks, threads, started: ["build:1", "build:5"] }), [11, 12]);
 });

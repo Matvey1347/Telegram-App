@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { costLabel, costLine, costOf, deployTargets, issueToTask, mergeQueue, nextStatus, reportBody, toArchive, withLabel } from "./issue-queue.mjs";
+import { advance, markStarted, writeCost } from "./issues.mjs";
 import { classifyCwd, withIssueIds } from "./usage-collect.mjs";
 
 const issue = (number, status, extra = {}) => ({ number, title: `edit ${number}`, author_association: "OWNER", body: "", state: "open", labels: ["queue", `status:${status}`, "area:crm"], ...extra });
@@ -48,7 +49,8 @@ test("deploy targets follow the changed files", () => {
   assert.deepEqual(deployTargets(["apps/web/a.ts"]), ["web"]);
   assert.deepEqual(deployTargets(["packages/shared/a.ts"]), ["api", "web"]);
   assert.deepEqual(deployTargets(["products/finance/a.ts"]), ["groshly"]);
-  assert.deepEqual(deployTargets(["docs/a.md", "tools/x.mjs"]), []);
+  assert.deepEqual(deployTargets(["docs/a.md", "tools/x.mjs", "AGENTS.md"]), []);
+  assert.deepEqual(deployTargets(["pnpm-lock.yaml"]), ["api", "web", "groshly"], "an unknown file may change every app");
 });
 
 test("only old closed queue Issues are archived, once", () => {
@@ -83,4 +85,50 @@ test("spend of a new Issue is not given to a task whose id is its prefix", () =>
   const ids = new Set(withIssueIds([{ id: 270 }], dir).map((t) => t.id));
   assert.equal(classifyCwd("/x/.t3/worktrees/Telegram-App/r2700-build-abc", { taskIds: ids }).task, 2700);
   assert.deepEqual(withIssueIds([{ id: 1 }], join(dir, "none")), [{ id: 1 }]);
+});
+
+// GitHub in memory; `fail` rejects the first write whose path matches.
+function fakeGithub(rows, fail) {
+  const comments = [];
+  const gh = {
+    comments,
+    call: async (path, { method = "GET", body } = {}) => {
+      const row = rows.find((i) => path.startsWith(`/issues/${i.number}`));
+      if (!row) throw new Error("GitHub 404");
+      if (method === "GET") return row;
+      if (fail?.test(path)) { fail = null; throw new Error("GitHub 502"); }
+      if (path.endsWith("/comments")) comments.push(body);
+      if (path.endsWith("/labels")) row.labels = body.labels;
+    },
+    all: async (path) => (path.startsWith("/issues/") ? comments : []),
+  };
+  return gh;
+}
+
+test("a failed label after the deploy comment is repeated without a second comment", async () => {
+  const row = issue(1, "merged");
+  const gh = fakeGithub([row], /labels/);
+  const step = { merged: [{ number: 9, sha: "a" }], next: "on-prod", contains: () => true, times: {} };
+  await assert.rejects(advance(gh, row, { ...step, now: 1000 }), /502/);
+  await advance(gh, row, { ...step, now: 9000 });
+  assert.equal(gh.comments.length, 1);
+  assert.ok(row.labels.includes("status:on-prod"));
+  assert.equal(step.times[1].prod, 1000, "the first seen time is kept");
+});
+
+test("a failed cost label is repeated without a second comment", async () => {
+  const row = issue(1, "on-prod", { state: "closed", closed_at: "2026-12-26T00:00:00Z", labels: ["queue", "cost:<5"] });
+  const gh = fakeGithub([row], /labels/);
+  const usage = { perTask: { 20001: { usd: 30 } } };
+  await assert.rejects(writeCost(gh, row, [], usage), /502/);
+  assert.equal((await writeCost(gh, row, [], usage)).total, 30);
+  assert.equal(gh.comments.length, 1);
+  assert.deepEqual(row.labels, ["queue", "cost:20-50"]);
+});
+
+test("starting never overwrites the executor's own status, and one failure does not stop the rest", async () => {
+  const rows = [issue(1, "needs-owner"), issue(3, "new")];
+  await markStarted(fakeGithub(rows), [1, 2, 3], () => {});
+  assert.ok(rows[0].labels.includes("status:needs-owner"));
+  assert.ok(rows[1].labels.includes("status:in-progress"));
 });
