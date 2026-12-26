@@ -88,6 +88,7 @@ describe('TelegramPublicationSchedulesService', () => {
             position: 0,
             isActive: true,
             isOptional: true,
+            isForVp: false,
             iconPresentation: null,
           },
         ],
