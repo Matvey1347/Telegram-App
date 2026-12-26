@@ -89,6 +89,13 @@ beforeEach(() => {
   vi.spyOn(leadDiscoveryApi, "candidate").mockResolvedValue(candidate());
 });
 describe("candidate qualification and approved preparation", () => {
+  it.each([["ru", ru, "Высокий риск"], ["en", en, "Risk high"]] as const)("translates risk signal levels in %s", (locale, catalog, label) => {
+    const value = qualificationFixture();
+    value.output!.riskSignals = [{ observationId: "obs-1", quote: "claim", reason: "Review", code: "GUARANTEED_RETURNS", level: "RISK_HIGH" }];
+    mount(<I18nProvider initialLocale={locale} preloadedCatalogs={{ "ad-sales/common": catalog }}><LeadPreparationScore value={value} /></I18nProvider>);
+    expect(screen.getByText(new RegExp(label))).toBeVisible();
+    expect(screen.queryByText(/RISK_HIGH/)).toBeNull();
+  });
   it.each([["ru", ru, "Низкий риск"], ["en", en, "Risk low"]] as const)("shows the qualification risk level in %s", (locale, catalog, label) => {
     mount(<I18nProvider initialLocale={locale} preloadedCatalogs={{ "ad-sales/common": catalog }}><LeadPreparationScore value={qualificationFixture()} /></I18nProvider>);
     expect(screen.getByText(label)).toBeVisible();
