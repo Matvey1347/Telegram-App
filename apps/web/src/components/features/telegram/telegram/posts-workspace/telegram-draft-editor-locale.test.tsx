@@ -15,6 +15,7 @@ slotTime.setHours(23, 50, 0, 0);
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/new/telegram-posts/channel/editor" }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2", theme: "light" } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { role: "owner" } }) }));
 vi.mock("@/lib/api", async (importOriginal) => ({
