@@ -1,5 +1,6 @@
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type {
+  CrmManualSalesStatus,
   TelegramAdCrmAdvertiserListItem,
   TelegramAdvertiser,
   TelegramAdvertiserLeadPrice,
@@ -58,7 +59,7 @@ export function createTelegramAdCrmApi(
         "/telegram-ad-sales/advertisers",
         params,
       ),
-    searchAdvertisers: async (params: { q: string; limit?: number }, workspaceId?: string) =>
+    searchAdvertisers: async (params: { q: string; limit?: number; manualSalesStatus?: CrmManualSalesStatus }, workspaceId?: string) =>
       (
         await api.get<TelegramAdvertiser[]>(
           "/telegram-ad-sales/advertisers/search",

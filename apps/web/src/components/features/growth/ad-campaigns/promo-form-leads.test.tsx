@@ -6,12 +6,16 @@ import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { PromoFormModal } from "./promo-form-modal";
 import { promoLibraryFilter } from "./promo-library-tabs";
 
-const mocks = vi.hoisted(() => ({ leadTypes: vi.fn() }));
+const mocks = vi.hoisted(() => ({ leadTypes: vi.fn(), searchAdvertisers: vi.fn() }));
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
     promosApi: { ...actual.promosApi, leadTypes: mocks.leadTypes },
+    telegramAdSalesApi: {
+      ...actual.telegramAdSalesApi,
+      searchAdvertisers: mocks.searchAdvertisers,
+    },
     telegramSystemBotApi: {
       connection: vi.fn().mockResolvedValue({ connected: false }),
     },
@@ -56,10 +60,43 @@ const save = () => screen.getByRole("button", { name: "Create promo" });
 beforeEach(() => {
   window.localStorage.clear();
   look.design = "v2";
+  mocks.searchAdvertisers.mockReset();
   mocks.leadTypes.mockResolvedValue(["Кулинария"]);
 });
 
 describe("a leads creative", () => {
+  it("starts with CRM LEADS, searches other statuses, and can clear the selected client", async () => {
+    const user = userEvent.setup();
+    mocks.searchAdvertisers.mockImplementation(async ({ manualSalesStatus }) =>
+      manualSalesStatus === "LEADS"
+        ? [{ id: "lead", displayName: "Lead client" }]
+        : [{ id: "vip", displayName: "VIP client" }],
+    );
+    const onSubmit = form({
+      initial: {
+        id: "promo",
+        title: "Залив",
+        status: "draft",
+        isLeads: true,
+        leadTypes: ["Кулинария"],
+        advertiser: { id: "saved", displayName: "Saved client" },
+        advertiserId: "saved",
+      } as never,
+    });
+    expect(mocks.searchAdvertisers).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /Saved client/ }));
+    expect(await screen.findByRole("button", { name: /Lead client/ })).toBeVisible();
+    expect(mocks.searchAdvertisers).toHaveBeenCalledWith({ q: "", limit: 20, manualSalesStatus: "LEADS" });
+    await user.type(screen.getByPlaceholderText("Search clients"), "VIP");
+    await user.click(await screen.findByRole("button", { name: /VIP client/ }));
+    expect(mocks.searchAdvertisers).toHaveBeenLastCalledWith({ q: "VIP", limit: 20 });
+    await user.click(screen.getByRole("button", { name: /VIP client/ }));
+    expect(await screen.findByRole("button", { name: /Lead client/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "No client" }));
+    await user.click(screen.getByRole("button", { name: "Save promo" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ advertiserId: null }));
+  });
+
   it("is saved with the types picked from the list and written in", async () => {
     const user = userEvent.setup();
     const onSubmit = form({ defaultIsLeads: true });
