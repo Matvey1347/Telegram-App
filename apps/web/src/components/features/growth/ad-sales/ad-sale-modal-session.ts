@@ -18,6 +18,7 @@ import { advertiserContact as advertiserContactOf, canonicalTelegramUsername } f
 import type { AdSaleLeadPricing } from "./ad-sale-lead-fields";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
+import type { AdSaleClientLink } from "./ad-sale-client-link";
 import {
   hasMeaningfulAdSaleDraft,
   normalizeAdSaleModalDraft,
@@ -86,6 +87,7 @@ export function useAdSaleModalSession(
 ) {
   const [leads, setLeads] = useState(false);
   const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "", currency: "" });
+  const [clientLink, setClientLink] = useState<AdSaleClientLink | null>(null);
   const [externalSale, setExternalSale] = useState(false);
   const [externalChannelOwner, setExternalChannelOwner] = useState("");
   const [externalAmount, setExternalAmount] = useState("");
@@ -243,6 +245,7 @@ export function useAdSaleModalSession(
       setCheckoutKey(draft.checkoutKey);
       setLeads(draft.leads ?? false);
       setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
+      setClientLink(draft.clientLink ?? null);
       setExternalSale(draft.externalSale ?? false);
       setExternalChannelOwner(draft.externalChannelOwner ?? "");
       setExternalAmount(draft.externalAmount ?? "");
@@ -270,11 +273,8 @@ export function useAdSaleModalSession(
       setSelectedNetworkId(draft.selectedNetworkId);
       setSelectedChannelIds(draft.selectedChannelIds);
       setPlacementDateRange(draft.placementDateRange);
-      setPlacementDates(
-        draft.placementDates?.length
-          ? draft.placementDates
-          : [draft.placementDateRange.from].filter(Boolean),
-      );
+      // Days that were all taken off stay so: putting one back would change the draft that is only looked at.
+      setPlacementDates(draft.placementDates ?? [draft.placementDateRange.from].filter(Boolean));
       setDayChosen(draft.dayChosen ?? true);
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
@@ -289,6 +289,7 @@ export function useAdSaleModalSession(
   const currentDraft = useMemo<AdSaleModalDraft>(
     () => ({
       leads, leadPrice: leadPricing.price, leadCount: leadPricing.count, leadCurrency: leadPricing.currency ?? "", externalSale, externalChannelOwner, externalAmount,
+      ...(clientLink ? { clientLink } : {}),
       advertiserTelegram,
       advertiserContact,
       selectedAdvertiserId,
@@ -316,7 +317,7 @@ export function useAdSaleModalSession(
     [
       savedDraftId,
       checkoutKey,
-      leads, leadPricing, externalSale, externalChannelOwner, externalAmount,
+      leads, leadPricing, clientLink, externalSale, externalChannelOwner, externalAmount,
       accountId, accountCurrency, paymentDate, paymentTime,
       advertiserContact,
       advertiserTelegram,
@@ -391,7 +392,7 @@ export function useAdSaleModalSession(
   }, [accounts, assignedMemberId, open, paymentLater]);
 
   return {
-    leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram,
     setAdvertiserTelegram,
     advertiserContact,
