@@ -67,7 +67,7 @@ export function FilterSurface({ presentation, desktopOpen, children, label }: {
     return (
       <V2Modal open={presentation.open} onClose={() => presentation.setOpen(false)}
         title={label ?? t("common.filters")} closeLabel={t("common.done")}>
-        {children}
+        <div style={{ padding: 4 }}>{children}</div>
       </V2Modal>
     );
   }

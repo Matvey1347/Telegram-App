@@ -62,6 +62,20 @@ describe("filter presentation", () => {
     expect(screen.getByRole("textbox")).toHaveValue("");
   });
 
+  it("keeps a focused field's outline inside the scrollable filter dialog", () => {
+    render(<Harness mobile design="v2" />);
+    fireEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+    const field = screen.getByRole("textbox");
+    field.focus();
+    expect(field).toHaveFocus();
+    const body = field.closest(".nx-body")!;
+    const content = body.firstElementChild!;
+    expect(content).toContainElement(field);
+    const inset = getComputedStyle(content);
+    expect(parseFloat(inset.paddingLeft)).toBeGreaterThanOrEqual(3);
+    expect(parseFloat(inset.paddingRight)).toBeGreaterThanOrEqual(3);
+  });
+
   it("keeps desktop filters inline", () => {
     render(<Harness mobile={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Фильтры" }));
