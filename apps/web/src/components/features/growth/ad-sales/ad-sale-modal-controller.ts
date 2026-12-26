@@ -12,6 +12,7 @@ import {
   isValidZonedDateTimeInput,
   sumMoneyAmounts,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { withEveryFeed } from "./ad-format-choice";
 import { payLeadsSummary } from "./pay-leads-model";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 // prettier-ignore
@@ -41,10 +42,11 @@ export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
 /**
  * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
+ * `everyFeed`: also feeds the channel has no format for.
  * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ.
  * `ownTotal`: the window fills in the total price itself.
  */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false, ownTotal = false } = {}) {
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, everyFeed = false, timeByDay = false, ownTotal = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -83,7 +85,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
     submissionError, setSubmissionError,
-    pendingDrafts, currentDraftId, publishedPostsByPlacement,
+    pendingDrafts, draftId, publishedPostsByPlacement,
     setPublishedPostsByPlacement, postsLoadingByPlacement, setPostsLoadingByPlacement,
     clearCurrentDraft,
     currentDraft,
@@ -127,11 +129,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     staleTime: 60_000,
   });
   const productsByChannelId = useMemo(
-    () => ({
-      ...providedProductsByChannelId,
-      ...(modalProductsQuery.data ?? {}),
-    }),
-    [modalProductsQuery.data, providedProductsByChannelId],
+    () => {
+      const own = { ...providedProductsByChannelId, ...(modalProductsQuery.data ?? {}) };
+      return everyFeed ? withEveryFeed(own, (channelId) => channels.find((channel) => channel.id === channelId)?.adBaseCurrency ?? defaultCurrency) : own;
+    },
+    [channels, defaultCurrency, everyFeed, modalProductsQuery.data, providedProductsByChannelId],
   );
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === accountId),
@@ -317,7 +319,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     (financeSkipped || quotePreview.errors.length === 0) &&
     (financeSkipped || quotePreview.hasResolvedQuote) &&
     (financeSkipped || !!accountId) &&
-    (financeSkipped || paymentAmount > 0) &&
+    (financeSkipped || (paymentAmount > 0 && !networkPricing.priceMissing)) &&
     effectiveChannelIds.length > 0 &&
     placements.length > 0 &&
     placements.every((placement) =>
@@ -381,6 +383,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         placements: (externalSale ? [] : placements).map((placement) => ({
           channelId: placement.channelId,
           productId: placement.productId || undefined,
+          topMinutes: placement.topMinutes,
           inventoryOpportunityKey:
             placement.inventoryOpportunityKey ?? undefined,
           scheduledAt: zonedDateTimeToUtc(
@@ -402,10 +405,10 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           managedPostDraft:
             postMode !== "none" &&
             hasPlacementPostContent(placement.managedPostDraft)
-              ? renderAdSaleInviteLink(
+              ? { ...renderAdSaleInviteLink(
                   placement.managedPostDraft!,
                   placement.inviteLinkUrl ?? "",
-                )
+                ), openLink: undefined }
               : null,
           inviteLinkUrl:
             postMode === "none"
@@ -470,7 +473,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
-    postMode, setPostMode, placements, setPlacements, submissionError, setSubmissionError, pendingDrafts, currentDraftId,
+    postMode, setPostMode, placements, setPlacements, submissionError, setSubmissionError, pendingDrafts, draftId,
     publishedPostsByPlacement, postsLoadingByPlacement, paymentAmount, networkPricing,
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,

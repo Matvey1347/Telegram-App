@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   placementFormatLabel,
+  placementProductLabel,
   placementRunWindow,
   placementTimer,
 } from "./ad-placement-lifecycle";
@@ -162,5 +163,29 @@ describe("placementFormatLabel", () => {
         isPermanentSnapshot: true,
       } as never),
     ).toBe("30m/∞");
+  });
+});
+
+describe("placementProductLabel", () => {
+  const sold = {
+    telegramAdProductId: "format-48",
+    topDurationMinutesSnapshot: 120,
+    feedDurationHoursSnapshot: 48,
+    isPermanentSnapshot: false,
+  } as never;
+
+  it("shows the hours a deal was sold with instead of the renamed format", () => {
+    expect(placementProductLabel(sold, { id: "format-48", name: "1/48" })).toBe("2/48");
+  });
+
+  it("keeps other formats and custom names as they are", () => {
+    expect(placementProductLabel(sold, { id: "format-72", name: "1/72" })).toBe("1/72");
+    expect(placementProductLabel(sold, { id: "format-48", name: "Weekend" })).toBe("Weekend");
+    expect(placementProductLabel(sold, { id: "format-48", name: "3/48" })).toBe("3/48");
+  });
+
+  it("names a deal sold without auto-delete", () => {
+    const permanent = { ...(sold as object), isPermanentSnapshot: true } as never;
+    expect(placementProductLabel(permanent, { id: "format-48", name: "1/48" })).toBe("No auto-delete");
   });
 });

@@ -20,6 +20,7 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
+import { adFormatRequest } from "../ad-format-choice";
 import { AdSalesCheckoutDialogs } from "../ad-sales-checkout-dialogs";
 import { useAdSalesChannels } from "../use-ad-sales-channels";
 import type { AdSaleModal } from "../ad-sale-modal";
@@ -85,7 +86,7 @@ export function CrmAdSaleLauncher({
             priceAllocation: payload.priceAllocation,
             placements: payload.placements.map((placement) => ({
               telegramChannelId: placement.channelId,
-              telegramAdProductId: placement.productId,
+              ...adFormatRequest(placement.productId, placement.topMinutes),
               inventoryOpportunityKey: placement.inventoryOpportunityKey,
               scheduledAt: placement.scheduledAt,
               timezone: placement.timezone,

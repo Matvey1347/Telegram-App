@@ -9,6 +9,7 @@ import { saveAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { ApiStreamError } from "@/lib/http/api-progress";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { NewDesignNavigation } from "@/components/navigation/new-design-context";
+import { adFormatRequest } from "../../ad-format-choice";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
@@ -20,20 +21,25 @@ vi.setConfig({ testTimeout: 20_000 });
 
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn() }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+const bot = vi.hoisted(() => ({ startPostImport: vi.fn(), readPostImport: vi.fn(), cancelPostImport: vi.fn() }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
-  ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule,
+  ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule, telegramSystemBotApi: bot,
   workspaceMembersApi: { select: async () => [{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }] },
 }));
+
+vi.mock("@/hooks/use-workspace-creative-options", () => ({ useWorkspaceCreativeOptions: () => ({ loading: false, failed: false, items: [
+  { id: "cr1", title: "Best one", text: "", attachment: null, post: { text: "Join https://t.me/+client", imageUrls: [], buttonRows: [] } }] }) }));
 
 type Props = ComponentProps<typeof AdSaleModal>;
 const buyer = (id: string, name: string, lastPurchaseAt: string | null) =>
   ({ id, displayName: name, telegramUsername: `@${id}`, totalSalesCount: lastPurchaseAt ? 2 : 0, lastPurchaseAt });
 const product = (id: string, name: string, price: string) =>
   ({ id, name, currency: "UAH", defaultPricingMode: "CPM", defaultCpm: "100", minimumPrice: price, estimatedViews: 100, estimatedPrice: price });
-const products = { "channel-1": [product("a-24", "1/24", "100"), product("a-48", "2/48", "150")], "channel-2": [product("b-24", "1/24", "300")] };
+const products = { "channel-1": [product("a-24", "1/24", "100"), product("a-48", "1/48", "150")], "channel-2": [product("b-24", "1/24", "300")] };
 
 function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "v2", newAddress = false) {
   const props: Props = {
@@ -90,6 +96,7 @@ const timesKnown = () => waitFor(() => expect(screen.queryByText("Checking which
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  for (const call of Object.values(bot)) call.mockReset();
   localStorage.setItem("selected-workspace-id", "workspace-1");
   vi.useFakeTimers({ toFake: ["Date", "performance"] });
   vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
@@ -133,7 +140,7 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   await user.click(await screen.findByRole("option", { name: /Cash/ }));
   await next();
   await question("Where is the post?");
-  expect(screen.getAllByRole("radio").map(item => item.textContent)[0]).toContain("From the bot");
+  expect(screen.getByRole("switch", { name: "No post" })).not.toBeChecked();
   await next();
   await question("Review");
   expect(screen.getByText("Local: 2 channels")).toBeVisible();
@@ -186,6 +193,134 @@ it("sends exactly what the classic window sends for the same answers", async () 
   expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual({ ...vi.mocked(classic.props.onSubmit).mock.calls[0][0], rejectReplay: true });
 });
 
+it("sells one hour on top unless another time is chosen, at the price of the format", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  // The schedule has no places on this day, so the time is typed.
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+  expect(button("1/24")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("On top: 1 h")).toBeVisible();
+  await user.click(button("1/48"));
+  await user.click(button("Edit"));
+  await user.click(button("2 h"));
+  expect(button("2/48")).toHaveAttribute("aria-pressed", "true");
+  await next();
+  await priced("150");
+  await next();
+  await next();
+  await question("Review");
+  expect(screen.getByText(/· 2\/48$/)).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentAmount: 150, placements: [{ channelId: "channel-1", productId: "a-48", topMinutes: 120 }] });
+});
+
+it("sends no format fields the API before this change does not know unless the top or a feed outside the price list is chosen", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  // The schedule has no places on this day, so the time is typed.
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+  await user.click(button("1/48"));
+  await next();
+  await priced("150");
+  await next();
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const [sold] = vi.mocked(props.onSubmit).mock.calls[0][0].placements;
+  expect(adFormatRequest(sold.productId, sold.topMinutes)).toEqual({ telegramAdProductId: "a-48" });
+});
+
+it("sells a feed the channel has no format for", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-2", initialScheduledAt: "2026-06-16T12:00:00.000Z" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  // The schedule has no places on this day, so the time is typed.
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+  await user.click(button("1/72"));
+  await next();
+  // The price list has no such format: no price appears by itself, it is typed.
+  expect(screen.getByRole("textbox", { name: "Amount" })).toBeEnabled();
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
+  const asked = vi.mocked(props.onRequestQuotePreview).mock.calls.length;
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "70" } });
+  await next();
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentAmount: 70, placements: [{ channelId: "channel-2", productId: "feed:72", agreedPrice: 70 }] });
+  expect(props.onRequestQuotePreview).toHaveBeenCalledTimes(asked);
+});
+
+it("does not split the price of the format chosen before between placements without a price", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-2", initialScheduledAt: "2026-06-16T12:00:00.000Z" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await user.click(button("Thu 18"));
+  await timesKnown();
+  // The schedule has no places on this day, so the time is typed.
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+  await waitFor(() => expect(props.onRequestQuotePreview).toHaveBeenCalled());
+  await user.click(button("1/72"));
+  await next();
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "90" } });
+  await next();
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentAmount: 90, placements: [{ agreedPrice: 45 }, { agreedPrice: 45 }] });
+});
+
+it.each([
+  ["the whole sum", { Amount: "300" }, 300, [150, 150]],
+  ["the price of that placement", { "Amount: News, 2026-06-15": "70" }, 220, [150, 70]],
+])("never prices a placement without a list price by itself next to one that has it: %s is typed", async (_case, typed, paymentAmount, prices) => {
+  const user = userEvent.setup(), { props } = renderSale();
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("In which channels?");
+  await user.click(button(/^Local/));
+  await next("Next: 2 channels");
+  await question("When and for how long?");
+  await waitFor(() => expect(button("14:00")).toHaveAttribute("aria-pressed", "true"));
+  // Both channels sell 1/24; only the first has 1/48 in its price list.
+  await waitFor(() => expect(props.onRequestQuotePreview).toHaveBeenCalled());
+  await user.click(button("1/48"));
+  await next();
+  await question("How much is it?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toBeEnabled());
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount greater than zero.");
+  await user.click(screen.getByText(/^Set up each placement/));
+  expect(screen.getByRole("textbox", { name: "Amount: City, 2026-06-15" })).toHaveValue("150");
+  expect(screen.getByRole("textbox", { name: "Amount: News, 2026-06-15" })).toHaveValue("0");
+  for (const [name, value] of Object.entries(typed)) fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
+  await next();
+  await question("Where is the post?");
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const [payload] = vi.mocked(props.onSubmit).mock.calls[0];
+  expect(payload).toMatchObject({ paymentAmount, placements: prices.map((agreedPrice) => ({ agreedPrice })) });
+  // The server would split a total by list prices alone.
+  expect(payload.priceAllocation).toBeUndefined();
+});
+
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {
   const user = userEvent.setup(), leads = renderSale({ initialChannelId: "channel-1" });
   await user.click(button("Leads"));
@@ -231,25 +366,26 @@ it.each(["@Regular", "Regular", "REGULAR"])("finds an existing client by the typ
   expect(await screen.findByRole("radio", { name: /Regular/ })).toBeChecked();
 });
 
-it("sends only the post that is on the screen: a linked post replaces the written one", async () => {
-  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-15T12:00:00.000Z" });
-  await next(); await timesKnown(); await next();
-  await priced("100");
-  await next();
-  await user.click(screen.getByRole("radio", { name: /Paste a link/ }));
-  fireEvent.change(screen.getByRole("textbox", { name: /Paste a link/ }), { target: { value: "https://t.me/city/5" } });
-  await user.click(button("Attach the post"));
-  expect(await screen.findByText("Attached: Old ad")).toBeVisible();
-  // A wrong second link changes nothing, so the attached post stays on the screen next to the reason.
-  vi.mocked(props.onLoadPublishedPosts).mockResolvedValue([]);
-  fireEvent.change(screen.getByRole("textbox", { name: /Paste a link/ }), { target: { value: "https://t.me/city/404" } });
-  await user.click(button("Attach the post"));
-  expect(await screen.findByRole("alert")).toBeVisible();
-  expect(screen.getByText("Attached: Old ad")).toBeVisible();
-  await next();
-  await next("Record the sale");
+it("sends no post when the sale is made without one, and keeps the published post of an older draft", async () => {
+  const saved = (postMode: string) => savedSale({ selectedChannelIds: ["channel-1"], postMode, networkPricingMode: "total", networkTotalPrice: "100",
+    placements: [{ ...savedPlacement("channel-1", "a-24"), telegramPostId: "post-1" }] });
+  const { props } = renderSale({ savedDrafts: saved("individual") });
+  await openSaved();
+  await toPost("100");
+  expect(screen.getByText("Published post")).toBeVisible();
+  await next(); await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
-  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements).toEqual([expect.objectContaining({ telegramPostId: "post-1", managedPostDraft: null, scheduledAt: "2026-06-15T09:30:00.000Z" })]);
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements).toEqual([expect.objectContaining({ telegramPostId: "post-1", managedPostDraft: null })]);
+  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+  cleanup();
+
+  const second = renderSale({ savedDrafts: saved("individual") });
+  await openSaved();
+  await toPost("100");
+  fireEvent.click(screen.getByRole("switch", { name: "No post" }));
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(second.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(second.props.onSubmit).mock.calls[0][0].placements).toEqual([expect.objectContaining({ telegramPostId: null, managedPostDraft: null })]);
 });
 
 it("keeps /new in the link to the deal of an earlier checkout that got through", async () => {
@@ -332,7 +468,7 @@ it("closes an untouched slot without a question", async () => {
 });
 
 it.each([
-  ["the price", async () => { await atPrice(); fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "90" } }); }],
+  ["the price", async () => { await atPrice(); fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "120" } }); }],
   ["the account", async () => { const user = userEvent.setup(); await atPrice(); await user.click(button("Account")); await user.click(await screen.findByRole("option", { name: /Cash/ })); }],
   ["the time", async () => { await next(); fireEvent.click(await screen.findByRole("button", { name: "18:00" })); }],
   ["the deal type", async () => { fireEvent.click(button("Leads")); }],
@@ -357,9 +493,9 @@ const openSaved = async () => {
   fireEvent.click((await screen.findAllByRole("button", { name: /Continue draft/ })).at(-1)!);
   await question("When and for how long?");
 };
-const toPost = async () => {
+const toPost = async (amount = "400") => {
   await next();
-  await priced("400");
+  await priced(amount);
   await next();
   await question("Where is the post?");
 };
@@ -375,20 +511,13 @@ it("names a draft kept in the workspace by its client and channels, without the 
   expect(screen.getByText("2 channels")).toBeVisible();
 });
 
-it("records both written posts after the sale was left on an unpicked published post and reopened", async () => {
-  const first = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "individual", networkPricingMode: "total", networkTotalPrice: "400",
-    placements: [savedPlacement("channel-1", "a-24", "First ad"), savedPlacement("channel-2", "b-24", "Second ad")] }) });
+it("records both written posts of an older draft that was left on an unpicked published post", async () => {
+  const aside = (channelId: string, productId: string, text: string) => ({ ...savedPlacement(channelId, productId),
+    writtenPost: { draft: { title: text, text, imageUrls: [], buttonRows: [] }, separate: true } });
+  const { props } = renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1", "channel-2"], postMode: "individual", networkPricingMode: "total", networkTotalPrice: "400",
+    placements: [aside("channel-1", "a-24", "First ad"), aside("channel-2", "b-24", "Second ad")] }) });
   await openSaved();
   await toPost();
-  fireEvent.click(screen.getByRole("radio", { name: /Choose a published/ }));
-  first.unmount();
-
-  const { props } = renderSale();
-  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
-  await question("When and for how long?");
-  await toPost();
-  expect(screen.getByRole("radio", { name: /Choose a published/ })).toBeChecked();
-  fireEvent.click(screen.getByRole("radio", { name: /Write here/ }));
   await next();
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
@@ -976,6 +1105,260 @@ it("sends the sale as it is when the search never answers", async () => {
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce(), { timeout: 4_000 });
   expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ advertiserId: null, createAdvertiser: true, advertiserTelegram: "@regular" });
 }, 10_000);
+
+const withBot = { systemBotConnected: true, systemBotUsername: "sys_bot", systemBotWorkspaceId: "workspace-1" };
+let asked = 0;
+/** Asks the bot for a post and returns what makes it come. */
+const askBot = async (name = "Get the post from the bot") => {
+  let come!: () => Promise<void>;
+  bot.startPostImport.mockResolvedValue({ workflowId: `import-${asked += 1}` });
+  bot.cancelPostImport.mockResolvedValue({});
+  bot.readPostImport.mockReturnValue(new Promise(resolve => { come = () => act(async () => resolve({ status: "COMPLETED", ready: true,
+    drafts: [{ title: "Late", text: "Late post", imageUrls: [], buttonRows: [] }] })); }));
+  fireEvent.click(button(name));
+  await waitFor(() => expect(bot.readPostImport).toHaveBeenCalled());
+  return () => come();
+};
+const sentPlacements = (props: Props) => vi.mocked(props.onSubmit).mock.calls[0][0].placements;
+
+it("puts a post that came after Back into the placements as they are then, and changes nothing else in them", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", ...withBot });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await atPrice(); await next();
+  await question("Where is the post?");
+  const come = await askBot();
+  await next("Back"); await next("Back"); await next("Back");
+  await question("In which channels?");
+  await user.click(await screen.findByRole("checkbox", { name: /News/ }));
+  await next();
+  await question("When and for how long?");
+  // The first channel's 18:00 is sold in the second one, so another time is chosen while the post is on its way.
+  await waitFor(() => expect(button("14:00")).toHaveAttribute("aria-pressed", "true"));
+  await next();
+  await question("How much is it?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("400"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "350" } });
+  await come();
+  await next(); await question("Where is the post?");
+  expect(screen.getAllByText("Late post")[0]).toBeVisible();
+  await next(); await question("Review");
+  expect(screen.getByText("From the bot")).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0].paymentAmount).toBe(350);
+  expect(sentPlacements(props).map(item => [item.channelId, item.scheduledAt, item.managedPostDraft?.text])).toEqual([
+    ["channel-1", "2026-06-15T14:00:00.000Z", "Late post"], ["channel-2", "2026-06-15T14:00:00.000Z", "Late post"]]);
+});
+
+const IMPORT = "telegram-system-bot-post-import:workspace-1:single";
+const storedImports = () => Object.keys(localStorage).filter(key => key.startsWith(IMPORT) && !key.endsWith(":owner")).map(key => localStorage.getItem(key));
+const toWaiting = async (client: string) => {
+  fireEvent.change(await screen.findByRole("textbox", { name: /Client/ }), { target: { value: client } });
+  await atPrice(); await next();
+  await question("Where is the post?");
+  return askBot();
+};
+const continueDraft = async (client: string) => {
+  fireEvent.click(await screen.findByRole("button", { name: `Continue draft ${client}` }));
+  await question("When and for how long?");
+};
+
+it("gives the post after a reload only to the draft that waited for it", async () => {
+  const open = () => renderSale({ initialChannelId: "channel-1", ...withBot });
+  const first = open();
+  fireEvent.change(await screen.findByRole("textbox", { name: /Client/ }), { target: { value: "@second" } });
+  await next(); await question("When and for how long?");
+  first.unmount();
+  const before = open();
+  fireEvent.click(await screen.findByRole("button", { name: "Create new" }));
+  const come = await toWaiting("@first");
+  before.unmount();
+
+  // Another draft neither reads the post nor shows it, also when it has already come.
+  const another = open();
+  await come();
+  bot.readPostImport.mockClear();
+  await continueDraft("@second");
+  await timesKnown(); await toPost("100");
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1_500)); });
+  expect(bot.readPostImport).not.toHaveBeenCalled();
+  expect(button("Get the post from the bot")).toBeVisible();
+  expect(bot.cancelPostImport).not.toHaveBeenCalled();
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(another.props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(another.props).map(item => item.managedPostDraft)).toEqual([null]);
+  expect(storedImports()).toEqual([`import-${asked}`]);
+  another.unmount();
+
+  // The post is still there for the sale that asked for it.
+  const same = open();
+  await continueDraft("@first");
+  await timesKnown(); await toPost("100");
+  expect((await screen.findAllByText("Late post"))[0]).toBeVisible();
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(same.props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(same.props).map(item => item.managedPostDraft?.text)).toEqual(["Late post"]);
+  expect(storedImports()).toEqual([]);
+});
+
+it("does not give an old import that names no draft to any sale", async () => {
+  localStorage.setItem(IMPORT, "old-import");
+  localStorage.setItem(`${IMPORT}:owner`, "ad-sale");
+  bot.readPostImport.mockResolvedValue({ status: "COMPLETED", ready: true, drafts: [{ title: "Old", text: "Old post", imageUrls: [], buttonRows: [] }] });
+  renderSale({ initialChannelId: "channel-1", ...withBot });
+  fireEvent.change(await screen.findByRole("textbox", { name: /Client/ }), { target: { value: "@first" } });
+  await atPrice(); await next();
+  await question("Where is the post?");
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1_500)); });
+  expect(bot.readPostImport).not.toHaveBeenCalled();
+  expect(button("Get the post from the bot")).toBeVisible();
+});
+
+it("forgets the import together with its deleted draft", async () => {
+  const first = renderSale({ initialChannelId: "channel-1", ...withBot });
+  await toWaiting("@first");
+  first.unmount();
+  renderSale({ initialChannelId: "channel-1", ...withBot });
+  fireEvent.click(await screen.findByRole("button", { name: "Delete draft @first" }));
+  expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith(`import-${asked}`);
+  expect(storedImports()).toEqual([]);
+});
+
+it("does not put the post one sale waits for into the draft of another", async () => {
+  const { props } = renderSale({ initialChannelId: "channel-1", ...withBot, savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], postMode: "shared",
+    networkPricingMode: "total", networkTotalPrice: "100", placements: [savedPlacement("channel-1", "a-24", "Own post")] }) });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@another" } });
+  await atPrice(); await next();
+  await question("Where is the post?");
+  const come = await askBot();
+  await next("Back"); await next("Back"); await next("Back"); await next("Back");
+  await openSaved();
+  await come();
+  await toPost("100"); await next(); await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(props).map(item => item.managedPostDraft?.text)).toEqual(["Own post"]);
+  // It waits for its own sale, which is still among the drafts.
+  expect(storedImports()).toEqual([`import-${asked}`]);
+});
+
+it.each([["discarded", async () => { fireEvent.click(button("Cancel")); fireEvent.click(await screen.findByRole("button", { name: "Delete draft" })); }],
+  ["recorded", async () => { await next(); await next("Record the sale"); }]])("gives up the post from the bot when the sale is %s", async (_name, end) => {
+  const { props } = renderSale({ initialChannelId: "channel-1", ...withBot });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@another" } });
+  await atPrice(); await next();
+  await question("Where is the post?");
+  await askBot();
+  await end();
+  await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+  expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith(`import-${asked}`);
+  expect(storedImports()).toEqual([]);
+});
+
+it.each([["link", "Join https://t.me/+mine"], ["text", "My words https://t.me/+own"]])("keeps the %s changed by hand while another post was asked for", async (what, text) => {
+  const { props } = renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedChannelIds: ["channel-1"],
+    postMode: "shared", placements: [savedPlacement("channel-1", "a-24", "Join https://t.me/+own")] }) });
+  await openSaved();
+  await next(); await question("How much per lead?");
+  await next(); await question("Where is the post?");
+  const come = await askBot("Get another post");
+  if (what === "link") {
+    const link = screen.getByRole("textbox", { name: /Link in the post/ });
+    fireEvent.change(link, { target: { value: "https://t.me/+mine" } });
+    fireEvent.blur(link);
+  } else {
+    fireEvent.click(button("Edit"));
+    fireEvent.change(screen.getByPlaceholderText("Post text"), { target: { value: text } });
+  }
+  expect(screen.queryByText(/Waiting for the post/)).toBeNull();
+  expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith(`import-${asked}`);
+  await come();
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(props).map(item => item.managedPostDraft?.text)).toEqual([text]);
+  expect(storedImports()).toEqual([]);
+});
+
+it("keeps an edit made after the window was opened again, when the bot was asked before it was closed", async () => {
+  const open = () => renderSale({ initialChannelId: "channel-1", ...withBot });
+  const toOwnPost = async () => { await continueDraft("@first"); await timesKnown(); await toPost("100"); };
+  const first = open();
+  await (await toWaiting("@first"))();
+  expect(screen.getAllByText("Late post")[0]).toBeVisible();
+  let started!: (value: unknown) => void;
+  bot.startPostImport.mockReturnValue(new Promise(resolve => { started = resolve; }));
+  bot.readPostImport.mockReturnValue(new Promise(() => undefined));
+  fireEvent.click(button("Edit"));
+  fireEvent.click(button("Get another post"));
+  first.unmount();
+
+  const second = open();
+  await toOwnPost();
+  expect(screen.getAllByText("Late post")[0]).toBeVisible();
+  await act(async () => started({ workflowId: "import-late" }));
+  // Nobody waits for that post any more: the start was given up with its window.
+  expect(screen.queryByText(/Waiting for the post/)).toBeNull();
+  fireEvent.click(button("Edit"));
+  fireEvent.change(screen.getByPlaceholderText("Post text"), { target: { value: "My words" } });
+  expect(bot.cancelPostImport).toHaveBeenCalledExactlyOnceWith("import-late");
+  expect(storedImports()).toEqual([]);
+  await next("Back"); await question("How much is it?");
+  second.unmount();
+
+  const third = open();
+  bot.readPostImport.mockReset();
+  bot.readPostImport.mockResolvedValue({ status: "COMPLETED", ready: true, drafts: [{ title: "Other", text: "Other post", imageUrls: [], buttonRows: [] }] });
+  await toOwnPost();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1_500)); });
+  expect(bot.readPostImport).not.toHaveBeenCalled();
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(third.props.onSubmit).toHaveBeenCalledOnce());
+  expect(sentPlacements(third.props).map(item => item.managedPostDraft?.text)).toEqual(["My words"]);
+});
+
+it("holds Next, the progress bar and the record while the typed link of the client is not accepted", async () => {
+  const { props } = renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedChannelIds: ["channel-1"],
+    postMode: "shared", placements: [savedPlacement("channel-1", "a-24", "Join https://t.me/+own")] }) });
+  await openSaved();
+  await next(); await question("How much per lead?");
+  await next(); await question("Where is the post?");
+  const type = (value: string) => { const link = screen.getByRole("textbox", { name: /Link in the post/ }); fireEvent.change(link, { target: { value } }); fireEvent.blur(link); };
+  type("https://example.com/client");
+  await next();
+  await question("Where is the post?");
+  expect(screen.getByText(/The new link is not in the post yet/)).toBeVisible();
+  // Back and over the progress bar to the review: the same question stops it.
+  await next("Back"); await question("How much per lead?");
+  fireEvent.click(button("Step 6"));
+  await question("Where is the post?");
+  expect(screen.getByRole("textbox", { name: /Link in the post/ })).toHaveValue("https://example.com/client");
+  type("https://t.me/+client");
+  await next(); await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const [{ managedPostDraft }] = sentPlacements(props);
+  expect(managedPostDraft).toMatchObject({ text: "Join https://t.me/+client" });
+  expect(JSON.stringify(managedPostDraft)).not.toContain("openLink");
+});
+
+it("says in the review where the post came from: the last one chosen", async () => {
+  const user = userEvent.setup();
+  renderSale({ ...withBot, savedDrafts: savedSale({ leads: true, leadPrice: "50", leadCount: "20", leadCurrency: "UAH", selectedChannelIds: ["channel-1"],
+    postMode: "shared", placements: [savedPlacement("channel-1", "a-24")] }) });
+  await openSaved();
+  await next(); await question("How much per lead?");
+  await next(); await question("Where is the post?");
+  await (await askBot())();
+  await next(); await question("Review");
+  expect(screen.getByText("From the bot")).toBeVisible();
+  fireEvent.click(button("Edit Post"));
+  await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Saved creative/ }));
+  await user.click(button("Saved creative"));
+  await user.click(await screen.findByRole("option", { name: "Best one" }));
+  await next("Done"); await question("Review");
+  expect(screen.queryByText("From the bot")).toBeNull();
+  expect(screen.getByText("Post added")).toBeVisible();
+});
 
 const ad = (scheduledAt: string, state = "AVAILABLE") => ({ slotId: scheduledAt, kind: "AD", state, time: scheduledAt.slice(11, 16), timezone: "UTC", scheduledAt: `${scheduledAt}:00.000Z` });
 const chosen = () => screen.getAllByRole("button", { pressed: true }).map(item => item.textContent);

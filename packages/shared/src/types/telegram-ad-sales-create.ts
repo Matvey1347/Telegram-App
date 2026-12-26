@@ -3,8 +3,9 @@ import type {
   TelegramAdSale,
   TelegramAdSaleReturnType,
 } from "./telegram-ad-sales";
+import type { AdFormatChoice } from "../telegram-ad-format-choice";
 
-export type TelegramAdSaleCheckoutPlacement = {
+export type TelegramAdSaleCheckoutPlacement = AdFormatChoice & {
   telegramChannelId: string;
   telegramChannelNetworkId?: string | null;
   telegramAdProductId?: string | null;
@@ -123,7 +124,8 @@ export type TelegramAdSaleCheckoutWorkflowResponse = {
   failures: TelegramAdSaleCheckoutWorkflowFailure[];
 };
 
-export type TelegramAdSaleEditWorkflowPlacement = {
+/** The format fields are the same choice as at the sale; sent only when the format changes. */
+export type TelegramAdSaleEditWorkflowPlacement = AdFormatChoice & {
   id: string;
   scheduledAt: string;
   timezone: string;

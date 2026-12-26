@@ -231,9 +231,8 @@ export function useAdSaleModalSession(
       setDayChosen(draft.dayChosen ?? true);
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
+      networkPricing.restoreTotal(draft);
       networkPricing.setMode(draft.networkPricingMode);
-      networkPricing.setTotalPrice(draft.networkTotalPrice);
-      networkPricing.setTyped(draft.priceTyped ?? true);
       setSubmissionError("");
       setPublishedPostsByPlacement({});
       setPostsLoadingByPlacement({});
@@ -372,7 +371,7 @@ export function useAdSaleModalSession(
     submissionError,
     setSubmissionError,
     pendingDrafts: drafts.pendingDrafts,
-    currentDraftId: drafts.currentDraft?.id,
+    draftId: drafts.currentDraft?.id ?? null,
     publishedPostsByPlacement,
     setPublishedPostsByPlacement,
     postsLoadingByPlacement,

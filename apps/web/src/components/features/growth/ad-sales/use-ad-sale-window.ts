@@ -8,6 +8,7 @@ import { accountsApi, authApi, currenciesApi, telegramAdSalesApi, telegramChanne
 import { AdSalePostFailure, clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
+import { adFormatRequest } from "./ad-format-choice";
 import type { AdSaleModal } from "./ad-sale-modal";
 import type { AdSaleSeedSlot } from "./ad-sale-seed-slot";
 import { useAdSalesChannels } from "./use-ad-sales-channels";
@@ -111,7 +112,7 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
         priceAllocation: payload.priceAllocation,
         placements: payload.placements.map((placement) => ({
           telegramChannelId: placement.channelId,
-          telegramAdProductId: placement.productId,
+          ...adFormatRequest(placement.productId, placement.topMinutes),
           inventoryOpportunityKey: placement.inventoryOpportunityKey,
           scheduledAt: placement.scheduledAt,
           timezone: placement.timezone,

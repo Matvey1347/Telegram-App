@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import { Button, Modal } from "@/components/ui/primitives";
+import { Button as ButtonV2, Modal as ModalV2 } from "@/components/ui/v2/primitives";
+import { StepHint, StepSwitch } from "@/components/ui/v2/step-parts";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useDealText } from "../use-deal-text";
 
@@ -17,6 +20,7 @@ export function DealFinanceTransactionDeleteModal({
   onConfirm: (clearDealAmount: boolean) => Promise<void>;
 }) {
   const { t } = useDealText();
+  const v2 = useIsV2();
   const [clearDealAmount, setClearDealAmount] = useState(false);
   const action = useModalAction();
   const saving = action.pending;
@@ -26,6 +30,16 @@ export function DealFinanceTransactionDeleteModal({
     });
     if (result.status === "success") onClose();
   };
+  // The v2 window sits on top of the deal card and takes Escape for itself: the card stays open.
+  if (v2) return (
+    <ModalV2 open loading={saving} onClose={onClose} closeLabel={t("dealCard.back")} title={t("dealCard.finance.deleteTitle")}
+      footer={<ButtonV2 variant="danger" className="w-full" loading={saving} onClick={() => void confirmDelete()}>
+        {t("dealCard.finance.delete")}</ButtonV2>}>
+      <StepHint>{t("dealCard.finance.deleteText")}</StepHint>
+      <StepSwitch label={t("dealCard.finance.clearValue")} checked={clearDealAmount} onChange={setClearDealAmount}
+        caption={t("dealCard.finance.clearValueHint", { amount: `${dealAmount} ${currency}` })} />
+    </ModalV2>
+  );
   return (
     <Modal
       open
