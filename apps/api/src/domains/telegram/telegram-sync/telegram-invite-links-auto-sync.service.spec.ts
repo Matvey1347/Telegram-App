@@ -304,6 +304,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       channels: 1,
       selected: 1,
       remaining: 0,
+      withoutLink: 0,
       complete: 1,
       partial: 0,
       deferred: 0,
@@ -679,6 +680,20 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       'channel-a',
       events,
     );
+  });
+
+  it('reports unattributed joins in the result and diagnostic log without URLs', async () => {
+    const { mtproto, membership, service } = setup([channel('channel-a')], []);
+    mtproto.getChannelInviteMembershipEvents.mockResolvedValue({
+      events: [], newestEventId: '7', truncated: false,
+      diagnostics: { pages: 2, events: 101, actions: { ChannelAdminLogEventActionParticipantJoinByRequest: 101 } },
+    });
+    membership.record.mockResolvedValue({ withoutLink: 1, shortened: 2, unknown: 3, saved: 4 });
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => {});
+    const result = await service.syncWorkspace('workspace-1');
+    expect(result.summary).toContain('1 without link');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ChannelAdminLogEventActionParticipantJoinByRequest'));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('https://');
   });
 
   it('does not move the saved position when the read was cut short, and records what it read', async () => {

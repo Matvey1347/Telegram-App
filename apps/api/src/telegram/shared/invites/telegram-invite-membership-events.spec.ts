@@ -16,11 +16,30 @@ describe('parseInviteMembershipEvents', () => {
     expect(parseInviteMembershipEvents(events)).toEqual([
       { kind: 'join', eventId: '1', userId: '10', at: new Date(100_000), link: 'https://t.me/+AAA' },
       { kind: 'join', eventId: '2', userId: '13', at: new Date(100_000), link: 'https://t.me/+REQ' },
+      { kind: 'join', eventId: '3', userId: '11', at: new Date(100_000), link: null },
       { kind: 'leave', eventId: '4', userId: '10', at: new Date(100_000) },
     ]);
   });
 
   it('skips events without a user id', () => {
     expect(parseInviteMembershipEvents([{ ...event(1, 10, 100, new Api.ChannelAdminLogEventActionParticipantLeave()), userId: undefined } as never])).toEqual([]);
+  });
+
+  it('keeps an approved request when Telegram supplies no link', () => {
+    const action = new Api.ChannelAdminLogEventActionParticipantJoinByRequest({
+      invite: new Api.ChatInvitePublicJoinRequests(), approvedBy: 1 as never,
+    });
+    expect(parseInviteMembershipEvents([event(7, 42, 100, action)])).toEqual([
+      { kind: 'join', eventId: '7', userId: '42', at: new Date(100_000), link: null },
+    ]);
+  });
+
+  it('uses the invited participant rather than the administrator as the member', () => {
+    const action = new Api.ChannelAdminLogEventActionParticipantInvite({
+      participant: new Api.ChannelParticipant({ userId: 42 as never, date: 1 }),
+    });
+    expect(parseInviteMembershipEvents([event(8, 99, 100, action)])).toEqual([
+      { kind: 'join', eventId: '8', userId: '42', at: new Date(100_000), link: null },
+    ]);
   });
 });

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramInviteLinksAutoSyncService } from './telegram-invite-links-auto-sync.service';
+import { TelegramInviteMembershipService } from '../telegram-channels/telegram-invite-membership.service';
 import {
   INVITE_DISCOVERY_LIMITS,
   InviteLinkDiscoveryBudget,
@@ -156,6 +157,7 @@ integration('Invite-link discovery with real PostgreSQL', () => {
 
   afterEach(async () => {
     if (workspaceId) {
+      await db.telegramInviteLinkMember.deleteMany({ where: { workspaceId } });
       await db.telegramInviteLink.deleteMany({ where: { workspaceId } });
       await db.telegramChannelSourceAccess.deleteMany({
         where: { workspaceId },
@@ -166,6 +168,20 @@ integration('Invite-link discovery with real PostgreSQL', () => {
       });
       await db.workspace.deleteMany({ where: { id: workspaceId } });
     }
+  });
+
+  it('stores unknown joins and their departures once across journal replays', async () => {
+    const ledger = new TelegramInviteMembershipService(db as never);
+    const at = new Date('2026-12-26T16:30:00Z');
+    const events = [
+      { kind: 'join' as const, eventId: '100', userId: '101', at, link: null },
+      { kind: 'join' as const, eventId: '101', userId: '102', at, link: 'https://t.me/+unknown' },
+      { kind: 'leave' as const, eventId: '102', userId: '101', at },
+    ];
+    await ledger.record(workspaceId, channelId, events);
+    await ledger.record(workspaceId, channelId, events);
+    const rows = await db.telegramInviteLinkMember.findMany({ where: { workspaceId }, orderBy: { joinEventId: 'asc' } });
+    expect(rows.map((row) => [row.inviteLinkId, row.leftEventId])).toEqual([[null, 102n], [null, null]]);
   });
 
   afterAll(async () => {

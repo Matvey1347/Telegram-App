@@ -1,7 +1,7 @@
 import { Api } from 'telegram';
 
 export type InviteMembershipEvent =
-  | { kind: 'join'; eventId: string; userId: string; at: Date; link: string }
+  | { kind: 'join'; eventId: string; userId: string; at: Date; link: string | null }
   | { kind: 'leave'; eventId: string; userId: string; at: Date };
 
 /**
@@ -27,8 +27,15 @@ export function parseInviteMembershipEvents(
       action instanceof Api.ChannelAdminLogEventActionParticipantJoinByInvite ||
       action instanceof Api.ChannelAdminLogEventActionParticipantJoinByRequest
     ) {
-      const link = (action.invite as { link?: unknown }).link;
-      if (typeof link === 'string' && link) parsed.push({ kind: 'join', ...base, link });
+      const link = (action.invite as { link?: unknown } | null)?.link;
+      parsed.push({ kind: 'join', ...base, link: typeof link === 'string' && link ? link : null });
+    } else if (action instanceof Api.ChannelAdminLogEventActionParticipantJoin) {
+      parsed.push({ kind: 'join', ...base, link: null });
+    } else if (action instanceof Api.ChannelAdminLogEventActionParticipantInvite) {
+      const participant = action.participant as { userId?: unknown };
+      if (participant?.userId != null) {
+        parsed.push({ kind: 'join', ...base, userId: String(participant.userId), link: null });
+      }
     } else if (action instanceof Api.ChannelAdminLogEventActionParticipantLeave) {
       parsed.push({ kind: 'leave', ...base });
     }

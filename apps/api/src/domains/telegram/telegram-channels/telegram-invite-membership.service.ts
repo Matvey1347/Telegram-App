@@ -16,6 +16,12 @@ const urlVariants = (url: string) => {
   const canonical = linkKey(url);
   return [url, canonical, canonical.replace('https://t.me/+', 'https://t.me/joinchat/')];
 };
+const shortPrefix = (url: string) => url.endsWith('…') ? url.slice(0, -1) : url.endsWith('...') ? url.slice(0, -3) : null;
+const prefixVariants = (prefix: string) => [
+  prefix,
+  prefix.replace('https://t.me/+', 'https://t.me/joinchat/'),
+  prefix.replace('https://t.me/joinchat/', 'https://t.me/+'),
+];
 
 type OpenMember = {
   id: string | null; // null: created in this batch
@@ -41,7 +47,8 @@ export class TelegramInviteMembershipService {
     channelId: string,
     events: readonly InviteMembershipEvent[],
   ) {
-    if (!events.length) return;
+    const counts = { withoutLink: 0, shortened: 0, unknown: 0, saved: 0 };
+    if (!events.length) return counts;
     const ordered = [...events].sort((a, b) => {
       const diff = BigInt(a.eventId) - BigInt(b.eventId);
       return diff < 0n ? -1 : diff > 0n ? 1 : 0;
@@ -53,17 +60,25 @@ export class TelegramInviteMembershipService {
     const leaves = ordered.filter((event) => event.kind === 'leave');
 
     const idByUrl = new Map<string, string>();
+    const shortMatches = new Map<string, string[]>();
     const known = new Set<string>();
     if (joins.length) {
+      const prefixes = [...new Set(joins.flatMap(({ link }) => link && shortPrefix(link) ? [shortPrefix(link)!] : []))];
       const links = await this.prisma.telegramInviteLink.findMany({
         where: {
           workspaceId,
           telegramChannelId: channelId,
-          url: { in: [...new Set(joins.flatMap(({ link }) => urlVariants(link)))] },
+          OR: [
+            { url: { in: [...new Set(joins.flatMap(({ link }) => link && !shortPrefix(link) ? urlVariants(link) : []))] } },
+            ...prefixes.flatMap((prefix) => prefixVariants(prefix).map((variant) => ({ url: { startsWith: variant } }))),
+          ],
         },
         select: { id: true, url: true },
       });
       for (const { id, url } of links) idByUrl.set(linkKey(url), id);
+      for (const prefix of prefixes) {
+        shortMatches.set(prefix, links.filter(({ url }) => prefixVariants(prefix).some((variant) => url.startsWith(variant))).map(({ id }) => id));
+      }
       const stored = await this.prisma.telegramInviteLinkMember.findMany({
         where: {
           workspaceId,
@@ -112,7 +127,12 @@ export class TelegramInviteMembershipService {
     for (const event of ordered) {
       const eventId = BigInt(event.eventId);
       if (event.kind === 'join') {
-        const inviteLinkId = idByUrl.get(linkKey(event.link)) ?? null;
+        const prefix = event.link && shortPrefix(event.link);
+        const matches = prefix ? shortMatches.get(prefix) : undefined;
+        const inviteLinkId = prefix ? (matches?.length === 1 ? matches[0] : null) : event.link ? idByUrl.get(linkKey(event.link)) ?? null : null;
+        if (!event.link) counts.withoutLink += 1;
+        else if (prefix) counts.shortened += 1;
+        if (event.link && !inviteLinkId) counts.unknown += 1;
         if (known.has(event.eventId)) continue;
         const member: OpenMember = { id: null, eventId, userId: event.userId };
         created.push({
@@ -144,7 +164,7 @@ export class TelegramInviteMembershipService {
     }
 
     if (created.length) {
-      await this.prisma.telegramInviteLinkMember.createMany({
+      const result = await this.prisma.telegramInviteLinkMember.createMany({
         data: created.map(({ data, member }) => ({
           ...data,
           ...(member.closed
@@ -153,6 +173,7 @@ export class TelegramInviteMembershipService {
         })),
         skipDuplicates: true,
       });
+      counts.saved = result.count;
     }
     if (closedStored.length) {
       await this.prisma.$executeRaw`
@@ -165,6 +186,7 @@ export class TelegramInviteMembershipService {
         WHERE m."id" = v.id AND m."workspaceId" = ${workspaceId}
           AND m."telegramChannelId" = ${channelId} AND m."leftAt" IS NULL`;
     }
+    return counts;
   }
 
   async statsForLinks(workspaceId: string, linkIds: readonly string[]) {
@@ -178,6 +200,7 @@ export class TelegramInviteMembershipService {
       _count: { _all: true },
     });
     for (const row of rows) {
+      if (row.inviteLinkId === null) continue;
       const entry = stats.get(row.inviteLinkId);
       if (!entry) continue;
       entry.joined += row._count._all;

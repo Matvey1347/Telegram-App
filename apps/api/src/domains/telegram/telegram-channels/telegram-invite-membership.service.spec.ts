@@ -26,7 +26,7 @@ function fakePrisma() {
     telegramInviteLink: {
       findMany: async ({ where }: any) => {
         calls.queries += 1;
-        return links.filter((link) => where.url.in.includes(link.url));
+        return links.filter((link) => where.OR.some(({ url }: any) => url.in?.includes(link.url) || (url.startsWith !== undefined && link.url.startsWith(url.startsWith))));
       },
     },
     telegramInviteLinkMember: {
@@ -44,10 +44,13 @@ function fakePrisma() {
       },
       createMany: async ({ data, skipDuplicates }: any) => {
         calls.queries += 1;
+        let count = 0;
         for (const item of data) {
           if (skipDuplicates && rows.some((r) => r.joinEventId === item.joinEventId)) continue;
           rows.push({ id: `m${rows.length}`, leftEventId: null, leftAt: null, ...item });
+          count += 1;
         }
+        return { count };
       },
       groupBy: async () =>
         Object.values(
@@ -136,9 +139,28 @@ describe('TelegramInviteMembershipService', () => {
   it('keeps an unknown-link join without attributing it and records a later leave', async () => {
     const { prisma, rows } = fakePrisma();
     const service = new TelegramInviteMembershipService(prisma as never);
-    await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+UNKNOWN'), leave(2, '10')]);
+    const counts = await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+UNKNOWN'), leave(2, '10')]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ inviteLinkId: null, telegramUserId: '10', leftEventId: 2n });
+    expect(counts).toMatchObject({ unknown: 1, saved: 1 });
+  });
+
+  it('attributes a shortened link only when its prefix uniquely identifies a catalog link', async () => {
+    const { prisma, rows } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+AA…'), join(2, '11', 'https://t.me/+…')]);
+    expect(rows.map((row) => row.inviteLinkId)).toEqual(['link-a', null]);
+  });
+
+  it('replays an unattributed join and leave without duplicates', async () => {
+    const { prisma, rows } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    const events = [join(1, '10', 'https://t.me/+UNKNOWN'), leave(2, '10')];
+    await service.record('ws', 'ch', events);
+    const replay = await service.record('ws', 'ch', events);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ inviteLinkId: null, leftEventId: 2n });
+    expect(replay.saved).toBe(0);
   });
 
   it('does not touch memberships of another workspace', async () => {
