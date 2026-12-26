@@ -13,7 +13,7 @@ test("pace blocks ordinary Claude launches and keeps it as critical and review f
     assert.ok(list.some(c => c.family === "claude"));
   }
   assert.ok(routeCandidates({ tier: "standard", kind: "ui", pace: { ...pace, usedPct: 88, allowedPct: 86 } }).every(c => c.family === "codex"));
-  assert.equal(routeCandidates({ tier: "standard", kind: "ui", pace: { ...pace, usedPct: 62 } })[0].family, "claude");
+  assert.equal(routeCandidates({ tier: "standard", kind: "ui", pace: { ...pace, usedPct: 62 } })[0].family, "codex");
 });
 
 test("no tier ever routes to Sonnet or Fable (owner, 2026-12-25)", () => {
@@ -31,7 +31,13 @@ test("reviews never use Sol; critical starts on Terra and Opus and keeps Sol las
 });
 
 test("standard and quick stay on cheap models", () => {
-  assert.ok(models({ tier: "standard", kind: "ui" })[0] === "claude-opus-5-6");
+  for (const kind of [undefined, "ui", "backend", "tests", "refactor", "migration", "verify"]) {
+    for (const prefer of [undefined, "claude", "codex"]) {
+      assert.deepEqual(routeCandidates({ tier: "standard", kind, prefer }).map(({ model, option }) => [model, option]), [
+        ["gpt-6.1-terra", "reasoningEffort=medium"], ["claude-opus-5-6", "effort=medium"],
+      ]);
+    }
+  }
   assert.equal(models({ tier: "quick" })[0], "gpt-6-luna");
   assert.equal(models({ tier: "standard", kind: "backend" })[0], "gpt-6.1-terra");
 });
@@ -60,9 +66,15 @@ test("launch passes options as separate CLI arguments only for an allowed pair",
 });
 
 test("review preserves provider separation and critical escalation", () => {
-  assert.equal(models({ tier: "review", author: "claude" })[0], "gpt-6.1-terra");
-  assert.equal(models({ tier: "review", author: "claude", critical: true })[0], "gpt-6.1-terra");
-  assert.equal(models({ tier: "review", author: "codex" })[0], "claude-opus-5-6");
+  for (const critical of [false, true]) {
+    const effort = critical ? "high" : "medium";
+    for (const author of ["claude", "codex"]) {
+      const terra = ["gpt-6.1-terra", `reasoningEffort=${effort}`];
+      const opus = ["claude-opus-5-6", `effort=${effort}`];
+      assert.deepEqual(routeCandidates({ tier: "review", author, critical }).map(({ model, option }) => [model, option]),
+        author === "claude" ? [terra, opus] : [opus, terra]);
+    }
+  }
 });
 
 test("Astra trial requires a live Pro quota and stays within the daily cap", () => {

@@ -47,6 +47,20 @@ describe('TelegramSystemBotRuntimeService', () => {
     service = new TelegramSystemBotRuntimeService(prisma, config, api, handler);
   });
 
+  it('routes production invite events outside the normal bot update journal', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: '42:dummy' });
+    try {
+      config.environment = 'PRODUCTION';
+      const inviteEvents = { handle: jest.fn().mockResolvedValue(true), invalidate: jest.fn() };
+      service = new TelegramSystemBotRuntimeService(prisma, config, api, handler, inviteEvents as never);
+      const update = { update_id: 22, chat_join_request: { chat: { id: -1001234567890, type: 'channel' } } };
+      await expect(service.processUpdate(update)).resolves.toEqual({ status: 'PROCESSED' });
+      expect(inviteEvents.handle).toHaveBeenCalledWith(update, '42');
+      expect(prisma.telegramSystemBotUpdateLog.create).not.toHaveBeenCalled();
+      expect(handler.handle).not.toHaveBeenCalled();
+    } finally { jest.restoreAllMocks(); }
+  });
+
   it('configures the selected LOCAL webhook without polling or deleting a webhook', async () => {
     await service.onModuleInit();
 
@@ -54,6 +68,7 @@ describe('TelegramSystemBotRuntimeService', () => {
       'local-token',
       'https://local.example/api/telegram/system-bot/webhook',
       'local-secret',
+      ['message', 'callback_query', 'my_chat_member', 'chat_member', 'chat_join_request'],
     );
     expect(api.setMyCommands).toHaveBeenCalledWith(
       'local-token',
@@ -148,6 +163,7 @@ describe('TelegramSystemBotRuntimeService', () => {
       'production-token',
       'https://production.example/api/telegram/system-bot/webhook',
       'production-secret',
+      ['message', 'callback_query', 'my_chat_member', 'chat_member', 'chat_join_request'],
     );
     expect(api.setWebhook).not.toHaveBeenCalledWith(
       'local-token',
@@ -182,12 +198,27 @@ describe('TelegramSystemBotRuntimeService', () => {
   it('does not reset an already-correct selected webhook', async () => {
     api.getWebhookInfo.mockResolvedValue({
       url: 'https://local.example/api/telegram/system-bot/webhook',
+      allowed_updates: ['chat_join_request', 'message', 'callback_query', 'chat_member', 'my_chat_member'],
     });
 
     await service.onModuleInit();
 
     expect(api.setWebhook).not.toHaveBeenCalled();
     expect(api.getWebhookInfo).toHaveBeenCalledWith('local-token');
+  });
+
+  it('updates the allowed events even when the webhook URL is unchanged', async () => {
+    api.getWebhookInfo.mockResolvedValue({
+      url: 'https://local.example/api/telegram/system-bot/webhook',
+      allowed_updates: ['message', 'callback_query', 'my_chat_member'],
+    });
+    await service.onModuleInit();
+    expect(api.setWebhook).toHaveBeenCalledWith(
+      'local-token',
+      'https://local.example/api/telegram/system-bot/webhook',
+      'local-secret',
+      ['message', 'callback_query', 'my_chat_member', 'chat_member', 'chat_join_request'],
+    );
   });
 
   it('has no Telegram side effects when an environment is not selected', async () => {

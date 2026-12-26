@@ -96,7 +96,12 @@ export async function theoryPeriodReport(
   const funnel = (requests: number | null) =>
     buildCampaignFunnel({ cost, views, requests, subscribers: null })
       .costPerRequest;
-  const costPerView = funnel(views);
+  // Whole spending against a partial views sum would overstate the price.
+  const partialViews =
+    periodViews.postsCounted != null &&
+    periodViews.postsTotal != null &&
+    periodViews.postsCounted < periodViews.postsTotal;
+  const costPerView = partialViews ? null : funnel(views);
   return {
     views,
     leads,
@@ -104,6 +109,8 @@ export async function theoryPeriodReport(
     viewsEstimated: periodViews.estimated,
     viewsEstimateHours: periodViews.estimatedAgeHours,
     viewsReason: periodViews.reason,
+    viewsPostsCounted: periodViews.postsCounted,
+    viewsPostsTotal: periodViews.postsTotal,
     leadsReason: leads == null ? 'no_observation' : null,
     leftReason: left == null ? 'no_observation' : null,
     cost,
