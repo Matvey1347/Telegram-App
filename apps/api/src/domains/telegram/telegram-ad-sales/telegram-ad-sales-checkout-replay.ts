@@ -106,6 +106,23 @@ function samePost(
   );
 }
 
+/** Whether every requested placement can take a saved one of its own. `fits` lists the saved ones that
+ * suit each. Placements of one channel and minute may differ only by the post, and the database returns
+ * them in any order, so a placement gives its pair up when it has another. */
+function canPair(fits: number[][]): boolean {
+  const takenBy = new Map<number, number>();
+  const pair = (requested: number, tried: Set<number>): boolean =>
+    fits[requested].some((saved) => {
+      if (tried.has(saved)) return false;
+      tried.add(saved);
+      const other = takenBy.get(saved);
+      if (other !== undefined && !pair(other, tried)) return false;
+      takenBy.set(saved, requested);
+      return true;
+    });
+  return fits.every((_, requested) => pair(requested, new Set()));
+}
+
 export function assertCheckoutReplayMatches(
   sale: TelegramAdSale,
   dto: CheckoutIntent,
@@ -121,40 +138,33 @@ export function assertCheckoutReplayMatches(
     expected: number[],
     withPosts: boolean,
   ): boolean => {
-    const remaining = [...sale.placements];
-    return (
-      dto.placements.length === remaining.length &&
-      dto.placements.every((requested, index) => {
-        const match = remaining.findIndex(
-          (saved) =>
-            (!withPosts || samePost(saved, requested)) &&
-            saved.telegramChannelId === requested.telegramChannelId &&
-            new Date(saved.scheduledAt).getTime() ===
-              new Date(requested.scheduledAt).getTime() &&
-            saved.currency === requested.currency &&
-            decimal(saved.agreedPrice).equals(expected[index]) &&
-            (saved.telegramAdProductId ?? null) ===
-              (requested.telegramAdProductId ?? null) &&
-            (requested.topDurationMinutes == null ||
-              saved.topDurationMinutesSnapshot ===
-                requested.topDurationMinutes) &&
-            // Without a format of the channel the sale itself names the feed.
-            (requested.telegramAdProductId ||
-              (Boolean(saved.isPermanentSnapshot) ===
-                (requested.isPermanent === true) &&
-                (requested.isPermanent === true ||
-                  (saved.feedDurationHoursSnapshot ?? null) ===
-                    (requested.feedDurationHours ?? null)))) &&
-            (saved.telegramChannelNetworkId ?? null) ===
-              (requested.telegramChannelNetworkId ?? null) &&
-            // Older clients do not send it, and a post ends it; otherwise the choice would be lost silently.
-            (!requested.postPlan || Boolean(requested.telegramPostId) || saved.postPlan === requested.postPlan ||
-              (!saved.postPlan && Boolean(saved.managedPostId || saved.telegramPostId))),
-        );
-        if (match < 0) return false;
-        remaining.splice(match, 1);
-        return true;
-      })
+    if (dto.placements.length !== sale.placements.length) return false;
+    return canPair(
+      dto.placements.map((requested, index) =>
+        sale.placements.flatMap((saved, at) =>
+          (!withPosts || samePost(saved, requested)) &&
+          saved.telegramChannelId === requested.telegramChannelId &&
+          new Date(saved.scheduledAt).getTime() ===
+            new Date(requested.scheduledAt).getTime() &&
+          saved.currency === requested.currency &&
+          decimal(saved.agreedPrice).equals(expected[index]) &&
+          (saved.telegramAdProductId ?? null) ===
+            (requested.telegramAdProductId ?? null) &&
+          (requested.topDurationMinutes == null ||
+            saved.topDurationMinutesSnapshot ===
+              requested.topDurationMinutes) &&
+          (saved.telegramChannelNetworkId ?? null) ===
+            (requested.telegramChannelNetworkId ?? null) &&
+          // Older clients do not send it, and a post ends it; otherwise the choice would be lost silently.
+          (!requested.postPlan ||
+            Boolean(requested.telegramPostId) ||
+            saved.postPlan === requested.postPlan ||
+            (!saved.postPlan &&
+              Boolean(saved.managedPostId || saved.telegramPostId)))
+            ? [at]
+            : [],
+        ),
+      ),
     );
   };
   // One whole allocation variant must match, never a per-placement mix.

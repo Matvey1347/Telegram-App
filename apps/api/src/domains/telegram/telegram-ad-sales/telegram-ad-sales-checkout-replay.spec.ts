@@ -159,6 +159,21 @@ describe('checkout replay price allocation (#342)', () => {
     }));
   });
 
+  it.each([
+    ['the same posts', [{}, { telegramPostId: 'a' }], [{ telegramPostId: 'a' }, {}], true],
+    ['a written post beside a published one', [{}, { managedPostDraft: { text: 'Ad' } }], [{}, { telegramPostId: 'a' }], true],
+    ['plans, one of them ended by a post', [{ postPlan: 'LATER' }, { postPlan: 'NONE' }], [{ telegramPostId: 'a' }, { postPlan: 'LATER' }], true],
+    ['another post', [{}, { telegramPostId: 'b' }], [{ telegramPostId: 'a' }, {}], false],
+    ['one post twice', [{ telegramPostId: 'a' }, { telegramPostId: 'a' }], [{ telegramPostId: 'a' }, {}], false],
+  ])('pairs two placements of one channel and minute in any order: %s', (_name, requested, saved, matches) => {
+    const place = { telegramChannelId: 'big', scheduledAt, currency: 'USD', agreedPrice: 5 };
+    const deal = { settlementCurrency: 'USD', financeSkipped: true, status: 'PLANNED', payments: [], placements: saved.map((item) => ({ ...place, ...item })) };
+    const intent = { settlementCurrency: 'USD', financeSkipped: true, placements: requested.map((item) => ({ ...place, ...item })) };
+    const replay = () => assertCheckoutReplayMatches(deal as never, intent as never, 'k');
+    if (matches) return expect(replay).not.toThrow();
+    expect(replay).toThrow(expect.objectContaining({ response: expect.objectContaining({ code: 'AD_SALE_SAVED_WITHOUT_THIS_POST' }) }));
+  });
+
   it('names the post only when nothing else differs', () => {
     const intent = dto() as { placements: object[] };
     Object.assign(intent.placements[1], { telegramPostId: 'a', currency: 'EUR' });
