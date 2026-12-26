@@ -1,11 +1,11 @@
 ---
-id: 10091
+id: 10136
 title: Нижняя шторка выбора в Nexeloq v2
 project: nexeloq
 stage: 1
 origin: owner
 status: in_progress
-order: 10091
+order: 10136
 depends: []
 links: issue #2637
 estimate: 2
