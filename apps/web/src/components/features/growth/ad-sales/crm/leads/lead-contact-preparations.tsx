@@ -35,7 +35,7 @@ export function LeadContactPreparations({ contactId }: { contactId: string }) {
     <section className="space-y-3 border-t border-neutral-800 pt-4">
       <Button
         variant="secondary"
-        className="max-w-full !whitespace-normal text-left"
+        className="w-full max-w-full !whitespace-normal text-left sm:w-auto"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
       >

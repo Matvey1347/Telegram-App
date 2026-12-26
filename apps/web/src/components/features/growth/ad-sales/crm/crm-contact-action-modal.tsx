@@ -267,21 +267,21 @@ function ContactActionContent({
     <div className="space-y-4">
       {canEdit ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <IconPicker
               compact
               allowImages
               iconId={avatarIconId || null}
               icon={contact.avatarPresentation}
               bare={!avatarIconId}
-              className="!bg-transparent !border-0"
+              className="shrink-0 !bg-transparent !border-0"
               ariaLabel={t("crmClients.info.avatar")}
               avatarFallbackLabel={contact.displayName}
               transparentAvatarFallback
               triggerContent={!avatarIconId || avatarIconId === contact.avatarIconId ? <ContactAvatar imageUrl={avatarIconId && contact.avatarPresentation?.type === "image" ? contact.avatarPresentation.url : undefined} icon={avatarIconId ? contact.avatarPresentation : null} /> : undefined}
               onChange={(value) => setAvatarIconId(value || "")}
             />
-            <span className="text-xs text-neutral-400">
+            <span className="min-w-0 break-words text-xs text-neutral-400">
               {t("crmClients.info.customAvatar")}
             </span>
           </div>
