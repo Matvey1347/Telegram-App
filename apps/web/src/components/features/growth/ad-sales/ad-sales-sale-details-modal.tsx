@@ -156,6 +156,9 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const [sourceSale, setSourceSale] = useState(props.sale);
   const [sourceTimezone, setSourceTimezone] = useState(props.workspaceTimezone);
   const stale = saleRevision(sourceSale) !== saleRevision(props.sale);
+  const { pending: saving, run } = useModalAction();
+  const [recordingPayment, setRecordingPayment] = useState(false);
+  const showStale = stale && !saving && !recordingPayment;
   // The newest props, also for code that waited for the server. Written before the window's own effects run.
   const latest = useRef(props);
   useLayoutEffect(() => { latest.current = props; });
@@ -200,7 +203,6 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     currency: sourceSale.settlementCurrency,
     load: props.onLoadLeadPrice,
   });
-  const { pending: saving, run } = useModalAction();
   const [error, setError] = useState("");
   const [initializedSaleId, setInitializedSaleId] = useState<string | null>(
     null,
@@ -617,9 +619,14 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     onCreatePayment: props.onCreatePayment
       ? async (payload) => {
           if (stale || dirty) throw new ReceiptNotSent(t(stale ? "dealCard.error.stalePayment" : "dealCard.error.unsaved"));
-          await props.onCreatePayment?.(sale, payload);
-          setPaymentOpen(false);
-          finish();
+          setRecordingPayment(true);
+          try {
+            await props.onCreatePayment?.(sale, payload);
+            setPaymentOpen(false);
+            finish();
+          } finally {
+            setRecordingPayment(false);
+          }
         }
       : undefined,
     onDeleteSale: props.onDeleteSale && (async () => props.onDeleteSale?.(sale)),
@@ -728,7 +735,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       onView={(next) => { setError(""); setView(next); }}
       onLeaveSubview={closeSubview}
       dirty={dirty}
-      stale={stale}
+      stale={showStale}
       hasNewer={props.sale !== sourceSale}
       onReload={reload}
       onClose={props.onClose}
@@ -759,7 +766,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         ) : null
       }
     >
-      {stale && (
+      {showStale && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-100" role="status">
           {t("dealCard.stale")}
           <button type="button" onClick={reload} className="underline">{t("dealCard.reload")}</button>
