@@ -3,7 +3,7 @@
 import type { RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { TelegramAdSaleOrigin, TelegramAdvertiser } from "@telegram-system/shared";
-import { MemberSelect } from "@/components/features/workspace/member-select";
+import { MemberSelect, SELF_MEMBER } from "@/components/features/workspace/member-select";
 import { SegmentedControl, Select } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepField, StepGroup, StepHint, StepRow } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
@@ -46,7 +46,8 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
   const hint = known ? undefined : problem ? t(problem) : !search.settled || clients.length ? undefined
     : username ? t("newSale.newClientUsername", { username }) : isAdSaleClientName(typed) ? t("newSale.newClientName", { name: typed }) : t("newSale.newClient");
   const seller = <StepField label={t("newSale.seller")} plain>
-    <MemberSelect control={Select} aria-label={t("newSale.seller")} value={sale.assignedMemberId} onChange={onSeller} unassignedLabel={t("newSale.noSeller")} />
+    <MemberSelect control={Select} aria-label={t("newSale.seller")} value={sale.assignedMemberId || (sale.sellerChosen ? "" : SELF_MEMBER)} onChange={onSeller}
+      selfLabel={t("newSale.sellerYou")} unassignedLabel={t("newSale.noSeller")} />
   </StepField>;
   return <>
     <div className="mb-3">
@@ -78,13 +79,14 @@ export function WhoStep({ sale, search, originTouchedRef, onSeller, onEdit }: {
           onEdit();
           sale.setSaleOrigin(event.target.value as TelegramAdSaleOrigin);
         }}>
-          {adSaleOriginOptions.map(option => <option key={option.value} value={option.value} data-icon-emoji={option.iconEmoji} data-icon-url={option.iconUrl}>
+          {adSaleOriginOptions.map(option => <option key={option.value} value={option.value} data-icon-emoji={option.iconEmoji} data-icon-url={option.iconUrl}
+            data-selected-label={option.value === "DIRECT" || option.value === "DIRECT_EXTERNAL" || option.value === "COLLABORATOR_PRO" ? t(`newSale.originShort.${option.value}`) : undefined}>
             {t(`newSale.origin.${option.value}`)}</option>)}
         </Select>
       </StepField>}
       <div className={leads ? "col-span-2" : "col-span-2 sm:col-span-1"}>{seller}</div>
     </div>
-    {!search.searching && recent.isPending && <StepHint>{t("common.loading")}</StepHint>}
+    {(search.loading || (!search.searching && recent.isPending)) && <StepHint>{t("common.loading")}</StepHint>}
     {clients.length > 0 && <div className="mt-3"><StepGroup title={t(search.searching ? "newSale.similar" : "newSale.recent")}>
       {clients.map(client => <StepRow key={client.id} avatar={<StepAvatar name={client.displayName} url={client.photoUrl} />}
         mark="radio" checked={client.id === selectedAdvertiserId}

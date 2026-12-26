@@ -3,9 +3,18 @@ import { test } from "node:test";
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, withLock, CLAUDE_BURN_UNTIL } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchAll, launchOutcome, plan, prTaskId, saveState, withLock, CLAUDE_BURN_UNTIL, criticalArgs } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
+
+test("dispatcher prefers Claude below pace, keeps the normal cadence near it", () => {
+  const pace = { allowedPct: 60, slackPct: 3, targetPct: 87, usedPct: 55 };
+  const now = Date.parse("2026-12-28T12:00:00Z");
+  assert.deepEqual(preferFor(1, false, 0, now, pace), ["--prefer", "claude"]);
+  assert.deepEqual(preferFor(1, true, 0, now, pace), []);
+  assert.deepEqual(preferFor(1, false, 0, now, { ...pace, usedPct: 60 }), []);
+  assert.deepEqual(preferFor(1, false, 0, now, { ...pace, usedPct: 65 }), []);
+});
 
 test("fills verify, finish, build and Groshly lanes without exceeding the total", () => {
   const tasks = [t(1, "accepting"), t(2, "accepting"), t(3, "accepting"), t(4, "accepting"), t(5, "in_progress"), t(6, "in_progress"), t(7, "in_progress"),
@@ -294,6 +303,31 @@ test("a started launch clears earlier failures; account limits stop the pass and
   assert.deepEqual(out, { planned: ["finish:1", "finish:2"], started: ["finish:1"], reason: "limits" });
   assert.deepEqual(state, { "finish:1": 9, "n:finish:1": 1 });
   assert.match(warned[0], /finish:2 not started: limits/);
+});
+
+test("pace-blocked ordinary work does not stop a later critical launch", () => {
+  const paceError = Object.assign(new Error("exit"), { status: 76 });
+  const blocked = launchOutcome(() => { throw paceError; });
+  assert.equal(blocked.reason, "pace");
+  const state = {};
+  const launch = [{ lane: "build", task: t(1, "queued") }, { lane: "build", task: t(2, "queued", { title: "публикация" }) }];
+  const result = launchAll({ launch, state, start: ({ task }) => task.id === 1 ? blocked : { started: true }, save: () => {}, now: () => 9, warn: () => {} });
+  assert.deepEqual(result.started, ["build:2"]);
+  assert.equal(state["fail:build:1"], undefined);
+});
+
+test("critical verification forwards the critical flag to the router", () => {
+  const task = { title: "публикация" };
+  assert.equal(tierFor("verify", task), "standard");
+  assert.deepEqual(criticalArgs(task), ["--critical"]);
+  assert.deepEqual(criticalArgs({ title: "иконки" }), []);
+});
+
+test("pace warning is not mistaken for a provider failure", () => {
+  const error = Object.assign(new Error("exit"), { status: 1, stderr: "  Claude: недельный темп 75% выше допустимых 60% (цель 87%)\nError: failed\n" });
+  assert.equal(launchOutcome(() => { throw error; }).reason, "Error: failed");
+  error.stderr = "  Claude: недельный темп 75% выше допустимых 60% (цель 87%)\n";
+  assert.equal(launchOutcome(() => { throw error; }).reason, "delegate exit code 1, no error text");
 });
 
 test("a task that failed to start waits like an attempt, without using one up", () => {

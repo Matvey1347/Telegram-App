@@ -1,10 +1,9 @@
 "use client";
 
-import { Check, Gift } from "lucide-react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
-import { Button, Select } from "@/components/ui/v2/primitives";
-import { StepChoice, StepField, StepFold, StepGroup, StepHint } from "@/components/ui/v2/step-parts";
+import { Select } from "@/components/ui/v2/primitives";
+import { StepField, StepFold, StepHint, StepSwitch } from "@/components/ui/v2/step-parts";
 import type { Account, TelegramChannel } from "@/lib/api";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
@@ -13,7 +12,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import { useAdSaleLeadFields } from "../../ad-sale-lead-fields";
 import { PlacementSettings } from "./placement-settings";
 import { saleProblem } from "./sale-problems";
-import { counted, dayLabel, isDate, type NewSale } from "./shared";
+import { dayLabel, isDate, quoteProblem, type NewSale } from "./shared";
 
 export function AccountField({ accounts, value, invalid, onChange }: { accounts: Account[]; value: string; invalid?: boolean; onChange: (id: string) => void }) {
   const { t, locale } = useI18n();
@@ -44,22 +43,19 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
   { sale: NewSale; accounts: Account[]; channels: TelegramChannel[]; timezone: string; onAccount: (id: string) => void; onEdit: () => void }) {
   const i18n = useI18n(), { t } = i18n;
   const { externalSale, financeSkipped, networkPricing, quotePreview, paymentCurrency: currency } = sale;
-  const money = (value: number) => moneyLabel(value, currency, i18n.locale);
   const ready = quotePreview.hasResolvedQuote;
   const total = networkPricing.mode === "per-placement" ? networkPricing.allocatedTotal.toFixed(2) : networkPricing.totalPrice;
-  const recommended = networkPricing.recommendedTotal;
   const problem = saleProblem(sale, "price"), wrongAccount = problem === "newSale.problem.account", wrongPaidAt = problem === "newSale.problem.paidAt";
   const wrongTotal = Boolean(problem) && problem !== "newSale.quoting" && !wrongAccount && !wrongPaidAt;
-  const setTotal = (value: string) => { onEdit(); networkPricing.setTotalPrice(value); };
   const amount = externalSale
     ? <StepField label={t("newSale.received")} big invalid={wrongTotal}>
       <CurrencyAmountInput currency={currencyLabel(currency, i18n.locale)} aria-label={t("newSale.received")} inputMode="decimal" value={sale.externalAmount}
         onChange={event => sale.setExternalAmount(event.target.value)} />
     </StepField>
     : <StepField label={t("newSale.total")} big invalid={wrongTotal} hint={!ready ? quotePreview.errors.length ? undefined : t("newSale.quoting")
-      : !(recommended > 0) ? t("newSale.noListPrice") : t("newSale.byPriceList", { placements: counted(i18n, "placements", sale.placements.length), total: money(recommended) })}>
+      : networkPricing.recommendedTotal > 0 ? undefined : t("newSale.noListPrice")}>
       <CurrencyAmountInput currency={currencyLabel(currency, i18n.locale)} aria-label={t("newSale.total")} inputMode="decimal" value={total} disabled={!ready}
-        onChange={event => setTotal(event.target.value)} />
+        onChange={event => { onEdit(); networkPricing.setTotalPrice(event.target.value); }} />
     </StepField>;
   const paid = <>
     <AccountField accounts={accounts} value={sale.accountId} invalid={wrongAccount} onChange={onAccount} />
@@ -68,18 +64,13 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
   </>;
   if (externalSale) return <>{amount}{paid}</>;
   return <>
-    {!financeSkipped && amount}
-    {!financeSkipped && ready && recommended > 0 && Math.round(Number(total) * 100) !== Math.round(recommended * 100) &&
-      <Button variant="secondary" className="mb-3 w-full" onClick={() => setTotal(String(Number(recommended.toFixed(2))))}>
-        {t("newSale.usePriceList", { total: money(recommended) })}</Button>}
-    {!financeSkipped && quotePreview.errors[0] && <p role="alert" className="mb-3 text-sm text-rose-300">{quotePreview.errors[0]}</p>}
-    <StepGroup title={t("newSale.moneyArrived")}>
-      <StepChoice label={t("newSale.moneyArrived")} value={financeSkipped ? "free" : "paid"} onChange={value => { onEdit(); sale.setFinanceSkipped(value === "free"); }}
-        options={[{ value: "paid", title: t("newSale.paid"), caption: t("newSale.paidHint"), Icon: Check, tone: "green" },
-          { value: "free", title: t("newSale.free"), caption: t("newSale.freeHint"), Icon: Gift }]} />
-    </StepGroup>
-    {!financeSkipped && paid}
-    {!financeSkipped && <PlacementSettings sale={sale} channels={channels} prices onEdit={onEdit} />}
+    <div className="mb-3"><StepSwitch label={t("newSale.free")} checked={financeSkipped} onChange={free => { onEdit(); sale.setFinanceSkipped(free); }} /></div>
+    {!financeSkipped && <>
+      {amount}
+      {quotePreview.errors[0] && <p role="alert" className="mb-3 text-sm text-rose-300">{quoteProblem(i18n, sale)}</p>}
+      {paid}
+      <PlacementSettings sale={sale} channels={channels} prices onEdit={onEdit} />
+    </>}
   </>;
 }
 

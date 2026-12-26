@@ -1,0 +1,21 @@
+.window { display: grid; gap: 12px; }
+.when { display: grid; grid-template-columns: 1fr 120px; gap: 8px; min-width: 0; border: 0; padding: 0; }
+.when label { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
+.when button { grid-column: 1 / -1; }
+.sure { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sure p { grid-column: 1 / -1; }
+.failure { color: var(--nx-danger, #fda4af); }
+.channel { display: grid; gap: 8px; }
+.channel header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.channel header button { min-height: 44px; }
+.more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.more button { min-height: 44px; padding: 0 12px; border-radius: 22px; border: 1px solid rgb(127 127 127 / 35%); }
+.brief { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brief > div { flex: 1; min-width: 0; }
+.brief p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; font-size: 14px; }
+.brief > img { width: 64px; height: 64px; flex: none; border-radius: 12px; object-fit: cover; }
+.action { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border: 0; border-radius: 14px; background: rgb(127 127 127 / 12%); color: inherit; font: inherit; text-align: left; }
+.action span { flex: 1; min-width: 0; }
+.action svg { flex: none; }
+.action[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.action:disabled { opacity: .5; }

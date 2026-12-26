@@ -38,7 +38,9 @@ import {
   ScheduleTelegramManagedPostDto,
   SetManagedPostTelegramUrlDto,
   PublishTelegramManagedPostDto,
+  ReplaceTelegramManagedPostDto,
   ScheduleManagedPostsBatchDto,
+  SlotDraftsQueryDto,
   SyncNowDto,
   UpdateTelegramChannelDto,
   UpdateTelegramChannelAdAnalysisDto,
@@ -108,6 +110,15 @@ export class TelegramChannelsController {
   ) {
     await this.authorization.require(user.sub, 'channels.create');
     return this.service.create(user.sub, dto);
+  }
+
+  @Get(':id/managed-posts/slot-drafts')
+  slotDrafts(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query() query: SlotDraftsQueryDto,
+  ) {
+    return this.service.slotDrafts(user.sub, id, query.at, query.replacing);
   }
 
   @Get(':id/managed-posts/link-targets')
@@ -357,6 +368,23 @@ export class TelegramChannelsController {
     });
   }
 
+  @Post(':id/managed-posts/:postId/replace-stream')
+  async replaceScheduledPost(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('postId') postId: string,
+    @Body() dto: ReplaceTelegramManagedPostDto,
+    @Res() res: Response,
+  ) {
+    await this.authorization.require(user.sub, 'posts.schedule');
+    await this.authorization.require(user.sub, 'posts.editAny');
+    return this.streamResponse.stream(res, {
+      eventPrefix: 'telegram_channel.managed_post_replace_stream',
+      heartbeatIntervalMs: 10_000,
+      action: () => this.service.replaceScheduledPost(user.sub, id, postId, dto),
+    });
+  }
+
   @Post(':id/managed-posts/:postId/return-to-draft')
   async returnManagedPostToDraft(
     @CurrentUser() user: JwtUser,
@@ -433,6 +461,23 @@ export class TelegramChannelsController {
   ) {
     await this.authorization.require(user.sub, 'posts.deleteAny');
     return this.service.deleteManagedPost(user.sub, id, postId);
+  }
+
+  /**
+   * Refuses a post that went out while the caller still showed it as planned.
+   * Its own address, not an option of the route above: an API that does not
+   * know it answers 404 and deletes nothing.
+   */
+  @Delete(':id/managed-posts/:postId/unpublished')
+  async deleteUnpublishedManagedPost(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('postId') postId: string,
+  ) {
+    await this.authorization.require(user.sub, 'posts.deleteAny');
+    return this.service.deleteManagedPost(user.sub, id, postId, {
+      onlyUnpublished: true,
+    });
   }
 
   @Get(':id/ad-analyses')

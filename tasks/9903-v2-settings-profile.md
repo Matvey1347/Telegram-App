@@ -3,7 +3,7 @@ id: 9903
 title: "v2: настройки и профиль без промежуточных списков строк"
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 9903
 depends: []
 origin: owner
@@ -31,3 +31,5 @@ memberForm|memberMoney.*`, в обоих дизайнах). Без фото в �
 
 На main: перевод и вкладка участников (ba4ba7f2a; вкладка с карточками — в main под тем же смыслом). Тесты: 5 файлов, 17 тестов зелёные.
 Остаётся отдельной задачей: `/account/me` (telegramUsername / telegramUserAccountIds).
+
+проверено: 2026-12-25 UTC, версия 8900a5951d091a4e1cc7fb997f8fe0c1e6c8b908 (API и web; содержит #2227 и ba4ba7f2a). Workspace Test, Test Agent, headless Chrome, 1280 px. `/new/settings` и `/old/settings`: название, часовой пояс, карточка участника, «Настроить роли» и «Добавить участника» видны сразу, строк-переходов нет. `/new/account` и `/old/account`: форма открыта сразу, вкладка «Изменить пароль» показывает три поля, Telegram-блока нет; сохранение шлёт в `PATCH /account/me` только name, email, avatarIconId (запрос перехвачен и отменён, имя не изменилось). В новом дизайне тексты есть на ru и en. Обрезанной подписи без фото нет. Тестовые данные не создавались.

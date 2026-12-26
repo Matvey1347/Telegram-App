@@ -2,6 +2,8 @@ import type { TelegramAdSaleOrigin } from "@telegram-system/shared";
 import { expandAdSaleDateRange } from "@/lib/features/growth/ad-sales-bulk-date-builder";
 import type { SalePlacementDraft } from "./ad-sale-types";
 export type AdSaleModalDraft = {
+  /** The key the sale goes out under; a draft saved on the server carries it to other devices. */
+  checkoutKey?: string;
   leads?: boolean;
   leadPrice?: string;
   leadCount?: string;
@@ -13,6 +15,7 @@ export type AdSaleModalDraft = {
   advertiserContact: string;
   selectedAdvertiserId: string | null;
   assignedMemberId: string;
+  sellerChosen?: boolean;
   saleOrigin: TelegramAdSaleOrigin;
   financeSkipped?: boolean;
   accountId: string;
@@ -29,6 +32,8 @@ export type AdSaleModalDraft = {
   placements: SalePlacementDraft[];
   networkPricingMode: "total" | "per-placement";
   networkTotalPrice: string;
+  /** The total was typed or erased by hand; otherwise it follows the price list. */
+  priceTyped?: boolean;
 };
 
 export function normalizeAdSaleModalDraft(
@@ -78,6 +83,8 @@ export function normalizeAdSaleModalDraft(
     placements,
     networkPricingMode: draft.networkPricingMode ?? "per-placement",
     networkTotalPrice: draft.networkTotalPrice ?? "",
+    // An older draft does not say it: its total stays, also an erased one.
+    priceTyped: draft.priceTyped ?? (Boolean(draft.networkTotalPrice) || placements.some((item) => Number(item.recommendedPrice) > 0)),
   };
 }
 
@@ -106,6 +113,8 @@ export function hasMeaningfulAdSaleDraft(
   if (initialValue)
     return JSON.stringify(draft) !== JSON.stringify(initialValue);
   return Boolean(
+    // A seller picked by hand is an answer, even with nothing else filled in.
+    draft.sellerChosen ||
     draft.externalChannelOwner?.trim() || draft.externalAmount ||
     draft.advertiserContact.trim() ||
     draft.selectedNetworkId ||

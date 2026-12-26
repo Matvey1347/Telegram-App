@@ -9,7 +9,7 @@ import { launchAll } from "./dispatch.mjs";
 
 const now = Date.parse("2026-12-25T12:00:00Z");
 const thread = (id, extra) => ({ threadId: id, title: "Координатор", status: "running", settledAt: null, ...extra });
-const over = (session, context) => ({ session, context });
+const over = (session, context, limit = 152_000) => ({ session, context, limit });
 
 // A pass with a fake T3: `owners` maps session id -> the thread using it now.
 function pass({ threads = [thread("a")], sessions = [over("s-a", 305_000)], owners = { "s-a": "a" }, state = {}, at = now, ...opts }) {
@@ -32,7 +32,7 @@ function pass({ threads = [thread("a")], sessions = [over("s-a", 305_000)], owne
 test("a live coordinator over the limit is told to hand off, with its size and the way to do it", () => {
   const { sent, asked, saved } = pass({});
   assert.deepEqual(sent.map((s) => s.id), ["a"]);
-  assert.match(sent[0].text, /305k > 100k/);
+  assert.match(sent[0].text, /305k > 152k/);
   assert.match(sent[0].text, /handoff/);
   assert.match(sent[0].text, /t3_thread_launch/);
   assert.equal(asked.length, 1);

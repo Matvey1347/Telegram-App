@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import {
   createAppQueryClient,
   isPersistedQuery,
@@ -90,6 +91,11 @@ describe("workspace query isolation", () => {
     "operations-notifications",
   ])("marks %s as workspace scoped", (root) => {
     expect(isWorkspaceScopedQuery([root, "detail"])).toBe(true);
+  });
+
+  it("drops the clients offered in a deal when the workspace changes", () => {
+    for (const key of [telegramAdSalesKeys.recentBuyers(), telegramAdSalesKeys.clientSearch("bo")])
+      expect(isWorkspaceScopedQuery(key)).toBe(true);
   });
 
   it.each(["auth", "workspaces"])(

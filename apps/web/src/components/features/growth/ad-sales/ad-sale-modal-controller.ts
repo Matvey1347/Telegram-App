@@ -12,6 +12,7 @@ import {
   isValidZonedDateTimeInput,
   sumMoneyAmounts,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { withEveryFeed } from "./ad-format-choice";
 import { payLeadsSummary } from "./pay-leads-model";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 // prettier-ignore
@@ -39,9 +40,14 @@ import { promoContainsInviteToken } from "../ad-campaigns/promo-invite-template"
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
-/** `clientByName`: a new client may be typed by name, phone or email, not only by @username.
- * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ. */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false } = {}) {
+/**
+ * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
+ * `everyFeed`: also feeds the channel has no format for.
+ * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ.
+ * `asksForPost`: a placement without a post is sent as "add later", or as "no post" if that was chosen.
+ * `ownTotal`: the window fills in the total price itself.
+ */
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, everyFeed = false, timeByDay = false, asksForPost = false, ownTotal = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -66,24 +72,26 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     open,
     placements,
     setPlacements,
+    ownTotal,
   });
   // prettier-ignore
   const {
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
-    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
+    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, sellerChosen, setSellerChosen,
     saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped,
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
     submissionError, setSubmissionError,
-    pendingDrafts, publishedPostsByPlacement,
+    pendingDrafts, draftId, publishedPostsByPlacement,
     setPublishedPostsByPlacement, postsLoadingByPlacement, setPostsLoadingByPlacement,
     clearCurrentDraft,
     currentDraft,
     restoreDraft,
+    setCheckoutKey,
     continueDraft, deleteDraft, createNewDraft,
     showDraftPicker,
   } = useAdSaleModalSession(options, {
@@ -92,6 +100,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     placements,
     setPlacements,
     networkPricing,
+    trackSellerChoice: clientByName,
   });
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
@@ -121,11 +130,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     staleTime: 60_000,
   });
   const productsByChannelId = useMemo(
-    () => ({
-      ...providedProductsByChannelId,
-      ...(modalProductsQuery.data ?? {}),
-    }),
-    [modalProductsQuery.data, providedProductsByChannelId],
+    () => {
+      const own = { ...providedProductsByChannelId, ...(modalProductsQuery.data ?? {}) };
+      return everyFeed ? withEveryFeed(own, (channelId) => channels.find((channel) => channel.id === channelId)?.adBaseCurrency ?? defaultCurrency) : own;
+    },
+    [channels, defaultCurrency, everyFeed, modalProductsQuery.data, providedProductsByChannelId],
   );
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === accountId),
@@ -203,11 +212,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           ? currentFormatNames[0]
           : undefined;
       const slot = { channelId: initialChannelId, date: initialScheduledAt?.slice(0, 10), time: initialTime };
-      const sharedDraft =
+      const sharedPost =
         postMode === "shared"
-          ? current.find((placement) => placement.managedPostDraft)
-              ?.managedPostDraft
-          : null;
+          ? (current.find((placement) => placement.managedPostDraft) ??
+            current.find((placement) => placement.postSource))
+          : undefined;
       const sharedInviteLink =
         postMode === "shared"
           ? (current.find((placement) => placement.inviteLinkUrl?.trim())
@@ -238,19 +247,22 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
               pricingMode: defaultProduct.defaultPricingMode,
             };
           }
-          return createPlacementDraft({
+          const added = createPlacementDraft({
             channelId,
             product: defaultProduct,
             date,
             ...inheritedPlacementTime({ current, channelId, date, slot, byDay: timeByDay }),
             timezone: workspaceTimezone,
-            ...(sharedDraft
+            ...(sharedPost
               ? {
-                  managedPostDraft: sharedDraft,
+                  managedPostDraft: sharedPost.managedPostDraft,
                   inviteLinkUrl: sharedInviteLink,
                 }
               : {}),
           });
+          return sharedPost?.postSource
+            ? { ...added, postSource: sharedPost.postSource, postCreativeId: sharedPost.postCreativeId, keptPosts: sharedPost.keptPosts }
+            : added;
         }),
       );
     });
@@ -311,7 +323,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     (financeSkipped || quotePreview.errors.length === 0) &&
     (financeSkipped || quotePreview.hasResolvedQuote) &&
     (financeSkipped || !!accountId) &&
-    (financeSkipped || paymentAmount > 0) &&
+    (financeSkipped || (paymentAmount > 0 && !networkPricing.priceMissing)) &&
     effectiveChannelIds.length > 0 &&
     placements.length > 0 &&
     placements.every((placement) =>
@@ -365,7 +377,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         ...(leads ? { dealKind: "LEADS" as const } : {}),
         ...(leadFilled ? { leadUnitPrice: Number(leadPricing.price.replace(",", ".")), leadCount: leadSummary.quantity } : {}),
         origin: leads ? undefined : saleOrigin,
-        assignedMemberId: assignedMemberId || null,
+        assignedMemberId: assignedMemberId || (clientByName && !sellerChosen ? undefined : null),
         financeSkipped,
         accountId: financeSkipped ? undefined : accountId,
         paymentAmount: financeSkipped ? undefined : paymentAmount,
@@ -375,6 +387,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         placements: (externalSale ? [] : placements).map((placement) => ({
           channelId: placement.channelId,
           productId: placement.productId || undefined,
+          topMinutes: placement.topMinutes,
           inventoryOpportunityKey:
             placement.inventoryOpportunityKey ?? undefined,
           scheduledAt: zonedDateTimeToUtc(
@@ -396,11 +409,13 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
           managedPostDraft:
             postMode !== "none" &&
             hasPlacementPostContent(placement.managedPostDraft)
-              ? renderAdSaleInviteLink(
+              ? { ...renderAdSaleInviteLink(
                   placement.managedPostDraft!,
                   placement.inviteLinkUrl ?? "",
-                )
+                ), openLink: undefined }
               : null,
+          postPlan: !asksForPost || postMode !== "none" && (placement.telegramPostId || hasPlacementPostContent(placement.managedPostDraft)) ? undefined
+            : placement.postSource === "none" ? "NONE" : "LATER",
           inviteLinkUrl:
             postMode === "none"
               ? undefined
@@ -458,18 +473,18 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     leads, setLeads, leadPricing, setLeadPricing, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
-    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
+    advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, sellerChosen, setSellerChosen,
     saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped,
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates, dayChosen, setDayChosen,
-    postMode, setPostMode, placements, setPlacements, submissionError, pendingDrafts,
+    postMode, setPostMode, placements, setPlacements, submissionError, setSubmissionError, pendingDrafts, draftId,
     publishedPostsByPlacement, postsLoadingByPlacement, paymentAmount, networkPricing,
     quotePreview,
     effectiveChannelIds, paymentCurrency, commonTime, commonFormats, commonFormatName,
     productsByChannelId,
     loadPublishedPosts, canSubmit, leadPricingInvalid, submit, sharedPostActive, continueDraft, deleteDraft,
-    createNewDraft, showDraftPicker, currentDraft, restoreDraft, clearCurrentDraft,
+    createNewDraft, showDraftPicker, currentDraft, setCheckoutKey, restoreDraft, clearCurrentDraft,
   };
 }

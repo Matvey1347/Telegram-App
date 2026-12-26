@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { ownAdSalesOnly } from './own-ad-sales-only';
@@ -13,9 +17,13 @@ export class TelegramAdSalesHttpAuthorizationService {
   ) {}
 
   async requireCreate(userId: string, registerPayment = false) {
-    await this.authorization.require(userId, 'adSales.sales.create');
+    const access = await this.authorization.require(
+      userId,
+      'adSales.sales.create',
+    );
     if (registerPayment)
       await this.authorization.require(userId, 'adSales.sales.registerPayment');
+    return access.workspaceId;
   }
 
   async paymentScope(userId: string) {
@@ -26,6 +34,21 @@ export class TelegramAdSalesHttpAuthorizationService {
       'adSales.sales.editOwn',
       'adSales.sales.editAny',
     );
+  }
+
+  /** Whether the member may open this sale. */
+  async canView(userId: string, saleId: string): Promise<boolean> {
+    try {
+      await this.requireSale(userId, saleId, 'view');
+      return true;
+    } catch (error) {
+      if (
+        error instanceof ForbiddenException ||
+        error instanceof NotFoundException
+      )
+        return false;
+      throw error;
+    }
   }
 
   async requireSale(

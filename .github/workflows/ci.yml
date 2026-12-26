@@ -109,7 +109,7 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test
-      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" DASHBOARD_TODOS_TEST_DATABASE_URL="$DATABASE_URL" INVITE_LINKS_TEST_DATABASE_URL="$DATABASE_URL" SOURCE_STATE_TEST_DATABASE_URL="$DATABASE_URL" PROMO_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
+      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" DASHBOARD_TODOS_TEST_DATABASE_URL="$DATABASE_URL" INVITE_LINKS_TEST_DATABASE_URL="$DATABASE_URL" SOURCE_STATE_TEST_DATABASE_URL="$DATABASE_URL" PROMO_TEST_DATABASE_URL="$DATABASE_URL" ADVERTISER_LINKS_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test
@@ -161,6 +161,7 @@ jobs:
       - run: pnpm --filter web build
         env:
           NEXT_PUBLIC_API_URL: http://localhost:4000/api
+      - run: node scripts/qa/e2e/login-hydration.cjs
       - run: pnpm --filter @telegram-system/finance-web build
       - run: pnpm test:e2e
 

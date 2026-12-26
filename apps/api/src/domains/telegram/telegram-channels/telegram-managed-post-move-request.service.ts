@@ -18,6 +18,8 @@ import { telegramPostsBadRequest } from './telegram-posts.errors';
 export const MANAGED_POST_MOVE_MARGIN_MS = 10 * 60_000;
 /** Future times of one post: the shown one and every requested one. */
 export const MANAGED_POST_MOVE_TIMES_LIMIT = 8;
+export const MANAGED_POST_MOVE_LIMIT_MESSAGE =
+  'This publication was moved too many times; wait for the moves to settle.';
 
 /** No delivery, replacement or uncertain send may own the post. */
 const movable = (workspaceId: string, id: string) =>
@@ -111,7 +113,7 @@ export class TelegramManagedPostMoveRequestService {
     if (times.length > MANAGED_POST_MOVE_TIMES_LIMIT)
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_INVALID_SCHEDULE',
-        'This publication was moved too many times; wait for the moves to settle.',
+        MANAGED_POST_MOVE_LIMIT_MESSAGE,
       );
     const revision = post.scheduleIntentRevision + 1;
     const written = await this.prisma.telegramManagedPost.updateMany({

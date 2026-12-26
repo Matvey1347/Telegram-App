@@ -1,6 +1,10 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { TelegramAdSale } from '@telegram-system/shared';
-import { allocateTelegramAdSalesTotalPrice } from '@telegram-system/shared';
+import {
+  AD_SALE_CHECKOUT_KEY_USED,
+  AD_SALE_SAVED_WITHOUT_THIS_POST,
+  allocateTelegramAdSalesTotalPrice,
+} from '@telegram-system/shared';
 import { decimal } from './domain/decimal';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
@@ -90,6 +94,75 @@ export async function findCheckoutReplayId(
   return payment?.telegramAdSaleId ?? null;
 }
 
+/** The post the request names is the one the saved placement has. A written one is only made after
+ * the sale is saved, so a repeat may still have to make it. A request without a post says nothing:
+ * the post may have been linked since. */
+function samePost(
+  saved: TelegramAdSale['placements'][number],
+  requested: CheckoutIntent['placements'][number],
+): boolean {
+  if (requested.telegramPostId)
+    return saved.telegramPostId === requested.telegramPostId;
+  return !(
+    requested.managedPostDraft &&
+    saved.telegramPostId &&
+    !saved.managedPostId
+  );
+}
+
+/** Whether every requested placement can take a saved one of its own. `fits` lists the saved ones that
+ * suit each. Placements of one channel and minute may differ only by the post, and the database returns
+ * them in any order, so a placement gives its pair up when it has another. */
+function canPair(fits: number[][]): boolean {
+  const takenBy = new Map<number, number>();
+  const pair = (requested: number, tried: Set<number>): boolean =>
+    fits[requested].some((saved) => {
+      if (tried.has(saved)) return false;
+      tried.add(saved);
+      const other = takenBy.get(saved);
+      if (other !== undefined && !pair(other, tried)) return false;
+      takenBy.set(saved, requested);
+      return true;
+    });
+  return fits.every((_, requested) => pair(requested, new Set()));
+}
+
+/** The deal recorded under a checkout key, and which of its placements will go
+ * out with a post. Keys of later payments are not checkout keys. */
+export async function findCheckoutAttempt(
+  prisma: PrismaService,
+  workspaceId: string,
+  key: string,
+) {
+  const sale = await prisma.telegramAdSale.findFirst({
+    where: { workspaceId, idempotencyKey: key },
+    select: {
+      id: true,
+      createdByUserId: true,
+      placements: {
+        select: {
+          telegramChannelId: true,
+          scheduledAt: true,
+          managedPostId: true,
+          status: true,
+        },
+      },
+    },
+  });
+  if (!sale) return null;
+  return {
+    saleId: sale.id,
+    createdByUserId: sale.createdByUserId,
+    placements: sale.placements.map((item) => ({
+      channelId: item.telegramChannelId,
+      scheduledAt: item.scheduledAt.toISOString(),
+      postReady:
+        item.managedPostId !== null &&
+        ['SCHEDULED', 'PUBLISHED', 'COMPLETED'].includes(item.status),
+    })),
+  };
+}
+
 export function assertCheckoutReplayMatches(
   sale: TelegramAdSale,
   dto: CheckoutIntent,
@@ -101,32 +174,50 @@ export function assertCheckoutReplayMatches(
   const legacyPrices = checkoutAgreedPrices(dto, {
     enforceMinimumShare: false,
   });
-  const placementsMatchPrices = (expected: number[]): boolean => {
-    const remaining = [...sale.placements];
-    return (
-      dto.placements.length === remaining.length &&
-      dto.placements.every((requested, index) => {
-        const match = remaining.findIndex(
-          (saved) =>
-            saved.telegramChannelId === requested.telegramChannelId &&
-            new Date(saved.scheduledAt).getTime() ===
-              new Date(requested.scheduledAt).getTime() &&
-            saved.currency === requested.currency &&
-            decimal(saved.agreedPrice).equals(expected[index]) &&
-            (saved.telegramAdProductId ?? null) ===
-              (requested.telegramAdProductId ?? null) &&
-            (saved.telegramChannelNetworkId ?? null) ===
-              (requested.telegramChannelNetworkId ?? null),
-        );
-        if (match < 0) return false;
-        remaining.splice(match, 1);
-        return true;
-      })
+  const placementsMatchPrices = (
+    expected: number[],
+    withPosts: boolean,
+  ): boolean => {
+    if (dto.placements.length !== sale.placements.length) return false;
+    return canPair(
+      dto.placements.map((requested, index) =>
+        sale.placements.flatMap((saved, at) =>
+          (!withPosts || samePost(saved, requested)) &&
+          saved.telegramChannelId === requested.telegramChannelId &&
+          new Date(saved.scheduledAt).getTime() ===
+            new Date(requested.scheduledAt).getTime() &&
+          saved.currency === requested.currency &&
+          decimal(saved.agreedPrice).equals(expected[index]) &&
+          (saved.telegramAdProductId ?? null) ===
+            (requested.telegramAdProductId ?? null) &&
+          (requested.topDurationMinutes == null ||
+            saved.topDurationMinutesSnapshot ===
+              requested.topDurationMinutes) &&
+          // Without a format of the channel the sale itself names the feed.
+          (requested.telegramAdProductId ||
+            (Boolean(saved.isPermanentSnapshot) ===
+              (requested.isPermanent === true) &&
+              (requested.isPermanent === true ||
+                (saved.feedDurationHoursSnapshot ?? null) ===
+                  (requested.feedDurationHours ?? null)))) &&
+          (saved.telegramChannelNetworkId ?? null) ===
+            (requested.telegramChannelNetworkId ?? null) &&
+          // Older clients do not send it, and a post ends it; otherwise the choice would be lost silently.
+          (!requested.postPlan ||
+            Boolean(requested.telegramPostId) ||
+            saved.postPlan === requested.postPlan ||
+            (!saved.postPlan &&
+              Boolean(saved.managedPostId || saved.telegramPostId)))
+            ? [at]
+            : [],
+        ),
+      ),
     );
   };
   // One whole allocation variant must match, never a per-placement mix.
-  const placementsMatch =
-    placementsMatchPrices(prices) || placementsMatchPrices(legacyPrices);
+  const placementsMatch = (withPosts: boolean) =>
+    placementsMatchPrices(prices, withPosts) ||
+    placementsMatchPrices(legacyPrices, withPosts);
   const payments = sale.payments ?? [];
   const existing = payments.find((payment) => payment.idempotencyKey === key);
   const paymentMatches = dto.payment
@@ -139,18 +230,37 @@ export function assertCheckoutReplayMatches(
           new Date(dto.payment.paidAt).getTime()) &&
       existing.notes === (dto.payment.notes?.trim() || null)
     : sale.financeSkipped === true && !payments.length;
+  // The agreed leads and their price are not in the placements: a leads deal is priced only by them.
+  const leadsMatch =
+    dto.dealKind !== 'LEADS' ||
+    ((sale.leadCount ?? null) === (dto.leadCount ?? null) &&
+      (sale.leadUnitPrice == null
+        ? dto.leadUnitPrice === undefined
+        : dto.leadUnitPrice !== undefined &&
+          decimal(sale.leadUnitPrice).equals(dto.leadUnitPrice)));
   if (
+    dto.rejectReplay ||
     (sale.dealKind ?? 'PLACEMENT') !== (dto.dealKind ?? 'PLACEMENT') ||
     sale.settlementCurrency !== dto.settlementCurrency ||
     (sale.externalChannelOwner ?? null) !==
       (dto.externalChannelOwner?.trim() || null) ||
     (dto.advertiserId && sale.advertiserId !== dto.advertiserId) ||
     sale.status === 'CANCELLED' ||
-    !placementsMatch ||
+    !leadsMatch ||
+    !placementsMatch(false) ||
     !paymentMatches
   ) {
-    throw new ConflictException(
-      'Checkout idempotency key already belongs to a different or edited sale. Reload the existing deal.',
-    );
+    throw new ConflictException({
+      code: AD_SALE_CHECKOUT_KEY_USED,
+      message:
+        'Checkout idempotency key already belongs to a different or edited sale. Reload the existing deal.',
+    });
+  }
+  if (!placementsMatch(true)) {
+    throw new ConflictException({
+      code: AD_SALE_SAVED_WITHOUT_THIS_POST,
+      message:
+        'The deal is already saved without this post. Open it and add the post.',
+    });
   }
 }

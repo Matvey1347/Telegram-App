@@ -169,6 +169,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
     let last = null;
     let context = null;
     let contextAt = null;
+    let start = null; // the first request of the session, 0 when unknown, as in claudeSessions
     let model = null;
     let prompt = "";
     let priority = false;
@@ -199,6 +200,8 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
       // than the flat rate on the session's final totals. A repeated token_count
       // event (same running total) is not a new request.
       const turn = p.info?.last_token_usage;
+      // A running total above the request means earlier requests are not in the log.
+      if (usage) start ??= turn?.input_tokens === usage.input_tokens ? turn.input_tokens : 0;
       if (Number.isFinite(turn?.input_tokens) && newer(j.timestamp, contextAt)) {
         context = turn.input_tokens;
         contextAt = j.timestamp;
@@ -255,6 +258,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
         at: last ?? first,
         context,
         contextAt,
+        start,
         tokens: input + cached + (total.output_tokens ?? 0),
         inputTokens: input + cached,
         outputTokens: total.output_tokens ?? 0,
@@ -267,6 +271,8 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
 
 const firstText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x?.text ?? "").join(" ") : "";
 
+// Claude Code writes this when the connector tools finish loading.
+const TOOL_LIST = "deferred_tools_delta";
 export function claudeSessions(projectsDir, sinceMs, { match = () => true, recentSince = sinceMs } = {}) {
   const spend = [];
   const w = WEIGHTS.claude;
@@ -277,10 +283,30 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
     const byModel = new Map();
     let latestModel = null;
     let latestAt = null;
+    // The size of the first request in the file, or of the second one when the list
+    // of connector tools arrived between them: it adds about 32k to every thread
+    // before any work (#10000). A compaction or a resume goes on in the same file, so
+    // this stays the session's real start. 0 when the request it is taken from has no
+    // usage: another one must not stand in for it.
+    let start = null;
+    let firstId = null;
+    let toolsArrived = false;
+    let started = false;
     for (const { value: j } of jsonLines(file)) {
       if (j.cwd) cwd = j.cwd;
       if (!prompt && j.type === "user") prompt = firstText(j.message?.content).slice(0, 2500);
       const u = j.message?.usage;
+      // Read before the date filter: a long session starts outside the period.
+      if (!started && start !== null && j.type === "attachment" && j.attachment?.type === TOOL_LIST) toolsArrived = true;
+      if (!started && j.type === "assistant" && j.message?.model !== "<synthetic>") {
+        const size = (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
+        const request = j.message?.id ?? j.uuid;
+        if (start === null) [start, firstId] = [size, request];
+        else if (request !== firstId) {
+          started = true;
+          if (toolsArrived) start = size;
+        }
+      }
       if (j.type !== "assistant" || !u) continue;
       const id = j.message.id ?? j.uuid;
       if (seen.has(id)) continue;
@@ -313,7 +339,7 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
       byModel.set(model, row);
     }
     for (const [model, r] of byModel)
-      if (r.tokens) spend.push({ provider: "claude", session: basename(file, ".jsonl"), account: "claude", cwd, prompt, model, ...r, latestContext: model === latestModel });
+      if (r.tokens) spend.push({ provider: "claude", session: basename(file, ".jsonl"), account: "claude", cwd, prompt, model, start, ...r, latestContext: model === latestModel });
   }
   return spend;
 }

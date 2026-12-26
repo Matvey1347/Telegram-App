@@ -68,6 +68,7 @@ export type StructuredApiErrorPayload = Partial<StructuredApiError> & {
 };
 
 export type ApiMutationEventDetail = {
+  method?: string;
   id: string;
   phase: "start" | "success" | "error";
   title?: string;
@@ -93,12 +94,6 @@ function isMutationMethod(method?: string) {
   return ["post", "put", "patch", "delete"].includes(
     String(method || "").toLowerCase(),
   );
-}
-
-function successMessage(method?: string) {
-  if (String(method).toLowerCase() === "delete") return "Deleted successfully.";
-  if (String(method).toLowerCase() === "post") return "Created successfully.";
-  return "Saved successfully.";
 }
 
 function extractStructuredApiError(
@@ -294,8 +289,10 @@ api.interceptors.response.use(
         id: requestId,
         phase: "success",
         title: feedback?.title,
-        message:
-          feedback?.successMessage || successMessage(response.config.method),
+        // No default English text here: the toast picks the interface-language
+        // notice from the HTTP method when no explicit message was given.
+        message: feedback?.successMessage,
+        method: response.config.method,
         icon: feedback?.icon,
         mode: feedback?.mode || "automatic",
       });

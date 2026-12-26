@@ -174,6 +174,7 @@ const messages = {
   "leadQualification.needs_review": "Нужна проверка",
   "leadQualification.no_conversation_is_created_here_candidate_approval_does_not_authorize_a_telegram_send":
     "Переписка здесь не создаётся. Одобрение кандидата не разрешает отправку в Telegram.",
+  "leadQualification.add_reviewed_advertising_material": "Добавить проверенный рекламный материал в AI Leads",
   "leadQualification.no_linked_discovery_evidence":
     "Связанных материалов Discovery нет.",
   "leadQualification.no_qualification_yet_confirm_the_business_contact_and_inspect_evidence_first":
@@ -522,6 +523,12 @@ const messages = {
   "ads.promo_field_category": "Категория",
   "ads.promo_category_own": "Своё промо",
   "ads.promo_category_client": "Клиентское",
+  "ads.promo_tab_leads": "Заливы",
+  "ads.promo_category_leads": "Залив",
+  "ads.promo_pinned_client": "Только для клиента",
+  "ads.promo_types": "Типы",
+  "ads.promo_new_type": "Новый тип",
+  "ads.promo_types_hint": "Выберите тип или впишите новый. Закреплённому за клиентом тип не нужен.",
   "ads.promo_field_client": "Клиент",
   "ads.promo_no_client": "Без клиента",
   "ads.promo_client_search": "Поиск по клиентам",

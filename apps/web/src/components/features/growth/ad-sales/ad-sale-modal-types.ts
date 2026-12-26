@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type {
+  TelegramAdPlacementPostPlan,
   TelegramAdProduct,
   TelegramAdQuotePreviewBatchResponse,
   TelegramAdQuotePreviewRequest,
@@ -38,6 +39,8 @@ export type AdSaleModalProps = {
   /** Last price per lead the client paid; prefills the leads price. */
   onLoadLeadPrice?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
   onSubmit: (payload: {
+    /** This request was not sent before: a sale already recorded under its key has other answers. */
+    rejectReplay?: boolean;
     externalChannelOwner?: string;
     advertiserId?: string | null;
     createAdvertiser?: boolean;
@@ -59,6 +62,7 @@ export type AdSaleModalProps = {
     placements: Array<{
       channelId: string;
       productId?: string;
+      topMinutes?: number;
       inventoryOpportunityKey?: string | null;
       scheduledAt: string;
       timezone: string;
@@ -70,6 +74,7 @@ export type AdSaleModalProps = {
       manualPriceReason?: string;
       telegramPostId?: string | null;
       managedPostDraft?: PlacementManagedPostDraft | null;
+      postPlan?: TelegramAdPlacementPostPlan;
       inviteLinkUrl?: string;
     }>;
   }, workspaceId?: string) => Promise<{
