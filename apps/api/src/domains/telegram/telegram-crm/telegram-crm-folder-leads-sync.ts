@@ -30,11 +30,25 @@ export async function syncLeadsFolderStatus(
         { id: { notIn: [...members] }, leadsFolderProcessed: true },
       ],
     },
-    select: { id: true },
+    select: { id: true, contactId: true },
   });
   const candidateIds = candidates.map((row) => row.id);
   if (!candidateIds.length) return;
-  // Serialize against manual status edits; read again after locking contacts.
+  const originalContacts = new Map(
+    candidates.map((row) => [row.id, row.contactId]),
+  );
+  const contactIds = [
+    ...new Set(
+      candidates.flatMap((row) => (row.contactId ? [row.contactId] : [])),
+    ),
+  ];
+  // Match the manual status flow: contact, peers, then conversations.
+  if (contactIds.length) {
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramAdvertiser"
+      WHERE "workspaceId" = ${scope.workspaceId} AND id IN (${Prisma.join(contactIds)}) ORDER BY id FOR UPDATE`);
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramCrmPeer"
+      WHERE "workspaceId" = ${scope.workspaceId} AND "contactId" IN (${Prisma.join(contactIds)}) ORDER BY id FOR UPDATE`);
+  }
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramCrmConversation"
     WHERE "workspaceId" = ${scope.workspaceId} AND "mtprotoAccountId" = ${scope.mtprotoAccountId}
       AND id IN (${Prisma.join(candidateIds)}) ORDER BY id FOR UPDATE`);
@@ -48,21 +62,15 @@ export async function syncLeadsFolderStatus(
       select: { manualSalesStatus: true, salesStatusChangedAt: true },
     },
   } satisfies Prisma.TelegramCrmConversationSelect;
-  let rows = await tx.telegramCrmConversation.findMany({
+  const rows = await tx.telegramCrmConversation.findMany({
     where: { ...scope, id: { in: candidateIds } },
     select,
   });
-  const contactIds = [
-    ...new Set(rows.flatMap((row) => (row.contactId ? [row.contactId] : []))),
-  ];
-  if (contactIds.length) {
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramAdvertiser"
-      WHERE "workspaceId" = ${scope.workspaceId} AND id IN (${Prisma.join(contactIds)}) ORDER BY id FOR UPDATE`);
-    rows = await tx.telegramCrmConversation.findMany({
-      where: { ...scope, id: { in: candidateIds } },
-      select,
-    });
-  }
+  if (
+    rows.length !== candidates.length ||
+    rows.some((row) => row.contactId !== originalContacts.get(row.id))
+  )
+    throw new Error('CRM_FOLDER_CONTACT_CHANGED');
   // Include both direct peer links and conversation links when detecting old merges.
   const peers = contactIds.length
     ? await tx.telegramCrmPeer.findMany({
