@@ -1,6 +1,6 @@
 import "@/components/ui/v2/dialog-test";
 import type { ComponentProps } from "react";
-import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, configure, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -2253,22 +2253,29 @@ it("does not record a suggested slot sold in the meantime, and offers the next o
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0].scheduledAt).toBe("2026-06-15T18:10:00.000Z");
 });
 
-it("replaces a sold suggestion before showing the warning even when schedule notifications are delayed", async () => {
+it.each([
+  ["the same day", "2026-06-15T18:10", "Today"],
+  ["the next day", "2026-06-16T18:10", expect.stringMatching(/16/)],
+])("never shows a sold suggestion with the warning when the next slot is on %s", async (_, nextSlot, day) => {
   schedule.occurrencesByChannels.mockResolvedValue(today("14:00", "18:10"));
   const { props } = renderSale({ initialChannelId: "channel-1" });
   await toReview();
-  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("14:00"), ad("2026-06-15T18:10")] });
-  const notifications: (() => void)[] = [];
-  notifyManager.setScheduler(callback => { notifications.push(callback); });
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("14:00"), ad(nextSlot)] });
+  const states: string[][] = [];
+  const observer = new MutationObserver(() => {
+    if (screen.queryByRole("alert")?.textContent?.includes("The suggested time has passed or was taken")) states.push(chosen());
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
   try {
     await next("Record the sale");
     await question("When and for how long?");
     expect(screen.getByRole("alert")).toHaveTextContent("The suggested time has passed or was taken");
-    expect(chosen()).toEqual(["Today", "18:10", "1/24"]);
+    await waitFor(() => expect(chosen()).toEqual([day, "18:10", "1/24"]));
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.every(state => state[1] !== "14:00")).toBe(true);
     expect(props.onSubmit).not.toHaveBeenCalled();
   } finally {
-    notifyManager.setScheduler(callback => setTimeout(callback, 0));
-    notifications.forEach(callback => callback());
+    observer.disconnect();
   }
 });
 
