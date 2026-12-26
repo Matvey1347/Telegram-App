@@ -2,13 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { syncCrmDialogFolders } from './telegram-crm-folder-sync';
+import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
+import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
+import { reconcileLeadsFolderStatus } from './telegram-crm-folder-leads-sync';
 
-const database = process.env.CRM_FOLDER_TEST_DATABASE_URL;
+const database =
+  process.env.CRM_FOLDER_TEST_DATABASE_URL ??
+  process.env.PUBLICATION_TEST_DATABASE_URL;
 if (database) {
   const target = new URL(database);
   if (
     !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) ||
-    !/_test$/.test(target.pathname)
+    !/(_qa_|_test$)/.test(target.pathname)
   )
     throw new Error('CRM folder tests require a disposable local database');
 }
@@ -17,6 +22,7 @@ if (database) {
   'sales status from Telegram folder',
   () => {
     let db: PrismaClient;
+    const userIds: string[] = [];
     const workspaceId = randomUUID(),
       accountId = randomUUID(),
       folderId = randomUUID();
@@ -99,12 +105,21 @@ if (database) {
     });
 
     afterAll(async () => {
-      await db?.$disconnect();
+      try {
+        await db?.workspace.deleteMany({ where: { id: workspaceId } });
+        await db?.user.deleteMany({ where: { id: { in: userIds } } });
+        expect(await db.workspace.count({ where: { id: workspaceId } })).toBe(
+          0,
+        );
+        expect(await db.user.count({ where: { id: { in: userIds } } })).toBe(0);
+      } finally {
+        await db?.$disconnect();
+      }
     });
 
     it('handles initial membership, manual edits, re-entry and merged contacts', async () => {
-      const sync = async (members: string[]) =>
-        db.$transaction((tx) =>
+      const sync = async (members: string[]) => {
+        await db.$transaction((tx) =>
           syncCrmDialogFolders(
             tx,
             {
@@ -118,6 +133,13 @@ if (database) {
             new Map(ids.map((id) => [`ZZ-20185-${id}`, conversations[id]])),
           ),
         );
+        await reconcileLeadsFolderStatus(
+          db as never,
+          { workspaceId, mtprotoAccountId: accountId },
+          ids.map((id) => conversations[id]),
+          false,
+        );
+      };
       const status = async (id: string) =>
         (
           await db.telegramAdvertiser.findUniqueOrThrow({
@@ -162,6 +184,183 @@ if (database) {
       ).toBe('LEADS');
     });
 
+    it.each([false, true])(
+      'preserves the folder status when an unlinked chat is imported (previously processed: %s)',
+      async (previouslyProcessed) => {
+        const userId = randomUUID(),
+          peerId = randomUUID(),
+          conversationId = randomUUID();
+        const telegramUserId = `ZZ-20185-import-${previouslyProcessed}`;
+        userIds.push(userId);
+        await db.user.create({
+          data: {
+            id: userId,
+            email: `${userId}@example.test`,
+            name: 'ZZ-20185-test',
+            passwordHash: 'x',
+          },
+        });
+        await db.telegramCrmPeer.create({
+          data: { id: peerId, workspaceId, telegramUserId },
+        });
+        await db.telegramCrmConversation.create({
+          data: {
+            id: conversationId,
+            workspaceId,
+            mtprotoAccountId: accountId,
+            telegramCrmPeerId: peerId,
+            telegramDialogId: telegramUserId,
+            manualSalesStatus: previouslyProcessed ? 'LEADS' : null,
+            leadsFolderProcessed: previouslyProcessed ? true : null,
+          },
+        });
+        const writer = new TelegramCrmDialogBatchWriter(
+          db as never,
+          new TelegramCrmMessageBatchWriter({ emit: jest.fn() } as never),
+        );
+        await writer.store({
+          workspaceId,
+          accountId,
+          autoContact: { ownerMemberId: null, createdByUserId: userId },
+          preserveUnread: true,
+          dialogs: [
+            {
+              peer: {
+                telegramUserId,
+                telegramAccessHash: '1',
+                username: null,
+                firstName: 'ZZ-20185',
+                lastName: null,
+                photoUrl: null,
+              },
+              telegramDialogId: telegramUserId,
+              unreadCount: 0,
+              lastMessage: null,
+              folderIds: [1],
+            },
+          ],
+          advanceCheckpoint: async () => {},
+        });
+        const conversation = await db.telegramCrmConversation.findUniqueOrThrow(
+          { where: { id: conversationId }, include: { contact: true } },
+        );
+        expect(conversation.contact?.manualSalesStatus).toBe('LEADS');
+        expect(conversation.leadsFolderProcessed).toBe(true);
+      },
+    );
+
+    it('does not mark or change a shared card when import links a folder member to it', async () => {
+      const userId = randomUUID(),
+        telegramUserId = 'ZZ-20185-import-shared';
+      userIds.push(userId);
+      await db.user.create({
+        data: {
+          id: userId,
+          email: `${userId}@example.test`,
+          name: 'ZZ-20185-test',
+          passwordHash: 'x',
+        },
+      });
+      await db.telegramAdvertiser.update({
+        where: { id: contacts.merged },
+        data: { telegramUsername: 'zz20185shared' },
+      });
+      const peer = await db.telegramCrmPeer.create({
+        data: { workspaceId, telegramUserId, username: 'zz20185shared' },
+      });
+      const conversation = await db.telegramCrmConversation.create({
+        data: {
+          workspaceId,
+          mtprotoAccountId: accountId,
+          telegramCrmPeerId: peer.id,
+          telegramDialogId: telegramUserId,
+        },
+      });
+      const writer = new TelegramCrmDialogBatchWriter(
+        db as never,
+        new TelegramCrmMessageBatchWriter({ emit: jest.fn() } as never),
+      );
+      await writer.store({
+        workspaceId,
+        accountId,
+        autoContact: { ownerMemberId: null, createdByUserId: userId },
+        preserveUnread: true,
+        dialogs: [
+          {
+            peer: {
+              telegramUserId,
+              telegramAccessHash: '1',
+              username: 'zz20185shared',
+              firstName: 'ZZ-20185',
+              lastName: null,
+              photoUrl: null,
+            },
+            telegramDialogId: telegramUserId,
+            unreadCount: 0,
+            lastMessage: null,
+            folderIds: [1],
+          },
+        ],
+        advanceCheckpoint: async () => {},
+      });
+      const after = await db.telegramCrmConversation.findUniqueOrThrow({
+        where: { id: conversation.id },
+      });
+      expect(after.contactId).toBe(contacts.merged);
+      expect(after.leadsFolderProcessed).toBeNull();
+      expect(
+        (
+          await db.telegramAdvertiser.findUniqueOrThrow({
+            where: { id: contacts.merged },
+          })
+        ).manualSalesStatus,
+      ).toBeNull();
+    });
+
+    it('does not mark an unlinked conversation whose peer already belongs to a shared card', async () => {
+      const peer = await db.telegramCrmPeer.create({
+        data: {
+          workspaceId,
+          telegramUserId: 'ZZ-20185-stale',
+          contactId: contacts.merged,
+        },
+      });
+      const conversation = await db.telegramCrmConversation.create({
+        data: {
+          workspaceId,
+          mtprotoAccountId: accountId,
+          telegramCrmPeerId: peer.id,
+          telegramDialogId: 'ZZ-20185-stale',
+        },
+      });
+      await db.telegramCrmConversationFolder.create({
+        data: {
+          workspaceId,
+          mtprotoAccountId: accountId,
+          folderId,
+          conversationId: conversation.id,
+        },
+      });
+      await reconcileLeadsFolderStatus(
+        db as never,
+        { workspaceId, mtprotoAccountId: accountId },
+        [conversation.id],
+        false,
+      );
+      const after = await db.telegramCrmConversation.findUniqueOrThrow({
+        where: { id: conversation.id },
+      });
+      expect(after.manualSalesStatus).toBeNull();
+      expect(after.leadsFolderProcessed).toBeNull();
+      expect(
+        (
+          await db.telegramAdvertiser.findUniqueOrThrow({
+            where: { id: contacts.merged },
+          })
+        ).manualSalesStatus,
+      ).toBeNull();
+    });
+
     it('does not deadlock or overwrite a concurrent manual change', async () => {
       await db.telegramAdvertiser.update({
         where: { id: contacts.new },
@@ -196,37 +395,40 @@ if (database) {
         { timeout: 10000 },
       );
       await contactLocked;
-      let reportPid!: (pid: number) => void;
-      const pidReady = new Promise<number>((resolve) => {
-        reportPid = resolve;
-      });
-      const sync = db.$transaction(
-        async (tx) => {
-          const [backend] = await tx.$queryRaw<
-            Array<{ pid: number }>
-          >`SELECT pg_backend_pid() AS pid`;
-          reportPid(backend.pid);
-          await syncCrmDialogFolders(
-            tx,
-            {
-              workspaceId,
-              accountId,
-              dialogs: [
-                { peer: { telegramUserId: 'ZZ-20185-new' }, folderIds: [1] },
-              ] as never,
-            },
-            new Map([['ZZ-20185-new', conversations.new]]),
-          );
-        },
-        { timeout: 10000 },
-      );
+      const sync = (async () => {
+        await db.$transaction(
+          async (tx) => {
+            await syncCrmDialogFolders(
+              tx,
+              {
+                workspaceId,
+                accountId,
+                dialogs: [
+                  {
+                    peer: { telegramUserId: 'ZZ-20185-new' },
+                    folderIds: [1],
+                    muteUntil: 100,
+                  },
+                ] as never,
+              },
+              new Map([['ZZ-20185-new', conversations.new]]),
+            );
+          },
+          { timeout: 10000 },
+        );
+        await reconcileLeadsFolderStatus(
+          db as never,
+          { workspaceId, mtprotoAccountId: accountId },
+          [conversations.new],
+          false,
+        );
+      })();
       try {
-        const pid = await pidReady;
         let blocked = false;
         for (let attempt = 0; attempt < 100 && !blocked; attempt += 1) {
           const [row] = await db.$queryRaw<
             Array<{ blocked: boolean }>
-          >`SELECT cardinality(pg_blocking_pids(${pid})) > 0 AS blocked`;
+          >`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0) AS blocked`;
           blocked = row.blocked;
           if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
         }

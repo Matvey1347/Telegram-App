@@ -1,4 +1,5 @@
 import { syncCrmDialogFolders } from './telegram-crm-folder-sync';
+import { reconcileLeadsFolderStatus } from './telegram-crm-folder-leads-sync';
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma, TelegramCrmReadState } from '@prisma/client';
@@ -87,13 +88,19 @@ export class TelegramCrmDialogBatchWriter {
         const changedPeerDialogs = context.dialogs.flatMap(({ peer }) => {
           const current = existingByTelegramId.get(peer.telegramUserId);
           if (!current) return [];
-          const photoUrl = current.photoUrl?.startsWith('data:image/') && (
-            !peer.photoUrl?.startsWith('data:image/') ||
-            (current.photoUrl.startsWith('data:image/webp;') && !peer.photoUrl.startsWith('data:image/webp;'))
-          ) ? current.photoUrl : peer.photoUrl;
-          return current.username === peer.username && current.firstName === peer.firstName &&
-            current.lastName === peer.lastName && current.photoUrl === photoUrl
-            ? [] : [{ ...peer, photoUrl }];
+          const photoUrl =
+            current.photoUrl?.startsWith('data:image/') &&
+            (!peer.photoUrl?.startsWith('data:image/') ||
+              (current.photoUrl.startsWith('data:image/webp;') &&
+                !peer.photoUrl.startsWith('data:image/webp;')))
+              ? current.photoUrl
+              : peer.photoUrl;
+          return current.username === peer.username &&
+            current.firstName === peer.firstName &&
+            current.lastName === peer.lastName &&
+            current.photoUrl === photoUrl
+            ? []
+            : [{ ...peer, photoUrl }];
         });
         if (changedPeerDialogs.length) {
           await tx.$executeRaw(Prisma.sql`
@@ -131,9 +138,15 @@ export class TelegramCrmDialogBatchWriter {
           },
           select: { id: true, telegramUserId: true, contactId: true },
         });
-        const botIds = new Set(context.dialogs.flatMap(({ peer }) => peer.isBot ? [peer.telegramUserId] : []));
+        const botIds = new Set(
+          context.dialogs.flatMap(({ peer }) =>
+            peer.isBot ? [peer.telegramUserId] : [],
+          ),
+        );
         const unlinkedPeers = context.autoContact
-          ? peers.filter((peer) => !peer.contactId && !botIds.has(peer.telegramUserId))
+          ? peers.filter(
+              (peer) => !peer.contactId && !botIds.has(peer.telegramUserId),
+            )
           : [];
         if (unlinkedPeers.length && context.autoContact) {
           const dialogByUserId = new Map(
@@ -473,9 +486,16 @@ export class TelegramCrmDialogBatchWriter {
           importedConversations,
           stored,
           invalidatedNotificationMemberIds,
+          conversationIds: conversations.map((conversation) => conversation.id),
         };
       },
       { timeout: 30_000 },
+    );
+    await reconcileLeadsFolderStatus(
+      this.prisma,
+      { workspaceId: context.workspaceId, mtprotoAccountId: context.accountId },
+      result.conversationIds,
+      context.folders !== undefined,
     );
     this.messages.emitAfterCommit(
       context.workspaceId,
