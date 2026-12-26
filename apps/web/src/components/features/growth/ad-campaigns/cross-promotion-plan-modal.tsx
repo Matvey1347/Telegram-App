@@ -136,7 +136,9 @@ export function CrossPromotionPlanModal({
 }) {
   const backgroundSession = useOptionalBackgroundModal();
   const background = initial && initial.status !== "DRAFT" ? null : backgroundSession;
+  const v2 = useIsV2();
   const state = useCrossPromotionDraftState({
+    publisherDefaults: v2 ? { loading, networks, channels } : undefined,
     open,
     initial,
     kind,
@@ -171,7 +173,6 @@ export function CrossPromotionPlanModal({
     draftValue,
     drafts,
   } = state;
-  const v2 = useIsV2();
   // New promotions and saved drafts are step by step; a promotion that went to Telegram keeps the full editor.
   const wizard = v2 && (!initial || canSaveCrossPromotionDraft(initial, mode));
   const wizardForm = promotionForm(state, kind);

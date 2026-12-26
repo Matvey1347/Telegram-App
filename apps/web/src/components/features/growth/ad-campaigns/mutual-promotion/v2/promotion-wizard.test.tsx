@@ -2,10 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { CreateSlot } from "@/hooks/use-create-request";
 import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
 import "@/components/ui/v2/dialog-test";
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan, CrossPromotionPlanKind } from "@telegram-system/shared";
-import { authApi, promosApi, telegramAdSalesApi, telegramPublicationSchedulesApi, telegramSystemBotApi, type TelegramChannel } from "@/lib/api";
+import { authApi, promosApi, telegramAdSalesApi, telegramPublicationSchedulesApi, telegramSystemBotApi, type TelegramChannel, type TelegramChannelNetworkOption } from "@/lib/api";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { renderWithI18n } from "@/test/render-with-i18n";
@@ -47,16 +48,16 @@ beforeEach(() => {
 let clock = 0;
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null = null, hosted = false) {
+function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null = null, hosted = false, networks: TelegramChannelNetworkOption[] = [], slot?: CreateSlot) {
   const spies = {
     onSubmit: vi.fn<(payload: CreateCrossPromotionPlanPayload) => Promise<unknown>>().mockResolvedValue({}),
     onSaveDraft: vi.fn().mockResolvedValue({}), onClose: vi.fn(), onKind: vi.fn(),
   };
   renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     {hosted ? <BackgroundModalProvider><BackgroundModalMount id="workspace-a:vp" open onClose={spies.onClose}>
-      <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={[]} loading={false} saving={false} {...spies} />
+      <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={networks} slot={slot} loading={false} saving={false} {...spies} />
     </BackgroundModalMount></BackgroundModalProvider> :
-      <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={[]} loading={false} saving={false} {...spies} />}
+      <CrossPromotionPlanModal open kind={kind} initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={networks} slot={slot} loading={false} saving={false} {...spies} />}
   </QueryClientProvider>);
   return spies;
 }
@@ -78,8 +79,44 @@ async function addPromo(user: UserEvent, id: string) {
 const openPost = (user: UserEvent) => user.click(screen.getByRole("button", { name: /^Add the post for this placement/ }));
 const localDay = (at: string | number) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Europe/Warsaw" });
 
+it("starts a new mutual promotion with the available channels of the default network", async () => {
+  const user = userEvent.setup();
+  open("DIRECT_MUTUAL", null, false, [
+    { id: "default", name: "Default", isDefaultForVp: true, channels: [{ id: "a" }, { id: "b" }, { id: "gone" }] },
+  ]);
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "c");
+  await next(user);
+  await user.click(screen.getByRole("button", { name: /Change my channels/ }));
+  expect(screen.getByRole("checkbox", { name: "Channel a" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Channel b" })).toBeChecked();
+  expect(screen.queryByRole("checkbox", { name: "Channel gone" })).toBeNull();
+  await user.click(screen.getByRole("checkbox", { name: "Channel a" }));
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  await user.click(screen.getByRole("button", { name: /Change my channels/ }));
+  expect(screen.getByRole("checkbox", { name: "Channel a" })).not.toBeChecked();
+});
+
+it("keeps the publisher explicitly chosen in the calendar", async () => {
+  const user = userEvent.setup();
+  open("DIRECT_MUTUAL", null, false, [
+    { id: "n", name: "Default", isDefaultForVp: true, channels: [{ id: "a" }, { id: "b" }] },
+  ], { channelId: "c", at: "2030-01-11T11:00:00Z" });
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "a");
+  await next(user);
+  await user.click(screen.getByRole("button", { name: /Change my channels/ }));
+  expect(screen.getByRole("checkbox", { name: "Channel c" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Channel a" })).not.toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Channel b" })).not.toBeChecked();
+});
+
 it("repeats the last promotion and saves it as a draft while the partner post is missing", async () => {
-  const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL");
+  const user = userEvent.setup(), { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL", null, false, [
+    { id: "n", name: "Default", isDefaultForVp: true, channels: [{ id: "b" }, { id: "c" }] },
+  ]);
   await user.click(await screen.findByRole("button", { name: /Repeat the last promotion/ }));
   // The copied partner, promo and channels stay behind: only the day and the post are asked again.
   expect(screen.getByRole("heading", { name: "What goes out on my side and when?" })).toBeVisible();
@@ -271,7 +308,9 @@ it("keeps the window open with the server's reason", async () => {
 });
 
 it("does not ask about a draft before anything is answered", async () => {
-  const user = userEvent.setup(), { onClose } = open("DIRECT_MUTUAL");
+  const user = userEvent.setup(), { onClose } = open("DIRECT_MUTUAL", null, false, [
+    { id: "n", name: "Default", isDefaultForVp: true, channels: [{ id: "a" }, { id: "b" }] },
+  ]);
   await screen.findByLabelText("Partner");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(onClose).toHaveBeenCalledOnce();

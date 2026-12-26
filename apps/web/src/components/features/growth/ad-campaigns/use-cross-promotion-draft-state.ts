@@ -10,6 +10,7 @@ import type {
   CrossPromotionTargetInput,
   ResolvedEmoji,
   TelegramSystemBotPostDraft,
+  TelegramChannelNetworkOption,
 } from "@telegram-system/shared";
 import { authApi, type TelegramChannel } from "@/lib/api";
 import {
@@ -49,11 +50,17 @@ export function useCrossPromotionDraftState({
   kind,
   initialDraftId,
   slot,
+  publisherDefaults,
 }: {
   open: boolean;
   initial: CrossPromotionPlan | null;
   kind: CrossPromotionPlanKind;
   initialDraftId?: string | null;
+  publisherDefaults?: {
+    loading: boolean;
+    networks: readonly TelegramChannelNetworkOption[];
+    channels: readonly TelegramChannel[];
+  };
   /** The channel and time, or only the day, a new promotion starts with. */
   slot?: CreateSlot | null;
 }) {
@@ -320,12 +327,19 @@ export function useCrossPromotionDraftState({
   const emptyDraft = useCallback((): CrossPromotionModalDraft => {
     const instant = slot?.channelId ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
     const day = slot?.channelId === null ? slot.day : channelLocalDateKey(instant, timezone);
+    const network = kind === "DIRECT_MUTUAL" && !slot?.channelId
+      ? publisherDefaults?.networks.find((option) => option.isDefaultForVp)
+      : undefined;
+    const available = network && new Set(publisherDefaults?.channels
+      .filter((channel) => channel.adminLinks?.length && channel.isActive !== false && !channel.archivedAt)
+      .map(({ id }) => id));
+    const defaultPublisherIds = network?.channels.filter(({ id }) => available?.has(id)).map(({ id }) => id) ?? [];
     const empty: CrossPromotionModalDraft = {
       iconId: null,
       title: "",
       publisherMode: "channels",
       publisherNetworkId: "",
-      publisherIds: slot?.channelId ? [slot.channelId] : [],
+      publisherIds: slot?.channelId ? [slot.channelId] : defaultPublisherIds,
       partnerIds: [],
       partnerAdvertiserId: null,
       partnerContact: "",
@@ -342,15 +356,15 @@ export function useCrossPromotionDraftState({
       outboundPost: emptyPost(),
       importedChannels: [],
     };
-    return slot ? { ...empty, openedWith: empty } : empty;
-  }, [slot, timezone]);
+    return slot || defaultPublisherIds.length ? { ...empty, openedWith: empty } : empty;
+  }, [slot, timezone, kind, publisherDefaults]);
   const background = useOptionalBackgroundModal();
   const drafts = useWorkspaceModalDrafts<CrossPromotionModalDraft>({
     namespace: promotionDraftNamespace(kind),
     workspaceId: background?.workspaceId || selectedWorkspaceDraftScope(),
     schemaVersion: 1,
     initialDraftId,
-    open: open && !meQuery.isLoading,
+    open: open && !meQuery.isLoading && !publisherDefaults?.loading,
     enabled: !initial,
     value: storedValue,
     preview: { title: title || "Untitled placement", icon: iconPresentation },
