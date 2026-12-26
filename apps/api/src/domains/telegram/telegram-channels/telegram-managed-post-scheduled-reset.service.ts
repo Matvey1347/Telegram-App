@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type {
   RescheduleChannelScheduledPostsResult,
@@ -122,8 +122,10 @@ export class TelegramManagedPostScheduledResetService {
         continue;
       }
       let remoteDeletedCount = 0;
+      let cancellationAttempted = false;
       try {
         await assertNoScheduledLinkDependants(this.prisma, workspaceId, postId);
+        cancellationAttempted = Boolean(native);
         const owner = native
           ? await this.publication.cancelScheduledManagedPost(workspaceId, post)
           : null;
@@ -193,7 +195,10 @@ export class TelegramManagedPostScheduledResetService {
       } catch (error) {
         result.results.push({
           postId,
-          status: 'FAILED',
+          status:
+            error instanceof ConflictException && !cancellationAttempted
+              ? 'SKIPPED'
+              : 'FAILED',
           reason:
             error instanceof Error
               ? error.message
