@@ -7,6 +7,7 @@ import messageTemplates from "./message-templates";
 import publicationSchedules from "./publication-schedules";
 import actions from "./common-actions";
 import channelWindows from "./channel-windows";
+import botAds from "./bot-ads";
 import botPanel from "./bot-panel";
 import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
@@ -27,6 +28,7 @@ const common = {
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
   ...channelWindows,
+  ...botAds,
   ...botPanel,
   ...botsV2,
   ...channelsV2,
