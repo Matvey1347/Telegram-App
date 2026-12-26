@@ -26,6 +26,7 @@ import {
 } from "@consumer-finance/api/catalog/finance-entity-emoji";
 import { exportFinanceData } from "@consumer-finance/api/catalog/finance-portability";
 import { financeAccountAllocationLockKey } from "@consumer-finance/api/assets/finance-asset-locks";
+import { lockFinanceSettlementAgainstImport } from "@consumer-finance/api/portability/finance-portability-settlements";
 import {
   archiveFinanceAccount,
   assertFinanceCategoryArchivable,
@@ -172,6 +173,8 @@ export class FinanceCoreService {
     } catch {
       throw new BadRequestException("Unknown timezone");
     }
+    await this.prisma.$transaction(async (tx) => {
+    await lockFinanceSettlementAgainstImport(tx, profileId);
     const defaultCategoryIds = [
       ...(Object.prototype.hasOwnProperty.call(
         dto,
@@ -187,7 +190,7 @@ export class FinanceCoreService {
         : []),
     ];
     if (defaultCategoryIds.length) {
-      const validCategories = await this.prisma.financeCategory.findMany({
+      const validCategories = await tx.financeCategory.findMany({
         where: {
           profileId,
           archivedAt: null,
@@ -208,7 +211,7 @@ export class FinanceCoreService {
         );
       }
     }
-    await this.prisma.financeProfile.update({
+    await tx.financeProfile.update({
       where: { id: profileId },
       data: {
         defaultCurrency: dto.defaultCurrency.toUpperCase(),
@@ -236,6 +239,7 @@ export class FinanceCoreService {
           : {}),
         onboardingCompletedAt: new Date(),
       },
+    });
     });
     return this.profile(profileId);
   }

@@ -38,6 +38,7 @@ import {
 } from '@consumer-finance/api/portability/finance-portability-settlements';
 import { validateFinanceImportDocument } from '@consumer-finance/api/portability/finance-import-validator';
 import { writeFinanceImport } from '@consumer-finance/api/portability/finance-import-writer';
+import { readFinanceCategoryPreferences } from '@consumer-finance/api/portability/finance-import-category-preferences';
 
 type Progress = (
   item: ConsumerFinanceImportProgress,
@@ -76,7 +77,8 @@ async function captureFinanceRollback(
   const proof = hasSettlementHistory
     ? await readFinanceSettlementCommandProof(tx, profileId)
     : [];
-  return encodeFinanceRollbackSnapshot(document, proof);
+  const categoryPreferences = await readFinanceCategoryPreferences(tx, profileId);
+  return encodeFinanceRollbackSnapshot(document, proof, categoryPreferences);
 }
 
 @Injectable()
@@ -326,6 +328,7 @@ export class FinanceImportService {
           operation: 'ROLLBACK',
           rollbackOfId: importId,
           settlementCommandProof: stored.commandProof,
+          restoredCategoryPreferences: stored.categoryPreferences,
           onProgress: () => undefined,
           signal,
           delivery: this.delivery,
