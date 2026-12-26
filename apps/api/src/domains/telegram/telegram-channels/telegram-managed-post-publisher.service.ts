@@ -1,3 +1,4 @@
+import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import {
   admitNativeManagedPostSchedule,
   commitManualSchedule,
@@ -154,6 +155,17 @@ export class TelegramManagedPostPublisherService {
         'The post changed during scheduling. Refresh it before retrying.',
       );
     }
+    // Placed from a preview: only the very draft that was looked at may go. The
+    // admission then refuses if the post changes after this read.
+    if (
+      manualSchedule?.reviewedUpdatedAt &&
+      (foundPost.status !== TelegramManagedPostStatus.DRAFT ||
+        +foundPost.updatedAt !== +manualSchedule.reviewedUpdatedAt)
+    )
+      throw new ScheduleRefusedError({
+        code: 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
+        message: 'The draft changed after it was shown. Look at it again.',
+      });
     if (
       foundPost.deliveryClaimOwner?.startsWith('operator:') &&
       managedPostDeliveryContext.getStore()?.owner !==

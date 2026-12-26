@@ -1,5 +1,6 @@
 "use client";
 
+import { channelName } from "@/lib/channel-name";
 import { Clock } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { TelegramAdProduct } from "@telegram-system/shared";
@@ -117,7 +118,7 @@ export function WhenStep({ exits, onChange, channels, products, timezone, repeat
     {taken.length > 0 ? <Warning title={say("Место уже занято", "The slot is taken")}
       action={later && say(`Сдвинуть на ${later}`, `Move to ${later}`)} onAction={() => later && chooseTime(later)}>
       {taken.slice(0, 3).map((slot) => <div key={`${slot.channelId}-${slot.date}`}>
-        «{channels.find(({ id }) => id === slot.channelId)?.title}», {dayLabel(slot.date, locale, today)} {slot.time}{slot.title && `: ${slot.title}`}
+        «{channelName(channels.find(({ id }) => id === slot.channelId)?.title)}», {dayLabel(slot.date, locale, today)} {slot.time}{slot.title && `: ${slot.title}`}
       </div>)}
     </Warning>
       : past ? <Warning title={say("Это время уже прошло", "This time has passed")}>{say("Выбери другое время или день.", "Pick another time or day.")}</Warning>

@@ -9,7 +9,8 @@ export function crossPromotionPlacementProduct(
   return productsByChannelId[channelId]?.find((product) => product.id === formatId);
 }
 
-function estimateViews(values: Array<number | null | undefined>) {
+/** The sum of the known forecasts and how many placements it covers. */
+export function estimateViews(values: Array<number | null | undefined>) {
   const known = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0);
   return {
     count: values.length,

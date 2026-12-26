@@ -54,11 +54,17 @@ describe('TelegramChannelsController channel and post write authorization', () =
     await denied(controller.reorderManagedPostSidebar(user, 'c1', d));
     await denied(controller.moveManagedPost(user, 'c1', 'p1', d));
     await denied(controller.returnManagedPostToDraft(user, 'c1', 'p1', d));
+    await denied(controller.replaceScheduledPost(user, 'c1', 'p1', d, {} as never));
     await denied(controller.setManagedPostTelegramUrl(user, 'c1', 'p1', d));
     await denied(controller.deleteManagedPostsBatch(user, 'c1', d));
     await denied(controller.syncManagedPosts(user, 'c1'));
     await denied(controller.syncManagedPostsStream(user, 'c1', {} as never));
     expect(Object.values(service).every((f) => f.mock.calls.length === 0)).toBe(true);
+  });
+
+  it.each([['posts.schedule'], ['posts.editAny']])('%s alone does not replace a scheduled post', async (granted) => {
+    const { controller } = setup([granted]);
+    await expect(controller.replaceScheduledPost(user, 'c1', 'p1', d, {} as never)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('content manager grants allow post and channel writes', async () => {

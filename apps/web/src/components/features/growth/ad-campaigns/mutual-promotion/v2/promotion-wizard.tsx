@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { CrossPromotionPlan, TelegramAdProduct, TelegramChannelNetworkOption } from "@telegram-system/shared";
+import type { CrossPromotionPlan, TelegramAdProduct, TelegramChannelNetworkOption, TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { SegmentedControl } from "@/components/ui/v2/primitives";
 import { StepWindow, type StepProblem, type WindowStep } from "@/components/ui/v2/step-window";
-import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
+import { channelName } from "@/lib/channel-name";
 import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { channelLocalDateKey, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { canonicalTelegramUsername } from "../../../crm/crm-client-field";
@@ -18,8 +18,8 @@ import { ChannelPicker } from "./channel-picker";
 import { CreativeStep } from "./creative-step";
 import { exitSlots, orderedPublications, withMissingFormats, withPublishers, type Exits } from "./exits";
 import { PartnerPromosStep } from "./partner-promos-step";
-import { findSamePromotion } from "./partners";
-import type { WizardBot } from "./post-dialogs";
+import { findPartner, findSamePromotion, type Partner } from "./partners";
+import { PostPreviewDialog, type WizardBot } from "./post-dialogs";
 import type { PostMode } from "./post-step";
 import { publicationName, PublicationRows, type ModeOf } from "./publication-rows";
 import { PublisherChannels } from "./publisher-channels";
@@ -28,7 +28,7 @@ import { missingParts, promotionReview } from "./promotion-review";
 import { TargetSourceLoader, type TargetSource } from "./target-source";
 import { isPastSlot, usePromotionSlots } from "./use-promotion-slots";
 import { dayLabel, WhenStep } from "./when-step";
-import { WhoStep } from "./who-step";
+import { useRecentClients, WhoStep } from "./who-step";
 import { channelsCount, useCopy, Warning } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
 
@@ -67,11 +67,13 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   const { direct, exits, setExits, targets } = form;
   const [touched, setTouched] = useState(false);
   const [modes, setModes] = useState<Readonly<Record<string, PostMode>>>({});
+  const [picked, setPicked] = useState<Partner>();
+  const [preview, setPreview] = useState<{ post: TelegramSystemBotPostDraft; channel?: TelegramChannel }>();
   const [sources, setSources] = useState<Record<string, TargetSource>>({});
   const plans = useQuery({ queryKey: crossPromotionPlanKeys.combined, queryFn: crossPromotionPlansApi.listAll, enabled: direct }).data ?? NO_PLANS;
+  const base = useRecentClients(direct);
   const modeOf: ModeOf = ({ id, post }) => modes[id] ?? (hasCrossPromotionPostContent(post) ? "write" : "later");
   const placements = orderedPublications(exits);
-  const shown = placements.find((item) => hasCrossPromotionPostContent(item.post) && modeOf(item) !== "later")?.post;
   const targetIds = targets.map((target) => target.telegramChannelId);
   const planned = exitSlots(exits);
   const taken = usePromotionSlots(exits.publisherIds, planned.map(({ date }) => date), timezone).takenAt(planned);
@@ -91,7 +93,9 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   const editExits = (update: (current: Exits) => Exits) => { setTouched(true); latest.current = update(latest.current); setExits(latest.current); };
   const wizardBot = { ...bot, take: act(bot.take) };
   const missing = missingParts({ copy, form, modeOf, channels, sources });
-  const review = promotionReview({ copy, form, modeOf, channels, networks, products, sources });
+  const review = promotionReview({ copy, form, modeOf, channels, networks, products, sources,
+    partner: findPartner(plans, base.data?.items ?? [], form) ?? (picked && picked.advertiserId === form.advertiserId && picked.username === form.username ? picked : undefined),
+    onPreview: (post, channel) => setPreview({ post, channel }) });
   const next = (count: number) => count ? say(`Далее: ${channelsCount(copy, count)}`, `Next: ${channelsCount(copy, count)}`) : undefined;
   const needChannel = (count: number) => count ? null : say("Выбери хотя бы один канал.", "Choose at least one channel.");
   const tabs = <KindTabs kind={form.kind} onKind={onKind} />;
@@ -123,7 +127,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   const who: WindowStep = {
     id: "who", question: say("С кем ВП?", "Who is the partner?"), review: review.kind,
     content: (nav) => <>{tabs}<WhoStep contact={form.contact} advertiserId={form.advertiserId} plans={plans} channels={channels} onType={act(form.typePartner)}
-      onPick={act((partner) => { form.pickPartner(partner); nav.advance(); })}
+      onPick={act((partner) => { setPicked(partner); form.pickPartner(partner); nav.advance(); })}
       onRepeat={act((last) => { form.repeat(last, channels); nav.goTo(whenId); })} /></>,
     validate: () => !form.contact.trim() ? say("Укажи партнёра.", "Name the partner.")
       : form.advertiserId || canonicalTelegramUsername(form.contact) ? null
@@ -161,7 +165,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   };
   /** The partner post on my side in one place: my channels, the day and time, then the post itself. */
   const mine: WindowStep = {
-    id: "post", question: say("Что и когда выйдет у меня?", "What goes out on my side and when?"), review: [...review.where, ...review.when, ...review.post],
+    id: "post", question: say("Что и когда выйдет у меня?", "What goes out on my side and when?"), review: review.mine,
     content: <>
       <PublisherChannels channels={channels} networks={networks} value={exits.publisherIds} onChange={act(setPublishers)} />
       {whenStep}
@@ -191,17 +195,17 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
       reviewNote={(nav) => <>
         {taken.length > 0 && <Warning title={say("Место уже занято", "The slot is taken")} action={say("Сменить время", "Change the time")} onAction={() => nav.goTo(whenId)}>
           {taken.slice(0, 3).map((slot) => <div key={slot.channelId + slot.date + slot.time}>
-            «{channels.find(({ id }) => id === slot.channelId)?.title}», {dayLabel(slot.date, locale, today)} {slot.time}{slot.title && `: ${slot.title}`}</div>)}
+            «{channelName(channels.find(({ id }) => id === slot.channelId)?.title)}», {dayLabel(slot.date, locale, today)} {slot.time}{slot.title && `: ${slot.title}`}</div>)}
         </Warning>}
         {planned.some((slot) => isPastSlot(slot, timezone)) &&
           <Warning title={say("Одно из времён уже прошло", "One of the times has passed")} action={say("Сменить время", "Change the time")} onAction={() => nav.goTo(whenId)} />}
         {missing.length > 0 && <p className={styles.hint}>{say("Сохраним черновиком, в расписание не встанет. Не хватает", "It will be saved as a draft, not scheduled. Missing")}: {missing.join(", ")}.</p>}
       </>}
-      reviewEnd={direct && shown && <>
-        <h4 className={styles.title}>{say("Так будет в Telegram", "How it looks in Telegram")}</h4>
-        <TelegramPostPreview compact channelTitle={channels.find(({ id }) => id === exits.publisherIds[0])?.title ?? ""} text={shown.text} plainText={shown.plainText}
-          formattedHtml={shown.formattedHtml} imageUrls={shown.imageUrls} mediaItems={shown.mediaItems} buttonRows={shown.buttonRows} />
-      </>}
+      reviewEnd={direct && <section aria-label={say("Прогноз просмотров", "Views forecast")} className="nx-review">
+        <header><b>{say("Прогноз просмотров", "Views forecast")}</b></header>
+        {review.forecast.map(([caption, value]) => <div key={caption}><span>{caption}</span><span>{value}</span></div>)}
+      </section>}
       onSubmit={save} />
+    {preview && <PostPreviewDialog {...preview} bot={wizardBot} onClose={() => setPreview(undefined)} />}
   </>;
 }
