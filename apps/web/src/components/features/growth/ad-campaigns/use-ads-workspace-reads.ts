@@ -31,6 +31,8 @@ export function useAdsWorkspaceReads({
   deferredSearch,
   channelScopeFilter,
   promoTab,
+  promoAdvertiserId,
+  promoLeadType,
   dateFrom,
   dateTo,
   sort,
@@ -51,6 +53,8 @@ export function useAdsWorkspaceReads({
   deferredSearch: string;
   channelScopeFilter: string;
   promoTab: PromoLibraryTab;
+  promoAdvertiserId?: string;
+  promoLeadType?: string;
   dateFrom: string;
   dateTo: string;
   sort: AdCampaignSort;
@@ -159,6 +163,8 @@ export function useAdsWorkspaceReads({
         search: deferredSearch,
         channelScopeFilter,
         promoTab,
+        promoAdvertiserId,
+        promoLeadType,
       },
     ],
     queryFn: () =>
@@ -168,6 +174,8 @@ export function useAdsWorkspaceReads({
         search: deferredSearch || undefined,
         telegramChannelIds: channelScopeFilter || undefined,
         ...promoLibraryFilter(promoTab),
+        advertiserId: promoAdvertiserId,
+        leadType: promoLeadType,
       }),
     enabled: viewMode === "promos",
   });

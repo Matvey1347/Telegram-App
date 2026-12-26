@@ -1,6 +1,6 @@
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { useI18n } from "@/providers/i18n-provider";
 import { Card, DateRangeInput, FormField, Input } from "@/components/ui/primitives";
@@ -11,6 +11,8 @@ type AdsViewMode = "campaigns" | "hypotheses" | "promos";
 
 export function AdsFiltersPanel({
   viewMode,
+  dialog,
+  extra,
   networks,
   channels,
   onChannelScopeChange,
@@ -26,6 +28,8 @@ export function AdsFiltersPanel({
   setSort,
 }: {
   viewMode: AdsViewMode;
+  dialog?: boolean;
+  extra?: ReactNode;
   networks: TelegramChannelNetwork[];
   channels: TelegramChannel[];
   onChannelScopeChange: (channelIds: string[]) => void;
@@ -41,18 +45,21 @@ export function AdsFiltersPanel({
   setSort: (value: AdCampaignSort) => void;
 }) {
   const { t } = useI18n();
+  const Container = dialog ? "div" : Card;
   return (
-    <Card className="mb-4">
-      <div className={`grid min-w-0 gap-3 md:grid-cols-2 ${viewMode === "campaigns" ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)_auto] lg:items-end" : "lg:max-w-4xl"}`}>
-        <AdsChannelScopeFilter
-          networks={networks}
-          channels={channels}
-          state={channelScopeState}
-          onChange={(channelIds) => {
-            onChannelScopeChange(channelIds);
-            resetPage();
-          }}
-        />
+    <Container className={dialog ? "pt-1" : "mb-4"}>
+      <div className={`grid min-w-0 gap-3 ${dialog ? "" : "md:grid-cols-2"} ${viewMode === "campaigns" ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)_auto] lg:items-end" : "lg:max-w-4xl"}`}>
+        {extra ?? (
+          <AdsChannelScopeFilter
+            networks={networks}
+            channels={channels}
+            state={channelScopeState}
+            onChange={(channelIds) => {
+              onChannelScopeChange(channelIds);
+              resetPage();
+            }}
+          />
+        )}
         <label className="min-w-0 space-y-1">
           <span className="flex min-h-7 items-center text-sm text-neutral-300">{t("ads.search")}</span>
           <Input
@@ -99,6 +106,6 @@ export function AdsFiltersPanel({
           </div>
         ) : null}
       </div>
-    </Card>
+    </Container>
   );
 }

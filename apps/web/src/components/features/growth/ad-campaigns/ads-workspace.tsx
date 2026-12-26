@@ -1,5 +1,7 @@
 "use client";
 
+import { X } from "lucide-react";
+
 import type { ReactNode } from "react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -8,6 +10,8 @@ import { useModalAction } from "@/hooks/use-modal-action";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
 import { CampaignsTableSkeleton } from "@/components/features/growth/ad-campaigns/campaigns-table-skeleton";
 import { AdsFiltersPanel } from "@/components/features/growth/ad-campaigns/ads-filters-panel";
+import { PromoClientFilter, PromoLeadTypeFilter } from "./promo-library-filter-fields";
+import type { PromoClient } from "./promo-form-model";
 import { FilterSurface, useFilterPresentation } from "@/components/ui/filter-presentation";
 import { useAdsChannelScopeState } from "@/components/features/growth/ad-campaigns/ads-channel-scope-filter";
 import { PromoPreviewModal } from "@/components/features/growth/ad-campaigns/promo-preview-modal";
@@ -77,6 +81,12 @@ export function AdCampaignsPage({
   const [channelScopeFilter, setChannelScopeFilter] = useState("");
   const channelScopeState = useAdsChannelScopeState();
   const [promoTab, setPromoTab] = usePromoLibraryTab(authWorkspace?.id);
+  const [promoClient, setPromoClient] = useState<PromoClient | null>(null);
+  const [promoLeadType, setPromoLeadType] = useState("");
+  const dialogFilters = filterPresentation.design === "v2";
+  const filterPromoByClient = dialogFilters && topSection === "promo" && promoTab === "client";
+  const filterPromoByType = dialogFilters && topSection === "promo" && promoTab === "leads";
+  const hideChannelScope = filterPromoByClient || filterPromoByType;
   const viewMode: AdCampaignsViewMode =
     topSection === "promo"
       ? "promos"
@@ -120,7 +130,9 @@ export function AdCampaignsPage({
   const { moneySettings, rates, channels, channelNetworks, data, isLoading, isFetching, error, hypothesesPage, hypothesesLoading, hypothesesError, promosPage, promosLoading, promosFetching, promosError, hypotheses, promos } = useAdsWorkspaceReads({
     viewMode, createOpen, editing, hypothesisFormOpen,
     campaignsPagination, hypothesesPagination, promosPagination,
-    deferredSearch, channelScopeFilter, promoTab, dateFrom, dateTo, sort,
+    deferredSearch, channelScopeFilter: hideChannelScope ? "" : channelScopeFilter, promoTab, dateFrom, dateTo, sort,
+    promoAdvertiserId: filterPromoByClient ? promoClient?.id : undefined,
+    promoLeadType: filterPromoByType ? promoLeadType || undefined : undefined,
   });
 const requestedPromoId = searchParams.get("promoId") || "";
   const promoDeepLink = usePromoDeepLink(
@@ -283,6 +295,25 @@ const requestedPromoId = searchParams.get("promoId") || "";
     campaignsPagination.resetPage();
   };
 
+  const dialogSummary = [
+    search.trim(),
+    filterPromoByClient && promoClient?.displayName,
+    filterPromoByType && promoLeadType,
+    !hideChannelScope && channelScopeFilter && `${t("ads.channels")}: ${channelScopeFilter.split(",").length}`,
+  ].filter(Boolean).join(" · ");
+  const clearDialogFilters = () => {
+    setSearch("");
+    if (filterPromoByClient) setPromoClient(null);
+    if (filterPromoByType) setPromoLeadType("");
+    if (!hideChannelScope) {
+      setChannelScopeFilter("");
+      channelScopeState.setSelectedNetworkId("");
+      channelScopeState.setSelectedChannelIds([]);
+    }
+    hypothesesPagination.resetPage();
+    promosPagination.resetPage();
+  };
+
   return (
     <>
       {v2Purchases ? (
@@ -310,9 +341,28 @@ const requestedPromoId = searchParams.get("promoId") || "";
         }
       />}
       {sectionTabs}
+      {dialogFilters && dialogSummary && (
+        <div className="nx-chips mb-4">
+          <button type="button" className="max-w-full" aria-label={`${t("common.clear")}: ${dialogSummary}`} onClick={() => {
+            clearDialogFilters();
+            document.getElementById(filterPresentation.triggerId)?.focus();
+          }}>
+            <span className="min-w-0 break-words">{dialogSummary}</span>
+            <X size={16} className="shrink-0" aria-hidden />
+          </button>
+        </div>
+      )}
       <FilterSurface presentation={filterPresentation} desktopOpen={filtersOpen}>
           <AdsFiltersPanel
             viewMode={viewMode}
+            dialog={dialogFilters}
+            extra={filterPromoByClient ? <PromoClientFilter value={promoClient} onChange={(client) => {
+              setPromoClient(client);
+              promosPagination.resetPage();
+            }} /> : filterPromoByType ? <PromoLeadTypeFilter value={promoLeadType} onChange={(type) => {
+              setPromoLeadType(type);
+              promosPagination.resetPage();
+            }} /> : undefined}
             networks={channelNetworks ?? []}
             channels={ownTelegramChannels}
             channelScopeState={channelScopeState}
@@ -331,6 +381,11 @@ const requestedPromoId = searchParams.get("promoId") || "";
             sort={sort}
             setSort={setSort}
           />
+          {dialogFilters && (
+            <Button type="button" variant="secondary" className="mt-3" onClick={clearDialogFilters}>
+              {t("common.clear")}
+            </Button>
+          )}
       </FilterSurface>
 
       {showCampaignsInitialLoading ? <CampaignsTableSkeleton /> : null}
