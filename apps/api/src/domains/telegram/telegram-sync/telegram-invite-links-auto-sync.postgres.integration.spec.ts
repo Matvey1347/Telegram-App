@@ -174,8 +174,8 @@ integration('Invite-link discovery with real PostgreSQL', () => {
     const ledger = new TelegramInviteMembershipService(db as never);
     const at = new Date('2026-12-26T16:30:00Z');
     const events = [
-      { kind: 'join' as const, eventId: '100', userId: '101', at, link: null },
-      { kind: 'join' as const, eventId: '101', userId: '102', at, link: 'https://t.me/+unknown' },
+      { kind: 'join' as const, eventId: '100', userId: '101', at, link: null, source: 'request' as const },
+      { kind: 'join' as const, eventId: '101', userId: '102', at, link: 'https://t.me/+unknown', source: 'link' as const },
       { kind: 'leave' as const, eventId: '102', userId: '101', at },
     ];
     await ledger.record(workspaceId, channelId, events);

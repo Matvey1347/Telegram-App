@@ -17,6 +17,7 @@ const urlVariants = (url: string) => {
   return [url, canonical, canonical.replace('https://t.me/+', 'https://t.me/joinchat/')];
 };
 const shortPrefix = (url: string) => url.endsWith('…') ? url.slice(0, -1) : url.endsWith('...') ? url.slice(0, -3) : null;
+const hasHashPrefix = (prefix: string) => /^https:\/\/t\.me\/(?:\+|joinchat\/)[A-Za-z0-9_-]+$/.test(prefix);
 const prefixVariants = (prefix: string) => [
   prefix,
   prefix.replace('https://t.me/+', 'https://t.me/joinchat/'),
@@ -63,7 +64,7 @@ export class TelegramInviteMembershipService {
     const shortMatches = new Map<string, string[]>();
     const known = new Set<string>();
     if (joins.length) {
-      const prefixes = [...new Set(joins.flatMap(({ link }) => link && shortPrefix(link) ? [shortPrefix(link)!] : []))];
+      const prefixes = [...new Set(joins.flatMap(({ link }) => link && shortPrefix(link) && hasHashPrefix(shortPrefix(link)!) ? [shortPrefix(link)!] : []))];
       const links = await this.prisma.telegramInviteLink.findMany({
         where: {
           workspaceId,
@@ -115,6 +116,7 @@ export class TelegramInviteMembershipService {
         workspaceId: string;
         telegramChannelId: string;
         inviteLinkId: string | null;
+        joinSource: 'link' | 'request' | 'public';
         telegramUserId: string;
         joinEventId: bigint;
         joinedAt: Date;
@@ -141,6 +143,7 @@ export class TelegramInviteMembershipService {
             workspaceId,
             telegramChannelId: channelId,
             inviteLinkId,
+            joinSource: event.source,
             telegramUserId: event.userId,
             joinEventId: eventId,
             joinedAt: event.at,

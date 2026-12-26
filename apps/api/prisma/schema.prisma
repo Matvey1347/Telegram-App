@@ -1894,6 +1894,7 @@ model TelegramChannel {
   aiPostingRubrics               TelegramAiPostingRubric[]
   adProducts                    TelegramAdProduct[]
   admissionBatches              AdCampaignAdmissionBatch[]
+  inviteMemberships             TelegramInviteLinkMember[]
   admissionBackfillStates       AdCampaignAdmissionBackfillState[]
   adSchedulePolicy              TelegramAdSchedulePolicy?
   adPriceSnapshots              TelegramAdPriceSnapshot[]
@@ -4384,6 +4385,7 @@ model TelegramInviteLinkMember {
   workspaceId       String
   telegramChannelId String
   inviteLinkId      String?
+  joinSource        String?
   telegramUserId    String
   joinEventId       BigInt
   joinedAt          DateTime
@@ -4391,6 +4393,7 @@ model TelegramInviteLinkMember {
   leftAt            DateTime?
 
   inviteLink TelegramInviteLink? @relation(fields: [inviteLinkId], references: [id], onDelete: Cascade)
+  telegramChannel TelegramChannel @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
 

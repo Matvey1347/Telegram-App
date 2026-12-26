@@ -715,6 +715,19 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     );
   });
 
+  it('continues reading other channels if a deleted channel rejects a membership write', async () => {
+    const { prisma, mtproto, membership, service } = setup([channel('channel-a'), channel('channel-b')], []);
+    mtproto.getChannelInviteMembershipEvents.mockResolvedValue({
+      events: [], newestEventId: '9', truncated: false,
+      diagnostics: { pages: 1, events: 0, actions: {} },
+    });
+    membership.record.mockRejectedValueOnce(new Error('foreign key constraint')).mockResolvedValueOnce({ withoutLink: 0, shortened: 0, unknown: 0, saved: 0 });
+    await service.syncWorkspace('workspace-1');
+    expect(membership.record).toHaveBeenCalledTimes(2);
+    expect(prisma.telegramChannel.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'channel-a', workspaceId: 'workspace-1' }, data: { inviteMembershipLastEventId: 9n } }));
+    expect(prisma.telegramChannel.updateMany).toHaveBeenCalledWith({ where: { id: 'channel-b', workspaceId: 'workspace-1' }, data: { inviteMembershipLastEventId: 9n } });
+  });
+
   it('resumes after the saved position', async () => {
     const saved = { ...channel('channel-a'), inviteMembershipLastEventId: 41n };
     const { mtproto, service } = setup([saved], []);
