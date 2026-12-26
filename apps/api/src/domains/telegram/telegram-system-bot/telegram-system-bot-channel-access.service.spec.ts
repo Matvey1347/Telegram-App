@@ -20,6 +20,7 @@ describe('TelegramSystemBotChannelAccessService', () => {
         findFirstOrThrow: jest.fn(),
       },
       telegramSystemBotConnection: { findMany: jest.fn() },
+      telegramPlacementChannel: { findMany: jest.fn().mockResolvedValue([]) },
     } as any;
     const api = {
       sendMessage: jest.fn().mockResolvedValue({ message_id: 1 }),

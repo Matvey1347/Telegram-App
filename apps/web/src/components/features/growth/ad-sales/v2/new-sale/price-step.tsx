@@ -4,11 +4,10 @@ import { Clock, Gift } from "lucide-react";
 import type { ReactNode } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
-import { Select } from "@/components/ui/v2/primitives";
+import { AccountField as AccountSelect } from "@/components/ui/v2/account-field";
 import { StepField, StepFold, StepHint, StepSwitch } from "@/components/ui/v2/step-parts";
 import type { Account, TelegramChannel } from "@/lib/api";
-import { accountDisplayName } from "@/lib/features/finance/account-display";
-import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
 import { useAdSaleLeadFields } from "../../ad-sale-lead-fields";
@@ -19,17 +18,12 @@ import { dayLabel, isDate, quoteProblem, type NewSale } from "./shared";
 
 /** `expected`: the money has not come yet, so the account may stay unchosen. `unknown`: the one of the draft, which can be taken out also from an empty list. */
 export function AccountField({ accounts, value, invalid, expected, unknown, onChange }: { accounts: Account[]; value: string; invalid?: boolean; expected?: boolean; unknown?: UnknownAccount | null; onChange: (id: string) => void }) {
-  const { t, locale } = useI18n(), label = t(expected ? "newSale.expectedAccount" : "newSale.account");
-  return <StepField label={label} plain invalid={invalid} hint={unknown && t(unknownAccountText(unknown))}>
-    <Select aria-label={label} value={unknown?.id ?? value} onChange={event => onChange(event.target.value)}>
-      {expected && <option value="">{t("newSale.noAccount")}</option>}
-      {unknown && <option value={unknown.id}>{t("newSale.draftAccount")}</option>}
-      {accounts.filter(account => account.isActive).map(account => <option key={account.id} value={account.id}
-        data-icon-url={account.iconPresentation?.type === "image" ? account.iconPresentation.url : undefined}
-        data-icon-emoji={account.iconPresentation?.type === "unicode" ? account.iconPresentation.value : undefined}
-        data-icon-fallback={account.name}>{`${accountDisplayName(account)} (${currencyLabel(account.currency)})`}</option>)}
-    </Select>
-  </StepField>;
+  const { t } = useI18n(), label = t(expected ? "newSale.expectedAccount" : "newSale.account");
+  return <AccountSelect label={label} accounts={accounts.filter(account => account.isActive)} invalid={invalid}
+    hint={unknown && t(unknownAccountText(unknown))} value={unknown?.id ?? value} onChange={onChange}>
+    {expected && <option value="">{t("newSale.noAccount")}</option>}
+    {unknown && <option value={unknown.id}>{t("newSale.draftAccount")}</option>}
+  </AccountSelect>;
 }
 
 /** When the money really arrived; not related to the publication dates. */

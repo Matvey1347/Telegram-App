@@ -1,6 +1,8 @@
+import { removePlacementAccess } from '@api/telegram/shared/imports/telegram-placement-channels';
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { TelegramSourceType } from '@prisma/client';
@@ -12,6 +14,8 @@ import { TelegramAccountRuntimeNotifier } from '../../../common/telegram-account
 
 @Injectable()
 export class TelegramUserAccountRemovalService {
+  private readonly logger = new Logger(TelegramUserAccountRemovalService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
@@ -74,6 +78,17 @@ export class TelegramUserAccountRemovalService {
         where: { id: accountId },
       });
     });
+    // Left rows give nobody any rights: the account is gone, and the next read of
+    // any account or bot in the workspace removes them.
+    await removePlacementAccess(this.prisma, {
+      workspaceId,
+      sourceId: accountId,
+      sourceType: TelegramSourceType.MTPROTO,
+    }).catch(() =>
+      this.logger.warn(
+        'Placement rights of a removed account were not cleaned',
+      ),
+    );
     this.runtimeNotifier.wake({
       workspaceId,
       accountId,
