@@ -68,16 +68,14 @@ integration('local CRM send intent survives a restart', () => {
         peerPresence: jest
           .fn()
           .mockResolvedValue({ peerKind: 'PERSON', presence: null }),
-        sendText: jest
-          .fn()
-          .mockResolvedValue({
-            telegramMessageId: 123,
-            telegramUserId: '42',
-            text: 'test message',
-            sentAt: new Date(),
-            editedAt: null,
-            contentMetadata: null,
-          }),
+        sendText: jest.fn().mockResolvedValue({
+          telegramMessageId: 123,
+          telegramUserId: '42',
+          text: 'test message',
+          sentAt: new Date(),
+          editedAt: null,
+          contentMetadata: null,
+        }),
       };
       const runtime = {
         withAccountHandle: jest.fn(
