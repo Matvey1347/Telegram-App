@@ -154,7 +154,7 @@ export function CampaignMultiValueSelect({
           onOpen?.();
           setOpen(true);
         }}
-        className="flex min-h-9 w-full min-w-0 flex-wrap items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1 text-left text-sm text-white"
+        className={`flex w-full min-w-0 flex-wrap items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1 text-left text-sm text-white ${v2 ? "min-h-[46px] max-sm:min-h-11" : "min-h-9"}`}
       >
         {selected.length ? (
           selected.map((option) => (
