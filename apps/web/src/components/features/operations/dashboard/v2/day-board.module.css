@@ -98,3 +98,6 @@
 .custom > div:first-child { flex: 1; min-width: 0; }
 .custom > div:nth-child(2) { width: 98px; }
 .custom button:disabled { opacity: .5; }
+
+.conflictPosts { display: grid; gap: 8px; padding: 16px; }
+.conflictPosts button { height: auto; min-height: 44px; white-space: normal; overflow-wrap: anywhere; }

@@ -202,3 +202,25 @@ export function channelTops(channelId: string, items: DayItem[], carriedTops: Te
     ...carriedTops.filter((top) => top.channelId === channelId).map(({ until }) => ({ from: -Infinity, to: Date.parse(until) - DELIVERY_TOLERANCE_MS })),
   ];
 }
+
+
+/** An hour can contain several posts. Only the same real minute is a slot conflict. */
+export function groupBoardPosts(items: DayItem[]): DayItem[][] {
+  const groups: DayItem[][] = [];
+  const postsByMinute = new Map<number, DayItem[]>();
+  for (const item of items) {
+    if (item.kind !== "CONTENT") {
+      groups.push([item]);
+      continue;
+    }
+    const minute = Math.floor(Date.parse(item.at) / 60_000);
+    const existing = postsByMinute.get(minute);
+    if (existing) existing.push(item);
+    else {
+      const group = [item];
+      postsByMinute.set(minute, group);
+      groups.push(group);
+    }
+  }
+  return groups;
+}

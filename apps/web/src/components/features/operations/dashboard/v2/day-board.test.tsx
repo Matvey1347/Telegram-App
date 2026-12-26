@@ -52,6 +52,22 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
+  it("shows posts in the same channel and minute as one conflict and opens either post", () => {
+    show({}, [], [post("First", "12:00"), post("Second", "12:00"), post("Later", "12:10")], "as is");
+    const conflict = screen.getByRole("button", { name: "City, 12:00: 2 posts in one slot" });
+    expect(conflict).toHaveAttribute("data-bad", "true");
+    expect(screen.queryByRole("button", { name: /post First/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 12:10, post Later" })).toBeVisible();
+
+    fireEvent.click(conflict);
+    const dialog = screen.getByRole("dialog", { name: "12:00: 2 posts in one slot" });
+    expect(within(dialog).getByRole("button", { name: "First" })).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Second" }));
+    expect(screen.getByRole("dialog", { name: "Post, 12:00" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Change time" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Delete post" })).toBeVisible();
+  });
+
   it("inside another window only shows the day and acts on it", () => {
     vi.setSystemTime(new Date(at("06:00")));
     const pick = vi.fn();

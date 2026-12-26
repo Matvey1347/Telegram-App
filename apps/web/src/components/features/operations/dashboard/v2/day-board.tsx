@@ -10,13 +10,14 @@ import type { ExactSlot } from "@/hooks/use-create-request";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 import { useAuth } from "@/hooks/use-auth";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
+import { Button, Modal } from "@/components/ui/v2/primitives";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { BoardEntry } from "./board-entry";
 import { PostWindow } from "./post-window";
 import { PlacePostWindow } from "./place-post-window";
 import { WeekSlots } from "./week-slots";
-import { buildBoard, type BoardMode } from "./day-board-model";
+import { buildBoard, groupBoardPosts, type BoardMode } from "./day-board-model";
 import { dayLabel, type DayItem } from "./day-calendar-model";
 import { NameAvatar } from "./name-avatar";
 import styles from "./day-board.module.css";
@@ -44,6 +45,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
   const [place, setPlace] = useState<ExactSlot | null>(null);
   const [placeOpen, setPlaceOpen] = useState(false);
   const [missed, setMissed] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<DayItem[] | null>(null);
   const [openPost, setOpenPost] = useState<DayItem | null>(null);
   const [placing, setPlacing] = useState<ExactSlot | null>(null);
   useWakeAt(placeOpen && place ? Date.parse(place.at) : null, refreshNow);
@@ -97,6 +99,11 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
       onOpenPost={dayAction ? undefined : (item) => { setWeek(false); setOpenPost(item); }} />
   );
 
+  const conflictLabel = (posts: DayItem[]) => {
+    const time = channelLocalTime(posts[0].at, timezone);
+    return ru ? `${time}: постов в одном слоте — ${posts.length}` : `${time}: ${posts.length} posts in one slot`;
+  };
+
   return (
     <section aria-label={ru ? "Доска дня" : "Day board"} className={styles.board}>
       <div className={styles.head}>
@@ -138,7 +145,16 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
                 cell.place && (
                   <div key={`${channelId} ${board.columns[index]}`} className={styles.cell}
                     style={{ gridColumn: across(index, cell.place), gridRow: `${row + 2} / span 1` }}>
-                    {cell.rest.map((item) => entry([item], undefined, board.labels[index]))}
+                    {groupBoardPosts(cell.rest).map((posts) => {
+                      if (posts.length === 1) return entry(posts, undefined, board.labels[index]);
+                      const label = `${name}, ${conflictLabel(posts)}`;
+                      const content = <><small>{channelLocalTime(posts[0].at, timezone)}</small>
+                        <b>{ru ? `Конфликт · ${posts.length}` : `Conflict · ${posts.length}`}</b></>;
+                      return dayAction
+                        ? <span key={posts[0].id} role="img" className={styles.entry} data-bad="true" aria-label={label}>{content}</span>
+                        : <button key={posts[0].id} type="button" className={styles.entry} data-bad="true" aria-label={label}
+                            onClick={() => setConflict(posts)}>{content}</button>;
+                    })}
                     {cell.free.map(({ at, underTop }) => {
                       const time = channelLocalTime(at, timezone);
                       const state = underTop ? (ru ? "рядом чужой топ" : "another ad is on top") : (ru ? "свободно" : "free");
@@ -180,6 +196,18 @@ export function DayBoard({ calendar, onOpenSale, dayAction }: {
       {week && channels.length > 0 && createPortal(
         <WeekSlots calendar={calendar} day={day} canCreate={(id) => !!actionsFor(id).length}
           entry={(item, covers) => entry([item], covers)} onCreate={create} onClose={() => setWeek(false)} />, document.body,
+      )}
+      {conflict && createPortal(
+        <Modal open onClose={() => setConflict(null)} closeLabel={ru ? "Закрыть" : "Close"} title={conflictLabel(conflict)}>
+          <div className={styles.conflictPosts}>
+            {conflict.map((item, index) => {
+              const title = item.title || (ru ? `Пост ${index + 1}` : `Post ${index + 1}`);
+              return item.managedPostId
+                ? <Button key={item.id} onClick={() => { setConflict(null); setOpenPost(item); }}>{title}</Button>
+                : <p key={item.id}>{title}</p>;
+            })}
+          </div>
+        </Modal>, document.body,
       )}
       {openPost && createPortal(
         <PostWindow item={openPost} channel={channels.find(({ id }) => id === openPost.channelId)} timezone={timezone} now={now} ru={ru}
