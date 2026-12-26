@@ -5,9 +5,11 @@ import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/te
 export function AdHypothesisAvatar({
   hypothesis,
   compactTable = false,
+  displayName,
 }: {
   hypothesis: AdHypothesis;
   compactTable?: boolean;
+  displayName?: string;
 }) {
   const channel =
     hypothesis.isSystem && hypothesis.systemScope?.kind === "channel"
@@ -32,7 +34,7 @@ export function AdHypothesisAvatar({
   return hypothesis.iconPresentation || compactTable ? (
     <IconAvatar
       icon={hypothesis.iconPresentation}
-      label={hypothesis.name}
+      label={displayName ?? hypothesis.name}
       size={compactTable ? "md" : "xs"}
       bordered={false}
       className={compactTable ? "!rounded-full" : "!bg-transparent"}

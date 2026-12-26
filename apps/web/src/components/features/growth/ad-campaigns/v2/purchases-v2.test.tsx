@@ -6,6 +6,7 @@ import { renderWithProviders } from "@/test/render-with-providers";
 import { PurchaseRows } from "./purchase-rows";
 import { PurchasesHeader } from "./purchases-header";
 import { HypothesesSection } from "../ads-workspace-hypotheses";
+import { AdHypothesisAvatar } from "../ad-hypothesis-avatar";
 
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
 
@@ -18,6 +19,10 @@ const campaign = {
 } as unknown as AdCampaign;
 
 describe("v2 purchases", () => {
+  it("uses the displayed translated name for a fallback avatar", () => {
+    renderWithProviders(<AdHypothesisAvatar hypothesis={{ name: "All channels" } as never} compactTable displayName="Все каналы" />);
+    expect(screen.getByText("В")).toBeInTheDocument();
+  });
   it("uses matching compact columns for hypotheses", () => {
     const hypothesis = { id: "h", name: "Test hypothesis", campaignsCount: 1,
       summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 20, totalPendingSubscribers: 5, totalAttributedSubscribers: 25, avgCpa: 2, kpiStatus: "good" } };

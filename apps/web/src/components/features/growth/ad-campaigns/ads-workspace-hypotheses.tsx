@@ -156,7 +156,7 @@ function CompactHypothesesSection({
               return <tr key={hypothesis.id} className={`${compactCampaignRowClass} cursor-pointer`}
                 onClick={(event) => { if (!isInteractiveClickTarget(event.target)) onOpenHistory(hypothesis); }}>
                 <th scope="row" className="min-w-60 text-left">
-                  <div className="flex items-center gap-3"><AdHypothesisAvatar hypothesis={hypothesis} compactTable />
+                  <div className="flex items-center gap-3"><AdHypothesisAvatar hypothesis={hypothesis} compactTable displayName={label} />
                     <div className="min-w-0"><button type="button" className="font-semibold hover:underline focus-visible:outline" onClick={() => onOpenHistory(hypothesis)}>{label}</button>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-normal text-neutral-500">
                       {!hypothesis.isSystem ? <button type="button" className="hover:underline" onClick={() => onOpenCampaigns(hypothesis)}>{i18n?.t("ads.campaign_count") ?? "Campaigns"}: {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</button> : <span>{i18n?.t("ads.campaign_count") ?? "Campaigns"}: {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</span>}
