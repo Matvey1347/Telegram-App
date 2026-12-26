@@ -18,6 +18,16 @@ function setup() {
   return { onClose, onConfirmed, user: userEvent.setup() };
 }
 
+it("shows the chat name and allows cancellation without deleting", async () => {
+  const remove = vi.spyOn(crmChatActionsApi, "deleteHistory");
+  const { onClose, user } = setup();
+  expect(screen.getByText("Chat")).toBeVisible();
+  expect(screen.getByText("crmThread.deleteConversationBody")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "common.cancel" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(remove).not.toHaveBeenCalled();
+});
+
 it("shows the body loader and disabled footer while deleting, then confirms", async () => {
   let finish!: (value: unknown) => void;
   vi.spyOn(crmChatActionsApi, "deleteHistory").mockReturnValue(new Promise((resolve) => { finish = resolve; }) as never);
