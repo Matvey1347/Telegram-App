@@ -11,9 +11,15 @@ describe('VP period views from cross-promotion plans', () => {
       telegramChannelId,
     })),
   });
-  const managed = (id: string, publishedAt: Date, tp: string | null) => ({
+  const managed = (
+    id: string,
+    publishedAt: Date,
+    tp: string | null,
+    deleteAt: Date | null = null,
+  ) => ({
     id,
     publishedAt,
+    deleteAt,
     telegramPost: tp ? { id: tp } : null,
   });
   const build = (
@@ -34,7 +40,10 @@ describe('VP period views from cross-promotion plans', () => {
           asked.push(where.id.in);
           return Promise.resolve(
             posts.filter(
-              (p) => where.id.in.includes(p.id) && p.publishedAt <= to,
+              (p) =>
+                where.id.in.includes(p.id) &&
+                p.publishedAt <= to &&
+                (p.deleteAt === null || p.deleteAt >= from),
             ),
           );
         }),
@@ -100,6 +109,40 @@ describe('VP period views from cross-promotion plans', () => {
       ],
     );
     await expect(t.run()).resolves.toMatchObject({ views: 70 });
+  });
+
+  it('keeps a post of a plan whose tracking already ended while the post stayed in Telegram', async () => {
+    const ended = {
+      ...plan('postcard', [['mp-old', 'partner']]),
+      trackingEndsAt: at(11),
+    };
+    const t = build(
+      [ended],
+      [managed('mp-old', at(10), 'tp-old')],
+      [
+        { telegramPostId: 'tp-old', collectedAt: from, viewsCount: 10 },
+        { telegramPostId: 'tp-old', collectedAt: to, viewsCount: 40 },
+      ],
+    );
+    await expect(t.run()).resolves.toMatchObject({ views: 30, reason: null });
+  });
+
+  it('closes a post that was removed during the period at its removal date and drops one removed before it', async () => {
+    const t = build(
+      [
+        plan('postcard', [
+          ['gone', 'partner'],
+          ['earlier', 'partner'],
+        ]),
+      ],
+      [
+        managed('gone', at(13), 'tp-gone', at(15)),
+        managed('earlier', at(1), 'tp-earlier', at(5)),
+      ],
+      [{ telegramPostId: 'tp-gone', collectedAt: at(15), viewsCount: 25 }],
+    );
+    await expect(t.run()).resolves.toMatchObject({ views: 25, reason: null });
+    expect(t.asked[0]).toEqual(['gone', 'earlier']);
   });
 
   it('ignores a post published after the window and keeps no_posts when nothing is left', async () => {

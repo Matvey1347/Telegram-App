@@ -7,7 +7,9 @@ type Placement = { managedPostId?: string; telegramChannelId?: string };
  * Posts of direct mutual cross-promotion plans (CrossPromotionPlan) that
  * advertise one of `channelIds`: a placement counts for a target channel only
  * when it was published in another channel. Own-channel posts and posts that
- * advertise somebody else are not the test's VP. Only published posts count.
+ * advertise somebody else are not the test's VP. Only published posts count,
+ * for as long as they stayed in Telegram (the end of a plan's tracking does not
+ * remove its posts from the period).
  */
 export async function readCrossPromotionPosts(
   prisma: PrismaService,
@@ -22,7 +24,6 @@ export async function readCrossPromotionPosts(
       kind: 'DIRECT_MUTUAL',
       status: { in: ['ACTIVE', 'COMPLETED'] },
       scheduledAt: { lte: to },
-      OR: [{ trackingEndsAt: null }, { trackingEndsAt: { gte: from } }],
     },
     select: { targets: true, placementPostIds: true },
   });
@@ -51,7 +52,13 @@ export async function readCrossPromotionPosts(
       id: { in: [...managedIds] },
       workspaceId,
       publishedAt: { not: null, lte: to },
+      // Alive in the period: not removed from Telegram before it started.
+      OR: [{ deleteAt: null }, { deleteAt: { gte: from } }],
     },
-    select: { publishedAt: true, telegramPost: { select: { id: true } } },
+    select: {
+      publishedAt: true,
+      deleteAt: true,
+      telegramPost: { select: { id: true } },
+    },
   });
 }

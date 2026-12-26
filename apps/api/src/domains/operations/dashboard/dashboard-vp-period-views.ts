@@ -99,8 +99,8 @@ export async function readVpPeriodViews(
     if (!posts.has(managed.telegramPost.id))
       posts.set(managed.telegramPost.id, {
         publishedAt: managed.publishedAt,
-        end: to,
-        deleted: false,
+        end: managed.deleteAt && managed.deleteAt < to ? managed.deleteAt : to,
+        deleted: managed.deleteAt != null && managed.deleteAt <= to,
       });
   }
   if (!posts.size) return missing('no_posts');

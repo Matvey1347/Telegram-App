@@ -82,6 +82,16 @@ it("shows the requests from cross-promotion even when the posts of the period ar
   expect(screen.queryByText(/Nothing to count yet/)).toBeNull();
 });
 
+it("shows views, requests and unsubscribes of cross-promotion together", async () => {
+  vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(
+    { channels: [], periodReport: { views: 130, viewsReason: null, leads: 7, left: 2, currency: "USD" } } as unknown as DashboardPostcardEvidence);
+  show();
+  expect(await screen.findByText("130")).toBeVisible();
+  expect(screen.getByText("7")).toBeVisible();
+  expect(screen.getByText("2")).toBeVisible();
+  expect(screen.queryByText(/Nothing to count yet/)).toBeNull();
+});
+
 it("lists the figures once there are posts and explains the missing ones", async () => {
   vi.mocked(getDashboardTheoryEvidence).mockResolvedValue(evidence(null, 1234));
   show();
