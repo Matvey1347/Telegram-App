@@ -46,6 +46,10 @@ import { CampaignSelectRow, HypothesesSection, HypothesisCampaignsModal, Hypothe
 function isOwnTelegramChannel(channel: any) {
   return Array.isArray(channel?.adminLinks) && channel.adminLinks.length > 0;
 }
+export function CampaignsEmptyState() {
+  const { t } = useI18n();
+  return <EmptyState text={t("ads.workspace.noCampaigns")} />;
+}
 export function AdCampaignsPage({
   sectionTabs,
   topSection,
@@ -153,7 +157,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
     },
     onError: (error) =>
       pushToast(
-        getErrorMessage(error, "Failed to update analytics flag."),
+        getErrorMessage(error, t("ads.workspace.failedUpdateAnalyticsFlag")),
         "error",
       ),
   });
@@ -197,13 +201,13 @@ const requestedPromoId = searchParams.get("promoId") || "";
       });
       qc.invalidateQueries({ queryKey: adHypothesisKeys.all });
       pushToast(
-        "Hypothesis analytics flag updated for all linked campaigns.",
+        t("ads.workspace.hypothesisAnalyticsUpdated"),
         "success",
       );
     },
     onError: (error) =>
       pushToast(
-        getErrorMessage(error, "Failed to update hypothesis analytics flag."),
+        getErrorMessage(error, t("ads.workspace.failedUpdateHypothesisAnalyticsFlag")),
         "error",
       ),
   });
@@ -359,7 +363,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
                 setEditing(null);
               }
               pushToast(
-                getErrorMessage(error, "Failed to load campaign."),
+                getErrorMessage(error, t("ads.workspace.failedLoadCampaign")),
                 "error",
               );
             } finally {
@@ -384,7 +388,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
               setPreviewPromo(await promosApi.get(promo.id));
             } catch (error) {
               pushToast(
-                getErrorMessage(error, "Failed to load promo."),
+                getErrorMessage(error, t("ads.workspace.failedLoadPromo")),
                 "error",
               );
             }
@@ -395,7 +399,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       !showCampaignsInitialLoading &&
       !error &&
       !visibleCampaigns.length ? (
-        <EmptyState text={t("ads.workspace.noCampaigns")} />
+        <CampaignsEmptyState />
       ) : null}
       {viewMode === "campaigns" && data ? (
         <Pagination
@@ -429,7 +433,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
                 setEditingHypothesis(null);
               }
               pushToast(
-                getErrorMessage(error, "Failed to load hypothesis."),
+                getErrorMessage(error, t("ads.workspace.failedLoadHypothesis")),
                 "error",
               );
             } finally {
@@ -478,7 +482,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
               setPromoFormOpen(true);
             } catch (error) {
               pushToast(
-                getErrorMessage(error, "Failed to load promo."),
+                getErrorMessage(error, t("ads.workspace.failedLoadPromo")),
                 "error",
               );
             }
@@ -486,15 +490,15 @@ const requestedPromoId = searchParams.get("promoId") || "";
           onDelete={setDeletingPromo}
           onToggleClient={(promo) => {
             void updatePromoMutation.mutateAsync({ id: promo.id, payload: { isClient: !promo.isClient } })
-              .then(() => pushToast("Promo category updated.", "success"))
-              .catch((error) => pushToast(getErrorMessage(error, "Failed to update promo category."), "error"));
+              .then(() => pushToast(t("ads.workspace.promoCategoryUpdated"), "success"))
+              .catch((error) => pushToast(getErrorMessage(error, t("ads.workspace.failedUpdatePromoCategory")), "error"));
           }}
           onToggleArchive={(promo) => {
             void promosApi.setArchived(promo.id, !promo.archivedAt).then(() => {
               void qc.invalidateQueries({ queryKey: ["promos"] });
               void qc.invalidateQueries({ queryKey: ["channel-promos"] });
-              pushToast(promo.archivedAt ? "Promo restored." : "Promo archived.", "success");
-            }).catch((error) => pushToast(getErrorMessage(error, "Failed to update promo archive."), "error"));
+              pushToast(promo.archivedAt ? t("ads.workspace.promoRestored") : t("ads.workspace.promoArchived"), "success");
+            }).catch((error) => pushToast(getErrorMessage(error, t("ads.workspace.failedUpdatePromoArchive")), "error"));
           }}
         />
       ) : null}
@@ -510,14 +514,14 @@ const requestedPromoId = searchParams.get("promoId") || "";
 
       <CampaignModal
         open={createOpen}
-        title="Create Campaign"
+        title={t("ads.create_campaign")}
         channels={channels ?? []}
         submitting={campaignAction.pending}
         onClose={() => setCreateOpen(false)}
         onSubmit={async (v: any) => {
           await campaignAction.run(() => createMutation.mutateAsync(v), {
-            successMessage: "Campaign created.",
-            errorMessage: (error) => getErrorMessage(error, "Failed to create campaign."),
+            successMessage: t("ads.workspace.campaignCreated"),
+            errorMessage: (error) => getErrorMessage(error, t("ads.workspace.failedCreateCampaign")),
             rethrow: true,
           });
           setCreateOpen(false);
@@ -525,7 +529,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       />
       <CampaignModal
         open={!!editing}
-        title="Edit Campaign"
+        title={t("ads.edit_campaign")}
         loading={editingCampaignLoading}
         submitting={campaignAction.pending}
         channels={channels ?? []}
@@ -541,8 +545,8 @@ const requestedPromoId = searchParams.get("promoId") || "";
           await campaignAction.run(
             () => updateMutation.mutateAsync({ id: campaignId, payload: v }),
             {
-              successMessage: "Campaign updated.",
-              errorMessage: (error) => getErrorMessage(error, "Failed to update campaign."),
+              successMessage: t("ads.workspace.campaignUpdated"),
+              errorMessage: (error) => getErrorMessage(error, t("ads.workspace.failedUpdateCampaign")),
               rethrow: true,
             },
           );
@@ -551,7 +555,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       />
       <PromoFormModal
         open={promoFormOpen}
-        title={editingPromo ? "Edit Promo" : "Create Promo"}
+        title={editingPromo ? t("ads.workspace.editPromo") : t("ads.create_promo")}
         initial={editingPromo ?? undefined}
         defaultIsClient={promoTab === "client"}
         defaultIsLeads={promoTab === "leads"}
@@ -568,9 +572,9 @@ const requestedPromoId = searchParams.get("promoId") || "";
                 ? updatePromoMutation.mutateAsync({ id: currentPromo.id, payload })
                 : createPromoMutation.mutateAsync(payload),
             {
-              successMessage: currentPromo ? "Promo updated." : "Promo created.",
+              successMessage: currentPromo ? t("ads.workspace.promoUpdated") : t("ads.workspace.promoCreated"),
               errorMessage: (error) =>
-                getErrorMessage(error, currentPromo ? "Failed to update promo." : "Failed to create promo."),
+                getErrorMessage(error, currentPromo ? t("ads.workspace.failedUpdatePromo") : t("ads.workspace.failedCreatePromo")),
               rethrow: true,
             },
           );
@@ -611,11 +615,11 @@ const requestedPromoId = searchParams.get("promoId") || "";
                 ? updateHypothesisMutation.mutateAsync({ id: currentHypothesis.id, payload })
                 : createHypothesisMutation.mutateAsync(payload),
             {
-              successMessage: currentHypothesis ? "Hypothesis updated." : "Hypothesis created.",
+              successMessage: currentHypothesis ? t("ads.workspace.hypothesisUpdated") : t("ads.workspace.hypothesisCreated"),
               errorMessage: (error) =>
                 getErrorMessage(
                   error,
-                  currentHypothesis ? "Failed to update hypothesis." : "Failed to create hypothesis.",
+                  currentHypothesis ? t("ads.workspace.failedUpdateHypothesis") : t("ads.workspace.failedCreateHypothesis"),
                 ),
               rethrow: true,
             },
@@ -636,7 +640,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       />
       <ConfirmDeleteModal
         open={!!deleting}
-        entityName={deleting?.title ?? "campaign"}
+        entityName={deleting?.title ?? t("ads.workspace.campaignEntity")}
         autoCloseOnConfirm={false}
         pending={deleteAction.pending}
         onClose={() => setDeleting(null)}
@@ -644,16 +648,16 @@ const requestedPromoId = searchParams.get("promoId") || "";
           if (!deleting) return;
           const deletingId = deleting.id;
           return deleteAction.run(() => deleteMutation.mutateAsync(deletingId), {
-            successMessage: "Campaign deleted.",
-            errorMessage: (error) => getErrorMessage(error, "Failed to delete campaign."),
+            successMessage: t("ads.workspace.campaignDeleted"),
+            errorMessage: (error) => getErrorMessage(error, t("ads.workspace.failedDeleteCampaign")),
           });
         }}
-        label="Delete"
+        label={t("common.delete")}
       />
       <ConfirmDeleteModal
         open={!!deletingHypothesis}
-        entityName={deletingHypothesis?.name ?? "hypothesis"}
-        description="This deletes only the hypothesis. Campaigns remain untouched."
+        entityName={deletingHypothesis?.name ?? t("ads.workspace.hypothesisEntity")}
+        description={t("ads.workspace.deleteHypothesisDescription")}
         autoCloseOnConfirm={false}
         pending={deleteAction.pending}
         onClose={() => setDeletingHypothesis(null)}
@@ -661,15 +665,15 @@ const requestedPromoId = searchParams.get("promoId") || "";
           if (!deletingHypothesis) return;
           const hypothesisId = deletingHypothesis.id;
           return deleteAction.run(() => deleteHypothesisMutation.mutateAsync(hypothesisId), {
-            successMessage: "Hypothesis deleted.",
-            errorMessage: (error) => getErrorMessage(error, "Failed to delete hypothesis."),
+            successMessage: t("ads.workspace.hypothesisDeleted"),
+            errorMessage: (error) => getErrorMessage(error, t("ads.workspace.failedDeleteHypothesis")),
           });
         }}
-        label="Delete"
+        label={t("common.delete")}
       />
       <ConfirmDeleteModal
         open={!!deletingPromo}
-        entityName={deletingPromo?.title ?? "promo"}
+        entityName={deletingPromo?.title ?? t("ads.workspace.promoEntity")}
         autoCloseOnConfirm={false}
         pending={deleteAction.pending}
         onClose={() => setDeletingPromo(null)}
@@ -677,11 +681,11 @@ const requestedPromoId = searchParams.get("promoId") || "";
           if (!deletingPromo) return;
           const promoId = deletingPromo.id;
           return deleteAction.run(() => deletePromoMutation.mutateAsync(promoId), {
-            successMessage: "Promo deleted.",
-            errorMessage: (error) => getErrorMessage(error, "Failed to delete promo."),
+            successMessage: t("ads.workspace.promoDeleted"),
+            errorMessage: (error) => getErrorMessage(error, t("ads.workspace.failedDeletePromo")),
           });
         }}
-        label="Delete"
+        label={t("common.delete")}
       />
     </>
   );

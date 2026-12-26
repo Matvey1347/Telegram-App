@@ -167,7 +167,7 @@ export function HypothesisFormModal({
     enabled: !hypothesis,
     value: draftValue,
     preview: {
-      title: name || "Untitled hypothesis",
+      title: name || t("ads.workspace.untitledHypothesis"),
       icon: draftIconPresentation,
     },
     createInitialValue: () => ({
@@ -213,10 +213,10 @@ export function HypothesisFormModal({
     );
   const submit = async () => {
     const trimmedName = name.trim();
-    if (!trimmedName) return setError("Name is required.");
-    if (!telegramChannelId) return setError("Telegram channel is required.");
+    if (!trimmedName) return setError(t("ads.workspace.hypothesisNameRequired"));
+    if (!telegramChannelId) return setError(t("ads.workspace.hypothesisChannelRequired"));
     if (!selectedIds.length)
-      return setError("Hypothesis must contain at least 1 campaign.");
+      return setError(t("ads.workspace.hypothesisCampaignRequired"));
     try {
       await onSubmit({
         name: trimmedName,
@@ -228,7 +228,7 @@ export function HypothesisFormModal({
       });
       drafts.clearCurrentDraft();
     } catch {
-      setError("Could not save the hypothesis. Your draft is still available.");
+      setError(t("ads.workspace.hypothesisSaveFailed"));
     }
   };
 
@@ -236,11 +236,11 @@ export function HypothesisFormModal({
     <DraftModalScaffold
       open={open}
       onClose={onClose}
-      title={hypothesis ? "Edit hypothesis" : "Create hypothesis"}
+      title={hypothesis ? t("ads.workspace.editHypothesis") : t("ads.create_hypothesis")}
       titleIcon={featureModalIcon("hypothesis")}
       loading={isSubmitting}
       drafts={loading || hypothesis ? [] : drafts.pendingDrafts}
-      draftTitleFor={(draft) => draft.name.trim() || "Unfinished hypothesis"}
+      draftTitleFor={(draft) => draft.name.trim() || t("ads.workspace.unfinishedHypothesis")}
       onContinueDraft={drafts.continueDraft}
       onDeleteDraft={drafts.deleteDraft}
       onCreateDraft={drafts.createNewDraft}
@@ -250,7 +250,7 @@ export function HypothesisFormModal({
       ) : (
         <div className="space-y-4">
           <div className="grid gap-3 md:grid-cols-[auto_minmax(0,1fr)]">
-            <FormField label="Emoji">
+            <FormField label={t("ads.workspace.emojiLabel")}>
               <IconPicker
                 compact
                 iconId={iconId}
@@ -259,11 +259,11 @@ export function HypothesisFormModal({
                   setIconId(value);
                   setDraftIconPresentation(presentation ?? null);
                 }}
-                buttonLabel="Add emoji"
+                buttonLabel={t("ads.workspace.addEmoji")}
                 iconOnly
               />
             </FormField>
-            <FormField label="Member">
+            <FormField label={t("ads.workspace.memberLabel")}>
               <MemberSelect
                 value={assignedMemberId}
                 onChange={(value) => setAssignedMemberId(value || null)}
@@ -271,7 +271,7 @@ export function HypothesisFormModal({
               />
             </FormField>
           </div>
-          <FormField label="Own Telegram Channel" required>
+          <FormField label={t("ads.workspace.ownTelegramChannelLabel")} required>
             <CustomSelect
               value={telegramChannelId}
               onChange={(value) => {
@@ -281,7 +281,7 @@ export function HypothesisFormModal({
                 campaignPagination.resetPage();
                 setError("");
               }}
-              placeholder="Select channel"
+              placeholder={t("ads.workspace.selectChannel")}
               options={channels.map((channel) => ({
                 value: channel.id,
                 label: channel.title,
@@ -290,13 +290,13 @@ export function HypothesisFormModal({
               }))}
             />
           </FormField>
-          <FormField label="Name" required>
+          <FormField label={t("ads.workspace.hypothesisNameLabel")} required>
             <Input
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
           </FormField>
-          <FormField label="Description">
+          <FormField label={t("ads.workspace.hypothesisDescriptionLabel")}>
             <Textarea
               value={description}
               onChange={(event) => setDescription(event.target.value)}
@@ -357,10 +357,10 @@ export function HypothesisFormModal({
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" disabled={isSubmitting} onClick={onClose}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button type="button" loading={isSubmitting} onClick={submit}>
-              Save
+              {t("common.save")}
             </Button>
           </div>
         </div>
