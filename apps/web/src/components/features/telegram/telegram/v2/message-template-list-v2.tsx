@@ -58,7 +58,7 @@ export function MessageTemplateListV2({
           {say("messageTemplates.empty")}
         </Card>
       ) : null}
-      <div className="grid gap-1.5 md:grid-cols-2">
+      <div className="grid gap-1.5">
         {templates?.map((template) => {
           const name = template.title || say("messageTemplates.untitled");
           return (

@@ -15,11 +15,13 @@ export function MessageTemplatesFrame({
   state,
   onClose,
   footer,
+  size = "xl",
   children,
 }: {
   state: MessageTemplatesWindow;
   onClose: () => void;
   footer?: ReactNode;
+  size?: "sm" | "xl";
   children: ReactNode;
 }) {
   const { say } = useMessageTemplateText();
@@ -34,7 +36,7 @@ export function MessageTemplatesFrame({
             : "messageTemplates.title.list",
         )}
         titleIcon={<MessagesSquare size={19} aria-hidden="true" />}
-        size="xl"
+        size={size}
         footer={footer}
         leadingHeaderAction={
           state.editor ? (

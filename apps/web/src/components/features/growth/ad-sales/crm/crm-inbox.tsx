@@ -40,7 +40,7 @@ import { CrmSuccessNotice } from "./crm-success-notice";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { CRM_UNSORTED_STATUS, CrmInboxFoldersV2, crmInboxFolders } from "./v2/crm-inbox-folders-v2";
-import { CrmInboxHeaderV2 } from "./v2/crm-inbox-header-v2";
+import { CrmInboxHeaderV2, crmHeadIconButton } from "./v2/crm-inbox-header-v2";
 import { useHideOnScroll } from "./use-hide-on-scroll";
 import styles from "./crm-inbox.module.css";
 
@@ -234,7 +234,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     <ChatShell selected={Boolean(conversationId)} list={<div className={styles.listLayout}>
       <div className={v2 ? styles.v2List : styles.listContent}>
       {v2 ? <>
-        <CrmInboxHeaderV2 selecting={selection.active} onToggleSelect={selection.active ? selection.exit : selection.enter} saved={<CrmSavedMessages />}
+        <CrmInboxHeaderV2 selecting={selection.active} onToggleSelect={selection.active ? selection.exit : selection.enter} saved={<CrmSavedMessages className={crmHeadIconButton} />}
           search={search} onSearch={setSearch} collapsed={head.hidden && !search}
           archived={archived} archivedCount={facets.data?.archived} onArchived={toggleArchived}
           unread={unread} unreadCount={facets.data?.unread} onUnread={() => { setArchived(false); setUnread((active) => !active); }}
