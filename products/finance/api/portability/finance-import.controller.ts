@@ -91,14 +91,21 @@ export class FinanceImportController {
           }
           document = { ...document, mode: requestedMode };
         }
-        const replacing =
+        if (
           document !== null &&
           typeof document === 'object' &&
           'mode' in document &&
-          document.mode === 'REPLACE';
-        if (replacing) assertFinanceReplacementAvailable();
+          document.mode === 'REPLACE'
+        ) {
+          assertFinanceReplacementAvailable();
+        }
         const replacingV2 =
-          replacing && 'version' in document && document.version === 2;
+          document !== null &&
+          typeof document === 'object' &&
+          'version' in document &&
+          document.version === 2 &&
+          'mode' in document &&
+          document.mode === 'REPLACE';
         if (replacementCommand !== undefined || replacingV2) {
           const fileHash = createHash('sha256')
             .update(file.buffer)
