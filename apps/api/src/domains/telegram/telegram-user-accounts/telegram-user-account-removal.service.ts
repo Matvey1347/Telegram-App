@@ -1,3 +1,4 @@
+import { removePlacementAccess } from '@api/telegram/shared/imports/telegram-placement-channels';
 import {
   ConflictException,
   Injectable,
@@ -51,6 +52,11 @@ export class TelegramUserAccountRemovalService {
           sourceId: accountId,
           sourceType: TelegramSourceType.MTPROTO,
         },
+      });
+      await removePlacementAccess(tx, {
+        workspaceId,
+        sourceId: accountId,
+        sourceType: TelegramSourceType.MTPROTO,
       });
       await tx.telegramChannelDataSource.deleteMany({
         where: {
