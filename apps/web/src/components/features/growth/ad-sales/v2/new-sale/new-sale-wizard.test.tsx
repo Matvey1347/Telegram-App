@@ -57,8 +57,9 @@ function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "
     onSearchAdvertisers: vi.fn().mockResolvedValue([]), onSubmit: vi.fn().mockResolvedValue({ sale: {} }), ...overrides,
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = renderWithI18n(<AppearanceProvider initialAppearance={{ design, theme: "light" }}><NewDesignNavigation active={newAddress}><QueryClientProvider client={client}><AdSaleModal {...props} /></QueryClientProvider></NewDesignNavigation></AppearanceProvider>);
-  return { ...view, props, client };
+  const tree = (more: Partial<Props> = {}) => <AppearanceProvider initialAppearance={{ design, theme: "light" }}><NewDesignNavigation active={newAddress}><QueryClientProvider client={client}><AdSaleModal {...props} {...more} /></QueryClientProvider></NewDesignNavigation></AppearanceProvider>;
+  const view = renderWithI18n(tree());
+  return { ...view, props, client, change: (more: Partial<Props>) => view.rerender(tree(more)) };
 }
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 /**
@@ -1649,6 +1650,77 @@ it("lets a sale with a lost answer go again without a warning about a possible c
   await next("Try again");
   await waitFor(() => expect(props.onClose).toHaveBeenCalled());
   expect(server.paid()).toEqual([400]);
+});
+
+/** Keeps one draft, as the workspace does. */
+function draftStore() {
+  const kept: { payload?: { checkoutKey?: string } } = {};
+  return { kept, onSaveDraft: vi.fn(async (payload: object) => { kept.payload = payload; return "draft-1"; }) as never,
+    rows: () => [{ ...(savedSale({}) as object[])[0], payload: kept.payload }] as never };
+}
+const saveOnExit = async () => {
+  vi.advanceTimersByTime(400);
+  fireEvent.click(button("Cancel"));
+  fireEvent.click(await screen.findByRole("button", { name: "Save draft" }));
+};
+/** The draft just saved is opened again, in the same page or after a reload. */
+const openAgain = async (how: string, view: ReturnType<typeof renderSale>, props: Partial<Props>) => {
+  await waitFor(() => expect(view.props.onClose).toHaveBeenCalled());
+  vi.mocked(view.props.onClose).mockClear();
+  let current = view;
+  if (how === "after a reload") {
+    view.unmount(); sessionStorage.clear();
+    current = renderSale({ ...view.props, ...props });
+  } else { view.change({ open: false }); view.change(props); }
+  await openSaved();
+  return current;
+};
+
+it.each(["on the same screen", "in the window opened again", "after a reload"])("sends a sale with a lost answer once more under its key after «Save draft», %s", async how => {
+  const server = saleServer(), store = draftStore();
+  let view = renderSale({ initialChannelId: "channel-1", onSubmit: server.onSubmit, onSaveDraft: store.onSaveDraft });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await atPrice(); await next(); await next();
+  server.link = "silent";
+  await next("Record the sale");
+  await alertSays("The server did not answer");
+  await saveOnExit();
+  await waitFor(() => expect(view.props.onClose).toHaveBeenCalled());
+  server.link = "ok";
+  if (how === "on the same screen") {
+    vi.mocked(view.props.onClose).mockClear();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue editing" }));
+    await next("Try again");
+  } else {
+    view = await openAgain(how, view, { savedDrafts: store.rows() });
+    await toPost("100"); await next(); await next("Record the sale");
+  }
+  // The same sale is known as sent, so it is done, not refused as another one.
+  await waitFor(() => expect(view.props.onClose).toHaveBeenCalled());
+  expect([...server.deals.keys()]).toEqual([store.kept.payload!.checkoutKey]);
+});
+
+it("sends a sale from this screen under the key its saved draft carries to other devices", async () => {
+  const server = saleServer(), store = draftStore();
+  await toPrice({ "a-24": "100", "b-24": "300" }, { onSubmit: server.onSubmit, onSaveDraft: store.onSaveDraft });
+  await priced("400"); await next(); await next();
+  await saveOnExit();
+  await waitFor(() => expect(store.kept.payload).toBeDefined());
+  fireEvent.click(await screen.findByRole("button", { name: "Continue editing" }));
+  await next("Record the sale");
+  await waitFor(() => expect([...server.deals.keys()]).toEqual([store.kept.payload!.checkoutKey]));
+});
+
+it.each(["in the window opened again", "after a reload"])("brings the post asked from the bot into the draft saved meanwhile, %s", async how => {
+  const store = draftStore(), view = renderSale({ initialChannelId: "channel-1", ...withBot, onSaveDraft: store.onSaveDraft });
+  const come = await toWaiting("@first");
+  await saveOnExit();
+  await openAgain(how, view, { savedDrafts: store.rows() });
+  expect(bot.cancelPostImport).not.toHaveBeenCalled();
+  await come();
+  await toPost("100");
+  expect((await screen.findAllByText("Late post"))[0]).toBeVisible();
+  await waitFor(() => expect(storedImports()).toEqual([]));
 });
 
 it.each(["before the next press", "while its time is being checked"])("does not take its own deal, recorded %s, for a slot sold to somebody else", async when => {

@@ -27,9 +27,13 @@ import {
   useWorkspaceModalDrafts,
   type WorkspaceFormDraft,
 } from "@/hooks/use-workspace-modal-drafts";
+import { moveOwnPostImports } from "@/hooks/telegram-post-import-poll-coordinator";
+import { getAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { moveAdSaleAttempts } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import type { PublishedPostOption, SalePlacementDraft } from "./ad-sale-types";
+import { saleImportOwner } from "./sale-import-owner";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
 
 export function defaultAdSaleAccountId(
@@ -69,6 +73,7 @@ export function useAdSaleModalSession(
     initialInventoryOpportunityKey,
     initialAdvertiser,
     sessionOpen,
+    systemBotWorkspaceId,
   }: AdSaleModalProps,
   {
     postMode,
@@ -425,10 +430,21 @@ export function useAdSaleModalSession(
       drafts.continueDraft({ ...saved, form });
       restoreDraft(form);
     },
-    /** `from` was saved on the server as `to`. By then another draft may be on the screen, which stays as it is. */
-    keepDraftAs: (from: string, to: string) => {
-      const onScreen = drafts.renameDraft(from, to, form => ({ ...form, savedDraftId: to }), form => ({ ...form, savedDraftId: undefined }));
-      if (onScreen === "renamed") setSavedDraftId(to);
+    /**
+     * `from` was saved on the server as `to`, under `key`. Everything that knows the draft by its id goes along: what was
+     * sent from it and the post it waits for. By then another draft may be on the screen, which stays as it is.
+     */
+    keepDraftAs: ({ from, to, key, same }: { from: string; to: string; key?: string; same: boolean }) => {
+      const kept = drafts.renameDraft(from, to, form => ({ ...form, savedDraftId: to, checkoutKey: key ?? form.checkoutKey }), form => ({ ...form, savedDraftId: undefined }));
+      if (!kept) return;
+      const { onScreen, freed } = kept;
+      moveAdSaleAttempts({ from, to, freed, same }, background?.workspaceId || getAdSaleCheckoutWorkspace());
+      if (systemBotWorkspaceId) moveOwnPostImports(systemBotWorkspaceId, "single",
+        { from: saleImportOwner(from), to: saleImportOwner(to), freed: freed && saleImportOwner(freed), same });
+      if (onScreen === "renamed") {
+        setSavedDraftId(to);
+        if (key) setCheckoutKey(key);
+      }
       if (onScreen === "unlinked") {
         // What is on the screen is no longer on the server: it is a draft of its own, kept here whatever it holds.
         initialDraftRef.current = null;

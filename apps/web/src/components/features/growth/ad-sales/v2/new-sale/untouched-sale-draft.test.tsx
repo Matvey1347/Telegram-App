@@ -278,6 +278,39 @@ it("the classic window keeps the saved draft that was on the screen untouched wh
   await waitFor(() => expect(kept()).toEqual([["draft-1", "@first"], ["own", "@newclient"]]));
 });
 
+/** What this browser knows by the id of a draft: the sale sent from it and the post it waits for. */
+const attempts = () => Object.fromEntries((JSON.parse(localStorage.getItem("telegram-ad-sale:sent-attempts:workspace-1") ?? "[]") as { key: string; draftIds: string[] }[]).map(({ key, draftIds }) => [key, draftIds]));
+const IMPORT = "telegram-system-bot-post-import:workspace-1:single:ad-sale:";
+const waits = () => Object.fromEntries(Object.keys(localStorage).filter(key => key.startsWith(IMPORT) && !/:(owner|row)$/.test(key)).map(key => [localStorage.getItem(key), key.slice(IMPORT.length)]));
+const known = (list: [name: string, id: string][]) => {
+  localStorage.setItem("telegram-ad-sale:sent-attempts:workspace-1", JSON.stringify(list.map(([name, id]) => ({ key: `key-${name}`, draftIds: [id], sent: "sent", at: Date.now() }))));
+  for (const [name, id] of list) for (const [end, value] of [["", `post-${name}`], [":owner", `ad-sale:${id}`], [":row", "all"]]) localStorage.setItem(`${IMPORT}${id}${end}`, value);
+};
+
+it("leaves the draft on the screen its own sent sale and awaited post when another one is saved over it", async () => {
+  const server = savingLate();
+  sale("classic", { savedDrafts: saved, onSaveDraft: server.onSaveDraft, systemBotWorkspaceId: "workspace-1" });
+  await filled(false);
+  await answer("classic", "@first");
+  const first = drafts()[0].id;
+  known([["first", first], ["second", "draft-1"], ["other", "elsewhere"]]);
+  await press("Save draft");
+  // The step window sent it, so it goes to the workspace with the key it was sent under.
+  expect(server.onSaveDraft).toHaveBeenCalledWith(expect.objectContaining({ checkoutKey: "key-first" }), undefined);
+  await press("Back to saved drafts");
+  await press(/Continue draft (Unfinished|@newclient)/);
+  await filled(true);
+  await answer("classic", "@second");
+  await server.answer();
+  await waitFor(() => expect(kept()).toEqual([["draft-1", "@first"], ["own", "@second"]]));
+  const second = drafts().find(draft => draft.id !== "draft-1")!;
+  expect(attempts()).toEqual({ "key-first": [first, "draft-1"], "key-second": [second.id], "key-other": ["elsewhere"] });
+  expect(waits()).toEqual({ "post-first": "draft-1", "post-second": second.id, "post-other": "elsewhere" });
+  expect(localStorage.getItem(`${IMPORT}${second.id}:owner`)).toBe(`ad-sale:${second.id}`);
+  expect((second.form as { checkoutKey?: string }).checkoutKey).toBeUndefined();
+  expect((drafts().find(draft => draft.id === "draft-1")!.form as { checkoutKey?: string }).checkoutKey).toBe("key-first");
+});
+
 it("the classic window keeps the link of a draft whose save was answered on the list of drafts", async () => {
   const server = savingLate();
   const view = sale("classic");

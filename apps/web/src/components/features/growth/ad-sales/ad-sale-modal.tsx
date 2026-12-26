@@ -31,7 +31,8 @@ import { AdSalePlacementCard } from "./ad-sale-placement-card";
 import { FormSectionNumber } from "../form-section-number";
 import { AdSaleModalSummary } from "./ad-sale-modal-summary";
 import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date-builder";
-import { isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { getAdSaleCheckoutWorkspace, isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { findAdSaleAttempt, shareAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { useI18n } from "@/providers/i18n-provider";
 import { Handshake, Plus, Radio, Save, Users } from "lucide-react";
 import {
@@ -151,12 +152,16 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     setSavingDraft(true);
     try {
       const from = draftId;
+      // The step window may have sent this draft: whoever sends it next does so under the same key.
+      const workspace = background?.workspaceId || getAdSaleCheckoutWorkspace();
+      const sent = findAdSaleAttempt([from, savedDraftId].filter((id) => id != null), workspace);
+      const key = sent ? shareAdSaleAttempt(sent, workspace) : currentDraft.checkoutKey;
       const id = await onSaveDraft(
-        currentDraft,
+        key ? { ...currentDraft, checkoutKey: key } : currentDraft,
         savedDraftId,
       );
       // The copy in this browser and the saved draft are one draft from now on.
-      if (from) keepDraftAs(from, id);
+      if (from) keepDraftAs({ from, to: id, key, same: savedDraftId === id });
     } finally {
       setSavingDraft(false);
     }

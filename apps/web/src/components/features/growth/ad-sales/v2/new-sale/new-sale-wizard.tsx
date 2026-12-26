@@ -20,11 +20,12 @@ import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
 import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-modal-controller";
 import { saleDraftRows, savedSaleDraftRows, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
+import { saleImportOwner } from "../../sale-import-owner";
 import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed } from "../../ad-sale-placement-time";
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { PostStep } from "./post-step";
 import { LeadStep, PriceStep } from "./price-step";
-import { ALL_PLACEMENTS, postValue, restorePosts, saleImportOwner, withPostValue } from "./sale-post";
+import { ALL_PLACEMENTS, postValue, restorePosts, withPostValue } from "./sale-post";
 import { saleProblem, type SaleStepId } from "./sale-problems";
 import { saleSummary } from "./sale-summary";
 import { counted, quoteProblem } from "./shared";
@@ -54,7 +55,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const [edited, setEdited] = useState(false);
   const [sending, setSending] = useState(false);
   const onEdit = () => setEdited(true);
-  const originTouchedRef = useRef(false), creating = useRef(false);
+  const originTouchedRef = useRef(false), creating = useRef(false), savedNow = useRef(false);
   // A post asked from the bot is waited for on every question, also after "Back". It fills in the placements as they are
   // when it comes and changes nothing else in them. It belongs to the draft that asked for it: another draft never gets
   // it, it waits until its own one is opened again, and is given up when that one is recorded or deleted.
@@ -145,7 +146,12 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   });
   const drafts: Parameters<typeof StepWindow<AdSaleModalDraft>>[0]["drafts"] = {
     pendingDrafts: named(viewingSaved ? saleDraftRows(sale.pendingDrafts, stored) : sale.pendingDrafts),
-    clearCurrentDraft: () => { forgetImports(sale.draftId); sale.clearCurrentDraft(); },
+    clearCurrentDraft: () => {
+      // The window clears the copy of a draft it has just saved, too: that draft goes on waiting for its post.
+      if (!savedNow.current) forgetImports(sale.draftId);
+      savedNow.current = false;
+      sale.clearCurrentDraft();
+    },
     createNewDraft: restart,
     continueDraft: draft => {
       const saved = stored.find(item => item.id === draft.id), form = shown(draft.form);
@@ -272,9 +278,8 @@ export function NewSaleWizard(props: AdSaleModalProps) {
       const from = sale.draftId;
       const id = await props.onSaveDraft?.({ ...sale.currentDraft, checkoutKey }, savedDraftId);
       // The server keeps one draft: a copy here of the one just saved over must stop pointing at it.
-      if (from && id) sale.keepDraftAs(from, id);
-      // Nor may a post that copy waited for come into the draft that has its place now.
-      if (id && id !== from) forgetImports(id);
+      if (from && id) sale.keepDraftAs({ from, to: id, key: checkoutKey, same: savedDraftId === id });
+      savedNow.current = true;
     })}
     notice={<>
       {sale.submissionError && <p role="alert" className="mb-3 text-sm text-rose-300">{sale.submissionError}</p>}

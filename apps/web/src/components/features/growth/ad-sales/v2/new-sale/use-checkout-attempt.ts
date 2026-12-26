@@ -6,7 +6,7 @@ import {
   AdSalePostFailure, clearAdSaleCheckoutAttempt, clearAdSaleCheckoutUncertainty, getAdSaleCheckoutWorkspace, isAdSaleCheckoutWorkspace, setAdSaleCheckoutAttempt,
 } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import {
-  adSaleAttemptOf, findAdSaleAttempt, fingerprint, postTarget, saveAdSaleAttempt, UNKNOWN, untoldAdSaleAttempts, type AdSaleAttempt,
+  adSaleAttemptOf, findAdSaleAttempt, fingerprint, postTarget, saveAdSaleAttempt, shareAdSaleAttempt, UNKNOWN, untoldAdSaleAttempts, type AdSaleAttempt,
 } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { ApiStreamError } from "@/lib/http/api-progress";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
@@ -171,11 +171,8 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
     keyOf: (draftIds: string[], savedDraftId: string | undefined, draftKey: string | undefined, workspaceId = getAdSaleCheckoutWorkspace()) =>
       adSaleAttemptOf(draftIds, savedDraftId, workspaceId, draftKey).key,
     /** The key goes to the server with a saved draft: from now on another device may record a deal under it. */
-    shareKey: (draftIds: string[], savedDraftId: string | undefined, draftKey: string | undefined, workspaceId = getAdSaleCheckoutWorkspace()) => {
-      const attempt = adSaleAttemptOf(draftIds, savedDraftId, workspaceId, draftKey);
-      if (attempt.sent) saveAdSaleAttempt({ ...attempt, unproven: true }, workspaceId);
-      return attempt.key;
-    },
+    shareKey: (draftIds: string[], savedDraftId: string | undefined, draftKey: string | undefined, workspaceId = getAdSaleCheckoutWorkspace()) =>
+      shareAdSaleAttempt(adSaleAttemptOf(draftIds, savedDraftId, workspaceId, draftKey), workspaceId),
     dealExists: async (key: string, workspaceId = getAdSaleCheckoutWorkspace()) => recorded(await look(key, workspaceId)),
     /** The client of the form that was already sent from this draft; undefined when it was not. */
     sentContact: (draftIds: string[], workspaceId = getAdSaleCheckoutWorkspace()) => {
