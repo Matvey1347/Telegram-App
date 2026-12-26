@@ -888,6 +888,9 @@ describe("AdSaleModal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Format" }));
     expect(screen.getAllByRole("option", { name: "1/48" })).toHaveLength(1);
+    // Feeds outside the price list are offered by the v2 windows only.
+    expect(screen.queryByRole("option", { name: "1/72" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "No auto-delete" })).toBeNull();
   });
 
   it("uses one converted quote for both totals of a single placement", async () => {

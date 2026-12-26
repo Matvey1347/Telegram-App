@@ -8,7 +8,7 @@ import { I18nProvider } from "@/providers/i18n-provider";
 import { telegramPublicationSchedulesApi, type TelegramChannel } from "@/lib/api";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import { ChannelPicker, describeChannels } from "./channel-picker";
-import { exitSlots, withPublishers, type Exits } from "./exits";
+import { changePublication, exitSlots, publications, withPublishers, type Exits } from "./exits";
 import { dayLabel, WhenStep } from "./when-step";
 
 const channel = (id: string, currentSubscribersCount = 1000) => ({ id, title: `Channel ${id}`, currentSubscribersCount }) as TelegramChannel;
@@ -61,8 +61,11 @@ function When({ repeatable = true, seen }: { repeatable?: boolean; seen: (exits:
     publisherIds: [], date: "2030-01-10", time: "18:00", post: emptyCrossPromotionPost(), additionalPublisherPosts: [],
     publisherSettings: { formatIds: {}, times: {} },
   }, ["a", "b"]));
-  return <WhenStep exits={exits} onChange={(next) => { seen(next); setExits(next); }} channels={channels} products={products}
-    timezone="UTC" repeatable={repeatable} suggestTime={false} onSuggest={setExits} onTimeChosen={() => {}} />;
+  /** Puts a post into the last publication, as its own row would. */
+  const write = () => setExits(changePublication(exits, publications(exits).at(-1)!.id, { post: { ...emptyCrossPromotionPost(), text: "Entered" } }));
+  return <><WhenStep exits={exits} onChange={(next) => { seen(next); setExits(next); }} channels={channels} products={products}
+    timezone="UTC" repeatable={repeatable} suggestTime={false} onSuggest={setExits} onTimeChosen={() => {}} />
+    <button type="button" onClick={write}>Write a post</button><output>{publications(exits).map(({ post }) => post.text).join()}</output></>;
 }
 
 function renderWhen(repeatable = true, locale: "en" | "ru" = "en", early: "AVAILABLE" | "OCCUPIED" = "OCCUPIED") {
@@ -124,7 +127,7 @@ it("speaks Russian: the zone in words, short days and the seeded format", async 
 
 it("shows the avatar of every channel in the per-channel settings", async () => {
   const user = userEvent.setup();
-  renderWhen();
+  renderWhen(false);
   await user.click(screen.getByText("Different per channel"));
   const headers = screen.getAllByText(/^Channel [ab]$/).map((title) => title.closest("header")).filter(Boolean);
   expect(headers).toHaveLength(2);
@@ -172,4 +175,33 @@ it("asks each channel about its own day", async () => {
   </QueryClientProvider></I18nProvider>);
   expect(await screen.findByRole("button", { name: /^10:00/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: /^12:00/ })).toBeEnabled();
+});
+
+it("asks for the channels first instead of saying that they have no slots and no common format", () => {
+  const exits: Exits = { publisherIds: [], date: "2030-01-14", time: "18:00", post: emptyCrossPromotionPost(), additionalPublisherPosts: [], publisherSettings: { formatIds: {}, times: {} } };
+  render(<I18nProvider initialLocale="en" preloadedCatalogs={{}}><QueryClientProvider client={new QueryClient()}>
+    <WhenStep exits={exits} onChange={() => {}} channels={channels} products={products} timezone="UTC" repeatable suggestTime={false} onSuggest={() => {}} onTimeChosen={() => {}} />
+  </QueryClientProvider></I18nProvider>);
+  expect(screen.getByRole("status")).toHaveTextContent("Choose the channels first");
+  expect(screen.queryByText(/No free slots|share no format/)).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Format" })).toBeNull();
+});
+
+it("asks before a tapped day takes away what was entered for it, and takes an untouched day off at once", async () => {
+  const user = userEvent.setup(), last = renderWhen(), chip = (name: string) => screen.getByRole("button", { name });
+  await user.click(chip("Fri 11"));
+  await user.click(chip("Sat 12"));
+  await user.click(chip("Fri 11"));
+  expect(chip("Fri 11")).toHaveAttribute("aria-pressed", "false");
+  await user.click(chip("Write a post"));
+  await user.dblClick(chip("Sat 12"));
+  // However many taps, the question stays and only its own button erases.
+  expect(chip("Sat 12")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("Take the day off: Sat 12?")).toBeVisible();
+  await user.click(chip("Keep"));
+  expect(screen.queryByText(/Take the day off/)).toBeNull();
+  expect(screen.getByText(",Entered")).toBeVisible();
+  await user.click(chip("Sat 12"));
+  await user.click(chip("Take off"));
+  expect(publications(last()).map(({ date }) => date)).toEqual(["2030-01-10"]);
 });

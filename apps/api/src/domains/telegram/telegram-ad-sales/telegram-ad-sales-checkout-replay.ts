@@ -118,6 +118,13 @@ export function assertCheckoutReplayMatches(
             (requested.topDurationMinutes == null ||
               saved.topDurationMinutesSnapshot ===
                 requested.topDurationMinutes) &&
+            // Without a format of the channel the sale itself names the feed.
+            (requested.telegramAdProductId ||
+              (Boolean(saved.isPermanentSnapshot) ===
+                (requested.isPermanent === true) &&
+                (requested.isPermanent === true ||
+                  (saved.feedDurationHoursSnapshot ?? null) ===
+                    (requested.feedDurationHours ?? null)))) &&
             (saved.telegramChannelNetworkId ?? null) ===
               (requested.telegramChannelNetworkId ?? null),
         );

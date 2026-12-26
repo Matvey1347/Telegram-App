@@ -195,6 +195,11 @@ integration('A failed post waiting for its retry keeps its slot', () => {
           scheduledAt: scheduledAt.toISOString(),
           publicationSlotId: slotId,
         }),
+      place: async (post: { id: string; updatedAt: Date }) =>
+        publication.scheduleManagedPost(userId, channelId, post.id, {
+          scheduledAt: scheduledAt.toISOString(),
+          reviewedDraftUpdatedAt: post.updatedAt.toISOString(),
+        }),
       dispatcher: new TelegramManagedPostDeliveryDispatcherService(
         db as never,
         publication,
@@ -269,6 +274,22 @@ integration('A failed post waiting for its retry keeps its slot', () => {
         expect(await status(other.id)).toBe(expected);
       },
     );
+
+    it('refuses a draft placed from its preview without a slot until the retry is gone', async () => {
+      const failed = await create('waiting', waiting);
+      const draft = await create('draft');
+      const { place } = services(sourceType);
+
+      await expect(place(draft)).rejects.toThrow('already used');
+      expect(await status(draft.id)).toBe('DRAFT');
+
+      await db.telegramManagedPost.update({
+        where: { id: failed.id },
+        data: { deliveryNextAttemptAt: null },
+      });
+      await place(draft);
+      expect(await status(draft.id)).toBe('SCHEDULED');
+    });
 
     it('lets the waiting post itself be scheduled again', async () => {
       const failed = await create('waiting', waiting);
