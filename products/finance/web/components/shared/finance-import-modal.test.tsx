@@ -233,17 +233,21 @@ describe("FinanceImportModal", () => {
     );
   });
 
-  it("explains category preference conflicts in the user's language", async () => {
+  it.each([
+    ["en", "Start import", /unambiguous match for default categories and merchant mappings/i],
+    ["uk", "Почати імпорт", /категорій за замовчуванням і прив'язок продавців/i],
+    ["ru", "Начать импорт", /категорий по умолчанию и привязок продавцов/i],
+  ] as const)("explains category preference conflicts in %s", async (locale, submit, message) => {
     portability.importData.mockRejectedValue(Object.assign(new Error("unmatched categories"), {
       code: "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED",
     }));
-    const { container } = renderModal("ru");
+    const { container } = renderModal(locale);
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [importFile()] } });
     await screen.findByText("finance.json");
     fireEvent.click(screen.getByRole("checkbox"));
-    fireEvent.click(screen.getByRole("button", { name: "Начать импорт" }));
-    expect(await screen.findByText(/категорий по умолчанию и привязок продавцов/i)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: submit }));
+    expect(await screen.findByText(message)).toBeVisible();
   });
 
   it.each(["ADD", "REPLACE", "READ_ONLY"])(
