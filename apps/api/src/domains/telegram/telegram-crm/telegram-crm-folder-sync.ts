@@ -6,6 +6,7 @@ import type {
   TelegramCrmMtprotoDialogFolder,
 } from '../../../telegram/shared/mtproto/telegram-crm-mtproto.types';
 import { telegramFolderTagDefinition } from './telegram-crm-system-tags.service';
+import { syncLeadsFolderStatus } from './telegram-crm-folder-leads-sync';
 
 export const crmFolderSelect = {
   id: true,
@@ -42,9 +43,12 @@ export async function syncCrmDialogFolders(
   });
   const muteSnapshots = input.dialogs.flatMap((dialog) => {
     const id = conversationIdByUserId.get(dialog.peer.telegramUserId);
-    return id && dialog.muteUntil !== undefined ? [{ id, until: dialog.muteUntil }] : [];
+    return id && dialog.muteUntil !== undefined
+      ? [{ id, until: dialog.muteUntil }]
+      : [];
   });
-  if (input.folders === undefined && !snapshots.length && !muteSnapshots.length) return;
+  if (input.folders === undefined && !snapshots.length && !muteSnapshots.length)
+    return;
   await acquirePostgresTransactionLock(
     tx,
     `crm-folders:${input.workspaceId}:${input.accountId}`,
@@ -69,6 +73,9 @@ export async function syncCrmDialogFolders(
     where: scope,
     select: crmFolderSelect,
   });
+  const hadLeadsFolder = folders.some(
+    (folder) => folder.isActive && folder.name.trim() === 'Заливы',
+  );
   if (input.folders !== undefined) {
     const definitions = [
       ...new Map(input.folders.map((folder) => [folder.id, folder])).values(),
@@ -169,6 +176,15 @@ export async function syncCrmDialogFolders(
   const byNative = new Map(
     folders.map((folder) => [folder.telegramFolderId, folder.id]),
   );
+  const leadsFolderIds = folders
+    .filter((folder) => folder.isActive && folder.name.trim() === 'Заливы')
+    .map((folder) => folder.id);
+  if (hadLeadsFolder && !leadsFolderIds.length) {
+    await tx.telegramCrmConversation.updateMany({
+      where: { ...scope, leadsFolderProcessed: true },
+      data: { leadsFolderProcessed: false },
+    });
+  }
   // Incomplete metadata cannot justify deleting a previously known membership.
   const valid = snapshots.filter((snapshot) =>
     snapshot.folderIds.every((id) => byNative.has(id)),
@@ -188,6 +204,15 @@ export async function syncCrmDialogFolders(
       folderId: byNative.get(id)!,
     })),
   );
+  if (leadsFolderIds.length) {
+    await syncLeadsFolderStatus(
+      tx,
+      scope,
+      valid.map((row) => row.conversationId),
+      leadsFolderIds,
+      desired,
+    );
+  }
   const key = (row: { conversationId: string; folderId: string }) =>
     `${row.conversationId}:${row.folderId}`;
   const desiredKeys = new Set(desired.map(key)),
