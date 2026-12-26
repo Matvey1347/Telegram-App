@@ -1,12 +1,14 @@
 import "@/components/ui/v2/dialog-test";
 import type { ComponentProps } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
+import { useAdSaleModalController } from "../../ad-sale-modal-controller";
+import { normalizeAdSaleModalDraft, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
 
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn() }));
@@ -88,6 +90,34 @@ it.each(["v2", "classic"] as const)("the %s window lists a saved draft alone, ho
   await filled(false);
   fireEvent.click(await screen.findByRole("button", { name: /saved drafts/i }));
   expect(await screen.findAllByRole("button", { name: /Continue draft/ })).toHaveLength(1);
+});
+
+it("takes nothing the window fills in for an answer when the list is opened before that is on the screen", async () => {
+  const client = new QueryClient(), none = async () => ({ items: [] }) as never;
+  const props = { open: true, onClose: vi.fn(), accounts, channels: [], networks: [], productsByChannelId: { "channel-1": [product] } as never, defaultCurrency: "UAH", workspaceTimezone: "UTC",
+    initialChannelId: "channel-1", onLoadPublishedPosts: none, onRequestQuotePreview: none, onSearchAdvertisers: none, onSubmit: none };
+  const { result } = renderHook(() => useAdSaleModalController(props, { clientByName: true }), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  // The members have come, and «Saved drafts» is pressed before the next render: on a slow machine that is a visible while.
+  act(() => { result.current.fillSeller("member-1"); result.current.showDraftPicker(); });
+  expect(result.current.assignedMemberId).toBe("member-1");
+  expect(drafts()).toEqual([]);
+  // The same for the window's rule that leaves the seller of an opened draft to the default.
+  const [{ payload }] = saved as { payload: AdSaleModalDraft }[];
+  act(() => result.current.restoreDraft({ ...normalizeAdSaleModalDraft(payload)!, sellerChosen: true }));
+  act(() => { result.current.dropSellerChoice(); result.current.showDraftPicker(); });
+  expect(drafts()).toEqual([]);
+});
+
+it.each(["v2", "classic"] as const)("the %s window leaves no draft when the formats of its channel come after it has opened", async design => {
+  let come!: () => void;
+  api.listProductsByChannels.mockReturnValue(new Promise(resolve => { come = () => resolve({ "channel-1": [product, { ...product, id: "a-48", name: "1/48" }] }); }));
+  sale(design, { initialChannelId: "channel-1", productsByChannelId: {}, savedDrafts: saved });
+  await filled(false);
+  await act(async () => { come(); });
+  await filled(true);
+  expect(drafts()).toEqual([]);
+  await press(/saved drafts/i);
+  await waitFor(() => expect(rows()).toHaveLength(1));
 });
 
 it.each(["v2", "classic"] as const)("the %s window keeps the draft from the first answer on", async design => {

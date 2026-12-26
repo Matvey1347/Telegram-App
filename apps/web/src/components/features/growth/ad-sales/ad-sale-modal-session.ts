@@ -128,17 +128,21 @@ export function useAdSaleModalSession(
     Record<string, boolean>
   >({});
   const accountManuallySelectedRef = useRef(false);
-  const initialDraftRef = useRef<AdSaleModalDraft | null>(null);
-  /** The first seller of the form is the current member, put there by the window; null when the form came with one. */
-  const defaultSellerRef = useRef<string | null>(undefined);
+  /**
+   * The form as the window opened it, and the seller the window put there itself; both decide what counts as an answer.
+   * They are state, not refs: a ref runs ahead of the form on the screen, and a press in between takes the
+   * window's own change for an answer and leaves a draft that nobody made (#9895).
+   */
+  const [openedDraft, setOpenedDraft] = useState<AdSaleModalDraft | null>(null);
+  const [defaultSeller, setDefaultSeller] = useState("");
   /** The window's own choice of the current member. A choice by hand goes to the state directly. */
   const fillSeller = useCallback((id: string) => {
-    defaultSellerRef.current ??= id || null;
+    setDefaultSeller((current) => current || id);
     setAssignedMemberId(id);
   }, []);
   /** The window's own rule leaves the seller to the default again; an opened draft is not changed by that. */
   const dropSellerChoice = useCallback(() => {
-    if (initialDraftRef.current) initialDraftRef.current = { ...initialDraftRef.current, sellerChosen: false };
+    setOpenedDraft((opened) => opened && { ...opened, sellerChosen: false });
     setSellerChosen(false);
   }, []);
   const createInitialDraft = useCallback((): AdSaleModalDraft => {
@@ -226,9 +230,9 @@ export function useAdSaleModalSession(
       // Nor does it say whether its seller was chosen; the classic window never does.
       const opened = { ...draft, paymentDate: paymentDay, paymentTime: paymentHour,
         priceTyped: networkPricing.restoreTotal(draft), sellerChosen: trackSellerChoice ? draft.sellerChosen ?? true : undefined };
-      initialDraftRef.current = storedDraft ? null : opened;
+      setOpenedDraft(storedDraft ? null : opened);
       setSavedDraftId(draft.savedDraftId);
-      defaultSellerRef.current = draft.assignedMemberId ? null : undefined;
+      setDefaultSeller("");
       setCheckoutKey(draft.checkoutKey);
       setLeads(draft.leads ?? false);
       setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
@@ -337,12 +341,11 @@ export function useAdSaleModalSession(
     normalize: normalizeAdSaleModalDraft,
     onRestore: restoreDraft,
     isMeaningful: (draft) => {
-      const opened = initialDraftRef.current;
       // The seller and the account that the window filled in are not answers, so they alone make no draft.
-      return hasMeaningfulAdSaleDraft(draft, opened && {
-        ...opened,
-        assignedMemberId: opened.assignedMemberId || defaultSellerRef.current || "",
-        accountId: accountManuallySelectedRef.current ? opened.accountId : draft.accountId,
+      return hasMeaningfulAdSaleDraft(draft, openedDraft && {
+        ...openedDraft,
+        assignedMemberId: openedDraft.assignedMemberId || defaultSeller,
+        accountId: accountManuallySelectedRef.current ? openedDraft.accountId : draft.accountId,
       });
     },
     previewFor: (draft) => ({
@@ -447,7 +450,7 @@ export function useAdSaleModalSession(
       }
       if (onScreen === "unlinked") {
         // What is on the screen is no longer on the server: it is a draft of its own, kept here whatever it holds.
-        initialDraftRef.current = null;
+        setOpenedDraft(null);
         setSavedDraftId(undefined);
       }
     },
