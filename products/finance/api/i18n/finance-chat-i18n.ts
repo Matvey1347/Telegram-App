@@ -66,9 +66,9 @@ const en = {
   startTransfer: '↔️ Start transfer',
   manageAccounts: 'Manage accounts',
   aiGate:
-    'AI input requires paid access. Free quick input still works: “250 coffee” or “+3000 salary”.',
-  receiptGate: 'Receipt recognition requires paid access.',
-  unlockPro: '✨ View access',
+    'AI input is available with Plus. Free quick input still works: “250 coffee” or “+3000 salary”.',
+  receiptGate: 'Receipt recognition is available with Plus.',
+  unlockPro: '✨ View Plus',
   proActive: 'Finance paid access is active. Thank you!',
   paymentInvalid: 'This Finance subscription offer is no longer valid.',
   proposalExpired:
@@ -275,9 +275,9 @@ const uk = {
   startTransfer: '↔️ Почати переказ',
   manageAccounts: 'Керувати рахунками',
   aiGate:
-    'AI-ввід потребує платного доступу. Безкоштовний швидкий ввід: «250 кава» або «+3000 зарплата».',
-  receiptGate: 'Розпізнавання чеків потребує платного доступу.',
-  unlockPro: '✨ Переглянути доступ',
+    'AI-ввід доступний із Plus. Безкоштовний швидкий ввід: «250 кава» або «+3000 зарплата».',
+  receiptGate: 'Розпізнавання чеків доступне з Plus.',
+  unlockPro: '✨ Переглянути Plus',
   proActive: 'Платний доступ Finance активний. Дякуємо!',
   paymentInvalid: 'Ця пропозиція підписки Finance більше не дійсна.',
   proposalExpired:
@@ -482,9 +482,9 @@ const ru = {
   startTransfer: '↔️ Начать перевод',
   manageAccounts: 'Управлять счетами',
   aiGate:
-    'AI-ввод требует платного доступа. Бесплатный быстрый ввод: «250 кофе» или «+3000 зарплата».',
-  receiptGate: 'Распознавание чеков требует платного доступа.',
-  unlockPro: '✨ Посмотреть доступ',
+    'AI-ввод доступен с Plus. Бесплатный быстрый ввод: «250 кофе» или «+3000 зарплата».',
+  receiptGate: 'Распознавание чеков доступно с Plus.',
+  unlockPro: '✨ Посмотреть Plus',
   proActive: 'Платный доступ Finance активен. Спасибо!',
   paymentInvalid: 'Это предложение подписки Finance больше недействительно.',
   proposalExpired:

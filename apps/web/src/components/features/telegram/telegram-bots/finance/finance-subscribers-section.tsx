@@ -194,6 +194,8 @@ export function UserSupportModal({
 }) {
   const { say } = useBotFinanceText();
   const client = useQueryClient();
+  const lifetimeGift = user?.lifetimeGift;
+  const [giftConflict, setGiftConflict] = useState(false);
   const [planId, setPlanId] = useState("");
   const [duration, setDuration] = useState("30");
   const [locale, setLocale] = useState(user?.profile?.locale ?? "en");
@@ -231,6 +233,13 @@ export function UserSupportModal({
       await refresh();
       onClose();
     },
+    onError: (error) => {
+      const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code;
+      if (code === "LIFETIME_GIFT_EXISTS") {
+        setGiftConflict(true);
+        void refresh();
+      }
+    },
   });
   const repair = useMutation({
     mutationFn: ({ resetOnboarding }: { resetOnboarding: boolean }) => {
@@ -261,7 +270,7 @@ export function UserSupportModal({
           <Button variant="secondary" onClick={onClose}>
             {say("botFinance.close")}
           </Button>
-          <Button loading={grant.isPending} disabled={!planId} onClick={() => grant.mutate()}>
+          <Button loading={grant.isPending} disabled={!planId || Boolean(lifetimeGift) || giftConflict} onClick={() => grant.mutate()}>
             {say("botFinance.giftAccess")}
           </Button>
           {user?.profile ? (
@@ -286,6 +295,7 @@ export function UserSupportModal({
     >
       <div className="space-y-5">
         <section>
+          {lifetimeGift && <p className="mb-3 text-sm">{say("botFinance.lifetimeGift", { plan: lifetimeGift.plan?.name ?? say("botFinance.subscription") })}</p>}
           <div className="mb-2 flex items-center gap-2">
             <Gift size={17} className="text-sky-300" />
             <h3 className="font-medium">{say("botFinance.giftTitle")}</h3>
@@ -320,7 +330,7 @@ export function UserSupportModal({
           </div>
           {grant.isError ? (
             <p className="mt-2 text-sm text-rose-300">
-              {say("botFinance.grantFailed")}
+              {say(giftConflict ? "botFinance.lifetimeGiftConflict" : "botFinance.grantFailed")}
             </p>
           ) : null}
         </section>
