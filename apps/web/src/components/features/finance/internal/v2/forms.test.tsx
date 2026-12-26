@@ -159,9 +159,10 @@ it("accepts a decimal amount beginning with the separator", () => {
   expect(screen.getByRole("textbox", { name: "Received" })).toHaveValue("0.5");
 });
 
-it("keeps a leading decimal comma and shows the automatic receipt in Russian", () => {
+it("submits a leading decimal comma and the automatic receipt in Russian", async () => {
+  const submit = vi.fn();
   renderPlain(<I18nProvider initialLocale="ru" preloadedCatalogs={{ common: ruCommon }}>
-    <RecordTransfer open accounts={accounts} onSubmit={vi.fn()} onClose={vi.fn()} />
+    <RecordTransfer open accounts={accounts} onSubmit={submit} onClose={vi.fn()} />
   </I18nProvider>);
   const [sent, received] = screen.getAllByRole("textbox", { name: /Сумма|Сколько пришло/ });
   expect(sent).toHaveAttribute("inputmode", "decimal");
@@ -170,6 +171,8 @@ it("keeps a leading decimal comma and shows the automatic receipt in Russian", (
   fireEvent.change(sent, { target: { value: ",5" } });
   expect(sent).toHaveValue(",5");
   expect(received).toHaveValue("0,5");
+  fireEvent.click(screen.getByRole("button", { name: "Перевести" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ fromAmount: 0.5, toAmount: 0.5 })));
 });
 
 it("names the currency of both sums of a transfer", () => {
