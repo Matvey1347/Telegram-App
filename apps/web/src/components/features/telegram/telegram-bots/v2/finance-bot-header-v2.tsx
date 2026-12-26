@@ -1,9 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
+import { SectionTabs } from "@/components/layout/v2/section-tabs";
 import Link from "@/components/navigation/link";
-import { PageHeader, SegmentedControl } from "@/components/ui/v2/primitives";
+import { PageHeader } from "@/components/ui/v2/primitives";
 import { BotRuntimeAvatar } from "../bot-runtime-avatar";
 import { financeBotAdminHref, financeBotSections, type FinanceBotSection } from "../finance/finance-bot-admin-routes";
 import { groshlyAvatarUrl } from "./bot-presentation";
@@ -15,7 +15,6 @@ export function FinanceBotHeaderV2({ botId, environment, section }: {
   environment: "LOCAL" | "PRODUCTION";
   section: FinanceBotSection;
 }) {
-  const router = useRouter();
   const say = useBotText();
   return (
     <div className="mb-5 space-y-3">
@@ -28,12 +27,14 @@ export function FinanceBotHeaderV2({ botId, environment, section }: {
           <PageHeader title="Groshly" subtitle={say(environment === "LOCAL" ? "botPanel.local" : "botPanel.production")} />
         </div>
       </div>
-      <SegmentedControl
-        tabs
-        ariaLabel={say("botPanel.sections")}
-        value={section}
-        onChange={(next) => router.push(financeBotAdminHref(botId, next, environment))}
-        options={financeBotSections.map((id) => ({ value: id, label: say(`botPanel.${id}`) }))}
+      <SectionTabs
+        label={say("botPanel.sections")}
+        tabs={financeBotSections.map((id) => ({
+          id,
+          label: say(`botPanel.${id}`),
+          active: id === section,
+          href: financeBotAdminHref(botId, id, environment),
+        }))}
       />
     </div>
   );
