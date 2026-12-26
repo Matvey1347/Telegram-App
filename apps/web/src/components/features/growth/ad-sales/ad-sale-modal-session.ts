@@ -14,6 +14,7 @@ import type {
 import type { Account } from "@/lib/api";
 import type { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
+import { advertiserContact as advertiserContactOf, canonicalTelegramUsername } from "../crm/crm-client-field";
 import type { AdSaleLeadPricing } from "./ad-sale-lead-fields";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
 import { inheritedPlacementTime } from "./ad-sale-placement-time";
@@ -161,7 +162,6 @@ export function useAdSaleModalSession(
         "",
       selectedAdvertiserId: initialAdvertiser?.id ?? null,
       assignedMemberId: "",
-      ...(trackSellerChoice ? { sellerChosen: false } : {}),
       saleOrigin: "DIRECT",
       financeSkipped: false,
       accountId: defaultAdSaleAccountId(accounts, ""),
@@ -186,6 +186,11 @@ export function useAdSaleModalSession(
           )
         : "",
       priceTyped: false,
+      ...(trackSellerChoice ? { sellerChosen: false } : {}),
+      // The step window fills in the client it is opened with by itself, see `useClientSearch`: that is no answer.
+      ...(trackSellerChoice && initialAdvertiser ? { advertiserContact: advertiserContactOf(initialAdvertiser),
+        advertiserTelegram: canonicalTelegramUsername(initialAdvertiser.telegramUsername ?? ""),
+        saleOrigin: initialAdvertiser.totalSalesCount > 0 ? "REPEAT" as const : "DIRECT" as const } : {}),
     };
   }, [
     accounts,
@@ -214,8 +219,9 @@ export function useAdSaleModalSession(
       const paymentDay = draft.paymentDate ?? channelLocalDateKey(now, workspaceTimezone);
       const paymentHour = draft.paymentTime ?? channelLocalTime(now, workspaceTimezone);
       // Nor does it say whether its seller was chosen; the classic window never does.
-      initialDraftRef.current = storedDraft ? null : { ...draft, paymentDate: paymentDay, paymentTime: paymentHour,
-        sellerChosen: trackSellerChoice ? draft.sellerChosen ?? true : undefined };
+      const opened = { ...draft, paymentDate: paymentDay, paymentTime: paymentHour,
+        priceTyped: networkPricing.restoreTotal(draft), sellerChosen: trackSellerChoice ? draft.sellerChosen ?? true : undefined };
+      initialDraftRef.current = storedDraft ? null : opened;
       setSavedDraftId(draft.savedDraftId);
       defaultSellerRef.current = draft.assignedMemberId ? null : undefined;
       setCheckoutKey(draft.checkoutKey);
@@ -253,7 +259,6 @@ export function useAdSaleModalSession(
       setDayChosen(draft.dayChosen ?? true);
       setPostMode(draft.postMode);
       setPlacements(draft.placements);
-      networkPricing.restoreTotal(draft);
       networkPricing.setMode(draft.networkPricingMode);
       setSubmissionError("");
       setPublishedPostsByPlacement({});

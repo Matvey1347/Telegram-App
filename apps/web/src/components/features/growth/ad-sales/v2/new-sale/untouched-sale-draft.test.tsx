@@ -66,6 +66,7 @@ beforeEach(() => {
 
 const openings: [string, Partial<Props>][] = [
   ["empty", {}], ["on a pressed slot", slot], ["on a channel without a time", { initialChannelId: "channel-1" }],
+  ["for a repeat client", { initialAdvertiser: { id: "older", displayName: "Older", telegramUsername: "@Older", totalSalesCount: 2 } as never }],
   ["for a client", { initialAdvertiser: { id: "older", displayName: "Older", telegramUsername: "@older" } as never }],
 ];
 it.each((["v2", "classic"] as const).flatMap(design => openings.map(([name, props]) => [design, name, props] as const)))(

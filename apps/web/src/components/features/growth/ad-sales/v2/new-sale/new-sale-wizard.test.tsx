@@ -550,10 +550,10 @@ const savedPlacement = (channelId: string, productId: string, text?: string) => 
   product: Object.values(products).flat().find(item => item.id === productId) as never, managedPostDraft: text ? { title: text, text, imageUrls: [], buttonRows: [] } : null });
 const savedSale = (payload: object) => [{ id: "draft-1", title: "Unfinished", createdAt: "2026-06-14T10:00:00Z", updatedAt: "2026-06-14T10:00:00Z", payload: {
   advertiserContact: "@newclient", advertiserTelegram: "@newclient", accountId: "account-1", channelSelectionMode: "channels", placementDates: ["2026-06-16"], placementDateRange: { from: "2026-06-16", to: "2026-06-16" }, ...payload } }] as never;
-const openSaved = async () => {
+const openSaved = async (name: string | RegExp = /Continue draft/) => {
   fireEvent.click(await screen.findByRole("button", { name: /Saved drafts/ }));
   // One row: a window that nobody answered leaves no draft of its own next to the saved one (#9895).
-  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  fireEvent.click(await screen.findByRole("button", { name }));
   await question("When and for how long?");
 };
 const toPost = async (amount = "400") => {
@@ -1314,7 +1314,7 @@ const ownPost = (text: string) => ({ title: text, text, imageUrls: [], buttonRow
 it.each<[string, object, Partial<SalePlacementDraft>, string | null]>([
   ["with its post", { postMode: "shared" }, { managedPostDraft: ownPost("Own post") }, "Own post"],
   ["with the post kept aside", { postMode: "individual" }, { writtenPost: { draft: ownPost("Aside post"), separate: true } }, "Aside post"],
-  ["with a link for its post", { postMode: "shared" }, { managedPostDraft: ownPost("Join {invite_link}"), inviteLinkUrl: "https://t.me/+client" }, "https://t.me/+client"],
+  ["with a link for its post", { postMode: "shared" }, { managedPostDraft: ownPost("Join {{invite_link}}"), inviteLinkUrl: "https://t.me/+client" }, "https://t.me/+client"],
   ["left without a post", { postMode: "none" }, { managedPostDraft: ownPost("Own post") }, null],
 ])("opens an older saved draft %s, and makes no copy of it until something is answered", async (_name, form, placement, text) => {
   renderSale({ savedDrafts: savedSale({ selectedChannelIds: ["channel-1"], networkPricingMode: "total", networkTotalPrice: "100", ...form,
@@ -1347,7 +1347,7 @@ it("does not put the post one sale waits for into the draft of another", async (
   await question("Where is the post?");
   const come = await askBot();
   await next("Back"); await next("Back"); await next("Back"); await next("Back");
-  await openSaved();
+  await openSaved("Continue draft @newclient");
   await come();
   await toPost("100"); await next(); await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());

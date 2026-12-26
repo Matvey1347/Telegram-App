@@ -127,7 +127,7 @@ function answers(draft: AdSaleModalDraft) {
     ...draft,
     savedDraftId: null,
     ...(dayOpen ? { placementDates: null, placementDateRange: null } : {}),
-    ...(oneTotal && draft.priceTyped === false ? { networkTotalPrice: null } : {}),
+    ...(draft.priceTyped === false ? { networkTotalPrice: null } : {}),
     placements: draft.placements.map((item) => ({
       ...item,
       expectedViews: null, targetCpm: null, recommendedPrice: null, minimumPrice: null, quotedCurrency: null,
