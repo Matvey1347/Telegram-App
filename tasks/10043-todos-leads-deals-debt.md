@@ -3,7 +3,7 @@ id: 10043
 title: "Список дел: неоплаченная сделка «за заявки» и её остаток попадают в долги (повтор задачи 9847)"
 project: nexeloq
 stage: 2
-status: queued
+status: in_progress
 order: 6
 depends: []
 links:
