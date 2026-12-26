@@ -255,6 +255,7 @@ export function InternalFinanceOverview({ saleWindow }: InternalFinanceOverviewP
         saving={saving}
         categoryType={categoryType}
         currencies={settings.data?.supportedCurrencies ?? ["USD"]}
+        accountsReady={allAccounts.isSuccess && !allAccounts.isFetching}
         accounts={allAccounts.data ?? accounts.data?.items ?? []}
         categories={categories}
         members={transactionMembers.data ?? []}

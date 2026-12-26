@@ -49,7 +49,8 @@ function carry(to: MoneyKind, left: MoneyValues, from: { kind: MoneyKind; values
 }
 
 /** "Finance" of the "＋" menu: expense, income and transfer in one window, starting with an expense. */
-export function RecordMoney({ onSubmit, editor, ...props }: Omit<TransactionModalProps, "onSubmit" | "title" | "initial" | "initialType"> & {
+export function RecordMoney({ onSubmit, editor, accountsReady = true, ...props }: Omit<TransactionModalProps, "onSubmit" | "title" | "initial" | "initialType"> & {
+  accountsReady?: boolean;
   editor?: Extract<FinanceEditor, { kind: "transaction" | "transfer" }>;
   onSubmit: (kind: "transaction" | "transfer", value: InternalTransactionValues | TransferFormValues) => void | Promise<boolean>;
 }) {
@@ -60,13 +61,15 @@ export function RecordMoney({ onSubmit, editor, ...props }: Omit<TransactionModa
   if (session.picker) return session.picker;
   const { state, switchTab, update, close, clear } = session;
   const { kind, values } = state;
-  const tab = { values, update, standalone: !!editor,
+  const restored = session.restored && !editor?.item;
+  const accounts = restored ? props.accounts.filter(account => account.isActive) : props.accounts;
+  const tab = { values, update, activeDraft: session.activeDraft, restored, accountsReady, standalone: !!editor,
     leave: (next: MoneyKind, left: MoneyValues) => switchTab({ kind: next, values: carry(next, left, state) }) };
   const submit = async (...args: Parameters<typeof onSubmit>) => {
     if (await onSubmit(...args)) clear();
   };
   return <>{kind === "transfer"
-    ? <RecordTransfer {...props} initial={transfer} onClose={close} tab={tab} onSubmit={value => submit("transfer", value)} />
-    : <RecordTransaction {...props} initial={transaction} onClose={close} initialType={kind} tab={tab} onSubmit={value => submit("transaction", value)} />}
+    ? <RecordTransfer {...props} accounts={accounts} initial={transfer} onClose={close} tab={tab} onSubmit={value => submit("transfer", value)} />
+    : <RecordTransaction {...props} accounts={accounts} initial={transaction} onClose={close} initialType={kind} tab={tab} onSubmit={value => submit("transaction", value)} />}
     {session.exit}</>;
 }

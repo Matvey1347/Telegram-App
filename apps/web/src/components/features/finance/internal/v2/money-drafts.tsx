@@ -28,12 +28,13 @@ export function useMoneyDrafts(scope: string, start: MoneyKind, onClose: () => v
   // Only the seed changes on restore/tab navigation. Feeding live values back as defaults resets react-hook-form.
   const [state, setState] = useState(seed);
   const [current, update] = useState<Session | null>(null);
+  const [restored, setRestored] = useState(false);
   const [asking, ask] = useState(false);
   const drafts = useWorkspaceModalDrafts<Session | null>({
     namespace: "finance:record:" + scope, workspaceId: selectedWorkspaceDraftScope(), schemaVersion: 1,
     open: true, enabled: true, value: current, createInitialValue: () => null, normalize,
     isMeaningful: value => value !== null,
-    onRestore: value => { setState(value ?? seed()); update(value); ask(false); },
+    onRestore: value => { setRestored(!!value); setState(value ?? seed()); update(value); ask(false); },
     previewFor: value => {
       if (!value) return;
       const { transaction, transfer } = value.values;
@@ -53,6 +54,6 @@ export function useMoneyDrafts(scope: string, start: MoneyKind, onClose: () => v
     setState(next);
     if (current) update(next);
   };
-  return { state, switchTab, update, picker, exit, clear: drafts.clearCurrentDraft,
+  return { state, activeDraft: !!current, restored, switchTab, update, picker, exit, clear: drafts.clearCurrentDraft,
     close: () => { if (!saving) { if (current) ask(true); else onClose(); } } };
 }

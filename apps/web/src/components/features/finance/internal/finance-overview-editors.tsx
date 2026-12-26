@@ -55,6 +55,7 @@ export function FinanceOverviewEditors({
   categoryType,
   currencies,
   accounts,
+  accountsReady,
   categories,
   members,
   onClose,
@@ -67,6 +68,7 @@ export function FinanceOverviewEditors({
   categoryType: TransactionType;
   currencies: string[];
   accounts: Account[];
+  accountsReady?: boolean;
   categories?: TransactionCategory[];
   members: WorkspaceMemberSelectOption[];
   onClose: () => void;
@@ -77,7 +79,7 @@ export function FinanceOverviewEditors({
   if (!editor) return null;
   if (editor.kind === "money" || (v2 && (editor.kind === "transfer" || (editor.kind === "transaction" && !editor.item?.adSalePayment)))) {
     const target = editor.kind === "money" ? undefined : editor;
-    return <RecordMoney open editor={target} accounts={accounts} categories={categories} members={members} saving={saving}
+    return <RecordMoney open editor={target} accountsReady={accountsReady} accounts={accounts} categories={categories} members={members} saving={saving}
       onClose={onClose} onSubmit={(kind, value) => onSubmit(target ?? { kind }, value)} />;
   }
 

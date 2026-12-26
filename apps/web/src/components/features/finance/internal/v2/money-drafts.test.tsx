@@ -76,3 +76,72 @@ it("resumes on the last tab after carrying the expense across", () => {
   fireEvent.click(screen.getByRole("button", { name: /Continue draft/ }));
   expect(screen.getByRole("spinbutton", { name: "Received" })).toHaveValue(12);
 });
+
+const food = { id: "food", type: "expense" as const, name: "Food", isSystem: false };
+const other = { ...food, id: "other", name: "Other" };
+const button = (name: string) => screen.getByRole("button", { name });
+function restore(kind: "Expense" | "Transfer") {
+  const submit = vi.fn();
+  const client = new QueryClient();
+  const form = (list?: Account[], categories?: typeof food[]) => <QueryClientProvider client={client}>
+    <RecordMoney open accounts={list ?? []} accountsReady={!!list} categories={categories}
+      members={[]} onSubmit={submit} onClose={close} />
+  </QueryClientProvider>;
+  const first = render(form(accounts, [food]));
+  if (kind === "Transfer") fireEvent.click(button("Transfer"));
+  fireEvent.change(amount(), { target: { value: "16" } });
+  click("Cancel");
+  click("Save draft");
+  first.unmount();
+  const { rerender } = render(form());
+  fireEvent.click(screen.getByRole("button", { name: /Continue draft/ }));
+  return { submit, load: (list: Account[], categories = [food]) => rerender(form(list, categories)),
+    save: () => act(async () => { fireEvent.click(kind === "Transfer" ?
+      screen.getAllByRole("button", { name: "Transfer" }).at(-1)! : button("Record expense")); }) };
+}
+
+it.each([
+  ["Expense", "From account", 0], ["Transfer", "From account", 0], ["Transfer", "To account", 1],
+] as const)("requires a new %s %s when its account was archived", async (kind, label, index) => {
+  const { submit, load, save } = restore(kind);
+  const replacement = { ...accounts[0], id: "new", name: "New" };
+  load([...accounts.map((a, i) => ({ ...a, isActive: i !== index })), replacement]);
+  expect(button(label)).not.toHaveTextContent(/Bank|Wallet|New/);
+  expect(screen.getByText("Choose an available account")).toBeVisible();
+  await save();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(button(label));
+  fireEvent.click(screen.getByRole("option", { name: /New/ }));
+  await save();
+  expect(submit).toHaveBeenCalledOnce();
+});
+
+it("requires a replacement for a deleted expense category", async () => {
+  const { submit, load, save } = restore("Expense");
+  load(accounts, [other]);
+  expect(button("Other")).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByText("Choose a category")).toBeVisible();
+  await save();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(button("Other"));
+  await save();
+  expect(submit).toHaveBeenCalledWith("transaction", expect.objectContaining({ categoryId: "other" }));
+});
+
+it("keeps the saved account and category until the full lists arrive", async () => {
+  const { submit, load, save } = restore("Expense");
+  await save();
+  expect(submit).not.toHaveBeenCalled();
+  load([...accounts].reverse(), [other, food]);
+  await save();
+  expect(submit).toHaveBeenCalledWith("transaction", expect.objectContaining({ categoryId: "food", accountId: "Bank" }));
+});
+
+it("waits for both transfer accounts and preserves their direction", async () => {
+  const { submit, load, save } = restore("Transfer");
+  await save();
+  expect(submit).not.toHaveBeenCalled();
+  load([...accounts].reverse());
+  await save();
+  expect(submit).toHaveBeenCalledWith("transfer", expect.objectContaining({ fromAccountId: "Bank", toAccountId: "Wallet" }));
+});

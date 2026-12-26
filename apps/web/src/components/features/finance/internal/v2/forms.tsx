@@ -29,6 +29,9 @@ export type MoneyValues = { transaction?: Partial<InternalTransactionValues>; tr
 /** Set when the form is one tab of the "Finance" window: `values` start the form, `leave` takes them to another tab. */
 export type MoneyTab = {
   standalone: boolean;
+  restored: boolean;
+  activeDraft: boolean;
+  accountsReady: boolean;
   update: (value: { kind: MoneyKind; values: MoneyValues }) => void;
   values: MoneyValues; leave: (kind: MoneyKind, values: MoneyValues) => void };
 
@@ -132,7 +135,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   const { initial, accounts, members, onSubmit, saving, onClose } = props;
   const [empty] = useState({});
   const f = useTransactionForm({ ...props, draft: tab?.values.transaction ?? (tab && !initial ? empty : undefined) });
-  const [edited, edit] = useState(false);
+  const [edited, edit] = useState(!!tab?.activeDraft);
   const transaction = useWatch({ control: f.control });
   const update = tab?.update, values = tab?.values;
   const [transactionChosen, setTransactionChosen] = useState(tab?.values.transactionChosen ?? false);
@@ -151,12 +154,17 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   };
   const { choices, start } = useRichestFirst(initial?.account && !accounts.some(a => a.id === initial.accountId) ? [...accounts, initial.account] : accounts);
   const account = choices.find(a => a.id === f.accountId);
-  const firstAccount = initial || f.accountId ? undefined : start[0]?.id;
+  const restored = tab?.restored;
+  const missingAccount = restored && tab.accountsReady && !account;
+  useEffect(() => {
+    if (missingAccount && f.accountId) setValue("accountId", "");
+  }, [missingAccount, f.accountId, setValue]);
+  const firstAccount = initial || restored || f.accountId ? undefined : start[0]?.id;
   // Income starts as ad revenue, an expense as the first own category; never silently as an investment or a salary.
   const purposeOf = (match: (purpose: string) => boolean) => f.availableCategories.find(c => match(transactionCategoryPurpose(c)));
   const starter = (income ? purposeOf(purpose => purpose === "channel-advertising-revenue") : f.availableCategories.find(c => !c.isSystem))
     ?? purposeOf(purpose => purpose !== "investment" && purpose !== "salary") ?? f.availableCategories[0];
-  const firstCategory = initial || f.categoryId ? undefined : starter?.id;
+  const firstCategory = initial || restored || f.categoryId ? undefined : starter?.id;
   // The lists arrive after the window opens; a new record starts with their first items and an empty amount.
   useEffect(() => { if (firstAccount) setValue("accountId", firstAccount); }, [firstAccount, setValue]);
   useEffect(() => { if (firstCategory) setValue("categoryId", firstCategory); }, [firstCategory, setValue]);
@@ -176,13 +184,15 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
       <MoneyInput label={t("moneyForm.amount")} currency={account?.currency}
         {...register("amount", { valueAsNumber: true, required: true, min: 0.01 })} />
       {!income && !initial && <LowBalance account={account} amount={amount} />}
-      <input type="hidden" {...register("accountId", { required: true })} />
+      <input type="hidden" {...register("accountId", { required: true, validate: id => !restored || (tab.accountsReady && choices.some(a => a.id === id)) })} />
       <Accounts accounts={choices} value={f.accountId} choose={id => { setTransactionChosen(true); change("accountId", id); }}
         label={income ? t("moneyForm.toAccount") : t("moneyForm.fromAccount")} />
+      {missingAccount && <p role="alert">{t("moneyForm.chooseAccount")}</p>}
       <fieldset><legend>{income ? t("moneyForm.forWhat") : t("moneyForm.spentOn")}</legend>
-        <input type="hidden" {...register("categoryId", { required: true })} />
+        <input type="hidden" {...register("categoryId", { required: true, validate: id => !restored || f.availableCategories.some(c => c.id === id) })} />
         <SegmentedControl value={f.categoryId} onChange={id => change("categoryId", id)}
           options={f.availableCategories.map(c => ({ value: c.id, label: nameOf(c) }))} />
+        {restored && categories && !f.categoryId && <p role="alert">{t("moneyForm.chooseCategory")}</p>}
       </fieldset>
       {f.requiresMember && <StepField plain label={f.isInvestment ? t("moneyForm.investor") : t("moneyForm.member")}>
         <input type="hidden" {...register("memberId", { required: true })} />
@@ -220,14 +230,21 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
       date: localDate(initial?.date), description: initial?.description ?? "", ...tab?.values.transfer,
     },
   });
-  const [edited, edit] = useState(false);
+  const [edited, edit] = useState(!!tab?.activeDraft);
   const transfer = useWatch({ control });
   const { fromAccountId: from = "", toAccountId: to = "", fromAmount: amount, date = "", description } = transfer;
   const currency = (key: string) => choices.find(a => a.id === key)?.currency;
   const fromCurrency = currency(from) ?? (from === initial?.fromAccountId ? initial?.fromCurrency : undefined);
   const toCurrency = currency(to) ?? (to === initial?.toAccountId ? initial?.toCurrency : undefined);
-  const firstFrom = initial || from ? undefined : start[0]?.id;
-  const firstTo = initial || to ? undefined : start.find(a => a.id !== (from || start[0]?.id))?.id;
+  const restored = tab?.restored;
+  const missingFrom = restored && tab.accountsReady && !fromCurrency;
+  const missingTo = restored && tab.accountsReady && !toCurrency;
+  useEffect(() => {
+    if (missingFrom && from) setValue("fromAccountId", "");
+    if (missingTo && to) setValue("toAccountId", "");
+  }, [missingFrom, missingTo, from, to, setValue]);
+  const firstFrom = initial || restored || from ? undefined : start[0]?.id;
+  const firstTo = initial || restored || to ? undefined : start.find(a => a.id !== (from || start[0]?.id))?.id;
   useEffect(() => { if (firstFrom) setValue("fromAccountId", firstFrom); }, [firstFrom, setValue]);
   useEffect(() => { if (firstTo) setValue("toAccountId", firstTo); }, [firstTo, setValue]);
   // Defaults are useful within the transfer, but must not overwrite an account carried from another tab.
@@ -254,12 +271,16 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
       <MoneyInput label={t("moneyForm.amount")} currency={fromCurrency}
         {...register("fromAmount", { required: true, valueAsNumber: true, min: 0.01 })} />
       {!initial && <LowBalance account={choices.find(a => a.id === from)} amount={amount} />}
-      <input type="hidden" {...register("fromAccountId", { required: true })} />
+      <input type="hidden" {...register("fromAccountId", { required: true, validate: id => !restored || (tab.accountsReady && !!currency(id)) })} />
       <Accounts label={t("moneyForm.fromAccount")} accounts={choices} value={from}
         choose={key => { edit(true); setChosen(current => ({ ...current, from: true })); setValue("fromAccountId", key, { shouldValidate: true }); }} />
-      <input type="hidden" {...register("toAccountId", { required: true, validate: value => value !== from })} />
+      {missingFrom && <p role="alert">{t("moneyForm.chooseAccount")}</p>}
+      <input type="hidden" {...register("toAccountId", { required: true, validate: {
+        different: value => value !== from, available: id => !restored || (tab.accountsReady && !!currency(id)),
+      } })} />
       <Accounts label={t("moneyForm.toAccount")} accounts={choices} value={to}
         choose={key => { edit(true); setChosen(current => ({ ...current, to: true })); setValue("toAccountId", key, { shouldValidate: true }); }} />
+      {missingTo && <p role="alert">{t("moneyForm.chooseAccount")}</p>}
       <div>
         <MoneyInput big={false} label={t("moneyForm.received")} currency={toCurrency}
           placeholder={different ? undefined : t("moneyForm.sameAmount")}
@@ -269,7 +290,7 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
         <small className={styles.hint}>{t("moneyForm.receivedNote")}</small>
       </div>
       <Details dateInput={register("date", { required: true, onChange: () => edit(true) })} noteInput={register("description")} date={date} description={description} />
-      {!!Object.keys(errors).length && <p role="alert">{errors.toAccountId?.type === "validate"
+      {!!Object.keys(errors).length && <p role="alert">{errors.toAccountId?.type === "different"
         ? t("moneyForm.otherAccount")
         : t("moneyForm.checkTransfer")}</p>}
     </form>
