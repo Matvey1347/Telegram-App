@@ -25,7 +25,8 @@ export function DealClientStep(props: DealOverviewProps) {
     const timer = window.setTimeout(() => setQuery(typed), 250);
     return () => window.clearTimeout(timer);
   }, [typed]);
-  const searching = !selectedAdvertiserId && typed.length >= 2;
+  // The name the deal already holds is not a question: only a typed one is looked up and may become a client.
+  const searching = Boolean(props.clientChanged) && !selectedAdvertiserId && typed.length >= 2;
   const found = useQuery({ queryKey: telegramAdSalesKeys.clientSearch(query), queryFn: () => onSearchAdvertisers!(query),
     enabled: Boolean(onSearchAdvertisers) && searching && query.length >= 2, staleTime: 30_000 });
   const recent = useQuery({ queryKey: telegramAdSalesKeys.recentBuyers(),

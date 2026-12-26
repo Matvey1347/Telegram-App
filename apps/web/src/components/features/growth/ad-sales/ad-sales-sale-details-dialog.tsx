@@ -24,6 +24,7 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAppToast } from "@/providers/toast-provider";
 import { useDealText } from "../use-deal-text";
 import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
+import { savedBuyer } from "./ad-sale-buyer";
 import { SaleDetailsModal, SavedInPartError } from "./ad-sales-sale-details-modal";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
@@ -146,15 +147,7 @@ export function AdSalesSaleDetailsDialog({
         }
       }}
       onSave={async (sale, draft) => {
-        const currentBuyer = sale.advertiserId
-          ? sale.advertiserTelegramSnapshot ??
-            sale.advertiserTelegram ??
-            sale.advertiserContact ??
-            sale.advertiserNameSnapshot ??
-            sale.advertiserName ??
-            ""
-          : "";
-        const buyerChanged = draft.buyerContact !== currentBuyer || draft.advertiserId !== sale.advertiserId;
+        const buyerChanged = draft.buyerContact !== savedBuyer(sale, v2) || draft.advertiserId !== sale.advertiserId;
         const saleChanges = {
           // Free deal also zeroes the external agreed amount, which feeds the deal total.
           ...(draft.freeDeal ? { externalAgreedAmount: 0 } : {}),

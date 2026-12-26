@@ -15,7 +15,8 @@ import { hasLinkedPlacementPost, placementFormatLabel } from "../ad-placement-li
 import { sumAdSalePostMetric } from "../ad-sale-post-metrics";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import type { PaymentDraft } from "../ad-sales-sale-detail-editors";
-import { adSaleClientLabel, advertiserAvatarUrl } from "../ad-sales-sales-tab";
+import { storedClientName } from "../ad-sale-buyer";
+import { advertiserAvatarUrl } from "../ad-sales-sales-tab";
 import type { DealFigures } from "./deal-figures";
 import type { DealView } from "./deal-view";
 import { MoreActions } from "./more-actions";
@@ -45,12 +46,6 @@ function ReviewCard({ title, action, onOpen, rows }: { title: string; action?: s
 const withIcon = (Icon: LucideIcon, value: ReactNode, key?: string) => <SummaryValue key={key} icon={<SummaryIcon Icon={Icon} />}>{value}</SummaryValue>;
 const lines = (items: ReactNode[]) => <div className="grid gap-1.5">{items}</div>;
 
-/** A sale without a client is stored under this name; it is not one to show. */
-const storedClient = (sale: Parameters<typeof adSaleClientLabel>[0]) => {
-  const name = adSaleClientLabel(sale);
-  return !sale.advertiserId && name === "Direct sale" ? "" : name;
-};
-
 /** The first screen of the v2 deal: the same cards as the last step of a new sale, «Edit» opens the step. */
 export function DealSummary({ figures, overlaps, onView, ...props }: DealOverviewProps & { figures: DealFigures; overlaps: DealOverlaps; /** Absent when this member may not edit the deal. */ onView?: (view: DealView) => void }) {
   const { sale, channels, accounts, drafts, payments, paymentTimezone = "UTC" } = props;
@@ -60,13 +55,13 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   const now = useMinuteClock(sale);
   const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select() });
   // A sale is a list item with richer relations; the list helpers read only the shared fields.
-  const listed = sale as unknown as Parameters<typeof adSaleClientLabel>[0];
+  const listed = sale as unknown as Parameters<typeof advertiserAvatarUrl>[0];
   const active = activePlacements(listed) as typeof sale.placements;
   const shown = (active.length ? active : sale.placements).map((placement) => withDraftTime(placement, drafts.find((item) => item.id === placement.id)));
   const known = props.selectedClient?.id === props.selectedAdvertiserId ? props.selectedClient : null;
   const typed = props.buyerContact.trim().replace(/^@+/, "");
   // An emptied field is saved as a sale without a client, so the stored name is not shown for it.
-  const client = known?.displayName || (props.clientChanged ? canonicalTelegramUsername(typed).slice(1) || typed : storedClient(listed));
+  const client = known?.displayName || (props.clientChanged ? canonicalTelegramUsername(typed).slice(1) || typed : storedClientName(sale));
   const photo = known?.photoUrl ?? (known?.id === sale.advertiserId ? advertiserAvatarUrl(listed) : null);
   const member = members.data?.find((item) => item.id === props.sellerMemberId);
   const seller = member?.user.name ?? (props.sellerMemberId ? sale.sellerMember?.name ?? sale.assignedMember?.name : undefined);
