@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { markAdSaleCheckoutUncertain } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { adFormatRequest } from "../../ad-format-choice";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdSaleModal } from "../../ad-sale-modal";
 import { createPlacementDraft } from "../../ad-sale-placement-draft";
@@ -180,6 +181,134 @@ it("sends what the classic window sends for the same answers, and only adds that
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   const old = vi.mocked(classic.props.onSubmit).mock.calls[0][0];
   expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual({ ...old, placements: old.placements.map(item => ({ ...item, postPlan: "LATER" })) });
+});
+
+it("sells one hour on top unless another time is chosen, at the price of the format", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  // The schedule has no places on this day, so the time is typed.
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+  expect(button("1/24")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("On top: 1 h")).toBeVisible();
+  await user.click(button("1/48"));
+  await user.click(button("Edit"));
+  await user.click(button("2 h"));
+  expect(button("2/48")).toHaveAttribute("aria-pressed", "true");
+  await next();
+  await priced("150");
+  await next();
+  await next();
+  await question("Review");
+  expect(screen.getByText(/· 2\/48$/)).toBeVisible();
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentAmount: 150, placements: [{ channelId: "channel-1", productId: "a-48", topMinutes: 120 }] });
+});
+
+it("sends no format fields the API before this change does not know unless the top or a feed outside the price list is chosen", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-1", initialScheduledAt: "2026-06-16T12:00:00.000Z" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  // The schedule has no places on this day, so the time is typed.
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+  await user.click(button("1/48"));
+  await next();
+  await priced("150");
+  await next();
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const [sold] = vi.mocked(props.onSubmit).mock.calls[0][0].placements;
+  expect(adFormatRequest(sold.productId, sold.topMinutes)).toEqual({ telegramAdProductId: "a-48" });
+});
+
+it("sells a feed the channel has no format for", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-2", initialScheduledAt: "2026-06-16T12:00:00.000Z" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await timesKnown();
+  // The schedule has no places on this day, so the time is typed.
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+  await user.click(button("1/72"));
+  await next();
+  // The price list has no such format: no price appears by itself, it is typed.
+  expect(screen.getByRole("textbox", { name: "Amount" })).toBeEnabled();
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
+  const asked = vi.mocked(props.onRequestQuotePreview).mock.calls.length;
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "70" } });
+  await next();
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentAmount: 70, placements: [{ channelId: "channel-2", productId: "feed:72", agreedPrice: 70 }] });
+  expect(props.onRequestQuotePreview).toHaveBeenCalledTimes(asked);
+});
+
+it("does not split the price of the format chosen before between placements without a price", async () => {
+  const user = userEvent.setup(), { props } = renderSale({ initialChannelId: "channel-2", initialScheduledAt: "2026-06-16T12:00:00.000Z" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("When and for how long?");
+  await user.click(button("Thu 18"));
+  await timesKnown();
+  // The schedule has no places on this day, so the time is typed.
+  fireEvent.change(screen.getByLabelText("Own time"), { target: { value: "12:00" } });
+  await waitFor(() => expect(props.onRequestQuotePreview).toHaveBeenCalled());
+  await user.click(button("1/72"));
+  await next();
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
+  fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "90" } });
+  await next();
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toMatchObject({ paymentAmount: 90, placements: [{ agreedPrice: 45 }, { agreedPrice: 45 }] });
+});
+
+it.each([
+  ["the whole sum", { Amount: "300" }, 300, [150, 150]],
+  ["the price of that placement", { "Amount: News, 2026-06-15": "70" }, 220, [150, 70]],
+])("never prices a placement without a list price by itself next to one that has it: %s is typed", async (_case, typed, paymentAmount, prices) => {
+  const user = userEvent.setup(), { props } = renderSale();
+  fireEvent.change(screen.getByRole("textbox", { name: /Client/ }), { target: { value: "@newclient" } });
+  await next();
+  await question("In which channels?");
+  await user.click(button(/^Local/));
+  await next("Next: 2 channels");
+  await question("When and for how long?");
+  await waitFor(() => expect(button("14:00")).toHaveAttribute("aria-pressed", "true"));
+  // Both channels sell 1/24; only the first has 1/48 in its price list.
+  await waitFor(() => expect(props.onRequestQuotePreview).toHaveBeenCalled());
+  await user.click(button("1/48"));
+  await next();
+  await question("How much is it?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Amount" })).toBeEnabled());
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("");
+  await next();
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount greater than zero.");
+  await user.click(screen.getByText(/^Set up each placement/));
+  expect(screen.getByRole("textbox", { name: "Amount: City, 2026-06-15" })).toHaveValue("150");
+  expect(screen.getByRole("textbox", { name: "Amount: News, 2026-06-15" })).toHaveValue("0");
+  for (const [name, value] of Object.entries(typed)) fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
+  await next();
+  await question("Where is the post?");
+  await next();
+  await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
+  const [payload] = vi.mocked(props.onSubmit).mock.calls[0];
+  expect(payload).toMatchObject({ paymentAmount, placements: prices.map((agreedPrice) => ({ agreedPrice })) });
+  // The server would split a total by list prices alone.
+  expect(payload.priceAllocation).toBeUndefined();
 });
 
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {
@@ -387,7 +516,7 @@ it("closes an untouched slot without a question", async () => {
 });
 
 it.each([
-  ["the price", async () => { await atPrice(); fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "90" } }); }],
+  ["the price", async () => { await atPrice(); fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "120" } }); }],
   ["the account", async () => { const user = userEvent.setup(); await atPrice(); await user.click(button("Account")); await user.click(await screen.findByRole("option", { name: /Cash/ })); }],
   ["the time", async () => { await next(); fireEvent.click(await screen.findByRole("button", { name: "18:00" })); }],
   ["the deal type", async () => { fireEvent.click(button("Leads")); }],

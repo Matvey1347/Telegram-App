@@ -33,7 +33,7 @@ import {
 } from 'class-validator';
 import { normalizeCurrency } from './telegram-ad-sales-dto-currency';
 import { FitsMoneyColumn } from './telegram-ad-sales-dto-money';
-import { AD_PLACEMENT_TOP_MINUTES } from './telegram-ad-sales-format-aliases';
+import { AD_FEED_HOURS, AD_MAX_TOP_MINUTES } from '@telegram-system/shared';
 import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-formatted-html';
 
 export class CreateTelegramAdSaleDto {
@@ -131,9 +131,11 @@ export class CreateTelegramAdSalePlacementDto {
   @IsString() telegramChannelId!: string;
   @IsOptional() @IsString() telegramChannelNetworkId?: string | null;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
-  @IsOptional() @IsIn(AD_PLACEMENT_TOP_MINUTES) topDurationMinutes?:
+  @IsOptional() @IsInt() @Min(1) @Max(AD_MAX_TOP_MINUTES) topDurationMinutes?:
     | number
     | null;
+  @IsOptional() @IsIn(AD_FEED_HOURS) feedDurationHours?: number | null;
+  @IsOptional() @IsBoolean() isPermanent?: boolean | null;
   @IsOptional() @IsString() inventoryOpportunityKey?: string | null;
   @IsOptional() @IsString() pricingSnapshotId?: string | null;
   @IsDateString() scheduledAt!: string;
@@ -174,6 +176,11 @@ export class UpdateTelegramAdSalePlacementDto {
   @IsIn([TelegramAdPlacementStatus.MISSED])
   status?: TelegramAdPlacementStatus;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(AD_MAX_TOP_MINUTES) topDurationMinutes?:
+    | number
+    | null;
+  @IsOptional() @IsIn(AD_FEED_HOURS) feedDurationHours?: number | null;
+  @IsOptional() @IsBoolean() isPermanent?: boolean | null;
   @IsOptional() @IsDateString() scheduledAt?: string;
   @IsOptional() @IsString() timezone?: string;
   @IsOptional()
@@ -226,9 +233,24 @@ export class CreateTelegramAdSalePaymentDto {
   allocations!: CreateTelegramAdSalePaymentAllocationDto[];
 }
 
-class LeadQuantityDto {
+class PayLeadsSaleDto {
   @IsString() saleId!: string;
-  @IsInt() @Min(1) @Max(2147483647) count!: number;
+  /** Not needed when the payment is one total amount. */
+  @IsOptional() @IsInt() @Min(1) @Max(2147483647) count?: number;
+  /** Price of this deal; without it the common `unitPrice` applies. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  unitPrice?: number;
+  /** Received for the deal when the user saw it: if it has changed since, nothing is recorded. */
+  @IsOptional() @IsNumber() @Min(0) paidAmount?: number;
+  /** The part of `totalAmount` the user saw; the server counts its own and refuses a difference. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  amount?: number;
 }
 
 export class ConvertDealDto {
@@ -253,17 +275,27 @@ export class PayLeadsDto {
   @IsDateString() paidAt!: string;
   /** One key per submit attempt: a repeated request with the same key records nothing new. */
   @IsOptional() @IsString() @MaxLength(64) idempotencyKey?: string;
+  /** Every deal of the payment must belong to this client. */
+  @IsOptional() @IsString() advertiserId?: string;
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   @FitsMoneyColumn()
-  unitPrice!: number;
+  unitPrice?: number;
+  /** One amount for all the deals, instead of prices and counts;
+   * every deal then carries `amount` and `paidAmount`. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @FitsMoneyColumn()
+  totalAmount?: number;
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(100)
-  @ArrayUnique((item: LeadQuantityDto) => item?.saleId)
+  @ArrayUnique((item: PayLeadsSaleDto) => item?.saleId)
   @ValidateNested({ each: true })
-  @Type(() => LeadQuantityDto)
-  sales!: LeadQuantityDto[];
+  @Type(() => PayLeadsSaleDto)
+  sales!: PayLeadsSaleDto[];
 }
 
 export class DeleteTelegramAdSalePaymentQueryDto {
@@ -297,6 +329,10 @@ export class CreateTelegramAdSaleCheckoutPlacementDto extends CreateTelegramAdSa
   @Matches(/^[A-Z]{3}$/)
   declare currency: string;
   @IsOptional() @IsString() telegramPostId?: string | null;
+  /** The buying client's link this placement advertises. */
+  @IsOptional() @IsString() advertiserLinkId?: string | null;
+  /** The leads creative this placement's post was copied from. */
+  @IsOptional() @IsString() promoId?: string | null;
   @IsOptional()
   @IsObject()
   @ValidateNested()
@@ -327,6 +363,11 @@ export class TelegramAdSaleEditWorkflowPlacementDto {
   currency!: string;
   @IsOptional() @IsString() manualPriceReason?: string | null;
   @IsOptional() @IsString() telegramAdProductId?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(AD_MAX_TOP_MINUTES) topDurationMinutes?:
+    | number
+    | null;
+  @IsOptional() @IsIn(AD_FEED_HOURS) feedDurationHours?: number | null;
+  @IsOptional() @IsBoolean() isPermanent?: boolean | null;
   @IsOptional() @IsString() managedPostId?: string | null;
   @IsOptional()
   @ValidateNested()

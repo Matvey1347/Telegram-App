@@ -47,7 +47,7 @@ it("shows full cards with the money and prices of the whole network", async () =
   const card = text(screen.getByRole("article"));
   expect(card).toContain("2,4001,754 requests");
   expect(card).toContain("Views: 12.5%");
-  expect(card).toContain("Spent1,000 ₴Payback50%Earned500 ₴To break even4 ads");
+  expect(card).toContain("Spent 1,000 ₴Earned 500 ₴Payback50%To break even4 ads");
   expect(card).toContain("24 hours120 ₴600 views");
   expect(card).toContain("2 channelslost 1,240, since Jan 20");
   await click("Network 1");

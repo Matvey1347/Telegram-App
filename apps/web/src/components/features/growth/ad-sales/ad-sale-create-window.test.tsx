@@ -92,4 +92,18 @@ describe("«Продал рекламу» over any page", () => {
     // The board of the main page and the publication calendar read under this key.
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramPublicationScheduleKeys.calendarRoot() }));
   });
+
+  it("sends the feed and the hours on top chosen for each ad", async () => {
+    render(<AdSaleCreateWindow slot={null} onClose={vi.fn()} />, { wrapper: wrapper() });
+    api.checkout.mockResolvedValue({ sale: { id: "sale-1", placements: [] }, failures: [], summary: { successful: 1, failed: 0, skipped: 0 } });
+    const placements = [{ productId: "feed:48", topMinutes: 180 }, { productId: "format", topMinutes: 120 }, { productId: "format" }]
+      .map((format) => ({ ...format, channelId: "city" }));
+    await props().submitAdSale!({ placements, paymentCurrency: "UAH", financeSkipped: true } as never);
+    const sent = JSON.parse(JSON.stringify(api.checkout.mock.calls[0][0].placements));
+    expect(sent).toEqual([
+      expect.objectContaining({ telegramAdProductId: null, feedDurationHours: 48, topDurationMinutes: 180 }),
+      expect.objectContaining({ telegramAdProductId: "format", topDurationMinutes: 120 }),
+      { telegramChannelId: "city", telegramAdProductId: "format", currency: "UAH" },
+    ]);
+  });
 });

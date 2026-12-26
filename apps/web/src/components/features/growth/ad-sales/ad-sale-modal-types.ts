@@ -60,6 +60,7 @@ export type AdSaleModalProps = {
     placements: Array<{
       channelId: string;
       productId?: string;
+      topMinutes?: number;
       inventoryOpportunityKey?: string | null;
       scheduledAt: string;
       timezone: string;

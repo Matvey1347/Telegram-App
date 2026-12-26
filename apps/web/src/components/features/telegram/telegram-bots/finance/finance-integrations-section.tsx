@@ -14,8 +14,10 @@ import {
 import { botBillingKeys } from "@/lib/query-keys";
 
 import { FinanceAiSettings } from "./finance-ai-settings";
+import { useBotFinanceText } from "./use-bot-finance-text";
 
 export function FinanceIntegrationsSection({ botId }: { botId: string }) {
+  const { say } = useBotFinanceText();
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const providers = useQuery({
@@ -48,9 +50,9 @@ export function FinanceIntegrationsSection({ botId }: { botId: string }) {
       isLoading={providers.isLoading}
       isError={providers.isError}
       isEmpty={!providers.data}
-      loadingText="Loading integrations"
-      errorText="Could not load integrations."
-      emptyText="Integrations are unavailable"
+      loadingText={say("botFinance.loadingIntegrations")}
+      errorText={say("botFinance.integrationsFailed")}
+      emptyText={say("botFinance.integrationsEmpty")}
       onRetry={() => {
         void providers.refetch();
       }}
@@ -59,8 +61,8 @@ export function FinanceIntegrationsSection({ botId }: { botId: string }) {
         <div className="space-y-4">
           <Card>
             <ToggleRow
-              label="Custom settings"
-              description="Turn off to use Global settings."
+              label={say("botFinance.custom")}
+              description={say("botFinance.customHint")}
               checked={custom}
               disabled={reset.isPending}
               onChange={(value) => {
@@ -69,7 +71,7 @@ export function FinanceIntegrationsSection({ botId }: { botId: string }) {
               }}
             />
             {reset.isError && (
-              <p role="alert">Could not restore Global settings.</p>
+              <p role="alert">{say("botFinance.restoreFailed")}</p>
             )}
           </Card>
           <InheritedStripe
@@ -96,17 +98,18 @@ function StatusBadge({
 }: {
   status?: "NOT_CONFIGURED" | "CONNECTED" | "INVALID";
 }) {
+  const { say, v2 } = useBotFinanceText();
   if (status === "CONNECTED")
     return (
       <span className="inline-flex items-center gap-1 rounded-full border border-emerald-800 bg-emerald-950/60 px-2 py-1 text-xs font-medium text-emerald-300">
         <Check size={12} />
-        Connected
+        {say("botFinance.connected")}
       </span>
     );
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-rose-900 bg-rose-950/60 px-2 py-1 text-xs font-medium text-rose-300">
+    <span className={`inline-flex items-center gap-1 rounded-full border border-rose-900 bg-rose-950/60 px-2 py-1 text-xs font-medium text-rose-300 ${v2 ? "whitespace-nowrap" : ""}`}>
       <CircleAlert size={12} />
-      {status === "INVALID" ? "Needs attention" : "Not configured"}
+      {status === "INVALID" ? say("botFinance.attention") : say("botFinance.notConfigured")}
     </span>
   );
 }
@@ -120,9 +123,10 @@ function IntegrationTitle({
   title: string;
   description: string;
 }) {
+  const { v2 } = useBotFinanceText();
   return (
     <div className="flex items-start gap-3">
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-950">
+      <div className={`flex h-10 w-10 shrink-0 items-center justify-center ${v2 ? "" : "rounded-lg border border-neutral-700 bg-neutral-950"}`}>
         {icon}
       </div>
       <div>
@@ -134,6 +138,7 @@ function IntegrationTitle({
 }
 
 function InheritedStripe({ rows }: { rows: BotBillingProviderConfigView[] }) {
+  const { say } = useBotFinanceText();
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -144,7 +149,7 @@ function InheritedStripe({ rows }: { rows: BotBillingProviderConfigView[] }) {
             </span>
           }
           title="Stripe"
-          description="Card payments and recurring subscriptions"
+          description={say("botFinance.stripeHint")}
         />
         <div className="flex gap-2">
           {(["TEST", "LIVE"] as const).map((mode) => (
@@ -156,8 +161,7 @@ function InheritedStripe({ rows }: { rows: BotBillingProviderConfigView[] }) {
         </div>
       </div>
       <p className="mt-4 rounded-lg border border-blue-900/70 bg-blue-950/20 px-3 py-2 text-sm text-blue-100">
-        Stripe uses the workspace defaults until a custom key is saved for that
-        mode.
+        {say("botFinance.stripeDefaults")}
       </p>
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
         {(["TEST", "LIVE"] as const).map((mode) => (
@@ -179,48 +183,49 @@ function InheritedStripeMode({
   mode: "TEST" | "LIVE";
   row?: BotBillingProviderConfigView;
 }) {
+  const { say } = useBotFinanceText();
   const connected = row?.status === "CONNECTED";
   return (
     <section className="rounded-lg border border-neutral-800 bg-neutral-950/40 p-4">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="font-medium text-white">
-            {mode === "TEST" ? "Test mode" : "Live mode"}
+            {mode === "TEST" ? say("botFinance.testMode") : say("botFinance.liveMode")}
           </h3>
           <p className="mt-0.5 text-xs text-neutral-500">
             {mode === "TEST"
-              ? "Uses the workspace sandbox connection."
-              : "Uses the workspace live connection."}
+              ? say("botFinance.testHint")
+              : say("botFinance.liveHint")}
           </p>
         </div>
         <StatusBadge status={row?.status} />
       </div>
       <dl className="mt-4 space-y-2 text-sm">
         <ConfigLine
-          label="Configuration"
+          label={say("botFinance.configuration")}
           value={
             connected
               ? row?.source === "BOT_OVERRIDE"
-                ? "Custom settings"
-                : "Inherited from global settings"
-              : "No global connection available"
+                ? say("botFinance.custom")
+                : say("botFinance.inherited")
+              : say("botFinance.noGlobal")
           }
         />
         <ConfigLine
-          label="Publishable key"
+          label={say("botFinance.publicKey")}
           value={
             row?.publicKeyConfigured
-              ? row.publicKeyMasked || "Configured"
-              : "Not configured"
+              ? row.publicKeyMasked || say("botFinance.configured")
+              : say("botFinance.notConfigured")
           }
         />
         <ConfigLine
-          label="Secret key"
-          value={row?.secretKeyConfigured ? "Configured" : "Not configured"}
+          label={say("botFinance.secretKey")}
+          value={row?.secretKeyConfigured ? say("botFinance.configured") : say("botFinance.notConfigured")}
         />
         <ConfigLine
-          label="Webhook signing secret"
-          value={row?.webhookSecretConfigured ? "Configured" : "Not configured"}
+          label={say("botFinance.webhookSecret")}
+          value={row?.webhookSecretConfigured ? say("botFinance.configured") : say("botFinance.notConfigured")}
         />
       </dl>
       {row?.webhookPath && (
@@ -236,29 +241,31 @@ function InheritedStripeMode({
 }
 
 function ConfigLine({ label, value }: { label: string; value: string }) {
+  const { v2 } = useBotFinanceText();
   return (
     <div className="flex items-center justify-between gap-3 rounded-md border border-neutral-800 px-3 py-2">
       <dt className="text-neutral-400">{label}</dt>
-      <dd className="truncate text-right text-neutral-200">{value}</dd>
+      <dd className={`text-right text-neutral-200 ${v2 ? "wrap-anywhere" : "truncate"}`}>{value}</dd>
     </div>
   );
 }
 
 function InheritedStars({ row }: { row?: BotBillingProviderConfigView }) {
+  const { say } = useBotFinanceText();
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <IntegrationTitle
           icon={<Star size={20} className="text-amber-300" />}
           title="Telegram Stars"
-          description="Telegram-native payments"
+          description={say("botFinance.starsHint")}
         />
         <StatusBadge status={row?.status} />
       </div>
       <p className="mt-4 rounded-lg border border-neutral-800 bg-neutral-950/40 px-3 py-2 text-sm text-neutral-300">
         {row?.status === "CONNECTED"
-          ? "Connected through the global bot configuration."
-          : "Not configured in global bot configuration."}
+          ? say("botFinance.starsOn")
+          : say("botFinance.starsOff")}
       </p>
     </Card>
   );
@@ -271,6 +278,7 @@ function StripeOverride({
   botId: string;
   mode: "TEST" | "LIVE";
 }) {
+  const { say } = useBotFinanceText();
   const client = useQueryClient();
   const [secret, setSecret] = useState("");
   const [webhook, setWebhook] = useState("");
@@ -290,18 +298,18 @@ function StripeOverride({
   });
   return (
     <Card className="space-y-3">
-      <h3 className="font-medium">Custom Stripe · {mode}</h3>
+      <h3 className="font-medium">{say("botFinance.customStripe", { mode })}</h3>
       <Input
         type="password"
-        aria-label={`Stripe ${mode} secret key`}
-        placeholder="Secret key"
+        aria-label={say("botFinance.stripeSecret", { mode })}
+        placeholder={say("botFinance.secretKey")}
         value={secret}
         onChange={(event) => setSecret(event.target.value)}
       />
       <Input
         type="password"
-        aria-label={`Stripe ${mode} webhook secret`}
-        placeholder="Webhook signing secret"
+        aria-label={say("botFinance.stripeWebhook", { mode })}
+        placeholder={say("botFinance.webhookSecret")}
         value={webhook}
         onChange={(event) => setWebhook(event.target.value)}
       />
@@ -309,11 +317,11 @@ function StripeOverride({
         disabled={save.isPending || !(secret.trim() || webhook.trim())}
         onClick={() => save.mutate()}
       >
-        Save {mode}
+        {say("botFinance.saveMode", { mode })}
       </Button>
       {save.isError && (
         <p role="alert" className="text-rose-300">
-          Could not save Stripe settings.
+          {say("botFinance.stripeFailed")}
         </p>
       )}
     </Card>

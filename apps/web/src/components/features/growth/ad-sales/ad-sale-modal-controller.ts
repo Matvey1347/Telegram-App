@@ -12,6 +12,7 @@ import {
   isValidZonedDateTimeInput,
   sumMoneyAmounts,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { withEveryFeed } from "./ad-format-choice";
 import { payLeadsSummary } from "./pay-leads-model";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 // prettier-ignore
@@ -40,9 +41,10 @@ export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
 /** `clientByName`: a new client may be typed by name, phone or email, not only by @username.
+ * `everyFeed`: also feeds the channel has no format for.
  * `timeByDay`: a channel added to a day takes the time of that day, also when the days differ.
  * `asksForPost`: a placement without a post is sent as "add later", or as "no post" if that was chosen. */
-export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, timeByDay = false, asksForPost = false } = {}) {
+export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, everyFeed = false, timeByDay = false, asksForPost = false } = {}) {
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -123,11 +125,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     staleTime: 60_000,
   });
   const productsByChannelId = useMemo(
-    () => ({
-      ...providedProductsByChannelId,
-      ...(modalProductsQuery.data ?? {}),
-    }),
-    [modalProductsQuery.data, providedProductsByChannelId],
+    () => {
+      const own = { ...providedProductsByChannelId, ...(modalProductsQuery.data ?? {}) };
+      return everyFeed ? withEveryFeed(own, (channelId) => channels.find((channel) => channel.id === channelId)?.adBaseCurrency ?? defaultCurrency) : own;
+    },
+    [channels, defaultCurrency, everyFeed, modalProductsQuery.data, providedProductsByChannelId],
   );
   const selectedAccount = useMemo(
     () => accounts.find((account) => account.id === accountId),
@@ -316,7 +318,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     (financeSkipped || quotePreview.errors.length === 0) &&
     (financeSkipped || quotePreview.hasResolvedQuote) &&
     (financeSkipped || !!accountId) &&
-    (financeSkipped || paymentAmount > 0) &&
+    (financeSkipped || (paymentAmount > 0 && !networkPricing.priceMissing)) &&
     effectiveChannelIds.length > 0 &&
     placements.length > 0 &&
     placements.every((placement) =>
@@ -380,6 +382,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         placements: (externalSale ? [] : placements).map((placement) => ({
           channelId: placement.channelId,
           productId: placement.productId || undefined,
+          topMinutes: placement.topMinutes,
           inventoryOpportunityKey:
             placement.inventoryOpportunityKey ?? undefined,
           scheduledAt: zonedDateTimeToUtc(

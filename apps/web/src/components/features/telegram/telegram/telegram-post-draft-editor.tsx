@@ -11,6 +11,7 @@ import { FormField, Input } from "@/components/ui/primitives";
 import { TelegramPostMediaUpload } from "./telegram-post-media-upload";
 import { TelegramPostPreview } from "./telegram-post-preview";
 import { TelegramTextEditor } from "./telegram-text-editor";
+import { useWindowText } from "./use-window-text";
 import { telegramChannelsApi } from "@/lib/api";
 
 export function TelegramPostDraftEditorLayout({
@@ -69,7 +70,7 @@ export function TelegramPostDraftEditor({
   previewFooter,
   previewSide,
   parts,
-  textPlaceholder = "Write or edit the Telegram post…",
+  textPlaceholder,
   copy,
   previewDraft,
   onPreviewTextChange,
@@ -96,7 +97,7 @@ export function TelegramPostDraftEditor({
   /** The parts of the editor that are open; both without it. */
   parts?: { text?: boolean; media?: boolean };
   textPlaceholder?: string;
-  /** Field names in the caller's language; English without it. */
+  /** Field names of the caller, for a window that is translated in the classic design too. */
   copy?: {
     title: string;
     text: string;
@@ -111,6 +112,7 @@ export function TelegramPostDraftEditor({
   onMediaUploading?: (uploading: boolean) => void;
   onChange: (draft: TelegramSystemBotPostDraft) => void;
 }) {
+  const { say } = useWindowText();
   const mediaItems = normalizeTelegramPostMediaItems(
     draft.mediaItems,
     draft.imageUrls,
@@ -219,7 +221,7 @@ export function TelegramPostDraftEditor({
       editor={
         <>
           {titleField === "visible" ? (
-            <FormField label={copy?.title ?? "Post title"} required>
+            <FormField label={copy?.title ?? say("channelWindows.post.title")} required>
               <Input
                 value={draft.title}
                 maxLength={160}
@@ -228,7 +230,7 @@ export function TelegramPostDraftEditor({
               />
             </FormField>
           ) : null}
-          {parts && !parts.text ? null : <div data-editor-part="text"><FormField label={copy?.text ?? "Post text"}>
+          {parts && !parts.text ? null : <div data-editor-part="text"><FormField label={copy?.text ?? say("channelWindows.post.text")}>
             <TelegramTextEditor
               value={draft.text}
               disabled={disabled}
@@ -245,7 +247,7 @@ export function TelegramPostDraftEditor({
                   ? (buttonRows) => update({ buttonRows })
                   : undefined
               }
-              placeholder={textPlaceholder}
+              placeholder={textPlaceholder ?? say("channelWindows.post.textPlaceholder")}
             />
           </FormField></div>}
           {parts && !parts.media ? null : <div data-editor-part="media"><TelegramPostMediaUpload
@@ -267,9 +269,9 @@ export function TelegramPostDraftEditor({
           {mediaFooter}
           {emojiProgress ? (
             <p className="-mt-2 text-xs text-muted-foreground" role="status">
-              Premium emoji: {emojiProgress.loaded}/{emojiProgress.total} loaded
+              {say("channelWindows.post.premiumEmoji", { loaded: emojiProgress.loaded, total: emojiProgress.total })}
               {emojiProgress.failed
-                ? `, ${emojiProgress.failed} unavailable`
+                ? say("channelWindows.post.premiumEmojiFailed", { count: emojiProgress.failed })
                 : ""}
               .
             </p>

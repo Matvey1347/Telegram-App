@@ -3,7 +3,7 @@ id: 9864
 title: «Оплатили заявки» ставит договорное число заявок, «Продал» не теряется
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 14
 depends: [9820]
 origin: agent

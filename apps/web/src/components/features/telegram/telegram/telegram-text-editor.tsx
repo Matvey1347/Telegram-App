@@ -19,6 +19,7 @@ import { TelegramTextEditorToolbar } from "./telegram-text-editor-toolbar";
 import { telegramPostLinkMarkup } from "./telegram-text-editor-format";
 import { useI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
+import { useWindowText } from "./use-window-text";
 
 export type TelegramTextEditorProps = {
   value: string;
@@ -61,6 +62,7 @@ type EditorSnapshot = {
 
 export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramTextEditorProps>(function TelegramTextEditor({ value, onChange, placeholder, characterCountLabel, disabled, rows = 12, channelId, currentPostId, enableInternalPostLinks = false, internalLinkUsage = "publishNow", internalLinkScheduledAt, highlightInternalLinkTargetId, highlightRequestKey = 0, availableInternalPosts, buttonRows = [], onButtonRowsChange, canPublishInlineButtons = true, onCheckInlineButtonPublishingAccess, enableCustomEmoji = false, customEmojiPacks, onManageCustomEmojiPacks, singleRowToolbar = false, renderEmojiPicker }, ref) {
   const { t, ensureNamespaces } = useI18n();
+  const { v2, say } = useWindowText();
   const { pushToast } = useAppToast();
   useEffect(() => {
     void ensureNamespaces(["telegram/posts/editor"]);
@@ -467,7 +469,7 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
         supportedFiles.map((file) => telegramChannelsApi.uploadManagedPostMedia(file)),
       );
       const images = uploaded.filter((item) => item.kind === "PHOTO");
-      if (!images.length) throw new Error("The pasted file is not a supported image.");
+      if (!images.length) throw new Error(say("channelWindows.post.imageUnsupported"));
       const blocks = images.map((item) => `![Image](${item.url})`).join("\n\n");
       const current = lastKnownValueRef.current;
       const insertion = `${start > 0 && !current.slice(0, start).endsWith("\n\n") ? "\n\n" : ""}${blocks}${end < current.length && !current.slice(end).startsWith("\n\n") ? "\n\n" : ""}`;
@@ -475,10 +477,10 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
         `${current.slice(0, start)}${insertion}${current.slice(end)}`,
         start + insertion.length,
       );
-      pushToast("Image inserted into the publication text.", "success");
+      pushToast(say("channelWindows.post.imageInserted"), "success");
     } catch (error) {
       pushToast(
-        error instanceof Error ? error.message : "Could not upload the pasted image.",
+        error instanceof Error && !(v2 && "isAxiosError" in error) ? error.message : say("channelWindows.post.imageFailed"),
         "error",
       );
     } finally {

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { TelegramChannel } from "@/lib/api";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/primitives";
+import { EmptyState, ErrorState, LoadingState, MasonryGrid } from "@/components/ui/primitives";
 import { ChannelCardV2, ChannelRowV2 } from "./channel-card-v2";
 import { type ChannelSort, channelFigures, type SortDirection, sortChannels } from "./channel-figures";
 import { type ChannelActions, ChannelMenuV2 } from "./channel-menu-v2";
@@ -39,11 +39,9 @@ export function ChannelListV2({ channels, loading, failed, sort, direction, ...a
         <h2>{total == null ? t("нет данных", "no data") : num(total)} <small>{subscribers(total ?? 0)}, {count(channels.length)}</small></h2>
         <button type="button" className={styles.link} onClick={toggleBrief}>{brief ? t("Подробно", "Detailed") : t("Кратко", "Brief")}</button>
       </div>
-      <div className={brief ? undefined : styles.cards}>
-        {sorted.map((channel) => brief
-          ? <ChannelRowV2 key={channel.id} channel={channel} onOpen={onOpen} menu={<ChannelMenuV2 channel={channel} onOpen={onOpen} {...actions} />} />
-          : <ChannelCardV2 key={channel.id} channel={channel} onOpen={onOpen} {...actions} />)}
-      </div>
+      {brief
+        ? <div>{sorted.map((channel) => <ChannelRowV2 key={channel.id} channel={channel} onOpen={onOpen} menu={<ChannelMenuV2 channel={channel} onOpen={onOpen} {...actions} />} />)}</div>
+        : <div className={styles.columns}><MasonryGrid className={styles.cards}>{sorted.map((channel) => <ChannelCardV2 key={channel.id} channel={channel} onOpen={onOpen} {...actions} />)}</MasonryGrid></div>}
       {open && opened ? <ChannelWindowsV2 key={open.id} channel={open} view={opened.view} {...actions} onClose={() => setOpened(undefined)} /> : null}
     </>
   );

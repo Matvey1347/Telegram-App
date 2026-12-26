@@ -6,7 +6,8 @@ import type { EffectiveWorkspaceAccess } from "@telegram-system/shared";
 import { createActionsFor, createHrefForSlot } from "@/components/layout/v2/create-actions";
 import { Modal } from "@/components/ui/v2/primitives";
 import { offset, type Channel, type Slot } from "./calendar-data";
-import { Avatar, dateLabel, heading } from "./calendar-views";
+import { Avatar } from "./calendar-avatar";
+import { dateLabel, heading } from "./calendar-views";
 import s from "./calendar-windows.module.css";
 import { channelName } from "@/lib/channel-name";
 

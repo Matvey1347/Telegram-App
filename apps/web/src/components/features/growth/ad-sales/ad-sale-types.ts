@@ -13,6 +13,8 @@ export type SalePlacementDraft = {
   autoTime?: { time: string; free: boolean; /** For how many channels it was found free. */ channels?: number } | null;
   timezone: string;
   productId: string;
+  /** Minutes on top chosen for this sale; without it the format's own (one hour). */
+  topMinutes?: number;
   expectedViews: number | null;
   targetCpm: string;
   recommendedPrice: string;
