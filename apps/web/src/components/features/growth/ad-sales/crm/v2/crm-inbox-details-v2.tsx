@@ -59,7 +59,7 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
     </div> : <>
       {contact.isError && <Failure text={t("crmDetails.loadFailed")} onRetry={() => void contact.refetch()} />}
       {contact.data ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
-        {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} />}
+        {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} peerName={[peer.firstName, peer.lastName].filter(Boolean).join(" ") || peer.username || "Telegram"} />}
         <TagsRow conversationId={conversation.id} contact={contact.data} canEdit={canEdit} />
         <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} />
       </div> : !contact.isError && <p role="status" className="text-xs text-neutral-400">{t("crmDetails.loading")}</p>}
@@ -91,7 +91,7 @@ function Row({ label, value, open, onToggle, children }: { label: string; value:
   </section>;
 }
 
-function StatusRow({ conversationId, contact, item, canEdit }: { conversationId: string; contact: CrmContactDetail; item?: CrmInboxConversationItem; canEdit: boolean }) {
+function StatusRow({ conversationId, contact, item, canEdit, peerName }: { conversationId: string; contact: CrmContactDetail; item?: CrmInboxConversationItem; canEdit: boolean; peerName: string }) {
   const t = useCrmSalesCopy();
   const columns = useCrmStatusColumns();
   const move = useCrmConversationStatus(conversationId, contact.id);
@@ -109,7 +109,7 @@ function StatusRow({ conversationId, contact, item, canEdit }: { conversationId:
         className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-left hover:bg-neutral-800 aria-pressed:bg-neutral-800 aria-pressed:font-medium lg:min-h-8">
         <Icon size={15} aria-hidden className={iconClass} />{t(`crmClients.status.${key}`)}</button>)}
     </div>
-  </Row><CrmSharedStatusDialog count={move.sharedChoice?.peerCount ?? null} pending={move.isPending} error={move.sharedChoiceError}
+  </Row><CrmSharedStatusDialog count={move.sharedChoice?.peerCount ?? null} person={peerName} status={move.sharedChoice?.manualStatus ?? null} pending={move.isPending} error={move.sharedChoiceError}
     onClose={move.cancelSharedChoice} onChoose={move.confirmSharedChoice} /></>;
 }
 

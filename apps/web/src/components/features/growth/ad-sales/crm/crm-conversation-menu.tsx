@@ -123,6 +123,6 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
         {notifications.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Telegram не подтвердил изменение уведомлений.</p>}
       </div>
     </ActionMenu>
-  </div>}<CrmSharedStatusDialog count={move.sharedChoice?.peerCount ?? null} pending={move.isPending} error={move.sharedChoiceError}
+  </div>}<CrmSharedStatusDialog count={move.sharedChoice?.peerCount ?? null} person={(() => { const peer = findInboxConversation(client, id)?.peer; return [peer?.firstName, peer?.lastName].filter(Boolean).join(" ") || peer?.username || "Telegram"; })()} status={move.sharedChoice?.manualStatus ?? null} pending={move.isPending} error={move.sharedChoiceError}
     onClose={move.cancelSharedChoice} onChoose={move.confirmSharedChoice} /></>, document.body);
 }
