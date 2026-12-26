@@ -443,3 +443,10 @@ it("explains the result with the same month figures as Overview", async () => {
   await waitFor(() => expect(how).toHaveTextContent("Result−50 $"));
   expect(how).toHaveTextContent("All expenses−150 $");
 });
+
+it("keeps all transfers reachable from operation filters", async () => {
+  openMoney("transactions");
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("button", { name: "All transfers" }));
+  expect(await screen.findByRole("dialog", { name: "Transfers between accounts" })).toBeVisible();
+});

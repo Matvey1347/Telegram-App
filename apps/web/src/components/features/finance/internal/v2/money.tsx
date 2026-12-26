@@ -91,7 +91,9 @@ export function Money({ model, saleWindow }: { model: FinanceOverview } & Intern
         setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind });
       }} />)}
     </Window>}
-    {ledger && opened === "more" && <FilterWindow model={model} onClose={close} />}
+    {ledger && opened === "more" && <FilterWindow model={model} onClose={close}>
+      <WindowRow title={t("money.allTransfers")} onClick={() => switchTo("transactions/transfers")} />
+    </FilterWindow>}
     {second === "transfers" && <TransfersWindow model={model} onClose={hide} />}
     {second === "result" && <HowResult onClose={hide} />}
   </div>;
