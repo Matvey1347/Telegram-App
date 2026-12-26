@@ -397,6 +397,15 @@ it("keeps a transfer editor and its entered amount when navigation is attempted 
   expect(screen.getByRole("dialog", { name: "Transfers between accounts" })).toBeInTheDocument();
 });
 
+it("creates an account above the balance without a record-money shortcut", async () => {
+  openMoney("accounts");
+  expect(screen.queryByRole("button", { name: "Record money" })).toBeNull();
+  const add = screen.getByRole("button", { name: "New account" });
+  expect(add.compareDocumentPosition(screen.getByText("On all accounts")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(add);
+  expect(await screen.findByRole("dialog", { name: "Create account" })).toBeVisible();
+});
+
 it("archives an account, restores it and opens its operations", async () => {
   openMoney("accounts");
   fireEvent.click(await screen.findByRole("button", { name: /Bank/ }));
