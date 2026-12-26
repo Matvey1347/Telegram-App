@@ -98,6 +98,21 @@ describe("placements of the v2 deal card", () => {
       expect.objectContaining({ id: "news", managedPostDraft: text }), expect.objectContaining({ id: "city", managedPostDraft: text })] })));
   });
 
+  it("opens the bot post directly from the card and returns to the card", () => {
+    open(deal([placement("news"), placement("city")]));
+    fireEvent.click(button("One post for all: from the bot"));
+    expect(screen.getByRole("heading", { name: "Post from the bot" })).toBeInTheDocument();
+    fireEvent.click(button("Back"));
+    expect(button("Edit: Where")).toBeVisible();
+  });
+
+  it("offers the bot for one future placement without a post", () => {
+    open(deal([placement("news")]));
+    fireEvent.click(button("Add post from the bot"));
+    expect(screen.getByRole("heading", { name: "Post from the bot" })).toBeInTheDocument();
+    fireEvent.click(button("Back"));
+  });
+
   it("warns about an overlap and leads to the placement", () => {
     overlaps.set("news", { channelId: "news", at: Date.parse("2030-03-01T10:30:00.000Z"), until: 0, title: "Other deal" });
     open(deal([placement("news")]));

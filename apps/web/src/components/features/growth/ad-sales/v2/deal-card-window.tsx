@@ -13,7 +13,7 @@ import type { PlacementManagedPostDraft } from "../placement-post/placement-post
 import { useI18n } from "@/providers/i18n-provider";
 import { useDealText } from "../../use-deal-text";
 import { ApplyAllView } from "./apply-all-view";
-import { DealBotPostView, type DealBot } from "./deal-bot-post-view";
+import { DealBotPostView, placementsWithoutPost, type DealBot } from "./deal-bot-post-view";
 import { DealClientStep } from "./deal-client-step";
 import { MoneyStep, PlacementsStep } from "./deal-steps";
 import { dealFigures } from "./deal-figures";
@@ -68,6 +68,8 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   // Something typed on this screen that leaving it would lose.
   const [pending, setPending] = useState(false);
   const [payingFrom, setPayingFrom] = useState<DealView>("card");
+  const [botFrom, setBotFrom] = useState<DealView>("post");
+  const [now] = useState(() => Date.now());
   const figures = dealFigures(overview);
   const overlaps = useDealOverlaps(sale, overview.drafts, overview.productsByChannelId);
   const single = sale.placements.length === 1 ? sale.placements[0].id : null;
@@ -125,7 +127,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     setAsking("");
     setPostTypedAt("");
     onLeaveSubview();
-    if (!sharedPost) onView(placement && (view === "price" || !single) && isPart(view) ? view : view === "payment-new" ? payingFrom : parentOf(view));
+    if (!sharedPost) onView(placement && (view === "price" || !single) && isPart(view) ? view : view === "payment-new" ? payingFrom : view === "bot-post" ? botFrom : parentOf(view));
   };
   const newPayment = () => {
     if (!overview.paymentOpen) overview.onTogglePayment();
@@ -139,6 +141,10 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     {t(payLeads ? "dealCard.pay.leads" : "dealCard.pay.record")}
   </Button>;
   const save = <Button className="w-full" loading={saving} onClick={() => void overview.onSave()}>{t("dealCard.save")}</Button>;
+  const missingPosts = access.edit && (bot.connected || bot.username) ? placementsWithoutPost(sale, now).length : 0;
+  const addPost = missingPosts > 0 && <Button className="w-full" variant="secondary" onClick={() => { setBotFrom("card"); onView("bot-post"); }}>
+    {t(missingPosts > 1 ? "dealCard.bot.addShared" : "dealCard.bot.addPost")}
+  </Button>;
   return (
     <Modal open stableHeight loading={saving} onClose={root ? close : back}
       title={t(overview.leadFields ? "dealCard.leadsTitle" : "dealCard.title")}
@@ -149,7 +155,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
         <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" onClick={onReload}>{t("dealCard.discard")}</Button>{save}
         </div>
-      </div> : pay)}>
+      </div> : <div className="grid gap-2">{pay}{addPost}</div>)}>
       {heading && <h3 ref={title} tabIndex={-1} className="mb-3 mt-1 text-2xl font-[640] leading-tight tracking-[-.04em] outline-none">{heading}</h3>}
       {stale && !follow && <div role="status" className="mb-3 rounded-2xl bg-amber-950 p-3.5 text-sm text-amber-300">
         {t("dealCard.stale")}
@@ -162,7 +168,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
       </div>
       {!inside && view === "who" && <DealClientStep key={sale.id} {...overview} />}
       {!inside && view === "price" && <MoneyStep overview={overview} canPay={access.pay} dirty={dirty} onView={onView} onNewPayment={canRecord ? newPayment : undefined} />}
-      {!inside && isPart(view) && view !== "price" && <PlacementsStep overview={overview} part={view} bot={bot} onView={onView} />}
+      {!inside && isPart(view) && view !== "price" && <PlacementsStep overview={overview} part={view} bot={bot} onView={(next) => { if (next === "bot-post") setBotFrom("post"); onView(next); }} />}
       {!inside && view === "for-all" && <ApplyAllView overview={overview} onSave={onSaveAll} onPending={setPending} />}
       {!inside && payment && <PaymentView key={payment.id} overview={overview} payment={payment} dirty={dirty} />}
       {/* Hidden, not unmounted: a payment typed halfway survives «Back». */}
