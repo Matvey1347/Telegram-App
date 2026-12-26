@@ -1051,6 +1051,7 @@ model Workspace {
   dashboardTheoryTests DashboardTheoryTest[]
   botRequestDays                DashboardBotRequestDay[]
   avatarIconId                    String?
+  defaultVpNetworkId             String?
   systemNetworkExcludedChannelIds String[]            @default([])
   publicationNotificationsEnabled          Boolean  @default(false)
   publicationNotificationExcludedChannelIds String[] @default([])
