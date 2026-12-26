@@ -156,14 +156,14 @@ test("a status the executor sets between two requests wins", async () => {
   }
 });
 
-test("a PR belongs to an Issue by its task id or by the pr marker", () => {
+test("a PR belongs to an Issue by the pr marker, then by its task id", () => {
   const pull = (number, ref, o = {}) => ({ number, title: "x", head: { ref }, state: "open", merged_at: null, merge_commit_sha: `s${number}`, ...o });
   const issues = [
     { number: 1, body: "<!-- task: 10069 -->\n\ntext" },
     { number: 2, body: "<!-- pr: 2624, 2628 -->" },
   ];
   const got = prsOf(issues, [
-    pull(2602, "r10069-day-board"), pull(2624, "t3/promo", { state: "closed", merged_at: "2026-12-26T10:00:00Z" }),
+    pull(2602, "r10069-day-board"), pull(2624, "r10069-promo", { state: "closed", merged_at: "2026-12-26T10:00:00Z" }),
     pull(2628, "t3/filter", { state: "closed" }), pull(9, "t3/other"),
   ]);
   assert.deepEqual(got.get(10069), { open: [{ number: 2602, sha: "s2602" }], merged: [] });
