@@ -373,7 +373,7 @@ export function CampaignModal({
                   {customTitleValue?.trim() ? <> {tr("ads.campaign_title_preview", "Preview")}: {resolveTitleTemplate(customTitleValue, { date: selectedDate || formatLocalDate(new Date()) })}</> : null}
                 </span>
               }>
-                <button type="button" aria-label={tr("ads.campaign_title_help", "Custom title help")} className="inline-flex text-neutral-400 hover:text-white"><CircleHelp size={15} /></button>
+                <button type="button" aria-label={tr("ads.campaign_title_help", "Custom title help")} className={`inline-flex text-neutral-400 hover:text-white ${v2 ? "max-sm:-my-3" : ""}`}><CircleHelp size={15} /></button>
               </Tooltip>
             </span>
           }>
