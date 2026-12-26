@@ -3,7 +3,7 @@ id: 10126
 title: "Progress: расходы сходятся с T3, видны только живые задачи, вкладки по этапам"
 project: nexeloq
 stage: 1
-status: blocked
+status: in_progress
 order: 101260
 depends: []
 links: "https://github.com/Matvey1347/Telegram-App/issues/2662"

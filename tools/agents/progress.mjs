@@ -319,9 +319,11 @@ export function siteSignature({ tasks, spend, merges = [] }) {
     totals(spend.otherProjects),
     spend.reconciliationError ?? null,
     spend.reconciliation && [spend.reconciliation.sinceDay, spend.reconciliation.untilDay,
-      ...["tasksUsd", "coordinationUsd", "unassignedUsd", "otherUsd", "missingUsd", "excessUsd"].map((key) => cents(spend.reconciliation[key])),
+      ...["tasksUsd", "coordinationUsd", "unassignedUsd", "otherUsd", "undatedUsd", "missingUsd", "excessUsd"].map((key) => cents(spend.reconciliation[key])),
+      spend.reconciliation.incomplete, spend.reconciliation.uncertainTokens,
       Object.entries(spend.reconciliation.models ?? {}).sort().map(([model, row]) => [model, cents(row.localUsd), row.t3Usd == null ? null : cents(row.t3Usd), row.tokens, row.unpricedTokens, row.priceStatus]),
-      Object.entries(spend.reconciliation.byTask ?? {}).sort().map(([id, row]) => [id, cents(row.usd), row.tokens])],
+      Object.entries(spend.reconciliation.byTask ?? {}).sort().map(([id, row]) => [id, cents(row.usd), row.tokens]),
+      (spend.reconciliation.undated ?? []).map((row) => [row.task, row.model, row.tokens, cents(row.usd), row.certain])],
     t3 && [t3.sinceDay, t3.untilDay, t3.timeZone ?? null, Object.entries(t3.byProvider).sort()
       .map(([provider, row]) => [provider, cents(row.usd), row.unpricedRecords])],
   ]);
