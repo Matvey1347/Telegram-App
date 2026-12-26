@@ -277,6 +277,7 @@ const channelWindows = {
   "channelWindows.newLink.botCheckFailed": "Could not check Nexeloq permissions. Try again.",
   "channelWindows.newLink.botLimitApproval": "A link with join requests cannot have a user limit.",
   "channelWindows.newLink.unknown": "The link may have been created. It may not appear in this list immediately; check in Telegram as well before trying again.",
+  "channelWindows.inviteUnconfirmed": "unconfirmed",
   "channelWindows.newLink.reviewLinks": "Refresh and review links",
   "channelWindows.newLink.retryConfirmed": "I checked, create again",
   "channelWindows.newLink.owner": "Channel owner",

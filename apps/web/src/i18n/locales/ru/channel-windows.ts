@@ -278,6 +278,7 @@ const channelWindows = {
   "channelWindows.newLink.botCheckFailed": "Не удалось проверить права Nexeloq. Попробуйте ещё раз.",
   "channelWindows.newLink.botLimitApproval": "Для ссылки с заявками нельзя ограничить число людей.",
   "channelWindows.newLink.unknown": "Ссылка могла быть создана. Она может появиться в списке не сразу; перед повтором проверьте также ссылки в Telegram.",
+  "channelWindows.inviteUnconfirmed": "не подтверждено",
   "channelWindows.newLink.reviewLinks": "Обновить и проверить ссылки",
   "channelWindows.newLink.retryConfirmed": "Я проверил, создать заново",
   "channelWindows.newLink.owner": "Владелец канала",

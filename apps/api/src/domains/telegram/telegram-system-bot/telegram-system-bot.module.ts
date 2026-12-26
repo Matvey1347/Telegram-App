@@ -32,6 +32,8 @@ import { TelegramSystemBotWorkspaceFlowService } from './telegram-system-bot-wor
 import { TelegramSystemBotPostImportService } from './telegram-system-bot-post-import.service';
 import { TelegramSystemBotPromoFlowService } from './telegram-system-bot-promo-flow.service';
 import { TelegramSystemBotApiClient } from './telegram-system-bot-icons';
+import { TelegramSystemBotInviteEventsService } from './telegram-system-bot-invite-events.service';
+import { TelegramBotInviteCountersService } from '../telegram-channels/telegram-bot-invite-counters.service';
 
 @Module({
   imports: [
@@ -54,6 +56,8 @@ import { TelegramSystemBotApiClient } from './telegram-system-bot-icons';
     TelegramSystemBotDomainGatewayService,
     TelegramSystemBotHandlerService,
     TelegramSystemBotRuntimeService,
+    TelegramSystemBotInviteEventsService,
+    TelegramBotInviteCountersService,
     TelegramSystemBotLocalPollingService,
     TelegramSystemBotNotificationsService,
     TelegramSystemBotFinanceService,
