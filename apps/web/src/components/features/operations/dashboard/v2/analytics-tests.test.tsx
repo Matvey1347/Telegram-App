@@ -69,7 +69,7 @@ it("shows accepted, left, remaining, views and reactions by 24/48/72 hours", asy
   expect(screen.getByRole("columnheader", { name: "24 h" })).toBeVisible();
   expect(screen.getByRole("columnheader", { name: "72 h (running)" })).toBeVisible();
   expect(screen.getByRole("row", { name: /Accepted 99 99 99/ })).toBeVisible();
-  expect(screen.getByRole("row", { name: /Left via channel links 11 12 13/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /Left from tracked joins 11 12 13/ })).toBeVisible();
   expect(screen.getByRole("row", { name: /Remaining 98 97 96/ })).toBeVisible();
   expect(screen.getByRole("row", { name: /Views 100 200 300/ })).toBeVisible();
 });
