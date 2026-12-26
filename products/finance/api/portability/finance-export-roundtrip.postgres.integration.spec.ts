@@ -287,16 +287,28 @@ const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
             { accountId: accountForWrite.id, categoryId: categoryForWrite.id, type: 'EXPENSE', amount: '1', occurredAt: occurredAt.toISOString(), merchantDisplay: 'racing merchant' },
           );
           const outcome = settings.then(() => null, (error: unknown) => error);
+          const attempts = [outcome];
+          if (caseName === 'concurrent') {
+            for (let index = 0; index < 11; index++) {
+              attempts.push(new FinanceCoreService(db as never).updateSettings(profile.id, {
+                defaultCurrency: 'USD', timezone: 'UTC', defaultExpenseCategoryId: otherCategory!.id,
+              }).then(() => null, (error: unknown) => error));
+            }
+          }
+          const unrelatedRead = db.workspace.count({ where: { id: workspace.id } });
           let writeError: unknown;
           let timeout: ReturnType<typeof setTimeout> | undefined;
           try {
-            writeError = await Promise.race([outcome, new Promise((resolve) => { timeout = setTimeout(() => resolve('timed out'), 2_000); })]);
-            expect(writeError).toMatchObject({ status: 409, response: { code: 'FINANCE_IMPORT_IN_PROGRESS' } });
+            writeError = await Promise.race([
+              Promise.all([Promise.all(attempts), unrelatedRead]),
+              new Promise((resolve) => { timeout = setTimeout(() => resolve('timed out'), 4_000); }),
+            ]);
+            expect(writeError).toEqual([attempts.map(() => expect.objectContaining({ status: 409, response: expect.objectContaining({ code: 'FINANCE_IMPORT_IN_PROGRESS' }) })), 1]);
           } finally {
             if (timeout) clearTimeout(timeout);
             resume();
+            await importing;
           }
-          await importing;
           const current = await db.financeProfile.findUniqueOrThrow({ where: { id: profile.id } });
           expect(await db.financeCategory.count({ where: { id: current.defaultExpenseCategoryId!, profileId: profile.id } })).toBe(1);
           if (caseName === 'concurrent-update') {
