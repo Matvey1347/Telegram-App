@@ -95,11 +95,12 @@ export function mergeQueue(issues, fileTasks) {
 }
 
 // Task id of an open PR: head r<id>-*, v<id>-*, task-<id>-* (optionally under
-// a prefix such as t3/), or a title starting with R<id>/V<id>.
+// a prefix such as t3/), t3/<id>-*, or a title starting with R<id>/V<id>.
 export const TITLE_ID = /^(?:R|V|Task |Задача )(\d+)\b/;
 export function prTaskId(pr) {
   if (pr.taskId) return pr.taskId;
-  const head = /^(?:[\w.-]+\/)?(?:r|v|task-|verify-)(\d+)-/i.exec(pr.head ?? "")?.[1];
+  // t3/<id>-* without a letter is what a thread's own worktree names its branch.
+  const head = /^(?:(?:[\w.-]+\/)?(?:r|v|task-|verify-)|t3\/)(\d+)-/i.exec(pr.head ?? "")?.[1];
   return Number(head ?? TITLE_ID.exec(pr.title ?? "")?.[1]) || null;
 }
 
