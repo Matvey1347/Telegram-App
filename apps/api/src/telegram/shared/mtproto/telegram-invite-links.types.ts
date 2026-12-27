@@ -28,6 +28,10 @@ export type TelegramInviteLinksResult = {
     requested: number;
     usageObserved?: boolean;
     requestedObserved?: boolean;
+    joinedReadStartedAt?: Date;
+    joinedReadFinishedAt?: Date;
+    requestedReadStartedAt?: Date;
+    requestedReadFinishedAt?: Date;
     requestNeeded: boolean;
     permanent: boolean;
     revoked: boolean;

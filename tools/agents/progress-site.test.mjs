@@ -77,6 +77,32 @@ test("models tab aggregates spend per model", async () => {
   assert.match(view, /Координация/);
 });
 
+test("spend summary separates attributable and T3-only amounts and reports unknown prices", async () => {
+  const data = structuredClone(snapshot);
+  data.spend.reconciliation = { sinceDay: "2026-09-14", untilDay: "2026-12-12", readAt: "2026-12-12T10:00:00Z", tasksUsd: 4, coordinationUsd: 1,
+    unassignedUsd: 2, otherUsd: 3, missingUsd: 5, excessUsd: 1, totalUsd: 15, t3TotalUsd: 14,
+    models: { "unpriced-example": { localUsd: 0, t3Usd: null, tokens: 70, priceStatus: "unknown" } } };
+  const view = await render("#spend", "#view", "innerHTML", data);
+  assert.match(view, /На задачи[^]*\$4/);
+  assert.match(view, /Координация[^]*\$1/);
+  assert.match(view, /Не привязано[^]*\$2/);
+  assert.match(view, /Другие проекты[^]*\$3/);
+  assert.match(view, /Не подтверждено местными журналами[^]*\$5/);
+  assert.match(view, /Всего T3[^]*\$14/);
+  assert.match(view, /T3 прочитан[^]*Местные журналы прочитаны/);
+  assert.match(view, /unpriced-example[^]*70[^]*без цены/);
+});
+
+test("the 90-day T3 total remains visible when local reconciliation is unavailable", async () => {
+  const data = structuredClone(snapshot);
+  data.spend.reconciliation = null;
+  data.spend.reconciliationError = "История расходов неполна";
+  data.spend.t3Period = { sinceDay: "2026-09-14", untilDay: "2026-12-12", totalUsd: 42, readAt: "2026-12-12T12:00:00Z" };
+  const view = await render("#spend", "#view", "innerHTML", data);
+  assert.match(view, /Всего T3[^]*\$42/);
+  assert.match(view, /История расходов неполна/);
+});
+
 test("site and digest built from one snapshot show the same total and status counts", async () => {
   const { renderOwnerDigest } = await import("./digest-html.mjs");
   const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");

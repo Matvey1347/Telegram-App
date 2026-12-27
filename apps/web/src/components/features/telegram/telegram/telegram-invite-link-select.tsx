@@ -55,6 +55,7 @@ export function TelegramInviteLinkSelect({
         iconFallback: inviteLinkCreatorFallback(link),
         icon: (
           <TelegramInviteLinkCreatorAvatar
+            isSystemBot={link.creatorIsSystemBot}
             photoUrl={link.creatorPhotoUrl}
             label={inviteLinkCreatorFallback(link)}
           />

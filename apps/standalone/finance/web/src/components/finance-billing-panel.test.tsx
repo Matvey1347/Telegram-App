@@ -82,6 +82,13 @@ describe("FinanceBillingPanel", () => {
     api.get.mockResolvedValue(catalog);
   });
 
+  it("shows a lifetime Ultimate gift as Ultimate in current access", async () => {
+    api.get.mockResolvedValue({ ...catalog, tier: "PLUS", displayTier: "Ultimate", activeAccess: { gift: { expiresAt: null }, stripe: null } });
+    view();
+    expect(await screen.findByRole("heading", { name: "Groshly Ultimate" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Current access" })).toHaveTextContent("Ultimate");
+  });
+
   it("shows four offers and discloses the introductory renewal before Checkout", async () => {
     view();
     expect(

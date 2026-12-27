@@ -8,6 +8,7 @@ import { AttachmentPreview } from "./attachment-preview";
 import { MessageActions } from "./message-actions";
 import { ReplyQuote } from "./reply-quote";
 import type { ChatCapabilities, ChatMessage, ChatMessageActions } from "./types";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 const statusIcons = { sending: Clock3, sent: Check, delivered: CheckCheck, read: CheckCheck, failed: TriangleAlert, unknown: null };
 
@@ -26,6 +27,8 @@ export function MessageBubble({ message, capabilities, actions, onRetry, actions
   actionsOpen?: boolean;
   onActionsOpenChange?: (open: boolean) => void;
 }) {
+  const tx = useUiText();
+  const uiLocale = useUiLocale();
   const longPress = useChatLongPress();
   const [point, setPoint] = useState<{ x: number; y: number; keyboard?: boolean }>();
   const openAt = (x: number, y: number, keyboard = false) => {
@@ -44,11 +47,11 @@ export function MessageBubble({ message, capabilities, actions, onRetry, actions
   const reactionFooter = telegram && Boolean(reactions?.length);
   const metadata = (
     <span className={`inline-flex items-center gap-1 whitespace-nowrap align-baseline text-[10px] leading-none ${telegram ? colors.details : "text-neutral-300"} ${visualMedia && !reactionFooter ? "float-right ml-2 mt-0.5" : ""}`}>
-      {message.editedAt && !message.deleted ? <span>Edited ·</span> : null}
-      <time dateTime={message.sentAt} title={validDate ? date.toLocaleString() : undefined}>{validDate ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", ...(telegram ? { hourCycle: "h23" as const } : {}) }) : ""}</time>
+      {message.editedAt && !message.deleted ? <span>{tx("Edited ·")}</span> : null}
+      <time dateTime={message.sentAt} title={validDate ? date.toLocaleString(uiLocale) : undefined}>{validDate ? date.toLocaleTimeString(uiLocale, { hour: "2-digit", minute: "2-digit", ...(telegram ? { hourCycle: "h23" as const } : {}) }) : ""}</time>
       {message.deliveryLabel && !message.deleted ? <span role="status">{message.deliveryLabel}</span> : null}
       {outgoing && StatusIcon && !message.deleted ? <span aria-label={message.status}><StatusIcon size={13} aria-hidden /></span> : null}
-      {message.status === "failed" && !message.deliveryLabel && !message.deleted ? <span className="text-rose-300">Send failed</span> : null}
+      {message.status === "failed" && !message.deliveryLabel && !message.deleted ? <span className="text-rose-300">{tx("Send failed")}</span> : null}
     </span>
   );
   const media = !message.deleted && message.attachments?.map((attachment) => <AttachmentPreview key={attachment.id} attachment={attachment} integrateMedia={visualMedia} />);
@@ -91,7 +94,7 @@ export function MessageBubble({ message, capabilities, actions, onRetry, actions
         onPointerUp={longPress.cancel}
         onPointerCancel={longPress.cancel}
         onClickCapture={(event) => { if (event.currentTarget.contains(event.target as Node) && longPress.consume()) { event.preventDefault(); event.stopPropagation(); } }}
-        aria-label={outgoing ? "Outgoing message" : "Incoming message"}
+        aria-label={outgoing ? tx("Outgoing message") : tx("Incoming message")}
         className={`relative ${telegram ? "w-full" : "w-fit max-w-full"} min-w-0 rounded-2xl border px-3 py-2 ${contextMenuOnly ? "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]" : outgoing ? "pr-9" : "pl-9"} ${visualMedia ? "!px-0" : ""} ${outgoing ? "rounded-br-sm" : "rounded-bl-sm"} ${telegram ? (outgoing ? colors.outgoing : colors.incoming) : (outgoing ? "border-emerald-800/70 bg-emerald-950/70" : "border-slate-700/70 bg-slate-800")}`}
       >
         {!message.deleted && <div data-message-menu-edge={outgoing ? "right" : "left"} className={`absolute top-1.5 ${outgoing ? "right-1" : "left-1"}`}>
@@ -102,21 +105,21 @@ export function MessageBubble({ message, capabilities, actions, onRetry, actions
         </div>}
         {source ? <div className={`mb-2 flex min-w-0 items-center gap-1.5 text-xs ${telegram ? colors.source : "text-blue-200"} ${visualMedia ? "px-3" : ""}`}>
           {!telegram && <Forward size={14} aria-hidden="true" />}
-          <span className="shrink-0">{source.label ?? (sourceName ? "Forwarded from" : "Forwarded message")}</span>
+          <span className="shrink-0">{source.label ?? (sourceName ? tx("Forwarded from") : tx("Forwarded message"))}</span>
           {source.href && /^https?:\/\//i.test(source.href) ? <a href={source.href} target="_blank" rel="noreferrer" className="flex min-w-0 hover:underline">{sourceLabel}</a> : sourceLabel}
         </div> : null}
-        {message.forwarded ? <p className="mb-1 text-xs text-blue-200">Forwarded {message.forwarded}</p> : null}
+        {message.forwarded ? <p className="mb-1 text-xs text-blue-200">{tx("Forwarded")}{" "}{message.forwarded}</p> : null}
         {message.replyTo ? <ReplyQuote reply={message.replyTo} telegram={telegram} onJump={actions?.onJumpToReply} /> : null}
         {message.mediaBeforeText && <div className="mb-2">{media}</div>}
         {message.caption}
-        {hasText && <div className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${telegram ? `${colors.messageText} text-[13px] leading-[16px]` : "text-sm leading-relaxed text-neutral-100"} ${visualMedia ? "px-3" : ""}`}>{message.deleted ? "Message deleted" : message.content ?? (message.text || (!message.attachments?.length ? "Unsupported message" : ""))}{!reactionFooter && <>{" "}{metadata}</>}</div>}
+        {hasText && <div className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${telegram ? `${colors.messageText} text-[13px] leading-[16px]` : "text-sm leading-relaxed text-neutral-100"} ${visualMedia ? "px-3" : ""}`}>{message.deleted ? tx("Message deleted") : message.content ?? (message.text || (!message.attachments?.length ? tx("Unsupported message") : ""))}{!reactionFooter && <>{" "}{metadata}</>}</div>}
         {!message.mediaBeforeText && media}
         {!hasText && !reactionFooter && <div className="mt-1 text-right">{metadata}</div>}
         {message.notice}
         {reactions?.length ? <div className={`mt-2 flex flex-wrap items-end gap-1 ${visualMedia ? "px-3" : ""}`}>
           {reactions.map((reaction) => {
             const custom = reaction.emoji.startsWith("custom:");
-            const label = reaction.displayEmoji ?? (custom ? "Custom reaction" : reaction.emoji);
+            const label = reaction.displayEmoji ?? (custom ? tx("Custom reaction") : reaction.emoji);
             return <button type="button" key={reaction.emoji}
               aria-pressed={Boolean(reaction.chosen)} aria-label={`${label}: ${reaction.count}`}
               disabled={!capabilities.canReact || message.actionCapabilities?.canReact === false || !(actions?.onQuickReact || actions?.onReact)}
@@ -134,7 +137,7 @@ export function MessageBubble({ message, capabilities, actions, onRetry, actions
           })}
           {reactionFooter && <span className="ms-auto">{metadata}</span>}
         </div> : null}
-        {onRetry ? <Button variant="secondary" className="mt-2" onClick={onRetry}>Retry send</Button> : null}
+        {onRetry ? <Button variant="secondary" className="mt-2" onClick={onRetry}>{tx("Retry send")}</Button> : null}
       </article>
       {hasKeyboard ? <div className="mt-1 grid w-full gap-0.5">
         {message.inlineLinks?.map((row, index, rows) => <div key={index} className="flex gap-0.5">

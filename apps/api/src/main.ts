@@ -19,6 +19,7 @@ import {
 } from './config/deployment-config';
 import { installDevelopmentConnectionDrain } from './common/http/development-connection-drain';
 import { createCrmRuntimeProxy } from './common/http/crm-runtime-proxy';
+import { serializeBigIntInJson } from './common/http/bigint-json';
 import {
   LOCAL_OBJECT_STORAGE_ROUTE,
   localObjectStorageDirectory,
@@ -45,6 +46,7 @@ async function bootstrap() {
     app.getHttpServer(),
     configuredRuntimeEnvironmentName(),
   );
+  serializeBigIntInJson(app as NestExpressApplication);
   app.enableShutdownHooks();
   app.useLogger(app.get(ApplicationLoggerService));
 

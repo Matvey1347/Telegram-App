@@ -28,6 +28,7 @@ import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
 import { DealDetailsSkeleton, DealOverview, type DealOverviewProps } from "./ad-sales-deal-overview";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { channelName } from "@/lib/channel-name";
 import { DealCardLoading, DealCardWindow } from "./v2/deal-card-window";
 import type { DealView } from "./v2/deal-view";
 import { canCancelPlacement } from "./v2/placement-stage";
@@ -297,7 +298,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   const currency = sale.settlementCurrency;
   // Cash dates remain independent from the placement schedule, including after rescheduling.
   const paymentTimezone = sourceTimezone ?? sale.placements[0]?.timezone ?? "UTC";
-  const channels = new Map(props.channels.map((c) => [c.id, c]));
+  const channels = new Map(props.channels.map((c) => [c.id, v2 ? { ...c, title: channelName(c.title) } : c]));
   // Allocations follow a valid positive amount (and drafted prices) until edited by hand.
   // Blank or malformed amounts keep the current split, so the save is rejected rather than zeroing cash.
   const followAllocations = (id: string, amount: string, paymentDrafts: PaymentDraft[], placementDrafts: PlacementDraft[]) =>

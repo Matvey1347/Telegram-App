@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/providers/i18n-provider";
-import { CrmInboxHeaderV2 } from "./crm-inbox-header-v2";
+import { CrmInboxHeaderV2, crmHeadIconButton } from "./crm-inbox-header-v2";
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -35,6 +35,12 @@ describe("v2 chat list header", () => {
     expect(screen.getByText("Tag picker")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: unread }));
     expect(handlers.onUnread).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives Edit and the filter the height of saved messages: 44 px on a phone, 32 px on a computer", () => {
+    mount("ru", { saved: <button className={crmHeadIconButton}>Saved</button> });
+    for (const name of ["Изм.", "Saved", "Фильтр"]) expect(screen.getByRole("button", { name })).toHaveClass("!h-11", "lg:!h-8", "!min-h-0");
+    for (const name of ["Saved", "Фильтр"]) expect(screen.getByRole("button", { name })).toHaveClass("!w-11", "lg:!w-8");
   });
 
   it("turns Edit into Done while chats are being chosen", () => {
