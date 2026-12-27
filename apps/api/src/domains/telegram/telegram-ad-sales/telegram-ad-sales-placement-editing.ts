@@ -302,7 +302,7 @@ export async function updatePlacement(
   const hasLinkedPost = Boolean(dto.managedPostId || dto.telegramPostId);
   const link = {
     ...(postLinkChanged ? clearPlacementCreative : {}),
-    ...(hasLinkedPost ? { postPlan: null } : {}),
+    ...(linksPost ? { postPlan: null } : {}),
     ...(managedPostReplaced || managedPostId !== placement.managedPostId ? { managedPostId } : {}),
     ...(telegramPostReplaced ? { telegramPostId: dto.telegramPostId || null } : {}),
   };
