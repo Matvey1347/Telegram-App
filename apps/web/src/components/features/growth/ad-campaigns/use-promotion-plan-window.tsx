@@ -16,14 +16,16 @@ import { CrossPromotionDraftChooser } from "./cross-promotion-draft-chooser";
 import { crossPromotionSavePath } from "./cross-promotion-plan-save-mode";
 import { savePartialProblem, summarizeSaveReport } from "./cross-promotion-save-report";
 import { useCrossPromotionRescheduleJob, useCrossPromotionScheduleJob } from "./use-cross-promotion-schedule-job";
+import { useUiText } from "@/i18n/ui-text";
 
 /** First step of a new promotion: its type, then a saved draft of that type or a clean form. */
 export function PromotionKindWindow({ open, kind, onSelect, onOpen, onClose }: {
   open: boolean; kind: PromotionKind; onSelect: (kind: PromotionKind) => void; onOpen: (draftId: string | null) => void; onClose: () => void;
 }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   return (
-    <Modal open={open} title={i18n?.t("ads.promotion_type") ?? "Promotion type"} onClose={onClose}>
+    <Modal open={open} title={i18n?.t("ads.promotion_type") ?? tx("Promotion type")} onClose={onClose}>
       <div className="space-y-4">
         <CrossPromotionKindChoice kind={kind} onSelect={onSelect} />
         <CrossPromotionDraftChooser kind={kind} onOpen={onOpen} />

@@ -40,7 +40,7 @@ const promotionRu = {
   actionLabel: "Новое ВП",
 };
 
-/** `v2Ru`: the new design in Russian. The classic page keeps its header as it was. */
+/** English keys, the page translates them. `v2Ru`: the new design calls the section «ВП». */
 export function adsSectionHeader(key: AdsSectionHeaderKey, v2Ru = false) {
   return v2Ru && (key === "mutual-promotion" || key === "own-promotion") ? promotionRu : headers[key];
 }
