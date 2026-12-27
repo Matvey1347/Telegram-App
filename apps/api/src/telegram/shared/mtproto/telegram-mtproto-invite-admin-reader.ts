@@ -338,6 +338,7 @@ export class TelegramMtprotoInviteAdminReader {
     let invalidInvite = false;
     for (let page = 0; page < this.context.maxInviteLinkPages; page += 1) {
       if (readPass.stopped) break;
+      const readStartedAt = new Date();
       const response = await this.fetchInviteLinksPage({
         client: params.client,
         peer: params.peer,
@@ -358,6 +359,7 @@ export class TelegramMtprotoInviteAdminReader {
         );
         return null;
       });
+      const readFinishedAt = new Date();
       if (!response) break;
       pagesLoaded += 1;
       const responseUsers = Array.isArray(response?.users)
@@ -460,6 +462,10 @@ export class TelegramMtprotoInviteAdminReader {
           requestedObserved:
             this.context.toFiniteNumber(resolvedInvite?.requested) != null ||
             !resolvedInvite?.requestNeeded,
+          joinedReadStartedAt: readStartedAt,
+          joinedReadFinishedAt: readFinishedAt,
+          requestedReadStartedAt: readStartedAt,
+          requestedReadFinishedAt: readFinishedAt,
           requestNeeded: Boolean(resolvedInvite?.requestNeeded),
           permanent: Boolean(resolvedInvite?.permanent),
           revoked: Boolean(resolvedInvite?.revoked),

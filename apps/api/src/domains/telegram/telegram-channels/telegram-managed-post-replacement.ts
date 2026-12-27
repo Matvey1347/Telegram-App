@@ -16,6 +16,10 @@ import {
 import type { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import type { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { managedPostNotFound } from './telegram-posts.errors';
+import {
+  assertNoScheduledLinkDependants,
+  assertScheduleLinks,
+} from './telegram-managed-post-link-guard';
 
 /**
  * Telegram has to confirm the cancellation well before it would publish, and an
@@ -84,6 +88,13 @@ export async function replaceScheduledPost(
     !post.deliveryClaimOwner?.startsWith('native-cancel-acked:');
   if (+scheduledAt <= Date.now() + (native ? NATIVE_LEAD_MS : 0))
     throw refused('The post is about to go out and can no longer be replaced');
+
+  await assertNoScheduledLinkDependants(prisma, workspaceId, postId);
+  const draft = await prisma.telegramManagedPost.findFirst({
+    where: { id: dto.draftId, workspaceId, telegramChannelId: channelId },
+    select: { id: true, text: true },
+  });
+  if (draft) await assertScheduleLinks(prisma, workspaceId, draft, scheduledAt);
 
   let cancelled: { claim: string; sourceId: string } | undefined;
   try {

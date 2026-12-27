@@ -73,6 +73,7 @@ export class AccountsService {
       updatedAt: Date;
     }[],
     displayCurrency?: string,
+    ratePolicy?: AccountQueryDto['ratePolicy'],
   ) {
     const workspace = displayCurrency
       ? { primaryCurrency: displayCurrency, secondaryCurrency: displayCurrency }
@@ -94,6 +95,7 @@ export class AccountsService {
             amount: exactBalance,
             currency: accounts[index].currency,
           })),
+          ratePolicy,
         )
       : undefined;
 
@@ -298,6 +300,7 @@ export class AccountsService {
         currency,
         amount: balance.toFixed(),
       })),
+      query.ratePolicy,
     );
     return sumDisplayMoney(valued).map(({ amount, ...money }) => ({
       ...money,
@@ -334,6 +337,7 @@ export class AccountsService {
       workspaceId,
       accounts,
       query.displayCurrency,
+      query.ratePolicy,
     );
     return createPaginatedResponse(items, totalItems, pagination);
   }

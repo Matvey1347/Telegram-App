@@ -16,6 +16,7 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
+import { assertScheduleLinks } from './telegram-managed-post-link-guard';
 import {
   postGroupNotFound,
   telegramPostsBadRequest,
@@ -226,6 +227,12 @@ export class TelegramManagedPostImportService {
           post.status !== TelegramManagedPostStatus.PUBLISHED
         ) {
           try {
+            await assertScheduleLinks(
+              this.prisma,
+              workspaceId,
+              post,
+              row.value.scheduledAt,
+            );
             post =
               await this.telegramManagedPostPublicationService.publishManagedPost(
                 workspaceId,
@@ -323,6 +330,12 @@ export class TelegramManagedPostImportService {
         rows.push({ index: row.index, status: 'created', post });
         if (row.value.scheduledAt) {
           try {
+            await assertScheduleLinks(
+              this.prisma,
+              workspaceId,
+              post,
+              row.value.scheduledAt,
+            );
             post =
               await this.telegramManagedPostPublicationService.publishManagedPost(
                 workspaceId,

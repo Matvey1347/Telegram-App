@@ -1,14 +1,15 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { CrmConversationListItem } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Button, ErrorState } from "@/components/ui/primitives";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
-import { patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmInboxPurchases } from "./crm-inbox-purchases";
+import { useCreateCrmClient } from "./use-create-crm-client";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmInboxDetails({
   conversation,
@@ -23,8 +24,8 @@ export function CrmInboxDetails({
   canEditOwn?: boolean;
   currentMemberId?: string;
 }) {
-  const client = useQueryClient();
   const contactId = conversation.contactId;
+  const tx = useUiText();
   const contact = useQuery({
     queryKey: telegramCrmKeys.chatContext(contactId ?? "unassigned"),
     queryFn: ({ signal }) => telegramCrmApi.getChatContext(contactId!, signal),
@@ -37,27 +38,7 @@ export function CrmInboxDetails({
     enabled: Boolean(contactId),
     staleTime: 60_000,
   });
-  const promote = useMutation({
-    mutationFn: () =>
-      telegramCrmApi.promoteInboxPeer(conversation.telegramCrmPeerId, "LEAD"),
-    onSuccess: (result) => {
-      client.setQueryData(telegramCrmKeys.conversationDetail(conversation.id), {
-        ...conversation,
-        contactId: result.contact.id,
-      });
-      patchInboxConversation(client, conversation.id, {
-        contact: {
-          id: result.contact.id,
-          displayName: result.contact.displayName,
-          stage: result.contact.stage,
-          nextContactAt: result.contact.nextContactAt,
-        },
-      });
-      void client.invalidateQueries({
-        queryKey: telegramCrmKeys.contactLists(),
-      });
-    },
-  });
+  const promote = useCreateCrmClient(conversation);
   const canEdit =
     canManage ||
     Boolean(
@@ -77,12 +58,12 @@ export function CrmInboxDetails({
       <section className="space-y-2">
         {contact.error ? (
           <p role="alert" className="text-xs text-amber-200">
-            Не удалось обновить данные клиента.{" "}
+            {tx("Could not refresh the client details.")}{" "}
             <button
               className="text-blue-300"
               onClick={() => void contact.refetch()}
             >
-              Повторить
+              {tx("Retry")}
             </button>
           </p>
         ) : null}
@@ -90,27 +71,27 @@ export function CrmInboxDetails({
       {!contactId ? (
         <div className="space-y-3">
           <p className="text-xs text-neutral-400">
-            Свяжите переписку с клиентом, чтобы назначать теги.
+            {tx("Link the chat to a client to assign tags.")}
           </p>
           {canManage ? (
             <Button
               disabled={promote.isPending}
               onClick={() => promote.mutate()}
             >
-              Create CRM client
+              {tx("Create CRM client")}
             </Button>
           ) : null}
           {promote.error ? (
             <p role="alert" className="text-xs text-rose-300">
-              Client could not be created. Try again.
+              {tx("Client could not be created. Try again.")}
             </p>
           ) : null}
         </div>
       ) : (
         <>
           {tagContact.data ? <CrmContactTagsEditor key={tagContact.data.id} contact={tagContact.data} canEdit={canEdit} inline />
-            : tagContact.error ? <ErrorState text="Не удалось загрузить теги" onRetry={() => void tagContact.refetch()} />
-            : <p role="status">Загрузка тегов…</p>}
+            : tagContact.error ? <ErrorState text={tx("Could not load tags")} onRetry={() => void tagContact.refetch()} />
+            : <p role="status">{tx("Loading tags…")}</p>}
           {canViewSales ? (
             <CrmInboxPurchases
                 contactId={contactId}

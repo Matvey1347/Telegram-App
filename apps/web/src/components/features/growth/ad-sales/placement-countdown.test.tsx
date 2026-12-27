@@ -121,7 +121,7 @@ describe("placement countdown ticker", () => {
 
   it.each([
     ["v2", /^Удалится через/, "Ждёт удаления"],
-    ["classic", /^Auto-delete in/, "Automatic deletion pending"],
+    ["classic", /^Удалится через/, "Ждёт удаления"],
   ] as const)("speaks the language of the %s design when the interface is Russian", (design, running, over) => {
     render(
       <AppearanceProvider initialAppearance={{ design, theme: "light" }}>

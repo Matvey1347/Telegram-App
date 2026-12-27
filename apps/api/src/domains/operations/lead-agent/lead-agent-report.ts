@@ -14,8 +14,8 @@ export function leadReport(input: {
   alarms: LeadAlarm[];
   advice: LeadAdvice;
   facts: LeadFact[];
-  started: string[];
-  dryRun: boolean;
+  /** Agents the owner may start from the plan. */
+  offers: string[];
 }): AgentReport {
   const { advice } = input;
   const groups = [...new Set(input.facts.map(({ group }) => group))];
@@ -43,10 +43,7 @@ export function leadReport(input: {
           `${stop(row.theory)} Как проверить: ${stop(row.how)}${row.success ? ` Сработало, если: ${stop(row.success)}` : ''}`,
       ),
     },
-    {
-      title: input.dryRun ? 'Что бы запустил сам' : 'Что уже запустил сам',
-      items: input.started,
-    },
+    { title: 'Предлагаю запустить', items: input.offers },
     // An alarm is short: the full numbers come with the weekly report.
     ...(input.kind === 'WEEKLY'
       ? groups.map((title) => ({

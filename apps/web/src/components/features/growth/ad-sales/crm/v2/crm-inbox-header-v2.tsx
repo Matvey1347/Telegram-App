@@ -7,6 +7,10 @@ import { Modal } from "@/components/ui/v2/modal";
 import { useCrmSalesCopy } from "../crm-sales-copy";
 import styles from "../crm-inbox.module.css";
 
+/** Every button of the head is as tall as "Saved messages"; a phone keeps the 44 px touch area. */
+const headButton = "!h-11 !min-h-0 !rounded-lg lg:!h-8";
+export const crmHeadIconButton = `${headButton} !w-11 !min-w-0 !p-0 lg:!w-8`;
+
 /**
  * v2 head of the chat list, as in Telegram: "Edit", saved messages and the filter
  * stay; the search field and the Archive row slide away while the list scrolls down.
@@ -37,15 +41,15 @@ export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onS
   ];
   return <div className={styles.v2Top}>
     <div className={styles.v2Head}>
-      <button type="button" className="nx-btn" onClick={onToggleSelect}>
-        {!selecting && <SquarePen size={18} aria-hidden />}
+      <button type="button" className={`nx-btn ${headButton} !px-3 !py-0 !text-sm`} onClick={onToggleSelect}>
+        {!selecting && <SquarePen size={16} aria-hidden />}
         {t(selecting ? "crmInbox.select.done" : "crmInbox.select.editShort")}
       </button>
       <span className="flex-1" />
       {saved}
-      <button type="button" className="nx-btn" data-variant="secondary" aria-label={t("crmInbox.filter")} title={t("crmInbox.filter")}
+      <button type="button" className={`nx-btn ${crmHeadIconButton}`} data-variant="secondary" aria-label={t("crmInbox.filter")} title={t("crmInbox.filter")}
         aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <SlidersHorizontal size={18} aria-hidden />
+        <SlidersHorizontal size={16} aria-hidden />
       </button>
     </div>
     {active.length > 0 && <div className={`nx-chips ${styles.v2Chips}`}>

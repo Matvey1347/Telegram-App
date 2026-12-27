@@ -20,6 +20,7 @@ describe('TelegramSystemBotChannelAccessService layout', () => {
       api,
       { token: 'token' } as any,
       {} as any,
+      {} as any,
     );
 
     await service.list('44', 'workspace-1');

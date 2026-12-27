@@ -23,6 +23,7 @@ import {
 import { isPricelessFormat } from "./ad-format-choice";
 import { productPrice } from "./ad-sale-placement-draft";
 import type { QuoteRequestDraft, SalePlacementDraft } from "./ad-sale-types";
+import { useUiText } from "@/i18n/ui-text";
 
 export function buildQuotePreviewRequests(
   placements: QuoteRequestDraft[],
@@ -137,6 +138,7 @@ export function useAdSaleQuotePreview({
   ) => Promise<TelegramAdQuotePreviewBatchResponse>;
   setPlacements: Dispatch<SetStateAction<SalePlacementDraft[]>>;
 }) {
+  const tx = useUiText();
   // A feed without a format of the channel is priced by hand, so there is nothing to ask or to wait for.
   const quoteRequests = useMemo(() => allRequests.filter((item) => !isPricelessFormat(item.productId)), [allRequests]);
   const [errors, setErrors] = useState<string[]>([]);
@@ -212,7 +214,7 @@ export function useAdSaleQuotePreview({
         }
       }
       if (current) {
-        setErrors(["Could not refresh channel prices. Please try again."]);
+        setErrors([tx("Could not refresh channel prices. Please try again.")]);
       }
     })();
 
@@ -222,6 +224,7 @@ export function useAdSaleQuotePreview({
     };
   }, [
     currency,
+    tx,
     limitExceeded,
     requestKey,
     setPlacements,

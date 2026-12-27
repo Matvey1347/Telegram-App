@@ -117,6 +117,8 @@ jobs:
       - name: API lint (legacy debt report)
         continue-on-error: true
         run: pnpm --filter api lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm --filter api build
       - run: pnpm test:deployment
       - run: node scripts/deployment/check-railway-build.mjs api

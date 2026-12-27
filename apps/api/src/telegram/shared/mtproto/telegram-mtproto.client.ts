@@ -1,3 +1,4 @@
+import type { TelegramDeletePublishedParams } from './telegram-mtproto-delete-published';
 import {
   readTelegramPostComments,
   type TelegramPostCommentsRequest,
@@ -654,14 +655,7 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.deleteScheduledPost(params);
   }
 
-  async deletePublishedMessages(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef?: string;
-    channel?: StoredTelegramChannelReference;
-    messageIds: string[];
-  }) {
+  deletePublishedMessages(params: TelegramDeletePublishedParams) {
     return this.publicationTransport.deletePublishedMessages(params);
   }
 
@@ -772,6 +766,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     scheduled?: boolean;
+    allowPartial?: boolean;
   }) {
     return this.channelHistory.downloadChannelMessagesMedia(params);
   }
