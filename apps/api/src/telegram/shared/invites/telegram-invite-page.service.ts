@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { cutText } from '@api/common/cut-text';
 import { telegramAvatarDataUrl } from '../mtproto/telegram-crm-profile-photos';
+import { TelegramInvitePreviewService } from './telegram-invite-preview.service';
 
 export type TelegramInvitePage = {
   title: string;
@@ -107,22 +108,25 @@ async function readBytes(
 }
 
 /**
- * What the public page of a channel (`username`) or an invite (`+hash`) shows to
- * anyone. No Telegram account takes part, so nothing is joined and nobody learns
- * our rights there. Successful pages are remembered for ten minutes; nothing
- * is logged, because the address is the invite.
+ * Read a public channel page, or preview an invite through the configured
+ * account when the public page has no data. No membership is requested.
+ * Successful results are remembered for ten minutes without logging the link.
  */
 @Injectable()
 export class TelegramInvitePageService {
+  constructor(
+    @Optional() private readonly preview?: TelegramInvitePreviewService,
+  ) {}
   private readonly pages = new Map<
     string,
     { until: number; page: Promise<TelegramInvitePage | null> }
   >();
   private started: number[] = [];
 
-  read(lead: string): Promise<TelegramInvitePage | null> {
+  read(lead: string, workspaceId?: string): Promise<TelegramInvitePage | null> {
     const now = Date.now();
-    const known = this.pages.get(lead);
+    const key = `${workspaceId ?? ''}:${lead}`;
+    const known = this.pages.get(key);
     if (known && known.until > now) return known.page;
     this.started = this.started.filter((at) => at > now - 60_000);
     if (
@@ -131,39 +135,59 @@ export class TelegramInvitePageService {
     )
       return Promise.resolve(null);
     this.started.push(now);
-    const page = this.load(lead)
+    const page = this.load(lead, workspaceId)
       .catch(() => null)
       .then((result) => {
-        if (!result && this.pages.get(lead)?.page === page)
-          this.pages.delete(lead);
+        if (!result && this.pages.get(key)?.page === page)
+          this.pages.delete(key);
         return result;
       });
-    this.pages.delete(lead);
-    this.pages.set(lead, { until: now + REMEMBER_MS, page });
+    this.pages.delete(key);
+    this.pages.set(key, { until: now + REMEMBER_MS, page });
     if (this.pages.size > MEMORY_LIMIT)
       this.pages.delete(this.pages.keys().next().value as string);
     return page;
   }
 
-  private async load(lead: string): Promise<TelegramInvitePage | null> {
+  private async load(
+    lead: string,
+    workspaceId?: string,
+  ): Promise<TelegramInvitePage | null> {
     const html = await readBytes(
       `https://t.me/${lead}`,
       /^text\/html\b/i,
       PAGE_BYTES,
-    );
+    ).catch(() => null);
     const page = html && parseTelegramInvitePage(html.toString('utf8'));
     // A name of a person or a bot is not the name of a channel.
     if (!page || (!lead.startsWith('+') && page.subscribers === null))
-      return null;
+      return lead.startsWith('+')
+        ? ((await this.preview?.read(lead, workspaceId)) ?? null)
+        : null;
     const address = photoAddress(page.photo);
     // A channel without a readable picture still has its name.
     const bytes = address
       ? await readBytes(address, /^image\//i, PHOTO_BYTES).catch(() => null)
       : null;
-    return {
+    const publicPage = {
       title: page.title,
       photoUrl: (bytes && (await telegramAvatarDataUrl(bytes))) || null,
       subscribers: page.subscribers,
     };
+    if (
+      lead.startsWith('+') &&
+      (!publicPage.photoUrl || publicPage.subscribers === null)
+    ) {
+      const preview = await this.preview
+        ?.read(lead, workspaceId)
+        .catch(() => null);
+      if (preview)
+        return {
+          title: preview.title || publicPage.title,
+          photoUrl: preview.photoUrl ?? publicPage.photoUrl,
+          subscribers: preview.subscribers ?? publicPage.subscribers,
+        };
+    }
+    return publicPage;
   }
 }
