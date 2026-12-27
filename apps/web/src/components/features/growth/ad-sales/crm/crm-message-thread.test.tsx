@@ -461,7 +461,7 @@ describe("CrmMessageThread header", () => {
     expect(screen.getByRole("article", { name: "Incoming message" })).toHaveFocus();
 
     fireEvent.contextMenu(screen.getByRole("article", { name: "Incoming message" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Реакция 👍" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Reaction 👍" }));
     expect(execute).toHaveBeenCalledWith(conversation.id, expect.objectContaining({
       kind: "REACTION", messageId: onlyMessage.id, emoji: "👍", operationId: expect.any(String),
     }));

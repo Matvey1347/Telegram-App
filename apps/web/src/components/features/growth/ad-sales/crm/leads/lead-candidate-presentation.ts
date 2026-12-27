@@ -5,10 +5,10 @@ import { leadSafeUrl } from "./lead-utils";
 export type ContactCategory = "BUSINESS_CONTACT_FOUND" | "CONTACT_POINT_ONLY" | "CONTACT_NOT_FOUND" | "TARGET_UNRESOLVED";
 
 export const contactCategoryLabel: Record<ContactCategory, string> = {
-  BUSINESS_CONTACT_FOUND: "Бизнес-контакт найден",
-  CONTACT_POINT_ONLY: "Только ссылка на проект",
-  CONTACT_NOT_FOUND: "Контакт не найден",
-  TARGET_UNRESOLVED: "Проект не установлен",
+  BUSINESS_CONTACT_FOUND: "Business contact found",
+  CONTACT_POINT_ONLY: "Project link only",
+  CONTACT_NOT_FOUND: "Contact not found",
+  TARGET_UNRESOLVED: "Project not identified",
 };
 
 export function isBusinessContact(contact: LeadContact) {
@@ -39,7 +39,7 @@ export function publicLeadUrl(contact: LeadContact) {
 }
 
 export function contactDescription(contact: LeadContact) {
-  if (contact.role === "ADVERTISED_DESTINATION") return "Ссылка на проект, не бизнес-контакт";
-  if (isBusinessContact(contact)) return contact.purpose === "CONTACT_FOR_ADS" ? "Контакт для рекламы" : "Контакт для связи или заказа; связь с проектом не подтверждена";
-  return "Назначение контакта не подтверждено";
+  if (contact.role === "ADVERTISED_DESTINATION") return "Project link, not a business contact";
+  if (isBusinessContact(contact)) return contact.purpose === "CONTACT_FOR_ADS" ? "Advertising contact" : "Contact for enquiries or orders; link to the project is not confirmed";
+  return "Contact purpose is not confirmed";
 }
