@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkPolicy } from "./limits-policy.mjs";
+import { checkPolicy, liveWeeklyQuota } from "./limits-policy.mjs";
+import { CODEX_READ_SOURCE } from "./codex-quota-read.mjs";
 import { routeCandidates } from "./delegate.mjs";
 
 const now = new Date("2026-12-27T20:00:00Z");
@@ -16,10 +17,20 @@ test("Pro keeps at least 15 percent and refuses an unknown or expired weekly quo
   assert.match(check({ weeklyPct: 1, weeklyResetsAt: "2026-12-27T19:00:00Z" }), /нет свеж/);
   assert.match(checkPolicy({ instance: "pro", family: "codex", now,
     config: { codexPlusOpen: true, codexInstanceAccounts: { pro: "owner" } }, usage: {} }), /нет свеж/);
+  assert.match(checkPolicy({ instance: "pro", family: "codex", now,
+    config: { ...config, codexPlusOpen: true }, usage: { codexQuotaReads: { pro: { denied: true } },
+      accounts: [{ id: "owner", plan: "pro", observedAt: now.toISOString(), weeklyPct: 20 }] } }), /живое чтение/);
 });
 
 test("Claude remains an eligible fallback when its pace is exceeded", () => {
   const pace = { allowedPct: 60, slackPct: 3, targetPct: 87, usedPct: 65 };
   for (const tier of ["standard", "review"])
     assert.ok(routeCandidates({ tier, author: "claude", pace }).some(c => c.family === "claude"));
+});
+
+test("only a recent successful provider reading can admit a Pro run", () => {
+  const live = { quotaSource: CODEX_READ_SOURCE, observedAt: now.toISOString(), weeklyPct: 20 };
+  assert.equal(liveWeeklyQuota(live, now), true);
+  for (const change of [{ error: "timeout" }, { denied: true }, { observedAt: "2026-12-27T19:57:00Z" }, { quotaSource: "session" }])
+    assert.equal(liveWeeklyQuota({ ...live, ...change }, now), false);
 });

@@ -95,11 +95,11 @@ async function pass(readings, { misses = {}, cfg = config } = {}) {
 }
 
 test("the watchdog interrupts agent runs of an account that nears its reserve", async () => {
-  const calm = { codex_2: live(64, 0), codex_4: live(0, 64), codex_pro: live(undefined, 83) };
+  const calm = { codex_2: live(64, 0), codex_4: live(0, 64), codex_pro: live(undefined, 79) };
   assert.deepEqual((await pass(calm)).stopped, []);
   assert.deepEqual((await pass({ ...calm, codex_2: live(65, 0) })).stopped, ["held", "run-codex_2"]);
   assert.deepEqual((await pass({ ...calm, codex_4: live(0, 65) })).stopped, ["run-codex_4"]);
-  assert.deepEqual((await pass({ ...calm, codex_pro: live(undefined, 84) })).stopped, ["run-codex_pro"]);
+  assert.deepEqual((await pass({ ...calm, codex_pro: live(undefined, 80) })).stopped, ["run-codex_pro"]);
 });
 
 test("exempt threads are left alone", async () => {
@@ -107,12 +107,18 @@ test("exempt threads are left alone", async () => {
   assert.deepEqual((await pass({ codex_2: live(0, 0), codex_4: live(90, 0), codex_pro: live(0, 0) }, { cfg })).stopped, []);
 });
 
-test("three missed readings stop a protected account, never the Pro one", async () => {
+test("three missed readings stop both protected and Pro agent runs", async () => {
   const misses = {};
   const blind = { codex_2: live(0, 0, { error: "timeout" }), codex_4: live(0, 0), codex_pro: live(0, 0, { error: "timeout" }) };
   assert.deepEqual((await pass(blind, { misses })).stopped, []);
   assert.deepEqual((await pass(blind, { misses })).stopped, []);
-  assert.deepEqual((await pass(blind, { misses })).stopped, ["held", "run-codex_2"]);
+  assert.deepEqual((await pass(blind, { misses })).stopped, ["held", "run-codex_2", "run-codex_pro"]);
+});
+
+test("unknown plan keeps the Pro reserve", async () => {
+  const cfg = { ...config, accounts: { ...config.accounts, [PRO]: { minFreeWeeklyPct: 5 } } };
+  const readings = { codex_2: live(0, 0), codex_4: live(0, 0), codex_pro: live(0, 84, { plan: undefined }) };
+  assert.deepEqual((await pass(readings, { cfg })).stopped, ["run-codex_pro"]);
 });
 
 test("a high figure stops at once even when its reset time is unreadable", async () => {

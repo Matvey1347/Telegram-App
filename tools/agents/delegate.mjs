@@ -12,7 +12,7 @@ import { handoffBlock } from "./coordinator-context.mjs";
 import { loadMainTasks } from "./progress.mjs";
 import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { checkPolicy, enabledProviderInstances, isProtected, quotaObservationFresh, weeklyPace } from "./limits-policy.mjs";
+import { checkPolicy, effectiveWeeklyReserve, enabledProviderInstances, GUARD_MAX_AGE_MS, isProtected, liveWeeklyQuota, quotaObservationFresh, START_MARGIN, weeklyPace } from "./limits-policy.mjs";
 import { activeRuns, claimAccountSlot, readHeartbeat } from "./quota-guard.mjs";
 import { CODEX_READ_SOURCE, isProPlan } from "./codex-quota-read.mjs";
 import { collectWithQuotaReads, readConfig, readInstanceQuota, readUsageState, saveUsageState } from "./usage-collect.mjs";
@@ -361,11 +361,12 @@ async function currentUsage(config, base) {
 // collected with the spend is too old for it by the time the logs are read.
 async function admit(instance, candidate, config, usage) {
   const accountId = config.codexInstanceAccounts?.[instance];
-  if (candidate.family !== "codex" || !isProtected(instance, accountId, config)) {
+  if (candidate.family !== "codex") {
     const blocked = checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage });
     return blocked ? { blocked } : { release: () => {} };
   }
-  const release = claimAccountSlot(dirname(STATE_FILE), accountId ?? instance);
+  if (!accountId) return { blocked: "профиль не сопоставлен с аккаунтом" };
+  const release = claimAccountSlot(dirname(STATE_FILE), accountId);
   if (!release) return { blocked: "аккаунт сейчас занимает другой запуск" };
   const refuse = (blocked) => { release(); return { blocked }; };
   try {
@@ -376,8 +377,17 @@ async function admit(instance, candidate, config, usage) {
     return refuse("список идущих прогонов не читается");
   }
   const reading = await readInstanceQuota(instance, { config, t3Home: T3_HOME });
+  if (!isProtected(instance, accountId, config)) {
+    const now = new Date();
+    const guard = readHeartbeat(dirname(STATE_FILE));
+    if (guard?.canInterrupt !== true || !(now.getTime() - Date.parse(guard.at) <= GUARD_MAX_AGE_MS)) return refuse("сторож квот не работает");
+    if (!liveWeeklyQuota(reading, now)) return refuse("нет свежего живого чтения недельной квоты");
+    const reserve = effectiveWeeklyReserve({ family: "codex", instance, policy: config.accounts?.[accountId], config, plan: reading.plan });
+    if (reading.weeklyPct > 100 - reserve - START_MARGIN.weeklyPct) return refuse("недельный резерв близко");
+  }
   const blocked = checkPolicy({ instance, family: "codex", model: candidate.model, config,
-    usage: { ...usage, codexQuotaReads: { [instance]: reading }, quotaGuard: readHeartbeat(dirname(STATE_FILE)) } });
+    usage: { ...usage, accounts: [...(usage.accounts ?? []).filter(a => a.id !== accountId), { ...reading, id: accountId }],
+      codexQuotaReads: { [instance]: reading }, quotaGuard: readHeartbeat(dirname(STATE_FILE)) } });
   return blocked ? refuse(blocked) : { release };
 }
 
@@ -507,20 +517,23 @@ async function main() {
       if (!providerInstances(config)[candidate.family].includes(instance) ||
           (!isProtected(instance, config.codexInstanceAccounts?.[instance], config) &&
             checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
-              usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config, opts.usageBase) : usage }))) continue;
+              usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config, opts.usageBase) : usage }))) {
+        slot.release();
+        continue;
+      }
       if (candidate.trialInstance) {
         const live = await currentUsage(config, opts.usageBase);
         const lock = `${TRIAL_STATE}.lock`;
         try {
           mkdirSync(dirname(TRIAL_STATE), { recursive: true });
           mkdirSync(lock);
-        } catch { continue; }
+        } catch { slot.release(); continue; }
         try {
           const latest = readJson(TRIAL_STATE, {});
           const now = new Date();
           const starts = Array.isArray(latest.starts) ? latest.starts : [];
           const allowed = routeCandidates({ ...routing, now, starts, reading: live.codexQuotaReads?.[instance] })[0]?.trialInstance;
-          if (!allowed) continue;
+          if (!allowed) { slot.release(); continue; }
           writeFileSync(TRIAL_STATE, `${JSON.stringify({ ...latest, starts: [...starts.filter((s) => typeof s === "string" && s.startsWith(now.toISOString().slice(0, 10))), now.toISOString()] }, null, 2)}\n`, { mode: 0o600 });
         } finally { rmSync(lock, { recursive: true, force: true }); }
       }
@@ -544,6 +557,12 @@ async function main() {
       if (result.error && !result.threadId && REJECTED_MODEL.test(result.error)) {
         rejected = { provider: instance, model: candidate.model, ...result };
         console.error(`  ${instance} does not offer ${candidate.model}, trying the next model`);
+        continue;
+      }
+      if (result.error && !result.threadId) {
+        state.exhausted[instance] = Date.now() + 60_000;
+        saveState(state);
+        console.error(`  ${instance} did not start, trying the next model`);
         continue;
       }
       if (!result.error) refreshSite();
