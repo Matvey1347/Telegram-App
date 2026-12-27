@@ -3030,6 +3030,9 @@ model TelegramAdvertiser {
   firstPurchaseAt                    DateTime?
   repeatCustomerAt                   DateTime?
   replyAlertMutedAt                  DateTime?
+  /// The client's price per lead; a channel without its own uses it.
+  leadUnitPrice                      Decimal?                       @db.Decimal(24, 8)
+  leadCurrency                       String?                        @db.VarChar(3)
   archivedAt                         DateTime?
   createdAt                          DateTime                       @default(now())
   updatedAt                          DateTime                       @updatedAt
@@ -3095,6 +3098,8 @@ model TelegramAdvertiserChannel {
   workspaceId       String
   advertiserId      String
   title             String    @db.VarChar(160)
+  leadUnitPrice     Decimal?  @db.Decimal(24, 8)
+  leadCurrency      String?   @db.VarChar(3)
   photoUrl          String?
   /// Known only when an account of ours is in the channel.
   telegramChatId    String?
@@ -3386,6 +3391,8 @@ model TelegramCrmConversation {
   state                           TelegramCrmConversationState @default(ACTIVE)
   manualSalesStatus               TelegramCrmManualSalesStatus?
   salesStatusChangedAt            DateTime?
+  /// NULL: never assessed; true: in the leads folder; false: subsequently left it.
+  leadsFolderProcessed            Boolean?
   historyDeletedThroughMessageId  Int?
   /// A chat allowed again after removal never takes back messages sent before this moment.
   messagesHiddenBefore            DateTime?

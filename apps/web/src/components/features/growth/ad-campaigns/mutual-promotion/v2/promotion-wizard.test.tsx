@@ -52,6 +52,7 @@ function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null =
   const spies = {
     onSubmit: vi.fn<(payload: CreateCrossPromotionPlanPayload) => Promise<unknown>>().mockResolvedValue({}),
     onSaveDraft: vi.fn().mockResolvedValue({}), onClose: vi.fn(), onKind: vi.fn(),
+    onUpdateDetails: vi.fn().mockResolvedValue({}),
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const window = (state: typeof networkOptionsState, options: TelegramChannelNetworkOption[]) => {
@@ -83,6 +84,110 @@ async function addPromo(user: UserEvent, id: string) {
 /** Opens the post of the only publication. */
 const openPost = (user: UserEvent) => user.click(screen.getByRole("button", { name: /^Add the post for this placement/ }));
 const localDay = (at: string | number) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Europe/Warsaw" });
+
+it("opens an existing scheduled promotion on the review rather than the old editor", async () => {
+  const plan = {...last, status:"SCHEDULED" as const, partnerChannelIds:[], placementPostIds:[],
+    baselineTargetCounters:[], baselinePublisherSubscribers:[], targetResults:[], publisherResults:[], partnerResults:[],
+    publicationPost:{...emptyCrossPromotionPost(),...last.publicationPost}};
+  const { onSubmit, onSaveDraft } = open("DIRECT_MUTUAL", plan);
+  expect(await screen.findByRole("heading",{name:"Review"})).toBeVisible();
+  expect(screen.getByRole("button",{name:"Save changes"})).toBeVisible();
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(onSaveDraft).not.toHaveBeenCalled();
+});
+
+it("opens an older promotion whose stored post has no text or media fields", async () => {
+  const plan = {...last, status:"SCHEDULED" as const, publisherChannelIds:["a"], partnerChannelIds:[], placementPostIds:[], targets:[],
+    baselineTargetCounters:[], baselinePublisherSubscribers:[], targetResults:[], publisherResults:[], partnerResults:[],
+    publicationPost:{} as CrossPromotionPlan["publicationPost"]};
+  const {onUpdateDetails,onSubmit} = open("DIRECT_MUTUAL",plan);
+  expect(await screen.findByRole("heading",{name:"Review"})).toBeVisible();
+  expect(await screen.findByText(/Dec 1/)).toBeVisible();
+  expect(screen.queryByText(/saved as a draft/i)).toBeNull();
+  await userEvent.click(screen.getByRole("button",{name:"Save changes"}));
+  await waitFor(()=>expect(onUpdateDetails).toHaveBeenCalledOnce());
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("updates an existing promotion without creating another draft or scheduling it again", async () => {
+  const plan = {...last, status:"SCHEDULED" as const, publisherChannelIds:["a"], partnerChannelIds:[], placementPostIds:[],
+    baselineTargetCounters:[], baselinePublisherSubscribers:[], targetResults:[], publisherResults:[], partnerResults:[],
+    publicationPost:{...emptyCrossPromotionPost(),...last.publicationPost}};
+  const {onUpdateDetails,onSubmit,onSaveDraft} = open("DIRECT_MUTUAL",plan);
+  await act(async () => {});
+  await userEvent.click(await screen.findByRole("button",{name:"Save changes"}));
+  await waitFor(()=>expect(onUpdateDetails).toHaveBeenCalledOnce());
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(onSaveDraft).not.toHaveBeenCalled();
+});
+
+it("keeps the existing promotion open when updating its details fails", async () => {
+  const plan = {...last, status:"SCHEDULED" as const, publisherChannelIds:["a"], partnerChannelIds:[], placementPostIds:[],
+    baselineTargetCounters:[], baselinePublisherSubscribers:[], targetResults:[], publisherResults:[], partnerResults:[],
+    publicationPost:{...emptyCrossPromotionPost(),...last.publicationPost}};
+  const {onUpdateDetails,onClose} = open("DIRECT_MUTUAL",plan);
+  onUpdateDetails.mockRejectedValue(new Error("Update failed"));
+  await act(async () => {});
+  await userEvent.click(await screen.findByRole("button",{name:"Save changes"}));
+  await waitFor(()=>expect(onUpdateDetails).toHaveBeenCalledOnce());
+  await waitFor(()=>expect(screen.getAllByRole("alert").some(alert=>alert.textContent?.includes("Update failed"))).toBe(true));
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("edits the partner of an existing promotion through the review and saves it", async () => {
+  const plan = {...last, status:"SCHEDULED" as const, publisherChannelIds:["a"], partnerChannelIds:[], placementPostIds:[],
+    baselineTargetCounters:[], baselinePublisherSubscribers:[], targetResults:[], publisherResults:[], partnerResults:[],
+    publicationPost:{...emptyCrossPromotionPost(),...last.publicationPost}};
+  const {onUpdateDetails,onSubmit} = open("DIRECT_MUTUAL",plan);
+  const user = userEvent.setup();
+  await act(async () => {});
+  await user.click(await screen.findByRole("button",{name:"Edit Mutual promotion"}));
+  const partner = await screen.findByLabelText("Partner");
+  await user.clear(partner);
+  expect(screen.queryByRole("button",{name:/Repeat the last promotion/})).toBeNull();
+  await user.type(partner,"@new_partner");
+  await user.click(screen.getByRole("button",{name:"Done"}));
+  await user.click(screen.getByRole("button",{name:"Save changes"}));
+  await waitFor(()=>expect(onUpdateDetails).toHaveBeenCalledWith(expect.objectContaining({partnerTelegramUsername:"@new_partner"})));
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("keeps an interrupted promotion read-only while Telegram reconciliation is pending", async () => {
+  const plan = {...last, status:"SCHEDULED" as const, additionInterrupted:true, publisherChannelIds:["a"], partnerChannelIds:[], placementPostIds:[],
+    baselineTargetCounters:[], baselinePublisherSubscribers:[], targetResults:[], publisherResults:[], partnerResults:[],
+    publicationPost:{...emptyCrossPromotionPost(),...last.publicationPost}};
+  const {onUpdateDetails,onSubmit} = open("DIRECT_MUTUAL",plan);
+  expect(await screen.findByRole("alert")).toHaveTextContent("wait for reconciliation");
+  expect(screen.getByRole("button",{name:"Save changes"})).toBeDisabled();
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(onUpdateDetails).not.toHaveBeenCalled();
+});
+
+it("does not overwrite a draft while its publication job is active", async () => {
+  const plan = {...last, status:"DRAFT" as const, publisherChannelIds:["a"], partnerChannelIds:[], placementPostIds:[],
+    activeJob:{id:"job",kind:"cross_promotion.schedule" as const,status:"RUNNING" as const,progress:{phase:"CREATING_POSTS" as const,completed:1,total:3,failed:0}},
+    baselineTargetCounters:[], baselinePublisherSubscribers:[], targetResults:[], publisherResults:[], partnerResults:[],
+    publicationPost:{...emptyCrossPromotionPost(),...last.publicationPost}};
+  const {onSaveDraft,onSubmit} = open("DIRECT_MUTUAL",plan);
+  expect(await screen.findByRole("alert")).toHaveTextContent("cannot be edited");
+  expect(screen.getByRole("button",{name:"Save changes"})).toBeDisabled();
+  expect(onSaveDraft).not.toHaveBeenCalled();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("does not add defaults to an existing promotion simply by opening and saving it", async () => {
+  const plan = {...last, status:"SCHEDULED" as const, publisherChannelIds:["a"], partnerChannelIds:[], placementPostIds:[],
+    targets:[{telegramChannelId:"b",promoId:"",inviteLinkId:""}],
+    baselineTargetCounters:[], baselinePublisherSubscribers:[], targetResults:[], publisherResults:[], partnerResults:[],
+    publicationPost:{...emptyCrossPromotionPost(),...last.publicationPost}};
+  const {onUpdateDetails,onSubmit} = open("DIRECT_MUTUAL",plan);
+  await waitFor(()=>expect(links.initial).toHaveBeenCalled());
+  await act(async () => {});
+  await userEvent.click(screen.getByRole("button",{name:"Save changes"}));
+  await waitFor(()=>expect(onUpdateDetails).toHaveBeenCalledOnce());
+  expect(onUpdateDetails.mock.calls[0][0]).not.toHaveProperty("targets");
+  expect(onSubmit).not.toHaveBeenCalled();
+});
 
 it("starts a new mutual promotion with the available channels of the default network", async () => {
   const user = userEvent.setup();
@@ -157,6 +262,8 @@ it("opens a saved server draft while the network options refresh", async () => {
   open("DIRECT_MUTUAL", draft, false, [
     { id: "n", name: "Cached network", isDefaultForVp: true, channels: [{ id: "b" }] },
   ], undefined, "refreshing");
+  expect(await screen.findByRole("heading",{name:"Review"})).toBeVisible();
+  await userEvent.click(screen.getByRole("button",{name:"Edit Mutual promotion"}));
   await waitFor(() => expect(screen.getByLabelText("Partner")).toHaveValue("@saved_partner"));
 });
 
@@ -356,8 +463,8 @@ it("keeps a hosted V2 promotion open after partial save and retries the same ent
   await next(user, "Schedule");
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
   expect(screen.getByRole("dialog")).toBeVisible();
-  expect(screen.getByText("@new_partner")).toBeVisible();
-  expect(screen.getByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
+  expect(await screen.findByText("@new_partner")).toBeVisible();
+  expect(await screen.findByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
   const firstPayload = onSubmit.mock.calls[0][0];
   await next(user, "Schedule");
   await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));

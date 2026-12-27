@@ -173,7 +173,7 @@ export function useCrossPromotionDraftState({
       const partnerPlacements = initialPost?.partnerPlacements ?? [];
       const firstScheduledAt =
         publisherPlacements[0]?.scheduledAt ??
-        partnerPlacements[0]?.scheduledAt;
+        partnerPlacements[0]?.scheduledAt ?? initial.scheduledAt;
       const instant = firstScheduledAt
         ? new Date(firstScheduledAt)
         : new Date(Date.now() + 86_400_000);
