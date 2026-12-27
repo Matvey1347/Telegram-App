@@ -51,6 +51,7 @@ describe('AdHypothesesService', () => {
     networkFindFirst.mockResolvedValue(null);
     campaignFindMany.mockResolvedValue([]);
     snapshotFindMany.mockResolvedValue([]);
+    queryRaw.mockReset().mockResolvedValue([]);
     findMany.mockResolvedValue([
       {
         id: 'hyp-1',
@@ -324,6 +325,24 @@ describe('AdHypothesesService', () => {
           row.systemScope?.kind === 'network',
       ),
     ).toBe(true);
+  });
+
+  it('summarizes observed link members for channel, network and all-channel rows', async () => {
+    const channel = { id: 'channel-1', title: 'Channel', createdAt: new Date(), updatedAt: new Date() };
+    channelFindMany.mockResolvedValue([channel]);
+    networkFindMany.mockResolvedValue([{ id: 'network', name: 'Network', channels: [{ telegramChannelId: channel.id }] }]);
+    campaignFindMany.mockResolvedValue([{ id: 'campaign', title: 'Campaign', currency: 'USD',
+      telegramChannel: channel, inviteLinks: [{ id: 'link', joinedCount: 8, requestedCount: 0, joinedObserved: true, requestedObserved: true }] }]);
+    queryRaw.mockImplementation((parts: TemplateStringsArray) => Promise.resolve(
+      parts.join('').includes('TelegramInviteLinkMember') ? [{ inviteLinkId: 'link', joined: 10n, left: 2n }] : [],
+    ));
+    findMany.mockResolvedValue([]);
+    count.mockResolvedValue(0);
+    const result = await service.list('user-1', { pageSize: 20 });
+    expect(result.items).toHaveLength(3);
+    for (const row of result.items as any[]) {
+      expect(row.summary).toMatchObject({ observedMembershipJoined: 10, observedMembershipLeft: 2, membershipIncomplete: true });
+    }
   });
 
   it('uses one workspace-scoped search predicate for hypothesis data and count', async () => {

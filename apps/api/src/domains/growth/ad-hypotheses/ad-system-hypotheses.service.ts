@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { AdCampaignResultMoney } from '@telegram-system/shared';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
@@ -209,7 +210,8 @@ export class AdSystemHypothesesService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
     ]);
-    return { requestedChannelIds, channels, networks, campaigns: await countCampaignLinks(this.prisma, workspaceId, campaigns) };
+    const counted = await countCampaignLinks(this.prisma, workspaceId, campaigns);
+    return { requestedChannelIds, channels, networks, campaigns: await withMembershipObservations(this.prisma, workspaceId, counted) };
   }
 
   async listPage(
@@ -272,11 +274,41 @@ export async function countHypothesisCampaigns<H extends { campaigns?: Array<{ a
   hypotheses: H[],
 ): Promise<H[]> {
   const stored: any[] = hypotheses.flatMap((row) => (row.campaigns ?? []).map(({ adCampaign }) => adCampaign));
-  const counted = new Map((await countCampaignLinks(prisma, workspaceId, stored)).map((row) => [row.id, row]));
+  const campaigns = await countCampaignLinks(prisma, workspaceId, stored);
+  const counted = new Map((await withMembershipObservations(prisma, workspaceId, campaigns)).map((row) => [row.id, row]));
   return hypotheses.map((row) => ({
     ...row,
     campaigns: (row.campaigns ?? []).map((link) => ({ ...link, adCampaign: counted.get(link.adCampaign.id) })),
   }));
+}
+
+/** A rate can only use recorded joins and leaves as one cohort. Narrowed
+ * campaign windows cannot safely use whole-link membership records. */
+async function withMembershipObservations<C extends { inviteLinks?: Array<{ id: string }>; linksNarrowed?: boolean }>(
+  prisma: PrismaService, workspaceId: string, campaigns: C[],
+) {
+  const ids = [...new Set(campaigns.filter((campaign) => !campaign.linksNarrowed)
+    .flatMap((campaign) => (campaign.inviteLinks ?? []).map(({ id }) => id)))];
+  if (!ids.length) return campaigns.map((campaign) => ({ ...campaign, membershipObservation: null }));
+  const rows = await prisma.$queryRaw<Array<{ inviteLinkId: string; joined: bigint; left: bigint }>>`
+    SELECT "inviteLinkId", COUNT(*) AS "joined", COUNT(*) FILTER (WHERE "leftAt" IS NOT NULL) AS "left"
+    FROM "TelegramInviteLinkMember"
+    WHERE "workspaceId" = ${workspaceId} AND "inviteLinkId" IN (${Prisma.join(ids)})
+    GROUP BY "inviteLinkId"
+  `;
+  const totals = new Map(rows.map((row) => [row.inviteLinkId, {
+    joined: Number(row.joined), left: Number(row.left),
+  }]));
+  return campaigns.map((campaign) => {
+    const observations = campaign.linksNarrowed ? [] : (campaign.inviteLinks ?? []).flatMap(({ id }) => {
+      const item = totals.get(id);
+      return item ? [item] : [];
+    });
+    return { ...campaign, membershipObservation: observations.length ? {
+      joined: observations.reduce((sum, item) => sum + item.joined, 0),
+      left: observations.reduce((sum, item) => sum + item.left, 0),
+    } : null };
+  });
 }
 
 export function buildSystemHypothesisRows(

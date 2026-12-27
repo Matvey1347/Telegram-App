@@ -35,6 +35,29 @@ describe("v2 purchases", () => {
     }
   });
 
+  it("labels unsubscribe percentage as an observed, incomplete cohort", () => {
+    const hypothesis = { id: "h", name: "Observed", campaignsCount: 1,
+      summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 80, totalPendingSubscribers: 0,
+        totalAttributedSubscribers: 80, observedMembershipJoined: 10, observedMembershipLeft: 2, membershipIncomplete: true, kpiStatus: "unknown" } };
+    renderWithProviders(<HypothesesSection hypotheses={[hypothesis as never]} loading={false} error={null}
+      moneySettings={{ primaryCurrency: "USD", currencyDisplayMode: "code" } as never}
+      onEdit={vi.fn()} onDelete={vi.fn()} onOpenCampaigns={vi.fn()} onOpenHistory={vi.fn()} onToggleExclude={vi.fn()} />);
+    expect(screen.getByText(/20%/)).toBeVisible();
+    expect(screen.getByText(/incomplete/i)).toBeVisible();
+  });
+
+  it("leaves unsubscribe percentage unavailable when no cohort is recorded", () => {
+    const hypothesis = { id: "h", name: "No observations", campaignsCount: 1,
+      summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 80, totalPendingSubscribers: 0,
+        totalAttributedSubscribers: 80, observedMembershipJoined: null, observedMembershipLeft: null, membershipIncomplete: true, kpiStatus: "unknown" } };
+    renderWithProviders(<HypothesesSection hypotheses={[hypothesis as never]} loading={false} error={null}
+      moneySettings={{ primaryCurrency: "USD", currencyDisplayMode: "code" } as never}
+      onEdit={vi.fn()} onDelete={vi.fn()} onOpenCampaigns={vi.fn()} onOpenHistory={vi.fn()} onToggleExclude={vi.fn()} />);
+    const row = screen.getByRole("row", { name: /No observations/ });
+    expect(within(row).getAllByRole("cell")[4]).toHaveTextContent("—");
+    expect(within(row).queryByText(/incomplete/i)).not.toBeInTheDocument();
+  });
+
   it("does not calculate hypothesis subscriber cost from incomplete counts", () => {
     const hypothesis = { id: "h", name: "Partial", campaignsCount: 1,
       summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 10, totalPendingSubscribers: 0, totalAttributedSubscribers: 10, avgCpa: null, kpiStatus: "unknown" } };

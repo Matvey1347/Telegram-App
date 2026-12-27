@@ -96,6 +96,8 @@ const messages = {
   "ads.per_request": "Цена заявки",
   "ads.per_subscriber": "Цена подписчика",
   "ads.unsubscribed_share": "Отписки",
+  "ads.membership_incomplete": "Неполные данные",
+  "ads.membership_incomplete_hint": "Учтены только записанные вступления и отписки; более ранние события могут отсутствовать.",
   "ads.table_view": "Таблица",
   "ads.rows_view": "Строками",
   "ads.section_campaigns": "Рекламные кампании",
