@@ -19,6 +19,7 @@ import { collect, readConfig } from "./usage-collect.mjs";
 import { weeklyPace } from "./limits-policy.mjs";
 import { keepQuotaGuard } from "./quota-guard.mjs";
 import { join } from "node:path";
+import { autoPreview, reportConflict } from "./auto-preview.mjs";
 import { TITLE_ID, prTaskId, withNamedTask } from "./issue-queue.mjs";
 
 export { prTaskId };
@@ -248,7 +249,7 @@ async function openPullRequests(get) {
   const all = [];
   for (let page = 1; page <= 5; page++) {
     const body = await get(`/pulls?state=open&per_page=100&page=${page}`);
-    all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, title: p.title, draft: p.draft })));
+    all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, sha: p.head.sha, title: p.title, draft: p.draft })));
     if (body.length < 100) break;
   }
   return all;
@@ -369,7 +370,37 @@ async function tickUnlocked({ dryRun = false } = {}) {
     console.log(JSON.stringify({ at: new Date().toISOString(), reason: "github", error: String(e.message).slice(0, 120), launched: [] }));
     return;
   }
-  const verdict = plan({ tasks: withStarted(tasks, state), threads, prs, state, load: loadavg()[0], freeMemPct: freeMemPct() });
+  const machineLoad = loadavg()[0];
+  const memory = freeMemPct();
+  if (queue && !dryRun && machineLoad <= LIMITS.maxLoad && memory >= LIMITS.minFreeMemPct) {
+    try {
+      const home = process.env.NEXELOQ_LOCAL_PREVIEW_HOME || join(STATE_DIR, "local-preview");
+      const stand = join(home, "worktree");
+      const file = join(home, "state.json");
+      const refs = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).refs ?? [] : [];
+      const previewHead = existsSync(join(stand, ".git")) ? sh("git", ["-C", stand, "rev-parse", "HEAD"]).trim() : "";
+      state["preview:failures"] ??= {};
+      const result = await autoPreview({ issues: await issuesApi.all("/issues?state=open"), pulls: prs, refs, previewHead,
+        failures: state["preview:failures"],
+        files: async (n) => (await issuesApi.all(`/pulls/${n}/files`)).map((f) => f.filename),
+        comment: (issue, pr, files) => reportConflict(issuesApi, issue, pr, files),
+        add: async (n) => {
+          try {
+            sh(join(homedir(), ".config/nexeloq-agents/heavy.sh"), [process.execPath, "scripts/dev/dev-ai-posting-preview.mjs", String(n)], { stdio: "pipe" });
+            return {};
+          } catch (e) {
+            const output = `${e.stderr ?? ""}`;
+            const conflict = /не влилась: конфликт в (.*?)\. Превью не изменено/s.exec(output);
+            if (conflict) return { conflicts: conflict[1].split(", ").filter(Boolean) };
+            throw e;
+          }
+        },
+      });
+      state["preview:migrations"] = result.migrations;
+      saveState(STATE, state);
+    } catch (e) { console.error(`preview: ${oneLine(e.message)}`); }
+  }
+  const verdict = plan({ tasks: withStarted(tasks, state), threads, prs, state, load: machineLoad, freeMemPct: memory });
   const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
   const pass = !dryRun && verdict.launch.length ? passUsage(tasks) : { args: [], usage: null };
   const pace = weeklyPace(readConfig().accounts?.claude?.pace, pass.usage?.accounts?.find(a => a.id === "claude"));
