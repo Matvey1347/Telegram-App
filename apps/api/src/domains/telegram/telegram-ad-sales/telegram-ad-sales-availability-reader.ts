@@ -23,12 +23,14 @@ import {
 } from './telegram-ad-sales-format-aliases';
 import { valueAdSalesAvailability } from './telegram-ad-sales-availability-display-money';
 import { settleSale } from './domain/sale-settlement';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 
 type HydratablePlacement = {
   telegramChannelId: string;
   managedPost?: { telegramMessageIds: string[] } | null;
   telegramPost?: {
     id: string;
+    workspaceId: string;
     telegramMessageId: string;
     viewsCount: number | null;
     forwardsCount: number | null;
@@ -112,10 +114,13 @@ export class TelegramAdSalesAvailabilityReader {
           ],
         },
         include: {
-          managedPost: { select: { telegramMessageIds: true } },
+          managedPost: {
+            select: { workspaceId: true, telegramMessageIds: true },
+          },
           telegramPost: {
             select: {
               id: true,
+              workspaceId: true,
               telegramMessageId: true,
               viewsCount: true,
               forwardsCount: true,
@@ -256,7 +261,7 @@ export class TelegramAdSalesAvailabilityReader {
       }),
     );
     const resolvedPlacements = placements.map((placement) => ({
-      ...placement,
+      ...withOwnPosts(placement),
       sale: salesById.get(placement.telegramAdSaleId) ?? null,
     }));
     let resolvedProducts = products;

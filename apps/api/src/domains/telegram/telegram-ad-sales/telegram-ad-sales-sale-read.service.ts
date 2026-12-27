@@ -24,6 +24,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import { adSalesAuthorizationTestFallback } from './telegram-ad-sales-authorization-test-fallback';
 import { settleSale } from './domain/sale-settlement';
 import { ownAdSalesOnly } from './own-ad-sales-only';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 
 const SALE_LIST_SELECT = {
   id: true,
@@ -161,6 +162,7 @@ const SALE_LIST_SELECT = {
       telegramChannel: { select: { telegramChatId: true } },
       managedPost: {
         select: {
+          workspaceId: true,
           status: true,
           publishedAt: true,
           lastError: true,
@@ -171,6 +173,7 @@ const SALE_LIST_SELECT = {
       },
       telegramPost: {
         select: {
+          workspaceId: true,
           id: true,
           telegramMessageId: true,
           viewsCount: true,
@@ -235,7 +238,7 @@ export class TelegramAdSalesSaleReadService {
     );
     if (await ownAdSalesOnly(this.authorization, userId))
       where.assignedMemberId = access.memberId;
-    const [sales, totalItems] = await this.prisma.$transaction([
+    const [rows, totalItems] = await this.prisma.$transaction([
       this.prisma.telegramAdSale.findMany({
         where,
         select: SALE_LIST_SELECT,
@@ -245,6 +248,10 @@ export class TelegramAdSalesSaleReadService {
       }),
       this.prisma.telegramAdSale.count({ where }),
     ]);
+    const sales = rows.map((sale) => ({
+      ...sale,
+      placements: sale.placements.map(withOwnPosts),
+    }));
     const saleIds = sales.map((sale) => sale.id);
     const payments: PaymentRow[] = saleIds.length
       ? await this.prisma.telegramAdSalePayment.findMany({
@@ -589,6 +596,7 @@ function load(
     where: { workspaceId, OR: keys },
     select: {
       id: true,
+      workspaceId: true,
       telegramChannelId: true,
       telegramMessageId: true,
       viewsCount: true,

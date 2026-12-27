@@ -27,6 +27,7 @@ import {
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
+import { withOwnPostIds, withOwnPosts } from './telegram-ad-sales-own-posts';
 import {
   currentAdSalesProduct,
   soldAdSalesTerms,
@@ -39,6 +40,7 @@ import {
   moveManagedPostToFormat,
   savedTimeKept,
 } from './telegram-ad-sales-placement-format';
+
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
@@ -192,6 +194,7 @@ export async function updatePlacement(
   await guardFinance(operations.prisma);
   const replacement = await assertOwnPosts(operations.prisma, placement, dto);
   const format = await chosenPlacementFormat(operations.prisma, placement, dto);
+
   const freshMissed =
     dto.status === TelegramAdPlacementStatus.MISSED && placement.status !== TelegramAdPlacementStatus.MISSED;
   if (freshMissed) {
@@ -393,7 +396,7 @@ export async function updatePlacement(
   if (data.plannedDeleteAt !== undefined) operations.notifyAdDeletionDueWorkChanged();
   operations.invalidateAvailabilityCache(workspaceId);
   return {
-    ...operations.mapPlacement(updated),
+    ...operations.mapPlacement(await withOwnPostIds(operations.prisma, updated)),
     warnings: updated.agreedPrice.lt(updated.minimumPrice)
       ? [
           {
@@ -461,12 +464,12 @@ export async function createManagedPostFromPlacement(
           where: {
             id: placementId,
             workspaceId,
-            managedPostId: null,
-            // The post was made with this removal time; the format may have changed since.
+            OR: [{ managedPostId: null }, { managedPost: { workspaceId: { not: workspaceId } } }],
             deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
             isPermanentSnapshot: placement.isPermanentSnapshot,
           },
           data: { managedPostId: postId, postPlan: null, ...creative },
+
         });
         if (linked.count !== 1) throw changedMeanwhile();
       },
@@ -557,7 +560,9 @@ export async function attachManagedPost(
       },
     });
     operations.notifyAdDeletionDueWorkChanged();
-    return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+    return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
   }
   const managedPost = await operations.prisma.telegramManagedPost.findFirst({
     where: {
@@ -617,7 +622,9 @@ export async function attachManagedPost(
   if (isPublishedManagedPost) operations.notifyAdDeletionDueWorkChanged();
   if (isPublishedManagedPost) {
   }
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
 
 export async function detachManagedPost(
@@ -630,14 +637,15 @@ export async function detachManagedPost(
   placementId: string,
 ) {
   const workspaceId = await operations.workspace(userId);
-  const placement = await operations.prisma.telegramAdSalePlacement.findFirst({
+  const row = await operations.prisma.telegramAdSalePlacement.findFirst({
     where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
     include: {
       managedPost: true,
       paymentAllocations: { include: { payment: true } },
     },
   });
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  if (!row) throw new NotFoundException('Telegram ad sale placement not found');
+  const placement = withOwnPosts(row);
   if (placement.managedPost && placement.managedPost.status === TelegramManagedPostStatus.PUBLISHED) {
     throw new BadRequestException('Published managed post cannot be detached');
   }
@@ -648,5 +656,7 @@ export async function detachManagedPost(
       ...(placement.telegramPostId ? {} : clearPlacementCreative),
     },
   });
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
