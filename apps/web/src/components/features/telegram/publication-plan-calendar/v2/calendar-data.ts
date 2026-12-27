@@ -1,6 +1,7 @@
 import type {
   TelegramAdSaleComputedPaymentStatus, TelegramAdAvailabilitySlot, DashboardAdPlacement, DashboardPublication, TelegramDashboardCalendar,
   TelegramPublicationPlanCalendarEvent, TelegramPublicationSlotOccurrence,
+  EffectiveWorkspaceAccess,
 } from "@telegram-system/shared";
 import { boardRange } from "@/components/features/operations/dashboard/v2/day-calendar-model";
 import { calendarDateKey, calendarDisplayTime } from "../publication-calendar-index";
@@ -21,6 +22,17 @@ export type Slot = TelegramPublicationSlotOccurrence & { channelId: string; top:
 export const isOpenSlot = (slot: Slot, now: number) => slot.state === "AVAILABLE" && Date.parse(slot.scheduledAt) > now;
 export type Day = { events: Event[]; slots: Slot[] };
 export type Channel = { id: string; title: string; photoUrl?: string | null };
+
+/** The API can hide ad or VP rows. Only infer from a complete, unrestricted owner view. */
+export function canEstimateSchedule(access: EffectiveWorkspaceAccess | null | undefined) {
+  if (!access?.isOwner) return false;
+  return ["adSales.sales","advertising","channels"].every(feature => {
+    if (!access.featureIds.includes(feature)) return false;
+    const keys = access.permissionKeys;
+    const own = keys.includes(feature+".editOwn") || keys.includes(feature+".deleteOwn");
+    return !own || ["editAny","deleteAny","manage"].some(suffix=>keys.includes(feature+"."+suffix));
+  });
+}
 
 export function offset(day: string, days: number, months = 0) {
   const d = new Date(day);
@@ -80,6 +92,7 @@ export function combineCalendar(
   mode: "available" | "overview" = "available",
   leadsDeals = new Set<string>(),
   scheduleComplete = false,
+  now = Date.now(),
 ) {
   const days = new Map<string, Day>();
   const dayFor = (at: string) => {
@@ -146,7 +159,7 @@ export function combineCalendar(
   }
   const futurePosts = new Map<string, number[]>();
   for (const batch of batches) for (const post of batch.publications) {
-    if (post.status !== "SCHEDULED") continue;
+    if (post.status !== "SCHEDULED" || Date.parse(post.at) <= now) continue;
     const times = futurePosts.get(post.channelId) ?? [];
     times.push(Date.parse(post.at));
     futurePosts.set(post.channelId,times);
@@ -156,6 +169,7 @@ export function combineCalendar(
     if (!scheduleComplete || event.kind !== "AD" || !event.placement || event.placement.publishedAt || event.placement.reason === "UNPUBLISHED" ||
       event.placement.actualTopMinutes != null || event.placement.projectedTopMinutes != null) continue;
     const start = Date.parse(event.scheduledAt), times = futurePosts.get(event.channelId) ?? [];
+    if (start <= now) continue;
     let low = 0, high = times.length;
     while (low < high) { const mid = (low+high) >> 1; if (times[mid] <= start) low = mid+1; else high = mid; }
     if (low < times.length) {
