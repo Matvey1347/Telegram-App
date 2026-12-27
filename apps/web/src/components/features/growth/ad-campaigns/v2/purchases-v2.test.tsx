@@ -131,7 +131,8 @@ describe("v2 purchases", () => {
   it("shows a dash, not a zero price, without a subscriber, and says when there is no exchange rate", () => {
     const empty = { ...campaign, resultMoney: { currency: "USD", rateUnavailable: true, spend: 50, cpa: null, peakCpa: null, kpi: null } };
     renderWithProviders(<PurchaseRows campaigns={[empty]} />);
-    expect(screen.getByText("—")).toBeInTheDocument();
+    const cells = within(screen.getByRole("row", { name: new RegExp(title) })).getAllByRole("cell");
+    expect(cells[2]).toHaveTextContent("—");
     expect(screen.queryByText("0 $")).not.toBeInTheDocument();
     expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
   });
