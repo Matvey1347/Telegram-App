@@ -33,6 +33,8 @@ const copy = {
     importModeAdd: "Keep and add",
     importModeAddHelp: "Keep current Finance records and add the file to them.",
     importModeReplace: "Replace all",
+    replacementPaused:
+      "Replace all and import rollback are temporarily off while we fix data loss in them. Adding from a file and export work as usual.",
     importModeReplaceHelp:
       "Delete current ledger and planning records, then load only this file. Profile, plan and access stay intact.",
     importReplacesData:
@@ -127,6 +129,8 @@ const copy = {
     importModeAdd: "Зберегти й додати",
     importModeAddHelp: "Зберегти поточні записи Finance й додати до них файл.",
     importModeReplace: "Замінити все",
+    replacementPaused:
+      "Заміну всіх даних і відкат імпорту тимчасово вимкнено: виправляємо втрату даних. Додавання з файлу й експорт працюють як завжди.",
     importModeReplaceHelp:
       "Видалити поточні фінансові та планові записи, а потім завантажити лише цей файл. Профіль, тариф і доступ залишаться.",
     importReplacesData:
@@ -221,6 +225,8 @@ const copy = {
     importModeAddHelp:
       "Сохранить текущие записи Finance и добавить к ним файл.",
     importModeReplace: "Заменить всё",
+    replacementPaused:
+      "Замена всех данных и откат импорта временно отключены: исправляем потерю данных. Добавление из файла и экспорт работают как обычно.",
     importModeReplaceHelp:
       "Удалить текущие финансовые и плановые записи, затем загрузить только этот файл. Профиль, тариф и доступ сохранятся.",
     importReplacesData:

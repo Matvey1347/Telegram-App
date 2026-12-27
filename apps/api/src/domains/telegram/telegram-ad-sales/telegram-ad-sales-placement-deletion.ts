@@ -10,6 +10,7 @@ import {
   resolveAdPlacementDeletionMessageIds,
   selectAdPlacementDeletionSource,
 } from './domain/deletion-source';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function deletePublishedPlacement(
@@ -26,9 +27,14 @@ export async function deletePublishedPlacement(
   >,
   workspaceId: string,
   placementId: string,
-  options: { notifyScheduler?: boolean } = {},
+  /**
+   * `dueAt` is given by the pass over due ads: the term can be moved after the
+   * pass chose them, so it is read again right before Telegram is asked. An ad
+   * that is no longer due stays, and the answer is null.
+   */
+  options: { notifyScheduler?: boolean; dueAt?: Date } = {},
 ) {
-  const placement = await operations.prisma.telegramAdSalePlacement.findFirst({
+  const row = await operations.prisma.telegramAdSalePlacement.findFirst({
     where: { id: placementId, workspaceId },
     include: {
       managedPost: { include: { group: true } },
@@ -36,7 +42,8 @@ export async function deletePublishedPlacement(
       telegramChannel: true,
     },
   });
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  if (!row) throw new NotFoundException('Telegram ad sale placement not found');
+  const placement = withOwnPosts(row);
   const messageIds = resolveAdPlacementDeletionMessageIds(placement);
   if (!messageIds.length) {
     throw new BadRequestException('Managed post has no published telegram messages');
@@ -59,14 +66,25 @@ export async function deletePublishedPlacement(
   if (!selectedSource) {
     throw new BadRequestException('No connected source can delete this placement');
   }
+  // Asked right before Telegram is, until the first message is gone.
+  const { dueAt } = options;
+  const wasMoved = async () =>
+    dueAt !== undefined &&
+    !(await operations.prisma.telegramAdSalePlacement.findFirst({
+      where: { id: placementId, workspaceId, ...adDeletionReadyWhere(dueAt) },
+      select: { id: true },
+    }));
 
   if (selectedSource.sourceType === TelegramSourceType.MTPROTO) {
-    await operations.deletePlacementMessagesWithMtproto(
+    if (await wasMoved()) return null;
+    const asked = await operations.deletePlacementMessagesWithMtproto(
       workspaceId,
       placement.telegramChannel,
       selectedSource.sourceId,
       messageIds,
+      ...(dueAt ? [wasMoved] : []),
     );
+    if (asked === false) return null;
   } else {
     const token = await operations.telegramChannelAccessService.botTokenForSource(
       workspaceId,
@@ -75,12 +93,15 @@ export async function deletePublishedPlacement(
     if (!placement.telegramChannel.telegramChatId) {
       throw new BadRequestException('Channel has no Telegram chat id');
     }
+    if (await wasMoved()) return null;
+    let started = false;
     try {
       for (const messageId of messageIds) {
         await operations.telegramBotApiClient.deleteMessage(token, {
           chat_id: placement.telegramChannel.telegramChatId,
           message_id: Number(messageId),
         });
+        started = true;
       }
     } catch (botError) {
       if (!isTelegramMessageAlreadyAbsent(botError)) {
@@ -93,25 +114,20 @@ export async function deletePublishedPlacement(
             `Telegram could not delete the post: ${botError instanceof Error ? botError.message : 'Bot API request failed'}`,
           );
         }
-        await operations.deletePlacementMessagesWithMtproto(
+        if (!started && (await wasMoved())) return null;
+        const asked = await operations.deletePlacementMessagesWithMtproto(
           workspaceId,
           placement.telegramChannel,
           mtprotoFallback.sourceId,
           messageIds,
+          ...(dueAt && !started ? [wasMoved] : []),
         );
+        if (asked === false) return null;
       }
     }
   }
 
   await operations.prisma.$transaction([
-    ...(placement.managedPost
-      ? [
-          operations.prisma.telegramManagedPost.update({
-            where: { id: placement.managedPost.id },
-            data: completedAdvertisingPostUpdate(placement, new Date()),
-          }),
-        ]
-      : []),
     operations.prisma.telegramAdSalePlacement.update({
       where: { id: placement.id },
       data: {
@@ -127,6 +143,21 @@ export async function deletePublishedPlacement(
         actualCpm: metrics.actualCpm,
       },
     }),
+    ...(placement.managedPost
+      ? [
+          // A post that left meanwhile is not the one that was removed, even
+          // when it came back. After the placement, as everybody locks them.
+          operations.prisma.telegramManagedPost.updateMany({
+            where: {
+              id: placement.managedPost.id,
+              workspaceId,
+              telegramChannelId: placement.telegramChannelId,
+              adSalePlacements: { some: { id: placement.id } },
+            },
+            data: completedAdvertisingPostUpdate(placement, new Date()),
+          }),
+        ]
+      : []),
   ]);
   if (options.notifyScheduler !== false) {
     operations.notifyAdDeletionDueWorkChanged();
@@ -134,6 +165,7 @@ export async function deletePublishedPlacement(
   return operations.getSaleDetails(workspaceId, placement.telegramAdSaleId);
 }
 
+/** False when `wasMoved` stopped the deletion before Telegram was asked. */
 export async function deletePlacementMessagesWithMtproto(
   operations: Pick<TelegramAdSalesOperations, 'encryptionService' | 'mtprotoClient' | 'prisma'>,
   workspaceId: string,
@@ -144,6 +176,7 @@ export async function deletePlacementMessagesWithMtproto(
   },
   sourceId: string,
   messageIds: string[],
+  wasMoved: () => Promise<boolean> = () => Promise.resolve(false),
 ) {
   const account = await operations.prisma.telegramUserAccountIntegration.findFirst({
     where: { id: sourceId, workspaceId, isActive: true },
@@ -162,15 +195,18 @@ export async function deletePlacementMessagesWithMtproto(
     authTag: account.sessionAuthTag ?? '',
   });
   try {
-    await operations.mtprotoClient.deletePublishedMessages({
+    const gone = await operations.mtprotoClient.deletePublishedMessages({
       apiId: account.apiId,
       apiHash,
       session,
       channel,
       messageIds,
+      keep: async (asked) => ((await wasMoved()) ? [] : asked),
     });
+    return gone.length > 0;
   } catch (error) {
     if (!isTelegramMessageAlreadyAbsent(error)) throw error;
+    return true;
   }
 }
 
@@ -244,8 +280,8 @@ export async function processDueDeletionBatch(
         isPermanentSnapshot: item.isPermanentSnapshot,
       });
       if (effectivePlannedDeleteAt && effectivePlannedDeleteAt > now) {
-        await operations.prisma.telegramAdSalePlacement.update({
-          where: { id: item.id },
+        await operations.prisma.telegramAdSalePlacement.updateMany({
+          where: { id: item.id, workspaceId: item.workspaceId, ...adDeletionReadyWhere(now) },
           data: {
             plannedDeleteAt: effectivePlannedDeleteAt,
             lastDeletionAttemptAt: null,
@@ -255,19 +291,23 @@ export async function processDueDeletionBatch(
         deferred += 1;
         continue;
       }
-      await operations.deletePublishedPlacement(item.workspaceId, item.id, {
+      const deleted = await operations.deletePublishedPlacement(item.workspaceId, item.id, {
         notifyScheduler: false,
+        dueAt: now,
       });
-      processed += 1;
+      if (deleted) processed += 1;
+      else deferred += 1;
     } catch (error) {
-      failed += 1;
-      await operations.prisma.telegramAdSalePlacement.update({
-        where: { id: item.id },
+      // A term moved meanwhile leaves nothing to retry, so nothing failed.
+      const { count } = await operations.prisma.telegramAdSalePlacement.updateMany({
+        where: { id: item.id, workspaceId: item.workspaceId, ...adDeletionReadyWhere(now) },
         data: {
           lastDeletionAttemptAt: new Date(),
           lastDeletionError: error instanceof Error ? error.message : 'Deletion failed',
         },
       });
+      if (count) failed += 1;
+      else deferred += 1;
     }
   }
   if (processed || failed || deferred) operations.notifyAdDeletionDueWorkChanged();

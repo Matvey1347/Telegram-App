@@ -12,6 +12,7 @@ import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmBulkStatuses } from "../crm-bulk-apply";
 import { clientChannelsKey, failureOf } from "../crm-client-link-text";
+import { ClientLeadPrice } from "../crm-client-channel-price";
 import { CrmClientLinks } from "../crm-client-links";
 import { CrmContactTagsEditor } from "../crm-contact-tags-editor";
 import { CrmInboxPurchases } from "../crm-inbox-purchases";
@@ -60,6 +61,7 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
       {contact.data ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
         {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} />}
         <TagsRow conversationId={conversation.id} contact={contact.data} canEdit={canEdit} />
+        <div className="py-2 empty:hidden"><ClientLeadPrice advertiserId={contactId} canEdit={canEdit} /></div>
         <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} />
       </div> : !contact.isError && <p role="status" className="text-xs text-neutral-400">{t("crmDetails.loading")}</p>}
       {canViewSales && <CrmInboxPurchases contactId={contactId} conversationId={conversation.id} workspaceId={conversation.workspaceId} />}
