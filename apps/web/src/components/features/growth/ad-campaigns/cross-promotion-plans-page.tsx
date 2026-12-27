@@ -397,6 +397,7 @@ function CrossPromotionPlansContent({
       />
       {sectionTabs}
       <CrossPromotionPlanStatusTabs
+        v2={v2}
         plans={plans}
         folderCounts={folderPages[0]?.statusCounts}
         value={planTab}
@@ -442,6 +443,7 @@ function CrossPromotionPlansContent({
               return (
                 <div key={plan.id} className="mb-3 break-inside-avoid">
                   <CrossPromotionPlanCard
+                    v2={v2}
                     plan={plan}
                     onEdit={(source) => {
                       setEditingPlan(source);
