@@ -212,6 +212,8 @@ const ru: Record<string, string> = {
   "Failed to update network.": "Не удалось обновить сеть.",
   "Network deleted.": "Сеть удалена.",
   "Failed to delete network.": "Не удалось удалить сеть.",
+  "to {value}": "до {value}",
+  "from {value}": "от {value}",
 };
 
 export default ru;
