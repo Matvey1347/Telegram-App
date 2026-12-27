@@ -69,13 +69,26 @@ export function postAddresses(post: PlacementManagedPostDraft) {
   return found.filter((address, index) => found.findIndex(other => sameLink(other, address)) === index);
 }
 
+/** A literal fallback must not match part of a longer word or address. */
+function containsWholeAddress(value: string | undefined, url: string) {
+  if (!value || !url) return false;
+  for (let from = 0, index = value.indexOf(url); index !== -1; index = value.indexOf(url, from)) {
+    from = index + 1;
+    const before = value[index - 1];
+    const after = value.slice(index + url.length);
+    if ((!before || /[\s([{="'<>*~|]/u.test(before)) &&
+      /^(?:$|[\s<>"'`]|[.,!?;:)\]}*~|]+(?=$|[\s<>"'`]))/u.test(after)) return true;
+  }
+  return false;
+}
+
 /** Whether the post leads to this address, whatever site it is on. */
 export function postLeadsTo(post: PlacementManagedPostDraft, url: string) {
   if (postAddresses(post).some(address => sameLink(address, url))) return true;
   // An address with signs that end one in a sentence, like brackets, is never read whole, so it is looked for as it is.
   let whole = false;
   mapAddresses(url, false, address => { whole ||= address === url; return address; });
-  return !whole && [unescaped(post.text), post.formattedHtml?.replace(/&amp;/g, "&")].some(value => value?.includes(url));
+  return !whole && [unescaped(post.text), post.formattedHtml?.replace(/&amp;/g, "&")].some(value => containsWholeAddress(value, url));
 }
 
 /** The new address the post still waits for, while the link it was asked for is in the post. */
