@@ -54,6 +54,7 @@ export type AdHypothesisSummary = {
   totalSpendDisplay?: number | null;
   displaySpendByCurrency?: DisplayMoney[];
   totalJoinedSubscribers: number;
+  totalLeftSubscribers?: number | null;
   totalPendingSubscribers: number;
   totalAttributedSubscribers: number;
   avgCpa?: number | null;

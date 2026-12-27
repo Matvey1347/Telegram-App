@@ -188,7 +188,7 @@ export function CrmConversations({
     selectedAccount &&
     selectedAccount.status === "connected" &&
     selectedAccount.isActive &&
-    selectedAccount.crmSendEnabled,
+    (selectedAccount.crmSendEnabled || selectedAccount.localCrmManualSend),
   );
   const sendDisabledReason = !permissions.canSendManual
     ? tx("You do not have permission to send manual CRM messages.")
@@ -360,6 +360,7 @@ export function CrmConversations({
                 key={selected.id}
                 conversation={selected}
                 canSendManual={permissions.canSendManual && accountCanSend}
+                localManualSend={Boolean(selectedAccount?.localCrmManualSend)}
                 sendDisabledReason={sendDisabledReason}
               />
             </div>
