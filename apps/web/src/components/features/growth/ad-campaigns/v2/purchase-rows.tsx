@@ -70,9 +70,14 @@ export function PurchaseRows({ campaigns, rates, moneySettings, onEdit, onDelete
     if (table) {
       const joined = incomplete ? campaign.analytics?.joinedCount : numbers.joined;
       const pending = incomplete ? campaign.analytics?.requestedCount : numbers.pending;
-      const left = Math.max(0, numbers.left);
+      const observedLeft = campaign.analytics?.leftCount ?? campaign.leftCount;
+      const left = Math.max(0, observedLeft ?? 0);
       const peak = numbers.joined + left;
-      const churn = incomplete || !peak ? "—" : (left / peak).toLocaleString(i18n?.locale, { style: "percent", maximumFractionDigits: 1 });
+      const history = campaign.inviteLinkHistorySummary ?? campaign.inviteLinkHistory?.summary;
+      const churnRate = history?.drawdownPercent != null
+        ? history.drawdownPercent / 100
+        : observedLeft != null && peak > 0 ? left / peak : null;
+      const churn = incomplete || churnRate == null ? "—" : churnRate.toLocaleString(i18n?.locale, { style: "percent", maximumFractionDigits: 1 });
       return (
         <tr key={campaign.id} id={`campaign-${campaign.id}`} className="border-b border-neutral-800">
           <th scope="row" className="min-w-60 text-left">
