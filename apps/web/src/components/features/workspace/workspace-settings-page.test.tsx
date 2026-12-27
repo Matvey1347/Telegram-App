@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { WorkspaceSettingsPage } from "./workspace-settings-page";
 
@@ -26,14 +26,33 @@ vi.mock("@/components/ui/timezone-select", () => ({ TimezoneSelect: () => null }
 vi.mock("@/lib/api", () => ({
   authApi: {
     me: vi.fn().mockResolvedValue({
-      workspace: { id: "w-1", name: "Business", role: "owner", timezone: "Europe/Kyiv" },
+      workspace: { id: "w-1", name: "Business", role: "owner", timezone: "Europe/Kyiv", avatarIcon: { id: "old" }, avatarPresentation: { type: "unicode", value: "🤝" } },
     }),
   },
   accountApi: { updateWorkspace: vi.fn() },
   workspacesApi: { list: vi.fn().mockResolvedValue([]), remove: vi.fn() },
+  iconsApi: {
+    list: vi.fn().mockResolvedValue([]),
+    createEmoji: vi.fn().mockResolvedValue({ id: "new", type: "emoji", name: "grinning face", emoji: "😀" }),
+    get: vi.fn().mockResolvedValue({ id: "new", type: "emoji", name: "grinning face", emoji: "😀" }),
+  },
 }));
 
 describe("WorkspaceSettingsPage in the new design", () => {
+  it("shows the newly selected emoji before saving", async () => {
+    localStorage.clear();
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <WorkspaceSettingsPage />
+    </QueryClientProvider>);
+    const button = await screen.findByRole("button", { name: "navigation.emoji" });
+    await waitFor(() => expect(button).toHaveTextContent("🤝"));
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByTitle("grinning face"));
+    await waitFor(() => expect(screen.queryByTitle("grinning face")).not.toBeInTheDocument());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await waitFor(() => expect(button).toHaveTextContent("😀"));
+    expect(screen.getByDisplayValue("Business")).toBeInTheDocument();
+  });
   it("shows the workspace form and members on the page itself, without a row menu", async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
