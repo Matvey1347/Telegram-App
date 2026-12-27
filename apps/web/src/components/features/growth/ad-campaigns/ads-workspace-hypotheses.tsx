@@ -173,9 +173,9 @@ function CompactHypothesesSection({
                 <td><div>{t("Pending")} <strong>{formatMetric(summary?.totalPendingSubscribers)}</strong></div><div>{t("Joined")} <strong>{formatMetric(joined)}</strong></div></td>
                 <td className={tone}>{amount(cpa)}</td>
                 <td>{amount(cpa != null && spend != null && joined ? spend / joined : null)}</td>
-                <td>{churn}{churn !== "—" && <div className="text-xs font-medium text-amber-700" title={i18n?.t("ads.membership_incomplete_hint") ?? "Only recorded joins and leaves are counted; older activity may be missing."}>
-                  <div>{i18n?.t("ads.membership_sample", { left: observedLeft!, joined: observedJoined! }) ?? `${observedLeft} of ${observedJoined} recorded`}</div>
-                  <div>{i18n?.t("ads.membership_incomplete") ?? "Incomplete data"}</div>
+                <td>{churn}{churn !== "—" && <div className="text-xs font-medium text-amber-700" title={i18n?.t("ads.membership_incomplete_hint") ?? tx("Only recorded joins and leaves are counted; older activity may be missing.")}>
+                  <div>{i18n?.t("ads.membership_sample", { left: observedLeft!, joined: observedJoined! }) ?? tx("{left} of {joined} recorded", { left: observedLeft!, joined: observedJoined! })}</div>
+                  <div>{i18n?.t("ads.membership_incomplete") ?? tx("Incomplete data")}</div>
                 </div>}</td>
                 <td><AdHypothesisRowActions hypothesis={hypothesis} onEdit={onEdit} onToggleExclude={onToggleExclude} onDelete={onDelete} /></td>
               </tr>;
