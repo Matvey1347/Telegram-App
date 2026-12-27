@@ -96,7 +96,7 @@ const ru: Record<string, string> = {
   "Checking the link with Telegram…": "Проверяем ссылку в Telegram…",
   "Save invite links": "Сохранить ссылки",
   "{displayPrice}. Attributed arrival KPI: {tone}": "{displayPrice}. KPI привлечённого подписчика: {tone}",
-  "KPI ({currency})": "KPI ({currency})",
+  "KPI ({unit})": "KPI ({unit})",
   "Current result:": "Текущий результат:",
   "KPI highlighting requires the price and KPI to use the same currency.": "Чтобы подсветить KPI, цена и KPI должны быть в одной валюте.",
   "from {price}": "от {price}",
