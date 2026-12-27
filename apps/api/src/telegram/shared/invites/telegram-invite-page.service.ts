@@ -169,10 +169,25 @@ export class TelegramInvitePageService {
     const bytes = address
       ? await readBytes(address, /^image\//i, PHOTO_BYTES).catch(() => null)
       : null;
-    return {
+    const publicPage = {
       title: page.title,
       photoUrl: (bytes && (await telegramAvatarDataUrl(bytes))) || null,
       subscribers: page.subscribers,
     };
+    if (
+      lead.startsWith('+') &&
+      (!publicPage.photoUrl || publicPage.subscribers === null)
+    ) {
+      const preview = await this.preview
+        ?.read(lead, workspaceId)
+        .catch(() => null);
+      if (preview)
+        return {
+          title: preview.title || publicPage.title,
+          photoUrl: preview.photoUrl ?? publicPage.photoUrl,
+          subscribers: preview.subscribers ?? publicPage.subscribers,
+        };
+    }
+    return publicPage;
   }
 }

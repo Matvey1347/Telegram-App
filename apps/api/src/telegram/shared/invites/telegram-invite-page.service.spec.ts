@@ -44,6 +44,40 @@ describe('the public page of an invite', () => {
     });
   });
 
+  it('fills missing private invite details from the account preview', async () => {
+    request.mockResolvedValueOnce(
+      page(html('Books', '').replace('5 subscribers', '')),
+    );
+    const preview = {
+      read: jest.fn().mockResolvedValue({
+        title: 'Books',
+        photoUrl: 'data:image/webp;base64,abc',
+        subscribers: 42,
+      }),
+    };
+    const Service = TelegramInvitePageService as unknown as new (
+      adapter: typeof preview,
+    ) => TelegramInvitePageService;
+    await expect(new Service(preview).read(hash)).resolves.toEqual({
+      title: 'Books',
+      photoUrl: 'data:image/webp;base64,abc',
+      subscribers: 42,
+    });
+  });
+
+  it('keeps public details if an account preview fails', async () => {
+    request.mockResolvedValueOnce(page(html('Books', '')));
+    const preview = { read: jest.fn().mockRejectedValue(new Error('offline')) };
+    const Service = TelegramInvitePageService as unknown as new (
+      adapter: typeof preview,
+    ) => TelegramInvitePageService;
+    await expect(new Service(preview).read(hash)).resolves.toEqual({
+      title: 'Books',
+      photoUrl: null,
+      subscribers: 5,
+    });
+  });
+
   it('still tries the account preview when the public page is unavailable', async () => {
     request.mockRejectedValueOnce(new Error('offline'));
     const preview = {
