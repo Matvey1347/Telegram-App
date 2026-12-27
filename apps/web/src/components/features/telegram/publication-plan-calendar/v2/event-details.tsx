@@ -11,6 +11,7 @@ import { dealGroupAmount } from "../publication-calendar-deal-groups";
 import { Avatar } from "./calendar-avatar";
 import { EventPill, heading, Mosaic, type ViewProps } from "./calendar-views";
 import type { Event } from "./calendar-data";
+import { isAhead } from "./calendar-spans";
 import s from "./calendar-windows.module.css";
 import { channelName } from "@/lib/channel-name";
 
@@ -56,8 +57,8 @@ export function EventDetails({ group, p, close, edit }: {
     {!own && <div className={s.head}><Mosaic channels={avatars(group)}/>
       <div className="min-w-0"><b>{first.title||title}</b><p>{heading(day,today,ru)}, {first.time}</p><EventPill event={first} ru={ru}/></div>
     </div>}
-    {group.some(e=>e.conflict) && <div className={s.alert}><b>{ru?"Топ пересекается":"Overlap"}</b>{ru?"В это же время в канале стоит другой выход":"Another publication is planned in the channel at the same time"}</div>}
-    {broken && <div className={s.alert}><b>{ru?"Формат нарушен":"Format broken"}</b>{formatCheck(broken,ru).text}</div>}
+    {group.some(e=>e.conflict && isAhead(e,p.now)) && <div className={s.alert}><b>{ru?"Топ пересекается":"Overlap"}</b>{ru?"В это же время в канале стоит другой выход":"Another publication is planned in the channel at the same time"}</div>}
+    {broken && <div className={s.alert} data-past={!group.some(e=>isAhead(e,p.now))}><b>{ru?"Формат нарушен":"Format broken"}</b>{formatCheck(broken,ru).text}</div>}
     {!own && <div className="grid auto-cols-fr grid-flow-col gap-2">
       {whole && <Button onClick={()=>p.move(first,day)}>{moveLabel}</Button>}
       {adSaleId || first.crossPromotionPlanId ?
