@@ -36,6 +36,7 @@ import {
   type MainPublication,
 } from "./cross-promotion-plan-draft";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
+import { useUiText } from "@/i18n/ui-text";
 
 type CrossPromotionDefaults = Required<Pick<CrossPromotionModalDraft, "targets" | "publisherSettings" | "additionalPublisherPosts">>;
 
@@ -65,6 +66,7 @@ export function useCrossPromotionDraftState({
   /** The channel and time, or only the day, a new promotion starts with. */
   slot?: CreateSlot | null;
 }) {
+  const tx = useUiText();
   const [iconId, setIconId] = useState<string | null>(null);
   const [iconPresentation, setIconPresentation] =
     useState<ResolvedEmoji | null>(null);
@@ -380,7 +382,7 @@ export function useCrossPromotionDraftState({
     open: open && !meQuery.isLoading && !publisherDefaults?.loading && (!refreshingDefault || initialDraftId === undefined),
     enabled: !initial,
     value: storedValue,
-    preview: { title: title || "Untitled placement", icon: iconPresentation },
+    preview: { title: title || tx("Untitled placement"), icon: iconPresentation },
     createInitialValue: emptyDraft,
     normalize: normalizeCrossPromotionModalDraft,
     onRestore: (draft, stored) => {

@@ -6,6 +6,7 @@ import { Modal } from "@/components/ui/primitives";
 import type { Promo } from "@/lib/api";
 import { normalizeTelegramPostMediaItems } from "@telegram-system/shared";
 import { renderPromoInviteLink } from "./promo-invite-template";
+import { useUiText } from "@/i18n/ui-text";
 
 function promoPreviewPost(promo: Promo) {
   const imageUrls = promo.imageUrls?.length
@@ -43,7 +44,8 @@ function PromoAssignedMemberChip({
 }: {
   member: NonNullable<Promo["assignedMember"]>;
 }) {
-  const label = member.user?.name || "Member";
+  const tx = useUiText();
+  const label = member.user?.name || tx("Member");
   const avatarImageUrl =
     member.avatarPresentation?.type === "image"
       ? member.avatarPresentation.url
@@ -55,7 +57,7 @@ function PromoAssignedMemberChip({
   return (
     <a
       href="/workspace-members"
-      title={`Assigned member: ${label}\nClick to open workspace members.\nCtrl/Cmd + click opens it in a new tab.`}
+      title={tx("Assigned member: {label}\nClick to open workspace members.\nCtrl/Cmd + click opens it in a new tab.", { label })}
       className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/70 px-2 py-1 text-xs text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
     >
       {avatarImageUrl ? (
@@ -87,11 +89,12 @@ export function PromoPreviewModal({
   promo: Promo | null;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   return (
     <Modal
       open={Boolean(promo)}
       onClose={onClose}
-      title={promo?.title || "Promo preview"}
+      title={promo?.title || tx("Promo preview")}
       size="xl"
     >
       {promo ? (
@@ -99,7 +102,7 @@ export function PromoPreviewModal({
           <PromotionPostEntry
             mode="preview"
             compact={false}
-            channelTitle={promo.telegramChannel?.title || "Telegram channel"}
+            channelTitle={promo.telegramChannel?.title || tx("Telegram channel")}
             channelPhotoUrl={promo.telegramChannel?.photoUrl}
             draft={promoPreviewPost(promo)}
           />
@@ -125,7 +128,7 @@ export function PromoPreviewModal({
             {promo.text ? (
               <div>
                 <p className="mb-2 text-xs uppercase tracking-wide text-slate-500">
-                  Text
+                  {tx("Text")}
                 </p>
                 <div className="whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-950/40 p-3 text-sm text-slate-200">
                   {promo.text}
@@ -135,7 +138,7 @@ export function PromoPreviewModal({
             {promo.imageData ? (
               <div>
                 <p className="mb-2 text-xs uppercase tracking-wide text-slate-500">
-                  Image
+                  {tx("Image")}
                 </p>
                 <img
                   src={promo.imageData}

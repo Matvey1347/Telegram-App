@@ -1,3 +1,4 @@
+import { telegramTrackedRead } from './telegram-operation-signal';
 /** Marks an unconfirmed physical shutdown; its session must remain reserved. */
 export class TelegramSessionCloseError extends Error {}
 
@@ -29,6 +30,8 @@ type Borrower<T> = {
   entry: PoolEntry<T>;
   closed: boolean;
   signal?: AbortSignal;
+  cancellationMode: 'transport' | 'read' | 'borrower';
+  pendingCalls: Set<() => void>;
   invalidationHandlers: Set<InvalidationHandler>;
   removeAbort: () => void;
 };
@@ -158,6 +161,7 @@ export class TelegramMtprotoSessionPool<T extends object> {
     identity: string,
     open: (signal: AbortSignal) => Promise<T>,
     signal?: AbortSignal,
+    cancellationMode: 'transport' | 'read' | 'borrower' = 'transport',
   ): Promise<T> {
     signal?.throwIfAborted();
     const entryKey = key ?? Symbol('unpersisted Telegram session');
@@ -168,7 +172,7 @@ export class TelegramMtprotoSessionPool<T extends object> {
         throw new TelegramSessionCloseError(
           'Telegram transport shutdown timed out',
         );
-      return this.acquire(key, identity, open, signal);
+      return this.acquire(key, identity, open, signal, cancellationMode);
     }
     if (entry && entry.identity !== identity)
       throw new Error(
@@ -214,6 +218,8 @@ export class TelegramMtprotoSessionPool<T extends object> {
       entry,
       closed: false,
       signal,
+      cancellationMode,
+      pendingCalls: new Set(),
       invalidationHandlers: new Set(),
       removeAbort: () => undefined,
     };
@@ -231,6 +237,8 @@ export class TelegramMtprotoSessionPool<T extends object> {
               property !== 'removeEventHandler'
             )
               throw new Error('Telegram session borrower is closed');
+            const readSignal = telegramTrackedRead.getStore();
+            readSignal?.throwIfAborted();
             const result: unknown = Reflect.apply(value, target, args);
             if (
               borrowedEntry.handoffParticipants.size &&
@@ -238,8 +246,13 @@ export class TelegramMtprotoSessionPool<T extends object> {
             ) {
               borrowedEntry.pendingCalls += 1;
               const finish = () => {
+                if (!borrower.pendingCalls.delete(finish)) return;
+                readSignal?.removeEventListener('abort', finish);
                 borrowedEntry.pendingCalls -= 1;
               };
+              borrower.pendingCalls.add(finish);
+              readSignal?.addEventListener('abort', finish, { once: true });
+              if (readSignal?.aborted) finish();
               void result.then(finish, finish);
             }
             return result;
@@ -257,8 +270,11 @@ export class TelegramMtprotoSessionPool<T extends object> {
     });
     this.borrowers.set(proxy, borrower);
     const onAbort = () => {
-      // A deadline cancels actual transport work, including requests already
-      // issued by this view. Every sibling view is invalidated together.
+      if (borrower.cancellationMode !== 'transport') {
+        void this.close(proxy).catch(() => undefined);
+        return;
+      }
+      // Publication deadlines cancel physical work and invalidate siblings.
       void this.closeEntry(
         borrowedEntry,
         new Error(
@@ -281,10 +297,8 @@ export class TelegramMtprotoSessionPool<T extends object> {
     const borrower = this.borrowers.get(client);
     if (!borrower) return false;
     if (!borrower.closed) {
-      // Deadline wrappers may close synchronously in an earlier abort listener.
-      // Observe the signal before removing ours, or a shared live transport
-      // would survive cancellation simply because another borrower remains.
-      if (borrower.signal?.aborted)
+      // A deadline wrapper may close before our own abort listener runs.
+      if (borrower.signal?.aborted && borrower.cancellationMode === 'transport')
         void this.closeEntry(
           borrower.entry,
           new Error(
@@ -293,6 +307,8 @@ export class TelegramMtprotoSessionPool<T extends object> {
         ).catch(() => undefined);
       borrower.closed = true;
       borrower.removeAbort();
+      if (borrower.cancellationMode === 'read' && borrower.signal?.aborted)
+        for (const finish of borrower.pendingCalls) finish();
       for (const handler of borrower.invalidationHandlers) {
         borrower.entry.invalidationHandlers.delete(handler);
         borrower.entry.handoffParticipants.delete(handler);

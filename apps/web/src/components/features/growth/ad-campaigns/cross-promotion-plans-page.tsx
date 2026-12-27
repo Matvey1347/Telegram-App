@@ -61,6 +61,14 @@ import { PromotionTypeBadge, type PromotionKind } from "./cross-promotion-create
 import type { PromotionFolderFlow } from "./mutual-promotion/mutual-promotion-folder-modals";
 
 import { PromotionKindWindow, usePromotionPlanWindow } from "./use-promotion-plan-window";
+import { useUiText } from "@/i18n/ui-text";
+
+const EMPTY_TAB: Record<CrossPromotionPlanTab, string> = {
+  DRAFT: "No draft promotions.",
+  ACTIVE: "No active promotions.",
+  SCHEDULED: "No scheduled promotions.",
+  COMPLETED: "No completed promotions.",
+};
 
 const FolderModals = dynamic(() =>
   import("./mutual-promotion/mutual-promotion-folder-modals").then((module) => module.MutualPromotionFolderModals),
@@ -83,6 +91,7 @@ function CrossPromotionPlansContent({
   kind: CrossPromotionPlanKind;
   sectionTabs: ReactNode;
 }) {
+  const tx = useUiText();
   const searchParams = useSearchParams();
   const displayCurrency = useFinanceValuationCurrency();
   const i18n = useOptionalI18n();
@@ -388,14 +397,14 @@ function CrossPromotionPlansContent({
   return (
     <>
       <PageHeader
-        title={header.title}
-        subtitle={header.subtitle}
+        title={tx(header.title)}
+        subtitle={header.subtitle && tx(header.subtitle)}
         action={
           <AdsHeaderActions>
             <Button
               onClick={() => startCreation()}
             >
-              <Plus size={16} /> {header.actionLabel}
+              <Plus size={16} /> {tx(header.actionLabel)}
             </Button>
           </AdsHeaderActions>
         }
@@ -407,21 +416,21 @@ function CrossPromotionPlansContent({
         folderCounts={folderPages[0]?.statusCounts}
         value={planTab}
         onChange={setPlanTab}
-        ariaLabel="Promotion status"
+        ariaLabel={tx("Promotion status")}
       />
       <div className="mt-4">
-        {refreshFolderLinks.isError ? <ErrorState text="Could not refresh the folder invite links." /> : null}
-        {plansQuery.isError ? <ErrorState text="Could not load promotion placements." /> : null}
+        {refreshFolderLinks.isError ? <ErrorState text={tx("Could not refresh the folder invite links.")} /> : null}
+        {plansQuery.isError ? <ErrorState text={tx("Could not load promotion placements.")} /> : null}
         {planTab !== "DRAFT" && foldersQuery.isError ? (
-          <ErrorState text="Could not load promotion folders." />
+          <ErrorState text={tx("Could not load promotion folders.")} />
         ) : null}
         {loading ? <LoadingState /> : null}
         {!entries.length ? (
           !loading && !plansQuery.isError && (planTab === "DRAFT" || !foldersQuery.isError) ? (
             <EmptyState
               text={planTab === "ACTIVE"
-                ? i18n?.t("ads.no_active_promotions") ?? "No active promotions."
-                : `No ${planTab.toLowerCase()} promotions.`}
+                ? i18n?.t("ads.no_active_promotions") ?? tx("No active promotions.")
+                : tx(EMPTY_TAB[planTab])}
             />
           ) : null
         ) : (
@@ -473,7 +482,7 @@ function CrossPromotionPlansContent({
             disabled={foldersQuery.isFetching}
             onClick={() => void foldersQuery.fetchNextPage()}
           >
-            {i18n?.t("ads.load_more_folders") ?? "Load more folders"}
+            {i18n?.t("ads.load_more_folders") ?? tx("Load more folders")}
           </Button>
         ) : null}
       </div>
@@ -580,8 +589,8 @@ function CrossPromotionPlansContent({
       <ConfirmDeleteModal
         open={Boolean(deletePlan)}
         onClose={() => setDeletePlan(null)}
-        entityName={deletePlan?.title ?? "mutual promotion"}
-        description="Linked scheduled or published Telegram posts will be removed before this promotion is deleted."
+        entityName={deletePlan?.title ?? tx("mutual promotion")}
+        description={tx("Linked scheduled or published Telegram posts will be removed before this promotion is deleted.")}
         onConfirm={async () => {
           if (!deletePlan) return;
           await deleteAction.run(() => deleteMutation.mutateAsync(deletePlan.id), { rethrow: true });
