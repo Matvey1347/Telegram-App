@@ -96,7 +96,7 @@ export type CrmPurchaseItem = {
   status: string;
   dealStage: string;
   dealKind: 'PLACEMENT' | 'LEADS';
-  paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'OVERPAID';
+  paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'OVERPAID' | null;
   createdAt: string;
   settlementCurrency: string;
   agreedByCurrency: CrmCurrencyAmount[];

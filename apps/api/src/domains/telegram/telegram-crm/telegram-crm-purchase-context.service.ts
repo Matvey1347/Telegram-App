@@ -204,11 +204,14 @@ export class TelegramCrmPurchaseContextService {
                   (sum, amount) => sum.add(amount.nativeAmount ?? amount.amount),
                   new Prisma.Decimal(0),
                 );
-            const paymentStatus = settleSale({
-              dealKind: row.dealKind,
-              paid: total('received'),
-              agreed: row.externalAgreedAmount ?? total('agreed'),
-            }).status;
+            const paid = total('received');
+            const currencies = new Set(amounts
+              .filter((amount) => amount.saleId === row.id && !new Prisma.Decimal(amount.nativeAmount ?? amount.amount).isZero())
+              .map((amount) => amount.nativeCurrency ?? amount.currency));
+            if (row.externalAgreedAmount && !row.externalAgreedAmount.isZero()) currencies.add(row.settlementCurrency.toUpperCase());
+            const paymentStatus = paid.isZero() || currencies.size <= 1
+              ? settleSale({ dealKind: row.dealKind, paid, agreed: row.externalAgreedAmount ?? total('agreed') }).status
+              : null;
             return {
               id: row.id,
               title: row.title,

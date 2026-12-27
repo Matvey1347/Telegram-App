@@ -107,7 +107,7 @@ describe('CRM compact purchase context', () => {
     const result = await service.list('user-a', 'contact-a', {});
     expect(result.items[0]).toMatchObject({
       dealKind: 'LEADS',
-      paymentStatus: 'OVERPAID',
+      paymentStatus: null,
     });
     expect(result.items[0].placements[0]).toMatchObject({
       network: {
@@ -159,6 +159,12 @@ describe('CRM compact purchase context', () => {
       return Promise.resolve([{ saleId, kind: 'received', currency: 'USD', amount: '50', asOf: stamp }, { saleId, kind: 'agreed', currency: 'USD', amount: '100' }]);
     });
     expect((await service.list('user-a', 'contact-a', { displayCurrency: 'UAH' })).items[0].paymentStatus).toBe('PARTIALLY_PAID');
+  });
+
+  it('does not claim a payment status when a deal has incomparable currencies', async () => {
+    const { service } = setup();
+    const result = await service.list('user-a', 'contact-a', { displayCurrency: 'UAH' });
+    expect(result.items[0].paymentStatus).toBeNull();
   });
 
   it('provides five qualifying Copilot purchase receipts without lifetime totals or placement joins', async () => {
