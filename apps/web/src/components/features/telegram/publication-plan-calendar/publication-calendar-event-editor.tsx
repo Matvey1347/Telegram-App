@@ -57,15 +57,18 @@ type PastSlotAssignment = {
 };
 
 /** Opens the full existing editors; the calendar owns only event selection. */
-export function PublicationCalendarEventEditor({
-  event,
-  onClose,
-  displayCurrency,
-}: {
+type CalendarEditorProps = {
   event: TelegramPublicationPlanCalendarEvent | null;
   onClose: () => void;
   displayCurrency?: string;
-}) {
+};
+
+export function PublicationCalendarEventEditor(props: CalendarEditorProps) {
+  if (!props.event) return null;
+  return <SelectedCalendarEventEditor key={`${props.event.kind}:${props.event.id}:${props.event.crossPromotionPlanId ?? ""}`} {...props} />;
+}
+
+function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: CalendarEditorProps) {
   const queryClient = useQueryClient();
   const ru = useOptionalI18n()?.locale === "ru";
   const isAd = event?.kind === "AD";
@@ -94,6 +97,7 @@ export function PublicationCalendarEventEditor({
     queryKey: crossPromotionPlanKeys.detail(planId ?? "missing"),
     queryFn: () => crossPromotionPlansApi.get(planId!),
     enabled: isVp && Boolean(planId),
+    refetchOnMount: "always",
   });
   const saleId = isAd ? (event?.adSaleId ?? null) : null;
   const saleQuery = useQuery({
@@ -134,7 +138,9 @@ export function PublicationCalendarEventEditor({
     enabled: isAd && productChannelIds.length > 0,
     staleTime: 60_000,
   });
-  const plan = plansQuery.data;
+  const [plan, setPlan] = useState<CrossPromotionPlan | undefined>();
+  if (!plan && plansQuery.isFetchedAfterMount && plansQuery.isSuccess && plansQuery.data) setPlan(plansQuery.data);
+  const waitingForPlan = Boolean(planId) && !plan && (plansQuery.isFetching || !plansQuery.isFetchedAfterMount);
   const refreshCalendar = () =>
     queryClient.invalidateQueries({
       queryKey: telegramPublicationScheduleKeys.calendarRoot(),
@@ -266,8 +272,8 @@ export function PublicationCalendarEventEditor({
       refreshCalendar(),
     ]);
   };
-  if (isVp && !plan) return <Modal open title={ru?"ВП":"VP"} onClose={onClose} loading={plansQuery.isLoading} allowCloseWhileLoading>
-    {!plansQuery.isLoading && <><p role="alert">{ru?"Не удалось загрузить ВП. Попробуйте ещё раз.":"Could not load the promotion. Try again."}</p>
+  if (isVp && !plan) return <Modal open title={ru?"ВП":"VP"} onClose={onClose} loading={waitingForPlan} allowCloseWhileLoading>
+    {!waitingForPlan && <><p role="alert">{ru?"Не удалось загрузить ВП. Попробуйте ещё раз.":"Could not load the promotion. Try again."}</p>
       <Button onClick={()=>void plansQuery.refetch()}>{ru?"Повторить":"Retry"}</Button></>}
   </Modal>;
   if (isVp)

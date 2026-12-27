@@ -193,6 +193,37 @@ describe("PublicationCalendarEventEditor", () => {
     expect(rescheduleJob).not.toHaveBeenCalled();
   });
 
+  it("waits for the fresh plan when reopening instead of showing the cached version", async () => {
+    let resolve!: (value: unknown) => void;
+    const pending = new Promise((done) => { resolve = done; });
+    planList.get.mockResolvedValueOnce({id:"vp-1",kind:"DIRECT_MUTUAL"}).mockReturnValueOnce(pending);
+    const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
+    const view = (event: TelegramPublicationPlanCalendarEvent | null) => <QueryClientProvider client={client}>
+      <ToastProvider><PublicationCalendarEventEditor event={event} onClose={onClose}/></ToastProvider>
+    </QueryClientProvider>;
+    const rendered=render(view(vpEvent));
+    expect(await screen.findByText("Kind: DIRECT_MUTUAL")).toBeVisible();
+    rendered.rerender(view(null));
+    rendered.rerender(view(vpEvent));
+    expect(screen.queryByText(/VP editor:/)).toBeNull();
+    resolve({id:"vp-1",kind:"OWN_CHANNELS"});
+    expect(await screen.findByText("Kind: OWN_CHANNELS")).toBeVisible();
+  });
+
+  it("shows an error when a cached plan was deleted before reopening", async () => {
+    planList.get.mockResolvedValueOnce({id:"vp-1",kind:"DIRECT_MUTUAL"}).mockRejectedValueOnce(new Error("not found"));
+    const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
+    const view = (event: TelegramPublicationPlanCalendarEvent | null) => <QueryClientProvider client={client}>
+      <ToastProvider><PublicationCalendarEventEditor event={event} onClose={onClose}/></ToastProvider>
+    </QueryClientProvider>;
+    const rendered=render(view(vpEvent));
+    expect(await screen.findByText("Kind: DIRECT_MUTUAL")).toBeVisible();
+    rendered.rerender(view(null));
+    rendered.rerender(view(vpEvent));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the promotion");
+    expect(screen.queryByText(/VP editor:/)).toBeNull();
+  });
+
   it("does not create a promotion when its selected ID is no longer available", async () => {
     planList.get.mockResolvedValue(null);
     renderEditor(vpEvent);
