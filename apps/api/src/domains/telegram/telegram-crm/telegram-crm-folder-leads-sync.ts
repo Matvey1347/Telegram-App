@@ -2,9 +2,11 @@ import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { planLeadsFolderStatus } from './telegram-crm-folder-leads-policy';
+import { retryCrmDeadlock } from './telegram-crm-shared-status';
 
 const rowSelect = {
   id: true,
+  telegramCrmPeerId: true,
   contactId: true,
   manualSalesStatus: true,
   salesStatusChangedAt: true,
@@ -107,7 +109,7 @@ function needsReconcile(row: Conversation, member: boolean) {
   );
 }
 
-/** Contact updates never hold a conversation lock: live messages use the reverse order. */
+/** Lock conversations, then peers, then contacts, matching live message writes. */
 async function planAndUpdateContacts(
   tx: Prisma.TransactionClient,
   scope: Scope,
@@ -150,7 +152,11 @@ async function planAndUpdateContacts(
   const initialLinks = new Map(
     rows.map((row) => [
       row.id,
-      { conversation: row.contactId, peer: row.peer.contactId },
+      {
+        conversation: row.contactId,
+        peer: row.peer.contactId,
+        peerId: row.telegramCrmPeerId,
+      },
     ]),
   );
   const contactIds = [
@@ -162,6 +168,11 @@ async function planAndUpdateContacts(
       ),
     ),
   ];
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramCrmConversation"
+    WHERE "workspaceId" = ${scope.workspaceId} AND id IN (${Prisma.join(rows.map((row) => row.id))}) ORDER BY id FOR UPDATE`);
+  const peerIds = [...new Set(rows.map((row) => row.telegramCrmPeerId))];
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramCrmPeer"
+    WHERE "workspaceId" = ${scope.workspaceId} AND id IN (${Prisma.join(peerIds)}) ORDER BY id FOR UPDATE`);
   if (contactIds.length)
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramAdvertiser"
     WHERE "workspaceId" = ${scope.workspaceId} AND id IN (${Prisma.join(contactIds)}) ORDER BY id FOR UPDATE`);
@@ -191,6 +202,7 @@ async function planAndUpdateContacts(
     const prior = initialLinks.get(row.id);
     if (
       !prior ||
+      row.telegramCrmPeerId !== prior.peerId ||
       row.contactId !== prior.conversation ||
       row.peer.contactId !== prior.peer ||
       row.peer.contactId !== row.contactId
@@ -321,24 +333,33 @@ export async function reconcileLeadsFolderStatus(
   refreshDefinitions: boolean,
   isCurrent?: () => boolean,
 ) {
-  const planned = await prisma.$transaction((tx) =>
-    planAndUpdateContacts(tx, scope, conversationIds, isCurrent),
-  );
-  if (
-    (!planned.decisions.length && !refreshDefinitions) ||
-    (isCurrent && !isCurrent())
-  )
-    return planned.changed;
-  await prisma.$transaction((tx) =>
-    applyConversationDecisions(
-      tx,
-      scope,
-      planned.decisions,
-      refreshDefinitions,
-    ),
-  );
-  return (
-    planned.changed ||
-    planned.decisions.some((decision) => decision.assignUnlinked)
-  );
+  const stale = new Error('CRM folder reconciliation became stale');
+  try {
+    return await retryCrmDeadlock(() =>
+      prisma.$transaction(async (tx) => {
+        const planned = await planAndUpdateContacts(
+          tx,
+          scope,
+          conversationIds,
+          isCurrent,
+        );
+        if (isCurrent && !isCurrent()) throw stale;
+        if (!planned.decisions.length && !refreshDefinitions)
+          return planned.changed;
+        await applyConversationDecisions(
+          tx,
+          scope,
+          planned.decisions,
+          refreshDefinitions,
+        );
+        return (
+          planned.changed ||
+          planned.decisions.some((decision) => decision.assignUnlinked)
+        );
+      }),
+    );
+  } catch (error) {
+    if (error === stale) return false;
+    throw error;
+  }
 }

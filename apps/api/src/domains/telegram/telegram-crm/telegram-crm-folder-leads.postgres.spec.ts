@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { syncCrmDialogFolders } from './telegram-crm-folder-sync';
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
@@ -310,9 +310,11 @@ if (database) {
       expect(after.contactId).not.toBe(contacts.merged);
       expect(after.leadsFolderProcessed).toBe(true);
       expect(
-        (await db.telegramAdvertiser.findUniqueOrThrow({
-          where: { id: after.contactId! },
-        })).manualSalesStatus,
+        (
+          await db.telegramAdvertiser.findUniqueOrThrow({
+            where: { id: after.contactId! },
+          })
+        ).manualSalesStatus,
       ).toBe('LEADS');
       expect(
         (
@@ -321,6 +323,141 @@ if (database) {
           })
         ).manualSalesStatus,
       ).toBeNull();
+    });
+
+    it('preserves a manual removal after interruption during folder re-entry', async () => {
+      const contact = await db.telegramAdvertiser.create({
+        data: {
+          workspaceId,
+          displayName: 'ZZ-20185-interrupted',
+          salesStatusChangedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      });
+      const peer = await db.telegramCrmPeer.create({
+        data: {
+          workspaceId,
+          telegramUserId: 'ZZ-20185-interrupted',
+          contactId: contact.id,
+        },
+      });
+      const conversation = await db.telegramCrmConversation.create({
+        data: {
+          workspaceId,
+          mtprotoAccountId: accountId,
+          telegramCrmPeerId: peer.id,
+          telegramDialogId: peer.telegramUserId,
+          contactId: contact.id,
+          leadsFolderProcessed: false,
+        },
+      });
+      await db.telegramCrmConversationFolder.create({
+        data: {
+          workspaceId,
+          mtprotoAccountId: accountId,
+          folderId,
+          conversationId: conversation.id,
+        },
+      });
+      const interrupted = new Proxy(db, {
+        get(target, property) {
+          if (property === '$transaction')
+            return async (
+              fn: (tx: Prisma.TransactionClient) => Promise<unknown>,
+            ) => {
+              await target.$transaction(fn);
+              throw new Error('interrupted after commit');
+            };
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      const scope = { workspaceId, mtprotoAccountId: accountId };
+      await expect(
+        reconcileLeadsFolderStatus(
+          interrupted as never,
+          scope,
+          [conversation.id],
+          false,
+        ),
+      ).rejects.toThrow('interrupted after commit');
+      expect(
+        (
+          await db.telegramAdvertiser.findUniqueOrThrow({
+            where: { id: contact.id },
+          })
+        ).manualSalesStatus,
+      ).toBe('LEADS');
+      await db.telegramAdvertiser.update({
+        where: { id: contact.id },
+        data: { manualSalesStatus: null, salesStatusChangedAt: new Date() },
+      });
+      await reconcileLeadsFolderStatus(
+        db as never,
+        scope,
+        [conversation.id],
+        false,
+      );
+      expect(
+        (
+          await db.telegramAdvertiser.findUniqueOrThrow({
+            where: { id: contact.id },
+          })
+        ).manualSalesStatus,
+      ).toBeNull();
+    });
+
+    it('rolls back the status when the sync becomes stale before completion', async () => {
+      const contact = await db.telegramAdvertiser.create({
+        data: { workspaceId, displayName: 'ZZ-20185-stale-sync' },
+      });
+      const peer = await db.telegramCrmPeer.create({
+        data: {
+          workspaceId,
+          telegramUserId: 'ZZ-20185-stale-sync',
+          contactId: contact.id,
+        },
+      });
+      const conversation = await db.telegramCrmConversation.create({
+        data: {
+          workspaceId,
+          mtprotoAccountId: accountId,
+          telegramCrmPeerId: peer.id,
+          telegramDialogId: peer.telegramUserId,
+          contactId: contact.id,
+          leadsFolderProcessed: false,
+        },
+      });
+      await db.telegramCrmConversationFolder.create({
+        data: {
+          workspaceId,
+          mtprotoAccountId: accountId,
+          folderId,
+          conversationId: conversation.id,
+        },
+      });
+      let checks = 0;
+      const changed = await reconcileLeadsFolderStatus(
+        db as never,
+        { workspaceId, mtprotoAccountId: accountId },
+        [conversation.id],
+        false,
+        () => ++checks <= 2,
+      );
+      expect(changed).toBe(false);
+      expect(
+        (
+          await db.telegramAdvertiser.findUniqueOrThrow({
+            where: { id: contact.id },
+          })
+        ).manualSalesStatus,
+      ).toBeNull();
+      expect(
+        (
+          await db.telegramCrmConversation.findUniqueOrThrow({
+            where: { id: conversation.id },
+          })
+        ).leadsFolderProcessed,
+      ).toBe(false);
     });
 
     it('does not mark an unlinked conversation whose peer already belongs to a shared card', async () => {
