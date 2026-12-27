@@ -115,6 +115,12 @@ test("three missed readings stop a protected account, never the Pro one", async 
   assert.deepEqual((await pass(blind, { misses })).stopped, ["held", "run-codex_2"]);
 });
 
+test("the stop says how the reading failed", async () => {
+  const misses = { [BOGDAN]: 2 };
+  const { report } = await pass({ codex_2: live(0, 0, { error: "server_unavailable" }), codex_4: live(0, 0), codex_pro: live(0, 0) }, { misses });
+  assert.equal(report.stopped[0].reason, "no live reading (server_unavailable)");
+});
+
 test("a high figure stops at once even when its reset time is unreadable", async () => {
   const readings = { codex_2: live(70, 0, { fiveHourResetsAt: undefined }), codex_4: live(0, 0), codex_pro: live(0, 0) };
   assert.deepEqual((await pass(readings)).stopped, ["held", "run-codex_2"]);

@@ -43,6 +43,10 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
     await db?.$disconnect();
   });
 
+  afterEach(async () => {
+    await db.telegramAdSalePlacement.deleteMany({ where: { workspaceId, telegramAdSaleId: saleId } });
+  });
+
   const placement = (postPlan: 'LATER' | null = null) =>
     db.telegramAdSalePlacement.create({
       data: {
@@ -94,20 +98,21 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
       const { id } = await placement('LATER');
       await Promise.all([attach(id), updatePlacement(operations(), 'user', saleId, id, { postPlan: 'NONE' })]);
       expect(await state(id)).toMatchObject({ telegramPostId: postId, postPlan: null });
+      await db.telegramAdSalePlacement.delete({ where: { id } });
     }
   });
 
-  it('clears "no post" when the edit sends the post that another request has removed meanwhile', async () => {
+  it('keeps the newer removal when an edit sends a stale post', async () => {
     const { id } = await placement();
     await attach(id);
     await updatePlacement(
       operations(() => updatePlacement(operations(), 'user', saleId, id, { telegramPostId: null, postPlan: 'NONE' })),
       'user', saleId, id, { telegramPostId: postId },
     );
-    expect(await state(id)).toMatchObject({ telegramPostId: postId, postPlan: null });
+    expect(await state(id)).toMatchObject({ telegramPostId: null, postPlan: 'NONE' });
   });
 
-  it('restores a managed post that was detached after the edit read it', async () => {
+  it('does not restore a managed post that was detached after the edit read it', async () => {
     const { id } = await placement();
     const managed = await db.telegramManagedPost.create({
       data: { workspaceId, telegramChannelId: channelId, assignedMemberId: memberId, title: 'Post', text: 'Post', status: 'DRAFT', deleteAfterHours: 24 },
@@ -118,9 +123,8 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
       'user', saleId, id, { managedPostId: managed.id },
     );
     expect(await db.telegramAdSalePlacement.findUniqueOrThrow({ where: { id } })).toMatchObject({
-      managedPostId: managed.id, postPlan: null,
+      managedPostId: null, postPlan: 'NONE',
     });
-    expect((await db.telegramManagedPost.findUniqueOrThrow({ where: { id: managed.id } })).deleteAfterHours).toBe(48);
   });
 
   it('saves the choice of a placement that has no post, also while its post is being removed', async () => {

@@ -81,8 +81,11 @@ function pricingSourceRows(
   });
 }
 
+/** The rows a removal reads again before it holds the post of an ad. */
+const stored = new Map<string, unknown>();
+
 function makePlacement(overrides: Record<string, unknown> = {}) {
-  return {
+  const placement = {
     id: 'placement-1',
     workspaceId: 'ws-1',
     telegramAdSaleId: 'sale-1',
@@ -126,6 +129,8 @@ function makePlacement(overrides: Record<string, unknown> = {}) {
     telegramPost: null,
     ...overrides,
   };
+  stored.set(placement.id, placement);
+  return placement;
 }
 
 function makeSale(overrides: Record<string, unknown> = {}) {
@@ -308,10 +313,14 @@ function createService() {
       findMany: jest.fn().mockResolvedValue([]),
     },
     telegramAdSalePlacement: {
-      findFirst: jest.fn(),
+      findFirst: jest.fn((query?: any) =>
+        Promise.resolve(
+          query?.select?.lastDeletionAttemptAt ? stored.get(query.where.id) : undefined,
+        ),
+      ),
       create: jest.fn(),
       update: jest.fn(),
-      updateMany: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findMany: jest.fn().mockResolvedValue([]),
       findUniqueOrThrow: jest.fn(),
       aggregate: jest.fn().mockResolvedValue({
@@ -1018,10 +1027,10 @@ describe('TelegramAdSalesService', () => {
       },
     });
     expect(prisma.telegramManagedPost.deleteMany).toHaveBeenCalledWith({
-      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] } },
+      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] }, adSalePlacements: { none: expect.anything() } },
     });
     expect(prisma.telegramPost.deleteMany).toHaveBeenCalledWith({
-      where: { workspaceId: 'ws-1', id: { in: ['telegram-post-1'] } },
+      where: { workspaceId: 'ws-1', id: { in: ['telegram-post-1'] }, adSalePlacements: { none: expect.anything() } },
     });
   });
 
@@ -1047,7 +1056,6 @@ describe('TelegramAdSalesService', () => {
       'Telegram deletion failed',
     );
 
-    expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
     expect(prisma.transaction.deleteMany).not.toHaveBeenCalled();
   });
@@ -1194,7 +1202,7 @@ describe('TelegramAdSalesService', () => {
       data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
     });
     expect(prisma.telegramManagedPost.deleteMany).toHaveBeenCalledWith({
-      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] } },
+      where: { workspaceId: 'ws-1', id: { in: ['managed-post-1'] }, adSalePlacements: { none: expect.anything() } },
     });
   });
 
@@ -1962,6 +1970,8 @@ describe('TelegramAdSalesService', () => {
           status: TelegramAdPlacementStatus.SCHEDULED,
           managedPostId: 'managed-post-1',
           managedPost: {
+            workspaceId: 'ws-1',
+            telegramChannelId: 'channel-1',
             id: 'managed-post-1',
             status: TelegramManagedPostStatus.SCHEDULED,
           },
@@ -1976,6 +1986,8 @@ describe('TelegramAdSalesService', () => {
           status: TelegramAdPlacementStatus.CANCELLED,
           managedPostId: 'managed-post-legacy',
           managedPost: {
+            workspaceId: 'ws-1',
+            telegramChannelId: 'channel-1',
             id: 'managed-post-legacy',
             status: TelegramManagedPostStatus.DRAFT,
           },
@@ -2615,7 +2627,7 @@ describe('TelegramAdSalesService', () => {
     ['takes the choice sent together with removing the post', { managedPostId: null, postPlan: 'LATER' }, undefined, ['LATER']],
   ] as const)('%s', async (_name, dto, inEdit, planned) => {
     const { service, prisma } = createService();
-    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement());
+    prisma.telegramAdSalePlacement.findFirst.mockImplementation(async (args: any) => args.where?.AND ? null : makePlacement());
     prisma.telegramAdSalePlacement.update.mockResolvedValue(makePlacement());
     prisma.telegramAdSalePlacement.findUniqueOrThrow.mockResolvedValue(makePlacement());
     await service.updatePlacement('user-1', 'sale-1', 'placement-1', dto);

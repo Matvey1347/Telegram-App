@@ -77,6 +77,16 @@ test("review preserves provider separation and critical escalation", () => {
   }
 });
 
+test("claudeReviewOnly sends every review to Claude, whoever wrote the change", () => {
+  for (const author of ["claude", "codex"])
+    for (const critical of [false, true])
+      for (const pace of [undefined, { usedPct: 90, allowedPct: 50, targetPct: 95, slackPct: 1 }])
+        for (const request of [{ tier: "review" }, { tier: "standard", kind: "review" }])
+          assert.deepEqual(routeCandidates({ ...request, author, critical, pace, prefer: "codex", claudeReview: true }).map((c) => c.family).filter((f) => f !== "claude"), []);
+  assert.ok(routeCandidates({ tier: "review", author: "claude" }).some((c) => c.family === "codex"));
+  assert.ok(routeCandidates({ tier: "standard", claudeReview: true }).some((c) => c.family === "codex"));
+});
+
 test("Astra trial requires a live Pro quota and stays within the daily cap", () => {
   const instance = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
   const trial = { enabled: true, model: "gpt-6.3-astra", effort: "medium", tiers: ["complex", "critical"], maxStartsPerDay: 3, minFreeWeeklyPct: 15 };
