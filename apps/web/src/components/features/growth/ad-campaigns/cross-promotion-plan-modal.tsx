@@ -158,7 +158,10 @@ export function CrossPromotionPlanModal({
     draftValue,
     drafts,
   } = state;
-  const wizard = v2 && (!initial || mode === "edit" || canSaveCrossPromotionDraft(initial, mode));
+  const canSaveDraft = canSaveCrossPromotionDraft(initial, mode);
+  const legacyDraft = initial?.status === "DRAFT" && !initial.activeJob &&
+    initial.placementPostIds.length === 0 && !canSaveDraft;
+  const wizard = v2 && !legacyDraft && (!initial || mode === "edit" || canSaveDraft);
   const wizardForm = promotionForm(state, kind);
   const [botFlowTarget, setBotFlowTarget] = useState("post");
   const [showValidationErrors, setShowValidationErrors] = useState(false);
