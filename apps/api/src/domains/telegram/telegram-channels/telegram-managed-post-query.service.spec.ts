@@ -92,7 +92,7 @@ function setup(
 }
 
 describe('TelegramManagedPostQueryService unified read model', () => {
-  it('takes the time zone of a sale of the same workspace only', async () => {
+  it('takes the time zone of a sale of the same workspace and channel only', async () => {
     const post = (id: string, adSalePlacements: unknown[]) => ({
       id,
       workspaceId: 'workspace-1',
@@ -100,11 +100,24 @@ describe('TelegramManagedPostQueryService unified read model', () => {
       telegramMessageUrls: [],
       adSalePlacements,
     });
-    const foreign = { timezone: 'Asia/Tokyo', workspaceId: 'workspace-2' };
-    const own = { timezone: 'Europe/Kyiv', workspaceId: 'workspace-1' };
+    const own = {
+      timezone: 'Europe/Kyiv',
+      workspaceId: 'workspace-1',
+      telegramChannelId: 'channel-1',
+    };
+    const foreign = {
+      ...own,
+      timezone: 'Asia/Tokyo',
+      workspaceId: 'workspace-2',
+    };
+    const moved = {
+      ...own,
+      timezone: 'Asia/Seoul',
+      telegramChannelId: 'channel-2',
+    };
     const { service } = setup([
-      post('own', [foreign, own]),
-      post('foreign', [foreign]),
+      post('own', [foreign, moved, own]),
+      post('foreign', [foreign, moved]),
     ]);
     const posts = await service.managedPosts('user-1', 'channel-1', {
       all: true,

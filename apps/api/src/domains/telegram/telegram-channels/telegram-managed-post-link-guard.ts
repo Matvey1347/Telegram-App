@@ -206,6 +206,63 @@ export async function assertNoScheduledLinkDependants(
   }
 }
 
+/** Run before a group leaves its channel: checks every schedule and link in it. */
+export async function assertGroupScheduleLinks(
+  prisma: PrismaService,
+  workspaceId: string,
+  posts: Array<
+    Pick<
+      ManagedTarget,
+      | 'id'
+      | 'status'
+      | 'scheduledAt'
+      | 'scheduleTargetAt'
+      | 'scheduleIntentTimes'
+    > & { text: string | null }
+  >,
+) {
+  const scheduledPosts = posts.filter(({ status }) => status === 'SCHEDULED');
+  if (scheduledPosts.length) {
+    const targets = await loadScheduleLinkTargets(
+      prisma,
+      workspaceId,
+      scheduledPosts.map(({ text }) => text),
+    );
+    for (const post of scheduledPosts) {
+      if (!post.scheduledAt)
+        throw new ConflictException(
+          `Scheduled post ${post.id} has no verified time.`,
+        );
+      const times = [
+        post.scheduledAt,
+        post.scheduleTargetAt,
+        ...(post.scheduleIntentTimes ?? []),
+      ].filter((time): time is Date => time instanceof Date);
+      for (const time of times) validateScheduleLinks(post, time, targets);
+    }
+  }
+
+  const groupPostIds = new Set(posts.map(({ id }) => id));
+  if (!groupPostIds.size) return;
+  const candidates = await prisma.telegramManagedPost.findMany({
+    where: {
+      workspaceId,
+      status: 'SCHEDULED',
+      OR: [...groupPostIds].map((id) => ({
+        text: { contains: `tg-post:${id}` },
+      })),
+    },
+    select: { id: true, title: true, text: true },
+  });
+  const dependants = candidates.filter(({ text }) =>
+    extractInternalPostLinkIds(text ?? '').some((id) => groupPostIds.has(id)),
+  );
+  if (dependants.length)
+    throw new ConflictException(
+      `Scheduled posts link to this group: ${dependants.map(({ title, id }) => `"${title}" (${id})`).join(', ')}.`,
+    );
+}
+
 /** A confirmed Telegram cancellation must still be committed as a draft. */
 export async function linkWarningAfterCancellation(
   prisma: PrismaService,
