@@ -140,6 +140,7 @@ test("every executor is told to settle its thread, with or without a coordinator
   const alone = route({ base });
   assert.match(alone.message, /t3_thread_organize с action "settle"/);
   assert.doesNotMatch(alone.message, /thread send/);
+  assert.match(alone.message, /Блокер сначала запиши/);
   const reporting = route({ base, env: { T3CODE_THREAD_ID: "mcp:boss" } });
   assert.match(reporting.message, /thread send mcp:boss[\s\S]*t3_thread_organize с action "settle"/);
 });
