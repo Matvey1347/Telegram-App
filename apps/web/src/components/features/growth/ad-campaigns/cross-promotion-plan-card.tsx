@@ -91,7 +91,7 @@ export function CrossPromotionPlanCard({
       <div className="pointer-events-none relative px-3 pt-3">
         <div className={ownPromotion
           ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]"
-          : "flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap sm:items-start sm:justify-between sm:gap-3"
+          : "flex flex-wrap items-center gap-x-2 sm:flex-nowrap sm:items-start sm:justify-between sm:gap-3"
         }>
           <div className={ownPromotion ? "contents" : "contents sm:flex sm:min-w-0 sm:items-center sm:gap-x-2"}>
             <div className={ownPromotion ? "flex w-full min-w-0 items-center gap-2 sm:w-auto" : "contents min-w-0 items-center gap-2 sm:flex sm:flex-wrap"}>
@@ -108,7 +108,7 @@ export function CrossPromotionPlanCard({
               )}
               <h2 className={`${ownPromotion ? "min-w-0" : "min-w-16 flex-1 sm:min-w-[7rem]"} truncate font-semibold text-white`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
               {ownPromotion ? <PromotionTypeBadge kind={plan.kind} /> : <span className="order-2 flex shrink-0 sm:order-none"><PromotionTypeBadge kind={plan.kind} /></span>}
-              {!ownPromotion && channelList && <div className="pointer-events-auto order-2 shrink-0 sm:order-none whitespace-nowrap">{channelList}</div>}
+              {!ownPromotion && channelList && <div className="pointer-events-auto order-2 shrink-0 whitespace-nowrap sm:order-none">{channelList}</div>}
             </div>
             {displayTitle ? null : <time
               dateTime={cardScheduledAt}
