@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BUDGET, staleThreads } from "./thread-budget.mjs";
+import { BUDGET, runStart, staleThreads } from "./thread-budget.mjs";
 
 const now = Date.parse("2026-12-14T22:00:00Z");
 const ago = (min) => new Date(now - min * 60_000).toISOString();
@@ -27,4 +27,14 @@ test("waiting for CI is progress; young, finished and coordinator threads are le
   assert.equal(staleThreads({ threads: [th({ title: "Координатор" })], prs: new Map(), now }).length, 0);
   const stale = new Map([[5, { updatedAt: ago(60) }]]);
   assert.equal(staleThreads({ threads: [th({ prs: [5] })], prs: stale, now }).length, 1, "last push 60 min ago is idle");
+});
+
+test("a resumed thread is timed from its latest run, not from its creation", () => {
+  const seen = {};
+  const raw = { threadId: "t", createdAt: ago(600), latestRunId: "run:x:ordinal:4" };
+  assert.equal(runStart(raw, seen, now), now, "unknown later run starts now");
+  assert.equal(runStart(raw, seen, now + 60_000), now, "the same run keeps its start");
+  assert.equal(staleThreads({ threads: [th({ createdAt: raw.createdAt, startedAt: now })], prs: new Map(), now }).length, 0);
+  assert.equal(runStart({ ...raw, latestRunId: "run:x:ordinal:5" }, seen, now + 120_000), now + 120_000);
+  assert.equal(runStart({ threadId: "u", createdAt: ago(120), latestRunId: "run:y:ordinal:1" }, {}, now), Date.parse(ago(120)));
 });

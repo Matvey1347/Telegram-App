@@ -57,7 +57,7 @@ export function prsOf(issues, pulls) {
   const byTask = new Map(issues.map((i) => [taskIdOf(i), { open: [], merged: [] }]));
   for (const pr of pulls) {
     const row = byTask.get(named.get(pr.number) ?? prTaskId({ head: pr.head.ref, title: pr.title }));
-    if (row && (pr.state === "open" || pr.merged_at)) (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha });
+    if (row && (pr.state === "open" || pr.merged_at)) (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha, ...(pr.merged_at && { at: pr.merged_at }) });
   }
   return byTask;
 }

@@ -168,7 +168,7 @@ test("a PR belongs to an Issue by the pr marker, then by its task id", () => {
     pull(2628, "t3/filter", { state: "closed" }), pull(9, "t3/other"),
   ]);
   assert.deepEqual(got.get(10069), { open: [{ number: 2602, sha: "s2602" }], merged: [] });
-  assert.deepEqual(got.get(20002), { open: [], merged: [{ number: 2624, sha: "s2624" }] });
+  assert.deepEqual(got.get(20002), { open: [], merged: [{ number: 2624, sha: "s2624", at: "2026-12-26T10:00:00Z" }] });
 });
 
 test("an open PR named by an Issue keeps the dispatcher from building it again", () => {

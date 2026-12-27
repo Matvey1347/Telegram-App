@@ -11,7 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
-import { BUDGET, STOP_MESSAGE, staleThreads } from "./thread-budget.mjs";
+import { BUDGET, STOP_MESSAGE, runStart, staleThreads } from "./thread-budget.mjs";
 import { coordinatorContext, withoutCaller } from "./coordinator-context.mjs";
 import { requestHandoffs } from "./coordinator-handoff.mjs";
 import { overBudget } from "./token-budget.mjs";
@@ -120,7 +120,7 @@ const RETRY_PREFACE = "ПОВТОРНЫЙ ЗАПУСК: прошлая попы�
 const issueNote = (lane, task) => `
 
 ИСТОЧНИК: Issue ${task.issueRef} (docs/agents/ISSUES_WORKFLOW.md). Это отменяет всё, что выше сказано про status в tasks/: файл задачи не создавай и не меняй.${task.area ? ` Сначала прочитай правила области: docs/agents/areas/${task.area}.md.` : ""} Ветка r${task.id}-…, PR «R${task.id} · …», в описании PR пиши «Refs ${task.issueRef}», не «Closes». ${lane === "verify"
-    ? `Проверка прошла: \`node tools/agents/issues.mjs close ${task.issue}\`. Не прошла: опиши причину комментарием в Issue и выполни \`node tools/agents/issues.mjs status ${task.issue} in-progress\`.`
+    ? `Проверка прошла: \`node tools/agents/issues.mjs close ${task.issue}\`. Не прошла (найден баг): опиши его \`node tools/agents/issues.mjs comment ${task.issue} "…"\` и выполни \`node tools/agents/issues.mjs status ${task.issue} in-progress\`. Не смог проверить (вход, инструменты, нет данных) — это не баг: статус не меняй, напиши причину той же командой comment.`
     : `Когда все PR влиты: \`node tools/agents/issues.mjs status ${task.issue} merged\`; localhost и прод дальше отметит скрипт. Нужен ответ владельца: задай один вопрос комментарием в Issue и поставь status needs-owner.`}
 `;
 export function brief(lane, task, sha, attempts = 0) {
@@ -257,7 +257,10 @@ async function openPullRequests(get) {
 // threads past maxAge cost GitHub calls; a stop is a message the agent gets as
 // its next turn, and it counts as an attempt for the task's backoff.
 async function enforceBudget(get, raw, state, dryRun) {
-  const old = raw.filter((t) => !t.settledAt && /^(?:R|V)\d+\b/.test(t.title) && Date.now() - Date.parse(t.createdAt) > BUDGET.maxAgeMs && !state[`stop:${t.threadId}`]);
+  const seen = (state.runs ??= {});
+  const executors = raw.filter((t) => !t.settledAt && LIVE.includes(t.status) && /^(?:R|V)\d+\b/.test(t.title));
+  const startedAt = new Map(executors.map((t) => [t.threadId, runStart(t, seen)]));
+  const old = executors.filter((t) => Date.now() - startedAt.get(t.threadId) > BUDGET.maxAgeMs && !state[`stop:${t.threadId}`]);
   const repo = (await get("")).full_name.toLowerCase();
   const own = (t) => (t.pullRequests ?? []).filter((p) => String(p.repository ?? "").toLowerCase() === repo).map((p) => p.number);
   const prs = new Map();
@@ -274,7 +277,7 @@ async function enforceBudget(get, raw, state, dryRun) {
       prs.set(n, { updatedAt: pr.updated_at, mergedAt: pr.merged_at, ciPending });
     } catch (e) { prs.set(n, { ciPending: true }); console.error(`budget: PR ${n} unreadable, thread kept (${String(e.message).slice(0, 60)})`); }
   }
-  const stale = staleThreads({ threads: old.map((t) => ({ id: t.threadId, title: t.title, status: t.status, createdAt: t.createdAt, prs: own(t) })), prs });
+  const stale = staleThreads({ threads: old.map((t) => ({ id: t.threadId, title: t.title, status: t.status, createdAt: t.createdAt, startedAt: startedAt.get(t.threadId), prs: own(t) })), prs });
   for (const t of stale) {
     if (dryRun) continue;
     try { sh("t3", ["thread", "send", t.id, STOP_MESSAGE(t.idleMin)]); state[`stop:${t.id}`] = Date.now(); } catch (e) { console.error(`stop ${t.id} failed: ${String(e.message).slice(0, 120)}`); }
@@ -349,7 +352,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
   // A stopped thread stays live until it settles, so its task is not relaunched meanwhile.
   let stopped = [];
   try { stopped = await enforceBudget(github(), raw, state, dryRun); } catch (e) { console.error(`budget: ${String(e.message).slice(0, 120)}`); }
-  if (stopped.length && !dryRun) saveState(STATE, state);
+  if (!dryRun) saveState(STATE, state);
   // A coordinator thread over the context limit is told to move to a new thread (#9874).
   const handoffs = requestHandoffs({ threads: raw, state, dryRun, save: (s) => saveState(STATE, s),
     overLimit: () => coordinatorContext({ projectsDir: join(homedir(), ".claude", "projects") }).over,

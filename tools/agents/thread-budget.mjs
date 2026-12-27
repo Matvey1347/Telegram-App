@@ -3,17 +3,28 @@
 // in the last idleMs is stopped. Progress means a linked PR was pushed, merged
 // or reviewed (PR updated_at), or a linked open PR is still waiting for CI.
 // Threads that keep producing PRs (like a multi-PR task) are never stopped.
+// Both ages count from the start of the latest run: a resumed thread is new again.
 export const BUDGET = { maxAgeMs: 90 * 60_000, idleMs: 45 * 60_000 };
 const ACTIVE = ["running", "starting", "waiting"];
 const EXECUTOR = /^(?:R|V)\d+\b/;
 
-// threads: [{ id, title, status, createdAt, prs: [number] }]
+// T3 lists only the id of the latest run, so its start is the pass that first saw
+// it (`seen` lives in the dispatcher state); a first run started with the thread.
+export function runStart(thread, seen, now = Date.now()) {
+  const run = thread.latestRunId ?? null;
+  const row = seen[thread.threadId];
+  if (row && row.run === run) return row.at;
+  const first = !run || /ordinal:1$/.test(run);
+  return (seen[thread.threadId] = { run, at: first ? Date.parse(thread.createdAt) : now }).at;
+}
+
+// threads: [{ id, title, status, createdAt, startedAt?, prs: [number] }]
 // prs: Map number -> { updatedAt, mergedAt, ciPending }
 export function staleThreads({ threads, prs, now = Date.now(), budget = BUDGET }) {
   const out = [];
   for (const t of threads) {
     if (!ACTIVE.includes(t.status) || !EXECUTOR.test(t.title)) continue;
-    const started = Date.parse(t.createdAt);
+    const started = t.startedAt ?? Date.parse(t.createdAt);
     if (now - started <= budget.maxAgeMs) continue;
     const linked = (t.prs ?? []).map((n) => prs.get(n)).filter(Boolean);
     if (linked.some((p) => p.ciPending)) continue;
