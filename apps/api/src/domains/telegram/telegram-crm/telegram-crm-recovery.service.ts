@@ -1,4 +1,4 @@
-import { waitTelegramOperationWithTimeout } from '@api/telegram/shared/mtproto/telegram-publication-deadline';
+import { withTelegramTrackedReadDeadline } from '@api/telegram/shared/mtproto/telegram-operation-signal';
 import { readCrmBlockedChats } from './telegram-crm-blocked-chats';
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { reconcileCrmReactionHints } from './telegram-crm-reaction-reconcile';
@@ -67,8 +67,8 @@ export class TelegramCrmRecoveryService {
         });
       let from = syncState?.incrementalCheckpoint
         ? this.parseCheckpoint(syncState.incrementalCheckpoint)
-        : await waitTelegramOperationWithTimeout(
-            input.handle.getState(), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery state',
+        : await withTelegramTrackedReadDeadline(
+            () => input.handle.getState(), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery state',
           );
       if (input.isCurrent && !input.isCurrent()) return { outcome: 'STOPPED' };
       if (!syncState?.incrementalCheckpoint) {
@@ -109,8 +109,8 @@ export class TelegramCrmRecoveryService {
       for (let slice = 0; slice < MAX_RECOVERY_SLICES; slice += 1) {
         if (input.isCurrent && !input.isCurrent())
           return { outcome: 'STOPPED' };
-        const difference = await waitTelegramOperationWithTimeout(
-          input.handle.getDifference(from), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery difference',
+        const difference = await withTelegramTrackedReadDeadline(
+          () => input.handle.getDifference(from), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery difference',
         );
         if (
           difference.updates.some(
@@ -330,8 +330,8 @@ export class TelegramCrmRecoveryService {
           unresolved
             .slice(index, index + PEER_RESOLVE_CONCURRENCY)
             .map((telegramUserId) =>
-              waitTelegramOperationWithTimeout(
-                handle.resolvePrivatePeer({ telegramUserId }), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery peer',
+              withTelegramTrackedReadDeadline(
+                () => handle.resolvePrivatePeer({ telegramUserId }), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery peer',
               ),
             ),
         )),

@@ -196,6 +196,8 @@ export async function createTelegramMtprotoSession(
     signal,
     cancelBorrowerOnly
       ? 'borrower'
-      : signal !== undefined && telegramReadSignals.has(signal),
+      : signal !== undefined && telegramReadSignals.has(signal)
+        ? 'read'
+        : 'transport',
   );
 }

@@ -1,3 +1,4 @@
+import { withTelegramTrackedReadDeadline } from './telegram-operation-signal';
 import {
   TelegramMtprotoSessionPool,
   TelegramOperatorSessionHandoff,
@@ -39,12 +40,36 @@ function harness() {
 }
 
 describe('shared physical Telegram session pool', () => {
+  it('releases a timed-out CRM read while keeping a pending write fenced', async () => {
+    jest.useFakeTimers();
+    try {
+      const h = harness();
+      const crm = await h.pool.acquire('session', 'identity', h.open);
+      h.pool.subscribeInvalidation(crm, jest.fn(), () => true);
+      const reader = await h.pool.acquire('session', 'identity', h.open, undefined, 'borrower');
+      const write = deferred<string>();
+      h.physical.send.mockReturnValue(write.promise);
+      const pendingWrite = reader.send();
+      h.physical.readAsync.mockReturnValue(new Promise(() => undefined));
+      const read = withTelegramTrackedReadDeadline(() => reader.readAsync(), 1_000, 'CRM read');
+      const rejected = expect(read).rejects.toThrow('timed out');
+      await jest.advanceTimersByTimeAsync(1_000);
+      await rejected;
+      await h.pool.close(reader);
+      const reason = new TelegramOperatorSessionHandoff(Promise.resolve());
+      const signal = new AbortController().signal;
+      await expect(h.pool.yieldIdleCrmSession('session', 'identity', reason, signal)).rejects.toThrow('in use');
+      write.resolve('sent');
+      await pendingWrite;
+      await h.pool.yieldIdleCrmSession('session', 'identity', reason, signal);
+    } finally { jest.useRealTimers(); }
+  });
   it('allows operator handoff after a cancelled background read stalls', async () => {
     const h = harness();
     const crm = await h.pool.acquire('session', 'identity', h.open);
     h.pool.subscribeInvalidation(crm, jest.fn(), () => true);
     const controller = new AbortController();
-    const read = await h.pool.acquire('session', 'identity', h.open, controller.signal, true);
+    const read = await h.pool.acquire('session', 'identity', h.open, controller.signal, 'read');
     h.physical.readAsync.mockReturnValue(new Promise(() => undefined));
     void read.readAsync();
     controller.abort();
@@ -86,7 +111,7 @@ describe('shared physical Telegram session pool', () => {
       'identity',
       h.open,
       controller.signal,
-      true,
+      'read',
     );
     controller.abort();
     await Promise.resolve();
