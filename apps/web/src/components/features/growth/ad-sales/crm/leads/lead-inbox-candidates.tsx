@@ -11,7 +11,9 @@ import {
 } from "@/lib/features/growth/lead-discovery-query";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { LeadCandidates } from "./lead-candidates";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadInboxCandidates({ search }: { search: string }) {
+  const tx = useUiText();
   const t = useLeadText();
   const me = useQuery({
     queryKey: authKeys.me(),
@@ -35,15 +37,15 @@ export function LeadInboxCandidates({ search }: { search: string }) {
         {t("Open Lead Discovery →")}
       </Link>
       {me.isLoading || config.isLoading ? (
-        <p role="status">{t("Loading lead candidates…")}</p>
+        <p role="status">{t(tx("Loading lead candidates…"))}</p>
       ) : !access.view ? (
         <p role="alert" className="text-sm text-neutral-400">
-          {t("Lead Discovery view permission is required.")}
+          {t(tx("Lead Discovery view permission is required."))}
         </p>
       ) : config.isError ? (
         <p role="alert" className="text-sm text-amber-200">
           {t(
-            "Lead Discovery could not be loaded. Manual Inbox conversations remain available.",
+            tx("Lead Discovery could not be loaded. Manual Inbox conversations remain available."),
           )}
         </p>
       ) : config.data ? (
