@@ -33,12 +33,14 @@ import {
   ChannelPostMetricsSection,
   RawInviteLinksSection,
 } from "./channel-analytics-lists";
+import { useUiText } from "@/i18n/ui-text";
 
 export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
   return <AppShell><TelegramChannelAnalyticsContent id={id} /></AppShell>;
 }
 
 function TelegramChannelAnalyticsContent({ id }: { id: string }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const v2 = useIsV2();
   const { canEdit } = telegramChannelsPermissions(useAuth().workspace?.access);
@@ -60,11 +62,9 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
   return (
     <>
       <PageTabHead
-        title={`Analytics · ${
-          isInitialPageLoading
-            ? "Telegram channel"
-            : activeChannel?.title || "Telegram channel"
-        } · Telegram System`}
+        title={tx("Analytics · {title} · Telegram System", { title: isInitialPageLoading
+            ? tx("Telegram channel")
+            : activeChannel?.title || tx("Telegram channel") })}
         iconUrl={activeChannel?.photoUrl || null}
         emoji="📊"
         color="#0f766e"
@@ -72,13 +72,13 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
       <PageHeader
         title={
           isInitialPageLoading
-            ? "Channel Analytics"
-            : activeChannel?.title || "Channel Analytics"
+            ? tx("Channel Analytics")
+            : activeChannel?.title || tx("Channel Analytics")
         }
         subtitle={
           isInitialPageLoading
             ? undefined
-            : `${activeChannel?.archivedAt ? "Archived · " : ""}${channelSubtitle(activeChannel)}`
+            : `${activeChannel?.archivedAt ? `${tx("Archived")} · ` : ""}${channelSubtitle(activeChannel)}`
         }
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -88,18 +88,18 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
               onClick={() => setChannelSettingsOpen(true)}
               className="inline-flex h-11 items-center justify-center gap-2"
             >
-              <Settings size={16} /> Settings
+              <Settings size={16} /> {tx("Settings")}
             </Button>
             <InfoTooltip
               tip={
                 latestSnapshot
-                  ? `Last sync: ${formatDateTime(String(latestSnapshot.syncedAt))}`
-                  : "No Telegram snapshot yet."
+                  ? tx("Last sync: {value}", { value: formatDateTime(String(latestSnapshot.syncedAt)) })
+                  : tx("No Telegram snapshot yet.")
               }
             >
               <button
                 type="button"
-                aria-label={i18n?.t("common.syncStatus") ?? "Sync status"}
+                aria-label={i18n?.t("common.syncStatus") ?? tx("Sync status")}
                 onClick={() => setSyncStatusOpen(true)}
                 className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-600/80 bg-slate-900 text-slate-200 transition hover:border-blue-400/70 hover:bg-slate-800 hover:text-white"
               >
@@ -116,12 +116,12 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
                 size={16}
                 className={syncMutation.isPending ? "animate-spin" : ""}
               />
-              {syncMutation.isPending ? "Syncing..." : "Sync"}
+              {syncMutation.isPending ? tx("Syncing...") : tx("Sync")}
             </Button>
-            <InfoTooltip tip="Sync uses the best connected source available for each data type and records attribution.">
+            <InfoTooltip tip={tx("Sync uses the best connected source available for each data type and records attribution.")}>
               <button
                 type="button"
-                aria-label={i18n?.t("common.syncInfo") ?? "About sync"}
+                aria-label={i18n?.t("common.syncInfo") ?? tx("About sync")}
                 onClick={() => setSyncScopeOpen(true)}
                 className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-600/80 bg-slate-900 text-slate-200 transition hover:border-blue-400/70 hover:bg-slate-800 hover:text-white"
               >
@@ -140,7 +140,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
               <ChannelAccessBadge accessMode={activeChannel?.accessMode} />
               {activeChannel?.acquisitionType === "PURCHASED" ? (
                 <span className="inline-flex rounded border border-cyan-700/70 bg-cyan-950/25 px-2 py-0.5 text-xs text-cyan-200">
-                  Purchased
+                  {tx("Purchased")}
                 </span>
               ) : null}
             </div>
@@ -178,7 +178,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
 
       <section className="mt-6">
         <SectionToggle
-          title="Charts"
+          title={tx("Charts")}
           open={openSections.charts}
           onToggle={() =>
             setOpenSections((prev) => ({ ...prev, charts: !prev.charts }))
