@@ -176,10 +176,7 @@ const db = database
       { require: async () => ({ workspaceId: w, memberId: null }) } as never,
       { emit: jest.fn() } as never,
     )
-      .promote(u, x.peer.id, { stage: 'NEW' } as never)
-      .catch((e) =>
-        process.stdout.write('RESULT promote err ' + e.message + '\n'),
-      );
+      .promote(u, x.peer.id, { stage: 'NEW' } as never);
     await reconcileLeadsFolderStatus(db as never, scope, [x.c.id], false);
     await show('D after', x.c.id);
   });
