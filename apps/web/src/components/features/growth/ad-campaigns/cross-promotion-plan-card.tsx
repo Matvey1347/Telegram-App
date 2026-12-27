@@ -36,7 +36,6 @@ export function CrossPromotionPlanCard({
   const workspaceTimezone = useWorkspaceTimezone();
   const i18n = useOptionalI18n();
   const ownPromotion = plan.kind === "OWN_CHANNELS";
-  const wrapHeading = v2 || !ownPromotion;
   const publishingChannels = plan.publisherResults.map((channel) => ({
     id: channel.telegramChannelId,
     title: channel.title,
@@ -95,7 +94,7 @@ export function CrossPromotionPlanCard({
           : "flex items-start justify-between gap-3"
         }>
           <div className={ownPromotion ? "contents" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"}>
-            <div className={`flex w-full min-w-0 items-center gap-2 sm:w-auto ${wrapHeading ? "flex-wrap" : ""}`}>
+            <div className={`flex w-full min-w-0 items-center gap-2 sm:w-auto ${ownPromotion ? "" : "flex-wrap"}`}>
               {showPartnerAvatar ? (
                 <TelegramEntityAvatar
                   imageUrl={partnerPhotoUrl}
@@ -107,7 +106,7 @@ export function CrossPromotionPlanCard({
               ) : (
                 <IconAvatar icon={plan.iconPresentation} label={plan.title} size="xs" className="shrink-0 rounded-full" />
               )}
-              <h2 className={`${wrapHeading ? "min-w-[7rem] flex-1" : "min-w-0"} truncate font-semibold text-white`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
+              <h2 className={`${ownPromotion ? "min-w-0" : "min-w-[7rem] flex-1"} truncate font-semibold text-white`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
               <PromotionTypeBadge kind={plan.kind} />
               {!ownPromotion && channelList && <div className="pointer-events-auto shrink-0 whitespace-nowrap">{channelList}</div>}
             </div>

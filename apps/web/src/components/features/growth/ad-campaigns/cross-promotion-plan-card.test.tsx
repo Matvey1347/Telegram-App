@@ -532,6 +532,11 @@ describe("CrossPromotionPlanCard", () => {
       expect(heading.previousElementSibling).not.toHaveTextContent("USER");
     });
 
+    it("keeps the icon, title and badge of an own-channel promotion on one line in v2", () => {
+      render(<CrossPromotionPlanCard plan={{ ...auto, kind: "OWN_CHANNELS" }} onEdit={vi.fn()} onDelete={vi.fn()} v2 />);
+      expect(screen.getByRole("heading", { name: "Partner · 15/9" }).parentElement).not.toHaveClass("flex-wrap");
+    });
+
     it("keeps the stored title and the date for own-channel promotions", () => {
       render(<CrossPromotionPlanCard plan={{ ...auto, kind: "OWN_CHANNELS" }} onEdit={vi.fn()} onDelete={vi.fn()} />);
       expect(screen.getByRole("heading", { name: "Partner · 15/9" })).toBeInTheDocument();
