@@ -31,6 +31,7 @@ import {
   PlacementPostComposer,
   type PlacementManagedPostDraft,
 } from "./placement-post/placement-post-composer";
+import { useUiText } from "@/i18n/ui-text";
 
 export type PlacementDraft = {
   id: string;
@@ -86,6 +87,7 @@ export type PlacementEditorProps = {
 };
 
 export function PlacementEditor(props: PlacementEditorProps) {
+  const tx = useUiText();
   const { t } = useDealText();
   const {
     creatingPost, postEditorOpen, postInputMode, postUrl, setPostUrl, selectedPostId, setSelectedPostId,
@@ -127,7 +129,7 @@ export function PlacementEditor(props: PlacementEditorProps) {
               onChange={(v) => props.onChange({ telegramAdProductId: v })}
               options={[
                 { value: "", label: t("dealCard.placement.noFormat") },
-                ...props.products.map((p) => ({ value: p.id, label: placementProductLabel(props.placement, p) })),
+                ...props.products.map((p) => ({ value: p.id, label: placementProductLabel(props.placement, p, tx("No auto-delete")) })),
               ]}
             />
           </FormField>
