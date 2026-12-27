@@ -21,9 +21,7 @@ import {
   apiErrorMessage,
   telegramAdSalesApi,
   telegramSystemBotApi,
-  type Promo,
   type TelegramChannel,
-  type TelegramInviteLinkOption,
 } from "@/lib/api";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { renderSelectedPromoDraft } from "./promo-invite-template";
@@ -46,7 +44,7 @@ import { importCrossPromotionPost } from "./cross-promotion-bot-flow-status";
 import type { PromotionKind } from "./cross-promotion-create-steps";
 import { promotionForm } from "./mutual-promotion/v2/promotion-form";
 import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
-import { editSourceMessage, editSourceProblem } from "./mutual-promotion/v2/edit-source-validation";
+import { editSourceMessage, editSourceProblem, type EditSource } from "./mutual-promotion/v2/edit-source-validation";
 import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
@@ -182,7 +180,7 @@ export function CrossPromotionPlanModal({
   const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(null);
   const [confirmationError, setConfirmationError] = useState("");
   const resolvedTargets = useRef(
-    new Map<string, { promo?: Promo; inviteLink?: TelegramInviteLinkOption; loading?: boolean; failed?: boolean }>(),
+    new Map<string, EditSource>(),
   );
   useEffect(() => {
     if (!open) return;
@@ -692,7 +690,7 @@ export function CrossPromotionPlanModal({
         onSaveDraft={saveDraft}
         onSchedule={(sources) => {
           setConfirmationError("");
-          resolvedTargets.current = new Map(Object.entries(sources).map(([id, { promo, link, loading, failed }]) => [id, { promo, inviteLink: link, loading, failed }]));
+          resolvedTargets.current = new Map(Object.entries(sources).map(([id, source]) => [id, { ...source, inviteLink: source.link }]));
           return submit();
         }}
       />

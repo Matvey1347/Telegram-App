@@ -1,17 +1,17 @@
 import type { CrossPromotionTargetInput } from "@telegram-system/shared";
 import type { Promo, TelegramInviteLinkOption } from "@/lib/api";
 
-type Source = { promo?: Promo; inviteLink?: TelegramInviteLinkOption; loading?: boolean; failed?: boolean };
+export type EditSource = { promo?: Promo; inviteLink?: TelegramInviteLinkOption; loading?: boolean; failed?: boolean; promoLoading?: boolean; promoFailed?: boolean; linkLoading?: boolean; linkFailed?: boolean };
 
 /** Full edits must never construct replacement content from missing or stale sources. */
-export function editSourceProblem(targets: readonly CrossPromotionTargetInput[], sources: ReadonlyMap<string, Source>, promoMode: boolean): "loading" | "failed" | null {
+export function editSourceProblem(targets: readonly CrossPromotionTargetInput[], sources: ReadonlyMap<string, EditSource>, promoMode: boolean): "loading" | "failed" | null {
   for (const target of targets) {
     const needsPromo = promoMode && Boolean(target.promoId);
     const needsLink = Boolean(target.inviteLinkId);
     if (!needsPromo && !needsLink) continue;
     const source = sources.get(target.telegramChannelId);
-    if (!source || source.loading) return "loading";
-    if (source.failed || (needsPromo && source.promo?.id !== target.promoId) || (needsLink && source.inviteLink?.id !== target.inviteLinkId)) return "failed";
+    if (!source || (needsPromo && (source.promoLoading ?? source.loading)) || (needsLink && (source.linkLoading ?? source.loading))) return "loading";
+    if ((needsPromo && ((source.promoFailed ?? source.failed) || source.promo?.id !== target.promoId)) || (needsLink && ((source.linkFailed ?? source.failed) || source.inviteLink?.id !== target.inviteLinkId))) return "failed";
   }
   return null;
 }
