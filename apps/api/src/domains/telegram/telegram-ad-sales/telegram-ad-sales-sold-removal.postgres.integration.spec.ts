@@ -720,6 +720,28 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
     ).rejects.toThrow('being published right now');
   });
 
+  it('refuses a deal format edit before writes if the post is already published', async () => {
+    const { managedPost, placement, scope } = await world(published);
+    await db.telegramAdSalePlacement.update({
+      where: { id: placement.id },
+      data: { managedPostId: managedPost.id, status: 'SCHEDULED' },
+    });
+    await expect(
+      assertDealEditCanMoveRemoval(
+        prisma,
+        scope.workspaceId,
+        placement.telegramAdSaleId,
+        [
+          {
+            id: placement.id,
+            telegramAdProductId: null,
+            feedDurationHours: 72,
+          },
+        ],
+      ),
+    ).rejects.toHaveProperty('status', 409);
+  });
+
   it('corrects a deadline that does not match the sold time', async () => {
     const { attach, managedPost, post } = await world({
       ...published,

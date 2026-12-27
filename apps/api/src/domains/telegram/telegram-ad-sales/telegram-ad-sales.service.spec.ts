@@ -2299,7 +2299,9 @@ describe('TelegramAdSalesService', () => {
       id: 'format-48', name: '1/48', topDurationMinutes: 60, feedDurationHours: 48,
       deleteAfterHours: 48, isPermanent: false, defaultFixedPrice: decimal(999),
     });
-    prisma.$queryRaw.mockResolvedValue([current]);
+    // The preflight and sold-removal reads see no further post to update;
+    // the middle read locks the placement for the format change.
+    prisma.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([current]).mockResolvedValueOnce([]);
     prisma.$executeRaw.mockResolvedValue(1);
     prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
 
