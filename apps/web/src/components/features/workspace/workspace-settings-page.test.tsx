@@ -39,9 +39,10 @@ vi.mock("@/lib/api", () => ({
 }));
 
 describe("WorkspaceSettingsPage in the new design", () => {
-  it("shows the newly selected emoji before saving", async () => {
+  it("shows the selected emoji before saving and restores it when leaving without saving", async () => {
     localStorage.clear();
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(<QueryClientProvider client={client}>
       <WorkspaceSettingsPage />
     </QueryClientProvider>);
     const button = await screen.findByRole("button", { name: "navigation.emoji" });
@@ -52,6 +53,9 @@ describe("WorkspaceSettingsPage in the new design", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     await waitFor(() => expect(button).toHaveTextContent("😀"));
     expect(screen.getByDisplayValue("Business")).toBeInTheDocument();
+    unmount();
+    render(<QueryClientProvider client={client}><WorkspaceSettingsPage /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByRole("button", { name: "navigation.emoji" })).toHaveTextContent("🤝"));
   });
   it("shows the workspace form and members on the page itself, without a row menu", async () => {
     render(
