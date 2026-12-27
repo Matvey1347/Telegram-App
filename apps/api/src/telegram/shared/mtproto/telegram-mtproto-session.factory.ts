@@ -9,7 +9,6 @@ import {
   type TelegramMtprotoLocalStandUse,
 } from './telegram-mtproto-local-readonly';
 import { acquireTelegramMtprotoSessionLease } from './telegram-mtproto-session-lease';
-import { checkPreviewSession } from './telegram-preview-session-guard';
 import {
   TelegramMtprotoSessionPool,
   TelegramOperatorSessionHandoff,
@@ -178,9 +177,7 @@ export async function createTelegramMtprotoSession(
   signal?: AbortSignal,
   singleRequestAttempt = false,
   handoff?: 'operator-withdrawal',
-  purpose?: 'invite-preview',
 ) {
-  await checkPreviewSession(credentials.session, purpose === 'invite-preview');
   telegramMtprotoLocalStandAccess(credentials.localStandUse);
   // An operation requiring a single attempt cannot borrow a client with normal retries.
   if (!credentials.session || singleRequestAttempt)

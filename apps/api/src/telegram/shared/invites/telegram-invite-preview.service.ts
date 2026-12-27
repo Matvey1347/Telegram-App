@@ -52,8 +52,6 @@ export class TelegramInvitePreviewService {
                 credentials,
                 AbortSignal.any([signal, lease.signal]),
                 true,
-                undefined,
-                'invite-preview',
               );
               const onLost = () => {
                 void close(client).catch(() => undefined);

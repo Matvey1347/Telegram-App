@@ -47,15 +47,7 @@ import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram
 import { TelegramInvitePreviewService } from '@api/telegram/shared/invites/telegram-invite-preview.service';
 import { TelegramInvitePreviewLease } from '@api/telegram/shared/invites/telegram-invite-preview-lease';
 import { ScheduledTaskLockService } from '../../operations/scheduled-tasks/scheduled-task-lock.service';
-import { reservePreviewSession } from '@api/telegram/shared/mtproto/telegram-preview-session-guard';
-import { TelegramCrmAccountSessionService } from '../telegram-crm/telegram-crm-account-session.service';
-import { PrismaService } from '../../../prisma/prisma.service';
-import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
-import { preparePreviewAccount } from './telegram-preview-account-config';
-import {
-  telegramInvitePreviewAccount,
-  telegramInvitePreviewWorkspaces,
-} from '../../../config/telegram-invite-preview-config';
+import { telegramInvitePreviewConfig } from '../../../config/telegram-invite-preview-config';
 import { TelegramAdvertiserChannelChoiceService } from './telegram-advertiser-channel-choice.service';
 import {
   TelegramAdvertiserChannelsController,
@@ -124,51 +116,18 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     ScheduledTaskLockService,
     {
       provide: TelegramInvitePreviewService,
-      inject: [
-        TelegramCrmAccountSessionService,
-        ScheduledTaskLockService,
-        PrismaService,
-        TokenEncryptionService,
-      ],
-      useFactory: async (
-        accounts: TelegramCrmAccountSessionService,
-        locks: ScheduledTaskLockService,
-        prisma: PrismaService,
-        encryption: TokenEncryptionService,
-      ) => {
-        const accountId = telegramInvitePreviewAccount();
-        const workspaces = telegramInvitePreviewWorkspaces();
-        let resolver: Awaited<ReturnType<typeof preparePreviewAccount>> = null;
-        if (accountId && workspaces.size) {
-          try {
-            const prepared = await preparePreviewAccount(
-              accountId,
-              accounts,
-              prisma,
-              encryption,
-            );
-            const initial = await prepared?.();
-            if (prepared && initial) {
-              await reservePreviewSession(initial.session);
-              resolver = prepared;
-            }
-          } catch {
-            // Without a reserved key, previews remain disabled.
-          }
-        }
+      inject: [ScheduledTaskLockService],
+      useFactory: (locks: ScheduledTaskLockService) => {
+        const config = telegramInvitePreviewConfig();
         return new TelegramInvitePreviewService(
-          async (workspaceId) => {
-            if (
-              !resolver ||
-              !accountId ||
-              !workspaceId ||
-              !workspaces.has(workspaceId)
-            )
-              return null;
-            return resolver();
-          },
+          (workspaceId) =>
+            Promise.resolve(
+              workspaceId && config?.workspaces.has(workspaceId)
+                ? config.credentials
+                : null,
+            ),
           new TelegramInvitePreviewLease(locks),
-          accountId ?? '',
+          'dedicated',
         );
       },
     },
