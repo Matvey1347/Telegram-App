@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { CODEX_READ_SOURCE } from "./codex-quota-read.mjs";
 import { checkPolicy } from "./limits-policy.mjs";
-import { claimAccountSlot, guardPass } from "./quota-guard.mjs";
+import { claimAccountSlot, commandFor, guardPass, readHeartbeat } from "./quota-guard.mjs";
 
 const BOGDAN = "d8b71154-7cd1-4bf7-8975-0e7b7dab0f46";
 const DIMA = "ad6ed4dc-edbf-4d62-8ac1-37ff9dfd0f70";
@@ -36,6 +36,23 @@ test("without a fresh live reading of both windows a protected account is refuse
     live(undefined, 0), live(0, undefined), live(0, 0, { quotaSource: "codex-session" }),
     live(0, 0, { observedAt: "2026-12-27T19:57:00Z" }), live(0, 0, { fiveHourResetsAt: "2026-12-27T19:00:00Z" })])
     assert.match(check("codex_2", reading), /нет свежего живого чтения/);
+});
+
+test("a missing or garbled reset time is not a live reading", () => {
+  for (const window of ["fiveHour", "weekly"])
+    for (const reset of [undefined, "", "soon"])
+      assert.match(check("codex_2", live(0, 0, { [`${window}ResetsAt`]: reset })), /нет свежего живого чтения/);
+});
+
+test("a dead watchdog's heartbeat is ignored at once", () => {
+  const dir = mkdtempSync(join(tmpdir(), "beat-"));
+  const write = (pid) => writeFileSync(join(dir, "quota-guard.json"), JSON.stringify({ ...quotaGuard, pid }));
+  write(process.pid);
+  assert.equal(readHeartbeat(dir).canInterrupt, true);
+  for (const pid of [2 ** 22 + 1, undefined]) {
+    write(pid);
+    assert.equal(readHeartbeat(dir), null);
+  }
 });
 
 test("without a working watchdog a protected account is refused", () => {
@@ -74,13 +91,13 @@ async function pass(readings, { misses = {}, cfg = config } = {}) {
   const stopped = [];
   const report = await guardPass({ config: cfg, now, misses, read: async (instance) => readings[instance],
     runs: () => runs, interrupt: async (targets) => { stopped.push(...targets.map((t) => t.runId)); } });
-  return { stopped, report };
+  return { stopped: stopped.sort(), report };
 }
 
 test("the watchdog interrupts agent runs of an account that nears its reserve", async () => {
   const calm = { codex_2: live(64, 0), codex_4: live(0, 64), codex_pro: live(undefined, 83) };
   assert.deepEqual((await pass(calm)).stopped, []);
-  assert.deepEqual((await pass({ ...calm, codex_2: live(65, 0) })).stopped, ["run-codex_2"]);
+  assert.deepEqual((await pass({ ...calm, codex_2: live(65, 0) })).stopped, ["held", "run-codex_2"]);
   assert.deepEqual((await pass({ ...calm, codex_4: live(0, 65) })).stopped, ["run-codex_4"]);
   assert.deepEqual((await pass({ ...calm, codex_pro: live(undefined, 84) })).stopped, ["run-codex_pro"]);
 });
@@ -95,7 +112,18 @@ test("three missed readings stop a protected account, never the Pro one", async 
   const blind = { codex_2: live(0, 0, { error: "timeout" }), codex_4: live(0, 0), codex_pro: live(0, 0, { error: "timeout" }) };
   assert.deepEqual((await pass(blind, { misses })).stopped, []);
   assert.deepEqual((await pass(blind, { misses })).stopped, []);
-  assert.deepEqual((await pass(blind, { misses })).stopped, ["run-codex_2"]);
+  assert.deepEqual((await pass(blind, { misses })).stopped, ["held", "run-codex_2"]);
+});
+
+test("a high figure stops at once even when its reset time is unreadable", async () => {
+  const readings = { codex_2: live(70, 0, { fiveHourResetsAt: undefined }), codex_4: live(0, 0), codex_pro: live(0, 0) };
+  assert.deepEqual((await pass(readings)).stopped, ["held", "run-codex_2"]);
+});
+
+test("a queued run is cancelled, a started one interrupted with its queue held", () => {
+  assert.equal(commandFor(run("codex_2", { status: "queued" })).type, "queued-run.cancel");
+  const started = commandFor(run("codex_2"));
+  assert.deepEqual([started.type, started.holdQueue], ["run.interrupt", true]);
 });
 
 test("a failed interrupt marks the watchdog unable to interrupt", async () => {

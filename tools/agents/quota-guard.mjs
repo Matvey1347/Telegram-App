@@ -18,9 +18,11 @@ const CAPABILITY_MS = 10 * 60_000;
 const SLOT_MAX_MS = 10 * 60_000;
 const HEARTBEAT = "quota-guard.json";
 
+// A heartbeat counts only while the process that wrote it is still there.
 export function readHeartbeat(dir = STATE_DIR) {
   try {
-    return JSON.parse(readFileSync(join(dir, HEARTBEAT), "utf8"));
+    const beat = JSON.parse(readFileSync(join(dir, HEARTBEAT), "utf8"));
+    return Number.isInteger(beat.pid) && alive(beat.pid) ? beat : null;
   } catch {
     return null;
   }
@@ -117,13 +119,20 @@ export async function withT3(use, { t3Home = join(homedir(), ".t3"), t3 = proces
   }
 }
 
+export function commandFor({ threadId, runId, status }) {
+  const command = { commandId: `nexeloq-quota-guard:${runId}:${Date.now()}`, threadId, runId };
+  // A queued run has no turn to interrupt: it is cancelled and its message dropped.
+  if (status === "queued") return { ...command, type: "queued-run.cancel" };
+  // holdQueue: a later message must not start the next run by itself.
+  return { ...command, type: "run.interrupt", holdQueue: true, reason: "Codex reserve of the account owner (#215)" };
+}
+
 export async function interruptRuns(targets, options) {
   await withT3(async (dispatch) => {
     const failed = [];
-    for (const { threadId, runId } of targets) {
-      // holdQueue: a queued message must not start the next run by itself.
-      await dispatch({ type: "run.interrupt", commandId: `nexeloq-quota-guard:${runId}:${Date.now()}`, threadId, runId,
-        holdQueue: true, reason: "Codex reserve of the account owner (#215)" }).catch(() => failed.push(threadId));
+    // Queued first, so that stopping the active run cannot start one of them.
+    for (const run of [...targets].sort((a, b) => (b.status === "queued") - (a.status === "queued"))) {
+      await dispatch(commandFor(run)).catch(() => failed.push(run.threadId));
     }
     // One run may have just finished; the others must still have been tried.
     if (failed.length) throw new Error(`not interrupted: ${failed.join(", ")}`);
@@ -134,14 +143,16 @@ function stopReason({ instances, accountId, reading, config, misses, now }) {
   const protectedAccount = instances.some((i) => isProtected(i, accountId, config));
   if (protectedAccount) {
     if (reading?.denied) return "usage denied by the provider";
+    const reserve = ownerReserveFor(accountId, config);
+    // A high figure stops at once, however doubtful the rest of the reading is.
+    if (["fiveHour", "weekly"].some((w) => reading?.[`${w}Pct`] >= 100 - reserve[`${w}Pct`] - STOP_MARGIN))
+      return "reserve is near";
     if (!liveQuota(reading, now)) {
       misses[accountId] = (misses[accountId] ?? 0) + 1;
       return misses[accountId] >= MAX_MISSES ? "no live reading" : null;
     }
     misses[accountId] = 0;
-    const reserve = ownerReserveFor(accountId, config);
-    return ["fiveHour", "weekly"].some((w) => reading[`${w}Pct`] >= 100 - reserve[`${w}Pct`] - STOP_MARGIN)
-      ? "reserve is near" : null;
+    return null;
   }
   // The owner's own account: a week-only reserve, and a failed read stops nothing.
   const reserve = effectiveWeeklyReserve({ family: "codex", instance: instances[0], policy: config.accounts?.[accountId], config });
@@ -161,11 +172,11 @@ export async function guardPass({ config, read, runs, interrupt, misses, now }) 
     const reason = stopReason({ instances, accountId, reading, config, misses, now: now ?? new Date() });
     if (!reason) return;
     try {
-      const targets = runs().filter((run) => instances.includes(run.instance) && run.status !== "queued" &&
+      const targets = runs().filter((run) => instances.includes(run.instance) &&
         run.createdBy === "agent" && !exempt.has(run.threadId));
       if (!targets.length) return;
       await interrupt(targets);
-      report.stopped.push(...targets.map((t) => ({ accountId, threadId: t.threadId, reason })));
+      report.stopped.push(...targets.map((t) => ({ accountId, threadId: t.threadId, runId: t.runId, reason })));
     } catch (error) {
       report.canInterrupt = false;
       report.errors.push(error.message);

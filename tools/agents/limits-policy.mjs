@@ -16,7 +16,7 @@ export const OWNER_RESERVE = { weeklyPct: 30, fiveHourPct: 30 };
 export const START_MARGIN = { weeklyPct: 10, fiveHourPct: 20 }; // start: week <= 60, 5h <= 50 used
 export const STOP_MARGIN = 5; // interrupt at 65 used
 export const LIVE_READ_MAX_AGE_MS = 2 * 60_000;
-export const GUARD_MAX_AGE_MS = 3 * 60_000;
+export const GUARD_MAX_AGE_MS = 150_000; // one pass is 60 s; a dead writer is refused at once
 const PROTECTED_INSTANCES = new Set(["codex_2", "codex_4"]);
 const PROTECTED_ACCOUNTS = new Set(["d8b71154-7cd1-4bf7-8975-0e7b7dab0f46", "ad6ed4dc-edbf-4d62-8ac1-37ff9dfd0f70"]);
 
@@ -38,7 +38,7 @@ export function liveQuota(reading, now = new Date()) {
   return reading?.quotaSource === CODEX_READ_SOURCE && !reading.error && !reading.denied &&
     age >= -5000 && age <= LIVE_READ_MAX_AGE_MS &&
     ["weekly", "fiveHour"].every((window) => Number.isFinite(reading[`${window}Pct`]) &&
-      !(Date.parse(reading[`${window}ResetsAt`]) <= now.getTime()));
+      Date.parse(reading[`${window}ResetsAt`]) > now.getTime());
 }
 
 function protectedVerdict({ name, instance, accountId, config, usage, now }) {

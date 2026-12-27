@@ -114,7 +114,7 @@ require("readline").createInterface({ input: process.stdin }).on("line", (line) 
       create table orchestration_v2_projection_threads (thread_id text, payload_json text, deleted_at text);
       ${running ? "insert into orchestration_v2_projection_runs values ('r','t','running','codex_4'); insert into orchestration_v2_projection_threads values ('t','{}',null);" : ""}`;
     execFileSync("sqlite3", [join(home, ".t3", "userdata", "statev2.sqlite"), sql]);
-    if (guard) writeFileSync(join(state, "quota-guard.json"), JSON.stringify({ at: new Date().toISOString(), canInterrupt: true }));
+    if (guard) writeFileSync(join(state, "quota-guard.json"), JSON.stringify({ at: new Date().toISOString(), canInterrupt: true, pid: process.pid }));
     return { path: bin, config: { codexPlusOpen: true, codexInstanceAccounts: { codex_4: DIMA },
       codexQuotaBindings: { codex_4: { codexHome: home, profileFingerprint: profileFingerprint(dima),
         emailSha256: createHash("sha256").update("dima@example.test").digest("hex") } } } };
