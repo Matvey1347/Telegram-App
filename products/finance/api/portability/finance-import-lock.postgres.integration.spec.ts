@@ -1,0 +1,113 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+import { FinanceCoreService } from '@consumer-finance/api/catalog/finance-core.service';
+import { FinanceProposalService } from '@consumer-finance/api/chat-flows/finance-proposal.service';
+import { FinanceLedgerService } from '@consumer-finance/api/ledger/finance-ledger.service';
+import { FinanceDebtService } from '@consumer-finance/api/obligations/debts/finance-debt.service';
+import {
+  lockFinanceImport,
+  lockFinanceWriterAgainstImport,
+} from '@consumer-finance/api/portability/finance-portability-settlements';
+
+const connection = process.env.FINANCE_DEBT_TEST_DATABASE_URL;
+const inProgress = expect.objectContaining({
+  status: 409,
+  response: expect.objectContaining({ code: 'FINANCE_IMPORT_IN_PROGRESS' }),
+});
+
+(connection ? describe : describe.skip)('Finance writers during an import on isolated PostgreSQL', () => {
+  let db: PrismaClient;
+  let workspaceId: string;
+  let botId: string;
+  let userId: string;
+  let profileId: string;
+  let accountId: string;
+
+  beforeAll(() => {
+    const url = new URL(connection!);
+    const scratch = /^\/finance_debt_qa_[a-zA-Z0-9_]+$/.test(url.pathname);
+    const ci = process.env.CI === 'true' && url.pathname === '/telegram_system_qa_ci';
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || !(scratch || ci))
+      throw new Error('Requires an isolated localhost scratch database');
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: connection! }) });
+  });
+
+  beforeEach(async () => {
+    const marker = randomUUID();
+    workspaceId = (await db.workspace.create({ data: { name: marker, primaryCurrency: 'USD', timezone: 'UTC' } })).id;
+    botId = (await db.telegramBotIntegration.create({ data: { workspaceId, label: 'QA' } })).id;
+    userId = (await db.telegramBotUser.create({ data: { workspaceId, botIntegrationId: botId, telegramUserId: marker } })).id;
+    profileId = (await db.financeProfile.create({
+      data: { botIntegrationId: botId, telegramBotUserId: userId, defaultCurrency: 'USD', timezone: 'UTC' },
+    })).id;
+    accountId = (await db.financeAccount.create({ data: { profileId, name: 'Card', type: 'CARD', currency: 'USD' } })).id;
+  });
+
+  afterEach(async () => { await db.workspace.delete({ where: { id: workspaceId } }); });
+  afterAll(async () => { await db.$disconnect(); });
+
+  async function holdLock(lock: typeof lockFinanceImport | typeof lockFinanceWriterAgainstImport) {
+    let release!: () => void;
+    let locked!: () => void;
+    const acquired = new Promise<void>((resolve) => { locked = resolve; });
+    const held = db.$transaction(async (tx) => {
+      await lock(tx, profileId);
+      locked();
+      await new Promise<void>((resolve) => { release = resolve; });
+    }, { timeout: 20_000 });
+    await acquired;
+    return async () => { release(); await held; };
+  }
+
+  const ledger = () => new FinanceLedgerService(db as never);
+  const debts = () => new FinanceDebtService(db as never, ledger(), { reschedule: jest.fn(), notify: jest.fn() } as never, {} as never);
+
+  it('rejects every debt write at once instead of timing out', async () => {
+    const release = await holdLock(lockFinanceImport);
+    try {
+      const writes: Array<() => Promise<unknown>> = [
+        () => debts().createSharedExpense(profileId, {
+          accountId, amount: '10', occurredAt: new Date().toISOString(),
+          participants: [{ name: 'Friend', amount: '5', dueDate: '2030-01-01' }],
+        } as never, randomUUID()),
+        () => debts().remove(profileId, randomUUID()),
+        () => debts().removeSharedExpense(profileId, randomUUID(), randomUUID()),
+        () => debts().removeSharedExpenseTransaction(profileId, randomUUID()),
+      ];
+      for (const write of writes) await expect(write()).rejects.toEqual(inProgress);
+    } finally {
+      await release();
+    }
+  }, 30_000);
+
+  it('does not report an import while an ordinary debt write holds the lock', async () => {
+    const release = await holdLock(lockFinanceWriterAgainstImport);
+    const update = new FinanceCoreService(db as never)
+      .updateSettings(profileId, { defaultCurrency: 'USD', timezone: 'UTC' })
+      .then(() => 'saved', (error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await release();
+    expect(await update).toBe('saved');
+  });
+
+  it('keeps a proposal confirmable after an import and records it once', async () => {
+    const proposals = new FinanceProposalService(db as never, ledger());
+    const profile = { id: profileId, workspaceId, defaultCurrency: 'USD', timezone: 'UTC' };
+    const { token } = await proposals.createQuick({
+      profile, botIntegrationId: botId, telegramBotUserId: userId,
+      type: 'EXPENSE', amount: '3', description: 'synthetic',
+    });
+    const input = { token, botIntegrationId: botId, telegramBotUserId: userId, profile };
+    const release = await holdLock(lockFinanceImport);
+    try {
+      await expect(proposals.confirm(input)).rejects.toEqual(inProgress);
+      expect(await db.financeTransaction.count({ where: { profileId } })).toBe(0);
+    } finally {
+      await release();
+    }
+    expect((await proposals.confirm(input)).duplicate).toBe(false);
+    expect((await proposals.confirm(input)).duplicate).toBe(true);
+    expect(await db.financeTransaction.count({ where: { profileId } })).toBe(1);
+  });
+});

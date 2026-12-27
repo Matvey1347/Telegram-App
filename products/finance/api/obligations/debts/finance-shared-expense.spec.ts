@@ -6,6 +6,7 @@ import { FinanceTransactionRateSource } from '@consumer-finance/api/ledger/finan
 jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
   ...jest.requireActual('@consumer-finance/api/portability/finance-portability-settlements'),
   lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
+  lockFinanceWriterAgainstImport: jest.fn().mockResolvedValue(undefined),
 }));
 
 const account = { id: 'account-1', name: 'Card', currency: 'EUR', type: 'CARD' as const, emoji: null };

@@ -37,7 +37,7 @@ import {
   financeDebtView,
 } from '@consumer-finance/api/obligations/finance-obligation-view';
 import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
-import { lockFinanceImport, lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
+import { lockFinancePreferencesAgainstImport, lockFinanceWriterAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 import {
   removeFinanceGrowthExpense,
   removeFinanceDebtAndAllocations,
@@ -249,7 +249,7 @@ export class FinanceDebtService {
     const receipts = participants.flatMap(({ receipt }) => receipt ? [receipt.input] : []);
 
     const result = await this.prisma.$transaction(async (tx) => {
-      if (transactionId || debtIds.length || receipts.length) await lockFinanceImport(tx, profileId);
+      if (transactionId || debtIds.length || receipts.length) await lockFinanceWriterAgainstImport(tx, profileId);
       else await lockFinancePreferencesAgainstImport(tx, profileId);
       const previous = transactionId ? await tx.financeTransaction.findFirst({
         where: {
@@ -538,7 +538,7 @@ export class FinanceDebtService {
 
   async remove(profileId: string, id: string) {
     await this.prisma.$transaction(async (tx) => {
-      await lockFinanceImport(tx, profileId);
+      await lockFinanceWriterAgainstImport(tx, profileId);
       await removeFinanceDebtAndAllocations(tx, profileId, id, (debtId) =>
         this.refreshDebtReminder(tx, profileId, debtId),
       );
@@ -553,7 +553,7 @@ export class FinanceDebtService {
     transactionId: string,
   ) {
     await this.prisma.$transaction(async (tx) => {
-      await lockFinanceImport(tx, profileId);
+      await lockFinanceWriterAgainstImport(tx, profileId);
       await removeFinanceGrowthExpense(
         tx, profileId, transactionId,
         (id) => this.refreshDebtReminder(tx, profileId, id),
@@ -566,7 +566,7 @@ export class FinanceDebtService {
 
   async removeSharedExpenseTransaction(profileId: string, transactionId: string) {
     const changed = await this.prisma.$transaction(async (tx) => {
-      await lockFinanceImport(tx, profileId);
+      await lockFinanceWriterAgainstImport(tx, profileId);
       return this.removeSharedExpenseInTransaction(tx, profileId, transactionId);
     });
     if (changed) await this.delivery.reschedule();

@@ -8,8 +8,8 @@ import { FinanceCoreService } from "@consumer-finance/api/catalog/finance-core.s
 import { Prisma } from "@prisma/client";
 
 function withSettingsTransaction<T extends object>(prisma: T) {
-  return { ...prisma, $transaction: (fn: (tx: T & { $queryRaw: jest.Mock }) => unknown) =>
-    fn({ ...prisma, $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]) }) };
+  return { ...prisma, $transaction: (fn: (tx: T & { $queryRaw: jest.Mock; $executeRaw: jest.Mock }) => unknown) =>
+    fn({ ...prisma, $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]), $executeRaw: jest.fn() }) };
 }
 
 describe("FinanceCoreService consumer read models", () => {
@@ -497,7 +497,7 @@ describe("FinanceCoreService consumer read models", () => {
       archivedAt: new Date("2026-10-11T00:00:00.000Z"),
     };
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]), $executeRaw: jest.fn(),
       financeRecurringPayment: { count: jest.fn().mockResolvedValue(0) },
       financeProfile: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       financeCategory: {
@@ -590,7 +590,7 @@ describe("FinanceCoreService consumer read models", () => {
 
   it("applies an expense category necessity to its existing ordinary expenses", async () => {
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+      $queryRaw: jest.fn().mockResolvedValue([{ locked: true }]), $executeRaw: jest.fn(),
       financeCategory: {
         findFirst: jest.fn().mockResolvedValue({ id: "category", name: "Dining", key: null, type: "EXPENSE", parentId: null }),
         update: jest.fn().mockResolvedValue({

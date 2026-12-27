@@ -5,6 +5,7 @@ import { FinanceDebtService } from '@consumer-finance/api/obligations/debts/fina
 jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
   ...jest.requireActual('@consumer-finance/api/portability/finance-portability-settlements'),
   lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
+  lockFinanceWriterAgainstImport: jest.fn().mockResolvedValue(undefined),
 }));
 
 const account = {

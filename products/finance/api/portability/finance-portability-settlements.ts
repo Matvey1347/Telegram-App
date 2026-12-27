@@ -13,11 +13,45 @@ export const IMPORTED_SETTLEMENT_COMMAND_PREFIX = 'imported:';
 
 const profileLockKey = (profileId: string) => `finance-import:${profileId}`;
 
-export function lockFinanceImport(
+// Held by imports only, so writers can tell a running import from another write.
+const importRunKey = (profileId: string) => `finance-import-run:${profileId}`;
+
+export async function lockFinanceImport(
   tx: Prisma.TransactionClient,
   profileId: string,
 ) {
-  return acquirePostgresTransactionLock(tx, profileLockKey(profileId));
+  await acquirePostgresTransactionLock(tx, importRunKey(profileId));
+  await acquirePostgresTransactionLock(tx, profileLockKey(profileId));
+}
+
+export function isFinanceImportInProgress(error: unknown) {
+  if (!(error instanceof ConflictException)) return false;
+  const response = error.getResponse() as { code?: string };
+  return response.code === 'FINANCE_IMPORT_IN_PROGRESS';
+}
+
+/** Fail promptly during an import, without occupying a connection of the shared pool. */
+async function rejectDuringFinanceImport(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+) {
+  const rows = await tx.$queryRaw<Array<{ locked: boolean }>>(
+    Prisma.sql`SELECT pg_try_advisory_xact_lock_shared(hashtextextended(${importRunKey(profileId)}, 0)) AS locked`,
+  );
+  if (!rows[0]?.locked)
+    throw new ConflictException({
+      code: 'FINANCE_IMPORT_IN_PROGRESS',
+      message: 'A Finance import is in progress. Please try again.',
+    });
+}
+
+/** Exclusive lock for debt writes that move money or settlement history. */
+export async function lockFinanceWriterAgainstImport(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+) {
+  await rejectDuringFinanceImport(tx, profileId);
+  await acquirePostgresTransactionLock(tx, profileLockKey(profileId));
 }
 
 export async function lockFinanceSettlementAgainstImport(
@@ -29,15 +63,12 @@ export async function lockFinanceSettlementAgainstImport(
   );
 }
 
-/** Fail promptly while an import holds the exclusive lock, without occupying the shared pool. */
-export async function lockFinancePreferencesAgainstImport(tx: Prisma.TransactionClient, profileId: string) {
-  const rows = await tx.$queryRaw<Array<{ locked: boolean }>>(
-    Prisma.sql`SELECT pg_try_advisory_xact_lock_shared(hashtextextended(${profileLockKey(profileId)}, 0)) AS locked`,
-  );
-  if (!rows[0]?.locked) throw new ConflictException({
-    code: 'FINANCE_IMPORT_IN_PROGRESS',
-    message: 'A Finance import is in progress. Please try again.',
-  });
+export async function lockFinancePreferencesAgainstImport(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+) {
+  await rejectDuringFinanceImport(tx, profileId);
+  await lockFinanceSettlementAgainstImport(tx, profileId);
 }
 
 export function financeSettlementValuations(
