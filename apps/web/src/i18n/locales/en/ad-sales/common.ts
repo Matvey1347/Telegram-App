@@ -550,6 +550,7 @@ const messages = {
   "ads.promo_field_channel": "Channel",
   "ads.promo_no_channel": "No channel",
   "ads.promo_field_member": "Member",
+  "ads.promo_member_unassigned": "Unassigned",
   "ads.promo_field_category": "Category",
   "ads.promo_category_own": "Own promo",
   "ads.promo_category_client": "Client",
