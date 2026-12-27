@@ -12,9 +12,10 @@ import { handoffBlock } from "./coordinator-context.mjs";
 import { loadMainTasks } from "./progress.mjs";
 import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { checkPolicy, enabledProviderInstances, quotaObservationFresh, weeklyPace } from "./limits-policy.mjs";
+import { checkPolicy, enabledProviderInstances, isProtected, quotaObservationFresh, weeklyPace } from "./limits-policy.mjs";
+import { activeRuns, claimAccountSlot, readHeartbeat } from "./quota-guard.mjs";
 import { CODEX_READ_SOURCE, isProPlan } from "./codex-quota-read.mjs";
-import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
+import { collectWithQuotaReads, readConfig, readInstanceQuota, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
 const T3_BIN = process.env.T3CODE_CLI_PATH ?? "t3";
@@ -355,6 +356,35 @@ export function parseArgs(argv) {
 // With `base` (one spend read per dispatcher pass) only the limits are read
 // again; the dispatcher prints the budget warnings itself.
 async function currentUsage(config, base) {
+  return { ...(await collectedUsage(config, base)), quotaGuard: readHeartbeat(dirname(STATE_FILE)) };
+}
+
+// May this instance take the work now? A protected account takes one run at a time:
+// its slot is held from a fresh live check until T3 knows the thread. The reading
+// collected with the spend is too old for it by the time the logs are read.
+async function admit(instance, candidate, config, usage) {
+  const accountId = config.codexInstanceAccounts?.[instance];
+  if (candidate.family !== "codex" || !isProtected(instance, accountId, config)) {
+    const blocked = checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage });
+    return blocked ? { blocked } : { release: () => {} };
+  }
+  const release = claimAccountSlot(dirname(STATE_FILE), accountId ?? instance);
+  if (!release) return { blocked: "аккаунт сейчас занимает другой запуск" };
+  const refuse = (blocked) => { release(); return { blocked }; };
+  try {
+    const instances = Object.entries(config.codexInstanceAccounts ?? {}).filter(([, a]) => a === accountId).map(([i]) => i);
+    if (activeRuns(T3_HOME).some((run) => run.instance === instance || instances.includes(run.instance)))
+      return refuse("на аккаунте уже идёт прогон");
+  } catch {
+    return refuse("список идущих прогонов не читается");
+  }
+  const reading = await readInstanceQuota(instance, { config, t3Home: T3_HOME });
+  const blocked = checkPolicy({ instance, family: "codex", model: candidate.model, config,
+    usage: { ...usage, codexQuotaReads: { [instance]: reading }, quotaGuard: readHeartbeat(dirname(STATE_FILE)) } });
+  return blocked ? refuse(blocked) : { release };
+}
+
+async function collectedUsage(config, base) {
   let tasks = [];
   try {
     if (!base) tasks = loadMainTasks();
@@ -460,15 +490,16 @@ async function main() {
     for (const instance of instances[candidate.family]) {
       if (candidate.trialInstance && candidate.trialInstance !== instance) continue;
       if (isExhausted(state, instance)) continue;
-      const blocked = checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage });
-      if (blocked) {
-        console.error(`  ${instance} not used: ${blocked}`);
+      const slot = await admit(instance, candidate, config, usage);
+      if (slot.blocked) {
+        console.error(`  ${instance} not used: ${slot.blocked}`);
         continue;
       }
       const account = usage.accounts?.find((a) => a.id === (candidate.family === "claude" ? "claude" : config.codexInstanceAccounts?.[instance]));
       if (!quotaObservationFresh(account, "weekly")) console.error(`  ${instance}: weekly quota unknown; provider will check availability`);
       const label = `${instance} ${candidate.model} (${candidate.option})`;
       if (opts.dryRun) {
+        slot.release();
         console.log(`would start: ${label}`);
         return;
       }
@@ -477,8 +508,9 @@ async function main() {
       // A failed attempt may already have claimed the branch name, so every
       // later attempt gets its own suffix instead of failing on a duplicate.
       if (!providerInstances(config)[candidate.family].includes(instance) ||
-          checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
-            usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config, opts.usageBase) : usage })) continue;
+          (!isProtected(instance, config.codexInstanceAccounts?.[instance], config) &&
+            checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
+              usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config, opts.usageBase) : usage }))) continue;
       if (candidate.trialInstance) {
         const live = await currentUsage(config, opts.usageBase);
         const lock = `${TRIAL_STATE}.lock`;
@@ -500,7 +532,12 @@ async function main() {
         opts.branch && attempts > 1
           ? `${opts.branch}-${attempts}`
           : opts.branch;
-      const result = attempt(candidate, instance, { ...opts, branch }, config);
+      let result;
+      try {
+        result = attempt(candidate, instance, { ...opts, branch }, config);
+      } finally {
+        slot.release();
+      }
       if (result.error && LIMIT_PATTERN.test(result.error)) {
         state.exhausted[instance] = Date.now() + COOLDOWN_MS[candidate.family];
         saveState(state);

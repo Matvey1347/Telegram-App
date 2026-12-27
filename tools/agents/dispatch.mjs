@@ -17,6 +17,7 @@ import { requestHandoffs } from "./coordinator-handoff.mjs";
 import { overBudget } from "./token-budget.mjs";
 import { collect, readConfig } from "./usage-collect.mjs";
 import { weeklyPace } from "./limits-policy.mjs";
+import { keepQuotaGuard } from "./quota-guard.mjs";
 import { join } from "node:path";
 import { TITLE_ID, prTaskId, withNamedTask } from "./issue-queue.mjs";
 
@@ -396,6 +397,8 @@ async function tickUnlocked({ dryRun = false } = {}) {
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   const dryRun = process.argv.includes("--dry-run");
   if (process.argv.includes("--watch")) {
+    // Its own process: a long launch pass must never delay an interrupt (#215).
+    if (!dryRun) keepQuotaGuard();
     for (;;) { try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
   } else await tick({ dryRun });
 }
