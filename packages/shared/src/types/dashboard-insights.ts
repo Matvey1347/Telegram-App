@@ -180,6 +180,15 @@ export type DashboardPostcardFunnel = {
 
 export type DashboardPostcardEvidence = {
   periodReport?: {
+    postcardResult?: {
+      startedOn: string;
+      channels: Array<{ id: string; title: string; startCount: number | null; startDate: string | null; currentCount: number | null }>;
+      /** People waiting on the promotions' links now; dated requests are not kept. */
+      waiting: number | null;
+      /** How many of these links' requests already waited when the test began. */
+      beforeStart: number | null;
+      missingPromotions: number;
+    };
     views: number | null;
     leads: number | null;
     left: number | null;
@@ -214,6 +223,11 @@ export type DashboardPostcardEvidence = {
     vpLeft: number | null;
     vpRequests: number | null;
     vpViews: number | null;
+    /** Fewer counted than total means `vpViews` is a partial sum. */
+    vpViewsPostsCounted?: number | null;
+    vpViewsPostsTotal?: number | null;
+    /** The sum uses a snapshot away from a period boundary. */
+    vpViewsEstimated?: boolean;
     funnel: DashboardPostcardFunnel;
   }>;
 };

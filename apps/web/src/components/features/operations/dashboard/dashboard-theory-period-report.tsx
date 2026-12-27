@@ -49,6 +49,27 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
   const rates = useFinanceDisplay().rates;
   const number = (value: number) =>
     new Intl.NumberFormat(ru ? "ru-RU" : "en-US").format(value);
+  const result = report?.postcardResult;
+  if (result) {
+    const unknown = ru ? "Нет данных" : "No data";
+    const date = (value: string) => new Intl.DateTimeFormat(ru ? "ru-RU" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`)).replace(".", "");
+    const count = (value: number | null) => value == null ? unknown : number(value);
+    return [
+      { label: ru ? "Сеть" : "Network", value: "Листівки", detail: null },
+      ...result.channels.map((channel) => ({
+        label: channel.title,
+        value: `${count(channel.startCount)} → ${count(channel.currentCount)}`,
+        detail: `${channel.startDate ? date(channel.startDate) : date(result.startedOn)} → ${ru ? "сейчас" : "now"}`,
+      })),
+      {
+        label: ru ? "Сейчас ждут заявок по ссылкам ВП" : "Requests now waiting on cross-promotion links",
+        value: count(result.waiting),
+        detail: result.beforeStart ? (ru ? `до ${date(result.startedOn)} уже ждали ${number(result.beforeStart)}` : `${number(result.beforeStart)} already waited before ${date(result.startedOn)}`) : null,
+      },
+      { label: ru ? "ВП, по которым пока нет данных" : "Cross-promotions without data", value: number(result.missingPromotions), detail: null },
+    ].map((item) => ({ ...item, main: true }));
+  }
+
   const missing = (reason?: string | null) =>
     `${ru ? "Нет данных" : "No data"}: ${reasonText(reason, ru)}`;
   const money = (value: number | null | undefined) =>

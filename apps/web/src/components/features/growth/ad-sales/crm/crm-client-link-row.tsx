@@ -1,46 +1,44 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { Archive, ArchiveRestore, Pencil } from "lucide-react";
 import { clientLinkHref, type TelegramAdvertiserLink } from "@telegram-system/shared";
-import { Button, DateInput, Input } from "@/components/ui/primitives";
+import { Button, DateInput, FormField, Input } from "@/components/ui/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { useClientChange, useLinkText, type LinkTextKey } from "./crm-client-link-text";
+import { EmojiNameInput } from "./crm-client-name-input";
+import { DeleteButton, RowButton } from "./crm-client-row-button";
 
-export type LinkDraft = { title: string; url: string; addedOn: string };
+type LinkDraft = { title: string; url: string; addedOn: string };
 
-export const linkFormClass = "grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_150px_auto]";
-
-export function RowButton({ label, icon, disabled, onClick }: {
-  label: string; icon: ReactNode; disabled?: boolean; onClick: () => void;
-}) {
-  return (
-    <Button type="button" variant="secondary" className="h-8 w-8 shrink-0 px-0" aria-label={label} title={label}
-      disabled={disabled} onClick={onClick}>
-      {icon}
-    </Button>
-  );
-}
+/** One field a line: a name and an address are read whole while they are edited. */
+const linkFormClass = "grid gap-3";
 
 export function LinkError({ errorKey }: { errorKey: LinkTextKey | null }) {
   const { t } = useLinkText();
   return errorKey ? <p role="alert" className="text-xs text-amber-200">{t(errorKey)}</p> : null;
 }
 
-/** `title` is the link's own name inside a channel, and the channel's name without one. */
-export function LinkFields({ value, titleKey, onChange }: {
-  value: LinkDraft; titleKey: LinkTextKey; onChange: (next: LinkDraft) => void;
-}) {
+/** `title` is the link's own name inside a channel, and the channel's name without one: that one is shown without emoji. */
+function LinkFields({ value, inChannel, onChange }: { value: LinkDraft; inChannel: boolean; onChange: (next: LinkDraft) => void }) {
   const { t } = useLinkText();
+  const label = t(inChannel ? "crmClients.links.name" : "crmClients.links.channel");
+  const setTitle = (title: string) => onChange({ ...value, title });
   return (
     <>
-      <Input value={value.title} maxLength={160} aria-label={t(titleKey)} placeholder={t(titleKey)}
-        onChange={(event) => onChange({ ...value, title: event.target.value })} />
-      <Input value={value.url} maxLength={512} aria-label={t("crmClients.links.url")} placeholder="https://t.me/…"
-        onChange={(event) => onChange({ ...value, url: event.target.value })} />
-      <DateInput value={value.addedOn} aria-label={t("crmClients.links.addedOn")} triggerLabel={t("crmClients.links.pickDate")} placeholder={t("crmClients.links.addedOn")}
-        onChange={(event) => onChange({ ...value, addedOn: event.target.value })} />
+      <FormField label={label}>
+        {inChannel ? <EmojiNameInput value={value.title} label={label} onChange={setTitle} />
+          : <Input value={value.title} maxLength={160} aria-label={label} onChange={(event) => setTitle(event.target.value)} />}
+      </FormField>
+      <FormField label={t("crmClients.links.url")}>
+        <Input value={value.url} maxLength={512} aria-label={t("crmClients.links.url")} placeholder="https://t.me/…" inputMode="url"
+          onChange={(event) => onChange({ ...value, url: event.target.value })} />
+      </FormField>
+      <FormField label={t("crmClients.links.addedOn")}>
+        <DateInput value={value.addedOn} aria-label={t("crmClients.links.addedOn")} triggerLabel={t("crmClients.links.pickDate")}
+          onChange={(event) => onChange({ ...value, addedOn: event.target.value })} />
+      </FormField>
     </>
   );
 }
@@ -86,9 +84,8 @@ export function LinkRow({ link, canEdit, archived, inChannel = false }: {
   if (draft)
     return (
       <form className={linkFormClass} onSubmit={save}>
-        <LinkFields value={draft.now} titleKey={inChannel ? "crmClients.links.name" : "crmClients.links.channel"}
-          onChange={(now) => setDraft({ ...draft, now })} />
-        <div className="flex gap-2">
+        <LinkFields value={draft.now} inChannel={inChannel} onChange={(now) => setDraft({ ...draft, now })} />
+        <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={change.isPending || !draft.now.url.trim() || (!inChannel && !draft.now.title.trim())}>
             {t("crmClients.links.save")}
           </Button>
@@ -125,6 +122,10 @@ export function LinkRow({ link, canEdit, archived, inChannel = false }: {
         <RowButton label={t("crmClients.links.restore", { name })} icon={<ArchiveRestore size={14} aria-hidden="true" />} disabled={change.isPending}
           onClick={() => change.mutate(() => telegramAdSalesApi.restoreAdvertiserLink(link.advertiserId, link.id))} />
       ) : null}
+      {canEdit ? (
+        <DeleteButton advertiserId={link.advertiserId} name={name} hint="crmClients.links.deleteHint"
+          onDelete={() => telegramAdSalesApi.deleteAdvertiserLink(link.advertiserId, link.id)} />
+      ) : null}
     </div>
   );
 }
@@ -150,10 +151,13 @@ export function AddLinkForm({ advertiserId, channelId, onDone }: { advertiserId:
   };
   return (
     <form className={linkFormClass} onSubmit={add}>
-      <LinkFields value={draft} titleKey={channelId ? "crmClients.links.name" : "crmClients.links.channel"} onChange={setDraft} />
-      <Button type="submit" disabled={change.isPending || !draft.url.trim() || (!channelId && !title)}>
-        {t(channelId ? "crmClients.links.save" : "crmClients.links.add")}
-      </Button>
+      <LinkFields value={draft} inChannel={Boolean(channelId)} onChange={setDraft} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={change.isPending || !draft.url.trim() || (!channelId && !title)}>
+          {t(channelId ? "crmClients.links.save" : "crmClients.links.add")}
+        </Button>
+        {onDone ? <Button type="button" variant="secondary" onClick={onDone}>{t("crmClients.links.cancel")}</Button> : null}
+      </div>
       <LinkError errorKey={change.errorKey} />
     </form>
   );

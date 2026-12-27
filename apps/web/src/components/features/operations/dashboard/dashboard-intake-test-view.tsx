@@ -85,7 +85,7 @@ function WindowTable({
         "Просмотры",
         "Реакции",
         "Отписки когорты",
-        "Отписки по ссылкам канала",
+        "Отписки по учтённым входам",
         "Осталось",
       ]
     : [
@@ -94,7 +94,7 @@ function WindowTable({
         "Views",
         "Reactions",
         "Cohort left",
-        "Left via channel links",
+        "Left from tracked joins",
         "Remaining",
       ];
   return (
@@ -222,8 +222,8 @@ export function IntakeTest({ ru }: { ru: boolean }) {
             ))}
           <p className="text-xs text-neutral-400">
             {ru
-              ? "Методика: окна считаются от первого впуска канала по всем принятым с начала отсчёта: в каждое окно входят принятые к его концу, число — в колонке «Принято», принято = вышло + осталось. Просмотры и реакции — все посты канала в окне, без привязки к впущенным подписчикам. «Отписки когорты» — ушедшие из принятых, «Отписки по ссылкам канала» — ушедшие из всех, кто вошёл по записанным ссылкам этого канала (не все подписчики канала), «Осталось» — принятые, кто ещё в канале. Пока окно идёт, звёзды и победитель не ставятся; потом звезда — лучший показатель, общий победитель — по числу звёзд, при равенстве по просмотрам. Канал с числом принятых меньше половины выборки помечен «данные неполные» и в сравнение не входит. Прочерк — данных нет."
-              : "Method: windows start at the channel's first admission and cover everyone accepted since the start: each window counts those accepted by its end, see the Accepted column, accepted = left + remaining. Views and reactions are all channel posts in the window, not tied to the admitted subscribers. Cohort left = accepted who left, Left via channel links = those who left among everyone who joined through this channel's recorded links (not all subscribers), Remaining = accepted still in the channel. While a window is running there are no stars or winner; afterwards a star marks the best value, the overall winner has the most stars, ties go to views. A channel with fewer accepted than half the sample is marked incomplete data and left out of the comparison. A dash means no data."}
+              ? "Методика: окна считаются от первого впуска канала по всем принятым с начала отсчёта: в каждое окно входят принятые к его концу, число — в колонке «Принято», принято = вышло + осталось. Просмотры и реакции — все посты канала в окне, без привязки к впущенным подписчикам. «Отписки когорты» — ушедшие из принятых, «Отписки по учтённым входам» — ушедшие из всех, чьи входы по заявкам или ссылкам были учтены (не все подписчики канала), «Осталось» — принятые, кто ещё в канале. Пока окно идёт, звёзды и победитель не ставятся; потом звезда — лучший показатель, общий победитель — по числу звёзд, при равенстве по просмотрам. Канал с числом принятых меньше половины выборки помечен «данные неполные» и в сравнение не входит. Прочерк — данных нет."
+              : "Method: windows start at the channel's first admission and cover everyone accepted since the start: each window counts those accepted by its end, see the Accepted column, accepted = left + remaining. Views and reactions are all channel posts in the window, not tied to the admitted subscribers. Cohort left = accepted who left, Left from tracked joins = those who left among everyone with a tracked request or link join (not all subscribers), Remaining = accepted still in the channel. While a window is running there are no stars or winner; afterwards a star marks the best value, the overall winner has the most stars, ties go to views. A channel with fewer accepted than half the sample is marked incomplete data and left out of the comparison. A dash means no data."}
           </p>
         </>
       ) : null}

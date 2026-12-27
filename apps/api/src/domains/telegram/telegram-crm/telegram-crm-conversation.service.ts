@@ -129,6 +129,12 @@ export class TelegramCrmConversationService {
         );
         // Removed for good: it comes back only through "allow again" in CRM settings.
         if (blocked.size) throw new ConflictException('CRM_CHAT_BLOCKED');
+        const [currentPeer] = await tx.$queryRaw<Array<{ id: string; contactId: string | null }>>`
+          SELECT "id", "contactId" FROM "TelegramCrmPeer"
+          WHERE "id" = ${peer.id} AND "workspaceId" = ${access.workspaceId} FOR UPDATE`;
+        if (!currentPeer || currentPeer.contactId !== peer.contactId) {
+          throw new ConflictException('CRM peer changed; retry conversation creation');
+        }
         return tx.telegramCrmConversation.create({
           data: {
             workspaceId: access.workspaceId,

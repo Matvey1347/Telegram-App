@@ -24,8 +24,8 @@ export function createDashboardApi(api: AxiosInstance) {
           params,
         })
       ).data,
-    getIntakeTest: async () =>
-      (await api.get<DashboardIntakeTest>("/dashboard/theories/intake-test"))
+    getIntakeTest: async (params: { since: string }) =>
+      (await api.get<DashboardIntakeTest>("/dashboard/theories/intake-test", { params }))
         .data,
     getTheories: async () =>
       (await api.get<DashboardTheoryTests>("/dashboard/theories")).data,
