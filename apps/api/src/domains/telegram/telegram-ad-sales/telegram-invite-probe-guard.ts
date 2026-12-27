@@ -17,6 +17,7 @@ export class TelegramInviteProbeGuard {
         WHERE candidate."workspaceId" = ${workspaceId}
           AND candidate."isActive" = true AND candidate."status" = 'connected'
           AND candidate."mtprotoPublishingEnabled" = false AND candidate."isPriorityPublisher" = false
+          AND candidate."crmSyncEnabled" = false AND candidate."crmSendEnabled" = false
           AND candidate."inviteProbeToken" IS NULL
           AND candidate."sessionEncrypted" IS NOT NULL AND candidate."sessionIv" IS NOT NULL AND candidate."sessionAuthTag" IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM "TelegramChannelSourceAccess" s WHERE s."workspaceId" = candidate."workspaceId" AND s."sourceId" = candidate."id" AND s."sourceType" = 'MTPROTO' AND (s."canPostMessages" OR s."canEditMessages" OR s."canDeleteMessages"))

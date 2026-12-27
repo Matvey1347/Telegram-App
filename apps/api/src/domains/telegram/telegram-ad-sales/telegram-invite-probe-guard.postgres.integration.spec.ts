@@ -208,4 +208,17 @@ const url = process.env.ADVERTISER_LINKS_TEST_DATABASE_URL;
       await new TelegramInviteProbeGuard(db as never).reserve(workspaceId),
     ).toBeNull();
   });
+
+  it('does not reserve a CRM account that may already own the session', async () => {
+    await db.telegramChannelSourceAccess.deleteMany({
+      where: { workspaceId, sourceId: accountId },
+    });
+    await db.telegramUserAccountIntegration.update({
+      where: { id: accountId },
+      data: { mtprotoPublishingEnabled: false, crmSyncEnabled: true },
+    });
+    expect(
+      await new TelegramInviteProbeGuard(db as never).reserve(workspaceId),
+    ).toBeNull();
+  });
 });

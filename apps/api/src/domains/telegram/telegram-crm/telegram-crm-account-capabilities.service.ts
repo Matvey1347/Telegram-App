@@ -92,8 +92,11 @@ export class TelegramCrmAccountCapabilitiesService {
       }
     }
     const where = { id: accountId, workspaceId: access.workspaceId };
-    const enablePublishing = data.mtprotoPublishingEnabled === true;
-    if (preferred === undefined && enablePublishing) {
+    const needsIdleSession =
+      data.mtprotoPublishingEnabled === true ||
+      data.crmSyncEnabled === true ||
+      data.crmSendEnabled === true;
+    if (preferred === undefined && needsIdleSession) {
       const changed =
         await this.prisma.telegramUserAccountIntegration.updateMany({
           where: { ...where, inviteProbeToken: null },
@@ -137,7 +140,7 @@ export class TelegramCrmAccountCapabilitiesService {
             });
             if (!current)
               throw new NotFoundException('Telegram user account not found');
-            if (enablePublishing) {
+            if (needsIdleSession) {
               const changed =
                 await tx.telegramUserAccountIntegration.updateMany({
                   where: { ...where, inviteProbeToken: null },
