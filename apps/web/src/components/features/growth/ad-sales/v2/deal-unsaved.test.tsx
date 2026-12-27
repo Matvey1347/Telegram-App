@@ -287,6 +287,21 @@ describe("nothing typed is lost without a question", () => {
     await act(async () => finish());
   });
 
+  it("shows an external-change warning after a conflicting save fails", async () => {
+    let reject!: (error: Error) => void;
+    const pending = new Promise<void>((_, fail) => { reject = fail; });
+    const view = open(deal, { onSave: vi.fn(() => pending) });
+    edit("When");
+    fireEvent.click(button(/^News/));
+    type("Time", "11:00");
+    save();
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+    view.update({ sale: { ...deal, updatedAt: "2" } as TelegramAdSale });
+    expect(screen.queryByText(/This deal was updated elsewhere/)).toBeNull();
+    await act(async () => reject(new Error("Conflict")));
+    expect(await screen.findByText(/This deal was updated elsewhere/)).toBeInTheDocument();
+  });
+
   it("suggests the new sum of the deal when the payment was only opened", async () => {
     const view = open(deal, { onCreatePayment: vi.fn(async () => undefined) });
     fireEvent.click(button("Record payment"));
