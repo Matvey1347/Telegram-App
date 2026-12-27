@@ -239,11 +239,18 @@ const withWorkflow = (message, planned = false) => `${message}
 ---
 ${planned ? WORKFLOW.replace("1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md", "1. Используй приложенный план и указанный в нём узкий список файлов. Сверь его с AGENTS.md") : WORKFLOW}`;
 
+// Every executor settles its own thread, also one started by the dispatcher, which
+// has no coordinator thread to report to (Issue 150).
+const SETTLE_OWN = `Последнее действие, когда работа закончена или остановлена блокером, после отчёта: пометь свой тред
+завершённым, чтобы он не висел в списке владельца: вызови инструмент t3_thread_organize с action "settle" без threadId
+(settle применяется в конце хода). Блокер сначала запиши комментарием в Issue или PR, иначе его никто не увидит. Пока ждёшь CI, ревью или мержа и продолжишь в этом треде, не вызывай.
+Если инструмента нет, пропусти этот шаг.`;
+
 // When the router runs inside a T3 thread, the executor is told to report
 // back to that thread, so the coordinator wakes up and hands out the next task.
 function withReportBack(message, opts) {
   const coordinator = process.env.T3CODE_THREAD_ID;
-  if (!coordinator || opts.noReport) return message;
+  if (!coordinator || opts.noReport) return `${message}\n\n---\n${SETTLE_OWN}`;
   const label = opts.title ?? "задача";
   return `${message}
 
@@ -252,9 +259,7 @@ function withReportBack(message, opts) {
 сообщи координатору одной командой:
 "\${T3CODE_CLI_PATH:-t3}" thread send ${coordinator} "${label}: <готово, ссылка на PR | блокер и что нужно>"
 
-После отправки отчёта пометь свой тред завершённым, чтобы он не висел в списке
-владельца: вызови инструмент t3_thread_organize с action "settle" без threadId
-(settle применяется в конце хода). Если инструмента нет, пропусти этот шаг.`;
+${SETTLE_OWN}`;
 }
 
 // A launch changes what is "in progress": refresh the owner's progress site in

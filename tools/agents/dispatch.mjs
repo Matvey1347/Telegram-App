@@ -19,6 +19,7 @@ import { collect, readConfig } from "./usage-collect.mjs";
 import { weeklyPace } from "./limits-policy.mjs";
 import { keepQuotaGuard } from "./quota-guard.mjs";
 import { join } from "node:path";
+import { cleanupNote, finishedThreads } from "./thread-cleanup.mjs";
 import { TITLE_ID, prTaskId, withNamedTask } from "./issue-queue.mjs";
 
 export { prTaskId };
@@ -377,7 +378,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
   const start = ({ lane, task, index, attempts }) => {
     mkdirSync(briefs, { recursive: true });
     const file = join(briefs, `${lane}-${task.id}.md`);
-    writeFileSync(file, brief(lane, task, sha, attempts));
+    writeFileSync(file, brief(lane, task, sha, attempts) + cleanupNote(finishedThreads(raw, task.id)));
     const critical = isCritical(task);
     const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical, attempts),
       ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...criticalArgs(task), ...preferFor(index, critical, attempts, Date.now(), pace),
