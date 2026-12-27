@@ -237,6 +237,7 @@ const ru: Record<string, string> = {
   "Only recorded joins and leaves are counted; older activity may be missing.": "Учтены только записанные вступления и отписки; более ранние события могут отсутствовать.",
   "{left} of {joined} recorded": "{left} из {joined} записанных",
   "Incomplete data": "Неполные данные",
+  "KPI ({unit}):": "KPI ({unit}):",
 };
 
 export default ru;

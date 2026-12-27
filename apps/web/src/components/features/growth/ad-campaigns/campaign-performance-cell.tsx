@@ -69,7 +69,7 @@ export function KpiTooltip({
       style={{ left, top, width: 430 }}
     >
       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-        <span className="text-white">KPI ({currencyLabel(currency)}):</span>
+        <span className="text-white">{tx("KPI ({unit}):", { unit: currencyLabel(currency) })}</span>
         <KpiRangeChip
           tone="target"
           label={goodTo == null ? `${tx("target")} -` : tx("target to {price}", { price: moneyLabel(Number(goodTo), currency) })}
