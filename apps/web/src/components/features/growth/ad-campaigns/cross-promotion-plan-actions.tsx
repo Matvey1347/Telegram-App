@@ -18,6 +18,11 @@ export function canSaveCrossPromotionDraft(initial: CrossPromotionPlan | null, m
     : mode !== "edit";
 }
 
+export function isLegacyCrossPromotionDraft(initial: CrossPromotionPlan | null, canSaveDraft: boolean) {
+  return initial?.status === "DRAFT" && !initial.activeJob &&
+    initial.placementPostIds.length === 0 && !canSaveDraft;
+}
+
 export function CrossPromotionPlanActions({
   initial, mode, saving, savingDraft, onSaveDraft, onSubmit,
 }: {
