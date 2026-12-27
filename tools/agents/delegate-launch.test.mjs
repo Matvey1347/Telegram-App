@@ -9,11 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { profileFingerprint } from "./codex-quota-read.mjs";
+import { launchAll, launchOutcome } from "./dispatch.mjs";
 
 const ROUTER = fileURLToPath(new URL("./delegate.mjs", import.meta.url));
 const CATALOG = ["gpt-6-luna", "claude-haiku-5-5", "gpt-6.1-terra"];
 
-function route({ env = {}, catalog = CATALOG, base, parallel = false, config = { codexPlusOpen: true }, providers = { codex_x: { driver: "codex", enabled: true }, claudeAgent: { driver: "claudeAgent", enabled: true } }, prepare } = {}) {
+function route({ env = {}, catalog = CATALOG, failModel, base, parallel = false, config = { codexPlusOpen: true }, providers = { codex_x: { driver: "codex", enabled: true }, claudeAgent: { driver: "claudeAgent", enabled: true } }, prepare } = {}) {
   const home = mkdtempSync(join(tmpdir(), "delegate-launch-"));
   const state = join(home, "state");
   const calls = join(home, "calls");
@@ -34,6 +35,7 @@ if (a[1] === "show") { console.log(JSON.stringify({ thread: { status: "completed
 const model = a[a.indexOf("--model") + 1];
 require("fs").writeFileSync(${JSON.stringify(join(home, "message"))}, require("fs").readFileSync(0));
 require("fs").appendFileSync(${JSON.stringify(calls)}, model + "\\n");
+if (${JSON.stringify(failModel)} === "*" || model === ${JSON.stringify(failModel)}) { console.error("could not create worktree"); process.exit(1); }
 if (!${JSON.stringify(catalog)}.includes(model)) { console.error("Model " + model + " is not advertised by provider " + a[a.indexOf("--provider") + 1] + ". Advertised models: x"); process.exit(1); }
 console.log(JSON.stringify({ threadId: "mcp:test" }));
 `, { mode: 0o755 });
@@ -54,14 +56,14 @@ p.stdout.on("data", chunk => out += chunk); p.on("close", status => resolve({sta
 const base = { at: new Date().toISOString(), perTask: {}, codexAccounts: {} };
 
 test("a quick task starts on the Luna model T3 offers", () => {
-  const res = route({ base });
+  const res = protectedRoute({ pro: true });
   assert.deepEqual(res.models, ["gpt-6-luna"]);
   assert.equal(res.status, 0);
   assert.equal(JSON.parse(res.stdout).threadId, "mcp:test");
 });
 
 test("a model missing from the T3 catalog moves on to the next candidate", () => {
-  const res = route({ base, catalog: ["claude-haiku-5-5"] });
+  const res = protectedRoute({ pro: true, catalog: ["claude-haiku-5-5"] });
   assert.deepEqual(res.models, ["gpt-6-luna", "claude-haiku-5-5"]);
   assert.equal(res.status, 0);
 });
@@ -96,13 +98,15 @@ test("parallel router invocations cannot select a protected account without a li
 const DIMA = "ad6ed4dc-edbf-4d62-8ac1-37ff9dfd0f70";
 const dima = { driver: "codex", enabled: true };
 // A stand-in `codex app-server` answering with the given usage, and T3's run table.
-function protectedRoute({ fiveHour = 10, weekly = 10, running = false, guard = true, parallel = false } = {}) {
+function protectedRoute({ fiveHour = 10, weekly = 10, running = false, guard = true, parallel = false, pro = false, denied = false, catalog = CATALOG, failModel } = {}) {
+  const instance = pro ? "codex_x" : "codex_4";
+  const account = pro ? "test-pro" : DIMA;
   const resetsAt = Math.floor(Date.now() / 1000) + 3600;
   const answers = { 1: {}, 2: { account: { type: "chatgpt", email: "dima@example.test" } },
-    3: { accountId: DIMA, rateLimits: { planType: "plus", primary: { usedPercent: fiveHour, windowDurationMins: 300, resetsAt },
+    3: { accountId: account, ordinaryUsageAllowed: !denied, rateLimits: { planType: pro ? "pro" : "plus", primary: { usedPercent: fiveHour, windowDurationMins: 300, resetsAt },
       secondary: { usedPercent: weekly, windowDurationMins: 10080, resetsAt } } } };
-  const providers = { codex_4: dima, claudeAgent: { driver: "claudeAgent", enabled: true } };
-  return route({ parallel, providers, base, prepare({ home, state }) {
+  const providers = { [instance]: dima, claudeAgent: { driver: "claudeAgent", enabled: true } };
+  return route({ parallel, providers, base, catalog, failModel, prepare({ home, state }) {
     const bin = join(home, "bin");
     mkdirSync(bin);
     writeFileSync(join(bin, "codex"), `#!${process.execPath}
@@ -113,11 +117,11 @@ require("readline").createInterface({ input: process.stdin }).on("line", (line) 
 `, { mode: 0o755 });
     const sql = `create table orchestration_v2_projection_runs (run_id text, thread_id text, status text, provider_instance_id text);
       create table orchestration_v2_projection_threads (thread_id text, payload_json text, deleted_at text);
-      ${running ? "insert into orchestration_v2_projection_runs values ('r','t','running','codex_4'); insert into orchestration_v2_projection_threads values ('t','{}',null);" : ""}`;
+      ${running ? `insert into orchestration_v2_projection_runs values ('r','t','running','${instance}'); insert into orchestration_v2_projection_threads values ('t','{}',null);` : ""}`;
     execFileSync("sqlite3", [join(home, ".t3", "userdata", "statev2.sqlite"), sql]);
     if (guard) writeFileSync(join(state, "quota-guard.json"), JSON.stringify({ at: new Date().toISOString(), canInterrupt: true, pid: process.pid }));
-    return { path: bin, config: { codexPlusOpen: true, codexInstanceAccounts: { codex_4: DIMA },
-      codexQuotaBindings: { codex_4: { codexHome: home, profileFingerprint: profileFingerprint(dima),
+    return { path: bin, config: { codexPlusOpen: true, codexInstanceAccounts: { [instance]: account },
+      codexQuotaBindings: { [instance]: { codexHome: home, profileFingerprint: profileFingerprint(dima),
         emailSha256: createHash("sha256").update("dima@example.test").digest("hex") } } } };
   } });
 }
@@ -134,6 +138,43 @@ test("a protected account is not started near the reserve, while busy or without
     assert.equal(JSON.parse(res.stdout).provider, "claudeAgent", res.stderr);
     assert.match(res.stderr, reason);
   }
+});
+
+test("Pro falls back to Claude without live quota, watchdog or free account slot", () => {
+  for (const options of [{ weekly: 76 }, { guard: false }, { running: true }, { denied: true }]) {
+    const res = protectedRoute({ pro: true, ...options });
+    assert.equal(JSON.parse(res.stdout).provider, "claudeAgent", res.stderr);
+  }
+});
+
+test("a Codex startup failure without a thread falls back to Claude", () => {
+  const res = protectedRoute({ pro: true, failModel: "gpt-6-luna" });
+  assert.equal(JSON.parse(res.stdout).provider, "claudeAgent", res.stderr);
+});
+
+test("startup failures are reported as task errors instead of exhausted limits", () => {
+  const res = protectedRoute({ pro: true, failModel: "*" });
+  assert.equal(res.status, 1);
+  assert.match(JSON.parse(res.stdout).error, /could not create worktree/);
+});
+
+test("a failed worktree does not stop the next task in the dispatcher", () => {
+  const state = {};
+  const launch = [1, 2].map(id => ({ lane: "build", task: { id } }));
+  const outcome = launchAll({ launch, state, now: () => 10, save: () => {}, warn: () => {}, start: ({ task }) =>
+    launchOutcome(() => {
+      const res = protectedRoute({ pro: true, failModel: task.id === 1 ? "*" : undefined });
+      if (res.status) throw Object.assign(new Error("router failed"), { status: res.status, stderr: res.stderr });
+      return res.stdout;
+    }) });
+  assert.deepEqual(outcome.started, ["build:2"]);
+  assert.equal(state["fail:build:1"], 10);
+});
+
+test("parallel Pro starts share one account slot", () => {
+  const res = protectedRoute({ pro: true, parallel: true });
+  const providers = JSON.parse(res.stdout).map(r => JSON.parse(r.out).provider);
+  assert.deepEqual(providers.sort(), ["claudeAgent", "codex_x"]);
 });
 
 test("every executor is told to settle its thread, with or without a coordinator (Issue 150)", () => {
