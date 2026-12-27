@@ -300,6 +300,7 @@ const ru: Record<string, string> = {
   "Actions": "Действия",
   "posts linked": "постов привязано",
   "Not paid": "Не оплачено",
+  "Partially paid": "Оплачено частично",
   "Edit deal": "Изменить сделку",
   "Send confirmation to bot": "Отправить подтверждение в бот",
   "Delete deal": "Удалить сделку",
