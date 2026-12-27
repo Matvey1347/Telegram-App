@@ -310,6 +310,9 @@ describe('TelegramCrmMtprotoAdapter', () => {
         localStandUse: 'crm-read',
       },
       undefined,
+      false,
+      undefined,
+      true,
     );
     expect(closeTelegramMtprotoSession).toHaveBeenCalledTimes(1);
     expect(closeTelegramMtprotoSession).toHaveBeenCalledWith(client);

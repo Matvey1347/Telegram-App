@@ -819,6 +819,7 @@ describe('TelegramAdSalesService', () => {
 
   it('replaces stale buyer snapshots when a deal buyer is edited', async () => {
     const { service, prisma } = createService();
+    (service as any).operations.recalculateAdvertiserStats = jest.fn();
     const existing = makeSale({
       advertiserId: 'advertiser-old',
       advertiser: { id: 'advertiser-old', displayName: 'Old buyer' },
@@ -828,6 +829,9 @@ describe('TelegramAdSalesService', () => {
       advertiserTelegramSnapshot: '@old_buyer',
     });
     prisma.telegramAdSale.findFirst.mockResolvedValue(existing);
+    prisma.telegramAdvertiser.create.mockResolvedValue({
+      id: 'advertiser-new', displayName: 'new_buyer', telegramUsername: 'new_buyer', companyName: null,
+    });
     prisma.telegramAdSale.update.mockImplementation(({ data }: any) =>
       Promise.resolve(makeSale({ ...existing, ...data, advertiser: null })),
     );
@@ -842,9 +846,9 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.telegramAdSale.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          advertiserId: null,
+          advertiserId: 'advertiser-new',
           advertiserNameSnapshot: 'new_buyer',
-          advertiserTelegramSnapshot: '@new_buyer',
+          advertiserTelegramSnapshot: 'new_buyer',
         }),
       }),
     );
