@@ -272,7 +272,7 @@ export function IconPickerBrowser({
                     {ui.custom}
                   </p>
                   <p className="text-xs text-neutral-500">
-                    {customIcons.length} results
+                    {customIcons.length} {ui.results.toLowerCase()}
                   </p>
                 </div>
                 {loadingCustomIcons ? (

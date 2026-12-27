@@ -3,11 +3,11 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { testChannel } from "./channel-fixture";
 import { TrafficBlockV2 } from "./traffic-block-v2";
 import { useChannelText } from "./use-channel-text";
 import { NetworkListV2 } from "./network-list-v2";
-import { I18nProvider } from "@/providers/i18n-provider";
 
 vi.mock("./channel-windows-v2", () => ({ ChannelWindowsV2: ({ channel, view }: { channel: { title: string }; view: string }) => <p>{view} of {channel.title}</p> }));
 vi.mock("../channel-traffic-attribution-modal", () => ({ TrafficAttributionModal: () => <p>sources window</p> }));
@@ -47,11 +47,32 @@ it("shows full cards with the money and prices of the whole network", async () =
   const card = text(screen.getByRole("article"));
   expect(card).toContain("2,4001,754 requests");
   expect(card).toContain("Views: 12.5%");
-  expect(card).toContain("Spent1,000 ₴Payback50%Earned500 ₴To break even4 ads");
+  expect(card).toContain("Spent 1,000 ₴Earned 500 ₴Payback50%To break even4 ads");
   expect(card).toContain("24 hours120 ₴600 views");
   expect(card).toContain("2 channelslost 1,240, since Jan 20");
   await click("Network 1");
   expect(actions.onOpen).toHaveBeenCalledWith("1");
+});
+
+it("uses the network emoji in its preview and offers a default toggle", async () => {
+  const net = network("1", channels.slice(0, 2), {
+    iconPresentation: { type: "unicode", value: "🛰️", name: "Satellite" },
+    isDefaultForVp: false,
+  });
+  show([net], "1");
+  const card = within(screen.getByRole("article"));
+  expect(card.getByText("🛰️")).toHaveClass("h-12", "w-12");
+  expect(card.queryByText("2 channels")).toBeNull();
+  const toggle = screen.getByRole("button", { name: "Default network for mutual promotions" });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(toggle);
+  expect(actions.onSave).toHaveBeenCalledWith(net, { isDefaultForVp: true });
+});
+
+it("hides the default toggle when the API omits the setting", () => {
+  show([network("1", channels.slice(0, 2))], "1");
+  expect(screen.queryByRole("button", { name: "Default network for mutual promotions" })).toBeNull();
+  expect(screen.getByText("Change channels")).toBeVisible();
 });
 
 it("says the full card in Russian, with no untranslated key", () => {
@@ -128,6 +149,22 @@ it("stores excluded channels for the system network and cannot delete it", async
   await click("Save channels");
   expect(actions.onSave).toHaveBeenCalledWith(net, { excludedTelegramChannelIds: ["6", "1"] });
   expect(screen.queryByRole("button", { name: "Delete network" })).toBeNull();
+});
+
+it("says the stored description of the system network in Russian, and keeps a typed one", () => {
+  const about = "All own channels with analytics or financial activity";
+  const inRussian = (description: string) => render(
+    <I18nProvider initialLocale="ru">
+      <NetworkListV2 networks={[network("all", channels.slice(0, 2), { name: "All", isSystem: true, description })]} loading={false} failed={false} saving={false}
+        openId="all" channels={channels} candidates={channels} channelActions={channelActions} {...actions} />
+    </I18nProvider>,
+  );
+  const view = inRussian(about);
+  expect(screen.getByText("Свои каналы, где есть статистика или деньги")).toBeInTheDocument();
+  expect(screen.queryByText(about)).toBeNull();
+  view.unmount();
+  inRussian("Мои главные");
+  expect(screen.getByText("Мои главные")).toBeInTheDocument();
 });
 
 it("hides editing and deleting without the permission", () => {

@@ -1,41 +1,40 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
+import { SectionTabs } from "@/components/layout/v2/section-tabs";
 import Link from "@/components/navigation/link";
-import { PageHeader, SegmentedControl } from "@/components/ui/v2/primitives";
-import { useOptionalI18n } from "@/providers/i18n-provider";
-import { financeBotAdminHref, type FinanceBotSection } from "../finance/finance-bot-admin-routes";
+import { PageHeader } from "@/components/ui/v2/primitives";
+import { BotRuntimeAvatar } from "../bot-runtime-avatar";
+import { financeBotAdminHref, financeBotSections, type FinanceBotSection } from "../finance/finance-bot-admin-routes";
+import { groshlyAvatarUrl } from "./bot-presentation";
+import { useBotText } from "./use-bot-text";
 
-const labels: Record<FinanceBotSection, [en: string, ru: string]> = {
-  overview: ["Overview", "Обзор"],
-  ads: ["Ads and promos", "Реклама и промо"],
-  monetization: ["Monetization", "Монетизация"],
-  users: ["Users", "Пользователи"],
-  integrations: ["Integrations", "Интеграции"],
-};
-
-/** Head of the bot analytics page in the v2 design; the sections below are the classic ones, themed by v2. */
+/** Head of the Groshly panel in the v2 design: whose panel it is, which version, and its sections. */
 export function FinanceBotHeaderV2({ botId, environment, section }: {
   botId: string;
   environment: "LOCAL" | "PRODUCTION";
   section: FinanceBotSection;
 }) {
-  const router = useRouter();
-  const ru = useOptionalI18n()?.locale === "ru";
-  const language = ru ? 1 : 0;
+  const say = useBotText();
   return (
     <div className="mb-5 space-y-3">
       <Link href="/telegram-bots" className="inline-flex min-h-11 items-center gap-1 text-[15px] text-neutral-400">
-        <ChevronLeft size={18} aria-hidden /> {ru ? "Все боты" : "All bots"}
+        <ChevronLeft size={18} aria-hidden /> {say("botPanel.back")}
       </Link>
-      <PageHeader title={ru ? "Аналитика бота" : "Bot analytics"} />
-      <SegmentedControl
-        tabs
-        ariaLabel={ru ? "Разделы аналитики" : "Analytics sections"}
-        value={section}
-        onChange={(next) => router.push(financeBotAdminHref(botId, next, environment))}
-        options={(Object.keys(labels) as FinanceBotSection[]).map((id) => ({ value: id, label: labels[id][language] }))}
+      <div className="flex items-center gap-3">
+        <BotRuntimeAvatar type="FINANCE" avatarUrl={groshlyAvatarUrl(environment)} />
+        <div className="min-w-0 flex-1">
+          <PageHeader title="Groshly" subtitle={say(environment === "LOCAL" ? "botPanel.local" : "botPanel.production")} />
+        </div>
+      </div>
+      <SectionTabs
+        label={say("botPanel.sections")}
+        tabs={financeBotSections.map((id) => ({
+          id,
+          label: say(`botPanel.${id}`),
+          active: id === section,
+          href: financeBotAdminHref(botId, id, environment),
+        }))}
       />
     </div>
   );

@@ -2,6 +2,7 @@ import "@/components/ui/v2/dialog-test";
 import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { AxiosError, type AxiosResponse } from "axios";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
@@ -11,10 +12,10 @@ import { StepRefusal } from "@/components/ui/v2/step-parts";
 import { PaidAtFields } from "./new-sale/price-step";
 
 const api = vi.hoisted(() => ({ listSalesPage: vi.fn(), payLeads: vi.fn() }));
-const account = vi.hoisted(() => ({ currency: "EUR" }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api,
-  accountsApi: { list: async () => [{ id: "acc", name: "Main", currency: account.currency, isActive: true }] },
+  accountsApi: { list: async () => [
+    { id: "usd", name: "Dollars", currency: "USD", isActive: true }, { id: "uah", name: "Card", currency: "UAH", isActive: true }] },
 }));
 vi.mock("@/hooks/use-modal-action", () => ({
   useModalAction: () => ({ pending: false, run: async (fn: () => Promise<void>) => {
@@ -22,59 +23,222 @@ vi.mock("@/hooks/use-modal-action", () => ({
   } }),
 }));
 
-const deal = (id: string, name: string, more = {}) => ({ id, advertiserName: name, settlementCurrency: "EUR", dealKind: "LEADS", status: "CONFIRMED",
-  totalPaidAmount: "0", outstandingAmount: "0", placements: [{ telegramChannelId: "c1", scheduledAt: "2026-06-15T09:00:00.000Z", timezone: "UTC" }], ...more });
+const deal = (id: string, client: string, channel: string, more = {}) => ({ id, advertiserId: `id-${client}`, advertiserSummary: { displayName: client },
+  settlementCurrency: "UAH", dealKind: "LEADS", status: "CONFIRMED", totalPaidAmount: "0", outstandingAmount: "0",
+  placements: [{ telegramChannelId: channel, scheduledAt: "2026-06-15T09:00:00.000Z", timezone: "UTC" }], ...more });
 const onClose = vi.fn();
+const channels = [{ id: "c1", title: "🌸 City" }, { id: "c2", title: "Garden 🌳" }, { id: "c3", title: "River" }];
 const page = () => <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}>
-  <QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={[{ id: "c1", title: "City" }]} onClose={onClose} /></QueryClientProvider>
+  <QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={channels} onClose={onClose} /></QueryClientProvider>
 </AppearanceProvider>;
 const open = () => renderWithI18n(page());
-const button = (name: string) => screen.getByRole("button", { name });
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const submit = () => button("Record leads payment");
+const box = (name: RegExp) => screen.getByRole("checkbox", { name });
+const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+async function choose(client: string) {
+  fireEvent.click(await screen.findByRole("button", { name: "Client" }));
+  fireEvent.click(screen.getByRole("option", { name: new RegExp(client) }));
+}
+const sent = () => api.payLeads.mock.calls.map(call => call[0]);
 
 beforeEach(() => {
   localStorage.clear();
   onClose.mockClear();
-  account.currency = "EUR";
   api.payLeads.mockReset().mockResolvedValue({});
-  api.listSalesPage.mockResolvedValue({ items: [
-    deal("s1", "Ann", { leadCount: 40 }), deal("s2", "Bob"), deal("s3", "Pia", { totalPaidAmount: "10", leadCount: 5 }), deal("s4", "Usd", { settlementCurrency: "USD" }),
+  api.listSalesPage.mockReset().mockResolvedValue({ items: [
+    deal("a1", "Ann", "c1", { leadUnitPrice: "2.5", leadCount: 40 }), deal("a2", "Ann", "c2", { leadUnitPrice: "7", leadCount: 10 }),
+    deal("a3", "Ann", "c3", { leadUnitPrice: "3", leadCount: 5, totalPaidAmount: "15" }), deal("b1", "Bob", "c1"),
+    deal("b2", "Bob", "c2", { settlementCurrency: "USD" }),
   ] });
 });
 
-it("pays several unpaid and topped-up deals with one price in one request", async () => {
+it("shows only the deals of the chosen client, with the price of each and no emoji in channel names", async () => {
   open();
-  const unpaid = await screen.findByRole("region", { name: "Not paid" }), paid = screen.getByRole("region", { name: "Paid before" });
+  expect(await screen.findByRole("button", { name: "Client" })).toHaveTextContent("Choose a client");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  await choose("Ann");
+  const unpaid = screen.getByRole("region", { name: "Unpaid deals" });
   expect(within(unpaid).getAllByRole("checkbox")).toHaveLength(2);
-  expect(within(unpaid).getByText(/City, .*agreed on 40/)).toBeInTheDocument();
-  expect(screen.queryByText("Usd")).toBeNull();
-  expect(button("Record leads payment")).toBeDisabled();
-  fireEvent.click(within(unpaid).getByRole("checkbox", { name: "Ann" }));
-  expect(screen.getByLabelText("Leads: Ann")).toHaveValue("40");
-  fireEvent.click(within(paid).getByRole("checkbox", { name: "Pia" }));
-  fireEvent.change(screen.getByLabelText("Leads: Pia"), { target: { value: "3" } });
-  fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "2,5" } });
-  expect(screen.getByTestId("pay-leads-total")).toHaveTextContent(/107[.,]5/);
-  fireEvent.click(button("Record leads payment"));
-  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-  expect(api.payLeads).toHaveBeenCalledTimes(1);
-  expect(api.payLeads.mock.calls[0][0]).toMatchObject({ accountId: "acc", currency: "EUR", unitPrice: 2.5,
-    sales: [{ saleId: "s1", count: 40 }, { saleId: "s3", count: 3 }] });
+  expect(within(unpaid).getByRole("checkbox", { name: /^City/ })).toHaveTextContent(/2\.50грн per lead/);
+  expect(within(unpaid).getByRole("checkbox", { name: /^Garden/ })).toHaveTextContent(/7грн per lead/);
+  expect(document.body).not.toHaveTextContent(/🌸|🌳/);
+  expect(submit()).toBeDisabled();
 });
 
-it("asks about typed answers on closing, and offers the CRM instead", async () => {
+it("fills price and count from the deals, selects all, and pays now from the account of that currency", async () => {
   open();
-  await screen.findByRole("region", { name: "Not paid" });
-  expect(screen.getByRole("link", { name: "Go to CRM" })).toHaveAttribute("href", "/ad-sales");
-  fireEvent.click(screen.getByRole("checkbox", { name: "Bob" }));
-  expect(screen.getByLabelText("Leads: Bob")).toHaveValue("1");
+  await choose("Ann");
+  fireEvent.click(button("Select all"));
+  expect(screen.getByLabelText(/^Price per lead: City/)).toHaveValue("2.5");
+  expect(screen.getByLabelText(/^Lead count: Garden/)).toHaveValue("10");
+  type(/^Lead count: Garden/, "12");
+  type(/^Price per lead: Garden/, "6,5");
+  expect(screen.getByTestId("pay-leads-total")).toHaveTextContent("178");
+  const before = Date.now();
+  fireEvent.click(submit());
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0]).toMatchObject({ accountId: "uah", currency: "UAH", advertiserId: "id-Ann", sales: [
+    { saleId: "a1", count: 40, unitPrice: 2.5, paidAmount: 0 }, { saleId: "a2", count: 12, unitPrice: 6.5, paidAmount: 0 }] });
+  expect(Date.parse(sent()[0].paidAt)).toBeGreaterThan(before - 60_000);
+});
+
+it("splits one amount over the ticked deals to the cent", async () => {
+  open();
+  await choose("Ann");
+  fireEvent.click(button("Select all"));
+  fireEvent.click(button("One amount"));
+  expect(submit()).toBeDisabled();
+  type("Amount received", "100,01");
+  // 40 × 2.5 against 10 × 7.
+  expect(screen.getByText(/^58\.83/)).toBeVisible();
+  expect(screen.getByText(/^41\.18/)).toBeVisible();
+  fireEvent.click(submit());
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0]).toMatchObject({ totalAmount: 100.01, sales: [{ saleId: "a1", amount: 58.83, paidAmount: 0 }, { saleId: "a2", amount: 41.18, paidAmount: 0 }] });
+  expect(sent()[0].sales[0]).not.toHaveProperty("count");
+});
+
+it("never puts deals in different currencies into one payment", async () => {
+  open();
+  await choose("Bob");
+  expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  fireEvent.click(box(/^City/));
+  fireEvent.click(button(/USD|\$/));
+  expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  expect(box(/^Garden/)).not.toBeChecked();
+  fireEvent.click(box(/^Garden/));
+  type(/^Price per lead/, "2");
+  type(/^Lead count/, "3");
+  fireEvent.click(submit());
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0]).toMatchObject({ accountId: "usd", currency: "USD", sales: [{ saleId: "b2", count: 3, unitPrice: 2 }] });
+});
+
+it("adds a payment to a paid deal only when it was ticked as a paid one", async () => {
+  open();
+  await choose("Ann");
+  fireEvent.click(button("Select all"));
+  expect(box(/^River/)).not.toBeChecked();
+  fireEvent.click(button("Clear selection"));
+  fireEvent.click(box(/^River/));
+  expect(screen.getByLabelText(/^Lead count: River/)).toHaveValue("");
+  type(/^Lead count: River/, "2");
+  fireEvent.click(submit());
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0].sales).toEqual([{ saleId: "a3", count: 2, unitPrice: 3, paidAmount: 15 }]);
+});
+
+it("repeats a payment with an unknown outcome under one key, also when the deal already looks paid", async () => {
+  api.payLeads.mockRejectedValue(new Error("Network Error"));
+  const first = open();
+  await choose("Ann");
+  fireEvent.click(box(/^City/));
+  api.listSalesPage.mockResolvedValue({ items: [deal("a1", "Ann", "c1", { leadUnitPrice: "2.5", leadCount: 40, totalPaidAmount: "100" })] });
+  fireEvent.click(submit());
+  expect(await screen.findByText(/Some ticked deals have changed/)).toBeVisible();
+  expect(onClose).not.toHaveBeenCalled();
+  first.unmount();
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+  expect(await screen.findByText(/Some ticked deals have changed/)).toBeVisible();
+  fireEvent.click(submit());
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  expect(sent()[1]).toMatchObject({ idempotencyKey: sent()[0].idempotencyKey, sales: sent()[0].sales });
+  type(/^Lead count: City/, "39");
+  fireEvent.click(submit());
+  await waitFor(() => expect(sent()).toHaveLength(3));
+  expect(sent()[2].idempotencyKey).not.toBe(sent()[0].idempotencyKey);
+  expect(sent()[2].sales[0].paidAmount).toBe(0);
+});
+
+it("gives an edited amount or another set of deals its own key, and the first payment its old one", async () => {
+  api.payLeads.mockRejectedValue(new Error("Network Error"));
+  open();
+  await choose("Ann");
+  fireEvent.click(button("Select all"));
+  fireEvent.click(button("One amount"));
+  const send = async (times: number) => { fireEvent.click(submit()); await waitFor(() => expect(sent()).toHaveLength(times)); };
+  type("Amount received", "10");
+  await send(1);
+  type("Amount received", "100");
+  await send(2);
+  fireEvent.click(box(/^Garden/));
+  await send(3);
+  fireEvent.click(box(/^Garden/));
+  type("Amount received", "10");
+  await send(4);
+  const keys = sent().map(call => call.idempotencyKey);
+  expect(new Set(keys.slice(0, 3)).size).toBe(3);
+  expect(keys[3]).toBe(keys[0]);
+});
+
+it("keeps what was typed when the server says the deals have changed, and sends the new parts next", async () => {
+  api.payLeads.mockRejectedValueOnce(new AxiosError("Conflict", "ERR", undefined, undefined, { status: 409, data: {} } as AxiosResponse));
+  open();
+  await choose("Ann");
+  fireEvent.click(button("Select all"));
+  fireEvent.click(button("One amount"));
+  type("Amount received", "100");
+  api.listSalesPage.mockResolvedValue({ items: [
+    deal("a1", "Ann", "c1", { leadUnitPrice: "3", leadCount: 10 }), deal("a2", "Ann", "c2", { leadUnitPrice: "1", leadCount: 10 })] });
+  fireEvent.click(submit());
+  expect(await screen.findByText(/The deals have changed, nothing is recorded/)).toBeVisible();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Amount received")).toHaveValue("100");
+  expect(await screen.findByText(/^75/)).toBeVisible();
+  fireEvent.click(submit());
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(sent()[1].sales).toEqual([{ saleId: "a1", amount: 75, paidAmount: 0 }, { saleId: "a2", amount: 25, paidAmount: 0 }]);
+  expect(sent()[1].idempotencyKey).not.toBe(sent()[0].idempotencyKey);
+});
+
+it("notices a further payment on a deal that was already paid", async () => {
+  api.payLeads.mockRejectedValueOnce(new Error("Network Error"));
+  open();
+  await choose("Ann");
+  fireEvent.click(box(/^River/));
+  type(/^Lead count: River/, "2");
+  api.listSalesPage.mockResolvedValue({ items: [deal("a3", "Ann", "c3", { leadUnitPrice: "3", leadCount: 7, totalPaidAmount: "21" })] });
+  fireEvent.click(submit());
+  expect(await screen.findByText(/Some ticked deals have changed/)).toBeVisible();
+  fireEvent.click(submit());
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  expect(sent()[1].sales).toEqual([{ saleId: "a3", count: 2, unitPrice: 3, paidAmount: 15 }]);
+});
+
+it("asks about the started payment on closing and forgets a deleted draft", async () => {
+  open();
+  await choose("Bob");
   fireEvent.click(button("Cancel"));
   expect(onClose).not.toHaveBeenCalled();
   fireEvent.click(button("Continue editing"));
-  expect(screen.getByLabelText("Leads: Bob")).toHaveValue("1");
+  expect(button("Client")).toHaveTextContent("Bob");
   fireEvent.click(button("Cancel"));
   fireEvent.click(button("Delete draft"));
   expect(onClose).toHaveBeenCalledTimes(1);
-  expect(Object.keys(localStorage).filter(key => localStorage.getItem(key)?.includes("s2"))).toEqual([]);
+  expect(Object.keys(localStorage).filter(key => localStorage.getItem(key)?.includes("id-Bob"))).toEqual([]);
+});
+
+it("links a wrong payment time to its message", async () => {
+  open();
+  await choose("Ann");
+  fireEvent.click(box(/^City/));
+  const time = screen.getByLabelText("Payment time");
+  expect(time).toBeValid();
+  fireEvent.change(time, { target: { value: "99:99" } });
+  expect(time).toBeInvalid();
+  expect(time).toHaveAccessibleDescription(screen.getByRole("alert").textContent!);
+  expect(submit()).toBeDisabled();
+});
+
+it("reads hryvnias as «грн» and speaks Russian", async () => {
+  render(<I18nProvider initialLocale="ru">{page()}</I18nProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Клиент" }));
+  fireEvent.click(screen.getByRole("option", { name: /Ann/ }));
+  expect(screen.getByRole("checkbox", { name: /^City/ })).toHaveTextContent("2,50грн за заявку");
+  expect(document.body).not.toHaveTextContent("UAH");
 });
 
 it("keeps /new in the CRM link when the window is opened by the new address", () => {
@@ -82,55 +246,6 @@ it("keeps /new in the CRM link when the window is opened by the new address", ()
     <QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={[]} onClose={onClose} /></QueryClientProvider>
   </NewDesignNavigation></AppearanceProvider>);
   expect(screen.getByRole("link", { name: "Go to CRM" })).toHaveAttribute("href", "/new/ad-sales");
-});
-
-it("tops up a partly paid deal like any paid one: the server adds on top, so no rest of the debt is offered", async () => {
-  api.listSalesPage.mockResolvedValue({ items: [deal("s5", "Part", { totalPaidAmount: "30", outstandingAmount: "50", leadUnitPrice: "2", leadCount: 40 })] });
-  open();
-  const paid = await screen.findByRole("region", { name: "Paid before" });
-  expect(screen.queryByRole("region", { name: "Not paid" })).toBeNull();
-  expect(within(paid).queryByText(/left to pay/)).toBeNull();
-  fireEvent.click(within(paid).getByRole("checkbox", { name: "Part" }));
-  expect(screen.getByLabelText("Leads: Part")).toHaveValue("1");
-});
-
-it("repeats a payment with an unknown outcome under the same key after reopening, and an edited one under a new key", async () => {
-  api.payLeads.mockRejectedValue(new Error("Network Error"));
-  const first = open();
-  fireEvent.click(await screen.findByRole("checkbox", { name: "Ann" }));
-  fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "2" } });
-  const keys = () => api.payLeads.mock.calls.map(call => call[0].idempotencyKey);
-  const pay = async (times: number) => { fireEvent.click(button("Record leads payment")); await waitFor(() => expect(keys()).toHaveLength(times)); };
-  await pay(1);
-  fireEvent.change(screen.getByLabelText("Leads: Ann"), { target: { value: "39" } });
-  await pay(2);
-  expect(onClose).not.toHaveBeenCalled();
-  first.unmount();
-  open();
-  fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
-  await screen.findByRole("checkbox", { name: "Ann" });
-  await pay(3);
-  fireEvent.change(screen.getByLabelText("Leads: Ann"), { target: { value: "40" } });
-  await pay(4);
-  expect(keys()[1]).not.toBe(keys()[0]);
-  expect(keys().slice(2)).toEqual([keys()[1], keys()[0]]);
-});
-
-it("links a wrong payment time to its message", async () => {
-  open();
-  await screen.findByRole("region", { name: "Not paid" });
-  const time = screen.getByLabelText("Payment time");
-  expect(time).toBeValid();
-  fireEvent.change(time, { target: { value: "99:99" } });
-  expect(time).toBeInvalid();
-  expect(time).toHaveAccessibleDescription(screen.getByRole("alert").textContent!);
-});
-
-it("reads hryvnias as «грн» also when there is no deal to pay for", async () => {
-  account.currency = "UAH";
-  render(<I18nProvider initialLocale="ru">{page()}</I18nProvider>);
-  expect(await screen.findByText("Нет сделок на заявки в грн.")).toBeVisible();
-  expect(document.body).not.toHaveTextContent("UAH");
 });
 
 it("marks the payment date itself when the date is wrong", async () => {

@@ -418,31 +418,41 @@ export class TelegramManagedPostIdentityReconcileService {
         const publishedAt = match.matchedMessage.date
           ? new Date(match.matchedMessage.date)
           : (post.scheduledAt ?? checkedAt);
-        const identityUpdated = await this.identity.updateIdentityIfUnchanged(
-          post,
-          {
-            status: TelegramManagedPostStatus.PUBLISHED,
-            telegramRemoteStatus: TelegramManagedPostRemoteStatus.PUBLISHED,
-            telegramScheduledMessageIds: [],
-            telegramMessageIds: match.messageIds,
-            telegramMessageUrls: orderedUrls,
-            scheduledAt: null,
-            publishedAt,
-            deleteAt: post.deleteAfterHours
-              ? new Date(
-                  publishedAt.getTime() + post.deleteAfterHours * 3_600_000,
-                )
-              : null,
-            telegramIdVerificationStatus:
-              TelegramManagedPostIdVerificationStatus.VERIFIED,
-            telegramIdVerifiedAt: checkedAt,
-            telegramIdLastCheckedAt: checkedAt,
-            lastTelegramSyncedAt: checkedAt,
-            lastTelegramSyncNote:
-              'Published Telegram identity verified remotely.',
-            lastError: null,
-          },
-        );
+        const confirm = (deleteAfterHours: number | null) =>
+          this.identity.updateIdentityIfUnchanged(
+            { ...post, deleteAfterHours },
+            {
+              status: TelegramManagedPostStatus.PUBLISHED,
+              telegramRemoteStatus: TelegramManagedPostRemoteStatus.PUBLISHED,
+              telegramScheduledMessageIds: [],
+              telegramMessageIds: match.messageIds,
+              telegramMessageUrls: orderedUrls,
+              scheduledAt: null,
+              publishedAt,
+              deleteAt: deleteAfterHours
+                ? new Date(publishedAt.getTime() + deleteAfterHours * 3_600_000)
+                : null,
+              telegramIdVerificationStatus:
+                TelegramManagedPostIdVerificationStatus.VERIFIED,
+              telegramIdVerifiedAt: checkedAt,
+              telegramIdLastCheckedAt: checkedAt,
+              lastTelegramSyncedAt: checkedAt,
+              lastTelegramSyncNote:
+                'Published Telegram identity verified remotely.',
+              lastError: null,
+            },
+          );
+        let identityUpdated = await confirm(post.deleteAfterHours);
+        if (!identityUpdated) {
+          // The format of the ad may have moved the removal time meanwhile:
+          // the publication is confirmed now, with the new time.
+          const now = await this.prisma.telegramManagedPost.findUnique?.({
+            where: { id: post.id },
+            select: { deleteAfterHours: true },
+          });
+          if (now && now.deleteAfterHours !== post.deleteAfterHours)
+            identityUpdated = await confirm(now.deleteAfterHours);
+        }
         if (!identityUpdated) {
           result.skipped += 1;
           continue;

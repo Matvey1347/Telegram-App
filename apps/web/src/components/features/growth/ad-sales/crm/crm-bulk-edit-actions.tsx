@@ -6,7 +6,9 @@ import type { CrmInboxConversationItem, CrmInboxTag } from "@telegram-system/sha
 import { Archive, ArchiveRestore, ArrowRightLeft, Tag } from "lucide-react";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { useCrmStatusColumns } from "./use-crm-status-columns";
 import { applyToChats, bulkAddTag, bulkArchive, bulkStatus, crmBulkStatuses } from "./crm-bulk-apply";
+import { useUiText } from "@/i18n/ui-text";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { CrmTagIcon, crmTagDisplayName } from "./crm-tag-presentation";
 
@@ -24,7 +26,9 @@ export function CrmBulkEditActions({ chats, archived, tags, onApplied, onBusy }:
   onBusy: (busy: boolean) => void;
 }) {
   const t = useCrmSalesCopy();
+  const tx = useUiText();
   const client = useQueryClient();
+  const columns = useCrmStatusColumns();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(0);
   const apply = async (run: (chat: CrmInboxConversationItem) => Promise<unknown>) => {
@@ -41,13 +45,13 @@ export function CrmBulkEditActions({ chats, archived, tags, onApplied, onBusy }:
   return <>
     {!archived && <ActionMenu label={t("crmInbox.bulk.status")} triggerClassName={button} menuClassName={menu}
       trigger={<><ArrowRightLeft size={16} aria-hidden />{t("crmInbox.bulk.status")}</>}>
-      {crmBulkStatuses.map(({ key, manualStatus, Icon, iconClass }) => <ActionMenuItem key={key} icon={<Icon size={16} className={iconClass} />}
+      {crmBulkStatuses.filter(({ key }) => columns.some((column) => column.key === key)).map(({ key, manualStatus, Icon, iconClass }) => <ActionMenuItem key={key} icon={<Icon size={16} className={iconClass} />}
         disabled={disabled} onClick={() => void apply(bulkStatus(manualStatus))}>{t(`crmClients.status.${key}`)}</ActionMenuItem>)}
     </ActionMenu>}
     <ActionMenu label={t("crmInbox.bulk.tag")} triggerClassName={button} menuClassName={menu}
       trigger={<><Tag size={16} aria-hidden />{t("crmInbox.bulk.tag")}</>}>
       {tags.length ? tags.map((tag) => <ActionMenuItem key={tag.id} icon={<CrmTagIcon tag={tag} />}
-        disabled={disabled} onClick={() => void apply(bulkAddTag(tag.id))}>{crmTagDisplayName(tag)}</ActionMenuItem>)
+        disabled={disabled} onClick={() => void apply(bulkAddTag(tag.id))}>{crmTagDisplayName(tag, tx)}</ActionMenuItem>)
         : <p className="px-2.5 py-2 text-sm text-neutral-400">{t("crmClients.tags.empty")}</p>}
     </ActionMenu>
     <button type="button" className={button} disabled={disabled} onClick={() => void apply(bulkArchive(!archived))}>

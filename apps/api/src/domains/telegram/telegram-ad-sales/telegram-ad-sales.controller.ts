@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -11,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import type { TelegramAdSaleCheckoutAttempt } from '@telegram-system/shared';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
@@ -78,10 +80,7 @@ export class TelegramAdSalesController {
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateTelegramAdSaleCheckoutDto,
   ) {
-    await this.access.requireCreate(
-      user.sub,
-      !dto.financeSkipped && dto.dealKind !== 'LEADS',
-    );
+    await this.access.requireCheckout(user.sub, dto);
     return this.checkoutService.create(user.sub, dto);
   }
 
@@ -91,16 +90,35 @@ export class TelegramAdSalesController {
     @Body() dto: CreateTelegramAdSaleCheckoutDto,
     @Res() res: Response,
   ) {
-    await this.access.requireCreate(
-      user.sub,
-      !dto.financeSkipped && dto.dealKind !== 'LEADS',
-    );
+    await this.access.requireCheckout(user.sub, dto);
     return this.streamResponse.stream(res, {
       eventPrefix: 'telegram_ad_sales.checkout_workflow',
-      persistLifecycleLogs: false,
+      persistLifecycleLogs: 'failures',
       action: (onProgress) =>
         this.checkoutService.createWorkflow(user.sub, dto, onProgress),
     });
+  }
+
+  /** Whether a checkout whose answer never reached the browser was recorded:
+   * the browser asks by the key it sent, instead of guessing. */
+  @Get('checkout-attempts/:key')
+  async checkoutAttempt(
+    @CurrentUser() user: JwtUser,
+    @Param('key') key: string,
+  ): Promise<TelegramAdSaleCheckoutAttempt> {
+    const workspaceId = await this.access.requireCreate(user.sub);
+    if (!/^[\w-]{8,128}$/.test(key))
+      throw new BadRequestException('Invalid checkout key');
+    const found = await this.checkoutService.findAttempt(workspaceId, key);
+    if (!found) return { recorded: false, saleId: null };
+    const { saleId, createdByUserId, placements } = found;
+    const visible = await this.access.canView(user.sub, saleId);
+    return {
+      recorded: true,
+      saleId: visible ? saleId : null,
+      // The browser finishes posts by these: only the author, while they may view the deal.
+      ...(visible && createdByUserId === user.sub ? { placements } : {}),
+    };
   }
 
   @Get(':id')
@@ -142,6 +160,11 @@ export class TelegramAdSalesController {
     @Body() dto: UpdateTelegramAdSaleDto,
   ) {
     await this.access.requireSale(user.sub, id, 'edit');
+    await this.access.requireExpectedAccount(
+      user.sub,
+      dto.expectedAccountId,
+      id,
+    );
     return this.service.updateSale(user.sub, id, dto) as unknown;
   }
 
@@ -157,6 +180,11 @@ export class TelegramAdSalesController {
       saleId,
       'edit',
       dto.payments.length > 0,
+    );
+    await this.access.requireExpectedAccount(
+      user.sub,
+      dto.sale?.expectedAccountId,
+      saleId,
     );
     return this.streamResponse.stream(res, {
       eventPrefix: 'telegram_ad_sales.edit_workflow',

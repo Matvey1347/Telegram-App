@@ -6,7 +6,6 @@ import { Amount } from "@/components/ui/v2/amount";
 import type { DashboardSummary } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { channelRecovery, shownOperatingResult } from "../dashboard-cash-difference";
-import { AnalyticsInvestors } from "./analytics-investors";
 import styles from "./analytics-v2.module.css";
 
 const exact = (money: DisplayMoney) => <Amount money={money} />;
@@ -90,7 +89,7 @@ function SplitCard({ title, parts }: { title: string; parts: { label: string; mo
   );
 }
 
-export function AnalyticsSplits({ mix, currency }: { mix: NonNullable<DashboardHeadlineMoney["financeMix"]>; currency: string }) {
+export function AnalyticsSplits({ mix }: { mix: NonNullable<DashboardHeadlineMoney["financeMix"]> }) {
   const ru = useOptionalI18n()?.locale === "ru";
   return <>
     <SplitCard title={ru ? "Все расходы" : "All spending"} parts={[
@@ -101,6 +100,5 @@ export function AnalyticsSplits({ mix, currency }: { mix: NonNullable<DashboardH
       { label: ru ? "Инвестиции" : "Investments", money: mix.investments },
       { label: ru ? "Реинвестиции" : "Reinvestments", money: mix.reinvestments },
     ]} />
-    <AnalyticsInvestors currency={currency} />
   </>;
 }

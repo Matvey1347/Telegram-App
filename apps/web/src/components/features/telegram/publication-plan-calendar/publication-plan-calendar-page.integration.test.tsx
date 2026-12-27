@@ -157,10 +157,10 @@ describe("PublicationPlanCalendarPage slot events", () => {
       </QueryClientProvider>,
     );
     try {
-      expect(await screen.findByText("738 UAH")).toBeVisible();
+      expect(await screen.findByText("738грн")).toBeVisible();
       fireEvent.click(screen.getByRole("button", { name: "Display USD" }));
       expect(await screen.findByText("18 USD")).toBeVisible();
-      expect(screen.queryByText("738 UAH")).not.toBeInTheDocument();
+      expect(screen.queryByText("738грн")).not.toBeInTheDocument();
       expect([...new Set(calendarMock.mock.calls.map(([, params]) => params.displayCurrency))]).toEqual(["UAH", "USD"]);
     } finally {
       unmount();
@@ -271,7 +271,7 @@ describe("PublicationPlanCalendarPage slot events", () => {
     const tiles = await screen.findAllByRole("button", { name: /@Dimaa0022/ });
     expect(tiles).toHaveLength(1);
     expect(within(tiles[0]).getByText("7 кан.")).toBeTruthy();
-    expect(within(tiles[0]).getByText("126 UAH")).toBeTruthy();
+    expect(within(tiles[0]).getByText("126грн")).toBeTruthy();
     fireEvent.click(tiles[0]);
     expect(await screen.findByText("Publications in this slot")).toBeTruthy();
     expect(screen.getByText(/16[.,]89/)).toBeTruthy();

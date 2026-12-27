@@ -199,6 +199,7 @@ const messages = {
   "telegram.posts.import.emptyCalendarState":
     "There are no calendar operations in this tab.",
   "telegram.posts.import.invalidFile": "Invalid file",
+  "telegram.posts.aiPosting.requestedCount": "Number of posts",
   "telegram.posts.aiPostingAutopilot.tab": "Autopilot",
   "telegram.posts.aiPostingAutopilot.description": "Autopilot keeps a reserve of reviewed drafts with images and fills content slots. When the next 10 days have gaps, it schedules up to 20 days ahead.",
   "telegram.posts.aiPostingAutopilot.stockOnlyDescription": "Autopilot fills open slots with compatible ready drafts. Background generation is paused.",

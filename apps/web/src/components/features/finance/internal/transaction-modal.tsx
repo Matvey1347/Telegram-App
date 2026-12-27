@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useEffect, useId, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -141,6 +142,7 @@ function transactionDefaults(
         description: initial.description ?? "",
         date: formatLocalDate(new Date(initial.date)),
         iconId: initial.iconId ?? null,
+        ...draft,
       }
     : {
         accountId: "",
@@ -180,7 +182,7 @@ export function useTransactionForm({ open, initial, initialType, draft, accounts
     reset,
     watch,
     setValue,
-    getValues,
+    getValues, control,
     formState: { errors },
   } = useForm<InternalTransactionValues>({
     defaultValues: transactionDefaults(initial, categories, initialType, draft),
@@ -275,7 +277,7 @@ export function useTransactionForm({ open, initial, initialType, draft, accounts
   }, [availableCategories, categories, getValues, setValue]);
 
   return {
-    formId, register, handleSubmit, watch, setValue, getValues, errors, type, accountId, categoryId, memberId,
+    formId, register, handleSubmit, watch, setValue, getValues, control, errors, type, accountId, categoryId, memberId,
     telegramChannelId, availableCategories, isInvestment, requiresMember, ownChannels,
     isChannelAdvertisingRevenue, requiresTelegramChannel, showsTelegramChannel,
   };
@@ -389,7 +391,7 @@ export function InternalTransactionModal(props: TransactionModalProps) {
                     value={account.id}
                     {...entityOptionIcon(account)}
                   >
-                    {accountDisplayName(account)} ({account.currency})
+                    {accountDisplayName(account)} ({currencyLabel(account.currency)})
                   </option>
                 ))}
               </Select>

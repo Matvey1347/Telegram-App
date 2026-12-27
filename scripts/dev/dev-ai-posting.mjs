@@ -7,9 +7,14 @@ import {
   ENV_FILE_CANDIDATES,
   OWNER_DATABASE,
   aiPostingEnvironment,
+  apiBuildStatusFile,
+  assertLocalMachine,
   cleanBaseEnvironment,
   isolatedDatabaseUrl,
+  localDevBotProblem,
+  localReadonlyMtprotoEnvironment,
   localSystemBotEnvironment,
+  shownSystemBotEnvironment,
   localTestBucketEnvironment,
   persistedLocalSecrets,
   readEnvFile,
@@ -85,6 +90,7 @@ async function main() {
     await stopRegisteredDevLaunchers([ports.api, ports.web]);
     return;
   }
+  assertLocalMachine();
   const envFile = process.env.NEXELOQ_LOCAL_ENV_FILE || ".env";
   const envFileContents = readEnvFile(envFile);
   const sourceDatabaseUrl = envFileContents.DATABASE_URL || process.env.DATABASE_URL;
@@ -107,9 +113,14 @@ async function main() {
     // Blank anything the API's, Prisma's or Next's own env-file lookup would load.
     envFileContents: { ...allEnvFileContents(envFile) },
     testBucket: localTestBucketEnvironment({ ...envFileContents, ...process.env }),
-    systemBot: localSystemBotEnvironment(envFileContents),
+    systemBot: localSystemBotEnvironment(envFileContents, process.env),
+    mtproto: localReadonlyMtprotoEnvironment(envFileContents),
+    shownSystemBot: shownSystemBotEnvironment(envFileContents),
     secrets: persistedLocalSecrets(),
   });
+
+  const botProblem = localDevBotProblem(envFileContents);
+  if (botProblem) console.log(`[ai-posting] dev bot: off (${botProblem})`);
 
   const hasProduction = Boolean(envFileContents.DATABASE_URL_PRODUCTION);
   const databaseExists = psqlValue(dbUser, "postgres", `SELECT 1 FROM pg_database WHERE datname = '${databaseName}'`) === "1";
@@ -127,7 +138,8 @@ async function main() {
   registerDevLauncher([ports.api, ports.web], process.cwd(), { database: databaseName });
   const apiUrl = `http://127.0.0.1:${ports.api}/api`;
   const startApi = async () => {
-    apiChild = start("API", ["--filter", "api", "dev"], env.api);
+    const status = process.env.NEXELOQ_LOCAL_PREVIEW === "1" ? { API_DEV_STATUS_FILE: apiBuildStatusFile() } : {};
+    apiChild = start("API", ["--filter", "api", "dev"], { ...env.api, ...status });
     await waitForHttpReady(`${apiUrl}/health`);
   };
   await startApi();

@@ -107,8 +107,8 @@ export async function createPayment(
     dto.currency,
   );
 
-  const payment = await operations.prisma
-    .$transaction(
+  const write = () =>
+    operations.prisma.$transaction(
       async (tx) => {
         await verifyPaymentAccount(tx, workspaceId, account.id, dto.currency);
         const currentSale = await tx.telegramAdSale.findFirst({
@@ -159,17 +159,25 @@ export async function createPayment(
         return receipt;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    )
-    .catch(async (error) => {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        ['P2002', 'P2034'].includes(error.code)
-      ) {
-        const replay = await findIdempotent();
-        if (replay) return replay;
-      }
-      rethrowPaymentWriteConflict(error);
-    });
+    );
+  const recover = async (
+    error: unknown,
+    retry = 0,
+  ): ReturnType<typeof write> => {
+    const code =
+      error instanceof Prisma.PrismaClientKnownRequestError ? error.code : '';
+    // A retry can also find the competing receipt as money already allocated.
+    if (retry || ['P2002', 'P2034'].includes(code)) {
+      const replay = await findIdempotent();
+      if (replay) return replay;
+    }
+    // PostgreSQL may cancel this write before the competing one commits, so there is
+    // nothing to replay yet. It left no trace, and the key admits only one receipt.
+    if (key && code === 'P2034' && retry < 2)
+      return write().catch((next) => recover(next, retry + 1));
+    return rethrowPaymentWriteConflict(error);
+  };
+  const payment = await write().catch((error) => recover(error));
   return operations.mapPayment(payment);
 }
 
@@ -186,6 +194,14 @@ export async function recordReceipt(
   const { allocations } = dto;
   const key = dto.idempotencyKey?.trim() || null;
   const paidAt = new Date(dto.paidAt);
+  // A checkout is recognised on a repeat by its key: a later payment under it would change what the repeat finds.
+  if (
+    key &&
+    (await tx.telegramAdSale.count({
+      where: { workspaceId, idempotencyKey: key },
+    }))
+  )
+    throw new ConflictException('This idempotency key belongs to a sale');
   await lockAccountCurrency(tx, [
     { id: dto.accountId, currency: dto.currency },
   ]);

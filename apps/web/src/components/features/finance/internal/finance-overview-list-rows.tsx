@@ -8,6 +8,7 @@ import { AccountPreview } from "./finance-format";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { transactionAvatar } from "./transaction-avatar";
+import { categoryName, operationTitle } from "./v2/names";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { LinkedAdSaleDateSummary, linkedAdSaleEditable } from "./linked-ad-sale-transaction";
 
@@ -26,8 +27,9 @@ export function FinanceTransactionRow({
   timezone?: string;
 }) {
   const i18n = useOptionalI18n();
-  const category = transaction.categoryRef?.name || transaction.category;
-  const title = transaction.description || transaction.categoryRef?.name || (i18n?.t("common.financeRow.transaction") ?? "Transaction");
+  const category = i18n && transaction.categoryRef ? categoryName(transaction.categoryRef, i18n.t) : transaction.categoryRef?.name || transaction.category;
+  // Only a server-written description is translated; a deal's own name or a typed text stays as it was.
+  const title = (i18n && transaction.systemDescription ? operationTitle(transaction, i18n.t) : transaction.description) || (transaction.categoryRef && category) || (i18n?.t("common.financeRow.transaction") ?? "Transaction");
   const linkedPayment = transaction.adSalePayment;
   const canEditLinked = linkedPayment && linkedAdSaleEditable(linkedPayment);
   const signed = (amount: number | string) => String(transaction.type === "expense" ? -Number(amount) : amount);

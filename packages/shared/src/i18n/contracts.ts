@@ -150,6 +150,8 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "CROSS_PROMOTION_PLAN_NOT_FOUND",
   "CROSS_PROMOTION_PLAN_HELD",
   "CROSS_PROMOTION_REMOVAL_UNCONFIRMED",
+  "CROSS_PROMOTION_PENDING_CLOSED",
+  "CROSS_PROMOTION_PENDING_NOT_FOUND",
   "CROSS_PROMOTION_PLAN_CANCELLED",
   "CROSS_PROMOTION_PLAN_CHANGED",
   "CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE",
@@ -245,6 +247,10 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
     "telegramPosts.errors.crossPromotionPlanHeld",
   CROSS_PROMOTION_REMOVAL_UNCONFIRMED:
     "telegramPosts.errors.crossPromotionRemovalUnconfirmed",
+  CROSS_PROMOTION_PENDING_CLOSED:
+    "telegramPosts.errors.crossPromotionPendingClosed",
+  CROSS_PROMOTION_PENDING_NOT_FOUND:
+    "telegramPosts.errors.crossPromotionPendingNotFound",
   CROSS_PROMOTION_PLAN_CANCELLED:
     "telegramPosts.errors.crossPromotionPlanCancelled",
   CROSS_PROMOTION_PLAN_CHANGED:

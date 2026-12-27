@@ -123,7 +123,7 @@ describe("promo library in Russian", () => {
     ru(<PromoLibraryTabs value="active" onChange={vi.fn()} />);
     expect(
       screen.getAllByRole("tab").map((tab) => tab.textContent),
-    ).toEqual(["Активные", "Клиенты", "Архив"]);
+    ).toEqual(["Активные", "Клиенты", "Заливы", "Архив"]);
     ru(
       <PromosSection
         promos={[]}

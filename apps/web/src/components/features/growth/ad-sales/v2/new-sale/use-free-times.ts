@@ -100,7 +100,11 @@ export function useFreeTimes({ channelIds, dates, timezone, enabled }:
     if (!answers) return undefined;
     requests.forEach(({ queryKey }, index) => client.setQueryData(queryKey, answers[index]));
     const fresh = slotsByDay(answers, timezone);
-    return open.every(({ date, time }) => freeTimes(fresh, date, ids).includes(time));
+    const freeOn = (days: string[]) => {
+      const [first = [], ...rest] = days.map(date => freeTimes(fresh, date, ids));
+      return first.filter(time => rest.every(times => times.includes(time)));
+    };
+    return { available: open.every(({ date, time }) => freeOn([date]).includes(time)), freeOn };
   };
   /** Why a time cannot be free in this channel, as far as its schedule tells. */
   const problemAt = (channelId: string, date: string, time: string) =>

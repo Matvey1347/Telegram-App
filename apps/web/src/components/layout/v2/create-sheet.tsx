@@ -35,7 +35,7 @@ export function SlideSheet({ id, open, heading, caption, onClose, children }: {
  * page is a button and leaves the address alone; `slot` is the free place it fills in.
  */
 export function CreateSheet({ open, actions, onClose, id = "v2-create", title, caption, slot = null }: {
-  open: boolean; actions: readonly CreateAction[]; onClose: () => void; id?: string; title?: string; caption?: string; slot?: CreateSlot | null;
+  open: boolean; actions: readonly (CreateAction & { onPick?: () => void })[]; onClose: () => void; id?: string; title?: string; caption?: string; slot?: CreateSlot | null;
 }) {
   const { t } = useI18n();
   const openWindow = useCreateWindow();
@@ -46,12 +46,14 @@ export function CreateSheet({ open, actions, onClose, id = "v2-create", title, c
   }, [open]);
   return (
     <SlideSheet id={id} open={open} onClose={onClose} heading={title ?? t("navigation.create")} caption={caption}>
-      {actions.map(({ kind, label, Icon, tone, href }) => {
+      {actions.map(({ kind, label, Icon, tone, href, onPick }) => {
         const row = <>
           <span className={styles.icon} data-tone={tone}><Icon size={20} strokeWidth={1.8} aria-hidden="true" /></span>
           <span>{t(label)}</span>
           <ChevronRight size={16} aria-hidden="true" className={styles.chevron} />
         </>;
+        // A row with `onPick` opens its window right here, without leaving the page.
+        if (onPick) return <button key={kind} type="button" className={styles.row} onClick={onPick}>{row}</button>;
         return openWindow && IN_PLACE_KINDS.includes(kind)
           ? <button key={kind} type="button" className={styles.row} onClick={() => { onClose(); openWindow(kind, slot, opener.current); }}>{row}</button>
           : <Link key={kind} href={href} prefetch={false} className={styles.row} onClick={onClose}>{row}</Link>;

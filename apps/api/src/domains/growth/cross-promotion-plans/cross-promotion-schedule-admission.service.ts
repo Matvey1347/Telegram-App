@@ -18,7 +18,14 @@ import {
   storedPublications,
 } from './cross-promotion-publication-update';
 import { crossPromotionScheduleSteps } from './cross-promotion-schedule-job';
-import type { CreateCrossPromotionPlanDto } from './dto';
+import {
+  pendingPlacementRows,
+  validatePendingPlacements,
+} from './cross-promotion-pending-placement';
+import type {
+  CreateCrossPromotionPlanDto,
+  ScheduleCrossPromotionPlanDto,
+} from './dto';
 
 const KIND = 'cross_promotion.schedule';
 const RESCHEDULE_KIND = 'cross_promotion.reschedule';
@@ -42,7 +49,7 @@ export class CrossPromotionScheduleAdmissionService {
   /** Saves a new plan and starts the job that creates its posts. */
   async createAndSchedule(
     userId: string,
-    dto: CreateCrossPromotionPlanDto,
+    dto: ScheduleCrossPromotionPlanDto,
     idempotencyKey: string | undefined,
   ): Promise<WorkspaceJobAdmission> {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
@@ -144,7 +151,7 @@ export class CrossPromotionScheduleAdmissionService {
   async reschedule(
     userId: string,
     id: string,
-    dto: CreateCrossPromotionPlanDto,
+    dto: ScheduleCrossPromotionPlanDto,
     idempotencyKey: string | undefined,
   ): Promise<WorkspaceJobAdmission> {
     return this.replace(RESCHEDULE_KIND, userId, id, dto, idempotencyKey);
@@ -238,7 +245,7 @@ export class CrossPromotionScheduleAdmissionService {
     kind: typeof RESCHEDULE_KIND | typeof PUBLISH_NOW_KIND,
     userId: string,
     id: string,
-    requested: CreateCrossPromotionPlanDto,
+    requested: ScheduleCrossPromotionPlanDto,
     idempotencyKey: string | undefined,
   ): Promise<WorkspaceJobAdmission> {
     const now = kind === PUBLISH_NOW_KIND;
@@ -269,6 +276,7 @@ export class CrossPromotionScheduleAdmissionService {
     try {
       await this.jobs.assertSubjectIdle(userId, subject);
       await this.plans.validateForScheduling(userId, dto);
+      await validatePendingPlacements(this.prisma, workspaceId, requested);
       return await this.jobs.admit({
         ...request,
         subject: { ...subject, title: dto.title },
@@ -282,6 +290,17 @@ export class CrossPromotionScheduleAdmissionService {
             dto,
             db as Prisma.TransactionClient,
           );
+          // Added to the open ones; the same form saved again adds nothing.
+          if (requested.pendingPlacements?.length)
+            await (
+              db as Prisma.TransactionClient
+            ).crossPromotionPendingPlacement.createMany({
+              data: pendingPlacementRows(
+                workspaceId,
+                requested.pendingPlacements,
+              ).map((row) => ({ ...row, planId: id })),
+              skipDuplicates: true,
+            });
         },
       });
     } catch (error) {

@@ -154,6 +154,7 @@ export function MultiSelect({
             return !current;
           });
         }}
+        data-field
         className="flex min-h-9 w-full min-w-0 max-w-full items-center justify-between overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1 text-left text-sm text-white outline-none ring-blue-500 focus:ring disabled:opacity-50"
       >
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 overflow-hidden">

@@ -62,6 +62,9 @@ export class PromosController {
     await this.authorization.require(user.sub, 'advertising.editAny');
     return this.service.setArchived(user.sub, id, archived);
   }
+  @Get('lead-types') leadTypes(@CurrentUser() user: JwtUser) {
+    return this.service.leadTypes(user.sub);
+  }
   @Get(':id') findOne(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.service.findOne(user.sub, id);
   }

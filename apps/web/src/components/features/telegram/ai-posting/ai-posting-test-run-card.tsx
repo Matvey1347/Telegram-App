@@ -138,7 +138,7 @@ export function AiPostingTestRunCard({
         ) : searchIncomplete ? (
           <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-amber-800 bg-amber-950 px-2.5 py-0.5 text-xs font-medium text-amber-300">
             <ImageOff size={14} aria-hidden="true" />
-            Медиа требует повторной подготовки
+            {v2 ? "Медиа не найдено" : "Медиа требует повторной подготовки"}
           </span>
         ) : (
           ["FAILED", "PARTIAL"].includes(run.status.toUpperCase()) ? (

@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { wantsNewTab } from "../managed-post-identity";
 
 import { Card, Input, Button, StatusPill } from "@/components/ui/primitives";
@@ -273,7 +274,7 @@ export function TelegramPostCalendarDay({ model }: { model: Model }) {
                     </div>
                     <div className="text-right text-xs text-neutral-300">
                       <p>
-                        {displayPrice} {displayCurrency}
+                        {moneyLabel(displayPrice, displayCurrency, locale)}
                       </p>
                       {placement ? (
                         <p className="mt-1 text-neutral-500">

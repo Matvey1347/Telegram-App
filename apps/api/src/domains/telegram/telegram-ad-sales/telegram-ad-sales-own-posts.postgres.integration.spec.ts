@@ -387,7 +387,7 @@ integration.each(['workspace', 'channel'])('Ad sale and a post of another %s (Po
         from: '2026-12-03T00:00:00.000Z',
         to: '2026-12-04T00:00:00.000Z',
       } as never,
-      false,
+      { sales: true, promotions: true },
     );
     expect(calendar.placements).toMatchObject([
       { id: placement.id, hasPost: false },

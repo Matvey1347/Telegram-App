@@ -2,7 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Send } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AgentProposal } from "@telegram-system/shared";
+import type {
+  AgentMessageView,
+  AgentPlanProposal,
+  AgentProposal,
+} from "@telegram-system/shared";
 import { Button } from "@/components/ui/primitives";
 import { Textarea } from "@/components/ui/text-fields";
 import { formatDateTime } from "@/lib/date-format";
@@ -13,6 +17,7 @@ import {
 } from "@/lib/features/operations/agents-api";
 import type { AgentAct } from "./agent-card";
 import { useAgentsText } from "./use-agents-text";
+import { useLeadPlan } from "./use-lead-plan";
 
 /** The lead agent only offers; the owner's click is what starts it. */
 const accept = ({ type, agentKey, subjectKey }: AgentProposal) =>
@@ -22,6 +27,10 @@ const accept = ({ type, agentKey, subjectKey }: AgentProposal) =>
         subjectKey: subjectKey ?? undefined,
         dryRun: type === "PREVIEW",
       });
+
+type Offer = NonNullable<AgentMessageView["proposal"]>;
+const aboutPlan = (offer: Offer): offer is AgentPlanProposal =>
+  offer.type.startsWith("PLAN_");
 
 export function AgentChat({
   workspaceId,
@@ -35,6 +44,7 @@ export function AgentChat({
   const { t, locale } = useAgentsText();
   const client = useQueryClient();
   const [text, setText] = useState("");
+  const plan = useLeadPlan(workspaceId);
   const list = useRef<HTMLDivElement>(null);
   const queryKey = agentKeys.messages(workspaceId);
   const query = useQuery({
@@ -55,7 +65,7 @@ export function AgentChat({
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [last, send.isPending]);
-  const proposalText = ({
+  const agentText = ({
     type,
     agentName,
     subjectKey,
@@ -66,6 +76,48 @@ export function AgentChat({
       : `${t(type === "RUN" ? "run" : "preview")}: ${agentName}, ${
           subjectKey ? subjectTitle : t("everywhere")
         }`;
+  const planText = (offer: AgentPlanProposal) =>
+    `${t(
+      offer.type === "PLAN_ADD"
+        ? "planAdd"
+        : offer.type === "PLAN_REJECT"
+          ? "planReject"
+          : offer.type === "PLAN_DONE"
+            ? "planDone"
+            : offer.starts
+              ? "planStart"
+              : "planAccept",
+    )}: ${offer.title}`;
+  /** After the click the plan itself shows the result, so the button goes away. */
+  const answered = (offer: Offer) => {
+    if (!aboutPlan(offer)) return false;
+    if (offer.type === "PLAN_ADD")
+      return plan.items.some(
+        ({ title, status }) =>
+          title === offer.title &&
+          (status === "PROPOSED" || status === "ACCEPTED"),
+      );
+    const status = plan.items.find(({ id }) => id === offer.itemId)?.status;
+    return !(
+      status === "PROPOSED" ||
+      (status === "ACCEPTED" && offer.type !== "PLAN_ACCEPT")
+    );
+  };
+  const take = (offer: Offer) => {
+    if (!aboutPlan(offer)) act(() => accept(offer));
+    else if (offer.type === "PLAN_ADD")
+      plan.add({ title: offer.title, reason: offer.reason });
+    else
+      plan.decide(
+        offer.itemId,
+        offer.type === "PLAN_ACCEPT"
+          ? "ACCEPT"
+          : offer.type === "PLAN_REJECT"
+            ? "REJECT"
+            : "DONE",
+        offer.starts,
+      );
+  };
   const submit = () => {
     if (text.trim() && !send.isPending) send.mutate(text.trim());
   };
@@ -108,17 +160,21 @@ export function AgentChat({
                 </ul>
               </details>
             ) : null}
-            {message.proposal && message.id === last ? (
+            {message.proposal &&
+            message.id === last &&
+            !answered(message.proposal) ? (
               <Button
                 variant="secondary"
-                disabled={busy || send.isPending}
+                disabled={busy || send.isPending || plan.isPending}
                 onClick={() => {
                   const { proposal } = message;
-                  if (proposal) act(() => accept(proposal));
+                  if (proposal) take(proposal);
                 }}
               >
                 <Check aria-hidden="true" />
-                {proposalText(message.proposal)}
+                {aboutPlan(message.proposal)
+                  ? planText(message.proposal)
+                  : agentText(message.proposal)}
               </Button>
             ) : null}
           </div>
@@ -162,6 +218,11 @@ export function AgentChat({
           {t("send")}
         </Button>
       </form>
+      {plan.isError ? (
+        <p role="alert" className="text-sm text-rose-300">
+          {t("planFailed")}
+        </p>
+      ) : null}
       {send.isError ? (
         <p role="alert" className="text-sm text-rose-300">
           {t("chatFailed")}

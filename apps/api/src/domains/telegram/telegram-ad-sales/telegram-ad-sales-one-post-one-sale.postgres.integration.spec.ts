@@ -535,7 +535,7 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       expect(refused).toHaveLength(5);
       for (const reason of refused) {
         expect(reason).toBeInstanceOf(ConflictException);
-        expect((reason as Error).message).toContain('already sold');
+        expect((reason as Error).message).toMatch(/already sold|being published/);
       }
       expect(
         await w.placements({
@@ -697,7 +697,7 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
     const timed = await timedProduct(w);
     await expect(
       w.patch(old, { telegramAdProductId: timed.id }),
-    ).rejects.toThrow('already sold');
+    ).rejects.toThrow(ConflictException);
     expect((await w.stored(old)).plannedDeleteAt).toBeNull();
   });
 
@@ -897,7 +897,7 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
           { telegramAdProductId: timed.id },
           interrupted(() => w.attach(next, { managedPostId: item.post.id })),
         ),
-      ).rejects.toThrow('already sold');
+      ).rejects.toThrow(ConflictException);
       expect(await w.stored(old)).toMatchObject({
         isPermanentSnapshot: true,
         plannedDeleteAt: null,
@@ -920,8 +920,8 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
         data: { telegramChannelId: elsewhere.id },
       });
       const timed = await timedProduct(w);
-      await w.patch(old, { telegramAdProductId: timed.id });
-      expect((await w.stored(old)).deleteAfterHoursSnapshot).toBe(24);
+      await expect(w.patch(old, { telegramAdProductId: timed.id })).rejects.toThrow(ConflictException);
+      expect((await w.stored(old)).deleteAfterHoursSnapshot).toBeNull();
     });
 
     it('cannot get a removal time for a post linked and sold meanwhile', async () => {

@@ -6,14 +6,19 @@ import {
 import { TelegramManagedPostStatus } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  NOT_SUPERSEDED_AD_SALES_PRODUCT,
+  RENAMED_AD_SALES_PRODUCT_NAMES,
+  currentAdSalesProductName,
+} from './telegram-ad-sales-format-aliases';
 
 export const TELEGRAM_AD_SALES_BOT_TARGET_LIMIT = 100;
 export const TELEGRAM_AD_SALES_BOT_EXISTING_POST_LIMIT = 20;
 
 export const TELEGRAM_AD_SALES_STANDARD_FORMATS = [
   '1/24',
-  '2/48',
-  '3/72',
+  '1/48',
+  '1/72',
   'No auto-delete',
 ] as const;
 
@@ -98,7 +103,13 @@ export class TelegramAdSalesBotTargetsService {
         workspaceId: targetChannels.workspaceId,
         telegramChannelId: { in: targetChannels.channelIds },
         isActive: true,
-        name: { in: [...TELEGRAM_AD_SALES_STANDARD_FORMATS] },
+        name: {
+          in: [
+            ...TELEGRAM_AD_SALES_STANDARD_FORMATS,
+            ...RENAMED_AD_SALES_PRODUCT_NAMES,
+          ],
+        },
+        ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
       },
       orderBy: [{ position: 'asc' }, { id: 'asc' }],
       take:
@@ -113,7 +124,9 @@ export class TelegramAdSalesBotTargetsService {
       },
     });
     const formats = TELEGRAM_AD_SALES_STANDARD_FORMATS.flatMap((name) => {
-      const matches = products.filter((product) => product.name === name);
+      const matches = products.filter(
+        (product) => currentAdSalesProductName(product.name) === name,
+      );
       if (
         targetChannels.channelIds.some(
           (channelId) =>

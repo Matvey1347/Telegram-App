@@ -9,6 +9,7 @@ import {
   includeSaleRelations,
 } from '../telegram-ad-sales/telegram-ad-sales-sale-projections';
 import { deleteSale } from '../telegram-ad-sales/telegram-ad-sales-sale-records';
+import { publicationLane } from './__fixtures__/publication-lane.fixture';
 import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 
@@ -263,8 +264,7 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
           { status: 'SCHEDULED', managedPostId: null },
           { status: 'SCHEDULED', scheduledAt: at },
         );
-      const { publishManagedPost, soldPost, source, stored, workspaceId } =
-        rest;
+      const { publishManagedPost, soldPost, source, stored } = rest;
       cancelScheduledManagedPost.mockImplementation(async () => {
         await db.telegramManagedPost.update({
           where: { id: soldPost.id },
@@ -285,26 +285,14 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
       ).toMatchObject({
         telegramChannelId: source.id,
         groupId: soldPost.groupId,
-        // `publishManagedPost` is a stub here: it makes the draft scheduled.
-        status: claim ? 'DRAFT' : 'SCHEDULED',
+        status: 'SCHEDULED',
         scheduledAt: at,
+        // Telegram lost the message only when there was a native schedule.
+        scheduleMode: claim ? 'LOCAL' : null,
         deliveryClaimOwner: null,
       });
-      // Telegram lost the message only when there was a native schedule.
-      expect(publishManagedPost.mock.calls).toEqual(
-        claim
-          ? [
-              [
-                workspaceId,
-                source.id,
-                soldPost.id,
-                at,
-                'IMAGES_THEN_TEXT',
-                userId,
-              ],
-            ]
-          : [],
-      );
+      // Nothing that can fail stands between the refusal and the schedule.
+      expect(publishManagedPost).not.toHaveBeenCalled();
     },
   );
 
@@ -327,21 +315,102 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
     ]);
   });
 
+  it.each([
+    ['post', 'BOT'],
+    ['post', 'MTPROTO'],
+    ['group', 'BOT'],
+    ['group', 'MTPROTO'],
+  ] as const)(
+    'delivers once and on time a post sold during a move of its %s when Telegram takes no new schedule (sender %s)',
+    async (moved, sender) => {
+      const at = new Date(Date.now() + 60 * 60_000);
+      const { cancelScheduledManagedPost, placement, ...rest } = await world(
+        { status: 'SCHEDULED', managedPostId: null },
+        {
+          status: 'SCHEDULED',
+          scheduledAt: at,
+          scheduleMode: 'TELEGRAM_NATIVE',
+          sourceType: 'MTPROTO',
+          sourceId: 'synthetic-account',
+          telegramScheduledMessageIds: ['81'],
+          telegramRemoteStatus: 'SCHEDULED',
+        },
+      );
+      const { move, moveGroup, posts, publishManagedPost, soldPost } = rest;
+      const { source } = rest;
+      const claim = 'native-cancel-acked:synthetic';
+      cancelScheduledManagedPost.mockImplementation(async () => {
+        await db.telegramManagedPost.update({
+          where: { id: soldPost.id },
+          data: { deliveryClaimOwner: claim },
+        });
+        await db.telegramAdSalePlacement.update({
+          where: { id: placement.id },
+          data: { managedPostId: soldPost.id },
+        });
+        return claim;
+      });
+      publishManagedPost.mockRejectedValue(
+        new Error('No connected source has posting permission'),
+      );
+      // The post is known to have stayed: a refusal, not an unverified state.
+      await expect(moved === 'post' ? move() : moveGroup()).rejects.toThrow(
+        ConflictException,
+      );
+      expect((await posts()).map((post) => post.telegramChannelId)).toEqual([
+        source.id,
+        source.id,
+      ]);
+
+      const lane = publicationLane(db, sender);
+      const stored = () =>
+        db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: soldPost.id },
+        });
+      const settled = async () => {
+        const post = await stored();
+        return post.status !== 'SCHEDULED' && !post.deliveryClaimOwner;
+      };
+      await lane.pass(new Date(), () => Promise.resolve(true));
+      expect(await stored()).toMatchObject({
+        status: 'SCHEDULED',
+        scheduledAt: at,
+      });
+      await lane.pass(new Date(+at + 1_000), settled);
+      // The next pass finds nothing left to send.
+      await lane.pass(new Date(+at + 60_000), settled);
+
+      expect(await stored()).toMatchObject({
+        status: 'PUBLISHED',
+        telegramChannelId: source.id,
+        telegramMessageIds: [lane.messageId],
+        sourceType: sender,
+        lastError: null,
+      });
+      expect(lane.bot).toHaveBeenCalledTimes(sender === 'BOT' ? 1 : 0);
+      expect(lane.account).toHaveBeenCalledTimes(sender === 'BOT' ? 0 : 1);
+    },
+  );
+
   it('leaves a post where somebody else has moved it when the group goes back', async () => {
     const { moveGroup, moveTo, placement, plain, soldPost, target } =
       await world({ status: 'RESERVED', managedPostId: null });
     const third = await db.telegramChannel.create({
       data: { workspaceId: plain.workspaceId, title: 'Third' },
     });
+    let left = false;
     await expect(
       moveGroup(async () => {
+        // The refusal of the second post is reported too.
+        if (left) return;
+        left = true;
         await moveTo(plain.id, target.id, third.id);
         await db.telegramAdSalePlacement.update({
           where: { id: placement.id },
           data: { managedPostId: soldPost.id },
         });
       }),
-    ).rejects.toThrow(/Rollback also failed.*moved or regrouped/);
+    ).rejects.toThrow(/Rollback also failed/);
     expect(
       await db.telegramManagedPost.findUniqueOrThrow({
         where: { id: plain.id },

@@ -16,15 +16,12 @@ import type {
   CrossPromotionPlanKind,
   TelegramChannelNetworkOption,
   TelegramAdProduct,
-  TelegramSystemBotPostDraft,
 } from "@telegram-system/shared";
 import {
   apiErrorMessage,
   telegramAdSalesApi,
   telegramSystemBotApi,
-  type Promo,
   type TelegramChannel,
-  type TelegramInviteLinkOption,
 } from "@/lib/api";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { renderSelectedPromoDraft } from "./promo-invite-template";
@@ -37,8 +34,8 @@ import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
-import { summarizeSaveReport } from "./cross-promotion-save-report";
-import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
+import { FORMATS_LOADING_FALLBACK, savePartialProblem, summarizeSaveReport } from "./cross-promotion-save-report";
+import { hasInlineButtons, postFingerprint, promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type { StepProblem } from "@/components/ui/v2/step-window";
@@ -47,25 +44,12 @@ import { importCrossPromotionPost } from "./cross-promotion-bot-flow-status";
 import type { PromotionKind } from "./cross-promotion-create-steps";
 import { promotionForm } from "./mutual-promotion/v2/promotion-form";
 import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
+import { editSourceMessage, editSourceProblem, type EditSource } from "./mutual-promotion/v2/edit-source-validation";
 import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
 const searchAdvertisers = (query: string) =>
   telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 });
-
-const postFingerprint = (post: TelegramSystemBotPostDraft | undefined) =>
-  JSON.stringify({
-    title: post?.title ?? "",
-    text: post?.text ?? "",
-    plainText: post?.plainText ?? "",
-    formattedHtml: post?.formattedHtml ?? "",
-    imageUrls: post?.imageUrls ?? [],
-    mediaItems: post?.mediaItems ?? [],
-    buttonRows: post?.buttonRows ?? [],
-  });
-
-const hasInlineButtons = (post: TelegramSystemBotPostDraft | undefined) =>
-  Boolean(post?.buttonRows?.some((row) => row.length));
 
 export function CrossPromotionPlanModal({
   open,
@@ -77,7 +61,7 @@ export function CrossPromotionPlanModal({
   initial,
   mode = "create",
   channels,
-  networks,
+  networks, networkOptionsState,
   loading,
   saving,
   onClose,
@@ -102,6 +86,7 @@ export function CrossPromotionPlanModal({
   mode?: CrossPromotionModalMode;
   channels: TelegramChannel[];
   networks: TelegramChannelNetworkOption[];
+  networkOptionsState?: "refreshing" | "unavailable";
   loading: boolean;
   saving: boolean;
   onClose: () => void;
@@ -136,7 +121,9 @@ export function CrossPromotionPlanModal({
 }) {
   const backgroundSession = useOptionalBackgroundModal();
   const background = initial && initial.status !== "DRAFT" ? null : backgroundSession;
+  const v2 = useIsV2();
   const state = useCrossPromotionDraftState({
+    publisherDefaults: v2 ? { loading, networks, channels, networkOptionsState } : undefined,
     open,
     initial,
     kind,
@@ -171,9 +158,7 @@ export function CrossPromotionPlanModal({
     draftValue,
     drafts,
   } = state;
-  const v2 = useIsV2();
-  // New promotions and saved drafts are step by step; a promotion that went to Telegram keeps the full editor.
-  const wizard = v2 && (!initial || canSaveCrossPromotionDraft(initial, mode));
+  const wizard = v2 && (!initial || mode === "edit" || canSaveCrossPromotionDraft(initial, mode));
   const wizardForm = promotionForm(state, kind);
   const [botFlowTarget, setBotFlowTarget] = useState("post");
   const [showValidationErrors, setShowValidationErrors] = useState(false);
@@ -192,11 +177,10 @@ export function CrossPromotionPlanModal({
         ? safeApiErrorMessage(cause, i18n.locale, i18n.t, apiErrorMessage(cause))
         : apiErrorMessage(cause)
       : cause.message;
-  const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(
-    null,
-  );
+  const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(null);
+  const [confirmationError, setConfirmationError] = useState("");
   const resolvedTargets = useRef(
-    new Map<string, { promo?: Promo; inviteLink?: TelegramInviteLinkOption }>(),
+    new Map<string, EditSource>(),
   );
   useEffect(() => {
     if (!open) return;
@@ -396,7 +380,7 @@ export function CrossPromotionPlanModal({
     replaceAndPublishNow = false,
     publicationId?: string,
     channelId?: string,
-  ): Promise<StepProblem | undefined> => {
+  ): Promise<StepProblem | false | undefined> => {
     const fail = (message: string) => { setError(message); return { message }; };
     const uniqueLinks = kind === "OWN_CHANNELS" && targets.some((target) =>
       publisherIds.some((id) => Boolean(target.publisherInviteLinks?.[id])));
@@ -421,13 +405,13 @@ export function CrossPromotionPlanModal({
       outboundMode !== (initial?.publicationPost.partnerPostSource ?? "PROMO")
     );
     if (unifiedEdit && !scheduleChanged && !changedIds.length && !outgoingChanged) {
-      await updateDetails();
-      return;
+      return updateDetails();
     }
+    const sourceProblem = v2 && initial && initial.status !== "DRAFT" && editSourceProblem(targets, resolvedTargets.current, outboundMode === "PROMO");
+    if (sourceProblem) return fail(editSourceMessage(sourceProblem, i18n?.locale === "ru"));
     if (unifiedEdit && !scheduleChanged && requiresRepublish && initial.status === "ACTIVE") {
-      if (changedIds.length === 1) setConfirmPublishNow(changedIds[0]);
-      else setError("Update posts requiring replacement one at a time.");
-      return;
+      if (changedIds.length === 1) { setConfirmPublishNow(changedIds[0]); return false; }
+      return fail("Update posts requiring replacement one at a time.");
     }
     const invalidFields = invalidCrossPromotionFields({
       form: draftValue,
@@ -442,8 +426,9 @@ export function CrossPromotionPlanModal({
       setValidationReveal((current) => ({ token: current.token + 1, fields: invalidFields }));
       return fail(`Fix the highlighted fields before saving: ${formatInvalidCrossPromotionFields(invalidFields)}.`);
     }
-    if (!publicationPost) return;
-    if (submittingScheduleRef.current) return;
+    if (placementChannelIds.length && (!productsQuery.isSuccess || productsQuery.isPlaceholderData)) return fail(i18n?.t("telegramPosts.errors.formatsLoading") ?? FORMATS_LOADING_FALLBACK);
+    if (!publicationPost) return fail("Could not load the post to save.");
+    if (submittingScheduleRef.current) return false;
     if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
       return fail("Switch back to the original workspace to submit this promotion.");
     }
@@ -452,7 +437,8 @@ export function CrossPromotionPlanModal({
     const workspaceId = background?.workspaceId || localStorage.getItem("selected-workspace-id") || undefined;
     setSubmittingSchedule(true);
     try {
-      const execute = async () => {
+      // Resolves true only when every channel was confirmed by Telegram.
+      const execute = async (): Promise<boolean> => {
       setShowValidationErrors(false);
       setError("");
       const advertiserId =
@@ -587,13 +573,19 @@ export function CrossPromotionPlanModal({
         // same save can be repeated for the rest.
         const report = summarizeSaveReport((saved as { saveReport?: CrossPromotionSaveReport } | undefined)?.saveReport);
         if (report.partial) {
-          problem = { message: `Telegram did not confirm ${report.failed} of ${report.total} channel changes.` };
-          return;
+          problem = fail(savePartialProblem(report, i18n?.t));
+          return false;
         }
       }
       drafts.clearCurrentDraft();
+      return true;
       };
-      if (background) await background.run({ title: effectiveTitle, type: "vp" }, async () => { await execute(); background.close(); });
+      // The window closes only after a full save; a partial one stays open with the entered data.
+      if (background) await background.run({ title: effectiveTitle, type: "vp" }, async () => {
+        const complete = await execute();
+        if (complete) background.close();
+        return complete;
+      });
       else await execute();
     } catch (cause) {
       problem = fail(
@@ -607,8 +599,8 @@ export function CrossPromotionPlanModal({
     }
     return problem;
   };
-  const updateDetails = async () => {
-    if (!onUpdateDetails || submittingScheduleRef.current) return;
+  const updateDetails = async (): Promise<StepProblem | undefined> => {
+    if (!onUpdateDetails || submittingScheduleRef.current) return { message: "Could not update details." };
     submittingScheduleRef.current = true;
     setSubmittingSchedule(true);
     try {
@@ -616,8 +608,9 @@ export function CrossPromotionPlanModal({
       const trackingChanged = kind === "DIRECT_MUTUAL" &&
         JSON.stringify(targets) !== JSON.stringify(initial?.targets ?? []);
       if (trackingChanged && !promoReady && targets.length) {
-        setError("Choose the promoted channel, promo and tracking invite link.");
-        return;
+        const message = "Choose the promoted channel, promo and tracking invite link.";
+        setError(message);
+        return { message };
       }
       const advertiserId =
         kind === "DIRECT_MUTUAL" && partnerContact.trim()
@@ -638,9 +631,9 @@ export function CrossPromotionPlanModal({
       });
       drafts.clearCurrentDraft();
     } catch (cause) {
-      setError(
-        cause instanceof Error ? failureText(cause) : "Could not update details.",
-      );
+      const message = cause instanceof Error ? failureText(cause) : "Could not update details.";
+      setError(message);
+      return { message };
     } finally {
       submittingScheduleRef.current = false;
       setSubmittingSchedule(false);
@@ -669,18 +662,20 @@ export function CrossPromotionPlanModal({
   };
   if (wizard) {
     if (!open || background?.visible === false) return null;
-    return (
+    return (<>
       <PromotionWizard
         form={wizardForm}
         plan={initial}
+        lockedDraft={Boolean(initial && initial.status === "DRAFT" && !canSaveCrossPromotionDraft(initial, mode))}
+        notice={confirmationError}
         drafts={drafts}
         meaningful={state.meaningful}
         timezone={timezone}
-        loading={loading || (!initial && !drafts.currentDraft)}
+        loading={loading || state.waitingForDefaultNetwork || (!initial && !drafts.currentDraft)}
         channels={ownChannels}
         networks={ownNetworks}
         products={productsByChannelId}
-        productsReady={!placementChannelIds.length || productsQuery.isSuccess}
+        productsReady={!placementChannelIds.length || (productsQuery.isSuccess && !productsQuery.isPlaceholderData)}
         bot={{
           connected: Boolean(botQuery.data?.connected),
           importStatus: (target) => target === botFlowTarget ? botFlow.importStatus : "idle",
@@ -694,11 +689,21 @@ export function CrossPromotionPlanModal({
         onClose={background ? background.close : onClose}
         onSaveDraft={saveDraft}
         onSchedule={(sources) => {
-          resolvedTargets.current = new Map(Object.entries(sources).map(([id, { promo, link }]) => [id, { promo, inviteLink: link }]));
+          setConfirmationError("");
+          resolvedTargets.current = new Map(Object.entries(sources).map(([id, source]) => [id, { ...source, inviteLink: source.link }]));
           return submit();
         }}
       />
-    );
+      <CrossPromotionPublishConfirmation open={Boolean(confirmPublishNow)} isDraft={initial?.status === "DRAFT"} saving={saving}
+        onClose={() => setConfirmPublishNow(null)} onConfirm={() => {
+          const publicationId = confirmPublishNow === "all" ? undefined : (confirmPublishNow ?? undefined);
+          setConfirmPublishNow(null);
+          void submit(true,publicationId).then(result=>{
+            if (result === false) return;
+            if (result) setConfirmationError(result.message); else onClose();
+          });
+        }}/>
+    </>);
   }
   return (
     <>

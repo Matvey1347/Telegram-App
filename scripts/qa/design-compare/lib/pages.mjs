@@ -9,7 +9,7 @@ const signedOut = ['/login', '/register', '/forgot-password', '/reset-password']
 
 const sections = [
   '/', '/analytics', '/finance', '/accounts', '/transactions', '/transfers', '/categories', '/currencies',
-  '/telegram-channels', '/telegram-channel-networks', '/publication-calendar', '/telegram-posts', '/ai-posting',
+  '/telegram-channels', '/telegram-channel-networks', '/publication-calendar', '/telegram-posts', '/telegram-posts/summary', '/ai-posting',
   '/telegram-bots', '/telegram-bots/global-config', '/telegram-user-accounts', '/system-bot/connect',
   '/ad-sales', '/ad-sales/inbox', '/ad-sales/leads', '/ad-campaigns', '/ad-campaigns/mutual-promotion', '/ad-sources', '/promos', '/advertising-channels',
   '/ai', '/ai/agents', '/ai/limits', '/ai/settings', '/ai/usage', '/scheduled-tasks', '/trash',

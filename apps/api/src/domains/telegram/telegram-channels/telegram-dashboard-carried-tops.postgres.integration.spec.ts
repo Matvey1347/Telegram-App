@@ -1,13 +1,14 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { slotsOutsideAdTops } from './telegram-ad-tops';
+import { readAdTopAt, readPostsUnderTops, slotsOutsideAdTops } from './telegram-ad-tops';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
 
-const from = new Date('2026-03-30T00:00:00.000Z');
+// Test both sides of now for a calendar starting two hours from now.
+const from = new Date(Date.now() + 2 * 3600000);
 const at = (hours: number) => new Date(+from + hours * 3600000);
 
 integration('ad tops carried into the calendar in PostgreSQL', () => {
@@ -20,7 +21,7 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
   });
   afterAll(async () => db?.$disconnect());
 
-  it('returns the latest running top per channel, wherever the start was recorded', async () => {
+  it('returns the latest running top of every deal in a channel, wherever the start was recorded', async () => {
     const workspace = await db.workspace.create({
       data: { name: 'Carried tops QA' },
     });
@@ -40,6 +41,13 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
       const sale = await db.telegramAdSale.create({
         data: { workspaceId, advertiserName: 'QA', settlementCurrency: 'UAH' },
       });
+      const other = await db.telegramAdSale.create({
+        data: {
+          workspaceId,
+          advertiserName: 'QA 2',
+          settlementCurrency: 'UAH',
+        },
+      });
       const channel = async () =>
         (
           await db.telegramChannel.create({
@@ -51,19 +59,26 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
         row: {
           scheduledHours: number;
           minutes: number;
-          status?: 'PUBLISHED' | 'CANCELLED';
+          status?: 'PUBLISHED' | 'CANCELLED' | 'SCHEDULED';
           publishedAt?: Date;
           deletedAt?: Date;
           managedPostId?: string;
           telegramPostId?: string;
+          saleId?: string;
         },
       ) => {
-        const { scheduledHours, minutes, status = 'PUBLISHED', ...rest } = row;
+        const {
+          scheduledHours,
+          minutes,
+          status = 'PUBLISHED',
+          saleId = sale.id,
+          ...rest
+        } = row;
         return db.telegramAdSalePlacement.create({
           data: {
             ...rest,
             workspaceId,
-            telegramAdSaleId: sale.id,
+            telegramAdSaleId: saleId,
             telegramChannelId,
             status,
             scheduledAt: at(scheduledHours),
@@ -113,8 +128,19 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
         telegramPostId: imported.id,
       });
       // A week-long promise, a shorter one beside it, and ones that do not count.
-      await ad(long, { scheduledHours: -100, minutes: 7 * 24 * 60 });
-      await ad(long, { scheduledHours: -1, minutes: 90 });
+      await ad(long, {
+        scheduledHours: -100,
+        publishedAt: at(-100),
+        minutes: 7 * 24 * 60,
+      });
+      await ad(long, { scheduledHours: -1, publishedAt: at(-1), minutes: 90 });
+      // Another deal's top ends earlier, and is still told.
+      await ad(long, {
+        scheduledHours: -2,
+        publishedAt: at(-2),
+        minutes: 240,
+        saleId: other.id,
+      });
       await ad(long, {
         scheduledHours: -1,
         minutes: 99999,
@@ -124,28 +150,53 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
       await ad(ended, {
         scheduledHours: -2,
         minutes: 600,
+        publishedAt: at(-2),
         deletedAt: at(-1),
       });
       await ad(ended, { scheduledHours: 1, minutes: 600 });
 
+      // Same promise, but only the future placement can still start on schedule.
+      const future = await channel();
+      await ad(future, {
+        scheduledHours: -1,
+        minutes: 240,
+        status: 'SCHEDULED',
+      });
+      await ad(ended, {
+        scheduledHours: -3,
+        minutes: 240,
+        status: 'SCHEDULED',
+      });
+
       const rows = await readCarriedTops(
         db as unknown as PrismaService,
         workspaceId,
-        [managed, native, long, ended],
+        [managed, native, long, ended, future],
         from,
       );
 
-      expect(
-        Object.fromEntries(rows.map((row) => [row.channelId, row.until])),
-      ).toEqual({
-        [managed]: at(0.75).toISOString(),
-        [native]: at(0.5).toISOString(),
-        [long]: at(68).toISOString(),
+      const top = (channelId: string, adSaleId: string, hours: number) => ({
+        channelId,
+        adSaleId,
+        until: at(hours).toISOString(),
       });
-      expect(rows).toHaveLength(3);
+      expect(rows).toHaveLength(5);
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          top(managed, sale.id, 0.75),
+          top(native, sale.id, 0.5),
+          top(long, sale.id, 68),
+          top(long, other.id, 2),
+          top(future, sale.id, 3),
+        ]),
+      );
 
       // The automatic choice of a slot reads the same tops, per channel.
-      const free = async (telegramChannelId: string, hours: number[], ws = workspaceId) =>
+      const free = async (
+        telegramChannelId: string,
+        hours: number[],
+        ws = workspaceId,
+      ) =>
         (
           await slotsOutsideAdTops(
             db as unknown as PrismaService,
@@ -154,13 +205,98 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
           )
         ).map(({ hour }) => hour);
       // Recorded on the linked post at -0.25 for an hour; the end is exclusive.
-      expect(await free(managed, [-0.5, -0.25, 0.5, 0.75])).toEqual([-0.5, 0.75]);
+      expect(await free(managed, [-0.5, -0.25, 0.5, 0.75])).toEqual([
+        -0.5, 0.75,
+      ]);
       // Another channel's ad and another workspace do not count.
       expect(await free(native, [0.5, 1.5])).toEqual([0.5, 1.5]);
       expect(await free(managed, [0.5], 'other')).toEqual([0.5]);
       // The cancelled ad promised 99999 minutes, the deleted one ended at -1.
       expect(await free(long, [67, 68])).toEqual([68]);
-      expect(await free(ended, [-1.5, -1, 0.9, 1, 10.9, 11])).toEqual([-1, 0.9, 11]);
+      expect(await free(ended, [-1.5, -1, 0.9, 1, 10.9, 11])).toEqual([11]);
+
+      // The manual warning sees a week-long promise days after the ad went out.
+      const topAt = async (telegramChannelId: string, hours: number) =>
+        (
+          await readAdTopAt(
+            db as unknown as PrismaService,
+            { workspaceId, telegramChannelId },
+            at(hours),
+          )
+        ).startedAt;
+      expect(await topAt(long, 40)).toBe(at(-100).toISOString());
+      expect(await topAt(long, 0)).toBe(at(-1).toISOString());
+      expect(await topAt(long, 68)).toBeNull();
+      // The start itself does not push the ad down.
+      expect(await topAt(long, -100)).toBeNull();
+      expect(await topAt(native, 0.5)).toBeNull();
+
+      // Selling an ad at a time whose hours on top already hold an ordinary post.
+      const busy = await channel();
+      await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: busy,
+          title: 'Ordinary',
+          assignedMemberId: member.id,
+          status: 'SCHEDULED',
+          scheduledAt: at(2),
+        },
+      });
+      const under = async (...ads: [number, number][]) =>
+        (
+          await readPostsUnderTops(
+            db as unknown as PrismaService,
+            workspaceId,
+            ads.map(([hours, minutes]) => ({
+              channelId: busy,
+              at: at(hours).toISOString(),
+              minutes,
+            })),
+          )
+        ).map(({ at: ad, postAt }) => [ad, postAt]);
+      // Each ad of one sale is judged by its own hours; the end is exclusive.
+      expect(await under([1, 60], [1.5, 60], [2, 60], [2.5, 60])).toEqual([
+        [at(1.5).toISOString(), at(2).toISOString()],
+        [at(2).toISOString(), at(2).toISOString()],
+      ]);
+      // A post sent to several channels at once is an ordinary post here.
+      const shared = await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: busy,
+          title: 'Batch',
+          assignedMemberId: member.id,
+          status: 'SCHEDULED',
+          scheduledAt: at(5),
+        },
+      });
+      const batch = await db.telegramPostBatch.create({
+        data: { workspaceId, createdByMemberId: member.id, title: 'QA' },
+      });
+      const batchPost = await db.telegramPostBatchPost.create({
+        data: { workspaceId, batchId: batch.id, position: 0, title: 'QA' },
+      });
+      await db.telegramPostBatchDelivery.create({
+        data: {
+          workspaceId,
+          batchId: batch.id,
+          batchPostId: batchPost.id,
+          telegramChannelId: busy,
+          managedPostId: shared.id,
+          action: 'SCHEDULE',
+          scheduledAt: at(5),
+        },
+      });
+      expect(await under([4.5, 60])).toHaveLength(1);
+      await db.telegramPostBatch.delete({ where: { id: batch.id } });
+      // A promise longer than a month counts too.
+      expect(await under([-1000, 100_000])).toHaveLength(1);
+      expect(
+        await readPostsUnderTops(db as unknown as PrismaService, 'other', [
+          { channelId: busy, at: at(1.5).toISOString(), minutes: 60 },
+        ]),
+      ).toEqual([]);
     } finally {
       await db.telegramAdSalePlacement.deleteMany({ where: { workspaceId } });
       await db.telegramManagedPost.deleteMany({ where: { workspaceId } });

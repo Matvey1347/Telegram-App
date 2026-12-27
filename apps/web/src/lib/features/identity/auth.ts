@@ -40,6 +40,25 @@ export function consumeAuthReturnTo(fallback?: string | null): string {
   return fallbackPath ?? normalizeAuthReturnTo(value) ?? '/';
 }
 
+let leavingForLogin = false;
+
+/** The login page is already loading in full: a router redirect now would show the form and then reload it. */
+export const isLeavingForLogin = () => leavingForLogin;
+
+export const LOGIN_LOAD_RETRY_MS = 5000;
+
+/** Ends the local session and opens `loginPath` with a full load, once however many requests answered 401. */
+export function leaveForLogin(loginPath: string): void {
+  const first = !leavingForLogin;
+  leavingForLogin = true; // before markSession: its listeners redirect too
+  markSession('signed-out');
+  if (!first) return;
+  const load = () => { window.location.href = loginPath; };
+  load();
+  // Still here: the member pressed Stop or came back to this page. A new full load replaces one that is only slow.
+  window.setTimeout(load, LOGIN_LOAD_RETRY_MS);
+}
+
 export function getAuthRedirectPath(path?: string): string {
   const nextPath =
     normalizeAuthReturnTo(
@@ -83,8 +102,6 @@ async function revokeServerSession(): Promise<void> {
 
 export async function logout({ redirect = true }: { redirect?: boolean } = {}): Promise<void> {
   await revokeServerSession();
-  markSession('signed-out');
-  if (redirect && typeof window !== 'undefined') {
-    window.location.href = keepDesign('/login');
-  }
+  if (redirect && typeof window !== 'undefined') leaveForLogin(keepDesign('/login'));
+  else markSession('signed-out');
 }

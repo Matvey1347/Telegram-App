@@ -1,4 +1,5 @@
 import { TELEGRAM_DIALOG_SCAN_LIMIT } from './telegram-dialog-scan-limit';
+import { SHARED_INVITE_READ_WAIT_MS, withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import type { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
 import {
   BadRequestException,
@@ -576,20 +577,13 @@ export class TelegramMtprotoChannelResolution {
     channel?: StoredTelegramChannelReference;
     inviteHash?: string;
     accessOnly?: boolean;
+    sharedInviteRead?: boolean;
   }) {
     const startedAt = this.context.now();
     this.context.logger.log(
       `Starting Telegram public channel lookup: ref=${maskTelegramReferenceForLog(params.channelRef || params.channel?.telegramChatId || params.channel?.username)} invite=${maskTelegramInviteHash(params.inviteHash)}`,
     );
-    const signal = AbortSignal.timeout(30_000);
-    const client = await this.context.withTimeout(
-      this.context.createClient(params, signal),
-      30_000,
-      'Telegram channel connection',
-    );
-    const abortRead = () => void this.context.closeClient(client);
-    signal.addEventListener('abort', abortRead, { once: true });
-    try {
+    const run = async (client: TelegramClient) => {
       if (params.inviteHash) {
         const resolved = await this.resolveInviteLinkInfo(
           client,
@@ -641,6 +635,23 @@ export class TelegramMtprotoChannelResolution {
         `Telegram public channel lookup finished in ${this.context.elapsed(startedAt)}: ref=${maskTelegramReferenceForLog(params.channelRef)} chatId=${described.telegramChatId || 'n/a'}`,
       );
       return described;
+    };
+    if (params.sharedInviteRead) {
+      return withSharedTelegramReadDeadline({
+        key: params.session, timeoutMs: 30_000, waitMs: SHARED_INVITE_READ_WAIT_MS, label: 'Telegram channel lookup',
+        create: () => this.context.createClient(params),
+        close: (client) => this.context.closeClient(client),
+        run,
+      });
+    }
+    const signal = AbortSignal.timeout(30_000);
+    const client = await this.context.withTimeout(
+      this.context.createClient(params, signal), 30_000, 'Telegram channel connection',
+    );
+    const abortRead = () => void this.context.closeClient(client);
+    signal.addEventListener('abort', abortRead, { once: true });
+    try {
+      return await run(client);
     } finally {
       signal.removeEventListener('abort', abortRead);
       await this.context.closeClient(client);

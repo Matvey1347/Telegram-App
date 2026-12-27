@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { PromoPicker } from "./promo-picker";
+import { isOwnPromo, PromoPicker } from "./promo-picker";
 
 const promos = [
   { id: "archived", title: "Archived creative", archivedAt: "2026-10-01" },
@@ -72,5 +72,18 @@ describe("PromoPicker", () => {
     );
     expect(screen.getByText("Archived creative")).toBeVisible();
     expect(screen.queryByText("Active")).toBeNull();
+  });
+
+  it("keeps «Заливы» creatives out of other campaigns unless one is already chosen", () => {
+    const all = [...promos, { id: "leads", title: "Dima's creative", isLeads: true }];
+    const picker = (value: string[]) => (
+      <PromoPicker multiple value={value} onChange={vi.fn()} promos={all} placeholder="Select promos" />
+    );
+    const { rerender } = render(picker([]));
+    fireEvent.click(screen.getByRole("button", { name: "Select promos" }));
+    expect(screen.queryByText("Dima's creative")).not.toBeInTheDocument();
+    expect(all.filter(isOwnPromo).map((promo) => promo.id)).toEqual(["archived", "active"]);
+    rerender(picker(["leads"]));
+    expect(screen.getAllByText("Dima's creative").length).toBeGreaterThan(0);
   });
 });

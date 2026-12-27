@@ -1,16 +1,20 @@
 "use client";
+import type { ReactNode } from "react";
 import { CirclePause, Play } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AgentsOverview } from "@telegram-system/shared";
+import type { AgentsOverview, AgentView } from "@telegram-system/shared";
 import { Button } from "@/components/ui/primitives";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { QueryContentState } from "@/components/ui/query-content-state";
 import { agentKeys, agentsApi } from "@/lib/features/operations/agents-api";
 import { AgentCard } from "./agent-card";
+import { AutopilotRow } from "./autopilot-row";
 import { useAgentsText } from "./use-agents-text";
 
-/** All agents of the workspace: state, switches, reports and changes. */
+/** Everything that works by itself: agents first, then channels with the autopilot. */
 export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
   const { t } = useAgentsText();
+  const v2 = useIsV2();
   const client = useQueryClient();
   const queryKey = agentKeys.overview(workspaceId);
   const query = useQuery({
@@ -34,7 +38,7 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
     <QueryContentState
       isLoading={query.isLoading}
       isError={query.isError}
-      isEmpty={!data?.agents.length}
+      isEmpty={!data?.agents.length && !(data?.canManage && (data.stopped || data.anyActive))}
       loadingText={t("loading")}
       errorText={t("loadError")}
       emptyText={t("none")}
@@ -53,7 +57,7 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
             <p className="text-sm text-neutral-300">
               {t(data.stopped ? "stoppedNote" : "workNote")}
             </p>
-            {data.canManage ? (
+            {data.canManage && (!v2 || data.stopped || (data.anyActive ?? data.agents.some((agent) => agent.enabled || agent.running))) ? (
               <Button
                 variant={data.stopped ? "primary" : "danger"}
                 disabled={action.isPending}
@@ -68,21 +72,57 @@ export function AgentsPanel({ workspaceId }: { workspaceId: string }) {
               </Button>
             ) : null}
           </div>
-          {data.agents.map((agent) => (
-            <AgentCard
-              key={agent.key}
-              workspaceId={workspaceId}
-              agent={agent}
-              stopped={data.stopped}
-              canManage={data.canManage}
-              busy={action.isPending}
-              refreshing={query.isFetching}
-              onRefresh={() => void query.refetch()}
-              act={act}
-            />
-          ))}
+          <List title={t("agentsTitle")}>
+            {leadFirst(data.agents).map((agent) => (
+              <AgentCard
+                key={agent.key}
+                workspaceId={workspaceId}
+                agent={agent}
+                stopped={data.stopped}
+                canManage={data.canManage}
+                busy={action.isPending}
+                refreshing={query.isFetching}
+                onRefresh={() =>
+                  void client.invalidateQueries({
+                    queryKey: agentKeys.all(workspaceId),
+                  })
+                }
+                act={act}
+              />
+            ))}
+          </List>
+          <List title={t("autopilots")}>
+            {data.autopilots?.length ? (
+              data.autopilots.map((autopilot) => (
+                <AutopilotRow key={autopilot.channelId} autopilot={autopilot} />
+              ))
+            ) : (
+              <li className="px-4 py-3 text-sm text-neutral-400">
+                {t("noAutopilots")}
+              </li>
+            )}
+          </List>
         </div>
       ) : null}
     </QueryContentState>
+  );
+}
+
+const leadFirst = (agents: AgentView[]) => [
+  ...agents.filter(({ key }) => key === "lead"),
+  ...agents.filter(({ key }) => key !== "lead"),
+];
+
+function List({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="text-sm font-semibold text-neutral-300">{title}</h2>
+      <ul
+        aria-label={title}
+        className="divide-y divide-neutral-800 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/60"
+      >
+        {children}
+      </ul>
+    </section>
   );
 }

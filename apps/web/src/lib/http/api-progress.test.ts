@@ -10,7 +10,7 @@ vi.mock("./api-client", () => ({
   beginApiRequest: () => "correlation-test",
 }));
 
-import { ApiStreamError, streamProgressAction } from "./api-progress";
+import { ApiStreamError, isAnsweredRefusal, streamProgressAction } from "./api-progress";
 
 function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -164,5 +164,31 @@ describe("streamProgressAction successful and mid-stream behaviour", () => {
 
     expect(error.message).toBe("Step failed midway.");
     expect(error.correlationId).toBe("stream-cid");
+    expect(isAnsweredRefusal(error)).toBe(true);
+    expect(isAnsweredRefusal(new ApiStreamError("Gateway unavailable", { status: 502 }))).toBe(false);
+    expect(isAnsweredRefusal(new TypeError("Failed to fetch"))).toBe(false);
+  });
+
+  it("preserves a refusal status in a stream error", async () => {
+    fetchApiStreamMock.mockResolvedValue(ndjsonResponse([{ type: "error", status: 400, code: "INVALID", message: "Invalid" }]));
+    const error = await runAction().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiStreamError);
+    expect((error as ApiStreamError).status).toBe(400);
+  });
+
+  it("reports progress before an error so a caller can preserve an uncertain result", async () => {
+    fetchApiStreamMock.mockResolvedValue(ndjsonResponse([
+      { type: "progress", item: { message: "Saved" }, current: 1, total: 2 },
+      { type: "error", status: 400, code: "INVALID", message: "Invalid", params: { field: "post" } },
+    ]));
+    const error = (await runAction().catch((caught: unknown) => caught)) as ApiStreamError;
+    expect(error.afterProgress).toBe(true);
+    expect(error.params).toEqual({ field: "post" });
+  });
+
+  it("retains the answered marker for a server error sent inside the stream", async () => {
+    fetchApiStreamMock.mockResolvedValue(ndjsonResponse([{ type: "error", status: 500, code: "FAILED", message: "Failed" }]));
+    const error = await runAction().catch((caught: unknown) => caught);
+    expect(isAnsweredRefusal(error)).toBe(true);
   });
 });

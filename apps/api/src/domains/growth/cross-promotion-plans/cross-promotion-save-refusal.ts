@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+} from '@nestjs/common';
 import {
   CROSS_PROMOTION_SAVE_REFUSALS,
   type CrossPromotionSaveRefusalCode,
@@ -12,3 +16,18 @@ export const saveRefusal = (code: CrossPromotionSaveRefusalCode) => {
     ? new ConflictException(payload)
     : new BadRequestException(payload);
 };
+
+/** A failed scheduling as the user may see it: Telegram's own words may name an account or a session. */
+export function publicScheduleFailure(error: unknown) {
+  const response = error instanceof HttpException && error.getResponse();
+  return response &&
+    typeof response === 'object' &&
+    'code' in response &&
+    response.code === 'TELEGRAM_POST_PUBLISH_FAILED'
+    ? new BadRequestException({
+        code: 'TELEGRAM_POST_PUBLISH_FAILED',
+        message:
+          'Telegram could not schedule this post. Check its status before trying again.',
+      })
+    : error;
+}

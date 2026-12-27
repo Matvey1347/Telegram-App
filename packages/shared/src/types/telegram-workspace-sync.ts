@@ -39,6 +39,8 @@ export type TelegramWorkspaceFullSyncResult = {
   total: number;
   successful: number;
   failed: number;
+  /** Channels of `failed` with a section that failed, not merely limited visibility. */
+  channelsWithErrors?: number;
   skipped: number;
   durationMs: number;
   summary: string;

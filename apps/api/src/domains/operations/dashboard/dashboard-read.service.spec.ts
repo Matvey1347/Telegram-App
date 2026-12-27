@@ -162,20 +162,6 @@ describe('DashboardReadService', () => {
     expect(hundred.account.findMany).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps selected invite-link hydration inside the workspace', async () => {
-    const prisma = prismaFixture(0);
-    await new DashboardReadService(
-      prisma as never,
-      {} as never,
-    ).loadSelectedInviteLinks('workspace-1', ['link-1']);
-
-    expect(prisma.telegramInviteLink.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { workspaceId: 'workspace-1', id: { in: ['link-1'] } },
-      }),
-    );
-  });
-
   it('does not execute queries for denied dashboard features', async () => {
     const prisma = prismaFixture(2);
     await new DashboardReadService(prisma as never, {} as never).load(

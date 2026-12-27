@@ -15,6 +15,10 @@ import { TokenEncryptionService } from '../../../common/security/token-encryptio
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramUserAccountLoginFinalizer } from './telegram-user-account-login-finalizer';
+import {
+  assertTelegramLoginOpen,
+  telegramLoginApiHash,
+} from './telegram-user-account-local-stand';
 import { TelegramAccountRuntimeNotifier } from '../../../common/telegram-account-runtime-notifier.service';
 
 function throwIfAborted(signal: AbortSignal) {
@@ -79,11 +83,11 @@ export class TelegramUserAccountQrLoginService {
     if (!account) {
       throw new NotFoundException('Telegram user account not found');
     }
-    const apiHash = this.encryptionService.decrypt({
-      encrypted: account.apiHashEncrypted,
-      iv: account.apiHashIv,
-      authTag: account.apiHashAuthTag,
-    });
+    assertTelegramLoginOpen(account);
+    const apiHash = await telegramLoginApiHash(
+      { prisma: this.prisma, encryptionService: this.encryptionService },
+      account,
+    );
     const result = await this.mtprotoClient.loginWithQr(
       account.apiId,
       apiHash,

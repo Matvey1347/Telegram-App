@@ -29,7 +29,7 @@ import { renderPromoInviteLink } from "./promo-invite-template";
  * for, otherwise our channel. The name is a hint, not a line of the card.
  */
 function promoOwner(promo: Promo) {
-  if (promo.isClient && promo.advertiser)
+  if ((promo.isClient || promo.isLeads) && promo.advertiser)
     return {
       kind: "person" as const,
       name: promo.advertiser.displayName,
@@ -62,9 +62,10 @@ export function PromoCard({
   onToggleClient?: () => void;
 }) {
   const provided = useOptionalI18n();
-  // Bot-ad cards and the classic design keep the card they had.
-  const named = useAppearance().appearance.design === "v2" && !botActions;
-  const i18n = named ? provided : null;
+  // Bot-ad cards keep their layout, the classic design also its English texts.
+  const v2 = useAppearance().appearance.design === "v2";
+  const named = v2 && !botActions;
+  const i18n = v2 ? provided : null;
   const tr = (key: TranslationKey, fallback: string) =>
     i18n?.t(key) ?? fallback;
   const [quickSendOpen, setQuickSendOpen] = useState(false);
@@ -127,7 +128,7 @@ export function PromoCard({
           onClick={() => setQuickSendOpen(true)}
         />
       ) : null}
-      {onToggleClient ? (
+      {onToggleClient && !promo.isLeads ? (
         <CardMenuAction
           label={
             promo.isClient
@@ -229,6 +230,18 @@ export function PromoCard({
         {...previewPost}
         compact
       />
+      {named && promo.leadTypes?.length ? (
+        <ul className="flex flex-wrap gap-1.5 px-3 py-2">
+          {promo.leadTypes.map((type) => (
+            <li
+              key={type}
+              className="rounded-full border border-neutral-700 px-2.5 py-0.5 text-xs text-neutral-300"
+            >
+              {type}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {quickSendOpen ? (
         <PromoQuickSendModal
           promo={promo}

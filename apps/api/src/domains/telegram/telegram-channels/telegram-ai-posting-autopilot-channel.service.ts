@@ -307,7 +307,7 @@ export class TelegramAiPostingAutopilotChannelService {
           used.add(draft);
           try {
             await noteScheduleAttempt(this.prisma, runId, draft);
-            const scheduled = await this.publication.scheduleManagedPost(
+            const scheduled = await this.publication.scheduleManagedPostForUser(
               userId,
               telegramChannelId,
               draft,

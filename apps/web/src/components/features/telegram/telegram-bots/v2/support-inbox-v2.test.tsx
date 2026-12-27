@@ -40,7 +40,8 @@ it("uses single chips with the current Nexeloq mark", async () => {
   expect(filter).toHaveClass("nx-chips");
   expect(screen.getByRole("button", { name: "All applications", pressed: true })).toBeInTheDocument();
   const nexeloq = screen.getByRole("button", { name: "Nexeloq" });
-  expect(nexeloq.querySelector("img")).toHaveAttribute("src", "/brand/v2/app-icon-192.png");
+  expect(nexeloq.querySelector("img")).toHaveAttribute("src", "/brand/v2/nexeloq-circle.png");
+  expect(screen.getByRole("button", { name: "Groshly" }).querySelector("img")).toHaveAttribute("src", "/brand/groshly-icon-transparent.png");
   // The chip is the only outline: no pill nested inside it.
   expect(nexeloq.querySelector(".rounded-full.border")).toBeNull();
   await userEvent.click(nexeloq);

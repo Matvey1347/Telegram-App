@@ -39,8 +39,8 @@ describe("internal finance overview list rows", () => {
         transaction={{ ...transaction, displayAmount: { amount: "738", currency: "UAH" } }}
       />,
     );
-    const converted = screen.getByText("-738.00 ₴");
-    const original = screen.getByText("-18.00 $");
+    const converted = screen.getByText("-738 ₴");
+    const original = screen.getByText("-18 $");
     expect(converted).toContainElement(original);
     expect(original).toHaveClass("text-xs");
 
@@ -49,8 +49,8 @@ describe("internal finance overview list rows", () => {
         transaction={{ ...transaction, displayAmount: { amount: "18", currency: "USD" } }}
       />,
     );
-    expect(screen.getAllByText("-18.00 $")).toHaveLength(1);
-    expect(screen.queryByText("-738.00 ₴")).not.toBeInTheDocument();
+    expect(screen.getAllByText("-18 $")).toHaveLength(1);
+    expect(screen.queryByText("-738 ₴")).not.toBeInTheDocument();
 
     row.rerender(
       <FinanceTransactionRow
@@ -60,7 +60,7 @@ describe("internal finance overview list rows", () => {
         }}
       />,
     );
-    expect(screen.getAllByText("-18.00 $")).toHaveLength(1);
+    expect(screen.getAllByText("-18 $")).toHaveLength(1);
     expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
   });
 
@@ -141,8 +141,28 @@ describe("internal finance overview list rows", () => {
     );
     expect(arrow.querySelectorAll("svg")).toHaveLength(4);
     expect(arrow.querySelector(".md\\:flex svg")).toHaveClass("flex-1");
-    expect(screen.getByText("-300.00 ₴")).toBeInTheDocument();
-    expect(screen.getByText("280.00 ₴")).toBeInTheDocument();
+    expect(screen.getByText("-300 ₴")).toBeInTheDocument();
+    expect(screen.getByText("280 ₴")).toBeInTheDocument();
     expect(screen.queryByText(/\bzł\b/i)).not.toBeInTheDocument();
+  });
+  it("keeps the stored description of a sale payment row, as the e2e receipt check reads it", () => {
+    const transaction = {
+      id: "sale-payment",
+      accountId: fromAccount.id,
+      type: "income",
+      amount: 500,
+      currency: "UAH",
+      date: "2026-09-11T10:00:00.000Z",
+      description: "Telegram ad sale payment cmy2zwbtt00oake2vn456mxco",
+      category: "Ad Sales",
+      categoryRef: { id: "c1", name: "Ad Sales", isSystem: true, type: "income" },
+      adSalePayment: { untitled: true, client: "Anna", dealKind: "ADS", allocations: [] },
+    } as unknown as Transaction;
+
+    render(<FinanceTransactionRow readOnly transaction={transaction} />);
+
+    expect(
+      screen.getByText("Telegram ad sale payment cmy2zwbtt00oake2vn456mxco"),
+    ).toBeInTheDocument();
   });
 });

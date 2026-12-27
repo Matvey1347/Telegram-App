@@ -4,6 +4,7 @@ import {
   TelegramAdSalePaymentStatus,
   TransactionType,
 } from '@prisma/client';
+import { PAYMENT_KEY_TAKEN } from '@telegram-system/shared';
 import {
   MONEY_FRACTION_DIGITS,
   MONEY_INTEGER_LIMIT,
@@ -134,7 +135,7 @@ export function rethrowPaymentWriteConflict(error: unknown): never {
   if (
     isWriteConflict(error) ||
     (error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === 'P2025')
+      (error.code === 'P2025' || (error.code === 'P2010' && error.meta?.code === '40001')))
   ) {
     throw new ConflictException(
       'Ad sale payment changed concurrently. Reload the deal and retry.',
@@ -219,9 +220,7 @@ export function assertPaymentReplayMatches(
       ),
     )
   ) {
-    throw new ConflictException(
-      'Payment idempotency key already belongs to a different or edited payment',
-    );
+    throw new ConflictException(PAYMENT_KEY_TAKEN);
   }
 }
 

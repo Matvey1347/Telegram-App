@@ -44,6 +44,10 @@ const BotAdsSection = dynamic(
   () => import("../ads/bot-ads-section").then((module) => module.BotAdsSection),
   { loading: () => <LoadingState /> },
 );
+const FinanceOverviewV2 = dynamic(
+  () => import("../v2/finance-overview-v2").then((module) => module.FinanceOverviewV2),
+  { loading: () => null },
+);
 const sections: Array<{
   id: FinanceBotSection;
   label: string;
@@ -100,7 +104,11 @@ export function FinanceBotAdmin({
         </>
       )}
       {section === "overview" ? (
-        <FinanceOverviewSection botId={botId} environment={environment} />
+        v2 ? (
+          <FinanceOverviewV2 botId={botId} environment={environment} />
+        ) : (
+          <FinanceOverviewSection botId={botId} environment={environment} />
+        )
       ) : null}
       {section === "monetization" ? (
         <FinanceMonetizationSection botId={botId} />

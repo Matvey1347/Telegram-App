@@ -1,5 +1,6 @@
 "use client";
 
+import { channelName } from "@/lib/channel-name";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -11,6 +12,14 @@ import { lastPromotion, matchPartners, promotionPartner, type Partner } from "./
 import { Avatar, LabelledInput, PickRow, RowIcon, useCopy } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
 
+/** The clients the sale window starts from too, so both share one answer. */
+export const useRecentClients = (enabled = true) => useQuery({
+  queryKey: ["telegram-ad-sales", "recent-buyers"],
+  queryFn: () => telegramAdSalesApi.listAdvertisers({ page: 1, pageSize: 50 }),
+  enabled,
+  staleTime: 60_000,
+});
+
 export function WhoStep({ contact, advertiserId, plans, channels, onType, onPick, onRepeat }: {
   contact: string;
   advertiserId: string | null;
@@ -18,7 +27,7 @@ export function WhoStep({ contact, advertiserId, plans, channels, onType, onPick
   channels: readonly TelegramChannel[];
   onType: (contact: string) => void;
   onPick: (partner: Partner) => void;
-  onRepeat: (plan: CrossPromotionPlan) => void;
+  onRepeat?: (plan: CrossPromotionPlan) => void;
 }) {
   const { say } = useCopy();
   const typed = contact.trim();
@@ -36,19 +45,15 @@ export function WhoStep({ contact, advertiserId, plans, channels, onType, onPick
   });
   const chosen = Boolean(advertiserId);
   // Nothing typed yet: the base is offered right away, the same list the sale window starts from.
-  const base = useQuery({
-    queryKey: ["telegram-ad-sales", "recent-buyers"],
-    queryFn: () => telegramAdSalesApi.listAdvertisers({ page: 1, pageSize: 50 }),
-    staleTime: 60_000,
-  });
+  const base = useRecentClients();
   const found = search.length >= 2 ? crm.data ?? [] : [];
   const partners = matchPartners(plans, typed && !chosen ? found : [...found, ...base.data?.items ?? []], chosen ? "" : typed);
   const last = typed ? null : lastPromotion(plans);
-  const titles = last?.publisherChannelIds.flatMap((id) => channels.find((channel) => channel.id === id)?.title ?? []) ?? [];
+  const titles = last?.publisherChannelIds.flatMap((id) => channelName(channels.find((channel) => channel.id === id)?.title) || []) ?? [];
   return <>
     <LabelledInput label={say("Партнёр", "Partner")} placeholder={say("@username или имя", "@username or name")} value={contact}
       onChange={(event) => onType(event.target.value)} />
-    {last && <div className={styles.group}>
+    {last && onRepeat && <div className={styles.group}>
       <PickRow left={<RowIcon tone="bg-violet-950 text-violet-300"><RefreshCw size={20} /></RowIcon>}
         title={say("Повторить прошлое ВП", "Repeat the last promotion")}
         caption={`${[promotionPartner(last)?.name, ...titles.slice(0, 2)].join(", ")}${titles.length > 2 ? ` ${say("и ещё", "and")} ${titles.length - 2}${say("", " more")}` : ""}`}

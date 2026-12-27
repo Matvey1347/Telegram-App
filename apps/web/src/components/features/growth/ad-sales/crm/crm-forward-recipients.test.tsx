@@ -26,10 +26,10 @@ it("uses loaded Inbox contacts for both selection paths without requesting the s
 
   rerender(<QueryClientProvider client={client}><CrmForwardRecipients {...props} /></QueryClientProvider>);
   fireEvent.click(screen.getByLabelText("Filter by status"));
-  fireEvent.click(screen.getByRole("button", { name: "Без статуса" }));
+  fireEvent.click(screen.getByRole("button", { name: "No status" }));
   expect(screen.queryByRole("option", { name: /Sofia Test/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText("Filter by status"));
-  fireEvent.click(screen.getByRole("button", { name: "Запланированные" }));
+  fireEvent.click(screen.getByRole("button", { name: "Scheduled" }));
   fireEvent.change(screen.getByLabelText("Search clients and chats"), { target: { value: "@sofia" } });
   fireEvent.click(screen.getByRole("option", { name: /Sofia Test/ }));
   expect(onSelect).toHaveBeenCalledOnce();
@@ -76,4 +76,17 @@ it("retries a failed next page without reloading the cached first page", async (
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   expect(await screen.findByText("No matching conversations.")).toBeVisible();
   expect(list.mock.calls.map(([, cursor]) => cursor)).toEqual([null, "older", "older"]);
+});
+
+it("never names a client «Заливы» in the classic design", () => {
+  const client = new QueryClient();
+  const item = { id: "destination", workspaceId: "workspace", state: "ACTIVE", clientStatus: "LEADS",
+    contact: { displayName: "Sofia Test" }, account: { id: "account" }, peer: { id: "peer", username: "sofia" }, unreadCount: 0,
+  } as CrmInboxConversationItem;
+  client.setQueryData(telegramCrmKeys.inboxConversationsList({ filter: "ALL", limit: 100 }), { pages: [{ items: [item], hasMore: false }], pageParams: [null] });
+  const props = { sourceId: "source", workspaceId: "workspace", accountId: "account", onSelect: vi.fn() };
+  const { rerender } = render(<QueryClientProvider client={client}><CrmQuickForwardRecipients {...props} /></QueryClientProvider>);
+  expect(screen.getByRole("menuitem", { name: /Sofia Test/ })).not.toHaveTextContent("Заливы");
+  rerender(<QueryClientProvider client={client}><CrmForwardRecipients {...props} /></QueryClientProvider>);
+  expect(screen.getByRole("option", { name: /Sofia Test/ })).not.toHaveTextContent("Заливы");
 });

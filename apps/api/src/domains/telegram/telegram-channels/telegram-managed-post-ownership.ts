@@ -63,6 +63,9 @@ export const FINISHED_AD_PLACEMENT = {
   ],
 };
 
+/** The post belongs to a running ad sale, so it was left where it is. */
+export class ActiveAdSaleConflict extends ConflictException {}
+
 /**
  * A sold ad stays in the channel it was sold for: without its post the sale
  * could neither publish nor remove the ad there. Returns the refusal, if any.
@@ -83,7 +86,7 @@ export async function activeAdSaleRefusal(
     select: { managedPost: { select: { title: true } } },
   });
   return sold
-    ? new ConflictException(
+    ? new ActiveAdSaleConflict(
         `The post «${sold.managedPost?.title ?? ''}» belongs to an ad sale in this channel. Detach it from the sale, or wait until the ad is removed, and then move it.`,
       )
     : null;

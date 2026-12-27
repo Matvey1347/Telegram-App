@@ -4,6 +4,10 @@ import type { CrmPackageSalesContext } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
+  NOT_SUPERSEDED_AD_SALES_PRODUCT,
+  currentAdSalesProduct,
+} from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
+import {
   decodeSalesContextCursor,
   encodeSalesContextCursor,
   salesContextLimit,
@@ -88,6 +92,7 @@ export class TelegramCrmPackageSalesContextService {
             workspaceId: access.workspaceId,
             ...eligibleChannel,
           },
+          ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
         },
         select: productSelect,
         orderBy: { id: 'asc' },
@@ -149,6 +154,7 @@ export class TelegramCrmPackageSalesContextService {
           workspaceId,
           isActive: true,
           telegramChannel: { workspaceId, ...eligibleChannel },
+          ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
           ...(cursor ? { id: { gt: cursor.id } } : {}),
         },
         select: productSelect,
@@ -196,7 +202,7 @@ export class TelegramCrmPackageSalesContextService {
         channelsTruncated: network.channels.length > 100,
       })),
       networksTruncated: networks.length > 50,
-      products: page.map((product) => ({
+      products: page.map(currentAdSalesProduct).map((product) => ({
         id: product.id,
         name: product.name,
         channel: {
@@ -228,8 +234,9 @@ export class TelegramCrmPackageSalesContextService {
 }
 
 function mapCopilotProduct(
-  product: Prisma.TelegramAdProductGetPayload<{ select: typeof productSelect }>,
+  row: Prisma.TelegramAdProductGetPayload<{ select: typeof productSelect }>,
 ) {
+  const product = currentAdSalesProduct(row);
   return {
     id: product.id,
     name: product.name,

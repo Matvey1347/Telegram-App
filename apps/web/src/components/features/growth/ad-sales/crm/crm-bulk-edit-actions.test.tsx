@@ -31,24 +31,31 @@ describe("bulk status, tag and archive", () => {
     vi.mocked(addCrmConversationTags).mockResolvedValue([]);
   });
 
-  it.each([["ru", "Статус", "VIP", "Тег", "В архив"], ["en", "Status", "VIP", "Tag", "Archive"]] as const)(
-    "moves every chosen chat to a status, tags it and archives it (%s)", async (locale, status, vip, tag, archive) => {
+  it.each([["ru", "Статус", "ВП", "Тег", "В архив", "Внешний"], ["en", "Status", "Mutual promotion", "Tag", "Archive", "External"]] as const)(
+    "moves every chosen chat to a status, tags it and archives it (%s)", async (locale, status, vp, tag, archive, external) => {
       const setStatus = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockResolvedValue({} as never);
       const onApplied = mount({}, locale);
       fireEvent.click(screen.getByRole("button", { name: status }));
-      fireEvent.click(screen.getByRole("menuitem", { name: vip }));
+      fireEvent.click(screen.getByRole("menuitem", { name: vp }));
       await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(1));
       expect(onApplied).toHaveBeenLastCalledWith(["a", "b"]);
       expect(onBusy.mock.calls).toEqual([[true], [false]]);
-      expect(setStatus.mock.calls).toEqual([["a", { manualStatus: "VIP" }], ["b", { manualStatus: "VIP" }]]);
+      expect(setStatus.mock.calls).toEqual([["a", { manualStatus: "VP" }], ["b", { manualStatus: "VP" }]]);
       fireEvent.click(screen.getByRole("button", { name: tag }));
-      fireEvent.click(screen.getByRole("menuitem", { name: "Внешний" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: external }));
       await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(2));
       expect(vi.mocked(addCrmConversationTags).mock.calls).toEqual([["a", ["tag-one"]], ["b", ["tag-one"]]]);
       fireEvent.click(screen.getByRole("button", { name: archive }));
       await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(3));
       expect(vi.mocked(setCrmConversationArchive).mock.calls).toEqual([["a", true], ["b", true]]);
     });
+
+  it("does not offer «Заливы» until the server is known to count it", () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Статус" }));
+    expect(screen.queryByRole("menuitem", { name: "VIP" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Заливы" })).toBeNull();
+  });
 
   it("reports the chats that did not change and hands back only the changed ones", async () => {
     vi.mocked(setCrmConversationArchive).mockRejectedValueOnce(new Error("no"));
