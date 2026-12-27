@@ -1,8 +1,14 @@
 import { I18nProvider } from "@/providers/i18n-provider";
 import russianAds from "@/i18n/locales/ru/ad-sales/common";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
+
+const appearance = vi.hoisted(() => ({ design: "classic" }));
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance: { design: appearance.design, theme: "light" } }),
+}));
+afterEach(() => { appearance.design = "classic"; });
 
 const baseProps = {
   expanded: false,
@@ -19,6 +25,7 @@ const baseProps = {
 
 describe("PromoPostEditorSection", () => {
   it("shows Russian post actions in a Russian workspace", () => {
+    appearance.design = "v2";
     render(
       <I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": russianAds }}>
         <PromoPostEditorSection {...baseProps} hasContent>
