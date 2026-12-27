@@ -11,6 +11,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -18,4 +19,5 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Report dependency audit
+        shell: bash
         run: node scripts/security/dependency-audit.mjs | tee -a "$GITHUB_STEP_SUMMARY"
