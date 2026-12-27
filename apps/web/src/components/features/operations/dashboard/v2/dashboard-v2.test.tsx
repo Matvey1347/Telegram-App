@@ -18,7 +18,6 @@ vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceDisplay: () => ({}),
   useFinanceValuationCurrency: () => undefined,
 }));
-vi.mock("./analytics-tests", () => ({ AnalyticsTests: () => null }));
 // The calendar has its own tests; these are about the money and the moved blocks.
 vi.mock("./use-day-calendar", () => ({
   useDayCalendar: () => ({ now: new Date(), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [], ...day }),
@@ -56,11 +55,13 @@ beforeEach(() => {
 });
 
 describe("v2 Today", () => {
-  it("shows this month's money over the picture, opens Analytics and leaves the heavy blocks there", async () => {
+  it("shows this month's money without links to analytics", async () => {
     show(<DashboardPage />);
-    const hero = await screen.findByRole("link", { name: /Ad revenue this month/ });
-    expect(hero).toHaveAttribute("href", "/analytics");
+    const hero = (await screen.findByText("Ad revenue this month")).parentElement!;
     expect(hero).toHaveTextContent(/3,000(?!\.).*Revenue minus expenses.*1,800(?!\.).*On all accounts.*777/);
+    expect(screen.queryByRole("link", { name: /analytics/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: "Analytics" })).toBeNull();
     expect(getDashboardSummary).toHaveBeenCalledWith(currentCalendarMonthPeriod());
     expect(getDashboardComparison).not.toHaveBeenCalled();
     expect(screen.queryByText("To do")).not.toBeInTheDocument();
@@ -76,13 +77,13 @@ describe("v2 Today", () => {
   it("leaves out the figures a member may not see", async () => {
     vi.mocked(getDashboardSummary).mockResolvedValue({ primaryCurrency: "USD", advertisingRevenueForPeriod: 50 } as DashboardSummary);
     show(<DashboardPage />);
-    const hero = await screen.findByRole("link", { name: /Ad revenue this month/ });
+    const hero = (await screen.findByText("Ad revenue this month")).parentElement!;
     expect(hero).not.toHaveTextContent(/minus|accounts/);
   });
 });
 
-describe("v2 Analytics", () => {
-  it.each(["Current week", "Current month", "Custom period"])("keeps every classic block with the same figures in the detailed view: %s", async (period) => {
+describe("classic Analytics", () => {
+  it.each(["Current week", "Current month", "Custom period"])("keeps the classic dashboard: %s", async (period) => {
     design.v2 = false;
     const classic = show(<DashboardPage />);
     fireEvent.click(screen.getByRole("button", { name: period }));
@@ -91,17 +92,12 @@ describe("v2 Analytics", () => {
     const blocks = classic.container.lastElementChild!.textContent;
     classic.unmount();
 
-    design.v2 = true;
+    design.v2 = false;
     const analytics = show(<AnalyticsRoute />);
-    for (const item of [period, "Detailed data"]) {
-      fireEvent.click(screen.getByRole("button", { name: "Period and details" }));
-      fireEvent.click(screen.getByRole("menuitem", { name: item }));
-    }
+    fireEvent.click(screen.getByRole("button", { name: period }));
     await waitFor(() => expect(analytics.container).toHaveTextContent("777"));
     await screen.findByText("Could not load period comparison");
-    expect(analytics.container.firstElementChild!.lastElementChild!.textContent).toBe(blocks);
+    expect(analytics.container.lastElementChild!.textContent).toBe(blocks);
     expect(blocks).toContain("Tests block");
-    fireEvent.click(screen.getByRole("button", { name: "Back to analytics" }));
-    expect(screen.getByRole("heading", { name: "All spending" })).toBeVisible();
   });
 });

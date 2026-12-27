@@ -30,7 +30,6 @@ import { DashboardChannelRating } from "./dashboard-channel-rating";
 import { DashboardFinanceRings } from "./dashboard-insights";
 import { DashboardTheories } from "./dashboard-theories";
 import { type DashboardPeriodState, useDashboardComparison, useDashboardPeriod, useDashboardSummary } from "./use-dashboard-summary";
-import { AnalyticsV2 } from "./v2/analytics-v2";
 import { TodayV2 } from "./v2/today-v2";
 
 export function DashboardPage() {
@@ -38,14 +37,9 @@ export function DashboardPage() {
   return <AppShell>{v2 ? <TodayV2 /> : <DashboardPageContent />}</AppShell>;
 }
 
-/** In v2 the classic blocks open from "⋯" as the detailed view; classic opens the same dashboard. */
+/** The classic analytics address continues to show the dashboard. */
 export function AnalyticsPage() {
-  const v2 = useIsV2();
-  return (
-    <AppShell>
-      {v2 ? <AnalyticsV2>{(range) => <DashboardBlocks range={range} />}</AnalyticsV2> : <DashboardPageContent />}
-    </AppShell>
-  );
+  return <AppShell><DashboardPageContent /></AppShell>;
 }
 
 function DashboardPageContent() {
