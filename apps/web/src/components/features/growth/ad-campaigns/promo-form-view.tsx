@@ -114,7 +114,7 @@ export function PromoFormView(props: {
     >
       <Card className="space-y-3">
         <div className="grid min-w-0 gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
-          <FormField label="Emoji">
+          <FormField label={tr("ads.promo_emoji_label", "Emoji")}>
             <IconPicker
               compact
               iconId={p.iconId}
@@ -124,11 +124,11 @@ export function PromoFormView(props: {
               iconOnly
             />
           </FormField>
-          <FormField label="Internal title" required>
+          <FormField label={tr("ads.promo_internal_title", "Internal title")} required>
             <Input
               value={p.titleValue}
               onChange={(event) => p.onTitleChange(event.target.value)}
-              placeholder="Promo title"
+              placeholder={tr("ads.promo_title_placeholder", "Promo title")}
             />
           </FormField>
         </div>
