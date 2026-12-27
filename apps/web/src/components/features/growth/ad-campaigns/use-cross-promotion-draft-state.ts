@@ -221,7 +221,7 @@ export function useCrossPromotionDraftState({
       } else setTargets(initialTargets);
       const storedPublications = initialPost?.publisherPublications ?? [];
       setPost(
-        initialPost?.ownSourcePost ?? storedPublications[0]?.post ?? initial?.publicationPost ?? emptyPost(),
+        { ...emptyPost(), ...(initialPost?.ownSourcePost ?? storedPublications[0]?.post ?? initial?.publicationPost) },
       );
       setAdditionalPublisherPosts(
         (kind === "OWN_CHANNELS" ? [] : storedPublications.slice(1)).map((publication) => ({
