@@ -3,7 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { Archive, ArchiveRestore, Pencil } from "lucide-react";
 import { clientLinkHref, type TelegramAdvertiserLink } from "@telegram-system/shared";
-import { Button, DateInput, FormField, Input } from "@/components/ui/primitives";
+import { Button, DateInput, Input } from "@/components/ui/primitives";
+import { StepField } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { useClientChange, useLinkText, type LinkTextKey } from "./crm-client-link-text";
@@ -27,18 +28,18 @@ function LinkFields({ value, inChannel, onChange }: { value: LinkDraft; inChanne
   const setTitle = (title: string) => onChange({ ...value, title });
   return (
     <>
-      <FormField label={label}>
+      <StepField plain label={label}>
         {inChannel ? <EmojiNameInput value={value.title} label={label} onChange={setTitle} />
           : <Input value={value.title} maxLength={160} aria-label={label} onChange={(event) => setTitle(event.target.value)} />}
-      </FormField>
-      <FormField label={t("crmClients.links.url")}>
+      </StepField>
+      <StepField label={t("crmClients.links.url")}>
         <Input value={value.url} maxLength={512} aria-label={t("crmClients.links.url")} placeholder="https://t.me/…" inputMode="url"
           onChange={(event) => onChange({ ...value, url: event.target.value })} />
-      </FormField>
-      <FormField label={t("crmClients.links.addedOn")}>
+      </StepField>
+      <StepField plain label={t("crmClients.links.addedOn")}>
         <DateInput value={value.addedOn} aria-label={t("crmClients.links.addedOn")} triggerLabel={t("crmClients.links.pickDate")}
           onChange={(event) => onChange({ ...value, addedOn: event.target.value })} />
-      </FormField>
+      </StepField>
     </>
   );
 }

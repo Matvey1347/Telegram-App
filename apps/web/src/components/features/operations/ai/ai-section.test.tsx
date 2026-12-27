@@ -71,7 +71,7 @@ describe("AI section", () => {
 });
 
 describe("AI in v2", () => {
-  it.each(["usage", "limits", "agents", "settings"])("keeps /ai/%s equivalent to the corresponding tab", async (tab) => {
+  it.each(["usage", "agents", "settings"])("keeps /ai/%s equivalent to the corresponding tab", async (tab) => {
     newDesign.on = true;
     try {
       const root = (await import("../../../../app/(internal)/(workspace)/ai/page")).default;
@@ -92,7 +92,7 @@ describe("AI in v2", () => {
       expect(await screen.findByText("agents-panel")).toBeVisible();
       expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");
       expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-        "/ai?from=link&tab=usage&tag=a&tag=b", "/ai?from=link&tab=limits&tag=a&tag=b", "/ai?from=link&tab=agents&tag=a&tag=b", "/ai?from=link&tab=settings&tag=a&tag=b",
+        "/ai?from=link&tab=usage&tag=a&tag=b", "/ai?from=link&tab=agents&tag=a&tag=b", "/ai?from=link&tab=settings&tag=a&tag=b",
       ]);
     } finally {
       newDesign.on = false;
@@ -101,19 +101,22 @@ describe("AI in v2", () => {
 });
 
 describe("AI limits", () => {
-  it("is a page of its own in the new design", async () => {
+  it("opens spending for old limits links in the new design", async () => {
     redirect.mockClear();
     newDesign.on = true;
     const Limits = (await import("../../../../app/(internal)/(workspace)/ai/limits/page")).default;
-    const page = await Limits();
+    await Limits();
+    const root = (await import("../../../../app/(internal)/(workspace)/ai/page")).default;
+    const page = await root({ searchParams: Promise.resolve({ tab: "limits" }) });
     newDesign.on = false;
-    expect(redirect).not.toHaveBeenCalled();
-    expect(page.type).toBe((await import("./ai-section-pages")).AiLimitsPage);
+    expect(redirect).toHaveBeenCalledWith("/new/ai/usage");
+    expect(page.type).toBe((await import("./ai-usage-page")).AiUsagePage);
   });
 });
 
 describe("legacy AI routes", () => {
   it("redirects /settings/ai-usage, /ai and /ai/limits to the new Spending tab", async () => {
+    redirect.mockClear();
     const legacy = (await import("../../../../app/(internal)/(workspace)/settings/ai-usage/page")).default;
     const root = (await import("../../../../app/(internal)/(workspace)/ai/page")).default;
     const limits = (await import("../../../../app/(internal)/(workspace)/ai/limits/page")).default;

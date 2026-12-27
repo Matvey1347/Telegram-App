@@ -16,6 +16,7 @@ import { pruneFinanceRollbackSnapshots } from '@consumer-finance/api/portability
 import { writeFinanceAssetImport } from '@consumer-finance/api/portability/finance-import-asset-writer';
 import { writeFinanceObligationImport } from '@consumer-finance/api/portability/finance-import-obligation-writer';
 import { clearFinanceDataForReplacement } from '@consumer-finance/api/portability/finance-import-replace';
+import { preservedFinanceCategoryIds, type FinanceCategoryPreferences } from '@consumer-finance/api/portability/finance-import-category-preferences';
 import {
   type FinanceSettlementCommandProof,
   financeSettlementValuations,
@@ -74,6 +75,7 @@ export async function writeFinanceImport(input: {
   sourceFileName?: string | null;
   rollbackOfId?: string | null;
   settlementCommandProof?: FinanceSettlementCommandProof[];
+  restoredCategoryPreferences?: FinanceCategoryPreferences;
   initialWarnings?: string[];
   onProgress: Progress;
   signal: AbortSignal;
@@ -95,6 +97,7 @@ export async function writeFinanceImport(input: {
     sourceFileName = null,
     rollbackOfId = null,
     settlementCommandProof,
+    restoredCategoryPreferences,
     initialWarnings = [],
     onProgress,
     signal,
@@ -134,6 +137,9 @@ export async function writeFinanceImport(input: {
   }
   stopIfAborted(signal);
 
+  const preservedCategoryIds = document.mode === 'REPLACE'
+    ? await preservedFinanceCategoryIds(tx, profileId, document, restoredCategoryPreferences)
+    : new Map<string, string>();
   if (document.mode === 'REPLACE') {
     await clearFinanceDataForReplacement(tx, profileId);
     warnings.push('Existing Finance data was replaced before import.');
@@ -179,6 +185,7 @@ export async function writeFinanceImport(input: {
   stopIfAborted(signal);
 
   const categoryIds = idMap(categories);
+  for (const [ref, id] of preservedCategoryIds) categoryIds.set(ref, id);
   const keyedCategories = categories.filter((row) => row.key);
   if (keyedCategories.length) {
     const existing = await tx.financeCategory.findMany({
@@ -218,6 +225,24 @@ export async function writeFinanceImport(input: {
         archivedAt: optionalDate(row.archivedAt),
       })),
   });
+  if (restoredCategoryPreferences) {
+    const snapshotCategoryRefs = new Set((document.data.categories ?? []).map((row) => row.ref));
+    if ([restoredCategoryPreferences.defaultExpenseCategoryId, restoredCategoryPreferences.defaultIncomeCategoryId,
+      ...restoredCategoryPreferences.mappings.map((row) => row.categoryId)].some((id) => id && !snapshotCategoryRefs.has(id))) {
+      warnings.push('The restored snapshot contains category preferences that were already broken.');
+    }
+    await tx.financeMerchantMapping.deleteMany({ where: { profileId } });
+    await tx.financeMerchantMapping.createMany({
+      data: restoredCategoryPreferences.mappings.map((row) => ({ ...row, profileId })),
+    });
+    await tx.financeProfile.update({
+      where: { id: profileId },
+      data: {
+        defaultExpenseCategoryId: restoredCategoryPreferences.defaultExpenseCategoryId,
+        defaultIncomeCategoryId: restoredCategoryPreferences.defaultIncomeCategoryId,
+      },
+    });
+  }
   counts.categories = createdCategories.count;
   if (existingCategoryIds.size)
     warnings.push(

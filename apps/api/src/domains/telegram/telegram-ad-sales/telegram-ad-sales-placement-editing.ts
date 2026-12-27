@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
+  type TelegramAdSalePlacement,
   TelegramAdPlacementStatus,
   TelegramAdPricingMode,
   TelegramManagedPostIdVerificationStatus,
@@ -13,6 +14,7 @@ import {
   CreatePlacementManagedPostDto,
   UpdateTelegramAdSalePlacementDto,
 } from './dto';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { decimal, decimalOrNull } from './domain/decimal';
 import {
   clearPlacementCreative,
@@ -20,6 +22,11 @@ import {
   snapshotPublishedPlacementCreative,
 } from './domain/placement-creative';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
+import {
+  assertSoldRemovalCanMove,
+  managedPostKeptWithMessage,
+  moveSoldRemovalToPost,
+} from './telegram-ad-sales-sold-removal';
 import {
   assertExpectedEditVersion,
   assertFitsMoneyColumns,
@@ -207,7 +214,11 @@ export async function updatePlacement(
   const telegramPostReplaced =
     dto.telegramPostId !== undefined && (dto.telegramPostId || null) !== placement.telegramPostId;
   // The format and the time go to the post the placement has after this edit; a post it loses is left alone.
-  const managedPostId = managedPostReplaced ? dto.managedPostId || null : placement.managedPostId;
+  const managedPostId = managedPostReplaced
+    ? dto.managedPostId || null
+    : telegramPostReplaced && dto.telegramPostId
+      ? await managedPostKeptWithMessage(operations.prisma, placement, dto.telegramPostId)
+      : placement.managedPostId;
   const managedPost = managedPostReplaced ? replacement : placement.managedPost;
   const managedPostScheduleIsOutOfSync =
     managedPost?.status === TelegramManagedPostStatus.SCHEDULED &&
@@ -230,12 +241,23 @@ export async function updatePlacement(
     throw new BadRequestException('Link the published post separately from a new format or publication time');
   }
   const postLinkChanged = managedPostReplaced || telegramPostReplaced;
+  const removalMayDiffer = Boolean(format) || postLinkChanged || Boolean(dto.managedPostId);
+  if (removalMayDiffer) {
+    await assertSoldRemovalCanMove(operations.prisma, {
+      ...placement,
+      managedPostId,
+      telegramPostId: telegramPostReplaced ? dto.telegramPostId || null : placement.telegramPostId,
+      deleteAfterHoursSnapshot: format?.deleteAfterHoursSnapshot === undefined
+        ? placement.deleteAfterHoursSnapshot : format.deleteAfterHoursSnapshot,
+      isPermanentSnapshot: format?.isPermanentSnapshot ?? placement.isPermanentSnapshot,
+    });
+  }
   // Also when the post is the one that was read: another request may have removed it since.
   const linksPost = Boolean(dto.managedPostId || dto.telegramPostId);
   const link = {
     ...(postLinkChanged ? clearPlacementCreative : {}),
     ...(linksPost ? { postPlan: null } : {}),
-    ...(dto.managedPostId === undefined ? {} : { managedPostId }),
+    ...(dto.managedPostId !== undefined || managedPostId !== placement.managedPostId ? { managedPostId } : {}),
     ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
   };
   // A post that is not out yet takes the sold removal time, also when only the link changes.
@@ -255,7 +277,8 @@ export async function updatePlacement(
   if (savedFirst) {
     await operations.prisma.$transaction(async (tx) => {
       await moveManagedPostToFormat(tx, placement, format, managedPostId);
-      await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data: { ...format, ...link } });
+      const saved = await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data: { ...format, ...link } });
+      if (removalMayDiffer) await moveSoldRemovalToPost(tx, saved);
     });
   }
   if (reschedulesManagedPost) {
@@ -316,6 +339,10 @@ export async function updatePlacement(
       ? {}
       : { manualPriceReason: dto.manualPriceReason?.trim() || null }),
   };
+  const withSoldRemoval = async (tx: Prisma.TransactionClient, saved: TelegramAdSalePlacement) => {
+    if (removalMayDiffer) await moveSoldRemovalToPost(tx, saved);
+    return saved;
+  };
   let notificationIds: string[] = [];
   const updated = freshMissed
     ? await operations.prisma
@@ -349,6 +376,7 @@ export async function updatePlacement(
               where: { id: placementId },
             });
             const changed = transition.count ? await writePostPlan(tx, row) : row;
+            if (transition.count) await withSoldRemoval(tx, changed);
             notificationIds =
               transition.count && operations.notificationProjector
                 ? (
@@ -383,6 +411,7 @@ export async function updatePlacement(
                 },
                 data,
               });
+              await withSoldRemoval(tx, row);
               return writePostPlan(tx, row);
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -390,10 +419,13 @@ export async function updatePlacement(
           .catch(rethrowPaymentWriteConflict)
       : await operations.prisma.$transaction(async (tx) => {
           await saveFormat(tx);
-          return writePostPlan(tx, await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data }));
+          const row = await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data });
+          await withSoldRemoval(tx, row);
+          return writePostPlan(tx, row);
         });
   await operations.notificationProjector?.publish(notificationIds);
   if (data.plannedDeleteAt !== undefined) operations.notifyAdDeletionDueWorkChanged();
+  if (removalMayDiffer) notifyScheduledTaskDueWorkChanged('telegram.managed_posts.reconcile_due');
   operations.invalidateAvailabilityCache(workspaceId);
   return {
     ...operations.mapPlacement(await withOwnPostIds(operations.prisma, updated)),
@@ -509,6 +541,16 @@ export async function attachManagedPost(
   if (!dto.managedPostId && !dto.telegramPostId && !dto.telegramPostUrl) {
     throw new BadRequestException('managedPostId or telegramPostId is required');
   }
+  // The link and the sold removal time of the post are one write.
+  const link = async (args: Prisma.TelegramAdSalePlacementUpdateArgs) => {
+    const linked = await operations.prisma.$transaction(async (tx) => {
+      const saved = await tx.telegramAdSalePlacement.update(args);
+      await moveSoldRemovalToPost(tx, saved);
+      return saved;
+    });
+    notifyScheduledTaskDueWorkChanged('telegram.managed_posts.reconcile_due');
+    return linked;
+  };
   let resolvedTelegramPostId = dto.telegramPostId;
   if (dto.telegramPostUrl) {
     const parsed = parseTelegramPostUrl(dto.telegramPostUrl.trim());
@@ -547,10 +589,12 @@ export async function attachManagedPost(
       },
     });
     if (!telegramPost) throw new NotFoundException('Telegram post not found');
-    const updated = await operations.prisma.telegramAdSalePlacement.update({
+    const managedPostId = await managedPostKeptWithMessage(operations.prisma, placement, telegramPost.id);
+    const updated = await link({
       where: { id: placementId },
       data: {
         telegramPostId: telegramPost.id,
+        ...(managedPostId === placement.managedPostId ? {} : { managedPostId }),
         postPlan: null,
         ...snapshotPublishedPlacementCreative(telegramPost),
         status: TelegramAdPlacementStatus.PUBLISHED,
@@ -576,6 +620,7 @@ export async function attachManagedPost(
     },
   });
   if (!managedPost) throw new NotFoundException('Managed post not found');
+  await assertSoldRemovalCanMove(operations.prisma, { ...placement, managedPostId: managedPost.id });
   const advertiseGroup = await operations.telegramPostGroupsService.ensureAdvertiseSystemGroup(
     workspaceId,
     placement.telegramChannelId,
@@ -602,7 +647,7 @@ export async function attachManagedPost(
     telegramPublishedAt = telegramPost?.postDate ?? null;
   }
   const publishedAt = telegramPublishedAt ?? managedPost.publishedAt ?? placement.scheduledAt;
-  const updated = await operations.prisma.telegramAdSalePlacement.update({
+  const updated = await link({
     where: { id: placementId },
     data: {
       managedPostId: managedPost.id,
