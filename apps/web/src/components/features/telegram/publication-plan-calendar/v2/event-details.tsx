@@ -3,12 +3,14 @@
 import type { ReactNode } from "react";
 import Link from "@/components/navigation/link";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
-import { chosenFormat, formatCheck } from "@/components/features/operations/dashboard/v2/day-calendar-model";
+import { chosenFormat, duration, formatCheck } from "@/components/features/operations/dashboard/v2/day-calendar-model";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
+import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Button, Modal } from "@/components/ui/v2/primitives";
-import { calendarDateKey, calendarDisplayTime } from "../publication-calendar-index";
+import { calendarDateKey } from "../publication-calendar-index";
 import { dealGroupAmount } from "../publication-calendar-deal-groups";
 import { Avatar } from "./calendar-avatar";
+import { matchingNetwork } from "./calendar-card";
 import { EventPill, heading, Mosaic, type ViewProps } from "./calendar-views";
 import type { Event } from "./calendar-data";
 import s from "./calendar-windows.module.css";
@@ -28,6 +30,7 @@ export function EventDetails({ group, p, close, edit }: {
   const title = kind==="AD" ? (ru?"Реклама":"Ad") : kind==="VP" ? (ru?"ВП":"VP") : own ? (ru?"Посты":"Posts") : (ru?"Пост":"Post");
   const nameOf = (e: Event) => channelName((p.allChannels??p.channels).find(c=>c.id===e.channelId)?.title) || e.channelId;
   const avatars = (list: Event[]) => (p.allChannels??p.channels).filter(c=>list.some(e=>e.channelId===c.id));
+  const network = matchingNetwork(avatars(group),p.networks??[]);
   const postHref = (e: Event) => {
     const path = "/telegram-posts/"+encodeURIComponent(e.channelId);
     return e.status==="PUBLISHED" ? path+"/calendar" : path+"/editor?postId="+encodeURIComponent(e.id);
@@ -37,15 +40,28 @@ export function EventDetails({ group, p, close, edit }: {
   const broken = group.find(e=>e.placement?.violation)?.placement;
   const amounts = paid(group);
   const adFormat = (e: Event) => e.placement ? chosenFormat(e.placement,ru) : null;
-  const formatOf = (e: Event) => {
-    const format = adFormat(e), top = e.placement?.topMinutes;
-    return format && top ? format+(ru?", в топе до ":", on top until ")+calendarDisplayTime(new Date(Date.parse(e.scheduledAt)+top*60000).toISOString(),zone) : format;
-  };
+  const formatOf = adFormat;
   const formats = new Set(group.map(formatOf));
-  const facts: [string, ReactNode][] = [[group.length>1?(ru?"Каналы":"Channels"):(ru?"Канал":"Channel"),group.map(nameOf).join(", ")]];
+  const facts: [string, ReactNode][] = [[network ? (ru?"Сеть":"Network") : group.length>1?(ru?"Каналы":"Channels"):(ru?"Канал":"Channel"),
+    network ? <span className="inline-flex items-center gap-1"><IconAvatar icon={network.iconPresentation} label={network.name} size="xs" plain bordered={false}/>{network.name}</span> : group.map(nameOf).join(", ")]];
+  if (kind === "AD" && (first.leadsDeal || first.payment === "LEADS"))
+    facts.unshift([ru?"Тип оплаты":"Payment type",ru?"Оплата за заявки":"Pay per request"]);
   // One deal may run in a different format on each channel.
   if (formats.size>1) facts.push([ru?"Формат":"Format",group.map(e=><div key={e.id}>{nameOf(e)}: {formatOf(e)||"–"}</div>)]);
   else if (formatOf(first)) facts.push([ru?"Формат":"Format",formatOf(first)]);
+  if (kind === "AD" && group.every(e=>e.placement?.expectedViews != null)) {
+    const expected = group.reduce((sum,e)=>sum+(e.placement?.expectedViews ?? 0),0);
+    facts.push([ru?"Прогноз просмотров":"Expected views", expected.toLocaleString(ru?"ru":"en-GB")]);
+  }
+  const topOf = (e: Event) => {
+    const top = e.placement?.actualTopMinutes ?? e.placement?.projectedTopMinutes ?? e.scheduledTopMinutes;
+    if (top == null) return null;
+    const estimate = e.placement?.actualTopMinutes == null && e.placement?.projectedTopMinutes == null;
+    return duration(top,ru) + (estimate ? (ru?" по расписанию":" based on schedule") : "");
+  };
+  const tops = group.map(topOf);
+  if (kind === "AD" && tops.some(Boolean)) facts.push([ru?"Время в топе":"Time on top",
+    new Set(tops).size === 1 ? tops[0] : group.map((e,i)=><div key={e.id}>{nameOf(e)}: {tops[i] ?? (ru?"неизвестно":"unknown")}</div>)]);
   if (amounts.length) facts.push([ru?"Цена":"Price",<DisplayMoneyAmounts key="price" amounts={amounts}/>]);
   // An ad without a post is a choice: another service may publish it. So only a ready post is mentioned.
   if (group.every(e=>e.placement?.hasPost)) facts.push([ru?"Пост":"Post",ru?"готов":"ready"]);
@@ -53,7 +69,7 @@ export function EventDetails({ group, p, close, edit }: {
   for (const [label,value] of [[ru?"Просмотры":"Views",first.observedViews],[ru?"Заявки":"Requests",first.observedRequests],[ru?"Подписчики":"Subscribers",first.observedSubscribers]] as const)
     if (kind==="VP" && value!=null) facts.push([label,Math.round(value).toLocaleString(ru?"ru":"en-GB")]);
   return <Modal open onClose={close} closeLabel={ru?"Закрыть":"Close"} title={title}>
-    {!own && <div className={s.head}><Mosaic channels={avatars(group)}/>
+    {!own && <div className={s.head}>{first.avatarUrl ? <Avatar kind="person" channel={{id:first.id,title:first.title,photoUrl:first.avatarUrl}}/> : <Mosaic channels={avatars(group)}/>}
       <div className="min-w-0"><b>{first.title||title}</b><p>{heading(day,today,ru)}, {first.time}</p><EventPill event={first} ru={ru}/></div>
     </div>}
     {group.some(e=>e.conflict) && <div className={s.alert}><b>{ru?"Топ пересекается":"Overlap"}</b>{ru?"В это же время в канале стоит другой выход":"Another publication is planned in the channel at the same time"}</div>}

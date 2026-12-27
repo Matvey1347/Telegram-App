@@ -47,6 +47,35 @@ it("marks unpaid inventory without treating an absent payment status as paid", (
   expect(result.get("2030-01-02")?.events.map(e=>e.payment)).toEqual(["UNPAID",undefined]);
 });
 
+it("keeps the CRM partner photo on an ad when the plan has no avatar", () => {
+  const at = "2030-01-02T18:00:00Z";
+  const plan = {id:"ad",channelId:"a",title:"Dima",kind:"AD" as const,slotId:null,scheduledAt:at};
+  const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Dima",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,
+    topMinutes:60,feedHours:24,permanent:false,plannedDeleteAt:null,deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,
+    violation:null,reason:null,partner:{name:"Dima",username:null,photoUrl:"/crm/avatar"}};
+  const result = combineCalendar([plan], [{placements:[placement],publications:[],carriedTops:[],adSlotsByChannel:{}}], "UTC");
+  expect(result.get("2030-01-02")?.events[0].avatarUrl).toBe("/crm/avatar");
+});
+
+it("estimates a planned ad's top time from the next scheduled post on its channel", () => {
+  const at = "2030-01-02T18:00:00Z";
+  const placement = {id:"ad",channelId:"a",adSaleId:"s",title:"Dima",paid:false,hasPost:true,scheduledAt:at,publishedAt:null,
+    topMinutes:60,feedHours:24,permanent:false,plannedDeleteAt:null,deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,
+    violation:null,reason:"UNSYNCED" as const};
+  const publications = [
+    {id:"other",channelId:"b",at:"2030-01-02T18:05:00Z",kind:"CONTENT" as const,status:"SCHEDULED" as const,title:"Other",managedPostId:"other"},
+    {id:"next",channelId:"a",at:"2030-01-02T18:20:00Z",kind:"CONTENT" as const,status:"SCHEDULED" as const,title:"Next",managedPostId:"next"},
+  ];
+  const result = combineCalendar([], [{placements:[placement],publications,carriedTops:[],adSlotsByChannel:{}}], "UTC");
+  expect(result.get("2030-01-02")?.events.find(e=>e.id==="ad")?.scheduledTopMinutes).toBe(20);
+  const removed = {...placement,plannedDeleteAt:"2030-01-02T18:10:00Z"};
+  const shorter = combineCalendar([], [{placements:[removed],publications,carriedTops:[],adSlotsByChannel:{}}], "UTC");
+  expect(shorter.get("2030-01-02")?.events.find(e=>e.id==="ad")?.scheduledTopMinutes).toBe(10);
+  const overdue = {...placement,reason:"UNPUBLISHED" as const};
+  const notPublished = combineCalendar([], [{placements:[overdue],publications,carriedTops:[],adSlotsByChannel:{}}], "UTC");
+  expect(notPublished.get("2030-01-02")?.events.find(e=>e.id==="ad")?.scheduledTopMinutes).toBeUndefined();
+});
+
 it("tells a free deal from one paid by join requests until money arrives", () => {
   const deal = {id:"a",saleId:"s",status:"SCHEDULED" as const,financeSkipped:true,paymentStatus:"UNPAID" as const,saleReceivedAmount:"0"};
   expect(paymentOf(deal)).toBe("FREE");

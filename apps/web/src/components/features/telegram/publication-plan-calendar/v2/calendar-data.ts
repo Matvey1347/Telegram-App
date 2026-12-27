@@ -9,8 +9,11 @@ export type Period = "day" | "week" | "threeWeeks" | "month" | "threeMonths";
 export type Payment = TelegramAdSaleComputedPaymentStatus | "FREE" | "LEADS";
 export type Event = TelegramPublicationPlanCalendarEvent & {
   payment?: Payment;
+  leadsDeal?: boolean;
   status?: DashboardPublication["status"];
   placement?: DashboardAdPlacement;
+  /** Estimate from loaded scheduled posts, not a confirmed observation. */
+  scheduledTopMinutes?: number;
   time: string;
   conflict?: boolean;
 };
@@ -75,6 +78,7 @@ export function combineCalendar(
   timezone: string,
   payments = new Map<string, Payment>(),
   mode: "available" | "overview" = "available",
+  leadsDeals = new Set<string>(),
 ) {
   const days = new Map<string, Day>();
   const dayFor = (at: string) => {
@@ -120,6 +124,7 @@ export function combineCalendar(
         ? publishedAt : placement.scheduledAt;
       events.set(id, {
         kind: "AD", slotId: null, channelId, id, adSaleId, title, ...events.get(id),
+        avatarUrl: events.get(id)?.avatarUrl ?? placement.partner?.photoUrl,
         scheduledAt, time: time(scheduledAt), placement,
       });
       if (topMinutes) {
@@ -138,8 +143,27 @@ export function combineCalendar(
       else events.set(id, { id, channelId, title, kind, status, scheduledAt: at, time: time(at), slotId: null });
     }
   }
+  const futurePosts = new Map<string, number[]>();
+  for (const batch of batches) for (const post of batch.publications) {
+    if (post.status !== "SCHEDULED") continue;
+    const times = futurePosts.get(post.channelId) ?? [];
+    times.push(Date.parse(post.at));
+    futurePosts.set(post.channelId,times);
+  }
+  for (const times of futurePosts.values()) times.sort((a,b)=>a-b);
+  for (const event of events.values()) {
+    if (event.kind !== "AD" || !event.placement || event.placement.publishedAt || event.placement.reason === "UNPUBLISHED" ||
+      event.placement.actualTopMinutes != null || event.placement.projectedTopMinutes != null) continue;
+    const start = Date.parse(event.scheduledAt), times = futurePosts.get(event.channelId) ?? [];
+    let low = 0, high = times.length;
+    while (low < high) { const mid = (low+high) >> 1; if (times[mid] <= start) low = mid+1; else high = mid; }
+    if (low < times.length) {
+      const deleteAt = Date.parse(event.placement.plannedDeleteAt ?? "");
+      event.scheduledTopMinutes = Math.max(0, (Math.min(times[low], Number.isFinite(deleteAt) ? deleteAt : Infinity) - start) / 60000);
+    }
+  }
   for (const event of [...events.values()].sort((a,b) => a.scheduledAt.localeCompare(b.scheduledAt))) {
-    if (event.kind === "AD") event.payment = payments.get(event.id);
+    if (event.kind === "AD") { event.payment = payments.get(event.id); event.leadsDeal = leadsDeals.has(event.id); }
     dayFor(event.scheduledAt).events.push(event);
     const key = minute(event.channelId, event.scheduledAt);
     const previous = busy.get(key);

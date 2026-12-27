@@ -14,12 +14,12 @@ const placement = (id: string, hasPost: boolean) => ({ id, channelId:id, adSaleI
 const ad = (id: string, hasPost: boolean, amount: string): Event => ({ id, channelId:id, title:"Shop", kind:"AD", adSaleId:"s", slotId:null, time:"18:00",
   scheduledAt:at, payment:"UNPAID", placement:placement(id,hasPost), placementAmount:{currency:"USD",amount} });
 
-function open(group: Event[]) {
+function open(group: Event[], networks: NonNullable<Parameters<typeof EventDetails>[0]["p"]["networks"]> = []) {
   const move = vi.fn(), edit = vi.fn();
   const channels = [{id:"a",title:"One"},{id:"b",title:"Two"}];
   const view = render(<QueryClientProvider client={new QueryClient()}><EventDetails group={group} close={vi.fn()} edit={edit}
     p={{ now:0, ru:true, period:"week", today:day, day, days:[day], channels, data:new Map(), select:vi.fn(), showDay:vi.fn(), open:vi.fn(),
-      add:vi.fn(), canMove:()=>true, move }}/></QueryClientProvider>);
+      add:vi.fn(), canMove:()=>true, move, networks }}/></QueryClientProvider>);
   return { ...view, move, edit };
 }
 
@@ -29,7 +29,8 @@ it("sums up one deal on two channels and moves each channel on its own", () => {
   expect(screen.getByText("Сегодня, 2 января, 18:00")).toBeVisible();
   expect(screen.getByText("не оплачено")).toBeVisible();
   expect(screen.getByText("One, Two")).toBeVisible();
-  expect(screen.getByText("1/24, в топе до 19:00")).toBeVisible();
+  expect(screen.getByText("Формат").nextSibling).toHaveTextContent("1/24");
+  expect(screen.getByText("Формат").nextSibling).not.toHaveTextContent("в топе до");
   expect(screen.getByText("Цена").nextSibling).toHaveTextContent(/120/);
   // Another service may publish the ad: a channel without a post is not reported as a problem.
   expect(screen.queryByText("Пост")).toBeNull();
@@ -39,15 +40,59 @@ it("sums up one deal on two channels and moves each channel on its own", () => {
   expect(edit).toHaveBeenCalledWith(group[0]);
 });
 
+it("shows the client photo and matching network name in the details", () => {
+  const group = [{...ad("a",true,"5"),avatarUrl:"/person.jpg"}, ad("b",true,"5")];
+  const networks = [{id:"n",name:"Заливы",iconPresentation:{type:"image" as const,id:"i",url:"/network.jpg"},channels:[{id:"a"},{id:"b"}]}];
+  const {container} = open(group,networks);
+  expect(container.querySelector('img[src="/person.jpg"]')).toBeInTheDocument();
+  expect(screen.getByText("Заливы")).toBeVisible();
+  expect(container.querySelector('img[src="/network.jpg"]')).toBeInTheDocument();
+  expect(screen.queryByText("One, Two")).toBeNull();
+});
+
 it("names the format of every channel when one deal runs in different formats", () => {
   const long = ad("b",true,"20");
   open([ad("a",true,"100"),{ ...long, placement:{ ...long.placement!, topMinutes:120, feedHours:48 } }]);
-  expect(screen.getByText("Формат").nextSibling).toHaveTextContent("One: 1/24, в топе до 19:00Two: 2/48, в топе до 20:00");
+  expect(screen.getByText("Формат").nextSibling).toHaveTextContent("One: 1/24Two: 2/48");
 });
 
 it("says the post is ready once every channel has it", () => {
   open([ad("a",true,"100"),ad("b",true,"20")]);
   expect(screen.getByText("Пост").nextSibling).toHaveTextContent("готов");
+});
+
+it("shows request payment, forecast and actual projected time on top for an ad", () => {
+  const event = ad("a", true, "0");
+  open([{ ...event, payment: "LEADS", placement: { ...event.placement!, expectedViews: 12500, projectedTopMinutes: 20, violation: true, reason: "TOP_SHORT" } }]);
+  expect(screen.getByText("заявки не оплачены")).toBeVisible();
+  expect(screen.getByText("Прогноз просмотров").nextSibling).toHaveTextContent("12 500");
+  expect(screen.getByText("Формат").nextSibling).toHaveTextContent("1/24");
+  expect(screen.getByText("Время в топе").nextSibling).toHaveTextContent("20 мин");
+});
+
+it("adds forecasts for all channels without treating missing forecasts as zero", () => {
+  const a = ad("a",true,"5"), b = ad("b",true,"5");
+  const {unmount} = open([{...a,placement:{...a.placement!,expectedViews:1200}}, {...b,placement:{...b.placement!,expectedViews:800}}]);
+  expect(screen.getByText("Прогноз просмотров").nextSibling).toHaveTextContent("2 000");
+  unmount();
+  open([{...a,placement:{...a.placement!,expectedViews:1200}},b]);
+  expect(screen.queryByText("Прогноз просмотров")).toBeNull();
+});
+
+it("marks a top estimate from scheduled posts as an estimate", () => {
+  open([{ ...ad("a",true,"5"), scheduledTopMinutes:20 }]);
+  expect(screen.getByText("Время в топе").nextSibling).toHaveTextContent("20 мин по расписанию");
+});
+
+it("shows each channel's top time when one deal has different next posts", () => {
+  open([{...ad("a",true,"5"),scheduledTopMinutes:20},{...ad("b",true,"5"),scheduledTopMinutes:45}]);
+  expect(screen.getByText("Время в топе").nextSibling).toHaveTextContent("One: 20 мин по расписаниюTwo: 45 мин по расписанию");
+});
+
+it("keeps the request payment type visible after a payment", () => {
+  open([{ ...ad("a",true,"5"), payment:"PAID", leadsDeal:true }]);
+  expect(screen.getByText("Оплата за заявки")).toBeVisible();
+  expect(screen.getByText("получено")).toBeVisible();
 });
 
 it("hides a zero price and names the broken format", () => {
@@ -70,7 +115,7 @@ it("speaks of a broken format as it is: ahead for a planned ad, past for one alr
 it("writes half an hour on top like the calendar tile does", () => {
   const short = ad("a",true,"5");
   open([{ ...short, placement:{ ...short.placement!, topMinutes:30 } }]);
-  expect(screen.getByText("30 мин/24, в топе до 18:30")).toBeVisible();
+  expect(screen.getByText("30 мин/24")).toBeVisible();
 });
 
 it("lists regular posts of a day, each with its own editor", () => {

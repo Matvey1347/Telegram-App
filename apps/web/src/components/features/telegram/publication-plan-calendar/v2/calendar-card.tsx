@@ -24,12 +24,17 @@ function price(group: Event[]) {
 }
 
 /** Where it goes out, small: the network's own picture when the set is exactly that network. */
+export function matchingNetwork(channels: Channel[], networks: TelegramChannelNetworkOption[]) {
+  return channels.length > 1 ? networks.find(n => n.channels.length === channels.length
+    && n.channels.every(({ id }) => channels.some(c => c.id === id)))
+    : undefined;
+}
+
 function Places({ channels, networks }: { channels: Channel[]; networks: TelegramChannelNetworkOption[] }) {
-  const network = channels.length > 1 && networks.find(n => n.channels.length === channels.length
-    && n.channels.every(({ id }) => channels.some(c => c.id === id)));
+  const network = matchingNetwork(channels, networks);
   const extra = channels.length > 4 ? channels.length - 3 : 0;
   return <span className={s.places} title={network ? network.name : channels.map(c => channelName(c.title)).join(", ")}>
-    {network ? <IconAvatar icon={network.iconPresentation} label={network.name} size="xs" plain bordered={false}/> : <>
+    {network ? <><IconAvatar icon={network.iconPresentation} label={network.name} size="xs" plain bordered={false}/>{network.name}</> : <>
       {channels.slice(0, extra ? 3 : 4).map(c => <Avatar key={c.id} channel={c}/>)}{extra > 0 && "+" + extra}</>}
   </span>;
 }
