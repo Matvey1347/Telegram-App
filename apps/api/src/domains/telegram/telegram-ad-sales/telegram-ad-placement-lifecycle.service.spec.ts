@@ -20,6 +20,8 @@ describe('TelegramAdPlacementLifecycleService', () => {
             deleteAfterHoursSnapshot: 24,
             isPermanentSnapshot: false,
             managedPost: {
+              workspaceId: 'workspace-1',
+              telegramChannelId: 'channel-1',
               publishedAt,
               telegramMessageIds: ['42'],
             },
@@ -28,6 +30,8 @@ describe('TelegramAdPlacementLifecycleService', () => {
         update,
       },
       telegramPost: {
+        workspaceId: 'workspace-1',
+        telegramChannelId: 'channel-1',
         findFirst: jest.fn().mockResolvedValue({ id: 'telegram-post-1' }),
       },
     };
@@ -71,7 +75,7 @@ describe('TelegramAdPlacementLifecycleService', () => {
             deleteAfterHoursSnapshot: 24,
             isPermanentSnapshot: false,
             managedPost: null,
-            telegramPost: { id: 'post-1', postDate },
+            telegramPost: { workspaceId: 'workspace-1', telegramChannelId: 'channel-1', id: 'post-1', postDate },
           },
         ]),
         update,

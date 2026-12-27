@@ -230,7 +230,7 @@ const changes = [];
   await page.getByLabel("Search candidates").fill("");
   await page.getByRole("button", { name: "Apply candidate filters" }).click();
   await page.getByLabel("Категория контакта").click();
-  await page.getByRole("option", { name: "Только ссылка на проект" }).click();
+  await page.getByRole("option", { name: "Project link only" }).click();
   await visible("Найдено: 55");
   await page.getByRole("button", { name: "Load more candidates" }).click();
   await page.getByRole("button", { name: "Point project 54" }).waitFor();
@@ -241,10 +241,10 @@ const changes = [];
   for (const text of [
     "@public_project",
     "@public_ads",
-    "Подтверждено человеком",
-    "Вероятная реклама",
-    "Вероятный взаимопиар",
-    "Не определено",
+    "Confirmed by a person",
+    "Likely advertisement",
+    "Likely mutual promotion",
+    "Not determined",
     "evidence 1",
     "evidence 2",
     "evidence 3",
