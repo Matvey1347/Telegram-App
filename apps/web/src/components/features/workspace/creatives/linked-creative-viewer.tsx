@@ -22,7 +22,7 @@ export function LinkedCreativeViewer() {
   const workspace = useAppShellWorkspace();
   const linked = parseCreativeLinkHash(hash);
   if (!linked || !workspace) return null;
-  return <LinkedCreativeDialog linked={linked} workspace={workspace} />;
+  return <LinkedCreativeDialog key={JSON.stringify([linked.workspaceId, linked.id])} linked={linked} workspace={workspace} />;
 }
 
 function LinkedCreativeDialog({ linked, workspace }: {

@@ -6,6 +6,7 @@ import { Button, PageHeader } from "@/components/ui/primitives";
 import { LegacyCreativeLinkRedirect } from "@/components/features/workspace/creatives/legacy-creative-link-redirect";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { workspaceCreativesApi } from "@/lib/features/workspace/workspace-creatives-api";
+import { workspaceCreativeKeys } from "@/lib/query-keys";
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
@@ -22,6 +23,7 @@ vi.mock("@/providers/app-shell-workspace", () => ({
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   replace.mockClear();
   window.history.replaceState(null, "", "/");
 });
@@ -69,4 +71,21 @@ it("does not fetch a linked creative from a different workspace", async () => {
   render(<QueryClientProvider client={client}><AdsHeaderActions><button>Create promo</button></AdsHeaderActions></QueryClientProvider>);
   expect(await screen.findByText(/different workspace/i)).toBeVisible();
   expect(get).not.toHaveBeenCalled();
+});
+
+it("clears an attachment error when switching to another cached creative", async () => {
+  window.history.replaceState(null, "", "/ad-campaigns?section=promo#creative=first&workspace=studio");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const entry = { title: "Creative", section: "attempt" as const, target: null, text: "Text", sourceUrl: null, comments: [], attachment: { name: "file.png", mimeType: "image/png" } };
+  client.setQueryData(workspaceCreativeKeys.detail("studio", "first"), { ...entry, id: "first" });
+  client.setQueryData(workspaceCreativeKeys.detail("studio", "second"), { ...entry, id: "second" });
+  vi.spyOn(workspaceCreativesApi, "attachment").mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(new Blob(["ok"]));
+  vi.stubGlobal("URL", class extends URL { static createObjectURL = vi.fn(() => "blob:second"); static revokeObjectURL = vi.fn(); });
+  render(<QueryClientProvider client={client}><AdsHeaderActions><button>Create promo</button></AdsHeaderActions></QueryClientProvider>);
+  await userEvent.click(screen.getByRole("button", { name: "Show attachment" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the attachment");
+  window.location.hash = "creative=second&workspace=studio";
+  window.dispatchEvent(new Event("hashchange"));
+  await userEvent.click(await screen.findByRole("button", { name: "Show attachment" }));
+  expect(await screen.findByRole("img", { name: "file.png" })).toHaveAttribute("src", "blob:second");
 });
