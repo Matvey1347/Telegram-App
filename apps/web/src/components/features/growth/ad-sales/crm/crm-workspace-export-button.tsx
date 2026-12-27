@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { useAppToast } from "@/providers/toast-provider";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useUiText } from "@/i18n/ui-text";
 
 async function copyWorkspaceExport(textPromise: Promise<string>, signal: AbortSignal) {
   // Safari requires the clipboard operation to start inside the click event.
@@ -45,6 +46,7 @@ function downloadWorkspaceExport(text: string) {
 }
 
 export function CrmWorkspaceExportButton() {
+  const tx = useUiText();
   const { startOperation } = useAppToast();
   const t = useCrmSalesCopy();
   const request = useRef<AbortController | null>(null);
@@ -68,7 +70,7 @@ export function CrmWorkspaceExportButton() {
           controller.signal.throwIfAborted();
           const end = text.slice(text.lastIndexOf("\n", text.length - 2) + 1);
           const counts = /^\{"type":"end","clients":(\d+),"conversations":\d+,"deals":\d+,"messages":\d+\}\n$/.exec(end);
-          if (!counts) throw new Error("Incomplete CRM workspace export");
+          if (!counts) throw new Error(tx("Incomplete CRM workspace export"));
           return { text, count: Number(counts[1]) };
         });
       const copied = await copyWorkspaceExport(

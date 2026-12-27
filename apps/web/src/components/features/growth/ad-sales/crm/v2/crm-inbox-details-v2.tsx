@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiText } from "@/i18n/ui-text";
 import { useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { deriveCrmBoardStatus, type CrmContactDetail, type CrmConversationListItem, type CrmInboxConversationItem } from "@telegram-system/shared";
@@ -117,10 +118,11 @@ function StatusRow({ conversationId, contact, item, canEdit, peerName }: { conve
 
 function TagsRow({ conversationId, contact, canEdit }: { conversationId: string; contact: CrmContactDetail; canEdit: boolean }) {
   const t = useCrmSalesCopy();
+  const tx = useUiText();
   const [open, setOpen] = useState(false);
   const tags = contact.tags.filter(isCrmLocalTag);
   return <Row label={t("crmDetails.tags")} open={open} onToggle={canEdit ? () => setOpen(!open) : undefined}
-    value={tags.length ? <ul className="flex flex-wrap gap-x-3 gap-y-1">{tags.map((tag) => <li key={tag.id} className="flex min-w-0 items-center gap-1.5"><CrmTagIcon tag={tag} />{crmTagDisplayName(tag)}</li>)}</ul>
+    value={tags.length ? <ul className="flex flex-wrap gap-x-3 gap-y-1">{tags.map((tag) => <li key={tag.id} className="flex min-w-0 items-center gap-1.5"><CrmTagIcon tag={tag} />{crmTagDisplayName(tag, tx)}</li>)}</ul>
       : <span className="text-neutral-500">{t("crmDetails.noTags")}</span>}>
     <CrmContactTagsEditor contact={contact} canEdit inline hideLabel inboxConversationId={conversationId} />
   </Row>;
