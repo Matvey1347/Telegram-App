@@ -91,10 +91,10 @@ export function CrossPromotionPlanCard({
       <div className="pointer-events-none relative px-3 pt-3">
         <div className={ownPromotion
           ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]"
-          : "flex items-start justify-between gap-3"
+          : "flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap sm:items-start sm:justify-between sm:gap-3"
         }>
-          <div className={ownPromotion ? "contents" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"}>
-            <div className={`flex w-full min-w-0 items-center gap-2 sm:w-auto ${ownPromotion ? "" : "flex-wrap"}`}>
+          <div className={ownPromotion ? "contents" : "contents sm:flex sm:min-w-0 sm:items-center sm:gap-x-2"}>
+            <div className={ownPromotion ? "flex w-full min-w-0 items-center gap-2 sm:w-auto" : "contents min-w-0 items-center gap-2 sm:flex sm:flex-wrap"}>
               {showPartnerAvatar ? (
                 <TelegramEntityAvatar
                   imageUrl={partnerPhotoUrl}
@@ -106,9 +106,9 @@ export function CrossPromotionPlanCard({
               ) : (
                 <IconAvatar icon={plan.iconPresentation} label={plan.title} size="xs" className="shrink-0 rounded-full" />
               )}
-              <h2 className={`${ownPromotion ? "min-w-0" : "min-w-[7rem] flex-1"} truncate font-semibold text-white`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
-              <PromotionTypeBadge kind={plan.kind} />
-              {!ownPromotion && channelList && <div className="pointer-events-auto shrink-0 whitespace-nowrap">{channelList}</div>}
+              <h2 className={`${ownPromotion ? "min-w-0" : "min-w-16 flex-1 sm:min-w-[7rem]"} truncate font-semibold text-white`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
+              {ownPromotion ? <PromotionTypeBadge kind={plan.kind} /> : <span className="order-2 flex shrink-0 sm:order-none"><PromotionTypeBadge kind={plan.kind} /></span>}
+              {!ownPromotion && channelList && <div className="pointer-events-auto order-2 shrink-0 sm:order-none whitespace-nowrap">{channelList}</div>}
             </div>
             {displayTitle ? null : <time
               dateTime={cardScheduledAt}
@@ -123,7 +123,7 @@ export function CrossPromotionPlanCard({
               {channelList}
             </div>
           ) : null}
-          <div className={`flex shrink-0 items-center gap-1 ${ownPromotion ? "col-start-2 row-start-1 justify-self-end lg:col-start-4" : ""}`}>
+          <div className={`flex shrink-0 items-center gap-1 ${ownPromotion ? "col-start-2 row-start-1 justify-self-end lg:col-start-4" : "order-1 sm:order-none"}`}>
             {!plan.additionInterrupted && <MutualPromotionFolderStatusBadge status={plan.status} />}
             <div className="pointer-events-auto">
               <CardActionsMenu

@@ -491,8 +491,8 @@ describe("CrossPromotionPlanCard", () => {
       render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
       const heading = screen.getByRole("heading", { name: "15/9//partner" });
       expect(heading.parentElement).toContainElement(screen.getByRole("button", { name: "My channels: 1" }));
-      expect(heading.parentElement).toHaveClass("flex-wrap");
-      expect(heading).toHaveClass("min-w-[7rem]", "flex-1");
+      expect(screen.queryByRole("button", { name: "My channels: 1" })?.parentElement?.parentElement).toHaveClass("order-2", "sm:order-none");
+      expect(heading).toHaveClass("min-w-16", "flex-1");
     });
 
     it("places the publishing channels in the heading and leaves the results unshaded in v2", () => {
