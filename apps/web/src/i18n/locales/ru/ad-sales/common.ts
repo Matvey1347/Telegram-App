@@ -59,6 +59,7 @@ const messages = {
   "ads.attributed": "Привлечено",
   "ads.joined": "Подписались",
   "ads.pending": "Заявки",
+  "ads.attribution_mixed": "Смешанная",
   "ads.peak": "Пик",
   "ads.exchangeRateUnavailable": "Курс недоступен",
   "ads.drop_from_peak": "Снижение от пика",

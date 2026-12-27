@@ -19,6 +19,12 @@ export function proxy(request: NextRequest) {
   const newDesign = isNewDesignPath(pathname);
   const page = withoutNewDesign(pathname);
 
+  if (newDesign && page === "/analytics") {
+    const target = samePlace(request, "/new");
+    target.search = "";
+    return NextResponse.redirect(target);
+  }
+
   // A link that forgot the prefix (a server redirect, a plain <a>) stays in the new design.
   // `/old` sets the override cookie: that member asked to leave.
   if (!newDesign && isPageRequest(request) && cameFromNewDesign(request) && !request.cookies.has(DESIGN_OVERRIDE_COOKIE)) {
