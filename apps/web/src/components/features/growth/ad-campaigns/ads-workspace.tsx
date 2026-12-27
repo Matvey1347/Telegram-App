@@ -92,7 +92,8 @@ export function AdCampaignsPage({
         ? "hypotheses"
         : "campaigns";
   const [search, setSearch] = useState("");
-  const v2Purchases = useIsV2() && viewMode === "campaigns";
+  const isV2 = useIsV2();
+  const v2Purchases = isV2 && viewMode === "campaigns";
   const [, toggleFilters] = useAdsFilterVisibility();
   const CampaignList = v2Purchases ? PurchaseRows : AdCampaignsTable;
   const [sort, setSort] = useState<AdCampaignSort>("date_desc");
@@ -587,7 +588,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       />
       <PromoFormModal
         open={promoFormOpen}
-        title={t(editingPromo ? "ads.promo_edit_title" : "ads.promo_create_title")}
+        title={isV2 ? t(editingPromo ? "ads.promo_edit_title" : "ads.promo_create_title") : editingPromo ? "Edit Promo" : "Create Promo"}
         initial={editingPromo ?? undefined}
         defaultIsClient={promoTab === "client"}
         defaultIsLeads={promoTab === "leads"}

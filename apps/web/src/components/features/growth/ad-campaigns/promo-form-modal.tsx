@@ -71,8 +71,9 @@ export function PromoFormModal({
   defaultIsClient?: boolean;
   defaultIsLeads?: boolean;
 }) {
+  const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
-  const t = i18n?.hasNamespaces?.(["ad-sales/common"]) === false ? undefined : i18n?.t;
+  const t = !v2 || i18n?.hasNamespaces?.(["ad-sales/common"]) === false ? undefined : i18n?.t;
   const ensureNamespaces = i18n?.ensureNamespaces;
   useEffect(() => {
     if (open) void ensureNamespaces?.(["ad-sales/common"]);
@@ -85,7 +86,6 @@ export function PromoFormModal({
   const [isLeads, setIsLeads] = useState(defaultIsLeads);
   const [leadTypes, setLeadTypes] = useState<string[]>([]);
   // Picking a client belongs to the new design; the classic window stays as it was.
-  const v2 = useAppearance().appearance.design === "v2";
   const [titleValue, setTitleValue] = useState("");
   const [post, setPost] = useState<ReusablePromoPost>(emptyPost);
   const [error, setError] = useState("");

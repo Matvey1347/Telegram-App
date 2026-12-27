@@ -94,7 +94,7 @@ export function PromoFormView(props: {
   const i18n = useOptionalI18n();
   const tr = (key: TranslationKey, fallback: string) =>
     {
-    const message = i18n?.t(key);
+    const message = v2 ? i18n?.t(key) : undefined;
     return message && message !== key ? message : fallback;
   };
   const leads = v2 && !p.botAds && p.isLeads;

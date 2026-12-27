@@ -6,6 +6,7 @@ import { Button, FormError } from "@/components/ui/primitives";
 
 import { PostBotAction, PromotionPostEntry } from "./promotion-post-entry";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useAppearance } from "@/providers/appearance-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 
 export function PromoPostEditorSection({
@@ -35,9 +36,10 @@ export function PromoPostEditorSection({
   onToggleEditor: () => void;
   children: ReactNode;
 }) {
+  const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
   const tr = (key: TranslationKey, fallback: string) => {
-    const message = i18n?.t(key);
+    const message = v2 ? i18n?.t(key) : undefined;
     return message && message !== key ? message : fallback;
   };
   return (
