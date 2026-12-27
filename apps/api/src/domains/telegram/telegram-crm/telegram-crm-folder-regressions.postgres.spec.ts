@@ -238,6 +238,7 @@ const db = database
     const x = await mk('folder-lock-inversion', {}, contact.id, true);
     let ready!: () => void;
     let proceed!: () => void;
+    let reconcilePid = 0;
     const hasFolderLock = new Promise<void>((resolve) => {
       ready = resolve;
     });
@@ -246,6 +247,10 @@ const db = database
     });
     const reconcile = db.$transaction(
       async (tx) => {
+        const [session] = await tx.$queryRaw<
+          Array<{ pid: number }>
+        >`SELECT pg_backend_pid() AS pid`;
+        reconcilePid = session.pid;
         await acquirePostgresTransactionLock(tx, `crm-folders:${w}:${a}`);
         ready();
         await continueReconcile;
@@ -259,7 +264,7 @@ const db = database
     try {
       for (let attempt = 0; attempt < 150 && !blocked; attempt++) {
         const [row] = await db.$queryRaw<Array<{ blocked: boolean }>>`
-          SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0) AS blocked`;
+          SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND ${reconcilePid} = ANY(pg_blocking_pids(pid))) AS blocked`;
         blocked = row.blocked;
         if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
       }
