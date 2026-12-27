@@ -25,6 +25,14 @@ describe('the public page of an invite', () => {
   beforeEach(() => request.mockReset());
   afterAll(() => request.mockRestore());
 
+  it('tries again after a temporary failure', async () => {
+    request.mockRejectedValueOnce(new Error('temporary failure'));
+    request.mockResolvedValueOnce(page(html('Books', '')));
+    const service = new TelegramInvitePageService();
+    await expect(service.read(hash)).resolves.toBeNull();
+    await expect(service.read(hash)).resolves.toMatchObject({ title: 'Books' });
+  });
+
   it.each([
     ['Test 2', 'Test 2'],
     ['Tom &amp; &#39;Jerry&#39; &lt;b&gt; &#x1F373;', "Tom & 'Jerry' <b> 🍳"],
@@ -160,12 +168,12 @@ describe('the public page of an invite', () => {
       'an endless page',
       () => Promise.resolve(page(html('x') + ' '.repeat(300 * 1024))),
     ],
-  ])('gives nothing and does not try again after %s', async (_name, answer) => {
+  ])('allows another attempt after %s', async (_name, answer) => {
     request.mockImplementation(answer);
     const service = new TelegramInvitePageService();
     await expect(service.read(hash)).resolves.toBeNull();
     await expect(service.read(hash)).resolves.toBeNull();
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it('sends nothing for a strange invite and at most twenty requests a minute', async () => {
