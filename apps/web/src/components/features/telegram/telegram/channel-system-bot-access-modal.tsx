@@ -137,7 +137,6 @@ export function ChannelSystemBotAccessModal({
   /** Embedded mode: the parent Modal footer slot that receives the actions. */
   footerContainer?: HTMLElement | null;
 }) {
-  const tx = useUiText();
   const text = useWindowText();
   const { say, locale } = text;
   const queryClient = useQueryClient();

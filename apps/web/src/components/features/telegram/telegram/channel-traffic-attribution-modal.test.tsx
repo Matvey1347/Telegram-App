@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramChannelsApi } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
 import {
   ChannelTrafficAttributionModal,
   pivotTrafficAttributionPoints,
@@ -29,16 +30,18 @@ vi.mock("./telegram-entity-avatar", () => ({
   TelegramEntityAvatar: ({ alt }: { alt: string }) => <span>{alt}</span>,
 }));
 
-function renderModal() {
+function renderModal(locale: "en" | "ru" = "en") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ChannelTrafficAttributionModal
-        channel={{ id: "channel-1", title: "Freudzone" } as never}
-        onClose={vi.fn()}
-      />
+      <I18nProvider initialLocale={locale}>
+        <ChannelTrafficAttributionModal
+          channel={{ id: "channel-1", title: "Freudzone" } as never}
+          onClose={vi.fn()}
+        />
+      </I18nProvider>
     </QueryClientProvider>,
   );
 }
@@ -147,7 +150,7 @@ describe("ChannelTrafficAttributionModal", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Counters are collected during channel sync."),
+      screen.getByText(/^Lost is counted only from tracked invite links\./),
     ).toBeInTheDocument();
   });
 
@@ -293,5 +296,22 @@ describe("ChannelTrafficAttributionModal", () => {
     expect(screen.getByText("Folders invite counters")).toBeInTheDocument();
     expect(screen.getAllByTestId("chart-line")).toHaveLength(1);
     expect(screen.getByTestId("chart-line")).toHaveTextContent("FOLDERS");
+  });
+
+  it("names sources and explains the counters in Russian in the classic design", async () => {
+    const totals = { sourceCount: 1, linkCount: 1, retained: 4, unsubscribed: 0, unsubscribePercent: 0, spend: null, averageSubscriberCost: null, retainedSubscriberCost: null, currency: "USD" };
+    vi.spyOn(telegramChannelsApi, "trafficAttribution").mockResolvedValue({
+      ...emptyDetail,
+      sources: [
+        { ...totals, kind: "AD_CAMPAIGNS", label: "Ad campaigns", acquired: 20 },
+        { ...totals, kind: "FOLDERS", label: "Folders", acquired: 4 },
+      ],
+    });
+
+    renderModal("ru");
+
+    expect(await screen.findByRole("tab", { name: "Папки · 4" })).toBeInTheDocument();
+    expect(screen.getByText(/^«Ушло» считается только по отслеживаемым ссылкам\./)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Folders|Ad campaigns|Counters are collected/);
   });
 });
