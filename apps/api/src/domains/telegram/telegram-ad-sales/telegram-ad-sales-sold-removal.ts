@@ -1,6 +1,8 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma, type TelegramAdSalePlacement } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import type { AdFormatChoice } from '@telegram-system/shared';
+import { chosenPlacementFormat } from './telegram-ad-sales-placement-format';
 
 type SoldPlacement = Pick<
   TelegramAdSalePlacement,
@@ -61,7 +63,6 @@ async function postsToMove(
     : placement.deleteAfterHoursSnapshot;
   if (
     (!managedPostId && !telegramPostId) ||
-    sold === null ||
     placement.deletedAt ||
     placement.status === 'CANCELLED'
   )
@@ -85,8 +86,9 @@ async function postsToMove(
       AND (post."id" = ${managedPostId}
         OR ${sentAs(Prisma.sql`${telegramPostId}`)})`;
   return posts.flatMap((post) => {
+    if (sold === null && post.soldElsewhere === null) return [];
     // One post can serve two sales: neither may lose the time it paid for.
-    const longest = Math.max(sold, post.soldElsewhere ?? 0);
+    const longest = Math.max(sold ?? 0, post.soldElsewhere ?? 0);
     // A post supports 24, 48 and 72 hours. The placement keeps any other time.
     const hours = [24, 48, 72].find((value) => value === longest) ?? null;
     const deleteAt =
@@ -125,55 +127,43 @@ export async function assertDealEditCanMoveRemoval(
   >,
   workspaceId: string,
   saleId: string,
-  edits: Array<{
-    id: string;
-    telegramAdProductId?: string | null;
-    postAttachment?: { managedPostId?: string } | null;
-  }>,
+  edits: Array<
+    AdFormatChoice & {
+      id: string;
+      telegramAdProductId?: string | null;
+      postAttachment?: { managedPostId?: string } | null;
+    }
+  >,
 ) {
   const asked = edits.filter(
-    (edit) => edit.telegramAdProductId || edit.postAttachment?.managedPostId,
+    (edit) =>
+      edit.telegramAdProductId !== undefined ||
+      edit.feedDurationHours !== undefined ||
+      edit.isPermanent !== undefined ||
+      edit.topDurationMinutes !== undefined ||
+      edit.postAttachment?.managedPostId,
   );
   if (!asked.length) return;
-  const [placements, products] = await Promise.all([
-    db.telegramAdSalePlacement.findMany({
-      where: {
-        id: { in: asked.map((edit) => edit.id) },
-        workspaceId,
-        telegramAdSaleId: saleId,
-      },
-    }),
-    db.telegramAdProduct.findMany({
-      where: {
-        id: { in: asked.flatMap((edit) => edit.telegramAdProductId || []) },
-        workspaceId,
-      },
-    }),
-  ]);
+  const placements = await db.telegramAdSalePlacement.findMany({
+    where: {
+      id: { in: asked.map((edit) => edit.id) },
+      workspaceId,
+      telegramAdSaleId: saleId,
+    },
+  });
   for (const edit of asked) {
     const placement = placements.find((item) => item.id === edit.id);
     if (!placement) continue;
-    const product = products.find(
-      (item) => item.id === edit.telegramAdProductId,
-    );
-    const newProduct =
-      product && product.id !== placement.telegramAdProductId
-        ? product
-        : undefined;
+    const format = await chosenPlacementFormat(db, placement, edit);
     const next = {
       ...placement,
       managedPostId:
         edit.postAttachment?.managedPostId ?? placement.managedPostId,
-      ...(newProduct
-        ? {
-            deleteAfterHoursSnapshot: newProduct.deleteAfterHours,
-            isPermanentSnapshot: newProduct.isPermanent,
-          }
-        : {}),
+      ...format,
     };
     if (
       next.managedPostId !== placement.managedPostId ||
-      newProduct ||
+      format ||
       next.deleteAfterHoursSnapshot !== placement.deleteAfterHoursSnapshot ||
       next.isPermanentSnapshot !== placement.isPermanentSnapshot
     )
@@ -241,19 +231,24 @@ export async function moveSoldRemovalToPost(
   tx: Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw'>,
   placement: SoldPlacement,
 ) {
-  for (const { id, hours } of await postsToMove(tx, placement)) {
-    // The state is checked again under the lock.
+  for (const initial of await postsToMove(tx, placement)) {
+    const { id } = initial;
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT post."id" FROM "TelegramManagedPost" AS post
+      WHERE post."id" = ${id} AND NOT ${busy}
+      FOR NO KEY UPDATE OF post SKIP LOCKED`;
+    if (!locked.length) throw beingPublished();
+    // Another sale may have committed between the first read and this lock.
+    const current = (await postsToMove(tx, placement)).find(
+      (post) => post.id === id,
+    );
+    if (!current) continue;
     const moved = await tx.$executeRaw`
-      WITH free AS (
-        SELECT post."id" FROM "TelegramManagedPost" AS post
-        WHERE post."id" = ${id} AND NOT ${busy}
-        FOR NO KEY UPDATE OF post SKIP LOCKED
-      )
       UPDATE "TelegramManagedPost" AS post
-      SET "deleteAfterHours" = ${hours}::int,
+      SET "deleteAfterHours" = ${current.hours}::int,
         "deleteAt" = CASE WHEN post."status" = 'PUBLISHED'
-          THEN post."publishedAt" + ${hours}::int * interval '1 hour' END
-      FROM free WHERE post."id" = free."id"`;
+          THEN post."publishedAt" + ${current.hours}::int * interval '1 hour' END
+      WHERE post."id" = ${id}`;
     if (!moved) throw beingPublished();
   }
 }

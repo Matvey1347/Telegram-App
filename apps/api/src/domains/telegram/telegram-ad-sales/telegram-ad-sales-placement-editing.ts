@@ -241,7 +241,7 @@ export async function updatePlacement(
     throw new BadRequestException('Link the published post separately from a new format or publication time');
   }
   const postLinkChanged = managedPostReplaced || telegramPostReplaced;
-  const removalMayDiffer = Boolean(format) || postLinkChanged;
+  const removalMayDiffer = Boolean(format) || postLinkChanged || Boolean(dto.managedPostId);
   if (removalMayDiffer) {
     await assertSoldRemovalCanMove(operations.prisma, {
       ...placement,
@@ -257,7 +257,7 @@ export async function updatePlacement(
   const link = {
     ...(postLinkChanged ? clearPlacementCreative : {}),
     ...(linksPost ? { postPlan: null } : {}),
-    ...(managedPostId === placement.managedPostId ? {} : { managedPostId }),
+    ...(dto.managedPostId !== undefined || managedPostId !== placement.managedPostId ? { managedPostId } : {}),
     ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
   };
   // A post that is not out yet takes the sold removal time, also when only the link changes.

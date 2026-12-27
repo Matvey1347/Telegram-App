@@ -14,6 +14,8 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
   let saleId: string;
   let channelId: string;
   let postId: string;
+  let userId: string;
+  let memberId: string;
 
   beforeAll(async () => {
     const url = new URL(connectionString!);
@@ -22,6 +24,8 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
     db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
     const name = `ZZ-9938-${randomUUID()}`;
     workspaceId = (await db.workspace.create({ data: { name, primaryCurrency: 'USD', timezone: 'UTC' } })).id;
+    userId = (await db.user.create({ data: { email: `${randomUUID()}@example.invalid`, passwordHash: 'fixture', name } })).id;
+    memberId = (await db.workspaceMember.create({ data: { workspaceId, userId } })).id;
     channelId = (await db.telegramChannel.create({ data: { workspaceId, title: name } })).id;
     saleId = (
       await db.telegramAdSale.create({ data: { workspaceId, advertiserName: name, settlementCurrency: 'USD', status: 'CONFIRMED' } })
@@ -35,6 +39,7 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
 
   afterAll(async () => {
     if (workspaceId) await db.workspace.delete({ where: { id: workspaceId } });
+    if (userId) await db.user.delete({ where: { id: userId } });
     await db?.$disconnect();
   });
 
@@ -100,6 +105,21 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
       'user', saleId, id, { telegramPostId: postId },
     );
     expect(await state(id)).toMatchObject({ telegramPostId: postId, postPlan: null });
+  });
+
+  it('restores a managed post that was detached after the edit read it', async () => {
+    const { id } = await placement();
+    const managed = await db.telegramManagedPost.create({
+      data: { workspaceId, telegramChannelId: channelId, assignedMemberId: memberId, title: 'Post', text: 'Post', status: 'DRAFT' },
+    });
+    await db.telegramAdSalePlacement.update({ where: { id }, data: { managedPostId: managed.id } });
+    await updatePlacement(
+      operations(() => updatePlacement(operations(), 'user', saleId, id, { managedPostId: null, postPlan: 'NONE' })),
+      'user', saleId, id, { managedPostId: managed.id },
+    );
+    expect(await db.telegramAdSalePlacement.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      managedPostId: managed.id, postPlan: null,
+    });
   });
 
   it('saves the choice of a placement that has no post, also while its post is being removed', async () => {

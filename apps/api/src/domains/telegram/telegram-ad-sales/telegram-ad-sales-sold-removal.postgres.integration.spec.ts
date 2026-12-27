@@ -10,7 +10,10 @@ import {
   attachManagedPost,
   updatePlacement,
 } from './telegram-ad-sales-placement-editing';
-import { assertDealEditCanMoveRemoval } from './telegram-ad-sales-sold-removal';
+import {
+  assertDealEditCanMoveRemoval,
+  moveSoldRemovalToPost,
+} from './telegram-ad-sales-sold-removal';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
@@ -526,6 +529,114 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
     expect((await post()).deleteAfterHours).toBe(48);
   });
 
+  it('keeps another sale’s sold time when one sale clears its format', async () => {
+    const { managedPost, placement, patch, post, product } = await world({
+      deleteAfterHours: 48,
+    });
+    const format = await product('One day', { hours: 24 });
+    await db.telegramAdSalePlacement.update({
+      where: { id: placement.id },
+      data: {
+        managedPostId: managedPost.id,
+        telegramAdProductId: format.id,
+        deleteAfterHoursSnapshot: 24,
+      },
+    });
+    await db.telegramAdSalePlacement.create({
+      data: {
+        workspaceId: placement.workspaceId,
+        telegramAdSaleId: placement.telegramAdSaleId,
+        telegramChannelId: placement.telegramChannelId,
+        managedPostId: managedPost.id,
+        status: 'RESERVED',
+        scheduledAt: publishedAt,
+        timezone: 'UTC',
+        pricingMode: 'MANUAL',
+        expectedViews: 100,
+        recommendedPrice: 10,
+        minimumPrice: 0,
+        agreedPrice: 10,
+        currency: 'UAH',
+        deleteAfterHoursSnapshot: 48,
+      },
+    });
+    await patch({ telegramAdProductId: null, feedDurationHours: null });
+    expect((await post()).deleteAfterHours).toBe(48);
+  });
+
+  it('rechecks the longest sold time after locking the post', async () => {
+    const { managedPost, placement, post } = await world({
+      deleteAfterHours: 24,
+    });
+    const first = await db.telegramAdSalePlacement.update({
+      where: { id: placement.id },
+      data: { managedPostId: managedPost.id },
+    });
+    const second = await db.telegramAdSalePlacement.create({
+      data: {
+        workspaceId: placement.workspaceId,
+        telegramAdSaleId: placement.telegramAdSaleId,
+        telegramChannelId: placement.telegramChannelId,
+        managedPostId: managedPost.id,
+        status: 'CANCELLED',
+        scheduledAt: publishedAt,
+        timezone: 'UTC',
+        pricingMode: 'MANUAL',
+        expectedViews: 100,
+        recommendedPrice: 10,
+        minimumPrice: 0,
+        agreedPrice: 10,
+        currency: 'UAH',
+        deleteAfterHoursSnapshot: 72,
+      },
+    });
+    let readDone!: () => void;
+    let continueFirst!: () => void;
+    const read = new Promise<void>((resolve) => {
+      readDone = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      continueFirst = resolve;
+    });
+    const pending = db.$transaction(async (tx) => {
+      let firstRead = true;
+      const paused = new Proxy(tx, {
+        get(target, key) {
+          const value: unknown = Reflect.get(target, key);
+          if (key === '$queryRaw' && typeof value === 'function')
+            return async (...args: unknown[]) => {
+              const result: unknown = await Reflect.apply(value, target, args);
+              if (firstRead) {
+                firstRead = false;
+                readDone();
+                await gate;
+              }
+              return result;
+            };
+          return typeof value === 'function'
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args) as unknown
+            : value;
+        },
+      });
+      await moveSoldRemovalToPost(paused, first);
+    });
+    try {
+      await read;
+      await db.$transaction(async (tx) => {
+        const active = await tx.telegramAdSalePlacement.update({
+          where: { id: second.id },
+          data: { status: 'RESERVED' },
+        });
+        await moveSoldRemovalToPost(tx, active);
+      });
+    } finally {
+      continueFirst();
+    }
+    await pending;
+    expect((await post()).deleteAfterHours).toBe(72);
+  });
+
   it('keeps the longer time of a sale that is linked by the message only', async () => {
     const { attach, managedPost, placement, post, scope } =
       await world(published);
@@ -594,6 +705,12 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
       ask({ telegramAdProductId: twoDays.id }),
     ).resolves.toBeUndefined();
     await expect(ask({})).resolves.toBeUndefined();
+    await expect(
+      ask({ telegramAdProductId: null, feedDurationHours: 72 }),
+    ).rejects.toThrow('being published right now');
+    await expect(
+      ask({ telegramAdProductId: null, isPermanent: true }),
+    ).rejects.toThrow('being published right now');
   });
 
   it('corrects a deadline that does not match the sold time', async () => {
