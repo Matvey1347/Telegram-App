@@ -17,7 +17,7 @@ describe("FinanceOverviewSection AI cost", () => {
     expect(await screen.findByText("AI usage · current month")).toBeInTheDocument();
     expect(screen.getByText("gpt-5-mini")).toBeInTheDocument();
     expect(screen.getByText("@alice")).toBeInTheDocument();
-    expect(screen.getByText(/Plus · 3 requests/)).toBeInTheDocument();
+    expect(screen.getByText(/Plus · Requests: 3/)).toBeInTheDocument();
     expect(overview).toHaveBeenCalledWith("bot-1", "LOCAL");
   });
 });

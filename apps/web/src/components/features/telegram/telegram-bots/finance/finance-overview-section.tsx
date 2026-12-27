@@ -22,10 +22,12 @@ import {
   formatAiCost,
   formatBillingMoney,
 } from "./finance-billing-format";
+import { useUiText } from "@/i18n/ui-text";
 export function FinanceOverviewSection({ botId, environment = "PRODUCTION" }: {
   botId: string;
   environment?: "LOCAL" | "PRODUCTION";
 }) {
+  const tx = useUiText();
   const overview = useQuery({
     queryKey: botBillingKeys.overview(botId, environment),
     queryFn: () => botBillingApi.overview(botId, environment),
@@ -36,8 +38,8 @@ export function FinanceOverviewSection({ botId, environment = "PRODUCTION" }: {
       isError={overview.isError}
       isEmpty={!overview.data}
       loadingText="Loading billing overview"
-      errorText="Could not load Finance billing overview."
-      emptyText="Billing overview is unavailable"
+      errorText={tx("Could not load Finance billing overview.")}
+      emptyText={tx("Billing overview is unavailable")}
       onRetry={() => void overview.refetch()}
     >
       {overview.data ? <Overview data={overview.data} /> : null}
@@ -45,6 +47,7 @@ export function FinanceOverviewSection({ botId, environment = "PRODUCTION" }: {
   );
 }
 function Overview({ data }: { data: BotBillingOverviewView }) {
+  const tx = useUiText();
   const analytics = data.analytics;
   const conversion = analytics.registeredUsers
     ? (analytics.paidUsers / analytics.registeredUsers) * 100
@@ -54,22 +57,22 @@ function Overview({ data }: { data: BotBillingOverviewView }) {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric
           icon={UsersRound}
-          label="Registered users"
+          label={tx("Registered users")}
           value={analytics.registeredUsers}
         />
         <Metric
           icon={UserRoundCheck}
-          label="Paying users"
+          label={tx("Paying users")}
           value={analytics.paidUsers}
         />
         <Metric
           icon={Gift}
-          label="Granted users"
+          label={tx("Granted users")}
           value={analytics.grantedUsers}
         />
         <Metric
           icon={AlertTriangle}
-          label="Failed payments"
+          label={tx("Failed payments")}
           value={analytics.failedPayments}
           attention={analytics.failedPayments > 0}
         />
@@ -77,51 +80,51 @@ function Overview({ data }: { data: BotBillingOverviewView }) {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
         <Metric
           icon={CreditCard}
-          label="Active subscriptions"
+          label={tx("Active subscriptions")}
           value={analytics.activeSubscriptions}
         />
         <Metric
           icon={Gift}
-          label="Without subscription"
+          label={tx("Without subscription")}
           value={analytics.freeUsers}
         />
         <Metric
           icon={TrendingUp}
-          label="Conversion"
+          label={tx("Conversion")}
           value={`${conversion.toFixed(1)}%`}
         />
         <Metric
           icon={ReceiptText}
-          label="Monthly subscribers"
+          label={tx("Monthly subscribers")}
           value={analytics.monthly}
         />
         <Metric
           icon={BadgeDollarSign}
-          label="Yearly subscribers"
+          label={tx("Yearly subscribers")}
           value={analytics.yearly}
         />
         <Metric
           icon={CircleDollarSign}
-          label="Canceled"
+          label={tx("Canceled")}
           value={analytics.canceled}
         />
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
         <MoneyRows
           title="MRR"
-          description="Contracted monthly recurring revenue"
+          description={tx("Contracted monthly recurring revenue")}
           rows={analytics.mrr}
         />
         <MoneyRows
-          title="Collected revenue"
-          description="Successful payments"
+          title={tx("Collected revenue")}
+          description={tx("Successful payments")}
           rows={analytics.collectedRevenue}
         />
       </div>
       <AiUsagePanel data={data.aiUsage} />
       {data.recentActivity.length ? (
         <Card>
-          <h2 className="font-semibold text-white">Recent activity</h2>
+          <h2 className="font-semibold text-white">{tx("Recent activity")}</h2>
           <div className="mt-3 divide-y divide-neutral-800">
             {data.recentActivity.map((item) => (
               <div
@@ -148,6 +151,7 @@ function Overview({ data }: { data: BotBillingOverviewView }) {
 }
 
 function AiUsagePanel({ data }: { data: BotBillingOverviewView["aiUsage"] }) {
+  const tx = useUiText();
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -157,10 +161,10 @@ function AiUsagePanel({ data }: { data: BotBillingOverviewView["aiUsage"] }) {
           </div>
           <div>
             <h2 className="font-semibold text-white">
-              AI usage · current month
+              {tx("AI usage · current month")}
             </h2>
             <p className="text-xs text-neutral-500">
-              Recorded provider usage for this bot across Local and Production
+              {tx("Recorded provider usage for this bot across Local and Production")}
             </p>
           </div>
         </div>
@@ -183,41 +187,40 @@ function AiUsagePanel({ data }: { data: BotBillingOverviewView["aiUsage"] }) {
             key={label}
             className="rounded-lg border border-neutral-800 bg-neutral-950/40 p-3"
           >
-            <p className="text-xs text-neutral-500">{label}</p>
+            <p className="text-xs text-neutral-500">{tx(label)}</p>
             <p className="mt-1 font-medium tabular-nums text-white">{value}</p>
           </div>
         ))}
       </div>
       {!data.requests && (
         <p className="mt-3 text-xs text-neutral-400">
-          No AI receipts recorded for this bot this month.
-          {data.lastRecordedAt && ` Last recorded request: ${new Date(data.lastRecordedAt).toLocaleDateString()}.`}
+          {tx("No AI receipts recorded for this bot this month.")}
+          {data.lastRecordedAt && ` ${tx("Last recorded request: {value}.", { value: new Date(data.lastRecordedAt).toLocaleDateString() })}`}
         </p>
       )}
       {data.unpricedRequests ? (
         <p className="mt-3 text-xs text-amber-300">
-          {data.unpricedRequests} request(s) have no provider token usage or
-          pricing snapshot yet and are excluded from the cost total.
+          {tx("Requests without token usage or a price yet: {count}. They are excluded from the cost total.", { count: data.unpricedRequests })}
         </p>
       ) : null}
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
         <UsageTable
-          title="By model"
+          title={tx("By model")}
           rows={data.byModel.map((row) => ({
             key: row.model,
             label: row.model,
-            detail: `${row.requests} requests · ${(row.inputTokens + row.outputTokens).toLocaleString()} tokens`,
+            detail: tx("Requests: {requests} · Tokens: {tokens}", { requests: row.requests, tokens: (row.inputTokens + row.outputTokens).toLocaleString() }),
             cost: row.estimatedCostMicros,
           }))}
         />
         <UsageTable
-          title="By user"
+          title={tx("By user")}
           rows={data.byUser.map((row) => ({
             key: row.telegramBotUserId,
             label: row.username
               ? `@${row.username}`
               : row.firstName || row.telegramUserId,
-            detail: `${row.planName ?? "Free"} · ${row.requests} requests · Telegram ${row.telegramUserId}`,
+            detail: tx("{plan} · Requests: {requests} · Telegram {id}", { plan: row.planName ?? tx("Free"), requests: row.requests, id: row.telegramUserId }),
             cost: row.estimatedCostMicros,
           }))}
         />
@@ -238,6 +241,7 @@ function UsageTable({
     cost: number | null;
   }>;
 }) {
+  const tx = useUiText();
   return (
     <div>
       <h3 className="text-sm font-medium text-neutral-300">{title}</h3>
@@ -261,7 +265,7 @@ function UsageTable({
           ))}
         </div>
       ) : (
-        <p className="mt-2 text-sm text-neutral-500">No AI requests yet.</p>
+        <p className="mt-2 text-sm text-neutral-500">{tx("No AI requests yet.")}</p>
       )}
     </div>
   );
@@ -305,6 +309,7 @@ function MoneyRows({
   description: string;
   rows: Array<{ currency: string | null; amountMinor: number }>;
 }) {
+  const tx = useUiText();
   return (
     <Card>
       <h2 className="font-semibold text-white">{title}</h2>
@@ -317,7 +322,7 @@ function MoneyRows({
               className="flex justify-between border-b border-neutral-800 pb-2 text-sm last:border-0"
             >
               <span className="text-neutral-400">
-                {row.currency ?? "Unknown currency"}
+                {row.currency ?? tx("Unknown currency")}
               </span>
               <span className="font-medium text-white">
                 {formatBillingMoney(row.amountMinor, row.currency)}
@@ -326,7 +331,7 @@ function MoneyRows({
           ))}
         </div>
       ) : (
-        <p className="mt-3 text-sm text-neutral-400">No payments yet.</p>
+        <p className="mt-3 text-sm text-neutral-400">{tx("No payments yet.")}</p>
       )}
     </Card>
   );
