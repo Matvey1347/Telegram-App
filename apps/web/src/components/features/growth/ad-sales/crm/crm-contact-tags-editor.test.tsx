@@ -9,7 +9,7 @@ import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 
 vi.mock("@/components/icons/icon-picker", () => ({
   IconPicker: ({ onEmojiChange }: { onEmojiChange: (emoji: string) => void }) =>
-    <button type="button" onClick={() => onEmojiChange("📌")}>Выбрать эмодзи</button>,
+    <button type="button" onClick={() => onEmojiChange("📌")}>Choose emoji</button>,
 }));
 
 const audience: CrmTagSummary = { id: "external", name: "внеш", color: null, systemKey: null, isSystem: false, assignmentMode: "MANUAL" };
@@ -22,9 +22,9 @@ it("saves a local audience tag immediately and preserves other stored manual tag
   render(<QueryClientProvider client={client}>
     <CrmContactTagsEditor inline canEdit contact={{ id: "client", tags: [legacy] }} />
   </QueryClientProvider>);
-  fireEvent.click(await screen.findByRole("checkbox", { name: "Внешний" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "External" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith("client", ["old", "external"]));
-  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Внешний" })).toBeChecked());
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "External" })).toBeChecked());
   expect(screen.getByRole("checkbox", { name: "Legacy" })).toBeChecked();
   expect(screen.queryByRole("button", { name: /Save tags/i })).not.toBeInTheDocument();
   listTags.mockRestore();
@@ -40,9 +40,9 @@ it("creates and assigns a custom tag with its color and icon, then removes it in
   const client = new QueryClient();
   render(<QueryClientProvider client={client}><CrmTagCreationProvider><CrmContactTagsEditor inline canEdit contact={{ id: "client", tags: [legacy] }} /></CrmTagCreationProvider></QueryClientProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Add tag" }));
-  fireEvent.change(screen.getByLabelText("Название"), { target: { value: "Follow-up" } });
-  fireEvent.click(screen.getByRole("button", { name: "Выбрать эмодзи" }));
-  fireEvent.click(screen.getByRole("button", { name: "Создать тег" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Follow-up" } });
+  fireEvent.click(screen.getByRole("button", { name: "Choose emoji" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create tag" }));
   await waitFor(() => expect(create).toHaveBeenCalledWith({ name: "Follow-up", color: "#38bdf8", emoji: "📌" }));
   const checkbox = await screen.findByRole("checkbox", { name: /Follow-up/ });
   await waitFor(() => expect(checkbox).toBeEnabled());
@@ -76,10 +76,10 @@ it("edits an audience tag from a wider selector without selecting it", async () 
   expect(screen.getByText("External media buying partners")).toHaveClass("[overflow-wrap:anywhere]");
   fireEvent.click(screen.getByRole("button", { name: "Edit external tag" }));
   expect(select).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Название")).toHaveValue("Внешний");
-  fireEvent.change(screen.getByLabelText("Название"), { target: { value: renamed.name } });
-  fireEvent.click(screen.getByRole("button", { name: "Зелёный" }));
-  fireEvent.click(screen.getByRole("button", { name: "Сохранить тег" }));
+  expect(screen.getByLabelText("Name")).toHaveValue("External");
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: renamed.name } });
+  fireEvent.click(screen.getByRole("button", { name: "Green" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save tag" }));
   await waitFor(() => expect(update).toHaveBeenCalledWith(audience.id, { name: renamed.name, color: "#22c55e", emoji: null }));
   expect(floatingMenuStyle(new DOMRect(40, 40, 100, 40), { minMenuWidth: 250, maxMenuHeight: 320 }))
     .toMatchObject({ left: 40, width: 250 });
@@ -148,9 +148,9 @@ it("mirrors a tag change into the inbox list at once and restores it when saving
   render(<QueryClientProvider client={client}>
     <CrmContactTagsEditor inline canEdit contact={{ id: "client", tags: [] }} inboxConversationId="dialog" />
   </QueryClientProvider>);
-  fireEvent.click(await screen.findByRole("checkbox", { name: "Внешний" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "External" }));
   await waitFor(() => expect(findInboxConversation(client, "dialog")?.tags?.map(({ id }) => id)).toEqual(["external"]));
   fail(new Error("refused"));
   await waitFor(() => expect(findInboxConversation(client, "dialog")?.tags).toEqual([]));
-  expect(screen.getByRole("checkbox", { name: "Внешний" })).not.toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "External" })).not.toBeChecked();
 });

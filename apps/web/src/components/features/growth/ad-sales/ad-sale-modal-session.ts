@@ -36,6 +36,7 @@ import { useOptionalBackgroundModal } from "@/providers/background-modal-provide
 import type { PublishedPostOption, SalePlacementDraft } from "./ad-sale-types";
 import { saleImportOwner } from "./sale-import-owner";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
+import { useUiText } from "@/i18n/ui-text";
 
 export function defaultAdSaleAccountId(
   accounts: Account[],
@@ -85,6 +86,7 @@ export function useAdSaleModalSession(
     trackSellerChoice,
   }: AdSalePlacementSession,
 ) {
+  const tx = useUiText();
   const [leads, setLeads] = useState(false);
   const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "", currency: "" });
   const [clientLink, setClientLink] = useState<AdSaleClientLink | null>(null);
@@ -244,7 +246,8 @@ export function useAdSaleModalSession(
       setDefaultSeller("");
       setCheckoutKey(draft.checkoutKey);
       setLeads(draft.leads ?? false);
-      setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "" });
+      setLeadPricing({ price: draft.leadPrice ?? "", count: draft.leadCount ?? "", currency: draft.leadCurrency ?? "", source: draft.leadPriceSource,
+        sourceAdvertiserId: draft.leadPriceSource === "channel" ? draft.leadPriceAdvertiserId ?? draft.selectedAdvertiserId : undefined });
       setClientLink(draft.clientLink ?? null);
       setExternalSale(draft.externalSale ?? false);
       setExternalChannelOwner(draft.externalChannelOwner ?? "");
@@ -288,7 +291,8 @@ export function useAdSaleModalSession(
 
   const currentDraft = useMemo<AdSaleModalDraft>(
     () => ({
-      leads, leadPrice: leadPricing.price, leadCount: leadPricing.count, leadCurrency: leadPricing.currency ?? "", externalSale, externalChannelOwner, externalAmount,
+      leads, leadPrice: leadPricing.price, leadCount: leadPricing.count, leadCurrency: leadPricing.currency ?? "", ...(leadPricing.source ? { leadPriceSource: leadPricing.source } : {}),
+      ...(leadPricing.source === "channel" ? { leadPriceAdvertiserId: leadPricing.sourceAdvertiserId } : {}), externalSale, externalChannelOwner, externalAmount,
       ...(clientLink ? { clientLink } : {}),
       advertiserTelegram,
       advertiserContact,
@@ -362,8 +366,8 @@ export function useAdSaleModalSession(
     isMeaningful: isMeaningfulDraft,
     mergeStored: (form, stored) => !form.checkoutKey && stored.checkoutKey ? { ...form, checkoutKey: stored.checkoutKey } : form,
     previewFor: (draft) => ({
-      title: draft.advertiserContact || "Unfinished Ad Sale draft",
-      subtitle: draft.externalSale ? draft.externalChannelOwner || "External channels" : `${draft.selectedChannelIds.length || draft.placements.length} channels`,
+      title: draft.advertiserContact || tx("Unfinished Ad Sale draft"),
+      subtitle: draft.externalSale ? draft.externalChannelOwner || tx("External channels") : tx("Channels: {count}", { count: draft.selectedChannelIds.length || draft.placements.length }),
       avatars: channels
         .filter((channel) =>
           (draft.selectedChannelIds.length
