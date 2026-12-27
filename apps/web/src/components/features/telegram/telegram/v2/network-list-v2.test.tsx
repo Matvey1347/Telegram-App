@@ -54,6 +54,27 @@ it("shows full cards with the money and prices of the whole network", async () =
   expect(actions.onOpen).toHaveBeenCalledWith("1");
 });
 
+it("uses the network emoji in its preview and offers a default toggle", async () => {
+  const net = network("1", channels.slice(0, 2), {
+    iconPresentation: { type: "unicode", value: "🛰️", name: "Satellite" },
+    isDefaultForVp: false,
+  });
+  show([net], "1");
+  const card = within(screen.getByRole("article"));
+  expect(card.getByText("🛰️")).toHaveClass("h-12", "w-12");
+  expect(card.queryByText("2 channels")).toBeNull();
+  const toggle = screen.getByRole("button", { name: "Default network for mutual promotions" });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(toggle);
+  expect(actions.onSave).toHaveBeenCalledWith(net, { isDefaultForVp: true });
+});
+
+it("hides the default toggle when the API omits the setting", () => {
+  show([network("1", channels.slice(0, 2))], "1");
+  expect(screen.queryByRole("button", { name: "Default network for mutual promotions" })).toBeNull();
+  expect(screen.getByText("Change channels")).toBeVisible();
+});
+
 it("says the full card in Russian, with no untranslated key", () => {
   render(<I18nProvider initialLocale="ru"><NetworkListV2 networks={[network("1", channels.slice(0, 2), {}, { pendingJoinRequestsCount: 89 })]} loading={false} failed={false} saving={false} channelActions={channelActions} {...actions} /></I18nProvider>);
   const page = text(document.body);

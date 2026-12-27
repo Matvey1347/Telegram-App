@@ -135,9 +135,10 @@ describe('readIntakeTest', () => {
       workspaceId: 'w',
       telegramChannelId: 'a',
       joinedAt: { gte: DEFAULT_INTAKE_SINCE },
-      inviteLink: {
-        OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }],
-      },
+      OR: [
+        { inviteLinkId: null, joinSource: { in: ['request', 'link'] } },
+        { inviteLink: { OR: [{ createsJoinRequest: true }, { createsJoinRequest: null }] } },
+      ],
     });
     const custom = new Date('2026-12-20T00:00:00Z');
     await readIntakeTest(
@@ -154,6 +155,34 @@ describe('readIntakeTest', () => {
         .filter((w: { joinedAt?: unknown }) => w.joinedAt)
         .at(-1)?.joinedAt,
     ).toEqual({ gte: custom });
+  });
+
+  it('counts an unlinked admission and its departure in the cohort', async () => {
+    const admission = { joinedAt: at(1), leftAt: at(2) };
+    type Where = { OR?: Array<{ inviteLinkId?: null }>; leftAt?: unknown };
+    const includesUnlinked = (where: Where) =>
+      where.OR?.some((condition) => condition.inviteLinkId === null);
+    const db = {
+      telegramInviteLinkMember: {
+        count: jest.fn(({ where }: { where: Where }) =>
+          Promise.resolve(where.leftAt ? 1 : includesUnlinked(where) ? 1 : 0),
+        ),
+        findMany: jest.fn(({ where }: { where: Where }) =>
+          Promise.resolve(includesUnlinked(where) ? [admission] : []),
+        ),
+      },
+      telegramPost: {
+        aggregate: jest.fn().mockResolvedValue({
+          _count: { _all: 0 },
+          _sum: { viewsCount: 0, reactionsCount: 0 },
+        }),
+      },
+    };
+    const result = await readIntakeTest(
+      db as never, 'w', [channels[0]], [['Прийом дня']], at(30),
+    );
+    expect(result.channels[0].admitted).toBe(1);
+    expect(result.channels[0].day1).toMatchObject({ accepted: 1, left: 1, remaining: 0 });
   });
 
   it('counts windows from the first admission for 99 accepted, without a full sample', async () => {

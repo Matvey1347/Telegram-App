@@ -1,4 +1,7 @@
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
+jest.mock('./telegram-crm-folder-leads-sync', () => ({
+  reconcileLeadsFolderStatus: jest.fn().mockResolvedValue(false),
+}));
 
 // The block list is proven on PostgreSQL in telegram-crm-conversation-deletion.postgres.spec.ts.
 jest.mock('./telegram-crm-blocked-chats', () => ({
@@ -60,6 +63,7 @@ describe('TelegramCrmDialogBatchWriter', () => {
         findMany: jest
           .fn()
           .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peer]),
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn(),
@@ -84,6 +88,7 @@ describe('TelegramCrmDialogBatchWriter', () => {
         update: jest.fn(),
       },
       $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([]),
     };
     const messages = {
       store: jest
@@ -135,7 +140,9 @@ describe('TelegramCrmDialogBatchWriter', () => {
           .fn()
           .mockResolvedValueOnce([])
           .mockResolvedValueOnce([peer])
+          .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peerMetadata])
+          .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peer]),
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn(),
@@ -148,6 +155,7 @@ describe('TelegramCrmDialogBatchWriter', () => {
           .mockResolvedValueOnce([conversation('account-2')]),
         update: jest.fn(),
       },
+      $queryRaw: jest.fn().mockResolvedValue([]),
     };
     const prisma = {
       $transaction: jest.fn(

@@ -6,6 +6,7 @@ import {
   Param,
   Post,
   Query,
+  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../../common/current-user.decorator';
@@ -23,6 +24,7 @@ import { TelegramCrmScheduleSyncService } from './telegram-crm-schedule-sync.ser
 import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
 import { TelegramCrmManualSendService } from './telegram-crm-manual-send.service';
 import { TelegramCrmReadService } from './telegram-crm-read.service';
+import { localCrmManualSendEnabled } from '../../../config/local-readonly-mtproto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-crm')
@@ -70,6 +72,21 @@ export class TelegramCrmRuntimeController {
     @Body() dto: SendCrmManualMessageDto,
   ) {
     return this.sends.send(user.sub, id, dto);
+  }
+
+  @Post('conversations/:id/local-chat-messages')
+  async sendLocalChat(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: SendCrmManualMessageDto,
+  ) {
+    if (
+      !localCrmManualSendEnabled() ||
+      dto.followUpWaterline ||
+      dto.clientIdempotencyKey?.trim().startsWith('follow-up:')
+    )
+      throw new ServiceUnavailableException('TELEGRAM_TRANSPORT_DISABLED');
+    return this.sends.send(user.sub, id, dto, true);
   }
 
   @Get('conversations/:id/manual-send-receipt')
