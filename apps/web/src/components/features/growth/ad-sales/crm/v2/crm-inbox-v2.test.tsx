@@ -24,6 +24,7 @@ vi.mock("@/lib/features/growth/crm-inbox-api", () => ({
   setCrmConversationArchive: vi.fn(),
 }));
 vi.mock("../crm-message-thread", () => ({ CrmMessageThread: () => null }));
+vi.mock("../crm-inbox-conversation", () => ({ CrmInboxConversation: ({ onOpenDetails }: { onOpenDetails: () => void }) => <button onClick={onOpenDetails}>Профиль</button> }));
 
 const chat = (id: string, title: string) => ({
   id, workspaceId: "workspace-one", contact: { id: `client-${id}`, displayName: title, stage: "LEAD", nextContactAt: null },
@@ -75,6 +76,20 @@ describe("CrmInbox in the v2 design", () => {
   it("lets the user close the automatically opened desktop panel", () => {
     vi.stubGlobal("innerWidth", 1440);
     const view = mount("a");
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть панель" }));
+    view.select("a");
+    expect(screen.queryByRole("button", { name: "Закрыть панель" })).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("closes details after opening them on mobile and resizing to desktop", () => {
+    vi.stubGlobal("innerWidth", 390);
+    const view = mount("a");
+    fireEvent.click(screen.getByRole("button", { name: "Профиль" }));
+    view.select("a");
+    expect(screen.getByRole("button", { name: "Закрыть панель" })).toBeInTheDocument();
+    vi.stubGlobal("innerWidth", 1440);
+    fireEvent(window, new Event("resize"));
     fireEvent.click(screen.getByRole("button", { name: "Закрыть панель" }));
     view.select("a");
     expect(screen.queryByRole("button", { name: "Закрыть панель" })).not.toBeInTheDocument();

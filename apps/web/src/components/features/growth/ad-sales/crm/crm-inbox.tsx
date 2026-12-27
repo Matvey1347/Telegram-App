@@ -155,8 +155,11 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     else window.history.pushState(null, "", keepDesign(href));
   };
   const closeDetails = () => {
-    if (detailNavigated.current) { detailNavigated.current = false; window.history.back(); }
-    else window.history.replaceState(null, "", keepDesign(`/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId!)}${mobileDetails ? "" : "&details=0"}`));
+    if (detailNavigated.current && mobileDetails) { detailNavigated.current = false; window.history.back(); }
+    else {
+      detailNavigated.current = false;
+      window.history.replaceState(null, "", keepDesign(`/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId!)}${mobileDetails ? "" : "&details=0"}`));
+    }
   };
   const openDetails = () => {
     if (!conversationId) return;
