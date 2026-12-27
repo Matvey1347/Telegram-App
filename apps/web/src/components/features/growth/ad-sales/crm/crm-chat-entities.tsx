@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { trimMessageUrl } from "./crm-message-url";
 import { useUiText } from "@/i18n/ui-text";
 
 type Entity = { type: string; offset: number; length: number; url?: string; language?: string; documentId?: string };
@@ -11,7 +12,7 @@ export function chatEntities(value: unknown, text: string): Entity[] {
 export function withDetectedChatLinks(text: string, value: unknown): Entity[] {
   const entities = chatEntities(value, text);
   for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
-    const address = match[0].replace(/[.,!?;:]+$/, "");
+    const address = trimMessageUrl(match[0]);
     const offset = match.index;
     if (!address || entities.some((entity) => (entity.type === "url" || entity.type === "textUrl") && entity.offset < offset + address.length && entity.offset + entity.length > offset)) continue;
     entities.push({ type: "url", offset, length: address.length });

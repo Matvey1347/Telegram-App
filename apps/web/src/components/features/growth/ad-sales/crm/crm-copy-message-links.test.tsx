@@ -75,3 +75,17 @@ it.each([
   expect(writeText).toHaveBeenCalledWith(address);
   vi.unstubAllGlobals();
 });
+
+it.each([
+  ["See **https://example.com/#section**.", "https://example.com/#section", "MANUAL", undefined],
+  ["See (https://example.com/invite)", "https://example.com/invite", "TELEGRAM_SYNC", { entities: [] }],
+  ["See (https://example.com/a(b))", "https://example.com/a(b)", "TELEGRAM_SYNC", { entities: [] }],
+] as const)("copies exact URLs before surrounding punctuation: %s", (text, address, origin, contentMetadata) => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const model = toChatMessage({ id: "m", conversationId: "c", direction: "INBOUND", origin, text, deliveryState: "SENT", sentAt: "2026-01-01T00:00:00Z", contentMetadata } as never);
+  render(<>{model.content}</>);
+  fireEvent.click(screen.getByRole("link"));
+  expect(writeText).toHaveBeenCalledWith(address);
+  vi.unstubAllGlobals();
+});

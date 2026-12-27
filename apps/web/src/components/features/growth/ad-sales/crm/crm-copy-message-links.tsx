@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { trimMessageUrl } from "./crm-message-url";
 import { useUiText } from "@/i18n/ui-text";
 import { escapeTelegramPreviewHtml, renderTelegramPreviewInlineMarkup } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
 
@@ -8,7 +9,7 @@ import { escapeTelegramPreviewHtml, renderTelegramPreviewInlineMarkup } from "@/
 export function renderLinkifiedMessage(text: string, formatted: boolean) {
   const links: string[] = [];
   const protectedText = text.replace(/https?:\/\/[^\s<>"'`]+/gi, (match) => {
-    const address = match.replace(/(?:\*\*|__|\+\+|~~|\|\|)+$/, "").replace(/[.,!?;:]+$/, "");
+    const address = trimMessageUrl(match);
     const index = links.push(address) - 1;
     return `\uE400${index}\uE401${match.slice(address.length)}`;
   });
