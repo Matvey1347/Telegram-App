@@ -20,6 +20,7 @@ import { LeadSourceCard, sourceState } from "./lead-source-card";
 import { LeadSourceStatus } from "./lead-source-status";
 import { LeadQueryState } from "./lead-query-state";
 import { Pagination } from "@/components/ui/pagination";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadSources({
   workspace,
   config,
@@ -27,6 +28,7 @@ export function LeadSources({
   workspace: string;
   config: LeadDiscoveryConfig;
 }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const { setProgress } = useAppToast();
   const ru = useOptionalI18n()?.locale !== "en";
@@ -48,7 +50,7 @@ export function LeadSources({
     { label: ru ? "Канал" : "Channel" }, { label: ru ? "Тематика" : "Topic" },
     { label: ru ? "Публикации" : "Posts", key: "observedPosts" as const },
     { label: ru ? "Реклама" : "Ads", key: "advertisements" as const },
-    { label: ru ? "Взаимопиар" : "Mutual promotion" },
+    { label: ru ? "Взаимопиар" : tx("Mutual promotion") },
     { label: ru ? "Кандидаты" : "Candidates", key: "uniqueCandidates" as const },
     { label: ru ? "Статус" : "Status" }, { label: ru ? "Обновлён" : "Updated" }, { label: ru ? "Действия" : "Actions" },
   ];
@@ -56,18 +58,18 @@ export function LeadSources({
     retry: false,
     mutationFn: async () => {
       const id = `lead-refresh:${workspace}`;
-      setProgress({ id, title: ru ? "Обновление источников" : "Refreshing sources", message: ru ? "Подготовка каналов…" : "Preparing channels…" });
+      setProgress({ id, title: ru ? "Обновление источников" : tx("Refreshing sources"), message: ru ? "Подготовка каналов…" : tx("Preparing channels…") });
       try {
         const result = await leadDiscoveryApi.refreshSources((item, current, total) => {
           void patchLeadEntity(client, leadKeys.sourcesRoot(workspace), item.source);
           const metrics = item.source.metrics;
-          setProgress({ id, title: ru ? "Обновление источников" : "Refreshing sources", current, total,
+          setProgress({ id, title: ru ? "Обновление источников" : tx("Refreshing sources"), current, total,
             message: `${item.source.title}: ${item.status === "failed" ? (ru ? "ошибка" : "failed") : item.status === "skipped" ? (ru ? "пропущен" : "skipped") : `${ru ? "проверено" : "scanned"} ${item.scanned}, ${ru ? "реклама" : "ads"} ${metrics.advertisements}, ${ru ? "взаимопиар" : "mutual promotion"} ${metrics.mutualPromotions ?? 0}, ${ru ? "кандидаты" : "candidates"} ${metrics.uniqueCandidates}${item.truncated ? " (500+)" : ""}`}` });
         });
-        setProgress({ id, title: ru ? "Обновление завершено" : "Refresh complete", completed: true, successCount: result.updated, failedCount: result.failed, skippedCount: result.skipped });
+        setProgress({ id, title: ru ? "Обновление завершено" : tx("Refresh complete"), completed: true, successCount: result.updated, failedCount: result.failed, skippedCount: result.skipped });
         return result;
       } catch (error) {
-        setProgress({ id, title: ru ? "Ошибка обновления" : "Refresh failed", completed: true, failedCount: 1 });
+        setProgress({ id, title: ru ? "Ошибка обновления" : tx("Refresh failed"), completed: true, failedCount: 1 });
         throw error;
       }
     },
@@ -76,7 +78,7 @@ export function LeadSources({
   return (
     <section className="min-w-0 space-y-4">
       {refreshAll.data ? <p role="status" className="text-xs text-neutral-400">{ru ? `Обновлено: ${refreshAll.data.updated} · Ошибок: ${refreshAll.data.failed} · Пропущено: ${refreshAll.data.skipped}` : `Updated: ${refreshAll.data.updated} · Errors: ${refreshAll.data.failed} · Skipped: ${refreshAll.data.skipped}`}</p> : null}
-      {refreshAll.isError ? <p role="alert" className="text-xs text-amber-200">Не удалось обновить каналы. Повторите попытку.</p> : null}
+      {refreshAll.isError ? <p role="alert" className="text-xs text-amber-200">{tx("Could not refresh channels. Try again.")}</p> : null}
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
@@ -84,18 +86,18 @@ export function LeadSources({
         setCursors([undefined]);
         setFilter({ limit: 20, search: String(f.get("search") ?? "") || undefined });
       }}>
-        <div className="min-w-0 flex-1 sm:min-w-64 sm:max-w-md"><FormField label={ru ? "Поиск источников" : "Search sources"}>
-          <Input name="search" maxLength={100} aria-label={ru ? "Поиск источников" : "Search sources"} placeholder={ru ? "Название канала" : "Channel name"} />
+        <div className="min-w-0 flex-1 sm:min-w-64 sm:max-w-md"><FormField label={ru ? "Поиск источников" : tx("Search sources")}>
+          <Input name="search" maxLength={100} aria-label={ru ? "Поиск источников" : tx("Search sources")} placeholder={ru ? "Название канала" : tx("Channel name")} />
         </FormField></div>
-        <div className="min-w-44 flex-1"><FormField label={ru ? "Статус" : "Status"}>
-          <CustomSelect ariaLabel={ru ? "Статус источника" : "Source status"} value={status} onChange={setStatus} searchable={false} options={[
-            { value: "", label: ru ? "Все статусы" : "All statuses" },
-            { value: "ACTIVE", label: ru ? "Активные" : "Active", labelContent: <LeadSourceStatus active>{ru ? "Активные" : "Active"}</LeadSourceStatus> },
-            { value: "INACTIVE", label: ru ? "Неактивные" : "Inactive", labelContent: <LeadSourceStatus active={false}>{ru ? "Неактивные" : "Inactive"}</LeadSourceStatus> },
+        <div className="min-w-44 flex-1"><FormField label={ru ? "Статус" : tx("Status")}>
+          <CustomSelect ariaLabel={ru ? "Статус источника" : tx("Source status")} value={status} onChange={setStatus} searchable={false} options={[
+            { value: "", label: ru ? "Все статусы" : tx("All statuses") },
+            { value: "ACTIVE", label: ru ? "Активные" : "Active", labelContent: <LeadSourceStatus active>{ru ? "Активные" : tx("Active")}</LeadSourceStatus> },
+            { value: "INACTIVE", label: ru ? "Неактивные" : "Inactive", labelContent: <LeadSourceStatus active={false}>{ru ? "Неактивные" : tx("Inactive")}</LeadSourceStatus> },
           ]} />
         </FormField></div>
-        <Button type="submit"><Search size={16} aria-hidden="true" />{ru ? "Найти" : "Search"}</Button>
-        {config.canManage ? <Button type="button" variant="secondary" disabled={!config.enabled || refreshAll.isPending} onClick={() => refreshAll.mutate()}><RefreshCw size={16} aria-hidden="true" />{refreshAll.isPending ? (ru ? "Обновляем каналы…" : "Refreshing channels…") : (ru ? "Обновить все каналы" : "Refresh all channels")}</Button> : null}
+        <Button type="submit"><Search size={16} aria-hidden="true" />{ru ? "Найти" : tx("Search")}</Button>
+        {config.canManage ? <Button type="button" variant="secondary" disabled={!config.enabled || refreshAll.isPending} onClick={() => refreshAll.mutate()}><RefreshCw size={16} aria-hidden="true" />{refreshAll.isPending ? (ru ? "Обновляем каналы…" : tx("Refreshing channels…")) : (ru ? "Обновить все каналы" : tx("Refresh all channels"))}</Button> : null}
       </form>
       <LeadQueryState
         loading={query.isLoading}

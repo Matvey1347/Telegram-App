@@ -8,11 +8,11 @@ import { CrmInboxPurchases } from "./crm-inbox-purchases";
 import { CrmPackageSalesContext } from "./crm-package-sales-context";
 
 vi.mock("@/lib/features/growth/crm-sales-workflow-api", () => ({ crmSalesWorkflowApi: { purchases: vi.fn(), packages: vi.fn() } }));
-const sale: CrmPurchaseItem = { id: "sale-a", title: "Seven-channel package", status: "COMPLETED", dealStage: "COMPLETED", createdAt: "2026-10-20T10:00:00Z", settlementCurrency: "USD",
+const sale: CrmPurchaseItem = { id: "sale-a", title: "Seven-channel package", status: "COMPLETED", dealStage: "COMPLETED", dealKind: "PLACEMENT", paymentStatus: "PAID", createdAt: "2026-10-20T10:00:00Z", settlementCurrency: "USD",
   agreedByCurrency: [{ currency: "UAH", amount: "2800" }, { currency: "USD", amount: "50" }], receivedByCurrency: [{ currency: "USD", amount: "50" }],
   placements: [
-    { id: "placement-a", channel: { id: "channel-a", title: "Psychology" }, productName: "24h post", networkName: "Own channels", agreedPrice: "2800", currency: "UAH", status: "COMPLETED", scheduledAt: "2026-10-20T10:00:00Z" },
-    { id: "placement-b", channel: { id: "channel-b", title: "Learning" }, productName: null, networkName: null, agreedPrice: "50", currency: "USD", status: "COMPLETED", scheduledAt: "2026-10-20T10:00:00Z" },
+    { id: "placement-a", channel: { id: "channel-a", title: "Psychology" }, productName: "24h post", networkName: "Own channels", network: null, agreedPrice: "2800", currency: "UAH", status: "COMPLETED", scheduledAt: "2026-10-20T10:00:00Z" },
+    { id: "placement-b", channel: { id: "channel-b", title: "Learning" }, productName: null, networkName: null, network: null, agreedPrice: "50", currency: "USD", status: "COMPLETED", scheduledAt: "2026-10-20T10:00:00Z" },
   ], hasMorePlacements: false, historicalDataIncomplete: true };
 const first: CrmPurchasesPage = { summary: { dealCount: 1000, purchaseCount: 900, receivedByCurrency: [{ currency: "USD", amount: "45000" }], agreedByCurrency: [{ currency: "UAH", amount: "2800000" }], lastPurchaseAt: sale.createdAt, attribution: "LINKED_SALES_ONLY" }, items: [sale], nextCursor: "older-sales", hasMore: true };
 function mount(children: React.ReactNode) {
@@ -22,6 +22,26 @@ function mount(children: React.ReactNode) {
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue(first); });
 
 describe("lazy sales context", () => {
+  it("shows a compact unpaid leads deal and its network", async () => {
+    const network = { id: "network-a", name: "Own channels", iconPresentation: { type: "unicode" as const, value: "🌊" } };
+    vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue({ ...first, items: [{ ...sale, dealKind: "LEADS", paymentStatus: "UNPAID", placements: sale.placements.map((placement) => ({ ...placement, network })) }] });
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" />);
+    expect(await screen.findByText("Leads")).toBeInTheDocument();
+    expect(screen.getByText("Not paid")).toBeInTheDocument();
+    expect(screen.getByText("Own channels")).toBeInTheDocument();
+    expect(screen.getByText("🌊")).toBeInTheDocument();
+  });
+
+  it("shows a partial payment and avoids an unpaid label for settled deals", async () => {
+    vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue({ ...first, items: [
+      { ...sale, id: "partial", title: "Partial", dealKind: "LEADS", paymentStatus: "PARTIALLY_PAID" },
+      { ...sale, id: "paid", title: "Paid deal", dealKind: "LEADS", paymentStatus: "PAID" },
+    ] });
+    mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" />);
+    expect(await screen.findByText("Partially paid")).toBeInTheDocument();
+    expect(screen.queryByText("Not paid")).not.toBeInTheDocument();
+  });
+
   it("does not repeat the purchase amount in a summary for one linked sale", async () => {
     vi.mocked(crmSalesWorkflowApi.purchases).mockResolvedValue({ ...first, summary: { ...first.summary!, dealCount: 1 }, nextCursor: null, hasMore: false });
     mount(<CrmInboxPurchases contactId="client-a" conversationId="thread-a" workspaceId="workspace-b" />);

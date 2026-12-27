@@ -6,6 +6,7 @@ import type { CrmChatActivity } from "@telegram-system/shared";
 import { getCrmChatPresence } from "@/lib/features/growth/crm-inbox-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 type Activity = {
   typing?: Extract<CrmChatActivity, { kind: "typing" }>;
@@ -24,6 +25,8 @@ export function useCrmConversationPresence(conversationId: string, enabled = tru
 }
 
 export function useCrmConversationActivity(conversationId: string, enabled: boolean) {
+  const tx = useUiText();
+  const uiLocale = useUiLocale();
   const { data } = useQuery<Activity>({
     queryKey: telegramCrmKeys.conversationActivity(conversationId),
     queryFn: skipToken,
@@ -43,13 +46,13 @@ export function useCrmConversationActivity(conversationId: string, enabled: bool
   }, [typing, online]);
 
   if (snapshot.data?.peerKind === "BOT") return t("crmThread.bot");
-  if (typing > now) return "Печатает…";
-  if (online > now) return "В сети";
-  if (online > 0 || presence?.state === "RECENTLY") return "Был(а) недавно";
-  if (presence?.state === "LAST_WEEK") return "Был(а) на этой неделе";
-  if (presence?.state === "LAST_MONTH") return "Был(а) в этом месяце";
+  if (typing > now) return tx("Typing…");
+  if (online > now) return tx("Online");
+  if (online > 0 || presence?.state === "RECENTLY") return tx("Seen recently");
+  if (presence?.state === "LAST_WEEK") return tx("Seen this week");
+  if (presence?.state === "LAST_MONTH") return tx("Seen this month");
   if (presence?.state === "OFFLINE" && presence.at) {
-    return `Был(а) в сети ${new Intl.DateTimeFormat("ru", { dateStyle: "short", timeStyle: "short" }).format(new Date(presence.at))}`;
+    return tx("Last seen {at}", { at: new Intl.DateTimeFormat(uiLocale, { dateStyle: "short", timeStyle: "short" }).format(new Date(presence.at)) });
   }
   return null;
 }

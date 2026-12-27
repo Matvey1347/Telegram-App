@@ -21,6 +21,7 @@ import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-que
 import { AdSaleModal } from "./ad-sale-modal";
 import type { AdSaleModalDraft } from "./ad-sale-modal-draft";
 import type { AdSaleSeedSlot } from "./ad-sale-seed-slot";
+import { useUiText } from "@/i18n/ui-text";
 
 const ignoreMissing = (error: unknown) => {
   if ((error as { response?: { status?: number } }).response?.status !== 404) throw error;
@@ -91,6 +92,7 @@ export function AdSalesCheckoutDialogs({
   /** Keeps this window apart from another one mounted for the same client. */
   modalScope?: string;
 }) {
+  const tx = useUiText();
   const workspaceId = typeof window === "undefined" ? undefined : localStorage.getItem("selected-workspace-id") ?? undefined;
   const draftsQuery = useQuery({
     queryKey: telegramAdSalesKeys.drafts(),
@@ -127,7 +129,7 @@ export function AdSalesCheckoutDialogs({
         systemBotWorkspaceId={systemBotWorkspaceId}
         savedDrafts={draftsQuery.data ?? []}
         onSaveDraft={async (draft: AdSaleModalDraft, existingDraftId) => {
-          const title = draft.advertiserContact.trim() || "Unfinished ad sale";
+          const title = draft.advertiserContact.trim() || tx("Unfinished ad sale");
           const saved = await saveSaleDraft({ title, payload: draft }, existingDraftId);
           await draftsQuery.refetch();
           return saved.id;
@@ -203,7 +205,7 @@ export function AdSalesCheckoutDialogs({
             id: post.id,
             title:
               post.text?.trim().split("\n").find(Boolean)?.slice(0, 90) ||
-              "Telegram post",
+              tx("Telegram post"),
             publishedAt: post.postDate,
             telegramPostUrl: post.primaryTelegramMessageUrl ?? telegramPostUrl ?? null,
             viewsCount: post.viewsCount ?? null,
