@@ -8,7 +8,7 @@ import type { TelegramCrmManagedAccount } from './telegram-crm-runtime.policy';
 export async function withCrmAccountHandle<T>(input: {
   workspaceId: string;
   accountId: string;
-  purpose: 'sync' | 'send';
+  purpose: 'sync' | 'send' | 'local-manual';
   blocked: boolean;
   sessions: TelegramCrmAccountSessionService;
   adapter: TelegramCrmMtprotoAdapter;
@@ -20,9 +20,20 @@ export async function withCrmAccountHandle<T>(input: {
       'Telegram CRM runtime is active in another application instance. Retry shortly.',
     );
   const resolved =
-    input.purpose === 'sync'
-      ? await input.sessions.requireForSync(input.workspaceId, input.accountId)
-      : await input.sessions.requireForSend(input.workspaceId, input.accountId);
+    input.purpose === 'local-manual'
+      ? await input.sessions.requireForLocalManual(
+          input.workspaceId,
+          input.accountId,
+        )
+      : input.purpose === 'sync'
+        ? await input.sessions.requireForSync(
+            input.workspaceId,
+            input.accountId,
+          )
+        : await input.sessions.requireForSend(
+            input.workspaceId,
+            input.accountId,
+          );
   const managed = input.getManaged(input.accountId);
   if (managed?.connecting) await managed.connecting;
   if (managed?.handle) return input.operation(managed.handle);

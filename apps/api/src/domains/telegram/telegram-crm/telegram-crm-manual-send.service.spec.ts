@@ -63,6 +63,110 @@ describe('TelegramCrmManualSendService', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it('refuses a bot before sending a locally authorized chat message', async () => {
+    const handle = {
+      peerPresence: jest
+        .fn()
+        .mockResolvedValue({ peerKind: 'BOT', presence: null }),
+      sendText: jest.fn(),
+    };
+    const runtime = {
+      withAccountHandle: jest.fn(
+        (
+          _w: string,
+          _a: string,
+          _p: string,
+          operation: (value: typeof handle) => Promise<unknown>,
+        ) => operation(handle),
+      ),
+    };
+    const prisma = {
+      telegramCrmConversation: {
+        findFirst: jest.fn().mockResolvedValue(conversation),
+      },
+      telegramCrmMessage: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const intents = { claim: jest.fn().mockResolvedValue('intent') };
+    const service = new TelegramCrmManualSendService(
+      prisma as never,
+      authorization as never,
+      runtime as never,
+      {} as never,
+      undefined,
+      undefined,
+      intents as never,
+    );
+    await expect(
+      service.send(
+        'user-1',
+        'conversation-1',
+        {
+          text: 'Hello',
+          clientIdempotencyKey: 'key',
+        },
+        true,
+      ),
+    ).rejects.toThrow('LOCAL_CRM_PRIVATE_PERSON_REQUIRED');
+    expect(handle.peerPresence).toHaveBeenCalled();
+    expect(handle.sendText).not.toHaveBeenCalled();
+  });
+
+  it('uses the local manual capability only after recording the send intent', async () => {
+    const handle = {
+      peerPresence: jest
+        .fn()
+        .mockResolvedValue({ peerKind: 'PERSON', presence: null }),
+      sendText: jest
+        .fn()
+        .mockRejectedValue(new Error('network result unknown')),
+    };
+    const runtime = {
+      withAccountHandle: jest.fn(
+        (
+          _w: string,
+          _a: string,
+          _p: string,
+          operation: (value: typeof handle) => Promise<unknown>,
+        ) => operation(handle),
+      ),
+    };
+    const prisma = {
+      telegramCrmConversation: {
+        findFirst: jest.fn().mockResolvedValue(conversation),
+      },
+      telegramCrmMessage: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const intents = { claim: jest.fn().mockResolvedValue('intent') };
+    const service = new TelegramCrmManualSendService(
+      prisma as never,
+      authorization as never,
+      runtime as never,
+      {} as never,
+      undefined,
+      undefined,
+      intents as never,
+    );
+    await expect(
+      service.send(
+        'user-1',
+        'conversation-1',
+        {
+          text: 'Hello',
+          clientIdempotencyKey: 'key',
+        },
+        true,
+      ),
+    ).rejects.toThrow('network result unknown');
+    expect(runtime.withAccountHandle.mock.calls[0][2]).toBe('local-manual');
+    expect(intents.claim).toHaveBeenCalled();
+    expect(handle.sendText).toHaveBeenCalledWith(
+      expect.objectContaining({ localManual: true }),
+    );
+    expect(intents.claim.mock.invocationCallOrder[0]).toBeLessThan(
+      handle.sendText.mock.invocationCallOrder[0],
+    );
+  });
+
   it('sends from the Conversation account and records MANUAL attribution without consulting automation flags', async () => {
     const handle = {
       sendText: jest.fn().mockResolvedValue({
