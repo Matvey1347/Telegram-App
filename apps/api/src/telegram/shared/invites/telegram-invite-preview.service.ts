@@ -11,6 +11,39 @@ import type { TelegramInvitePage } from './telegram-invite-page.service';
 
 type Credentials = { apiId: string; apiHash: string; session: string };
 
+function safePhotoThumb(photo: Api.TypePhoto) {
+  if (!(photo instanceof Api.Photo)) return undefined;
+  const maxBytes = 256 * 1024;
+  const selected =
+    photo.sizes.find(
+      (size) =>
+        (size instanceof Api.PhotoSize &&
+          size.size > 0 &&
+          size.size <= maxBytes) ||
+        (size instanceof Api.PhotoCachedSize &&
+          size.bytes.length > 0 &&
+          size.bytes.length <= maxBytes) ||
+        (size instanceof Api.PhotoSizeProgressive &&
+          size.sizes.length > 0 &&
+          size.sizes.every((value) => value > 0 && value <= maxBytes)),
+    ) ??
+    photo.sizes.find(
+      (size) =>
+        size instanceof Api.PhotoStrippedSize &&
+        size.bytes.length > 0 &&
+        size.bytes.length <= maxBytes,
+    );
+  // GramJS accepts a PhotoSize object, but not a PhotoSizeProgressive object.
+  return selected instanceof Api.PhotoSizeProgressive
+    ? new Api.PhotoSize({
+        type: selected.type,
+        w: selected.w,
+        h: selected.h,
+        size: selected.sizes.reduce((max, value) => Math.max(max, value), 0),
+      })
+    : selected;
+}
+
 export class TelegramInvitePreviewService {
   constructor(
     private readonly credentials: (
@@ -95,13 +128,7 @@ export class TelegramInvitePreviewService {
             }
             if (!(invite instanceof Api.ChatInvite)) return null;
             let photoUrl: string | null = null;
-            const thumb =
-              invite.photo instanceof Api.Photo
-                ? invite.photo.sizes.find(
-                    (size) =>
-                      size instanceof Api.PhotoSize && size.size <= 256 * 1024,
-                  )
-                : undefined;
+            const thumb = safePhotoThumb(invite.photo);
             if (thumb) {
               const bytes = await client
                 .downloadMedia(

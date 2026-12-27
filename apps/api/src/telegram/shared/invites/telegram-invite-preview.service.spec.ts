@@ -210,6 +210,56 @@ it('returns the picture along with the channel name and subscriber count', async
   expect(invoke).toHaveBeenCalledWith(expect.any(Api.messages.CheckChatInvite));
 });
 
+it.each(['cached', 'progressive', 'stripped'])(
+  'returns a channel picture supplied as a %s thumbnail',
+  async (kind) => {
+    const picture = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: 'blue' },
+    })
+      .png()
+      .toBuffer();
+    const size =
+      kind === 'cached'
+        ? new Api.PhotoCachedSize({ type: 's', w: 8, h: 8, bytes: picture })
+        : kind === 'progressive'
+          ? new Api.PhotoSizeProgressive({
+              type: 's',
+              w: 8,
+              h: 8,
+              sizes: [picture.length],
+            })
+          : new Api.PhotoStrippedSize({
+              type: 'i',
+              bytes: Buffer.from([1, 2, 3]),
+            });
+    const photo = new Api.Photo({
+      id: 1 as never,
+      accessHash: 2 as never,
+      fileReference: Buffer.from('x'),
+      date: 1,
+      dcId: 1,
+      sizes: [size],
+    });
+    const invoke = jest.fn().mockResolvedValue(
+      new Api.ChatInvite({
+        title: 'Books',
+        photo,
+        participantsCount: 42,
+        color: 0,
+      }),
+    );
+    const downloadMedia = jest.fn().mockResolvedValue(picture);
+    jest
+      .mocked(createTelegramMtprotoSession)
+      .mockResolvedValue({ invoke, downloadMedia } as never);
+    const service = makeService(() =>
+      Promise.resolve({ apiId: '1', apiHash: 'hash', session: `size-${kind}` }),
+    );
+    const result = await service.read('+SyntheticHash1');
+    expect(result?.photoUrl).toMatch(/^data:image\/webp;base64,/);
+  },
+);
+
 it.each(['already', 'peek'])(
   'reads a channel exposed by Telegram as %s',
   async (kind) => {
