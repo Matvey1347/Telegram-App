@@ -16,7 +16,7 @@ export const DIMA_NIGHT = { from: "20:00", to: "02:00", timeZone: "Europe/Warsaw
 
 // Until the router can interrupt an active turn on stale/low quota, a launch
 // cannot safely spend these accounts even when its initial reading is healthy.
-// Check both provider instance and account identity so aliases cannot bypass it.
+// Also block aliases whose account identity is correctly mapped in the config.
 const PROTECTED_INSTANCES = new Set(["codex_2", "codex_4"]);
 const PROTECTED_ACCOUNTS = new Set(["d8b71154-7cd1-4bf7-8975-0e7b7dab0f46", "ad6ed4dc-edbf-4d62-8ac1-37ff9dfd0f70"]);
 
