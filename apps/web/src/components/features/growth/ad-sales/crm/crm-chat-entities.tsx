@@ -8,6 +8,16 @@ export function chatEntities(value: unknown, text: string): Entity[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, 100).filter((item): item is Entity => !!item && typeof item === "object" && typeof item.type === "string" && Number.isSafeInteger(item.offset) && Number.isSafeInteger(item.length) && item.offset >= 0 && item.length > 0 && item.offset + item.length <= text.length);
 }
+export function withDetectedChatLinks(text: string, value: unknown): Entity[] {
+  const entities = chatEntities(value, text);
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+    const address = match[0].replace(/[.,!?;:]+$/, "");
+    const offset = match.index;
+    if (!address || entities.some((entity) => (entity.type === "url" || entity.type === "textUrl") && entity.offset < offset + address.length && entity.offset + entity.length > offset)) continue;
+    entities.push({ type: "url", offset, length: address.length });
+  }
+  return entities;
+}
 const safeLink = (value: string) => /^(https?:\/\/|mailto:)/i.test(value) && !/[\u0000-\u001f]/.test(value);
 function Spoiler({ children }: { children: ReactNode }) {
   const tx = useUiText();

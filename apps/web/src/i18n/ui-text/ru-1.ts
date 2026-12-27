@@ -29,6 +29,7 @@ const ru: Record<string, string> = {
   "Delete": "Удалить",
   "Delete for me": "Удалить у меня",
   "Forward": "Переслать",
+  "Copied": "Скопировано",
   "Could not copy. Select the text to copy it.": "Не удалось скопировать. Выделите текст и скопируйте.",
   "Edited ·": "Изменено ·",
   "Send failed": "Не отправлено",
