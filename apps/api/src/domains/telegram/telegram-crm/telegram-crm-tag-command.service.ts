@@ -1,3 +1,4 @@
+import { INTERNAL_AUDIENCE_TAG, isInternalAudienceTag } from './telegram-crm-leads-internal-tag';
 import {
   BadRequestException,
   ConflictException,
@@ -101,6 +102,14 @@ export class TelegramCrmTagCommandService {
     try {
       await this.prisma.$transaction(async (tx) => {
         await lockCrmTagSettings(tx, workspaceId);
+        const candidate = await tx.telegramAdvertiserTag.findFirst({ where: { id, workspaceId, systemKey: null }, select: { name: true, audienceKey: true, systemKey: true } });
+        if (isInternalAudienceTag(candidate)) {
+          const [contacts, conversations] = await Promise.all([
+            tx.telegramAdvertiser.findFirst({ where: { workspaceId, manualSalesStatus: 'LEADS' }, select: { id: true } }),
+            tx.telegramCrmConversation.findFirst({ where: { workspaceId, contactId: null, manualSalesStatus: 'LEADS' }, select: { id: true } }),
+          ]);
+          if (contacts || conversations) throw new ConflictException('Internal tag is required for leads');
+        }
         const { audienceKey } = await tx.telegramAdvertiserTag.delete({
           where: { id, workspaceId, systemKey: null },
           select: { audienceKey: true },
@@ -150,8 +159,8 @@ export class TelegramCrmTagCommandService {
         return { kind: 'linked' as const, contactId: conversation.contactId, ownerMemberId: conversation.contact?.ownerMemberId ?? null };
       }
       await lockCrmTagSettings(tx, workspaceId);
-      const [unlinked] = await tx.$queryRaw<Array<{ id: string }>>
-        `SELECT "id" FROM "TelegramCrmConversation"
+      const [unlinked] = await tx.$queryRaw<Array<{ id: string; manualSalesStatus: string | null }>>
+        `SELECT "id", "manualSalesStatus" FROM "TelegramCrmConversation"
           WHERE "id" = ${conversationId} AND "workspaceId" = ${workspaceId} AND "contactId" IS NULL
           FOR UPDATE`;
       if (!unlinked) throw new ConflictException('CRM conversation was linked to a contact');
@@ -165,11 +174,11 @@ export class TelegramCrmTagCommandService {
       }
       const previous = await tx.telegramCrmConversationTagAssignment.findMany({
         where: { workspaceId, conversationId },
-        select: { tagId: true },
+        select: { tagId: true, tag: { select: { name: true, audienceKey: true, systemKey: true } } },
       });
       const desired = new Set(tagIds);
       const current = new Set(previous.map(({ tagId }) => tagId));
-      const remove = keep ? [] : previous.filter(({ tagId }) => !desired.has(tagId)).map(({ tagId }) => tagId);
+      const remove = keep ? [] : previous.filter(({ tagId, tag }) => !desired.has(tagId) && !(unlinked.manualSalesStatus === 'LEADS' && isInternalAudienceTag(tag))).map(({ tagId }) => tagId);
       const append = tagIds.filter((tagId) => !current.has(tagId));
       if (remove.length) {
         await tx.telegramCrmConversationTagAssignment.deleteMany({
@@ -182,9 +191,9 @@ export class TelegramCrmTagCommandService {
           skipDuplicates: true,
         });
       }
-      const assigned = keep
+      const assigned = keep || previous.some(({ tagId }) => !desired.has(tagId) && !remove.includes(tagId))
         ? await tx.telegramAdvertiserTag.findMany({
-            where: { workspaceId, id: { in: [...new Set([...current, ...tagIds])] }, systemKey: null },
+            where: { workspaceId, id: { in: [...new Set([...current, ...tagIds])].filter((id) => !remove.includes(id)) }, systemKey: null },
             orderBy: [{ position: 'asc' }, { name: 'asc' }, { id: 'asc' }],
             select: crmTagSelect,
           })
@@ -232,6 +241,7 @@ export class TelegramCrmTagCommandService {
           'One or more tags are invalid or managed automatically',
         );
       }
+      const state = !keep ? await tx.telegramAdvertiser.findFirst({ where: { id: contact.id, workspaceId: contact.workspaceId }, select: { manualSalesStatus: true } }) : null;
       if (!keep) await tx.telegramAdvertiserTagAssignment.deleteMany({
         where: {
           workspaceId: contact.workspaceId,
@@ -239,6 +249,7 @@ export class TelegramCrmTagCommandService {
           tagId: { notIn: tagIds },
           tag: {
             ...CRM_VISIBLE_TAG_WHERE,
+            ...(state?.manualSalesStatus === 'LEADS' ? { NOT: INTERNAL_AUDIENCE_TAG } : {}),
           },
         },
       });

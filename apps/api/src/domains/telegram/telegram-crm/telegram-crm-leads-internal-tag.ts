@@ -1,6 +1,28 @@
 import { Prisma } from '@prisma/client';
 import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
 
+export const INTERNAL_AUDIENCE_TAG = {
+  OR: [
+    { audienceKey: 'внут' },
+    { audienceKey: null, systemKey: null, name: 'внут' },
+  ],
+} satisfies Prisma.TelegramAdvertiserTagWhereInput;
+
+export function isInternalAudienceTag(
+  tag:
+    | { audienceKey: string | null; systemKey: string | null; name: string }
+    | null
+    | undefined,
+) {
+  return Boolean(
+    tag &&
+    (tag.audienceKey === 'внут' ||
+      (tag.audienceKey === null &&
+        tag.systemKey === null &&
+        tag.name === 'внут')),
+  );
+}
+
 type Target = { contactId: string } | { conversationId: string };
 
 /** Call in the status transaction, after locking tag settings and before committing. */
@@ -15,25 +37,61 @@ export async function assignLeadsInternalTag(
     select: { id: true },
   });
   tag ??= await tx.telegramAdvertiserTag.findFirst({
-    where: { workspaceId, name: 'внут', systemKey: null },
+    where: { workspaceId, name: 'внут', systemKey: null, audienceKey: null },
     select: { id: true },
   });
   if (!tag) {
+    const nameTaken = await tx.telegramAdvertiserTag.findFirst({
+      where: { workspaceId, name: 'внут', systemKey: null },
+      select: { id: true },
+    });
     await tx.telegramAdvertiserTag.createMany({
-      data: [{ workspaceId, name: 'внут', audienceKey: 'внут', color: '#a78bfa', position: 41 }],
+      data: [
+        {
+          workspaceId,
+          name: nameTaken ? 'Внутренний' : 'внут',
+          audienceKey: 'внут',
+          color: '#a78bfa',
+          position: 41,
+        },
+      ],
       skipDuplicates: true,
     });
     tag = await tx.telegramAdvertiserTag.findFirstOrThrow({
-      where: { workspaceId, audienceKey: 'внут' }, select: { id: true },
+      where: { workspaceId, audienceKey: 'внут' },
+      select: { id: true },
     });
   }
   if ('contactId' in target) {
-    await tx.telegramAdvertiserTagAssignment.createMany({
-      data: [{ workspaceId, advertiserId: target.contactId, tagId: tag.id }], skipDuplicates: true,
+    const existing = await tx.telegramAdvertiserTagAssignment.findUnique({
+      where: {
+        advertiserId_tagId: { advertiserId: target.contactId, tagId: tag.id },
+      },
+      select: { tagId: true },
     });
+    if (existing) return false;
+    const result = await tx.telegramAdvertiserTagAssignment.createMany({
+      data: [{ workspaceId, advertiserId: target.contactId, tagId: tag.id }],
+      skipDuplicates: true,
+    });
+    return result.count > 0;
   } else {
-    await tx.telegramCrmConversationTagAssignment.createMany({
-      data: [{ workspaceId, conversationId: target.conversationId, tagId: tag.id }], skipDuplicates: true,
+    const existing = await tx.telegramCrmConversationTagAssignment.findUnique({
+      where: {
+        conversationId_tagId: {
+          conversationId: target.conversationId,
+          tagId: tag.id,
+        },
+      },
+      select: { tagId: true },
     });
+    if (existing) return false;
+    const result = await tx.telegramCrmConversationTagAssignment.createMany({
+      data: [
+        { workspaceId, conversationId: target.conversationId, tagId: tag.id },
+      ],
+      skipDuplicates: true,
+    });
+    return result.count > 0;
   }
 }

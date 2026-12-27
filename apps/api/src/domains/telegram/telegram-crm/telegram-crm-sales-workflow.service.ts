@@ -5,6 +5,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -12,6 +13,7 @@ import {
   type CrmSalesStatusInput,
   type CrmSalesWorkflow,
 } from '@telegram-system/shared';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { crmConversationWriteScope } from './telegram-crm-contact-write-access';
@@ -43,6 +45,7 @@ export class TelegramCrmSalesWorkflowService {
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
     private readonly events: TelegramCrmEventHub,
+    @Optional() private readonly responseCache?: ResponseCacheService,
   ) {}
 
   async read(
@@ -131,6 +134,7 @@ export class TelegramCrmSalesWorkflowService {
     input: CrmSalesStatusInput,
   ) {
     const { workspaceId, ownerMemberId } = await crmConversationWriteScope(this.authorization, userId);
+    let tagRefresh: { contactId?: string; ownerMemberId: string | null } | undefined;
     const changed = await this.prisma.$transaction(async (tx) => {
       if (input.manualStatus === 'LEADS') await lockCrmTagSettings(tx, workspaceId);
       const conversation = await tx.telegramCrmConversation.findFirst({
@@ -152,8 +156,8 @@ export class TelegramCrmSalesWorkflowService {
             WHERE "id" = ${conversationId} AND "workspaceId" = ${workspaceId} AND "contactId" IS NULL
             FOR UPDATE`;
         if (!current) throw new ConflictException('CRM conversation was linked to a contact');
+        if (input.manualStatus === 'LEADS' && await assignLeadsInternalTag(tx, workspaceId, { conversationId })) tagRefresh = { ownerMemberId: null };
         if (current.manualSalesStatus === input.manualStatus) return null;
-        if (input.manualStatus === 'LEADS') await assignLeadsInternalTag(tx, workspaceId, { conversationId });
         const salesStatusChangedAt = new Date();
         await tx.telegramCrmConversation.update({
           where: { id: conversationId, workspaceId, contactId: null },
@@ -179,8 +183,8 @@ export class TelegramCrmSalesWorkflowService {
         },
       });
       if (!contact) throw new NotFoundException('CRM client not found');
+      if (input.manualStatus === 'LEADS' && await assignLeadsInternalTag(tx, workspaceId, { contactId: contact.id })) tagRefresh = { contactId: contact.id, ownerMemberId: contact.ownerMemberId };
       if (contact.manualSalesStatus === input.manualStatus) return null;
-      if (input.manualStatus === 'LEADS') await assignLeadsInternalTag(tx, workspaceId, { contactId: contact.id });
       const updated = await tx.telegramAdvertiser.update({
         where: { id: contact.id, workspaceId: workspaceId },
         data: { manualSalesStatus: input.manualStatus, salesStatusChangedAt: new Date() },
@@ -214,6 +218,7 @@ export class TelegramCrmSalesWorkflowService {
         ownerMemberId: null,
         occurredAt: new Date().toISOString(),
         manualSalesStatus: changed.manualSalesStatus,
+        tagsChanged: Boolean(tagRefresh),
         salesStatusChangedAt: changed.salesStatusChangedAt.toISOString(),
       });
     } else if (changed)
@@ -224,10 +229,18 @@ export class TelegramCrmSalesWorkflowService {
         ownerMemberId: changed.ownerMemberId,
         occurredAt: new Date().toISOString(),
         manualSalesStatus: changed.manualSalesStatus,
+        tagsChanged: Boolean(tagRefresh),
         salesStatusChangedAt: changed.salesStatusChangedAt?.toISOString(),
         nextContactAt: changed.nextContactAt?.toISOString() ?? null,
         archivedAt: changed.archivedAt?.toISOString() ?? null,
       });
+    if (tagRefresh) {
+      this.responseCache?.clearWorkspacePath(workspaceId, '/telegram-crm/contacts');
+      if (!changed) {
+        if (tagRefresh.contactId) this.events.emit({ type: 'contact.updated', workspaceId, contactId: tagRefresh.contactId, ownerMemberId: tagRefresh.ownerMemberId, occurredAt: new Date().toISOString(), tagsChanged: true });
+        else this.events.emit({ type: 'conversation.metadataChanged', workspaceId, conversationId, ownerMemberId: null, occurredAt: new Date().toISOString(), tagsChanged: true });
+      }
+    }
     return this.read(userId, conversationId);
   }
 }

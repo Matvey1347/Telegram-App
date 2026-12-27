@@ -223,6 +223,7 @@ export class TelegramCrmContactCommandService {
         ownerMemberId: row.ownerMemberId,
         occurredAt: row.updatedAt.toISOString(),
         manualSalesStatus: row.manualSalesStatus,
+        tagsChanged: dto.manualSalesStatus === 'LEADS',
         salesStatusChangedAt: row.salesStatusChangedAt?.toISOString(),
       });
     }

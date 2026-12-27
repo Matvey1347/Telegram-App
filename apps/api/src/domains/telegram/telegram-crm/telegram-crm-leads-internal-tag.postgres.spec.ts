@@ -1,0 +1,242 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+import { TelegramCrmSalesWorkflowService } from './telegram-crm-sales-workflow.service';
+import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
+import type { PrismaService } from '../../../prisma/prisma.service';
+
+const database = process.env.CRM_TAG_TEST_DATABASE_URL;
+if (database) {
+  const target = new URL(database);
+  if (
+    !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) ||
+    !target.pathname.endsWith('_test')
+  ) {
+    throw new Error('CRM tag tests require an isolated local test database');
+  }
+}
+
+(database ? describe : describe.skip)(
+  'LEADS internal tag on PostgreSQL',
+  () => {
+    it('creates the correct tag, preserves it on leads and repairs a missing assignment', async () => {
+      const db = new PrismaClient({
+        adapter: new PrismaPg({ connectionString: database! }),
+      });
+      const suffix = randomUUID();
+      const workspaceId = `zz-tag-${suffix}`;
+      const userId = `zz-user-${suffix}`;
+      const authorization = {
+        require: jest
+          .fn()
+          .mockResolvedValue({ workspaceId, memberId: 'member' }),
+        context: jest
+          .fn()
+          .mockResolvedValue({ workspaceId, memberId: 'member' }),
+        scope: jest.fn().mockResolvedValue({}),
+        can: jest.fn().mockResolvedValue(true),
+        requireOwnOrAny: jest.fn().mockResolvedValue(undefined),
+      };
+      const events = { emit: jest.fn() };
+      const cache = { clearWorkspacePath: jest.fn() };
+      const workflow = new TelegramCrmSalesWorkflowService(
+        db as unknown as PrismaService,
+        authorization as never,
+        events as never,
+        cache as never,
+      );
+      const tags = new TelegramCrmTagCommandService(
+        db as unknown as PrismaService,
+        authorization as never,
+      );
+      try {
+        await db.workspace.create({
+          data: { id: workspaceId, name: 'ZZ internal tag test' },
+        });
+        await db.user.create({
+          data: {
+            id: userId,
+            email: `zz-${suffix}@example.test`,
+            name: 'ZZ test',
+            passwordHash: 'unused',
+          },
+        });
+        const account = await db.telegramUserAccountIntegration.create({
+          data: {
+            workspaceId,
+            label: 'ZZ test',
+            apiId: '0',
+            apiHashEncrypted: 'ZZ',
+            apiHashIv: 'ZZ',
+            apiHashAuthTag: 'ZZ',
+            crmSyncEnabled: false,
+            crmSendEnabled: false,
+            mtprotoPublishingEnabled: false,
+          },
+        });
+        const contact = await db.telegramAdvertiser.create({
+          data: { workspaceId, displayName: 'ZZ test' },
+        });
+        const peer = await db.telegramCrmPeer.create({
+          data: { workspaceId, contactId: contact.id, telegramUserId: suffix },
+        });
+        const conversation = await db.telegramCrmConversation.create({
+          data: {
+            workspaceId,
+            contactId: contact.id,
+            telegramCrmPeerId: peer.id,
+            mtprotoAccountId: account.id,
+            telegramDialogId: suffix,
+          },
+        });
+        const external = await db.telegramAdvertiserTag.create({
+          data: { workspaceId, name: 'внут', audienceKey: 'внеш' },
+        });
+
+        await workflow.setStatus(userId, conversation.id, {
+          manualStatus: 'LEADS',
+        });
+        const internal = await db.telegramAdvertiserTag.findFirstOrThrow({
+          where: { workspaceId, audienceKey: 'внут' },
+        });
+        expect(internal.id).not.toBe(external.id);
+        expect(
+          await db.telegramAdvertiserTagAssignment.count({
+            where: {
+              workspaceId,
+              advertiserId: contact.id,
+              tagId: internal.id,
+            },
+          }),
+        ).toBe(1);
+        await tags.setTags(userId, contact.id, { tagIds: [] });
+        expect(
+          await db.telegramAdvertiserTagAssignment.count({
+            where: {
+              workspaceId,
+              advertiserId: contact.id,
+              tagId: internal.id,
+            },
+          }),
+        ).toBe(1);
+        await expect(tags.deleteTag(userId, internal.id)).rejects.toThrow();
+        await db.telegramAdvertiserTagAssignment.deleteMany({
+          where: { workspaceId, advertiserId: contact.id, tagId: internal.id },
+        });
+        await workflow.setStatus(userId, conversation.id, {
+          manualStatus: 'LEADS',
+        });
+        expect(
+          await db.telegramAdvertiserTagAssignment.count({
+            where: {
+              workspaceId,
+              advertiserId: contact.id,
+              tagId: internal.id,
+            },
+          }),
+        ).toBe(1);
+        expect(events.emit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'contact.updated',
+            tagsChanged: true,
+          }),
+        );
+        expect(cache.clearWorkspacePath).toHaveBeenCalledWith(
+          workspaceId,
+          '/telegram-crm/contacts',
+        );
+        events.emit.mockClear();
+        cache.clearWorkspacePath.mockClear();
+        await workflow.setStatus(userId, conversation.id, {
+          manualStatus: 'LEADS',
+        });
+        expect(events.emit).not.toHaveBeenCalled();
+        expect(cache.clearWorkspacePath).not.toHaveBeenCalled();
+
+        const otherPeer = await db.telegramCrmPeer.create({
+          data: { workspaceId, telegramUserId: `unlinked-${suffix}` },
+        });
+        const unlinked = await db.telegramCrmConversation.create({
+          data: {
+            workspaceId,
+            telegramCrmPeerId: otherPeer.id,
+            mtprotoAccountId: account.id,
+            telegramDialogId: `unlinked-${suffix}`,
+          },
+        });
+        await workflow.setStatus(userId, unlinked.id, {
+          manualStatus: 'LEADS',
+        });
+        await tags.setConversationTags(userId, unlinked.id, { tagIds: [] });
+        expect(
+          await db.telegramCrmConversationTagAssignment.count({
+            where: {
+              workspaceId,
+              conversationId: unlinked.id,
+              tagId: internal.id,
+            },
+          }),
+        ).toBe(1);
+        expect(events.emit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'conversation.metadataChanged',
+            tagsChanged: true,
+          }),
+        );
+        const failedContact = await db.telegramAdvertiser.create({
+          data: { workspaceId, displayName: 'ZZ rollback' },
+        });
+        const failedPeer = await db.telegramCrmPeer.create({
+          data: {
+            workspaceId,
+            contactId: failedContact.id,
+            telegramUserId: `failed-${suffix}`,
+          },
+        });
+        const failedConversation = await db.telegramCrmConversation.create({
+          data: {
+            workspaceId,
+            contactId: failedContact.id,
+            telegramCrmPeerId: failedPeer.id,
+            mtprotoAccountId: account.id,
+            telegramDialogId: `failed-${suffix}`,
+          },
+        });
+        await db.$executeRawUnsafe(
+          `ALTER TABLE "TelegramAdvertiserActivity" ADD CONSTRAINT zz_leads_test_failure CHECK ("title" <> 'Sales status changed') NOT VALID`,
+        );
+        try {
+          await expect(
+            workflow.setStatus(userId, failedConversation.id, {
+              manualStatus: 'LEADS',
+            }),
+          ).rejects.toThrow();
+          expect(
+            (
+              await db.telegramAdvertiser.findUniqueOrThrow({
+                where: { id: failedContact.id },
+              })
+            ).manualSalesStatus,
+          ).toBeNull();
+          expect(
+            await db.telegramAdvertiserTagAssignment.count({
+              where: {
+                workspaceId,
+                advertiserId: failedContact.id,
+                tagId: internal.id,
+              },
+            }),
+          ).toBe(0);
+        } finally {
+          await db.$executeRawUnsafe(
+            'ALTER TABLE "TelegramAdvertiserActivity" DROP CONSTRAINT zz_leads_test_failure',
+          );
+        }
+      } finally {
+        await db.workspace.deleteMany({ where: { id: workspaceId } });
+        await db.user.deleteMany({ where: { id: userId } });
+        await db.$disconnect();
+      }
+    });
+  },
+);

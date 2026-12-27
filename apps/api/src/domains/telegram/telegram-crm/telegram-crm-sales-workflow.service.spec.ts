@@ -62,8 +62,8 @@ function setup(manualStatus: CrmManualSalesStatus | null = null, own = false) {
     },
     telegramAdvertiserActivity: { create: jest.fn().mockResolvedValue({}) },
     telegramAdvertiserTag: { findFirst: jest.fn().mockResolvedValue({ id: 'internal-tag' }), findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'internal-tag' }), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    telegramAdvertiserTagAssignment: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    telegramCrmConversationTagAssignment: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    telegramAdvertiserTagAssignment: { findUnique: jest.fn().mockResolvedValue(null), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    telegramCrmConversationTagAssignment: { findUnique: jest.fn().mockResolvedValue(null), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
     $executeRaw: jest.fn().mockResolvedValue(0),
     $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
@@ -244,6 +244,15 @@ describe('TelegramCrmSalesWorkflowService', () => {
     await service.setStatus('user-current', 'conversation-current', { manualStatus: 'LEADS' });
     expect(prisma.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith({
       data: [{ workspaceId: 'workspace-current', advertiserId: 'contact-current', tagId: 'internal-tag' }], skipDuplicates: true,
+    });
+  });
+
+  it('does not use an external audience tag renamed to the internal tag name', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramAdvertiserTag.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    await service.setStatus('user-current', 'conversation-current', { manualStatus: 'LEADS' });
+    expect(prisma.telegramAdvertiserTag.findFirst).toHaveBeenNthCalledWith(2, {
+      where: { workspaceId: 'workspace-current', name: 'внут', systemKey: null, audienceKey: null }, select: { id: true },
     });
   });
 
