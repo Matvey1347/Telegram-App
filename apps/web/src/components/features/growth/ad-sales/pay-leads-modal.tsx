@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { useI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 import { adSaleClientLabel } from "./ad-sales-sales-tab";
 import { usePayLeads } from "./use-pay-leads";
 import { PayLeadsWindow } from "./v2/pay-leads-window";
@@ -20,6 +21,7 @@ export function PayLeadsModal(props: PayLeadsProps) {
 
 function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
   const { t } = useI18n();
+  const tx = useUiText();
   const { form: { paidDate, paidTime, unitPrice, counts }, patch, setCount, accountId, currency, active, deals,
     summary, paidAt, drafts, submit, pending, failed, loading, disabled } = usePayLeads(onClose);
   return (
@@ -95,7 +97,7 @@ function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
                     onChange={(event) => setCount(sale.id, event.target.checked ? "1" : "")}
                   />
                   <span className="min-w-0 break-words">
-                    {adSaleClientLabel(sale)}
+                    {adSaleClientLabel(sale, tx)}
                     {Number(sale.totalPaidAmount || 0) > 0 ? (
                       <span className="mt-0.5 block text-xs text-neutral-400">{t("adSale.paidBefore")}</span>
                     ) : null}
@@ -104,7 +106,7 @@ function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
                 <div className="w-24 shrink-0">
                   <Input
                     inputMode="numeric"
-                    aria-label={`${t("adSale.leads")}: ${adSaleClientLabel(sale)}`}
+                    aria-label={`${t("adSale.leads")}: ${adSaleClientLabel(sale, tx)}`}
                     placeholder={t("adSale.leads")}
                     value={counts[sale.id] ?? ""}
                     onChange={(event) => setCount(sale.id, event.target.value)}

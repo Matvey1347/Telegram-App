@@ -31,7 +31,7 @@ async function mount() {
   </QueryClientProvider></I18nProvider>);
   await screen.findByText("Saved");
   await screen.findByRole("button", { name: "Загрузить более ранние" });
-  return screen.getByRole("region", { name: "Message history" });
+  return screen.getByRole("region", { name: "История сообщений" });
 }
 /** One movement of the wheel; each starts a new one. */
 let now = 0;
