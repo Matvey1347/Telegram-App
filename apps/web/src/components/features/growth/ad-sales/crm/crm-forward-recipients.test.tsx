@@ -26,10 +26,10 @@ it("uses loaded Inbox contacts for both selection paths without requesting the s
 
   rerender(<QueryClientProvider client={client}><CrmForwardRecipients {...props} /></QueryClientProvider>);
   fireEvent.click(screen.getByLabelText("Filter by status"));
-  fireEvent.click(screen.getByRole("button", { name: "Без статуса" }));
+  fireEvent.click(screen.getByRole("button", { name: "No status" }));
   expect(screen.queryByRole("option", { name: /Sofia Test/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText("Filter by status"));
-  fireEvent.click(screen.getByRole("button", { name: "Запланированные" }));
+  fireEvent.click(screen.getByRole("button", { name: "Scheduled" }));
   fireEvent.change(screen.getByLabelText("Search clients and chats"), { target: { value: "@sofia" } });
   fireEvent.click(screen.getByRole("option", { name: /Sofia Test/ }));
   expect(onSelect).toHaveBeenCalledOnce();

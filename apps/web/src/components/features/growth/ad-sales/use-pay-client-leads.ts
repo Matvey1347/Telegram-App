@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
 import { flushSync } from "react-dom";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
+import { DIRECT_SALE_NAME } from "./ad-sale-client-name";
+import { useUiText } from "@/i18n/ui-text";
 import { useI18n } from "@/providers/i18n-provider";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { localDateKey, localTimeKey, resolvePaidAt } from "./pay-leads-model";
@@ -43,6 +45,7 @@ function normalize(value: unknown): Form {
 /** «Оплатили заявки» of the new design: one client, their leads deals, one payment. */
 export function usePayClientLeads(onClose: () => void) {
   const { t } = useI18n();
+  const tx = useUiText();
   const { active, sales, failed, loading, refresh } = usePayableLeads();
   const { record, pending } = useRecordPayLeads();
   const [form, setForm] = useState<Form>(empty);
@@ -61,10 +64,10 @@ export function usePayClientLeads(onClose: () => void) {
     normalize,
     onRestore: setForm,
     isMeaningful: value => value.clientKey !== "",
-    previewFor: value => ({ title: t("adSale.unfinished"), subtitle: value.clientName || undefined }),
+    previewFor: value => ({ title: t("adSale.unfinished"), subtitle: (value.clientName === DIRECT_SALE_NAME ? tx(DIRECT_SALE_NAME) : value.clientName) || undefined }),
   });
 
-  const clients = payingClients(sales), client = clients.find(item => item.key === form.clientKey);
+  const clients = payingClients(sales, tx), client = clients.find(item => item.key === form.clientKey);
   // Deals in different currencies are never on the screen together, so they cannot be paid together.
   const all = sales.filter(sale => clientKeyOf(sale) === form.clientKey)
     .sort((a, b) => Number(paidBefore(a)) - Number(paidBefore(b)));
@@ -78,7 +81,8 @@ export function usePayClientLeads(onClose: () => void) {
   const now = new Date(), shown = form.paidAt ?? { date: localDateKey(now), time: localTimeKey(now) };
   const paidAt = form.paidAt ? form.paidAt.date.trim() ? resolvePaidAt(form.paidAt.date, form.paidAt.time) : null : now.toISOString();
 
-  const chooseClient = (key: string) => patch({ clientKey: key, clientName: clients.find(item => item.key === key)?.name ?? "", currency: "", lines: {}, total: "" });
+  // The draft keeps the stored name; the interface language is applied when it is shown.
+  const chooseClient = (key: string) => patch({ clientKey: key, clientName: payingClients(sales).find(item => item.key === key)?.name ?? "", currency: "", lines: {}, total: "" });
   const setLine = (id: string, line: PayLine | null) => setForm(f => {
     const lines = { ...f.lines };
     if (line) lines[id] = line; else delete lines[id];
