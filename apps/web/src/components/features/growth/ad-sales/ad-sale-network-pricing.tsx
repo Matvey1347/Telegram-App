@@ -1,4 +1,5 @@
 "use client";
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 
 import {
@@ -198,12 +199,15 @@ export function useAdSaleNetworkPricing({
     setTotalPrice: (value: string) => writeTotal(value, true),
     /** The window's own total, not a typed one. */
     suggestTotal: (value: string) => writeTotal(value, false),
-    /** Only the total: the placements restored with it already carry their prices, and `placements` here are still the ones they replace. */
+    /** Whether the total counts as typed by hand after that. Only the total: the placements restored with it already carry their prices, and `placements` here are still the ones they replace. */
     restoreTotal: (draft: { networkTotalPrice: string; priceTyped?: boolean; placements: SalePlacementDraft[] }) => {
-      if (ownTotal) return storeTotal(draft.networkTotalPrice, draft.priceTyped ?? true);
+      const store = (value: string, edited: boolean) => { storeTotal(value, edited); return edited; };
+      if (ownTotal) return store(draft.networkTotalPrice, draft.priceTyped ?? true);
       // A total nobody typed is not restored: it follows the list prices again.
       const listed = draft.placements.reduce((sum, item) => sum + toNumber(item.recommendedPrice), 0);
-      if (Math.round(toNumber(draft.networkTotalPrice) * 100) !== Math.round(listed * 100)) storeTotal(draft.networkTotalPrice, true);
+      if (Math.round(toNumber(draft.networkTotalPrice) * 100) === Math.round(listed * 100)) return store("", false);
+      // The price of a single placement is its own, see `typedPriceDropped`.
+      return store(draft.networkTotalPrice, draft.placements.length !== 1 || Boolean(draft.placements[0].agreedPriceManuallyEdited));
     },
     setMode,
   };
@@ -243,7 +247,7 @@ export function AdSaleNetworkPricing({
           {!placementCount
             ? "Select placements to set the sale total."
             : quotesReady
-              ? `Recommended price for ${placementCount} placement${placementCount === 1 ? "" : "s"}: ${recommendedTotal.toFixed(2)} ${currency}`
+              ? `Recommended price for ${placementCount} placement${placementCount === 1 ? "" : "s"}: ${moneyLabel(recommendedTotal, currency)}`
               : "Calculating recommended price…"}
         </p>
       </FormField>

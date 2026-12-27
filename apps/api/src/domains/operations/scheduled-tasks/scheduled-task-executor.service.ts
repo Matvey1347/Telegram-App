@@ -8,7 +8,7 @@ import { TelegramLeadRetentionService } from '../../telegram/telegram-crm/lead-d
 import { TelegramCrmAiDraftRetentionService } from '../../telegram/telegram-crm/telegram-crm-ai-draft-retention.service';
 import { AiUsageRetentionService } from '../ai/ai-usage-retention.service';
 import { Injectable } from '@nestjs/common';
-import { sanitizeOperationalError } from '../../../common/security/operational-error';
+import { sanitizeOperationalError, sanitizeStoredFailureReason } from '../../../common/security/operational-error';
 import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
 import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 import { ModuleRef } from '@nestjs/core';
@@ -143,9 +143,7 @@ export class ScheduledTaskExecutorService {
         notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
         const failures = result.failures.map((failure) => ({
           ...failure,
-          reason: sanitizeOperationalError(failure.reason)
-            .replace(/\b(session|api[_-]?hash)\s*[=:]\s*[^\s,;]+/gi, '$1=[REDACTED]')
-            .replace(/\S*(?:t\.me|telegram\.me|:\/\/)\S*/gi, '[link]'),
+          reason: sanitizeStoredFailureReason(failure.reason),
         }));
         const summary = [result.summary, ...failures.map(({ channelId, reason }) =>
           `${sanitizeOperationalError(channelId)}: ${reason}`,

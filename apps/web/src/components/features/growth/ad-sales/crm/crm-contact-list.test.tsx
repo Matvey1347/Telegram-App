@@ -217,7 +217,7 @@ describe("CrmContactCard", () => {
       />,
     );
 
-    expect(screen.getByText("735 UAH")).toBeTruthy();
+    expect(screen.getByText("735грн")).toBeTruthy();
     expect(screen.getByText("4 -")).toBeTruthy();
     const owner = screen.getByLabelText("Show contact manager: Matthew");
     expect(owner).toBeInTheDocument();

@@ -31,16 +31,16 @@ describe("bulk status, tag and archive", () => {
     vi.mocked(addCrmConversationTags).mockResolvedValue([]);
   });
 
-  it.each([["ru", "Статус", "VIP", "Тег", "В архив"], ["en", "Status", "VIP", "Tag", "Archive"]] as const)(
-    "moves every chosen chat to a status, tags it and archives it (%s)", async (locale, status, vip, tag, archive) => {
+  it.each([["ru", "Статус", "ВП", "Тег", "В архив"], ["en", "Status", "Mutual promotion", "Tag", "Archive"]] as const)(
+    "moves every chosen chat to a status, tags it and archives it (%s)", async (locale, status, vp, tag, archive) => {
       const setStatus = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockResolvedValue({} as never);
       const onApplied = mount({}, locale);
       fireEvent.click(screen.getByRole("button", { name: status }));
-      fireEvent.click(screen.getByRole("menuitem", { name: vip }));
+      fireEvent.click(screen.getByRole("menuitem", { name: vp }));
       await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(1));
       expect(onApplied).toHaveBeenLastCalledWith(["a", "b"]);
       expect(onBusy.mock.calls).toEqual([[true], [false]]);
-      expect(setStatus.mock.calls).toEqual([["a", { manualStatus: "VIP" }], ["b", { manualStatus: "VIP" }]]);
+      expect(setStatus.mock.calls).toEqual([["a", { manualStatus: "VP" }], ["b", { manualStatus: "VP" }]]);
       fireEvent.click(screen.getByRole("button", { name: tag }));
       fireEvent.click(screen.getByRole("menuitem", { name: "Внешний" }));
       await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(2));
@@ -53,7 +53,7 @@ describe("bulk status, tag and archive", () => {
   it("does not offer «Заливы» until the server is known to count it", () => {
     mount();
     fireEvent.click(screen.getByRole("button", { name: "Статус" }));
-    expect(screen.getByRole("menuitem", { name: "VIP" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "VIP" })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Заливы" })).toBeNull();
   });
 

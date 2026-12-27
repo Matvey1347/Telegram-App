@@ -15,6 +15,7 @@ import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
 import { hydrateTelegramInviteCreatorProfiles } from '@api/telegram/shared/invites/telegram-invite-creator-profile';
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 import type {
   MutualPromotionFolderQueryDto,
   MutualPromotionInviteOptionsQueryDto,
@@ -374,6 +375,7 @@ export class MutualPromotionReadService {
             joinedCount: inviteLink.joinedCount,
             requestedCount: inviteLink.requestedCount,
             creatorUsername: inviteLink.creatorUsername,
+            creatorIsSystemBot: isProductionBotInviteCreator(inviteLink.creatorTelegramUserId),
             creatorFirstName: inviteLink.creatorFirstName,
             creatorPhotoUrl: inviteLink.creatorPhotoUrl,
             creatorMember: inviteLink.creatorMember
@@ -507,6 +509,7 @@ export class MutualPromotionReadService {
         joinedCount: true,
         requestedCount: true,
         isRevoked: true,
+        creatorTelegramUserId: true,
         creatorUsername: true,
         creatorFirstName: true,
         creatorPhotoUrl: true,
@@ -578,6 +581,7 @@ export class MutualPromotionReadService {
         available: !link.isRevoked && unavailableReason === null,
         unavailableReason,
         creatorUsername: link.creatorUsername,
+        creatorIsSystemBot: isProductionBotInviteCreator(link.creatorTelegramUserId),
         creatorFirstName: link.creatorFirstName,
         creatorPhotoUrl: link.creatorPhotoUrl,
         creatorMember: link.creatorMember

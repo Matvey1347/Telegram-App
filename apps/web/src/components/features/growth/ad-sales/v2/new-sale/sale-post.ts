@@ -2,8 +2,6 @@ import { hasPost, withPost, withSource, type PostValue } from "@/components/feat
 import { renderAdSaleInviteLink } from "../../ad-sale-invite-template";
 import type { SalePlacementDraft } from "../../ad-sale-types";
 
-/** The owner of the imports a sale draft waits for. */
-export const saleImportOwner = (draftId: string) => `ad-sale:${draftId}`;
 /** The row that stands for every placement of the sale. */
 export const ALL_PLACEMENTS = "all";
 

@@ -59,6 +59,7 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 | `vp-create-edit` | Create and reopen a VP draft on a simulated channel. Clear its post and click Update to verify that validation preserves the original draft. Then edit the title and post and click Save draft. After reload, the same draft shows both edits, stays in Draft, and has no placements or scheduling job. |
 | `vp-add` | Started VP (one post published, one still scheduled): Add partner post (own format, text in its own editor) → Update goes through the single save route (`PATCH`), the plan stays ACTIVE and no stray post is created. |
 | `vp-move` | Same started VP: moving the still-scheduled post sends the save (Telegram takes the move or reports a channel it refused); the screen shows words, never a `telegramPosts.*` / `CROSS_PROMOTION_*` key. |
+| `lead-agent-plan` | AI → Agents: channels on autopilot are listed; agreeing with a plain plan line or declining one starts nothing; only «Agree and start» creates the run of the publication agent. No horizontal overflow at 390 and 1440 px. |
 | `ad-multi-channel` | One ad sale on two channels; one placement rescheduled, payment/revenue unchanged |
 | `deal-transaction` | Deal receipt shown in Finance; amount edited from the linked deal, ledger follows |
 | `v2-sale-multi-channel`, `v2-sale-deal` | The two scenarios above with the sale made in the step window of the v2 design; the stored sale, placements, receipt and ledger are checked by the same assertions |

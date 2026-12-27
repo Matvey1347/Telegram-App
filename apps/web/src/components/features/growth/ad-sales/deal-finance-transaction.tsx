@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { Fragment, useState } from "react";
 import { CreditCard, Trash2 } from "lucide-react";
@@ -17,6 +18,7 @@ import {
 
 import { useDealText } from "../use-deal-text";
 import { PaymentAllocationEditor } from "./payment-allocation-editor";
+import { usableExpectedAccount, type ExpectedAccount } from "./deal-expected-account";
 import { useDealCurrencyChange, type DealCurrencyChange } from "./use-deal-currency-change";
 
 export type { DealCurrencyChange };
@@ -44,6 +46,7 @@ export function DealFinanceTransaction({
   freeDeal = false,
   refundsPaidDeal = false,
   onFreeDeal,
+  expectedAccount,
 }: {
   sale: TelegramAdSale;
   payments: PaymentDraft[];
@@ -64,6 +67,8 @@ export function DealFinanceTransaction({
   freeDeal?: boolean;
   refundsPaidDeal?: boolean;
   onFreeDeal?: (free: boolean) => void;
+  /** Where the money of this unpaid deal is expected: a new payment starts with it. */
+  expectedAccount?: ExpectedAccount;
 }) {
   const { t } = useDealText();
   const dealCurrency = sale.settlementCurrency;
@@ -138,16 +143,16 @@ export function DealFinanceTransaction({
       {open && payments.length && !showNew ? (
         <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
           <p className="text-xs text-neutral-400">{onChangeCurrency
-            ? t("dealCard.finance.currencyHint", { currency: dealCurrency })
-            : t("dealCard.finance.sameCurrencyHint", { currency: dealCurrency })}</p>
+            ? t("dealCard.finance.currencyHint", { currency: currencyLabel(dealCurrency) })
+            : t("dealCard.finance.sameCurrencyHint", { currency: currencyLabel(dealCurrency) })}</p>
           {freeToggle}
           {pending ? (
             <div className="space-y-3 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-100">
-              <p>{t("dealCard.finance.confirmCurrency", { from: dealCurrency, to: pending.currency })}</p>
+              <p>{t("dealCard.finance.confirmCurrency", { from: currencyLabel(dealCurrency), to: currencyLabel(pending.currency) })}</p>
               {changeError ? <p role="alert" className="text-rose-300">{changeError}</p> : null}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" disabled={changing} onClick={() => void confirmCurrencyChange()}>{t("dealCard.finance.changeCurrency", { currency: pending.currency })}</Button>
-                <Button type="button" variant="secondary" disabled={changing} onClick={keepCurrency}>{t("dealCard.finance.keepCurrency", { currency: dealCurrency })}</Button>
+                <Button type="button" disabled={changing} onClick={() => void confirmCurrencyChange()}>{t("dealCard.finance.changeCurrency", { currency: currencyLabel(pending.currency) })}</Button>
+                <Button type="button" variant="secondary" disabled={changing} onClick={keepCurrency}>{t("dealCard.finance.keepCurrency", { currency: currencyLabel(dealCurrency) })}</Button>
               </div>
             </div>
           ) : null}
@@ -165,7 +170,7 @@ export function DealFinanceTransaction({
             </div>
           ))}
           {onDeletePayment && payments.length > 1 ? payments.map((payment) => (
-            <button key={payment.id} type="button" aria-label={t("dealCard.finance.deleteAmount", { amount: `${payment.amount} ${payment.currency}` })}
+            <button key={payment.id} type="button" aria-label={t("dealCard.finance.deleteAmount", { amount: moneyLabel(payment.amount, payment.currency) })}
               className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-800 text-rose-300"
               onClick={() => onDeletePayment(payment.id)}>
               <Trash2 size={16} />
@@ -179,6 +184,7 @@ export function DealFinanceTransaction({
             sale={sale}
             accounts={accounts}
             defaultCurrency={sale.settlementCurrency}
+            preferredAccountId={usableExpectedAccount(sale, accounts, expectedAccount?.value)?.id}
             paymentTimezone={paymentTimezone}
             onCancel={toggle}
             onSubmit={createPayment}

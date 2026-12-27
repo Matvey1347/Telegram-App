@@ -127,21 +127,23 @@ async function night(accounts: { id: string; publishing: boolean }[]) {
 }
 
 describe('invite links in the nightly sync', () => {
-  it('never calls an account that publishes, even when there is no other', async () => {
-    const { result, telegram, connected, read } = await night([
+  it('reads through the owner when every connected account publishes', async () => {
+    const { result, connected, read } = await night([
       { id: 'owner', publishing: true },
       { id: 'admin', publishing: true },
     ]);
-    expect(connected).not.toHaveBeenCalled();
-    expect(telegram).not.toHaveBeenCalled();
-    expect(read).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ successful: 0, channelsWithErrors: 1 });
-    expect(result.failures[0].reason).toContain(
-      'No connected Telegram account verified for INVITE_LINKS',
+    expect(connected.mock.calls.map(([, , id]) => id)).toEqual(['owner']);
+    expect(read).toHaveBeenCalledWith(
+      'actor',
+      'c',
+      expect.objectContaining({ telegramUserAccountId: 'owner' }),
+      undefined,
+      expect.any(Object),
     );
+    expect(result).toMatchObject({ successful: 1, channelsWithErrors: 0 });
   });
 
-  it('reads through the account that does not publish', async () => {
+  it('prefers an equal account that does not publish', async () => {
     const { result, connected, read } = await night([
       { id: 'owner', publishing: true },
       { id: 'reader', publishing: false },

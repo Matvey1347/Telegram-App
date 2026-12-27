@@ -59,6 +59,25 @@ export function postLinks(post: PlacementManagedPostDraft) {
   return links.filter((link, index) => links.findIndex(other => sameLink(other, link)) === index);
 }
 
+/** Every different web address of the post, not only the Telegram ones. */
+export function postAddresses(post: PlacementManagedPostDraft) {
+  const found: string[] = [];
+  const add = (address: string) => { found.push(address.replace(/&amp;/g, "&").replace(/^(?!https?:)/i, "https://")); return address; };
+  mapAddresses(post.text, true, address => { add(unescaped(address)); return address; });
+  mapAddresses(post.formattedHtml ?? "", false, add);
+  post.buttonRows.flat().forEach(button => { if (button.url.trim()) add(button.url.trim()); });
+  return found.filter((address, index) => found.findIndex(other => sameLink(other, address)) === index);
+}
+
+/** Whether the post leads to this address, whatever site it is on. */
+export function postLeadsTo(post: PlacementManagedPostDraft, url: string) {
+  if (postAddresses(post).some(address => sameLink(address, url))) return true;
+  // An address with signs that end one in a sentence, like brackets, is never read whole, so it is looked for as it is.
+  let whole = false;
+  mapAddresses(url, false, address => { whole ||= address === url; return address; });
+  return !whole && [unescaped(post.text), post.formattedHtml?.replace(/&amp;/g, "&")].some(value => value?.includes(url));
+}
+
 /** The new address the post still waits for, while the link it was asked for is in the post. */
 export function openPostLink({ openLink, ...post }: PlacementManagedPostDraft) {
   return openLink && postLinks(post).some(link => sameLink(link, openLink.link)) ? openLink : undefined;

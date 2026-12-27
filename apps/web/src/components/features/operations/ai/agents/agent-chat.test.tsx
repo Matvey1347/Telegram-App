@@ -1,16 +1,22 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { agentsApi, leadChatApi } from "@/lib/features/operations/agents-api";
+import {
+  agentsApi,
+  leadChatApi,
+  leadPlanApi,
+} from "@/lib/features/operations/agents-api";
 import { AgentChat } from "./agent-chat";
 
 vi.mock("@/lib/features/operations/agents-api", () => ({
   agentKeys: {
     overview: (id: string) => ["agents", id],
     messages: (id: string) => ["messages", id],
+    plan: (id: string) => ["plan", id],
   },
   agentsApi: { run: vi.fn(), setEnabled: vi.fn() },
   leadChatApi: { messages: vi.fn(), send: vi.fn() },
+  leadPlanApi: { items: vi.fn(), add: vi.fn(), decide: vi.fn() },
 }));
 
 const show = () =>
@@ -34,6 +40,7 @@ describe("AgentChat", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(leadChatApi.messages).mockResolvedValue({ messages: [] });
+    vi.mocked(leadPlanApi.items).mockResolvedValue({ items: [] });
   });
 
   it("sends the question and shows the answer with its numbers", async () => {
@@ -83,6 +90,45 @@ describe("AgentChat", () => {
       dryRun: true,
     });
     expect(agentsApi.setEnabled).not.toHaveBeenCalled();
+  });
+
+  it("changes the plan only after the button, which then goes away", async () => {
+    const line = {
+      id: "p1",
+      kind: "DECISION" as const,
+      title: "Answer the clients",
+      reason: "They wait",
+      evidence: [],
+      command: null,
+      status: "PROPOSED" as const,
+      createdAt: "2026-12-22T09:00:00.000Z",
+      decidedAt: null,
+    };
+    vi.mocked(leadPlanApi.items).mockResolvedValue({ items: [line] });
+    vi.mocked(leadPlanApi.decide).mockResolvedValue({
+      items: [{ ...line, status: "REJECTED" }],
+    });
+    vi.mocked(leadChatApi.messages).mockResolvedValue({
+      messages: [
+        {
+          id: "1",
+          author: "AGENT",
+          text: "Then drop it",
+          facts: [],
+          proposal: { type: "PLAN_REJECT", itemId: "p1", title: line.title, starts: false },
+          createdAt: "2026-12-22T09:00:01.000Z",
+        },
+      ],
+    });
+    show();
+    const button = await screen.findByRole("button", {
+      name: "Decline: Answer the clients",
+    });
+    expect(leadPlanApi.decide).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    expect(leadPlanApi.decide).toHaveBeenCalledWith("p1", "REJECT");
+    expect(agentsApi.run).not.toHaveBeenCalled();
   });
 
   it("keeps the text when there is no answer", async () => {

@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import type {
   BulkActionResult,
@@ -25,6 +21,8 @@ import { structuredErrorPayload } from '../../../common/http/structured-http-err
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
+import { prepareBatchScheduleLinks } from './telegram-managed-post-batch-schedule-links';
+import { assertLiveScheduleLinks } from './telegram-managed-post-link-guard';
 
 @Injectable()
 export class TelegramManagedPostBulkService {
@@ -151,7 +149,7 @@ export class TelegramManagedPostBulkService {
     }
 
     const results: BulkActionResultItem[] = [];
-    const orderedItems = items
+    const chronological = items
       .map((item, originalIndex) => ({ item, originalIndex }))
       .sort(
         (left, right) =>
@@ -159,6 +157,21 @@ export class TelegramManagedPostBulkService {
             new Date(right.item.scheduledAt).getTime() ||
           left.originalIndex - right.originalIndex,
       );
+    const batch = await prepareBatchScheduleLinks(
+      this.prisma,
+      workspaceId,
+      posts,
+      chronological.map(({ item }) => ({
+        postId: item.postId,
+        scheduledAt: new Date(item.scheduledAt),
+      })),
+    );
+    const itemsById = new Map(
+      chronological.map((entry) => [entry.item.postId, entry]),
+    );
+    const orderedItems = batch.ordered.map(
+      ({ postId }) => itemsById.get(postId)!,
+    );
     for (const [index, entry] of orderedItems.entries()) {
       const item = entry.item;
       const post = postById.get(item.postId)!;
@@ -191,6 +204,37 @@ export class TelegramManagedPostBulkService {
         continue;
       }
       const previousScheduledAt = post.scheduledAt?.toISOString() ?? null;
+      try {
+        batch.validate(post, scheduledAt);
+      } catch (error) {
+        const failure = structuredErrorPayload(
+          error,
+          'TELEGRAM_POST_PUBLISH_FAILED',
+          'Could not schedule post',
+        );
+        const message = failure.message ?? 'Could not schedule post';
+        await this.appendBulkResult(
+          results,
+          {
+            postId: post.id,
+            title: post.title,
+            index: index + 1,
+            total,
+            previousStatus: post.status,
+            previousScheduledAt,
+            newStatus: post.status,
+            scheduledAt: previousScheduledAt,
+            action: 'FAILED',
+            success: false,
+            message: `Post ${index + 1}/${total} failed: ${message}`,
+            error: message,
+            errorCode: failure.code,
+            errorParams: failure.params,
+          },
+          onProgress,
+        );
+        continue;
+      }
       if (
         post.status === TelegramManagedPostStatus.SCHEDULED &&
         previousScheduledAt === scheduledAt.toISOString()
@@ -215,6 +259,13 @@ export class TelegramManagedPostBulkService {
         continue;
       }
       try {
+        await assertLiveScheduleLinks(
+          this.prisma,
+          workspaceId,
+          channelId,
+          post.id,
+          scheduledAt,
+        );
         const scheduled =
           await this.telegramManagedPostPublicationService.publishManagedPost(
             workspaceId,
@@ -226,6 +277,7 @@ export class TelegramManagedPostBulkService {
               : 'IMAGES_THEN_TEXT',
             userId,
           );
+        batch.markScheduled(post, scheduled);
         await this.appendBulkResult(
           results,
           {

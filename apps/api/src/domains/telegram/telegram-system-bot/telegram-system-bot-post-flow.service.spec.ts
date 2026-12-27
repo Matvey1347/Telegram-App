@@ -128,6 +128,7 @@ function setup() {
       .mockResolvedValue({ channelIds: ['channel-1', 'channel-2'] }),
   };
   const publication = {
+    get scheduleManagedPostForUser() { return this.scheduleManagedPost; },
     publishManagedPostNow: jest.fn(),
     scheduleManagedPost: jest.fn(),
   };

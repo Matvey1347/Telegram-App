@@ -233,5 +233,6 @@ describe('StreamResponseService', () => {
       '"code":"TELEGRAM_POST_INVALID_TIMEZONE"',
     );
     expect(writes.join('')).toContain('"timezone":"Moon/Base"');
+    expect(writes.join('')).toContain('"status":400');
   });
 });

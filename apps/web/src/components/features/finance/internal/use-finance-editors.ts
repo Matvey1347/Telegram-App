@@ -155,9 +155,9 @@ export function useFinanceEditors(
           invalidateFinanceDashboardSummary(qc),
         ]);
         const category = saved as TransactionCategory;
-        const categoryKey = ["transaction-categories-admin", category.type];
+        const categoryKey = ["transaction-categories-admin", "overview"];
         const refreshed = qc.getQueryData<TransactionCategory[]>(categoryKey);
-        if (refreshed) onSaved?.({ kind: "category", category, refreshed });
+        if (refreshed) onSaved?.({ kind: "category", category, refreshed: refreshed.filter(item => item.type === category.type) });
       }
     },
   });

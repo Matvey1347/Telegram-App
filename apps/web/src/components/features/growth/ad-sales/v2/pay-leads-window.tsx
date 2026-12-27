@@ -27,7 +27,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
   const pay = usePayClientLeads(onClose);
   const [exiting, setExiting] = useState(false), paidAtErrorId = useId();
   const { form, patch, setLine, currency, client, deals, unpaid, summary, shown, drafts } = pay;
-  const choosingDraft = drafts.pendingDrafts.length > 0, unit = currencyLabel(currency, i18n.locale);
+  const choosingDraft = drafts.pendingDrafts.length > 0, unit = currencyLabel(currency);
   const money = (value: number | string) => moneyLabel(value, currency, i18n.locale);
 
   const about = (sale: TelegramAdSaleListItem) => {
@@ -52,7 +52,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
       <p className="flex justify-between gap-3 text-[15px]"><span className="min-w-0 wrap-anywhere">{name}{day && <small className="text-neutral-500"> {day}</small>}</span>
         <span className="shrink-0 font-[600] tabular-nums">{amount === undefined ? "—" : money(amount)}</span></p>
       {form.mode === "count" && <div className="grid grid-cols-2 gap-x-2">
-        <StepField label={t("adSale.pricePerLead")}><CurrencyAmountInput currency={unit} inputMode="decimal" aria-label={`${t("adSale.pricePerLead")}: ${label}`}
+        <StepField label={t("adSale.pricePerLead")}><CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={`${t("adSale.pricePerLead")}: ${label}`}
           value={line.price} onChange={event => setLine(sale.id, { ...line, price: event.target.value })} /></StepField>
         <StepField label={t("adSale.leadCount")}><input inputMode="numeric" aria-label={`${t("adSale.leadCount")}: ${label}`}
           value={line.count} onChange={event => setLine(sale.id, { ...line, count: event.target.value })} /></StepField>
@@ -79,7 +79,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
           </StepField>}
         {client && <>
           {pay.currencies.length > 1 && <div className="mb-3"><SegmentedControl ariaLabel={t("newSale.pay.currency")} value={currency}
-            options={pay.currencies.map(value => ({ value, label: currencyLabel(value, i18n.locale) }))}
+            options={pay.currencies.map(value => ({ value, label: currencyLabel(value) }))}
             onChange={value => patch({ currency: value, lines: {}, total: "" })} /></div>}
           {unpaid.length > 0 && <StepGroup title={t("newSale.pay.unpaidDeals")}>
             {unpaid.length > 1 && <Button variant="secondary" className="mb-1 w-full" onClick={pay.toggleAll}>{t(pay.allChosen ? "newSale.pay.clearAll" : "newSale.pay.selectAll")}</Button>}
@@ -91,7 +91,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
             <div className="mb-3"><SegmentedControl ariaLabel={t("newSale.pay.mode")} value={form.mode} onChange={mode => patch({ mode })}
               options={[{ value: "count", label: t("newSale.pay.byCount") }, { value: "total", label: t("newSale.pay.byTotal") }]} /></div>
             {form.mode === "total" && <StepField label={t("newSale.pay.totalAmount")} big hint={chosen.length > 1 ? t("newSale.pay.split") : undefined}>
-              <CurrencyAmountInput currency={unit} inputMode="decimal" aria-label={t("newSale.pay.totalAmount")} value={form.total}
+              <CurrencyAmountInput currency={currency} inputMode="decimal" aria-label={t("newSale.pay.totalAmount")} value={form.total}
                 onChange={event => patch({ total: event.target.value })} /></StepField>}
             {(form.mode === "count" || chosen.length > 1) && chosen.map(amountOf)}
           </StepGroup>}

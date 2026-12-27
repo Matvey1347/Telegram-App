@@ -44,17 +44,6 @@ const CODEX = (effort, model = "gpt-6.1-terra") => ({
   option: `reasoningEffort=${effort}`,
 });
 
-// Candidate order per tier. Codex-first kinds are bulk mechanical work where
-// Codex is strong; everything else starts on Claude Opus.
-const CODEX_FIRST_KINDS = new Set([
-  "backend",
-  "tests",
-  "refactor",
-  "migration",
-  // Owner 2026-12-14: Terra with a precise brief is cheap and good enough for
-  // production verification; Claude stays the fallback when Codex is out.
-  "verify",
-]);
 const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
 const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
 
@@ -80,11 +69,10 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
         ? [codexReviewer, claudeReviewer]
         : [claudeReviewer, codexReviewer];
   } else {
-    list = CODEX_FIRST_KINDS.has(kind)
-      ? [CODEX("medium"), opus("medium")]
-      : [opus("medium"), CODEX("medium")];
+    list = [CODEX("medium"), opus("medium")];
   }
-  if (prefer)
+  // Standard always starts with Terra, including dispatcher preference overrides.
+  if (prefer && tier !== "standard")
     list = [
       ...list.filter((c) => c.family === prefer),
       ...list.filter((c) => c.family !== prefer),

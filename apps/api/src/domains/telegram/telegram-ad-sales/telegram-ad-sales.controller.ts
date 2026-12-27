@@ -80,10 +80,7 @@ export class TelegramAdSalesController {
     @CurrentUser() user: JwtUser,
     @Body() dto: CreateTelegramAdSaleCheckoutDto,
   ) {
-    await this.access.requireCreate(
-      user.sub,
-      !dto.financeSkipped && dto.dealKind !== 'LEADS',
-    );
+    await this.access.requireCheckout(user.sub, dto);
     return this.checkoutService.create(user.sub, dto);
   }
 
@@ -93,10 +90,7 @@ export class TelegramAdSalesController {
     @Body() dto: CreateTelegramAdSaleCheckoutDto,
     @Res() res: Response,
   ) {
-    await this.access.requireCreate(
-      user.sub,
-      !dto.financeSkipped && dto.dealKind !== 'LEADS',
-    );
+    await this.access.requireCheckout(user.sub, dto);
     return this.streamResponse.stream(res, {
       eventPrefix: 'telegram_ad_sales.checkout_workflow',
       persistLifecycleLogs: 'failures',
@@ -166,6 +160,11 @@ export class TelegramAdSalesController {
     @Body() dto: UpdateTelegramAdSaleDto,
   ) {
     await this.access.requireSale(user.sub, id, 'edit');
+    await this.access.requireExpectedAccount(
+      user.sub,
+      dto.expectedAccountId,
+      id,
+    );
     return this.service.updateSale(user.sub, id, dto) as unknown;
   }
 
@@ -181,6 +180,11 @@ export class TelegramAdSalesController {
       saleId,
       'edit',
       dto.payments.length > 0,
+    );
+    await this.access.requireExpectedAccount(
+      user.sub,
+      dto.sale?.expectedAccountId,
+      saleId,
     );
     return this.streamResponse.stream(res, {
       eventPrefix: 'telegram_ad_sales.edit_workflow',

@@ -3,7 +3,7 @@ id: 10035
 title: "CRM: окно клиента на языке интерфейса"
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 0
 depends: []
 links: "https://github.com/Matvey1347/Telegram-App/issues/2541"

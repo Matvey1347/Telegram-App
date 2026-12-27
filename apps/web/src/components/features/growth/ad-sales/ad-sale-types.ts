@@ -13,6 +13,8 @@ export type SalePlacementDraft = {
   autoTime?: { time: string; free: boolean; /** For how many channels it was found free. */ channels?: number } | null;
   timezone: string;
   productId: string;
+  /** The format the window put here itself when the formats came after it opened; void once `productId` differs. Never sent. */
+  autoProductId?: string;
   /** Minutes on top chosen for this sale; without it the format's own (one hour). */
   topMinutes?: number;
   expectedViews: number | null;

@@ -114,7 +114,7 @@ describe("PayLeadsModal", () => {
       target: { value: "4" },
     });
     expect(screen.getByTestId("pay-leads-total").textContent).toContain(
-      "10.00 EUR",
+      "10 EUR",
     );
     fireEvent.click(screen.getByText("Record payment"));
     await waitFor(() => expect(api.payLeads).toHaveBeenCalledTimes(1));

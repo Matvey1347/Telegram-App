@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import { validateFinanceImportDocument } from '@consumer-finance/api/portability/finance-import-validator';
 import type {
   ConsumerFinanceImportDocument,
@@ -12,6 +12,15 @@ import {
   pruneFinanceExportHistory,
 } from '@consumer-finance/api/portability/finance-portability-history';
 import { readFinanceSettlementHistory } from '@consumer-finance/api/portability/finance-portability-settlements';
+
+const exportLogger = new Logger('FinanceExport');
+
+// Unknown object keys can contain user input. Log only known schema paths.
+function exportValidationPath(value: unknown): string {
+  if (typeof value !== 'string') return 'data';
+  const known = /^data\.(transactions|debtGrowths)\[(\d+)\]\.(recurringPaymentRef|transactionRef)$/.exec(value);
+  return known ? value : 'data';
+}
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 const decimal = (value: Prisma.Decimal) => value.toString();
@@ -290,6 +299,10 @@ export function exportFinanceData(prisma: PrismaService, profileId: string) {
         try {
           validateFinanceImportDocument(document);
         } catch (cause) {
+          const detail = cause instanceof BadRequestException ? cause.getResponse() : null;
+          if (detail && typeof detail === 'object' && 'code' in detail && detail.code === 'FINANCE_IMPORT_INVALID') {
+            exportLogger.warn({ code: 'FINANCE_IMPORT_INVALID', path: exportValidationPath('path' in detail ? detail.path : null) });
+          }
           throw new ConflictException(
             'Finance debt growth cannot be exported as a restorable backup',
             { cause },

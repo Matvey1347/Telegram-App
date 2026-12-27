@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { TelegramAdvertiserLink } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { CrmClientLinks } from "./crm-client-links";
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   archive: vi.fn(),
   restore: vi.fn(),
+  remove: vi.fn(),
 }));
 
 const design = vi.hoisted(() => ({ value: "v2" }));
@@ -24,6 +26,7 @@ vi.mock("@/lib/api", () => ({
     updateAdvertiserLink: mocks.update,
     archiveAdvertiserLink: mocks.archive,
     restoreAdvertiserLink: mocks.restore,
+    deleteAdvertiserLink: mocks.remove,
   },
 }));
 
@@ -39,14 +42,14 @@ const link = (over: Partial<TelegramAdvertiserLink>): TelegramAdvertiserLink => 
   ...over,
 });
 
-function show(canEdit = true) {
+function show(canEdit = true, locale: "en" | "ru" = "en") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
-    <QueryClientProvider client={client}>
+    <I18nProvider initialLocale={locale} preloadedCatalogs={{}}><QueryClientProvider client={client}>
       <CrmClientLinks advertiserId="client-1" canEdit={canEdit} />
-    </QueryClientProvider>,
+    </QueryClientProvider></I18nProvider>,
   );
 }
 
@@ -96,6 +99,11 @@ describe("CrmClientLinks", () => {
     );
   });
 
+  it.each([["ru", "Выбрать дату"], ["en", "Select date"]] as const)("names the date picker of a new link in the interface language: %s", async (locale, name) => {
+    show(true, locale);
+    expect(await screen.findByRole("button", { name })).toBeVisible();
+  });
+
   it("says the client already has the link", async () => {
     mocks.create.mockRejectedValue({ response: { status: 409 } });
     show();
@@ -130,10 +138,21 @@ describe("CrmClientLinks", () => {
     show();
     await screen.findByRole("link", { name: "t.me/cooking" });
     mocks.list.mockResolvedValue([link({ archivedAt: "2026-12-20T00:00:00.000Z" })]);
-    fireEvent.click(screen.getByRole("button", { name: "Show archive" }));
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
     fireEvent.click(await screen.findByRole("button", { name: "Restore Cooking" }));
     await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith("client-1", "link-1"));
     expect(mocks.list).toHaveBeenCalledWith("client-1", true);
+  });
+
+  it("deletes a link only after a question", async () => {
+    mocks.remove.mockResolvedValue({ id: "link-1" });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Cooking" }));
+    expect(await screen.findByText("The link is deleted for good. It can be added again.")).toBeInTheDocument();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith("client-1", "link-1"));
+    await waitFor(() => expect(screen.queryByText(/deleted for good/)).toBeNull());
   });
 
   it("offers no changes to someone who may only read", async () => {

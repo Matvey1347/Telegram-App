@@ -5,6 +5,9 @@ import type {
   TelegramAdvertiserLeadPrice,
   TelegramAdvertiserChannel,
   TelegramAdvertiserChannelInput,
+  TelegramAdvertiserChannelPage,
+  TelegramClientLeadPrice,
+  TelegramPlacementChannelOption,
   TelegramAdvertiserLink,
   TelegramAdvertiserLinkInput,
   TelegramAdvertiserActivity,
@@ -140,6 +143,16 @@ export function createTelegramAdCrmApi(
           `/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}/restore`,
         )
       ).data,
+    deleteAdvertiserLink: async (id: string, linkId: string) =>
+      (await api.delete<{ id: string }>(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/links/${linkId}`, silentFeedbackConfig)).data,
+    getClientLeadPrice: async (id: string) =>
+      (await api.get<TelegramClientLeadPrice>(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/lead-price`)).data,
+    setClientLeadPrice: async (id: string, price: string | null, currency: string | null) =>
+      (await api.patch<TelegramClientLeadPrice>(`/telegram-ad-sales/advertisers/${encodeURIComponent(id)}/lead-price`, { price, currency })).data,
+    listAdvertiserChannelPages: async (id: string) =>
+      (await api.get<TelegramAdvertiserChannelPage[]>(`${advertiserChannels(id)}/pages`)).data,
+    deleteAdvertiserChannel: async (id: string, channelId: string) =>
+      (await api.delete<{ id: string }>(`${advertiserChannels(id)}/${channelId}`, silentFeedbackConfig)).data,
     listAdvertiserChannels: async (id: string, archived = false) =>
       (
         await api.get<TelegramAdvertiserChannel[]>(advertiserChannels(id), {
@@ -151,6 +164,12 @@ export function createTelegramAdCrmApi(
       (await api.post<TelegramAdvertiserChannel>(advertiserChannels(id), payload, silentFeedbackConfig)).data,
     renameAdvertiserChannel: async (id: string, channelId: string, title: string) =>
       (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}`, { title })).data,
+    setAdvertiserChannelLeadPrice: async (id: string, channelId: string, price: string | null, currency: string | null) =>
+      (await api.patch<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/lead-price`, { price, currency })).data,
+    listAdvertiserChannelOptions: async (id: string) =>
+      (await api.get<TelegramPlacementChannelOption[]>(`${advertiserChannels(id)}/options`)).data,
+    chooseAdvertiserChannel: async (id: string, channelId: string, placementChannelId: string | null) =>
+      (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/telegram-channel`, { placementChannelId }, silentFeedbackConfig)).data,
     archiveAdvertiserChannel: async (id: string, channelId: string) =>
       (await api.post<TelegramAdvertiserChannel>(`${advertiserChannels(id)}/${channelId}/archive`)).data,
     restoreAdvertiserChannel: async (id: string, channelId: string) =>

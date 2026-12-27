@@ -1,8 +1,7 @@
 import type { CrmBoardStatus } from "@telegram-system/shared";
-import { BriefcaseBusiness, CalendarClock, CircleDashed, CirclePause, MessageCircleOff, XCircle, Gem, Handshake, Waves } from "lucide-react";
+import { BriefcaseBusiness, CalendarClock, CircleDashed, CirclePause, MessageCircleOff, XCircle, Handshake, Waves } from "lucide-react";
 
 export const crmStatusColumns = [
-  { key: "VIP", label: "VIP", Icon: Gem, iconClass: "text-violet-300" },
   { key: "VP", label: "ВП", Icon: Handshake, iconClass: "text-emerald-300" },
   { key: "LEADS", label: "Заливы", Icon: Waves, iconClass: "text-cyan-300" },
   { key: "UNCLASSIFIED", label: "Без статуса", Icon: CircleDashed, iconClass: "text-neutral-400" },

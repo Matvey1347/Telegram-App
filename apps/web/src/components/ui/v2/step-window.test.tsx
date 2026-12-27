@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { Input } from "./primitives";
+import { StepField, StepFold } from "./step-parts";
 import { StepWindow, type StepProblem } from "./step-window";
 
 function Sale({ submit, extraStep = false, enabled = true }: { extraStep?: boolean; enabled?: boolean; submit: () => Promise<void | StepProblem> }) {
@@ -34,6 +35,31 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 const button = (name: string) => screen.getByRole("button", { name });
 const client = () => screen.getByLabelText("Client");
+
+it("reopens an invalid fold on every refusal while allowing it to be closed between attempts", async () => {
+  function Payment() {
+    const [time, setTime] = useState("");
+    return <StepWindow open title="Sale" dirty={false} drafts={null} onClose={vi.fn()} submitLabel="Save" onSubmit={vi.fn()} steps={[
+      { id: "price", question: "Price?", validate: () => time ? null : "Enter payment time",
+        content: <StepFold title="Payment" invalid={!time}><StepField label="Time" invalid={!time}>
+          <input value={time} onChange={event => setTime(event.target.value)} />
+        </StepField></StepFold> },
+    ]} />;
+  }
+  const user = userEvent.setup();
+  const { container } = render(<Payment />);
+  const fold = container.querySelector("details")!;
+  await advance(user);
+  expect(fold.open).toBe(true);
+  await user.type(screen.getByRole("textbox", { name: "Time" }), "12:00");
+  await user.clear(screen.getByRole("textbox", { name: "Time" }));
+  await user.click(screen.getByText("Payment"));
+  expect(fold.open).toBe(false);
+  await advance(user);
+  expect(fold.open).toBe(true);
+  expect(screen.getByRole("textbox", { name: "Time" })).toHaveAttribute("aria-invalid", "true");
+});
+
 function advance(user: ReturnType<typeof userEvent.setup>, name = "Next") {
   vi.advanceTimersByTime(350);
   return user.click(button(name));

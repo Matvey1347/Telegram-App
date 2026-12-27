@@ -30,7 +30,7 @@ function show(root: HTMLElement | null, part: "text" | "media") {
  * Where the post of one row comes from, and the post itself: the same everywhere a post is asked for. It writes nothing
  * to the server. `onChange` takes a change of the value as it is then: an upload ends later, also after the row was closed.
  */
-export function PostChoice({ owner, bot, sources, value, onChange, channel, workspaceId, hints, underPreview, below }: {
+export function PostChoice({ owner, bot, sources, value, onChange, channel, workspaceId, creatives, hints, underPreview, below }: {
   owner: string; bot: PostChoiceBot;
   /** In the order they are shown; the ones that make no sense here are left out. */
   sources: readonly PostSource[];
@@ -38,6 +38,8 @@ export function PostChoice({ owner, bot, sources, value, onChange, channel, work
   channel: { title?: string | null; photoUrl?: string | null };
   /** Whose saved creatives are offered. */
   workspaceId?: string | null;
+  /** A choice of creatives of its own instead of the workspace ones; it reports the chosen one itself. */
+  creatives?: ReactNode;
   /** The caption of a source, where the usual one does not say what happens here. */
   hints?: Partial<Record<PostSource, string>>;
   underPreview?: ReactNode; below?: ReactNode;
@@ -68,8 +70,8 @@ export function PostChoice({ owner, bot, sources, value, onChange, channel, work
     <StepChoice label={t("postChoice.from")} value={source} onChange={next => { if (next !== source) { setEditing(false); setMedia(false); answer(current => withSource(current, next)); } }}
       options={sources.map(item => ({ value: item, title: t(`postChoice.${item}`), caption: hints?.[item] ?? t(`postChoice.${item}Hint`), Icon: ICONS[item],
         tone: item === "later" || item === "none" ? "plain" as const : "sky" as const }))} />
-    {source === "creative" && <div className="pt-3"><CreativeSelect workspaceId={workspaceId} value={value.creativeId}
-      onChoose={(creativeId, post) => answer(current => withPost({ ...current, creativeId }, post))} /></div>}
+    {source === "creative" && <div className="pt-3">{creatives ?? <CreativeSelect workspaceId={workspaceId} value={value.creativeId}
+      onChoose={(creativeId, post) => answer(current => withPost({ ...current, creativeId }, post))} />}</div>}
     {source === "bot" && <BotState bot={bot} owner={owner} given={given} />}
     {source !== "later" && source !== "none" && (given || text) && <div className="pt-3">
       <TelegramPostDraftEditor stacked titleField="hidden" draft={draft ?? EMPTY_POST} channelTitle={channelName(channel.title)} channelPhotoUrl={channel.photoUrl}

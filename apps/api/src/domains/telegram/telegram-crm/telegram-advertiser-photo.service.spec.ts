@@ -271,6 +271,31 @@ describe('TelegramAdvertiserPhotoService', () => {
     expect(resolve).toHaveBeenCalledTimes(1);
   });
 
+  it('retries a changed username and copies its CRM peer photo immediately', async () => {
+    const { prisma, service } = setup({ rows: [] });
+    prisma.telegramAdvertiser.findMany
+      .mockResolvedValueOnce([row({ telegramUsername: 'missing-user' })])
+      .mockResolvedValueOnce([
+        row({ telegramUsername: 'crm-peer-with-photo' }),
+      ]);
+    prisma.telegramCrmPeer.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { username: 'crm-peer-with-photo', photoUrl: WEBP },
+      ]);
+    const shown = (telegramUsername: string) => [
+      { id: 'client-1', telegramUsername },
+    ];
+
+    service.request('workspace-1', shown('missing-user'));
+    await new Promise((done) => setImmediate(done));
+    service.request('workspace-1', shown('crm-peer-with-photo'));
+    await new Promise((done) => setImmediate(done));
+
+    expect(prisma.telegramAdvertiser.findMany).toHaveBeenCalledTimes(2);
+    expect(saved(prisma)).toEqual([WEBP]);
+  });
+
   it('starts work only for shown clients with a username and neither a photo nor a manual picture, once', async () => {
     const { prisma, service } = setup({ rows: [] });
     service.request('workspace-1', [

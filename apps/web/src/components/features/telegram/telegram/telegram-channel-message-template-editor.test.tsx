@@ -126,7 +126,7 @@ describe("TelegramChannelMessageTemplateEditor", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Prices" }));
     await userEvent.click(screen.getByRole("tab", { name: "Offer settings" }));
     const total = screen.getByText("Target total (optional)").parentElement!.querySelector("input")!;
-    expect(total.nextElementSibling?.textContent).toBe("UAH");
+    expect(total.nextElementSibling?.textContent).toBe("грн");
     await userEvent.type(total, "1500");
 
     await waitFor(() =>

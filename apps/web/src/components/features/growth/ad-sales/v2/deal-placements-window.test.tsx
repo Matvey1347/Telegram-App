@@ -43,7 +43,7 @@ describe("placements of the v2 deal card", () => {
     edit("When");
     expect(screen.getByRole("heading", { name: "When and for how long?" })).toBeInTheDocument();
     expect(button(/^City/)).toHaveTextContent(/City10 USD1 Mar 10:00.*publishes in.*scheduled$/);
-    expect(button(/^News/)).toHaveTextContent(/1 Mar 10:00booked$/);
+    expect(button(/^News/)).toHaveTextContent(/1 Mar 10:00$/);
     fireEvent.click(button(/^News/));
     expect(screen.queryByLabelText("Price (USD)")).toBeNull();
     fireEvent.click(button("1/24"));
@@ -96,6 +96,33 @@ describe("placements of the v2 deal card", () => {
     const text = expect.objectContaining({ text: "Hello" });
     await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(props.sale, expect.objectContaining({ placements: [
       expect.objectContaining({ id: "news", managedPostDraft: text }), expect.objectContaining({ id: "city", managedPostDraft: text })] })));
+  });
+
+  it("opens the bot post directly from the card and returns to the card", () => {
+    open(deal([placement("news"), placement("city")]));
+    fireEvent.click(button("One post for all: from the bot"));
+    expect(screen.getByRole("heading", { name: "Post from the bot" })).toBeInTheDocument();
+    fireEvent.click(button("Back"));
+    expect(button("Edit: Where")).toBeVisible();
+    fireEvent.click(button("Add: Post"));
+    fireEvent.click(button("One post for all: from the bot"));
+    fireEvent.click(button("Back"));
+    expect(screen.getByRole("heading", { name: /post/i })).toBeVisible();
+  });
+
+  it("offers the bot for one future placement without a post", () => {
+    open(deal([placement("news")]));
+    fireEvent.click(button("Add post from the bot"));
+    expect(screen.getByRole("heading", { name: "Post from the bot" })).toBeInTheDocument();
+    fireEvent.click(button("Back"));
+    expect(button("Edit: Where")).toBeVisible();
+  });
+
+  it("does not show an empty footer when no payment or post action is available", () => {
+    open(deal([placement("news", { status: "PUBLISHED", publishedAt: "2020-01-01T10:00:00.000Z", managedPostId: "m" })],
+      { totalPaidAmount: "20", outstandingAmount: "0" }));
+    expect(screen.queryByRole("button", { name: /from the bot/i })).toBeNull();
+    expect(screen.getByRole("dialog").querySelector(".nx-footer")).toBeNull();
   });
 
   it("warns about an overlap and leads to the placement", () => {

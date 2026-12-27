@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { entityOptionIcon } from "@/components/ui/option-icon";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
@@ -20,11 +21,11 @@ export function PaymentFields({ payment, accounts, timezone, onChange }: {
   const { t } = useDealText();
   const shown = accounts.filter((account) => account.isActive || account.id === payment.accountId);
   const mixed = new Set(shown.map((account) => account.currency)).size > 1;
-  const name = (account: Account) => mixed ? `${accountDisplayName(account)} (${account.currency})` : accountDisplayName(account);
+  const name = (account: Account) => mixed ? `${accountDisplayName(account)} (${currencyLabel(account.currency)})` : accountDisplayName(account);
   const choose = (id: string) => onChange({ accountId: id, currency: accounts.find((account) => account.id === id)?.currency ?? payment.currency });
   return <>
     <StepField big label={t("dealCard.payment.amount")}>
-      <CurrencyAmountInput aria-label={t("dealCard.payment.amountIn", { currency: payment.currency })} value={payment.amount}
+      <CurrencyAmountInput aria-label={t("dealCard.payment.amountIn", { currency: currencyLabel(payment.currency) })} value={payment.amount}
         inputMode="decimal" currency={payment.currency} onChange={(event) => onChange({ amount: event.target.value })} />
     </StepField>
     {shown.length > 0 && <StepGroup title={t("dealCard.pay.toAccount")}>

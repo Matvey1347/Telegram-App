@@ -108,6 +108,7 @@ export class StreamResponseService {
           `${JSON.stringify({
             type: 'error',
             ...payload,
+            status: error instanceof HttpException ? error.getStatus() : 500,
             correlationId: context?.correlationId,
           })}\n`,
         );

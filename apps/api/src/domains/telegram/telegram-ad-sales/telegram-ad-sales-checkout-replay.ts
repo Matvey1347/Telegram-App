@@ -229,7 +229,10 @@ export function assertCheckoutReplayMatches(
         new Date(existing.paidAt).getTime() ===
           new Date(dto.payment.paidAt).getTime()) &&
       existing.notes === (dto.payment.notes?.trim() || null)
-    : sale.financeSkipped === true && !payments.length;
+    : dto.paymentLater
+      ? // A deal paid later was recorded with no payment of its own; one written afterwards changes nothing.
+        sale.financeSkipped !== true && !existing
+      : sale.financeSkipped === true && !payments.length;
   // The agreed leads and their price are not in the placements: a leads deal is priced only by them.
   const leadsMatch =
     dto.dealKind !== 'LEADS' ||

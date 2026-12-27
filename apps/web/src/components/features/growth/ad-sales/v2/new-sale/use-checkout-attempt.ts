@@ -6,7 +6,7 @@ import {
   AdSalePostFailure, clearAdSaleCheckoutAttempt, clearAdSaleCheckoutUncertainty, getAdSaleCheckoutWorkspace, isAdSaleCheckoutWorkspace, setAdSaleCheckoutAttempt,
 } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import {
-  adSaleAttemptOf, findAdSaleAttempt, fingerprint, postTarget, saveAdSaleAttempt, UNKNOWN, untoldAdSaleAttempts, type AdSaleAttempt,
+  adSaleAttemptOf, findAdSaleAttempt, fingerprint, postTarget, saveAdSaleAttempt, shareAdSaleAttempt, UNKNOWN, untoldAdSaleAttempts, type AdSaleAttempt,
 } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { ApiStreamError } from "@/lib/http/api-progress";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
@@ -21,9 +21,17 @@ export type RecordedDeal = { kind: "changed" | "noPost" | "earlier" | "earlierNo
 const recorded = (answer: TelegramAdSaleCheckoutAttempt | "absent" | undefined) => answer !== "absent" && Boolean(answer?.recorded);
 type SentForm = { draftIds: string[]; savedDraftId?: string; draftKey?: string; contact: string };
 
-/** What the seller answered. The price list figures may be counted anew between two presses, and the shares of a total with them. */
-const answers = ({ placements, ...sale }: Parameters<AdSaleModalProps["onSubmit"]>[0]) => ({ ...sale, placements: placements.map(item =>
+/**
+ * What the seller answered. The price list figures may be counted anew between two presses, and the shares of a total with them.
+ * The account of a sale paid later is the chosen one: whether it could be sent depends on a list that loads, and it may be closed since.
+ */
+const answers = ({ placements, chosenAccountId, ...sale }: Parameters<AdSaleModalProps["onSubmit"]>[0]) => ({ ...sale,
+  ...(sale.paymentLater ? { accountId: chosenAccountId } : {}), placements: placements.map(item =>
   ({ ...item, recommendedPrice: 0, minimumPrice: 0, expectedViews: 0, agreedPrice: sale.priceAllocation ? 0 : item.agreedPrice })) });
+const withoutPostChoice = (payload: Parameters<AdSaleModalProps["onSubmit"]>[0]) => {
+  const normalized = answers(payload);
+  return fingerprint({ ...normalized, placements: normalized.placements.map(({ telegramPostId: _post, postPlan: _plan, ...item }) => item) });
+};
 
 const lacksPost = (posts: string[], found: TelegramAdSaleCheckoutAttempt) =>
   posts.some(post => !found.placements?.some(item => item.postReady && postTarget(item.channelId, item.scheduledAt) === post));
@@ -69,8 +77,14 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
     const before = attemptNow(workspace);
     const posts = payload.placements.filter(item => item.managedPostDraft).map(item => postTarget(item.channelId, item.scheduledAt));
     const known = before.sent !== undefined, mixed = before.mixed || (known && before.sent !== sent);
+    // Only a newly selected published post may be compared by the server; other edited answers still stop here.
+    const addedPost = Boolean(earlier?.recorded && !before.mixed && before.postlessSent && payload.placements.some(item => item.telegramPostId) &&
+      before.postlessSent === withoutPostChoice(payload) && before.postlessPlans?.length === payload.placements.length &&
+      payload.placements.every((item, index) => item.telegramPostId || (item.postPlan ?? null) === before.postlessPlans?.[index]));
     const unproven = earlier?.recorded !== false || shared;
-    const attempt: AdSaleAttempt = { ...before, sent, mixed, unproven, posts, contact: formRef.current.contact, told: false, at: Date.now() };
+    const postlessSent = payload.placements.every(item => !item.telegramPostId && !item.managedPostDraft) ? withoutPostChoice(payload) : undefined;
+    const postlessPlans = postlessSent ? payload.placements.map(item => item.postPlan ?? null) : undefined;
+    const attempt: AdSaleAttempt = { ...before, sent, postlessSent, postlessPlans, mixed, unproven, posts, contact: formRef.current.contact, told: false, at: Date.now() };
     const done = () => {
       saveAdSaleAttempt({ ...attempt, told: true }, workspace);
       clearAdSaleCheckoutAttempt(attempt.key, workspace);
@@ -90,23 +104,27 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
     };
     // A deal that this form was never sent for is another device's. The server compares the price, the places and the
     // payment, but not the seller, the origin or a post taken out, so its "yes" would lose what was changed here.
-    if (earlier?.recorded && (!earlier.placements || !known || before.mixed || before.sent !== sent)) throw changed(earlier.saleId);
+    if (earlier?.recorded && (!earlier.placements || !known || before.mixed || (before.sent !== sent && !addedPost))) throw changed(earlier.saleId);
     saveAdSaleAttempt(attempt, workspace);
     setAdSaleCheckoutAttempt(attempt.key, workspace);
+    let untrustedSuccess = false;
     try {
       // A first sending, or one with other answers, asks the server to refuse a key that already has a deal.
-      const fresh = lookup.known && earlier !== undefined && (mixed || !known);
+      const fresh = lookup.known && earlier !== undefined && ((mixed && !addedPost) || !known);
       const result = await send(fresh ? { ...payload, rejectReplay: true } : payload, workspaceId);
+      if (addedPost && before.unproven) { untrustedSuccess = true; throw changed(earlier?.saleId ?? null); }
       done();
       return result;
     } catch (error) {
+      if (untrustedSuccess) throw error;
+      if (addedPost) saveAdSaleAttempt(before, workspace);
       const code = (error as { code?: unknown }).code, refused = typeof code === "string", withoutPost = code === AD_SALE_SAVED_WITHOUT_THIS_POST;
       const nothingSent = () => {
         saveAdSaleAttempt(before, workspace);
         if (!before.sent) clearAdSaleCheckoutUncertainty({ workspaceId: workspace, key: attempt.key });
       };
       // These two say that a deal is there, with whatever status they come: it is looked up like any lost answer.
-      if (error instanceof ApiStreamError && error.status < 500 && code !== AD_SALE_CHECKOUT_KEY_USED && !withoutPost) { nothingSent(); throw error; }
+      if (error instanceof ApiStreamError && error.status < 500 && !error.afterProgress && code !== AD_SALE_CHECKOUT_KEY_USED && !withoutPost) { nothingSent(); throw error; }
       const found = await ask(attempt.key, workspace).catch(silent => { throw refused ? error : silent; });
       // An older API cannot be asked: the reason stands and the next press sends the same request again.
       if (found === "absent") throw error;
@@ -116,11 +134,13 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
         throw error;
       }
       // The server has compared the sale and found all of it but the post, so another press would hear the same.
-      if (withoutPost) { addRecorded({ kind: "noPost", saleId: found.saleId, attempt }); throw error; }
+      if (withoutPost) {
+        addRecorded({ kind: "noPost", saleId: found.saleId, attempt }); throw error;
+      }
       // A post failure comes only after the server has accepted this request as the deal's.
       const accepted = error instanceof AdSalePostFailure;
       if (accepted) saveAdSaleAttempt({ ...attempt, unproven: false }, workspace);
-      if (code === AD_SALE_CHECKOUT_KEY_USED || !found.placements || (mixed && !accepted)) throw changed(found.saleId);
+      if (code === AD_SALE_CHECKOUT_KEY_USED || !found.placements || (mixed && !accepted && !addedPost)) throw changed(found.saleId);
       if (!lacksPost(posts, found)) {
         // A deal that was there before the sending, or could have been, may hold other answers than the form. Nothing
         // is concluded: the next press sends again, and the server compares.
@@ -171,15 +191,12 @@ export function useCheckoutAttempt({ open, onSubmit: send }: Pick<AdSaleModalPro
     keyOf: (draftIds: string[], savedDraftId: string | undefined, draftKey: string | undefined, workspaceId = getAdSaleCheckoutWorkspace()) =>
       adSaleAttemptOf(draftIds, savedDraftId, workspaceId, draftKey).key,
     /** The key goes to the server with a saved draft: from now on another device may record a deal under it. */
-    shareKey: (draftIds: string[], savedDraftId: string | undefined, draftKey: string | undefined, workspaceId = getAdSaleCheckoutWorkspace()) => {
-      const attempt = adSaleAttemptOf(draftIds, savedDraftId, workspaceId, draftKey);
-      if (attempt.sent) saveAdSaleAttempt({ ...attempt, unproven: true }, workspaceId);
-      return attempt.key;
-    },
+    shareKey: (draftIds: string[], savedDraftId: string | undefined, draftKey: string | undefined, workspaceId = getAdSaleCheckoutWorkspace()) =>
+      shareAdSaleAttempt(adSaleAttemptOf(draftIds, savedDraftId, workspaceId, draftKey), workspaceId),
     dealExists: async (key: string, workspaceId = getAdSaleCheckoutWorkspace()) => recorded(await look(key, workspaceId)),
     /** The client of the form that was already sent from this draft; undefined when it was not. */
-    sentContact: (draftIds: string[], workspaceId = getAdSaleCheckoutWorkspace()) => {
-      const attempt = findAdSaleAttempt(draftIds, workspaceId);
+    sentContact: (draftIds: string[], draftKey: string | undefined, workspaceId = getAdSaleCheckoutWorkspace()) => {
+      const attempt = findAdSaleAttempt(draftIds, workspaceId, draftKey);
       return attempt?.sent ? attempt.contact ?? "" : undefined;
     },
     /** Whether an earlier press of this form was recorded. Fails when the server is silent. */

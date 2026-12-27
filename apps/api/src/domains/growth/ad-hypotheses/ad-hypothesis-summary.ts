@@ -1,3 +1,4 @@
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 import {
   effectiveCampaignAttributedSubscribers,
   effectiveCampaignJoinedSubscribers,
@@ -470,6 +471,7 @@ export function enrichHypothesis(
     ...base,
     campaigns: campaignRows.map((campaign: any) => ({
       ...campaign,
+      inviteLinks: campaign.inviteLinks?.map((link: any) => ({ ...link, creatorIsSystemBot: isProductionBotInviteCreator(link.creatorTelegramUserId) })),
       resultMoney: valuation?.results.get(campaign.id),
     })),
     campaignSummaries,

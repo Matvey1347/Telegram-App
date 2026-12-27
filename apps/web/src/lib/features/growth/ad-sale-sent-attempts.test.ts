@@ -67,3 +67,14 @@ it("tells changed answers from the same ones", () => {
   expect(fingerprint(form)).toBe(fingerprint({ ...form }));
   expect(fingerprint({ ...form, amount: 401 })).not.toBe(fingerprint(form));
 });
+
+it("knows a form by its own key, not by a draft that another sale was saved over", () => {
+  saveAdSaleAttempt({ key: "key-b", draftIds: ["local-b", "saved-1"], sent: "b", contact: "@b", at: Date.now() }, ws);
+  expect(findAdSaleAttempt(["saved-1"], ws, "key-a")).toBeUndefined();
+  const own = adSaleAttemptOf(["saved-1"], "saved-1", ws, "key-a");
+  expect(own).toMatchObject({ key: "key-a" });
+  expect(own.sent).toBeUndefined();
+  // The draft belongs to the latest one sent, and the other form still finds what it has sent.
+  saveAdSaleAttempt({ ...own, sent: "a" }, ws);
+  expect(adSaleAttemptOf(["saved-1"], "saved-1", ws, "key-b")).toMatchObject({ key: "key-b", sent: "b" });
+});

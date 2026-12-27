@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useMemo } from "react";
 import type {
   TelegramAdProduct,
@@ -130,7 +131,7 @@ export function PlacementEditor(props: PlacementEditorProps) {
               ]}
             />
           </FormField>
-          <FormField label={t("dealCard.placement.price", { currency: props.currency })}>
+          <FormField label={t("dealCard.placement.price", { currency: currencyLabel(props.currency) })}>
             <CurrencyAmountInput
               currency={props.currency}
               value={props.draft.agreedPrice}
@@ -357,7 +358,7 @@ export function PaymentEditor(props: {
         .filter((a) => a.isActive || a.id === props.payment.accountId)
         .map((a) => ({
           value: a.id,
-          label: `${accountDisplayName(a)} (${a.currency})`,
+          label: `${accountDisplayName(a)} (${currencyLabel(a.currency)})`,
           iconPresentation: a.iconPresentation ?? undefined,
           iconFallback: a.name,
         })),
@@ -383,7 +384,7 @@ export function PaymentEditor(props: {
       </FormField>
       <FormField label={t("dealCard.payment.amount")}>
         <CurrencyAmountInput
-          aria-label={t("dealCard.payment.amountIn", { currency: props.payment.currency })}
+          aria-label={t("dealCard.payment.amountIn", { currency: currencyLabel(props.payment.currency) })}
           value={props.payment.amount}
           inputMode="decimal"
           currency={props.payment.currency}

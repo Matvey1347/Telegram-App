@@ -8,7 +8,10 @@ import {
   CLIENT_CHANNEL_NAME_REQUIRED,
   type TelegramAdvertiserChannel,
   type TelegramAdvertiserChannelInput,
+  type TelegramAdvertiserChannelPage,
 } from '@telegram-system/shared';
+import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
+import { cutText } from '../../../common/cut-text';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -16,21 +19,29 @@ import {
   linkUsage,
 } from './telegram-advertiser-link-usage';
 import {
+  readChannelAccess,
+  type ChannelAccess,
+} from './telegram-advertiser-channel-access';
+import {
   channelTitle,
+  deleteUnusedLinks,
   linkError,
   linkSelect,
   presentLink,
   refuseSavedLink,
   saveLink,
 } from './telegram-advertiser-link-values';
-import { findOwnChannel } from './telegram-advertiser-own-channel';
+import { findOwnChannel, pageLeadOf } from './telegram-advertiser-own-channel';
 
 const channelSelect = {
   id: true,
   advertiserId: true,
   title: true,
+  leadUnitPrice: true,
+  leadCurrency: true,
   photoUrl: true,
   telegramChannelId: true,
+  telegramChatId: true,
   archivedAt: true,
   links: {
     select: linkSelect,
@@ -42,7 +53,7 @@ type ChannelRow = Prisma.TelegramAdvertiserChannelGetPayload<{
   select: typeof channelSelect;
 }>;
 
-function present(row: ChannelRow, now: Date) {
+function present(row: ChannelRow, now: Date, known?: ChannelAccess) {
   const usage = linkUsage(
     row.links.flatMap((link) => link.placements),
     now,
@@ -51,8 +62,14 @@ function present(row: ChannelRow, now: Date) {
     id: row.id,
     advertiserId: row.advertiserId,
     title: row.title,
-    photoUrl: row.photoUrl,
-    telegramChannelId: row.telegramChannelId,
+    leadUnitPrice: row.leadUnitPrice?.toFixed() ?? null,
+    leadCurrency: row.leadCurrency,
+    photoUrl: row.photoUrl ?? known?.photoUrl ?? null,
+    telegramChannelId: known?.telegramChannelId ?? row.telegramChannelId,
+    access: known?.access,
+    // One of ours is known by the link itself, nobody chose it.
+    chosen: Boolean(row.telegramChatId && !row.telegramChannelId),
+    chosenTitle: known?.chosenTitle ?? null,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     lastUsedAt: usage.lastUsedAt?.toISOString() ?? null,
     plannedAt: usage.plannedAt?.toISOString() ?? null,
@@ -65,9 +82,25 @@ function present(row: ChannelRow, now: Date) {
   return { channel, usage };
 }
 
-const taken = (error: unknown) =>
-  error instanceof Prisma.PrismaClientKnownRequestError &&
-  error.code === 'P2002';
+/** A positive price with its currency, or both cleared. */
+function leadPriceValues(price: string | null, currency: string | null) {
+  if (price === null && currency === null)
+    return { leadUnitPrice: null, leadCurrency: null };
+  if (
+    !price ||
+    !currency ||
+    !/^[A-Z]{3}$/.test(currency) ||
+    !/^\d{1,13}(?:\.\d{1,2})?$/.test(price) ||
+    new Prisma.Decimal(price).lte(0)
+  )
+    throw new UnprocessableEntityException(
+      'Enter a positive price and currency',
+    );
+  return {
+    leadUnitPrice: new Prisma.Decimal(price),
+    leadCurrency: currency,
+  };
+}
 
 /** The channels a client advertises; the caller has already checked CRM access. */
 @Injectable()
@@ -75,6 +108,7 @@ export class TelegramAdvertiserChannelsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
+    private readonly invitePages: TelegramInvitePageService,
   ) {}
 
   /** The channel advertised longest ago comes first, as its links do. */
@@ -84,18 +118,62 @@ export class TelegramAdvertiserChannelsService {
     now = new Date(),
     archived = false,
   ) {
+    const client = await this.client(userId, advertiserId);
     const rows = await this.prisma.telegramAdvertiserChannel.findMany({
       where: {
-        ...(await this.client(userId, advertiserId)),
+        ...client,
         archivedAt: archived ? { not: null } : null,
       },
       select: channelSelect,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
+    const access = await readChannelAccess(
+      this.prisma,
+      client.workspaceId,
+      rows,
+    );
     return rows
-      .map((row) => present(row, now))
+      .map((row) => present(row, now, access.get(row.id)))
       .sort((a, b) => compareByFreshness(a.usage, b.usage))
       .map(({ channel }) => channel);
+  }
+
+  /** What Telegram shows about the live channels to anyone; a channel it shows nothing about is left out. */
+  async pages(
+    userId: string,
+    advertiserId: string,
+  ): Promise<TelegramAdvertiserChannelPage[]> {
+    const client = await this.client(userId, advertiserId);
+    const rows = await this.prisma.telegramAdvertiserChannel.findMany({
+      where: { ...client, archivedAt: null },
+      select: {
+        id: true,
+        links: {
+          where: { archivedAt: null },
+          select: { url: true },
+          orderBy: [{ addedOn: 'desc' }, { id: 'desc' }],
+        },
+      },
+    });
+    const found = await Promise.all(
+      rows.map(async ({ id, links }) => {
+        const leads = links.flatMap((link) => pageLeadOf(link.url) ?? []);
+        // An old link may have stopped working: the next one leads to the same channel.
+        for (const lead of leads.slice(0, 3)) {
+          const page = await this.invitePages.read(lead);
+          if (page)
+            return [
+              {
+                channelId: id,
+                photoUrl: page.photoUrl,
+                subscribers: page.subscribers,
+              },
+            ];
+        }
+        return [];
+      }),
+    );
+    return found.flat();
   }
 
   /**
@@ -116,7 +194,12 @@ export class TelegramAdvertiserChannelsService {
       client.workspaceId,
       input.url,
     );
-    const title = (typed ?? own?.title.trim())?.slice(0, 160);
+    const lead = own ? undefined : pageLeadOf(input.url);
+    const page = lead ? await this.invitePages.read(lead) : null;
+    const title = cutText(
+      typed ?? (own?.title.trim() || page?.title || ''),
+      160,
+    );
     if (!title)
       throw new UnprocessableEntityException({
         statusCode: 422,
@@ -124,12 +207,15 @@ export class TelegramAdvertiserChannelsService {
         message: 'Channel name is required',
       });
     const known = {
-      photoUrl: own?.photoUrl,
+      photoUrl: own?.photoUrl ?? page?.photoUrl,
       telegramChatId: own?.telegramChatId,
       telegramChannelId: own?.telegramChannelId,
     };
-    const save = () =>
-      this.prisma.$transaction(async (tx) => {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // Links added at the same moment wait here, and the later one finds the
+        // channel of the first even when its chat is not known.
+        await tx.$queryRaw`SELECT "id" FROM "TelegramAdvertiser" WHERE "id" = ${advertiserId} FOR NO KEY UPDATE`;
         const same = own
           ? await tx.telegramAdvertiserChannel.findFirst({
               where: {
@@ -167,12 +253,6 @@ export class TelegramAdvertiserChannelsService {
         });
         return this.one(tx, client, id);
       });
-    try {
-      return await save().catch((error: unknown) => {
-        // Another link to this chat has just made its channel: go into it.
-        if (own && taken(error)) return save();
-        throw error;
-      });
     } catch (error) {
       throw linkError(error);
     }
@@ -180,6 +260,48 @@ export class TelegramAdvertiserChannelsService {
 
   async rename(userId: string, advertiserId: string, id: string, name: string) {
     return this.write(userId, advertiserId, id, { title: channelTitle(name) });
+  }
+
+  async setLeadPrice(
+    userId: string,
+    advertiserId: string,
+    id: string,
+    price: string | null,
+    currency: string | null,
+  ) {
+    return this.write(
+      userId,
+      advertiserId,
+      id,
+      leadPriceValues(price, currency),
+    );
+  }
+
+  async clientLeadPrice(userId: string, advertiserId: string) {
+    const { workspaceId } = await this.client(userId, advertiserId);
+    const row = await this.prisma.telegramAdvertiser.findFirstOrThrow({
+      where: { id: advertiserId, workspaceId },
+      select: { leadUnitPrice: true, leadCurrency: true },
+    });
+    return {
+      leadUnitPrice: row.leadUnitPrice?.toFixed() ?? null,
+      leadCurrency: row.leadCurrency,
+    };
+  }
+
+  async setClientLeadPrice(
+    userId: string,
+    advertiserId: string,
+    price: string | null,
+    currency: string | null,
+  ) {
+    const data = leadPriceValues(price, currency);
+    const { workspaceId } = await this.client(userId, advertiserId);
+    await this.prisma.telegramAdvertiser.updateMany({
+      where: { id: advertiserId, workspaceId },
+      data,
+    });
+    return this.clientLeadPrice(userId, advertiserId);
   }
 
   async setArchived(
@@ -193,15 +315,47 @@ export class TelegramAdvertiserChannelsService {
     });
   }
 
+  /** Deletes the channel with its links, when no deal had any of them. */
+  async remove(userId: string, advertiserId: string, id: string) {
+    const client = await this.client(userId, advertiserId);
+    await this.prisma.$transaction(async (tx) => {
+      // Nothing is added to the channel while it is being deleted.
+      const [channel] = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT "id" FROM "TelegramAdvertiserChannel" WHERE "id" = ${id} AND "workspaceId" = ${client.workspaceId} AND "advertiserId" = ${advertiserId} FOR UPDATE`;
+      if (!channel) throw new NotFoundException('Channel not found');
+      await deleteUnusedLinks(tx, { ...client, advertiserChannelId: id });
+      await tx.telegramAdvertiserChannel.delete({ where: { id } });
+    });
+    return { id };
+  }
+
+  /** Says which chat it is; a channel recognised as ours is not touched. */
+  async setChat(
+    userId: string,
+    advertiserId: string,
+    id: string,
+    telegramChatId: string | null,
+  ) {
+    return this.write(
+      userId,
+      advertiserId,
+      id,
+      { telegramChatId },
+      { telegramChannelId: null },
+    );
+  }
+
   private async write(
     userId: string,
     advertiserId: string,
     id: string,
-    data: { title?: string; archivedAt?: Date | null },
+    data: Prisma.TelegramAdvertiserChannelUpdateManyMutationInput,
+    only: Prisma.TelegramAdvertiserChannelWhereInput = {},
   ) {
     const client = await this.client(userId, advertiserId);
     const { count } = await this.prisma.telegramAdvertiserChannel.updateMany({
-      where: { id, ...client },
+      where: { ...only, id, ...client },
       data,
     });
     if (!count) throw new NotFoundException('Channel not found');
@@ -218,7 +372,8 @@ export class TelegramAdvertiserChannelsService {
       select: channelSelect,
     });
     if (!row) throw new NotFoundException('Channel not found');
-    return present(row, new Date()).channel;
+    const access = await readChannelAccess(db, client.workspaceId, [row]);
+    return present(row, new Date(), access.get(id)).channel;
   }
 
   private async client(userId: string, advertiserId: string) {

@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  useEffect,
-  useState,
-  type ReactNode,
-  type SyntheticEvent,
-} from "react";
+import { useState, type ReactNode, type SyntheticEvent } from "react";
 import { Bot, RadioTower, Smartphone, UserRound } from "lucide-react";
 
 type TelegramEntityAvatarProps = {
@@ -37,21 +32,24 @@ export function TelegramEntityAvatar({
   size = "sm",
   fallback,
 }: TelegramEntityAvatarProps) {
-  const [imageFailed, setImageFailed] = useState(false);
   const normalizedUrl =
     typeof imageUrl === "string" && imageUrl.trim() ? imageUrl.trim() : null;
+  const [failedImage, setFailedImage] = useState<{
+    url: string;
+    failed: boolean;
+  } | null>(null);
+  if (failedImage && failedImage.url !== normalizedUrl) {
+    setFailedImage(null);
+  }
+  const imageFailed = failedImage?.url === normalizedUrl && failedImage.failed;
   const dimensions = sizeConfig[size];
   const config = kindConfig[kind];
   const Icon = config.icon;
 
-  useEffect(() => {
-    setImageFailed(false);
-  }, [normalizedUrl]);
-
   const onImageLoad = (event: SyntheticEvent<HTMLImageElement>) => {
     const img = event.currentTarget;
     if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
-      setImageFailed(true);
+      setFailedImage({ url: normalizedUrl ?? "", failed: true });
     }
   };
 
@@ -81,7 +79,7 @@ export function TelegramEntityAvatar({
           alt={alt}
           className="absolute inset-0 h-full w-full rounded-full object-cover"
           onLoad={onImageLoad}
-          onError={() => setImageFailed(true)}
+          onError={() => setFailedImage({ url: normalizedUrl, failed: true })}
         />
       ) : null}
     </div>

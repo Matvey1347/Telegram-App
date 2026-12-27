@@ -1,5 +1,6 @@
 "use client";
 
+import { withCurrency } from "@/lib/features/finance/currency-label";
 import Link from "@/components/navigation/link";
 import {
   Eye,
@@ -73,7 +74,7 @@ function makeMoneyFormatters(rates: ExchangeRate[] | undefined) {
       return money(amount, currency, settings);
     }
     const shown = toDisplayMoney(amount, currency || settings?.primaryCurrency, rates);
-    return `${number(shown.amount / 1_000, 1)}K ${shown.currency}`.trim();
+    return withCurrency(`${number(shown.amount / 1_000, 1)}K`, shown.currency);
   };
   return { money, compactMoney };
 }
