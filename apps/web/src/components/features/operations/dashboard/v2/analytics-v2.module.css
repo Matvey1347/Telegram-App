@@ -10,6 +10,7 @@
 .card { padding: 16px; border: 1px solid var(--nx-line); border-radius: 18px; background: var(--surface); box-shadow: 0 1px 3px rgb(20 35 29 / 5%); }
 .card + .card { margin-top: 12px; }
 .card h3 { margin-bottom: 2px; font-size: 15px; font-weight: 640; }
+.card details:has(> dl:empty) { display: none; }
 .caption { color: var(--color-neutral-500); font-size: 13px; }
 .huge { font-size: 36px; font-weight: 700; line-height: 1.2; letter-spacing: -.035em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .huge[data-tone="bad"] { color: var(--color-rose-300); }

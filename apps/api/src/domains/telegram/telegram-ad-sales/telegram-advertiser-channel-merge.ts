@@ -10,6 +10,21 @@ export async function moveClientChannels(
   sourceId: string,
   targetId: string,
 ) {
+  // The client's price follows the channel rule: the target's, else the source's.
+  const clients = await tx.telegramAdvertiser.findMany({
+    where: { workspaceId, id: { in: [sourceId, targetId] } },
+    select: { id: true, leadUnitPrice: true, leadCurrency: true },
+  });
+  const source = clients.find((client) => client.id === sourceId);
+  const target = clients.find((client) => client.id === targetId);
+  if (source?.leadUnitPrice && target && !target.leadUnitPrice)
+    await tx.telegramAdvertiser.updateMany({
+      where: { id: targetId, workspaceId },
+      data: {
+        leadUnitPrice: source.leadUnitPrice,
+        leadCurrency: source.leadCurrency,
+      },
+    });
   const channels = await tx.telegramAdvertiserChannel.findMany({
     where: { workspaceId, advertiserId: { in: [sourceId, targetId] } },
     include: { links: { select: { normalizedUrl: true } } },

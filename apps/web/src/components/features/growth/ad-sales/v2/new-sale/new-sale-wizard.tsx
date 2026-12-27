@@ -18,6 +18,7 @@ import { SELF_MEMBER } from "@/components/features/workspace/member-select";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
+import { useClientLeadPrice } from "../../crm/crm-client-channel-price";
 import { clientChannelsKey } from "../../crm/crm-client-link-text";
 import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-modal-controller";
 import { saleDraftRows, savedSaleDraftRows, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
@@ -110,10 +111,12 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const channelRows = sale.selectedAdvertiserId && !clientChannels.isPlaceholderData ? clientChannels.data : undefined;
   const clientChoice = sale.clientLink?.advertiserId === sale.selectedAdvertiserId ? sale.clientLink : null;
   const chosenIds = clientChoice ? (sale.placements.length ? sale.placements.map(placement => placementLinkId(clientChoice, sale.selectedAdvertiserId, placement.key, sale.placements.length)) : [clientChoice.linkId]).filter(Boolean) : [];
-  const chosenChannels = new Set(chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? "missing"));
-  const selectedClientChannelId = chosenChannels.size === 1 ? [...chosenChannels][0] : chosenChannels.size > 1 ? "missing" : undefined;
+  const chosenChannelIds = [...new Set(chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? ""))];
+  const clientLead = useClientLeadPrice(sale.selectedAdvertiserId ?? "", suggests && sale.leads);
+  // An API without the client's price answers with an error: the client then has none.
+  const clientPrice = clientLead.data ?? (clientLead.isError ? null : undefined);
   const channelPrices = useMemo(() => channelRows?.map(channel => ({ id: channel.id, leadUnitPrice: channel.leadUnitPrice ?? null, leadCurrency: channel.leadCurrency ?? null })), [channelRows]);
-  useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled: suggests && sale.leads && !locked && !held, load: props.onLoadLeadPrice });
+  useChannelLeadPrice({ sale, channelPrices, clientPrice, chosenChannelIds, enabled: suggests && sale.leads && !locked && !held, load: props.onLoadLeadPrice });
   const times = useFreeTimes({ channelIds: sale.effectiveChannelIds, dates: saleDays(sale), timezone, enabled: suggests });
   useSuggestedTime({ sale, times, enabled: suggests && !locked && !held });
   useListPrice({ sale, enabled: suggests && !locked && !held });

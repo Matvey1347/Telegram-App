@@ -10,6 +10,7 @@ import {
   resolveAdPlacementDeletionMessageIds,
   selectAdPlacementDeletionSource,
 } from './domain/deletion-source';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function deletePublishedPlacement(
@@ -33,7 +34,7 @@ export async function deletePublishedPlacement(
    */
   options: { notifyScheduler?: boolean; dueAt?: Date } = {},
 ) {
-  const placement = await operations.prisma.telegramAdSalePlacement.findFirst({
+  const row = await operations.prisma.telegramAdSalePlacement.findFirst({
     where: { id: placementId, workspaceId },
     include: {
       managedPost: { include: { group: true } },
@@ -41,7 +42,8 @@ export async function deletePublishedPlacement(
       telegramChannel: true,
     },
   });
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  if (!row) throw new NotFoundException('Telegram ad sale placement not found');
+  const placement = withOwnPosts(row);
   const messageIds = resolveAdPlacementDeletionMessageIds(placement);
   if (!messageIds.length) {
     throw new BadRequestException('Managed post has no published telegram messages');
@@ -126,14 +128,6 @@ export async function deletePublishedPlacement(
   }
 
   await operations.prisma.$transaction([
-    ...(placement.managedPost
-      ? [
-          operations.prisma.telegramManagedPost.update({
-            where: { id: placement.managedPost.id },
-            data: completedAdvertisingPostUpdate(placement, new Date()),
-          }),
-        ]
-      : []),
     operations.prisma.telegramAdSalePlacement.update({
       where: { id: placement.id },
       data: {
@@ -149,6 +143,21 @@ export async function deletePublishedPlacement(
         actualCpm: metrics.actualCpm,
       },
     }),
+    ...(placement.managedPost
+      ? [
+          // A post that left meanwhile is not the one that was removed, even
+          // when it came back. After the placement, as everybody locks them.
+          operations.prisma.telegramManagedPost.updateMany({
+            where: {
+              id: placement.managedPost.id,
+              workspaceId,
+              telegramChannelId: placement.telegramChannelId,
+              adSalePlacements: { some: { id: placement.id } },
+            },
+            data: completedAdvertisingPostUpdate(placement, new Date()),
+          }),
+        ]
+      : []),
   ]);
   if (options.notifyScheduler !== false) {
     operations.notifyAdDeletionDueWorkChanged();
