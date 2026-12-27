@@ -93,7 +93,7 @@ describe('TelegramCrmConversationService', () => {
   it('rejects creation if the peer was moved after access was checked', async () => {
     const { service, prisma } = setup();
     prisma.$queryRaw.mockResolvedValue([{ id: 'peer-1', contactId: 'new-contact' }]);
-    await expect(service.create('user-1', { telegramCrmPeerId: 'peer-1', accountId: 'account-1' })).rejects.toMatchObject({ status: 409 });
+    await expect(service.create('user-1', { telegramCrmPeerId: 'peer-1', accountId: 'account-1', telegramDialogId: '42' })).rejects.toMatchObject({ status: 409 });
     expect(prisma.telegramCrmConversation.create).not.toHaveBeenCalled();
   });
 

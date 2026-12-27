@@ -143,6 +143,7 @@ const database = process.env.PUBLICATION_TEST_DATABASE_URL;
     const creating = conversations.create(userId, {
       telegramCrmPeerId: first.id,
       accountId: anotherAccount.id,
+      telegramDialogId: '1001',
     });
     const creationResult = creating.then(
       () => null,
