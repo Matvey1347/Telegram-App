@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TelegramAdvertiserChannelPage } from "@telegram-system/shared";
 import { SegmentedControl } from "@/components/ui/v2/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
 import { useAppearance } from "@/providers/appearance-provider";
@@ -19,6 +20,7 @@ export function CrmClientLinks(props: Props) {
 
 function ClientLinks({ advertiserId, canEdit }: Props) {
   const { t } = useLinkText();
+  const queryClient = useQueryClient();
   const [archived, setArchived] = useState(false);
   const links = useQuery({
     queryKey: [...clientLinksKey(advertiserId), archived],
@@ -29,11 +31,20 @@ function ClientLinks({ advertiserId, canEdit }: Props) {
     queryFn: () => telegramAdSalesApi.listAdvertiserChannels(advertiserId, archived),
   });
   // Telegram's pages are slower than our own list, so the list does not wait for them.
+  const pagesKey = [...clientChannelsKey(advertiserId), "pages"];
   const pages = useQuery({
-    queryKey: [...clientChannelsKey(advertiserId), "pages"],
-    queryFn: () => telegramAdSalesApi.listAdvertiserChannelPages(advertiserId),
+    queryKey: pagesKey,
+    queryFn: async () => {
+      const current = await telegramAdSalesApi.listAdvertiserChannelPages(advertiserId);
+      const liveIds = new Set(channels.data?.map((channel) => channel.id) ?? []);
+      const previous = queryClient.getQueryData<TelegramAdvertiserChannelPage[]>(pagesKey) ?? [];
+      const merged = new Map(previous.filter((page) => liveIds.has(page.channelId)).map((page) => [page.channelId, page]));
+      for (const page of current) if (liveIds.has(page.channelId)) merged.set(page.channelId, page);
+      return [...merged.values()];
+    },
     enabled: !archived && Boolean(channels.data?.length),
-    staleTime: 10 * 60_000,
+    staleTime: (query) => channels.data?.every((channel) => query.state.data?.some((page) => page.channelId === channel.id)) ? 10 * 60_000 : 0,
+    refetchOnWindowFocus: false,
     retry: false,
   });
   const pageOf = (id: string) => archived || !pages.data ? undefined : pages.data.find((page) => page.channelId === id) ?? null;

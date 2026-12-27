@@ -366,14 +366,22 @@ export async function linkAdvertiserToMatchingCrmPeer(
     select: { telegramUserId: true },
   });
   if (!peer) return;
-  await operations.prisma.$transaction((tx) =>
-    syncLegacyCrmPeer(tx, {
+  await operations.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "TelegramCrmConversation" WHERE "workspaceId" = ${workspaceId} AND "telegramCrmPeerId" IN (SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${workspaceId} AND "telegramUserId" = ${peer.telegramUserId}) ORDER BY "id" FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${workspaceId} AND "telegramUserId" = ${peer.telegramUserId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "TelegramAdvertiser" WHERE "workspaceId" = ${workspaceId} AND "id" = ${advertiserId} FOR UPDATE`;
+    const [existingPeer, targetPeer] = await Promise.all([
+      tx.telegramCrmPeer.findFirst({ where: { workspaceId, contactId: advertiserId }, select: { id: true } }),
+      tx.telegramCrmPeer.findUnique({ where: { workspaceId_telegramUserId: { workspaceId, telegramUserId: peer.telegramUserId } }, select: { contactId: true, username: true } }),
+    ]);
+    if (existingPeer || !targetPeer || targetPeer.contactId || targetPeer.username?.toLowerCase() !== username.toLowerCase()) return;
+    await syncLegacyCrmPeer(tx, {
       workspaceId,
       contactId: advertiserId,
       telegramUserId: peer.telegramUserId,
       telegramUserIdSpecified: true,
       username,
       usernameSpecified: true,
-    }),
-  );
+    });
+  });
 }
