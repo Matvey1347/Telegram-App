@@ -1,9 +1,9 @@
 import { Api, TelegramClient } from 'telegram';
 import { InviteReadPass, inviteReadStop } from './telegram-invite-read-stop';
-import type { TelegramMtprotoClient } from './telegram-mtproto.client';
+import type { InviteLinksDependencies } from './telegram-mtproto-invite-links';
 
 type InvitePeriodContext = Pick<
-  TelegramMtprotoClient,
+  InviteLinksDependencies,
   | 'maxInviteLinkPages'
   | 'withTimeout'
   | 'toTelegramDate'

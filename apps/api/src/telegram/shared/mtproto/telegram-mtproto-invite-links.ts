@@ -25,7 +25,7 @@ import {
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
 import { unwrapExportedChatInvite } from './telegram-mtproto-values';
 
-type Dependencies = {
+export type InviteLinksDependencies = {
   asImportableTelegramEntity: TelegramMtprotoChannelResolution['asImportableTelegramEntity'];
   closeClient: TelegramMtprotoClient['closeClient'];
   collectInviteLinksForAdmin: TelegramMtprotoClient['collectInviteLinksForAdmin'];
@@ -69,7 +69,7 @@ export type InviteLinkLookup = {
 };
 
 export class TelegramMtprotoInviteLinks {
-  constructor(private readonly context: Dependencies) {}
+  constructor(private readonly context: InviteLinksDependencies) {}
 
   public unwrapExportedChatInvite(invite: unknown) {
     return unwrapExportedChatInvite(invite);
