@@ -12,6 +12,8 @@ import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/fin
 const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
   baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
+const pause = vi.hoisted(() => ({ FINANCE_REPLACEMENT_PAUSED: false }));
+vi.mock("@consumer-finance/web/components/portability/finance-replacement-pause", () => pause);
 const portability = vi.hoisted(() => ({ importData: vi.fn() }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-portability-api", () => ({
   CONSUMER_FINANCE_IMPORT_MAX_BYTES: 10 * 1024 * 1024,
@@ -61,10 +63,24 @@ describe("FinanceImportModal", () => {
   beforeEach(() => {
     vi.stubGlobal("crypto", webcrypto);
     sessionStorage.clear();
+    pause.FINANCE_REPLACEMENT_PAUSED = false;
     portability.importData.mockReset();
     onClose.mockReset();
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("explains the pause and keeps only the add mode available", () => {
+    pause.FINANCE_REPLACEMENT_PAUSED = true;
+    renderModal("ru");
+
+    const replace = screen.getByRole("radio", { name: "Заменить всё" });
+    expect(replace).toBeDisabled();
+    fireEvent.click(replace);
+    expect(
+      screen.getByRole("radio", { name: "Сохранить и добавить" }),
+    ).toBeChecked();
+    expect(screen.getByText(/временно отключены/)).toBeVisible();
+  });
 
   it("copies the complete localized format instruction with one click", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);

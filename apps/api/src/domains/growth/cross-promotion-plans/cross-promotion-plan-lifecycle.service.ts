@@ -1,25 +1,19 @@
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
-import type { CrossPromotionPlanStatus } from '@prisma/client';
-import type {
-  CrossPromotionChannelPlacementInput,
-  CrossPromotionPlacementPost,
-} from '@telegram-system/shared';
+import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { MANAGED_POST_IDENTITY_RETRY_MS } from '../../operations/scheduled-tasks/due-work-predicates';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { placementSlot } from './cross-promotion-placement-binding';
+import {
+  configuredPlacements,
+  dueByPlan,
+  isRemovalDue,
+  LIFECYCLE_STATUSES,
+  type StoredPlacement,
+} from './cross-promotion-removal-term';
 
-type Placement = {
-  telegramChannelId: string;
-  managedPostId: string;
-  publicationId?: string | null;
-};
-type ConfiguredPlacement = CrossPromotionChannelPlacementInput & {
-  publicationId?: string;
-};
-const LIFECYCLE_STATUSES: CrossPromotionPlanStatus[] = ['SCHEDULED', 'ACTIVE'];
 /** Reads of one plan in a pass while other writers keep changing it. */
 const MAX_PLAN_READS = 3;
 const json = <T>(value: unknown, fallback: T): T =>
@@ -84,16 +78,8 @@ export class CrossPromotionPlanLifecycleService {
         imageUrls: [],
         buttonRows: [],
       });
-      const stored = json<Placement[]>(plan.placementPostIds, []);
-      const configured: ConfiguredPlacement[] = post.publisherPublications
-        ?.length
-        ? post.publisherPublications.flatMap((publication) =>
-            publication.placements.map((placement) => ({
-              ...placement,
-              publicationId: publication.id,
-            })),
-          )
-        : (post.publisherPlacements ?? []);
+      const stored = json<StoredPlacement[]>(plan.placementPostIds, []);
+      const configured = configuredPlacements(post);
       const managedPosts = stored.length
         ? await this.prisma.telegramManagedPost.findMany({
             where: {
@@ -202,11 +188,8 @@ export class CrossPromotionPlanLifecycleService {
           // Bound by name, never guessed; unbound posts are kept.
           const config = placementSlot(configured, placement, stored);
           if (!config) return false;
-          // A missing deleteAt is the persistent "no auto-delete" contract:
-          // never deleted, but still awaited until it is out.
-          const isDue =
-            Boolean(config.deleteAt) &&
-            Date.parse(config.deleteAt!) <= now.getTime();
+          // A post without auto-delete is still awaited until it is out.
+          const isDue = isRemovalDue(config, placement, now);
           if (config.deleteAt && !isDue) return false;
           const managedPost = managedPosts.find(
             (item) => item.id === placement.managedPostId,
@@ -292,6 +275,9 @@ export class CrossPromotionPlanLifecycleService {
         ? await this.remoteDeletion.deletePublishedManagedPosts({
             workspaceId: plan.workspaceId,
             managedPostIds: dueIds,
+            // The pass goes on while people edit plans: a post whose term was
+            // moved stays, and the changed plan is looked at again below.
+            stillDue: dueByPlan(this.prisma, plan.id, now),
           })
         : null;
       if (deletion?.failed) {
@@ -305,8 +291,8 @@ export class CrossPromotionPlanLifecycleService {
               'Telegram deletion failed',
           },
         });
-        if (!count) await lookAgain();
-        retried += 1;
+        if (count) retried += 1;
+        else await lookAgain();
         continue;
       }
       const future = configured
@@ -351,7 +337,7 @@ export class CrossPromotionPlanLifecycleService {
     };
   }
 
-  private async missingPostsNote(workspaceId: string, missing: Placement[]) {
+  private async missingPostsNote(workspaceId: string, missing: StoredPlacement[]) {
     if (!missing.length) return null;
     const channels = await this.prisma.telegramChannel.findMany({
       where: {

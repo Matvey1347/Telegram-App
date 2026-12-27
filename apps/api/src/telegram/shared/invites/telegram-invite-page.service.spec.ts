@@ -4,7 +4,7 @@ import {
   TelegramInvitePageService,
 } from './telegram-invite-page.service';
 
-const hash = 'SyntheticHash1';
+const hash = '+SyntheticHash1';
 const photo = 'https://cdn4.telesco.pe/file/abc.jpg';
 const html = (title: string, src = photo) =>
   `<meta property="og:title" content="x"><div class="tgme_page_photo">
@@ -25,13 +25,65 @@ describe('the public page of an invite', () => {
   beforeEach(() => request.mockReset());
   afterAll(() => request.mockRestore());
 
+  it('tries again after a temporary failure', async () => {
+    request.mockRejectedValueOnce(new Error('temporary failure'));
+    request.mockResolvedValueOnce(page(html('Books', '')));
+    const service = new TelegramInvitePageService();
+    await expect(service.read(hash)).resolves.toBeNull();
+    await expect(service.read(hash)).resolves.toMatchObject({ title: 'Books' });
+  });
+
   it.each([
     ['Test 2', 'Test 2'],
     ['Tom &amp; &#39;Jerry&#39; &lt;b&gt; &#x1F373;', "Tom & 'Jerry' <b> 🍳"],
     ['  a <i class="emoji"><b>🍳</b></i>\n b ', 'a 🍳 b'],
     ['&#0;&#99999999;x', '&#99999999;x'],
   ])('reads the name as plain text: %s', (source, title) => {
-    expect(parseTelegramInvitePage(html(source))).toEqual({ title, photo });
+    expect(parseTelegramInvitePage(html(source))).toEqual({
+      title,
+      photo,
+      subscribers: 5,
+    });
+  });
+
+  it.each([
+    ['23 107 subscribers', 23107],
+    ['1 subscriber', 1],
+    ['9&nbsp;617&nbsp;343 subscribers', 9617343],
+    ['1 204 members, 31 online', 1204],
+    ['7 826 750 monthly users', null],
+    ['@somebody', null],
+    ['', null],
+  ])('reads how many people are there: %s', (extra, subscribers) => {
+    const body = html('Books').replace('5 subscribers', extra);
+    expect(parseTelegramInvitePage(body)).toMatchObject({ subscribers });
+  });
+
+  it('leaves the mark of a verified channel out of its name', () => {
+    expect(
+      parseTelegramInvitePage(
+        html('Books</span><i class="verified-icon"> ✔</i><span>'),
+      ),
+    ).toMatchObject({ title: 'Books' });
+  });
+
+  it('knows a public channel by its name, and a person or a bot is not one', async () => {
+    const service = new TelegramInvitePageService();
+    request.mockImplementation((address) =>
+      Promise.resolve(
+        page(
+          html('Books', '').replace(
+            '5 subscribers',
+            address === 'https://t.me/books' ? '5 subscribers' : '@somebody',
+          ),
+        ),
+      ),
+    );
+    await expect(service.read('books')).resolves.toMatchObject({
+      title: 'Books',
+      subscribers: 5,
+    });
+    await expect(service.read('somebody')).resolves.toBeNull();
   });
 
   it.each([general, '', html('  '), '<html>'])(
@@ -58,12 +110,11 @@ describe('the public page of an invite', () => {
     expect(found).toEqual(again);
     expect(found?.title).toBe('Books');
     expect(found?.photoUrl).toMatch(/^data:image\/webp;base64,/);
-    expect(await service.recall(hash)).toEqual(found);
     expect(
       request.mock.calls.map(([address]) =>
         address instanceof URL ? address.href : address,
       ),
-    ).toEqual([`https://t.me/+${hash}`, photo]);
+    ).toEqual([`https://t.me/${hash}`, photo]);
     for (const [, init] of request.mock.calls)
       expect(init).toMatchObject({ redirect: 'error' });
   });
@@ -81,6 +132,7 @@ describe('the public page of an invite', () => {
     await expect(new TelegramInvitePageService().read(hash)).resolves.toEqual({
       title: 'Books',
       photoUrl: null,
+      subscribers: 5,
     });
     expect(request).toHaveBeenCalledTimes(1);
   });
@@ -92,6 +144,7 @@ describe('the public page of an invite', () => {
     await expect(new TelegramInvitePageService().read(hash)).resolves.toEqual({
       title: 'Books',
       photoUrl: null,
+      subscribers: 5,
     });
   });
 
@@ -115,12 +168,12 @@ describe('the public page of an invite', () => {
       'an endless page',
       () => Promise.resolve(page(html('x') + ' '.repeat(300 * 1024))),
     ],
-  ])('gives nothing and does not try again after %s', async (_name, answer) => {
+  ])('allows another attempt after %s', async (_name, answer) => {
     request.mockImplementation(answer);
     const service = new TelegramInvitePageService();
     await expect(service.read(hash)).resolves.toBeNull();
     await expect(service.read(hash)).resolves.toBeNull();
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it('sends nothing for a strange invite and at most twenty requests a minute', async () => {
@@ -129,7 +182,7 @@ describe('the public page of an invite', () => {
     expect(request).not.toHaveBeenCalled();
     request.mockImplementation(() => Promise.resolve(page(general)));
     for (let index = 0; index < 25; index += 1)
-      await service.read(`SyntheticHash${index}`);
+      await service.read(`+SyntheticHash${index}`);
     expect(request).toHaveBeenCalledTimes(20);
   });
 });

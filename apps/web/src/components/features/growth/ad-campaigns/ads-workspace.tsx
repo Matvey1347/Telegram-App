@@ -90,9 +90,9 @@ export function AdCampaignsPage({
     scope: "ads-purchases-view",
     workspaceId: authWorkspace?.id,
     allowedValues: PURCHASES_VIEWS,
-    defaultValue: "rows",
+    defaultValue: "table",
   });
-  const CampaignList = v2Purchases && purchasesView === "rows" ? PurchaseRows : AdCampaignsTable;
+  const CampaignList = v2Purchases ? PurchaseRows : AdCampaignsTable;
   const [sort, setSort] = useState<AdCampaignSort>("date_desc");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -242,16 +242,16 @@ const requestedPromoId = searchParams.get("promoId") || "";
   const visibleCampaigns = campaigns;
   const visibleHypotheses = hypotheses;
   const visiblePromos = promos;
-  const sectionHeaderKeys: Record<typeof topSection, { title: TranslationKey; subtitle: TranslationKey; action: TranslationKey }> = {
+  const sectionHeaderKeys: Record<typeof topSection, { title: TranslationKey; subtitle?: TranslationKey; action: TranslationKey }> = {
     campaigns: { title: "ads.campaigns_title", subtitle: "ads.campaigns_subtitle", action: "ads.create_campaign" },
-    hypotheses: { title: "ads.hypotheses_title", subtitle: "ads.hypotheses_subtitle", action: "ads.create_hypothesis" },
-    promo: { title: "ads.promo_title", subtitle: "ads.promo_subtitle", action: "ads.create_promo" },
+    hypotheses: { title: "ads.hypotheses_title", action: "ads.create_hypothesis" },
+    promo: { title: "ads.promo_title", action: "ads.create_promo" },
   };
   const headerKeys = sectionHeaderKeys[topSection];
   const sectionHeader = {
     ...adsSectionHeader(topSection),
     title: t(headerKeys.title),
-    subtitle: t(headerKeys.subtitle),
+    subtitle: headerKeys.subtitle ? t(headerKeys.subtitle) : undefined,
     actionLabel: t(headerKeys.action),
   };
   const openCreateForCurrentView = () => {
@@ -294,7 +294,6 @@ const requestedPromoId = searchParams.get("promoId") || "";
           onToggleView={() => setPurchasesView(purchasesView === "rows" ? "table" : "rows")}
           onFilters={() => filterPresentation.isMobile ? filterPresentation.setOpen(true) : toggleFilters()}
           activeFilter={filterSummary ? { label: filterSummary, clear: clearFilters } : undefined}
-          extra={<AdsHeaderActions>{null}</AdsHeaderActions>}
         />
       ) : <PageHeader
         title={sectionHeader.title}
@@ -341,6 +340,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       !showCampaignsInitialLoading &&
       visibleCampaigns.length ? (
         <CampaignList
+          {...(v2Purchases ? { table: purchasesView === "table" } : {})}
           campaigns={visibleCampaigns}
           showHypotheses={false}
           moneySettings={moneySettings}

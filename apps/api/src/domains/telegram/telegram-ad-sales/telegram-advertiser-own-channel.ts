@@ -11,6 +11,15 @@ export const usernameOf = (url: string) =>
     normalizeClientLink(url) ?? '',
   )?.[1];
 
+/**
+ * What Telegram's public page of the channel is asked by: `+hash` or `username`.
+ * Only for a link to the channel itself or its post; `t.me/addlist/x` is neither.
+ */
+export const pageLeadOf = (url: string) =>
+  /^t\.me\/(\+[\w-]+|[a-z][a-z\d_]{3,31})(?:\/\d+)*(?:\?.*)?$/.exec(
+    normalizeClientLink(url) ?? '',
+  )?.[1];
+
 /** One name for a channel's link however it is written: `+hash` or `username`. */
 const leadOf = (url: string) => {
   const invite = inviteHashOf(url);

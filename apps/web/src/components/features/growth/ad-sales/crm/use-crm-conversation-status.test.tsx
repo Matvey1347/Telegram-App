@@ -44,6 +44,8 @@ describe("useCrmConversationStatus", () => {
     await waitFor(() => expect(result.current.sharedChoice?.peerCount).toBe(3));
     act(() => result.current.confirmSharedChoice(choice));
     await waitFor(() => expect(request).toHaveBeenLastCalledWith("a", { manualStatus: "LEADS", sharedChoice: choice, peerVersion: "a,b,c" }));
+    await waitFor(() => expect(result.current.sharedChoice).toBeNull());
+    expect(result.current.isError).toBe(false);
   });
   it("shows the new status before the server answers", async () => {
     let finish!: (value: never) => void;
@@ -62,6 +64,13 @@ describe("useCrmConversationStatus", () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(findInboxConversation(client, "a")?.clientStatus).toBe("UNCLASSIFIED");
     expect(findInboxConversation(client, "a")?.manualSalesStatus).toBeUndefined();
+  });
+  it.each([{ response: { status: 403 } }, { response: { status: 500 } }, new Error("offline")])("exposes unexpected errors for the user", async (error) => {
+    vi.spyOn(crmSalesWorkflowApi, "setStatus").mockRejectedValue(error);
+    const { result } = setup();
+    act(() => result.current.mutate("VP"));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.sharedChoice).toBeNull();
   });
 });
 

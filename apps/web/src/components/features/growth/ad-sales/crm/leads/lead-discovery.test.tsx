@@ -86,8 +86,8 @@ describe("Lead Discovery operational UI", () => {
   it("shows distinct coverage and metrics without inventing a no-ads window or qualification", async () => {
     mount(<LeadSources workspace="workspace-one" config={leadConfig} />);
     await screen.findByText("Evidence source 1");
-    expect(screen.getByText("Активен")).toBeTruthy();
-    expect(screen.getByRole("row", { name: /Evidence source 1.*3 1.*1 Активен/ })).toBeTruthy();
+    expect(screen.getByText("Active")).toBeTruthy();
+    expect(screen.getByRole("row", { name: /Evidence source 1.*3 1.*1 Active/ })).toBeTruthy();
     expect(screen.queryByText("Coverage: GAPPED")).toBeNull();
     expect(screen.queryByText(/^NO_ADS_30D$/)).toBeNull();
   });
@@ -117,9 +117,9 @@ describe("Lead Discovery operational UI", () => {
   it("explains disconnected sources without pretending they are active", async () => {
     vi.mocked(leadDiscoveryApi.sources).mockResolvedValue({ items: [{ ...sourceFixture(), accountId: null, channelId: null, monitoringState: "PAUSED" }], hasMore: false, nextCursor: null });
     mount(<LeadSources workspace="workspace-one" config={leadConfig}/>);
-    await screen.findByText("Не подключён");
+    await screen.findByText("Not connected");
     expect(screen.getByRole("button", { name: "Обновить" })).toBeDisabled();
-    expect(screen.getByRole("row", { name: /Evidence source 1/ }).querySelectorAll("td")[6]?.querySelector("[title]")?.getAttribute("title")).toMatch(/Требуется подключение Telegram/);
+    expect(screen.getByRole("row", { name: /Evidence source 1/ }).querySelectorAll("td")[6]?.querySelector("[title]")?.getAttribute("title")).toMatch(/A Telegram connection and access check are required/);
     expect(screen.queryByRole("button", { name: "Scan up to 50 posts" })).toBeNull();
   });
   it("explains membership and public manual scanning instead of showing an opaque paused code", async () => {
@@ -128,9 +128,9 @@ describe("Lead Discovery operational UI", () => {
       { ...sourceFixture(2), monitoringState: "PAUSED", accessType: "PUBLIC_CHANNEL" },
     ], hasMore: false, nextCursor: null });
     mount(<LeadSources workspace="workspace-one" config={leadConfig}/>);
-    await screen.findByText("Нет подписки");
-    expect(screen.getByText("Проверка вручную")).toBeTruthy();
-    expect(screen.getByRole("row", { name: /Evidence source 1/ }).querySelectorAll("td")[6]?.querySelector("[title]")?.getAttribute("title")).toMatch(/должен быть участником/);
+    await screen.findByText("Not subscribed");
+    expect(screen.getByText("Manual check")).toBeTruthy();
+    expect(screen.getByRole("row", { name: /Evidence source 1/ }).querySelectorAll("td")[6]?.querySelector("[title]")?.getAttribute("title")).toMatch(/must be a member/);
     expect(screen.queryByText("LEAD_CHANNEL_MEMBERSHIP_REQUIRED")).toBeNull();
   });
   it("loads source cursors while keeping status and search filters", async () => {
@@ -246,7 +246,7 @@ describe("Lead Discovery operational UI", () => {
     mount(<LeadFeed workspace="workspace-one" config={leadConfig} />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select material 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Analyze 1 selected materials" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("ИИ не подтвердил вывод");
+    expect(await screen.findByRole("alert")).toHaveTextContent("AI did not support its conclusion");
     expect(leadDiscoveryApi.analyze).toHaveBeenCalledTimes(1);
   });
   it("sends the risk filter to the server instead of filtering one loaded page", async () => {

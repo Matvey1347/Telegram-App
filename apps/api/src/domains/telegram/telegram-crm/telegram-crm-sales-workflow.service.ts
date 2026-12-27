@@ -15,7 +15,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import { crmConversationWriteScope } from './telegram-crm-contact-write-access';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { loadNextCrmFollowUp } from '../telegram-ad-sales/telegram-ad-sales-crm-task-schedule';
-import { requireSharedStatusChoice } from './telegram-crm-shared-status';
+import { requireSharedStatusChoice, retryCrmDeadlock } from './telegram-crm-shared-status';
 
 const workflowSelect = {
   id: true,
@@ -130,7 +130,7 @@ export class TelegramCrmSalesWorkflowService {
     input: CrmSalesStatusInput,
   ) {
     const { workspaceId, ownerMemberId } = await crmConversationWriteScope(this.authorization, userId);
-    const changed = await this.prisma.$transaction(async (tx) => {
+    const changed = await retryCrmDeadlock(() => this.prisma.$transaction(async (tx) => {
       const conversation = await tx.telegramCrmConversation.findFirst({
         where: { id: conversationId, workspaceId: workspaceId },
         select: { contactId: true, state: true, telegramCrmPeerId: true },
@@ -205,6 +205,7 @@ export class TelegramCrmSalesWorkflowService {
         });
         const tags = await tx.telegramAdvertiserTagAssignment.findMany({ where: { workspaceId, advertiserId: contact.id }, select: { tagId: true } });
         if (tags.length) await tx.telegramAdvertiserTagAssignment.createMany({ data: tags.map(({ tagId }) => ({ workspaceId, advertiserId: newContact.id, tagId, assignedByUserId: userId })), skipDuplicates: true });
+        const movedConversations = await tx.telegramCrmConversation.findMany({ where: { workspaceId, telegramCrmPeerId: peer.id, contactId: contact.id }, select: { id: true } });
         await tx.telegramCrmPeer.updateMany({ where: { workspaceId, id: peer.id, contactId: contact.id }, data: { contactId: newContact.id } });
         await tx.telegramCrmConversation.updateMany({ where: { workspaceId, telegramCrmPeerId: peer.id, contactId: contact.id }, data: { contactId: newContact.id } });
         if (peer.username) await tx.telegramAdvertiserContact.updateMany({
@@ -216,7 +217,7 @@ export class TelegramCrmSalesWorkflowService {
           data: { telegramUsername: null },
         });
         await tx.telegramAdvertiserActivity.create({ data: { workspaceId, advertiserId: newContact.id, actorUserId: userId, type: 'STATUS_CHANGED', title: 'Sales status changed', description: `${contact.manualSalesStatus ?? 'AUTOMATIC'} → ${input.manualStatus ?? 'AUTOMATIC'}`, occurredAt: new Date() } });
-        return newContact;
+        return { ...newContact, movedConversations };
       }
       if (contact.manualSalesStatus === input.manualStatus) return null;
       const updated = await tx.telegramAdvertiser.update({
@@ -243,12 +244,7 @@ export class TelegramCrmSalesWorkflowService {
         },
       });
       return updated;
-    }).catch((error: unknown) => {
-      if (typeof error === 'object' && error !== null && 'code' in error && (error.code === 'P2034' || error.code === '40P01')) {
-        throw new ConflictException('CRM contact changed; refresh and try again');
-      }
-      throw error;
-    });
+    }));
     if (changed && 'conversationId' in changed) {
       this.events.emit({
         type: 'conversation.metadataChanged',
@@ -257,9 +253,9 @@ export class TelegramCrmSalesWorkflowService {
         ownerMemberId: null,
         occurredAt: new Date().toISOString(),
         manualSalesStatus: changed.manualSalesStatus,
-        salesStatusChangedAt: changed.salesStatusChangedAt.toISOString(),
+        salesStatusChangedAt: changed.salesStatusChangedAt?.toISOString(),
       });
-    } else if (changed)
+    } else if (changed) {
       this.events.emit({
         type: 'contact.updated',
         workspaceId: workspaceId,
@@ -271,6 +267,13 @@ export class TelegramCrmSalesWorkflowService {
         nextContactAt: changed.nextContactAt?.toISOString() ?? null,
         archivedAt: changed.archivedAt?.toISOString() ?? null,
       });
+      if ('movedConversations' in changed) {
+        for (const conversation of changed.movedConversations) {
+          this.events.emit({ type: 'conversation.metadataChanged', workspaceId, conversationId: conversation.id, ownerMemberId: changed.ownerMemberId, occurredAt: new Date().toISOString(), contactReassigned: true });
+        }
+        this.events.emit({ type: 'folders.updated', workspaceId, ownerMemberId: null, occurredAt: new Date().toISOString() });
+      }
+    }
     return this.read(userId, conversationId);
   }
 }

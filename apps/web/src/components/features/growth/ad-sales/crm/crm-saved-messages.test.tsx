@@ -17,11 +17,11 @@ import { CrmSavedMessages } from "./crm-saved-messages";
 
 it("keeps the inbox visible while the saved messages window loads", async () => {
   render(<Suspense fallback={null}><main><CrmSavedMessages /></main></Suspense>);
-  const button = screen.getByRole("button", { name: "Сохранённые сообщения" });
+  const button = screen.getByRole("button", { name: "Saved messages" });
   fireEvent.click(button);
   expect(button).toBeVisible();
-  expect(screen.getByRole("button", { name: "Сохранённые сообщения" })).toBe(button);
+  expect(screen.getByRole("button", { name: "Saved messages" })).toBe(button);
   await act(async () => { pending.resolve({ default: () => <div role="dialog">Saved messages</div> }); await pending.promise; });
-  expect(screen.getByRole("button", { name: "Сохранённые сообщения" })).toBe(button);
+  expect(screen.getByRole("button", { name: "Saved messages" })).toBe(button);
   expect(screen.getByRole("dialog")).toBeVisible();
 });
