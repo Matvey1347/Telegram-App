@@ -32,6 +32,7 @@ import {
   PageHeader,
 } from "@/components/ui/primitives";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
+import { publicationEditDetails } from "./cross-promotion-edit-changes";
 import { BackgroundModalMount } from "@/providers/background-modal-provider";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
@@ -542,14 +543,7 @@ function CrossPromotionPlansContent({
           try {
             // Saved first: the plan refuses other changes while the job runs.
             // Called directly, so a refused job leaves the form open.
-            await crossPromotionPlansApi.updateDetails(editingPlan.id, {
-              title: payload.title,
-              ...(payload.publicationPost.iconId !== editingPlan.publicationPost.iconId ? { iconId: payload.publicationPost.iconId } : {}),
-              advertiserId: payload.advertiserId,
-              partnerTelegramUsername: payload.partnerTelegramUsername,
-              ...(payload.kind === "DIRECT_MUTUAL" && JSON.stringify(editingPlan.targets) !== JSON.stringify(payload.targets)
-                ? { targets: payload.targets } : {}),
-            });
+            await crossPromotionPlansApi.updateDetails(editingPlan.id, publicationEditDetails(editingPlan,payload));
             if (ids.length) await updatePublicationsJob(editingPlan.id, ids, payload);
             setOpen(false);
             setEditingPlan(null);

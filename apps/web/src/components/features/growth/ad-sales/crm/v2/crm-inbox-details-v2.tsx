@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiText } from "@/i18n/ui-text";
 import { useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { deriveCrmBoardStatus, type CrmContactDetail, type CrmConversationListItem, type CrmInboxConversationItem } from "@telegram-system/shared";
@@ -12,9 +13,11 @@ import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmBulkStatuses } from "../crm-bulk-apply";
 import { clientChannelsKey, failureOf } from "../crm-client-link-text";
+import { ClientLeadPrice } from "../crm-client-channel-price";
 import { CrmClientLinks } from "../crm-client-links";
 import { CrmContactTagsEditor } from "../crm-contact-tags-editor";
 import { CrmInboxPurchases } from "../crm-inbox-purchases";
+import { CrmSharedStatusDialog } from "../crm-shared-status-dialog";
 import { useCrmSalesCopy } from "../crm-sales-copy";
 import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "../crm-tag-presentation";
 import { useCreateCrmClient } from "../use-create-crm-client";
@@ -58,8 +61,9 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
     </div> : <>
       {contact.isError && <Failure text={t("crmDetails.loadFailed")} onRetry={() => void contact.refetch()} />}
       {contact.data ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
-        {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} />}
+        {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} peerName={[peer.firstName, peer.lastName].filter(Boolean).join(" ") || peer.username || "Telegram"} />}
         <TagsRow conversationId={conversation.id} contact={contact.data} canEdit={canEdit} />
+        <div className="py-2 empty:hidden"><ClientLeadPrice advertiserId={contactId} canEdit={canEdit} /></div>
         <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} />
       </div> : !contact.isError && <p role="status" className="text-xs text-neutral-400">{t("crmDetails.loading")}</p>}
       {canViewSales && <CrmInboxPurchases contactId={contactId} conversationId={conversation.id} workspaceId={conversation.workspaceId} />}
@@ -90,17 +94,17 @@ function Row({ label, value, open, onToggle, children }: { label: string; value:
   </section>;
 }
 
-function StatusRow({ conversationId, contact, item, canEdit }: { conversationId: string; contact: CrmContactDetail; item?: CrmInboxConversationItem; canEdit: boolean }) {
+function StatusRow({ conversationId, contact, item, canEdit, peerName }: { conversationId: string; contact: CrmContactDetail; item?: CrmInboxConversationItem; canEdit: boolean; peerName: string }) {
   const t = useCrmSalesCopy();
   const columns = useCrmStatusColumns();
   const move = useCrmConversationStatus(conversationId, contact.id);
   const [open, setOpen] = useState(false);
   // While the server answers, the chosen status is shown even if the chat has already left the open list.
   const current = statusColumn(columns, move.isPending ? move.variables ?? "UNCLASSIFIED" : item?.clientStatus ?? deriveCrmBoardStatus(contact))!;
-  return <Row label={t("crmDetails.status")} open={open} onToggle={canEdit ? () => setOpen(!open) : undefined}
+  return <><Row label={t("crmDetails.status")} open={open} onToggle={canEdit ? () => setOpen(!open) : undefined}
     value={<>
       <span className="flex items-center gap-1.5"><current.Icon size={15} aria-hidden className={current.iconClass} />{t(`crmClients.status.${current.key}`)}</span>
-      {move.isError && <span role="alert" className="block text-xs text-rose-300">{t("crmDetails.statusFailed")}</span>}
+      {move.isError && !move.sharedChoice && <span role="alert" className="block text-xs text-rose-300">{t("crmDetails.statusFailed")}</span>}
     </>}>
     <div className="grid gap-0.5">
       {crmBulkStatuses.filter(({ key }) => columns.some((column) => column.key === key)).map(({ key, manualStatus, Icon, iconClass }) => <button key={key} type="button"
@@ -108,15 +112,17 @@ function StatusRow({ conversationId, contact, item, canEdit }: { conversationId:
         className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-left hover:bg-neutral-800 aria-pressed:bg-neutral-800 aria-pressed:font-medium lg:min-h-8">
         <Icon size={15} aria-hidden className={iconClass} />{t(`crmClients.status.${key}`)}</button>)}
     </div>
-  </Row>;
+  </Row><CrmSharedStatusDialog count={move.sharedChoice?.peerCount ?? null} person={peerName} status={move.sharedChoice?.manualStatus ?? null} pending={move.isPending} error={move.sharedChoiceError}
+    onClose={move.cancelSharedChoice} onChoose={move.confirmSharedChoice} /></>;
 }
 
 function TagsRow({ conversationId, contact, canEdit }: { conversationId: string; contact: CrmContactDetail; canEdit: boolean }) {
   const t = useCrmSalesCopy();
+  const tx = useUiText();
   const [open, setOpen] = useState(false);
   const tags = contact.tags.filter(isCrmLocalTag);
   return <Row label={t("crmDetails.tags")} open={open} onToggle={canEdit ? () => setOpen(!open) : undefined}
-    value={tags.length ? <ul className="flex flex-wrap gap-x-3 gap-y-1">{tags.map((tag) => <li key={tag.id} className="flex min-w-0 items-center gap-1.5"><CrmTagIcon tag={tag} />{crmTagDisplayName(tag)}</li>)}</ul>
+    value={tags.length ? <ul className="flex flex-wrap gap-x-3 gap-y-1">{tags.map((tag) => <li key={tag.id} className="flex min-w-0 items-center gap-1.5"><CrmTagIcon tag={tag} />{crmTagDisplayName(tag, tx)}</li>)}</ul>
       : <span className="text-neutral-500">{t("crmDetails.noTags")}</span>}>
     <CrmContactTagsEditor contact={contact} canEdit inline hideLabel inboxConversationId={conversationId} />
   </Row>;
