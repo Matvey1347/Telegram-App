@@ -48,7 +48,7 @@ const CODEX = (effort, model = "gpt-6.1-terra") => ({
 const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
 const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
 
-export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, pace, starts = [], now = new Date() }) {
+export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, pace, starts = [], now = new Date(), claudeReview = false }) {
   // Owner 2026-12-25: no Sonnet and no Fable; Claude work runs on Opus, the
   // quick tier on Haiku. docs/agents/MULTI_AGENT.md.
   let list;
@@ -72,6 +72,10 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
   } else {
     list = [CODEX("medium"), opus("medium")];
   }
+  // Owner 2026-12-27 (config.claudeReviewOnly): a fresh Claude thread reviews,
+  // also work written by Claude.
+  const reviewOnClaude = claudeReview && (tier === "review" || kind === "review");
+  if (reviewOnClaude) list = [opus(critical ? "high" : "medium")];
   // Standard always starts with Terra, including dispatcher preference overrides.
   if (prefer && tier !== "standard")
     list = [
@@ -96,7 +100,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
       reading.weeklyPct <= 100 - trial.minFreeWeeklyPct &&
       (!reading.weeklyResetsAt || Date.parse(reading.weeklyResetsAt) > now.getTime()))
     list.unshift({ ...CODEX(trial.effort, trial.model), trialInstance: instance });
-  return list;
+  return reviewOnClaude ? list.filter((c) => c.family === "claude") : list;
 }
 
 export function plannedCandidates(opts) {
@@ -242,11 +246,18 @@ const withWorkflow = (message, planned = false) => `${message}
 ---
 ${planned ? WORKFLOW.replace("1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md", "1. Используй приложенный план и указанный в нём узкий список файлов. Сверь его с AGENTS.md") : WORKFLOW}`;
 
+// Every executor settles its own thread, also one started by the dispatcher, which
+// has no coordinator thread to report to (Issue 150).
+const SETTLE_OWN = `Последнее действие, когда работа закончена или остановлена блокером, после отчёта: пометь свой тред
+завершённым, чтобы он не висел в списке владельца: вызови инструмент t3_thread_organize с action "settle" без threadId
+(settle применяется в конце хода). Блокер сначала запиши комментарием в Issue или PR, иначе его никто не увидит. Пока ждёшь CI, ревью или мержа и продолжишь в этом треде, не вызывай.
+Если инструмента нет, пропусти этот шаг.`;
+
 // When the router runs inside a T3 thread, the executor is told to report
 // back to that thread, so the coordinator wakes up and hands out the next task.
 function withReportBack(message, opts) {
   const coordinator = process.env.T3CODE_THREAD_ID;
-  if (!coordinator || opts.noReport) return message;
+  if (!coordinator || opts.noReport) return `${message}\n\n---\n${SETTLE_OWN}`;
   const label = opts.title ?? "задача";
   return `${message}
 
@@ -255,9 +266,7 @@ function withReportBack(message, opts) {
 сообщи координатору одной командой:
 "\${T3CODE_CLI_PATH:-t3}" thread send ${coordinator} "${label}: <готово, ссылка на PR | блокер и что нужно>"
 
-После отправки отчёта пометь свой тред завершённым, чтобы он не висел в списке
-владельца: вызови инструмент t3_thread_organize с action "settle" без threadId
-(settle применяется в конце хода). Если инструмента нет, пропусти этот шаг.`;
+${SETTLE_OWN}`;
 }
 
 // A launch changes what is "in progress": refresh the owner's progress site in
@@ -483,7 +492,7 @@ async function main() {
   const paceBlocked = pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct);
   if (paceBlocked)
     console.error(`  Claude: недельный темп ${pace.usedPct}% выше допустимых ${pace.allowedPct.toFixed(1)}% (цель ${pace.targetPct}%)`);
-  const routing = { ...opts, pace, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
+  const routing = { ...opts, pace, trial, claudeReview: config.claudeReviewOnly === true, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
   let rejected = null;
   for (const candidate of plannedCandidates(routing)) {

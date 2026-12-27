@@ -112,7 +112,9 @@ function WorkspaceSettings() {
             </label>
             <IconPicker
               iconId={workspaceIconId}
-              icon={me.data?.workspace.avatarPresentation}
+              icon={workspaceIconId === (me.data?.workspace.avatarIcon?.id ?? null)
+                ? me.data?.workspace.avatarPresentation
+                : undefined}
               onChange={setWorkspaceIconId}
               compact
               iconOnly

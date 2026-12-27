@@ -47,7 +47,7 @@ Short map for every agent session. Full rules: `docs/agents/ENGINEERING_RULES.md
   (`tools/agents/dispatch.mjs`) fills free slots. Owner wishes:
   `docs/agents/OWNER_WISHES.md`.
 - Autonomy: agents merge their own PRs after green CI and the other provider's
-  review, accept the task **locally first** (prod only for the classes in
+  review (with `claudeReviewOnly` in the machine config: a fresh Claude thread), accept the task **locally first** (prod only for the classes in
   `ENGINEERING_RULES.md#acceptance-local-first`) and close it; the owner never
   merges or accepts by hand.
 - Skills: `.claude/skills` (Codex `.codex/skills`), index `.claude/skills/README.md`.
