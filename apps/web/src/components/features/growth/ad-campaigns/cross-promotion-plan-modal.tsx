@@ -426,7 +426,7 @@ export function CrossPromotionPlanModal({
       setValidationReveal((current) => ({ token: current.token + 1, fields: invalidFields }));
       return fail(`Fix the highlighted fields before saving: ${formatInvalidCrossPromotionFields(invalidFields)}.`);
     }
-    if (placementChannelIds.length && !productsQuery.isSuccess) return fail(i18n?.t("telegramPosts.errors.formatsLoading") ?? FORMATS_LOADING_FALLBACK);
+    if (placementChannelIds.length && (!productsQuery.isSuccess || productsQuery.isPlaceholderData)) return fail(i18n?.t("telegramPosts.errors.formatsLoading") ?? FORMATS_LOADING_FALLBACK);
     if (!publicationPost) return fail("Could not load the post to save.");
     if (submittingScheduleRef.current) return false;
     if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
@@ -675,7 +675,7 @@ export function CrossPromotionPlanModal({
         channels={ownChannels}
         networks={ownNetworks}
         products={productsByChannelId}
-        productsReady={!placementChannelIds.length || productsQuery.isSuccess}
+        productsReady={!placementChannelIds.length || (productsQuery.isSuccess && !productsQuery.isPlaceholderData)}
         bot={{
           connected: Boolean(botQuery.data?.connected),
           importStatus: (target) => target === botFlowTarget ? botFlow.importStatus : "idle",

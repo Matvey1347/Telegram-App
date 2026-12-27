@@ -93,6 +93,11 @@ const messages = {
   "telegram.posts.schedules.past": "Время прошло",
   "telegram.posts.schedules.noSlotsForDate":
     "На эту дату у канала нет назначенных слотов.",
+  "telegram.posts.schedules.time": "Время публикации",
+  "telegram.posts.schedules.timeHint": "Укажите любое будущее время или выберите слот ниже, и оно подставится само.",
+  "telegram.posts.schedules.optional": "Необязательный",
+  "telegram.posts.schedules.optionalHint": "Необязательный: в некоторые дни можно пропустить",
+  "telegram.posts.channelViews": "Публикации канала",
   "telegram.posts.schedules.customTime": "Своё время публикации",
   "telegram.posts.schedules.customTimeHint":
     "Используйте, только если ни один слот канала не подходит.",
