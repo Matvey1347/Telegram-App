@@ -55,6 +55,7 @@ const sentAs = (id: Prisma.Sql) => Prisma.sql`EXISTS (
 async function postsToMove(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
   placement: SoldPlacement,
+  requireFree = false,
 ) {
   const { id, workspaceId, telegramChannelId, managedPostId } = placement;
   const telegramPostId = managedPostId ? null : placement.telegramPostId;
@@ -86,6 +87,8 @@ async function postsToMove(
       AND (post."id" = ${managedPostId}
         OR ${sentAs(Prisma.sql`${telegramPostId}`)})`;
   return posts.flatMap((post) => {
+    if (requireFree && post.busy)
+      return [{ id: post.id, busy: true, hours: null }];
     if (sold === null && post.soldElsewhere === null) return [];
     // One post can serve two sales: neither may lose the time it paid for.
     const longest = Math.max(sold ?? 0, post.soldElsewhere ?? 0);
@@ -111,8 +114,9 @@ const beingPublished = () =>
 export async function assertSoldRemovalCanMove(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
   placement: SoldPlacement,
+  requireFree = false,
 ) {
-  if ((await postsToMove(db, placement)).some((post) => post.busy))
+  if ((await postsToMove(db, placement, requireFree)).some((post) => post.busy))
     throw beingPublished();
 }
 
@@ -167,7 +171,11 @@ export async function assertDealEditCanMoveRemoval(
       next.deleteAfterHoursSnapshot !== placement.deleteAfterHoursSnapshot ||
       next.isPermanentSnapshot !== placement.isPermanentSnapshot
     )
-      await assertSoldRemovalCanMove(db, next);
+      await assertSoldRemovalCanMove(
+        db,
+        next,
+        Boolean(format) || next.managedPostId !== placement.managedPostId,
+      );
   }
 }
 

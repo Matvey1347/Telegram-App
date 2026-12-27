@@ -110,9 +110,9 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
   it('restores a managed post that was detached after the edit read it', async () => {
     const { id } = await placement();
     const managed = await db.telegramManagedPost.create({
-      data: { workspaceId, telegramChannelId: channelId, assignedMemberId: memberId, title: 'Post', text: 'Post', status: 'DRAFT' },
+      data: { workspaceId, telegramChannelId: channelId, assignedMemberId: memberId, title: 'Post', text: 'Post', status: 'DRAFT', deleteAfterHours: 24 },
     });
-    await db.telegramAdSalePlacement.update({ where: { id }, data: { managedPostId: managed.id } });
+    await db.telegramAdSalePlacement.update({ where: { id }, data: { managedPostId: managed.id, deleteAfterHoursSnapshot: 48 } });
     await updatePlacement(
       operations(() => updatePlacement(operations(), 'user', saleId, id, { managedPostId: null, postPlan: 'NONE' })),
       'user', saleId, id, { managedPostId: managed.id },
@@ -120,6 +120,7 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
     expect(await db.telegramAdSalePlacement.findUniqueOrThrow({ where: { id } })).toMatchObject({
       managedPostId: managed.id, postPlan: null,
     });
+    expect((await db.telegramManagedPost.findUniqueOrThrow({ where: { id: managed.id } })).deleteAfterHours).toBe(48);
   });
 
   it('saves the choice of a placement that has no post, also while its post is being removed', async () => {

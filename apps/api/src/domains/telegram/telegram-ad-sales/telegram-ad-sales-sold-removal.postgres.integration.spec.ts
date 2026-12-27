@@ -711,6 +711,13 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
     await expect(
       ask({ telegramAdProductId: null, isPermanent: true }),
     ).rejects.toThrow('being published right now');
+    await db.telegramManagedPost.update({
+      where: { id: managedPost.id },
+      data: { deleteAfterHours: 48 },
+    });
+    await expect(
+      ask({ telegramAdProductId: twoDays.id, topDurationMinutes: 60 }),
+    ).rejects.toThrow('being published right now');
   });
 
   it('corrects a deadline that does not match the sold time', async () => {
