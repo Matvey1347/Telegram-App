@@ -33,6 +33,7 @@ const crmClients = {
   "crmClients.list.loading": "Загружаем клиентов",
   "crmClients.list.loadingCard": "Загружаем карточку клиента",
   "crmClients.thread.empty": "В этом диалоге пока нет сообщений.",
+  "crmClients.thread.localManualSend": "Локальная ручная отправка включена",
   "crmClients.card.unassignedIcon": "Значок сделок без клиента",
   "crmClients.card.unassigned": "Клиент не указан",
   "crmClients.card.unassignedHint": "Сделки, созданные без выбора клиента",

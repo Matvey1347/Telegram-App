@@ -14,6 +14,7 @@ import { TelegramLeadChannelReader } from './telegram-lead-channel-reader';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Api, TelegramClient } from 'telegram';
 import { normalizeCrmPresence } from './telegram-crm-peer-activity';
+import { withLocalCrmManualSend } from './telegram-mtproto-local-readonly';
 import { returnBigInt } from 'telegram/Helpers';
 import {
   closeTelegramMtprotoSession,
@@ -277,6 +278,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
   }
 
   async sendText(input: {
+    localManual?: boolean;
     telegramUserId: string;
     telegramAccessHash: string;
     text: string;
@@ -294,23 +296,26 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       }))
     )
       throw new BadRequestException('REPLY_MESSAGE_UNAVAILABLE');
-    const result = await this.client.invoke(
-      new Api.messages.SendMessage({
-        peer: this.inputPeer(input.telegramUserId, input.telegramAccessHash),
-        message,
-        entities,
-        ...(input.replyToTelegramMessageId
-          ? {
-              replyTo: new Api.InputReplyToMessage({
-                replyToMsgId: input.replyToTelegramMessageId,
-              }),
-            }
-          : {}),
-        randomId: returnBigInt(input.randomId),
-        noWebpage: false,
-        silent: false,
-      }),
-    );
+    const request = new Api.messages.SendMessage({
+      peer: this.inputPeer(input.telegramUserId, input.telegramAccessHash),
+      message,
+      entities,
+      ...(input.replyToTelegramMessageId
+        ? {
+            replyTo: new Api.InputReplyToMessage({
+              replyToMsgId: input.replyToTelegramMessageId,
+            }),
+          }
+        : {}),
+      randomId: returnBigInt(input.randomId),
+      noWebpage: false,
+      silent: false,
+    });
+    const result = input.localManual
+      ? await withLocalCrmManualSend(this.client, request, () =>
+          this.client.invoke(request),
+        )
+      : await this.client.invoke(request);
     const sentMessage = extractTelegramCrmSentMessage(
       result,
       input.telegramUserId,

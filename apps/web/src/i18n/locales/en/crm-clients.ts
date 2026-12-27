@@ -33,6 +33,7 @@ const crmClients = {
   "crmClients.list.loading": "Loading contacts",
   "crmClients.list.loadingCard": "Loading contact card",
   "crmClients.thread.empty": "No messages in this conversation yet.",
+  "crmClients.thread.localManualSend": "Local manual sending is enabled",
   "crmClients.card.unassignedIcon": "Unassigned client icon",
   "crmClients.card.unassigned": "Client not specified",
   "crmClients.card.unassignedHint": "Deals created without selecting a client",
