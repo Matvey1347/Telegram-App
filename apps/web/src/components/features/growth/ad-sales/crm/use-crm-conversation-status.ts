@@ -42,6 +42,7 @@ export function useCrmConversationStatus(conversationId: string, contactId?: str
       manualStatus: sharedChoice!.manualStatus, sharedChoice: choice, peerVersion: sharedChoice!.peerVersion,
     }),
     onSuccess: (workflow, choice) => {
+      mutation.reset();
       setSharedChoice(null);
       if (choice === "ALL") reconcileCrmSalesWorkflow(client, workflow);
       // Splitting changes contact identity and tags, which are not in the workflow response.

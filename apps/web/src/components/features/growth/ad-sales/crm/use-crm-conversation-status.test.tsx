@@ -44,6 +44,8 @@ describe("useCrmConversationStatus", () => {
     await waitFor(() => expect(result.current.sharedChoice?.peerCount).toBe(3));
     act(() => result.current.confirmSharedChoice(choice));
     await waitFor(() => expect(request).toHaveBeenLastCalledWith("a", { manualStatus: "LEADS", sharedChoice: choice, peerVersion: "a,b,c" }));
+    await waitFor(() => expect(result.current.sharedChoice).toBeNull());
+    expect(result.current.isError).toBe(false);
   });
   it("shows the new status before the server answers", async () => {
     let finish!: (value: never) => void;
