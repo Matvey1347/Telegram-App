@@ -87,11 +87,11 @@ export class TelegramCrmDialogBatchWriter {
             photoUrl: true,
           },
         });
-        const existingByTelegramId = new Map(
+        const initialByTelegramId = new Map(
           existingPeers.map((peer) => [peer.telegramUserId, peer]),
         );
         const missing = context.dialogs.filter(
-          (item) => !existingByTelegramId.has(item.peer.telegramUserId),
+          (item) => !initialByTelegramId.has(item.peer.telegramUserId),
         );
         if (missing.length) {
           importedPeers = (
@@ -109,6 +109,28 @@ export class TelegramCrmDialogBatchWriter {
             })
           ).count;
         }
+        if (telegramUserIds.length) {
+          await tx.$queryRaw(
+            Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)}) ORDER BY "id" FOR UPDATE`,
+          );
+        }
+        const lockedPeers = await tx.telegramCrmPeer.findMany({
+          where: {
+            workspaceId: context.workspaceId,
+            telegramUserId: { in: telegramUserIds },
+          },
+          select: {
+            telegramUserId: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+            photoUrl: true,
+            isBot: true,
+          },
+        });
+        const existingByTelegramId = new Map(
+          lockedPeers.map((peer) => [peer.telegramUserId, peer]),
+        );
         const changedPeerDialogs = context.dialogs.flatMap(({ peer }) => {
           const current = existingByTelegramId.get(peer.telegramUserId);
           if (!current) return [];
@@ -128,9 +150,6 @@ export class TelegramCrmDialogBatchWriter {
             : [{ ...peer, photoUrl }];
         });
         if (changedPeerDialogs.length) {
-          await tx.$queryRaw(
-            Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)}) ORDER BY "id" FOR UPDATE`,
-          );
           await tx.$executeRaw(Prisma.sql`
             UPDATE "TelegramCrmPeer" AS peer
             SET
