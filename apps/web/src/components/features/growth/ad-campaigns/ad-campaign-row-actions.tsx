@@ -1,7 +1,7 @@
 "use client";
 
 import { useCampaignText } from "./use-campaign-text";
-import { EyeOff, Pencil, RefreshCw, Trash2, TrendingUp } from "lucide-react";
+import { EyeOff, Pencil, Trash2 } from "lucide-react";
 import {
   CardActionsMenu,
   CardMenuAction,
@@ -13,48 +13,21 @@ export function AdCampaignRowActions({
   onEdit,
   onDelete,
   onToggleExclude,
-  onOpenHistory,
-  onRefreshInviteLinks,
-  refreshingInviteLinks = false,
-  refreshInviteLinksProgress,
 }: {
   campaign: AdCampaign;
   onEdit?: (campaign: AdCampaign) => void;
   onDelete?: (campaign: AdCampaign) => void;
   onToggleExclude?: (campaign: AdCampaign, excluded: boolean) => void;
-  onOpenHistory: () => void;
-  onRefreshInviteLinks?: (campaign: AdCampaign) => void;
-  refreshingInviteLinks?: boolean;
-  refreshInviteLinksProgress?: { current: number; total: number } | null;
 }) {
   const t = useCampaignText();
+  if (!onEdit && !onToggleExclude && !onDelete) return null;
   return (
     <CardActionsMenu label={`Actions for ${campaign.title}`}>
-      {campaign.inviteLinks?.length ? (
-        <CardMenuAction
-          label={t("Open trend")}
-          icon={<TrendingUp size={16} />}
-          onClick={onOpenHistory}
-        />
-      ) : null}
       {onEdit ? (
         <CardMenuAction
           label={t("Edit campaign")}
           icon={<Pencil size={16} />}
           onClick={() => onEdit(campaign)}
-        />
-      ) : null}
-      {onRefreshInviteLinks &&
-      campaign.inviteLinks?.length ? (
-        <CardMenuAction
-          label={
-            refreshingInviteLinks
-              ? `Refreshing invite links ${refreshInviteLinksProgress?.current ?? 0}/${refreshInviteLinksProgress?.total ?? "…"}`
-              : t("Refresh invite-link data")
-          }
-          icon={<RefreshCw size={16} />}
-          disabled={refreshingInviteLinks}
-          onClick={() => onRefreshInviteLinks(campaign)}
         />
       ) : null}
       {onToggleExclude ? (
