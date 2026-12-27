@@ -20,6 +20,7 @@ import { telegramAdSalesApi } from "@/lib/api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { formatDateTime } from "@/lib/date-format";
 import { MemberSelect } from "@/components/features/workspace/member-select";
+import { useUiText } from "@/i18n/ui-text";
 
 
 
@@ -43,6 +44,7 @@ export function CrmContactTasks({
   contact: Pick<CrmContact, "id" | "ownerMemberId">;
   canEdit: boolean;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
@@ -110,14 +112,14 @@ export function CrmContactTasks({
       {canEdit ? (
         <div className="flex justify-end">
           <Button onClick={() => setCreating(true)}>
-            <Plus size={16} /> Add reminder
+            <Plus size={16} />{" "}{tx("Add reminder")}
           </Button>
         </div>
       ) : null}
       <Modal
         open={creating}
         onClose={() => setCreating(false)}
-        title="Add reminder"
+        title={tx("Add reminder")}
         size="sm"
         loading={create.isPending}
         footer={
@@ -133,20 +135,20 @@ export function CrmContactTasks({
                 !isValidTimeInputValue(dueTime)
               }
             >
-              Add reminder
+              {tx("Add reminder")}
             </Button>
           </div>
         }
         allowOverflow
         leadingHeaderAction={
-          <ModalBackButton label="Back to tasks" onClick={() => setCreating(false)} />
+          <ModalBackButton label={tx("Back to tasks")} onClick={() => setCreating(false)} />
         }
       >
         <form id="crm-reminder-form" onSubmit={submit} className="space-y-3">
           <div className="flex items-center gap-2">
             <IconPicker
               compact
-              ariaLabel="Reminder emoji"
+              ariaLabel={tx("Reminder emoji")}
               icon={{ type: "unicode", value: emoji }}
               onChange={() => undefined}
               onEmojiChange={(value) => setEmoji(value ?? "⏰")}
@@ -154,15 +156,15 @@ export function CrmContactTasks({
             <Input
               value={title}
               onChange={(event) => setTitle(event.target.value)}
-              placeholder="Reminder text"
-              aria-label="Reminder text"
+              placeholder={tx("Reminder text")}
+              aria-label={tx("Reminder text")}
               required
               autoFocus
             />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <FormField label="Reminder owner">
+              <FormField label={tx("Reminder owner")}>
                 <MemberSelect
                   value={assignedMemberId}
                   onChange={setAssignedMemberId}
@@ -172,50 +174,50 @@ export function CrmContactTasks({
                 />
               </FormField>
             </div>
-            <FormField label="Date">
+            <FormField label={tx("Date")}>
               <DateInput
                 value={dueDate}
                 onChange={(event) => setDueDate(event.target.value)}
-                aria-label="Task due date"
+                aria-label={tx("Task due date")}
                 required
               />
             </FormField>
-            <FormField label="Time">
+            <FormField label={tx("Time")}>
               <TimeInput
                 value={dueTime}
                 onChange={(event) => setDueTime(event.target.value)}
-                aria-label="Task due time"
+                aria-label={tx("Task due time")}
                 required
               />
             </FormField>
           </div>
           {!assignedMemberId ? (
             <p className="text-xs text-amber-300">
-              Select who should receive this reminder.
+              {tx("Select who should receive this reminder.")}
             </p>
           ) : null}
           {create.error ? (
-            <p className="text-xs text-rose-300">Reminder could not be created.</p>
+            <p className="text-xs text-rose-300">{tx("Reminder could not be created.")}</p>
           ) : null}
         </form>
       </Modal>
       {query.isLoading ? (
-        <p className="py-6 text-sm text-neutral-500">Loading reminders…</p>
+        <p className="py-6 text-sm text-neutral-500">{tx("Loading reminders…")}</p>
       ) : null}
       {query.error ? (
         <div className="py-4">
           <p className="mb-2 text-sm text-rose-300">
-            Reminders could not be loaded.
+            {tx("Reminders could not be loaded.")}
           </p>
           <Button variant="secondary" onClick={() => query.refetch()}>
-            Retry
+            {tx("Retry")}
           </Button>
         </div>
       ) : null}
       {!query.isLoading && !query.error && !query.data?.items.length ? (
         <p className="flex items-center gap-2 rounded-lg border border-dashed border-neutral-800 px-3 py-4 text-sm text-neutral-500">
           <BellRing size={16} className="text-amber-300" />
-          No reminders yet — add one for the next follow-up.
+          {tx("No reminders yet — add one for the next follow-up.")}
         </p>
       ) : null}
       {query.data?.items.length ? (
@@ -236,7 +238,7 @@ export function CrmContactTasks({
                     {task.title}
                   </p>
                   <p className="mt-1 text-xs text-neutral-500">
-                    {task.status} · due {formatDateTime(task.dueAt)}
+                    {task.status}{" "}{tx("· due")}{" "}{formatDateTime(task.dueAt)}
                   </p>
                 </div>
                 {canEdit && open ? (
@@ -245,7 +247,7 @@ export function CrmContactTasks({
                     disabled={complete.isPending}
                     onClick={() => complete.mutate(task.id)}
                   >
-                    Complete
+                    {tx("Complete")}
                   </Button>
                 ) : null}
               </li>
@@ -254,7 +256,7 @@ export function CrmContactTasks({
         </ol>
       ) : null}
       {complete.error ? (
-        <p className="text-sm text-rose-300">Task could not be completed.</p>
+        <p className="text-sm text-rose-300">{tx("Task could not be completed.")}</p>
       ) : null}
     </div>
   );

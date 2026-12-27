@@ -103,12 +103,12 @@ describe("CrmAccountSyncPanel", () => {
     );
     expect(mocks.operationUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: expect.stringContaining("Проверено чатов 2"),
+        message: expect.stringContaining("Chats checked: 2"),
       }),
     );
     expect(mocks.operationSucceed).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: expect.stringContaining("Проверено 2 чатов"),
+        message: expect.stringContaining("Checked 2 chats"),
       }),
     );
   });
@@ -129,9 +129,9 @@ describe("CrmAccountSyncPanel", () => {
     fireEvent.click(sync);
 
     await waitFor(() => expect(mocks.operationSucceed).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining("Проверено 16 чатов. С очередью 3. Обновлено 3."),
+      message: expect.stringContaining("Checked 16 chats. With a queue: 3. Updated: 3."),
     })));
-    expect(await screen.findByRole("status")).toHaveTextContent("Проверено 16 чатов. С очередью 3. Обновлено 3.");
+    expect(await screen.findByRole("status")).toHaveTextContent("Checked 16 chats. With a queue: 3. Updated: 3.");
     expect(mocks.initialSync).toHaveBeenCalledTimes(2);
     expect(mocks.syncTelegramSchedules).toHaveBeenLastCalledWith("account-1", "next-chat");
   });

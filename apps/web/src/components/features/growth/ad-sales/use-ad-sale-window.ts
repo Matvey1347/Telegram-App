@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, type ComponentProps } from "react";
+import { useUiText } from "@/i18n/ui-text";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useModalAction } from "@/hooks/use-modal-action";
@@ -88,6 +89,7 @@ export function useAdSaleProducts(channelIds: string[], enabled: boolean) {
 
 /** Saves the sale of the window and refreshes every list that shows it, on whichever page the window is open. */
 export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (created: CreatedAdSale) => void) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const saleAction = useModalAction();
   const isV2 = useIsV2();
@@ -182,13 +184,13 @@ export function useAdSaleCheckout(seedSlot: AdSaleSeedSlot | null, onCreated?: (
     const result = await saleAction.run(create, {
       successMessage: (created) =>
         created.workflowSummary.failed > 0
-          ? `Ad sale created, ${created.workflowSummary.failed} step(s) failed.`
-          : `${payload.advertiserName || "Ad sale"}: sale created.`,
+          ? tx("Ad sale created, {count} step(s) failed.", { count: created.workflowSummary.failed })
+          : tx("{name}: sale created.", { name: payload.advertiserName || tx("Ad sale") }),
       // The v2 window first asks the server what became of the sale, and then says it.
       errorMessage: isV2 ? "" : undefined,
       rethrow: true,
     });
-    if (result.status !== "success") throw new Error("Could not create the ad sale.");
+    if (result.status !== "success") throw new Error(tx("Could not create the ad sale."));
     return result.value;
   }
 

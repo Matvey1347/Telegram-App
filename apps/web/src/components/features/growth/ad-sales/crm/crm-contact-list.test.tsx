@@ -286,8 +286,8 @@ describe("CrmContactCard", () => {
       />,
     );
 
-    expect(screen.getByText("Внешний")).toBeVisible();
-    expect(screen.getByText("Внутренний")).toBeVisible();
+    expect(screen.getByText("External")).toBeVisible();
+    expect(screen.getByText("Internal")).toBeVisible();
     expect(screen.queryByText("Priority")).not.toBeInTheDocument();
   });
 
