@@ -135,7 +135,6 @@ export class TelegramMtprotoClient {
     signal?: AbortSignal,
     singleRequestAttempt = false,
     handoff?: 'operator-withdrawal',
-    cancelBorrowerOnly = false,
   ) {
     const startedAt = this.now();
     this.logger.log(
@@ -146,7 +145,6 @@ export class TelegramMtprotoClient {
       signal,
       singleRequestAttempt,
       handoff,
-      cancelBorrowerOnly,
     );
     this.logger.log(
       `MTProto client connected in ${this.elapsed(startedAt)}: apiId=${apiId}`,
