@@ -206,7 +206,7 @@ function markSkipped(state) {
 
 // The owner email: digest-html.mjs. Manual spend records still add flags.
 export function renderDigest({ tasks, queue = null, usage = [], state = null, activity, history = [], deploys = null, now = new Date(), logos, publication, mainCommit, snapshotAt }) {
-  if (queue) tasks = tasks.filter((t) => t.status !== "done").map((t) => ({ ...t, title: t.title ?? `Задача #${t.issue ?? t.id}`, project: t.project ?? "nexeloq", stage: t.stage ?? 1, status: ["needs-owner", "manual"].includes(t.status) ? "blocked" : t.status === "backlog" ? "queued" : t.status, depends: t.depends ?? [], body: t.body ?? "", links: t.links ?? "" }));
+  if (queue) tasks = tasks.filter((t) => t.status !== "done").map((t) => ({ ...t, title: t.title ?? `Задача #${t.issue ?? t.id}`, project: t.project ?? "nexeloq", stage: t.stage ?? 1, status: t.status === "needs-owner" ? "blocked" : t.status, depends: t.depends ?? [], body: t.body ?? "", links: t.links ?? "" }));
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
   const cost = costFlags(tasks, state).flags;
   const health = state?.perTask ? summarizeHealth({ tasks, perTask: state.perTask, activity, now, detectStuck: !queue }).lines.map((l) => `Бюджет и застревание: ${l}`) : [];

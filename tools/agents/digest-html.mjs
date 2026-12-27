@@ -28,9 +28,10 @@ export const STATUS_VIEW = {
   in_progress: { label: "В работе", color: C.amber },
   queued: { label: "Ожидают реализации", color: C.gray },
   backlog: { label: "В бэклоге", color: C.gray },
+  manual: { label: "Выполняется вручную", color: C.red },
   blocked: { label: "Заблокированы, нужен ответ владельца", color: C.red },
 };
-const ORDER = ["done", "accepting", "in_progress", "queued", "backlog", "blocked"];
+const ORDER = ["done", "accepting", "in_progress", "queued", "backlog", "blocked", "manual"];
 const STAGE_VIEW = {
   1: { name: "Этап 1", goal: "Починить то, что уже сломано" },
   2: { name: "Этап 2", goal: "Новый функционал" },
@@ -221,7 +222,7 @@ ${rows(items || `<tr><td style="${txt(14, C.muted)};padding-top:8px">Расхо�
 }
 
 // Rule-based suggestions for the digest.
-export function optimizationPlan({ tasks, state, now = new Date() }) {
+export function optimizationPlan({ tasks, state, queue = null, now = new Date() }) {
   const out = [];
   const claude = state?.accounts?.find((a) => a.id === "claude");
   const codex = (state?.accounts ?? []).filter((a) => a.provider === "codex" && !a.blocked);
@@ -241,6 +242,7 @@ export function optimizationPlan({ tasks, state, now = new Date() }) {
   for (const [id, r] of Object.entries(state?.perTask ?? {})) {
     const total = r.claude + r.codex;
     const t = tasks.find((x) => x.id === Number(id));
+    if (queue && !t) continue;
     const issues = [];
     if (t?.estimate && total > t.estimate * 1.5) issues.push(`потрачено ${r1(total)} п.п. при оценке ${t.estimate}`);
     if (total >= 3 && r.review / total > 0.5) issues.push(`${Math.round((r.review / total) * 100)}% ушло на ревью и переделки`);
@@ -289,7 +291,7 @@ export function renderOwnerDigest({ tasks, queue = null, state = null, history =
   const claude = state?.accounts?.find((a) => a.id === "claude");
   const stamp = new Date(snapshotAt ?? now).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
   const subject = `Прогресс: готово ${queue?.completedCount ?? c.done}/${tasks.length + (queue?.completedCount ?? 0)}, в работе ${c.in_progress}, ждёт приёмки ${c.accepting}${claude?.weeklyPct !== undefined ? ` · Claude ${claude.weeklyPct}%` : ""}`;
-  const plan = optimizationPlan({ tasks, state, now });
+  const plan = optimizationPlan({ tasks, state, queue, now });
   // Gmail strips interactive CSS, so the tabs open the same view on the history site.
   const pill = (hash, inner) => `<td style="padding:0 6px 6px 0"><a href="${SITE_URL}#${hash}" style="display:inline-block;padding:7px 12px;border:1px solid ${C.border};border-radius:999px;${txt(13, C.soft)};text-decoration:none;white-space:nowrap">${inner}</a></td>`;
   const tabs = `<table cellspacing="0" cellpadding="0"><tr>${pill("overview", "Обзор")}${pill("tasks", "Задачи")}${pill("spend", "Расходы")}${pill("history", "История")}</tr></table>`;

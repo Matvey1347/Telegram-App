@@ -67,6 +67,16 @@ test("queue digest accepts published tasks and retains the completed count", asy
   assert.doesNotMatch(digest.html, /Completed task/);
 });
 
+test("queue digest distinguishes backlog and manual work and omits advice for absent tasks", async () => {
+  const { renderDigest } = await import("./progress.mjs");
+  const tasks = [{ id: 8, issue: 80, title: "Deferred", status: "backlog" }, { id: 9, issue: 90, title: "Manual", status: "manual" }];
+  const state = { accounts: [], perTask: { 999: { usd: 1, claude: 10, codex: 0, review: 9, models: {} } } };
+  const { html } = renderDigest({ tasks, queue: { available: true, completedCount: 0 }, state });
+  assert.match(html, /в бэклоге/);
+  assert.match(html, /выполняется вручную/);
+  assert.doesNotMatch(html, /#999/);
+});
+
 test("queue refresh signature ignores read time but detects dependency changes", async () => {
   const { siteSignature } = await import("./progress.mjs");
   const a = { ...structuredClone(snapshot), queue: { available: true, readAt: "2026-12-26T10:00:00Z", completedCount: 0 } };
@@ -230,6 +240,7 @@ test("queue tabs show only their open tasks in dispatch order and explain depend
   assert.match(view, /Ждёт ответа владельца/);
   assert.match(view, /Ждёт другую задачу/);
   assert.match(view, /#142[^<]*закрыта/);
+  assert.doesNotMatch(view, /ждёт #142/);
   assert.match(view, /#188[^<]*нет в снимке/);
   assert.match(view, /Данные очереди на/);
   assert.doesNotMatch(view, /Nexeloq|Groshly/);
