@@ -25,6 +25,64 @@ describe('the public page of an invite', () => {
   beforeEach(() => request.mockReset());
   afterAll(() => request.mockRestore());
 
+  it('uses the account preview for a private invite when the public page has no channel data', async () => {
+    request.mockResolvedValueOnce(page(general));
+    const preview = {
+      read: jest.fn().mockResolvedValue({
+        title: 'Books',
+        photoUrl: 'data:image/webp;base64,abc',
+        subscribers: 42,
+      }),
+    };
+    const Service = TelegramInvitePageService as unknown as new (
+      adapter: typeof preview,
+    ) => TelegramInvitePageService;
+    await expect(new Service(preview).read(hash)).resolves.toEqual({
+      title: 'Books',
+      photoUrl: 'data:image/webp;base64,abc',
+      subscribers: 42,
+    });
+  });
+
+  it('still tries the account preview when the public page is unavailable', async () => {
+    request.mockRejectedValueOnce(new Error('offline'));
+    const preview = {
+      read: jest
+        .fn()
+        .mockResolvedValue({ title: 'Books', photoUrl: null, subscribers: 42 }),
+    };
+    const Service = TelegramInvitePageService as unknown as new (
+      adapter: typeof preview,
+    ) => TelegramInvitePageService;
+    await expect(new Service(preview).read(hash)).resolves.toMatchObject({
+      title: 'Books',
+      subscribers: 42,
+    });
+  });
+
+  it('does not share a private invite preview between workspaces', async () => {
+    request.mockResolvedValue(page(general));
+    const preview = {
+      read: jest
+        .fn()
+        .mockImplementation((_lead: string, workspace: string) =>
+          Promise.resolve(
+            workspace === 'allowed'
+              ? { title: 'Books', photoUrl: null, subscribers: 42 }
+              : null,
+          ),
+        ),
+    };
+    const Service = TelegramInvitePageService as unknown as new (
+      adapter: typeof preview,
+    ) => { read(lead: string, workspace: string): Promise<unknown> };
+    const service = new Service(preview);
+    await expect(service.read(hash, 'allowed')).resolves.toMatchObject({
+      title: 'Books',
+    });
+    await expect(service.read(hash, 'other')).resolves.toBeNull();
+  });
+
   it('tries again after a temporary failure', async () => {
     request.mockRejectedValueOnce(new Error('temporary failure'));
     request.mockResolvedValueOnce(page(html('Books', '')));

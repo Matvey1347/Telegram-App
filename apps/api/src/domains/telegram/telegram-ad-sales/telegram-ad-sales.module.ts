@@ -44,6 +44,12 @@ import { TelegramAdSalesDraftsController } from './telegram-ad-sales-drafts.cont
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
 import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
+import { TelegramInvitePreviewService } from '@api/telegram/shared/invites/telegram-invite-preview.service';
+import { TelegramCrmAccountSessionService } from '../telegram-crm/telegram-crm-account-session.service';
+import {
+  telegramInvitePreviewAccount,
+  telegramInvitePreviewWorkspaces,
+} from '../../../config/telegram-invite-preview-config';
 import { TelegramAdvertiserChannelChoiceService } from './telegram-advertiser-channel-choice.service';
 import {
   TelegramAdvertiserChannelsController,
@@ -109,6 +115,22 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramAdvertiserChannelChoiceService,
     TelegramAdvertiserChannelsService,
     TelegramInvitePageService,
+    {
+      provide: TelegramInvitePreviewService,
+      inject: [TelegramCrmAccountSessionService],
+      useFactory: (accounts: TelegramCrmAccountSessionService) => {
+        const accountId = telegramInvitePreviewAccount();
+        const workspaces = telegramInvitePreviewWorkspaces();
+        return new TelegramInvitePreviewService(async (workspaceId) => {
+          if (!accountId || !workspaceId || !workspaces.has(workspaceId))
+            return null;
+          const account = await accounts.find(accountId);
+          if (!account || !account.isActive || account.status !== 'connected')
+            return null;
+          return accounts.credentials(account);
+        });
+      },
+    },
   ],
   exports: [
     TelegramAdSalesService,

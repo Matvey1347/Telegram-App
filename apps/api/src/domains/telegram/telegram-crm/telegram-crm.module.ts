@@ -234,6 +234,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmRuntimeLeaseService,
   ],
   exports: [
+    TelegramCrmAccountSessionService,
     TelegramAdvertiserPhotoService,
     TelegramLeadRetentionService,
     TelegramCrmAiDraftRetentionService,

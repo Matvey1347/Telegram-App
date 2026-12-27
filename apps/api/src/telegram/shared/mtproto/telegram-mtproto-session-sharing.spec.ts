@@ -58,6 +58,38 @@ const config = (session: string) => ({
 });
 
 describe('MTProto factory shared physical connection', () => {
+  it('lets an operator withdraw through a separate session while an invite preview is pending', async () => {
+    const previewPhysical = fakeClient();
+    const withdrawalPhysical = fakeClient();
+    const previewReply = deferred<unknown>();
+    previewPhysical.invoke.mockReturnValue(previewReply.promise);
+    withdrawalPhysical.invoke.mockResolvedValue('deleted');
+    jest
+      .mocked(TelegramClient)
+      .mockImplementationOnce(() => previewPhysical as never)
+      .mockImplementationOnce(() => withdrawalPhysical as never);
+    const preview = await createTelegramMtprotoSession(
+      config('preview-only-key'),
+    );
+    const pending = preview.invoke(
+      new Api.messages.CheckChatInvite({ hash: 'synthetic' }),
+    );
+    const withdrawal = await createTelegramMtprotoSession(
+      config('working-key'),
+      AbortSignal.timeout(1000),
+      true,
+      'operator-withdrawal',
+    );
+    try {
+      await expect(withdrawal.invoke({} as never)).resolves.toBe('deleted');
+      expect(previewPhysical.destroy).not.toHaveBeenCalled();
+    } finally {
+      previewReply.resolve({});
+      await pending;
+      await closeTelegramMtprotoSession(preview);
+      await closeTelegramMtprotoSession(withdrawal);
+    }
+  });
   it('does not occupy or cool down the invite read slot when media stalls', async () => {
     jest.useFakeTimers();
     try {
