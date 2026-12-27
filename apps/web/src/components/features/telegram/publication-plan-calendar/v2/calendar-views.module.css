@@ -1,5 +1,5 @@
 .week,.date,.grid,.channel { --gray:var(--color-neutral-500); --accent:var(--color-blue-500); }
-.week [data-kind=AD],.grid [data-kind=AD],.places [data-kind=AD] { --tone:var(--color-blue-500); }
+.week [data-kind=AD],.grid [data-kind=AD],.places [data-kind=AD] { --tone:var(--color-emerald-500); }
 .week [data-kind=VP],.grid [data-kind=VP],.places [data-kind=VP] { --tone:var(--color-violet-500); }
 .week [data-kind=CONTENT],.grid [data-kind=CONTENT],.places [data-kind=CONTENT] { --tone:var(--color-sky-500); }
 .scroller { overflow-x:auto; margin-bottom:16px; border:1px solid var(--nx-line); border-radius:14px; }
@@ -9,14 +9,22 @@
 .head { display:flex; gap:4px; flex-wrap:wrap; width:100%; align-items:center; justify-content:space-between; min-height:44px; padding:4px; font-size:14px; }
 .head span,.more { font-size:12px; color:var(--color-neutral-500); }
 .head .postHint { flex-basis:100%; color:var(--color-amber-300); text-align:left; }
-.date { display:flex; flex-direction:column; gap:4px; min-width:0; }
+/* Every day shares the week's rows, so a VP bar lies across its days and nothing slides under it. */
+.date { display:grid; grid-row:1/-1; grid-template:subgrid/minmax(0,1fr); min-width:0; }
+.rest { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.event[data-days] { position:relative; z-index:1; margin-bottom:4px; }
 .date[data-old=true] { color:var(--gray); }
 .date[data-current=true] .head b { padding:4px 6px; background:var(--color-blue-950); border-radius:8px; color:var(--color-blue-300); }
 .more { min-height:44px; width:100%; text-align:left; }
 .event { width:100%; min-width:0; padding:5px 7px; font-size:12px; line-height:1.35; text-align:left; font-variant-numeric:tabular-nums;
-  border-radius:8px; border:1px solid color-mix(in srgb,var(--tone) 45%,var(--surface)); background:color-mix(in srgb,var(--tone) 9%,var(--surface)); }
+  border-radius:8px; border:1px solid color-mix(in srgb,var(--tone) 65%,var(--surface)); background:color-mix(in srgb,var(--tone) 9%,var(--surface)); }
+.event[data-due=true] { border-style:dashed; border-color:var(--color-amber-500); }
 .event[data-alert=true] { border-color:var(--color-rose-500); }
-.event[data-past=true] { background:var(--surface); }
+.event[data-past=true][data-kind=CONTENT] { background:var(--surface); }
+.event[data-kind=VP],.event[data-kind=AD] {
+  --fill:38%; background:color-mix(in srgb,var(--tone) var(--fill),var(--surface)); color:var(--nx-ink);
+}
+.event[data-kind][data-past=true] { --fill:24%; }
 .places button:disabled { opacity:.64; cursor:default; }
 @media(pointer:coarse) { .event { min-height:44px; } }
 /* A channel is a circle; only the small tiles of a group stay square. */
