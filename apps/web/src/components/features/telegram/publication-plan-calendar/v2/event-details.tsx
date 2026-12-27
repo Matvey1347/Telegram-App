@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "@/components/navigation/link";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { chosenFormat, duration, formatCheck } from "@/components/features/operations/dashboard/v2/day-calendar-model";
@@ -23,6 +23,7 @@ export function EventDetails({ group, p, close, edit }: {
   group: Event[]; p: ViewProps; close: () => void; edit: (e:Event)=>void;
 }) {
   const { ru, today } = p;
+  const [showChannels, setShowChannels] = useState(false);
   const zone = useWorkspaceTimezone();
   const first = group[0], { adSaleId, kind } = first;
   const day = calendarDateKey(first.scheduledAt,zone);
@@ -81,7 +82,9 @@ export function EventDetails({ group, p, close, edit }: {
         <Link className="nx-btn" data-variant="secondary" href={postHref(first)}>{ru?"Открыть пост":"Open post"}</Link>}
     </div>}
     {!own && <dl className={s.facts}>{facts.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
-    {kind!=="VP" && group.length>1 && <>
+    {network && kind!=="VP" && group.length>1 && <button type="button" className={s.link} onClick={()=>setShowChannels(!showChannels)}>
+      {showChannels ? (ru?"Скрыть каналы":"Hide channels") : (ru?"Показать каналы":"Show channels")}</button>}
+    {kind!=="VP" && group.length>1 && (!network || showChannels) && <>
       {!own && <h3 className="mt-3 font-[640]">{ru?"Каждый канал отдельно":"Channel by channel"}</h3>}
       {group.map(e=>{
         const text = <span className={s.text}><b>{own ? e.title||title : nameOf(e)}</b>

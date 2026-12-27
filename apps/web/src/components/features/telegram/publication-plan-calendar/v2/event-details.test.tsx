@@ -48,6 +48,9 @@ it("shows the client photo and matching network name in the details", () => {
   expect(screen.getByText("Заливы")).toBeVisible();
   expect(container.querySelector('img[src="/network.jpg"]')).toBeInTheDocument();
   expect(screen.queryByText("One, Two")).toBeNull();
+  expect(screen.queryByText("Каждый канал отдельно")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Показать каналы"}));
+  expect(screen.getByRole("button",{name:"Перенести, One"})).toBeVisible();
 });
 
 it("names the format of every channel when one deal runs in different formats", () => {
