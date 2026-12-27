@@ -61,7 +61,7 @@ export type TelegramAdvertiserChannel = {
 /** The client's price per lead, `null` and `null` when none is set. */
 export type TelegramClientLeadPrice = { leadUnitPrice: string | null; leadCurrency: string | null };
 
-/** What Telegram's public page of a client's channel says right now; no account of ours looks there. */
+/** What Telegram currently shows about a client's channel. */
 export type TelegramAdvertiserChannelPage = {
   channelId: string;
   photoUrl: string | null;
