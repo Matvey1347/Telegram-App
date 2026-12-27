@@ -25,7 +25,6 @@ import type {
 import {
   assertPostNotSold,
   linkPostToAd,
-  PostAlreadySoldException,
 } from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
@@ -264,12 +263,7 @@ export class TelegramAdSalesBotCommandExecutorService {
             managedPost.id,
           );
       } catch (error) {
-        if (error instanceof PostAlreadySoldException)
-          await this.existingPlacements.release(
-            workspaceId,
-            placementId,
-            commandId,
-          );
+        await this.existingPlacements.release(workspaceId, placementId, commandId);
         throw error;
       }
     }

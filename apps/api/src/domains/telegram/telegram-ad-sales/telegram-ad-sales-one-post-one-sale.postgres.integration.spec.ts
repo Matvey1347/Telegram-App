@@ -1371,6 +1371,14 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       });
     });
 
+    it('releases the claim when a post cannot be linked while publishing', async () => {
+      const { w, item, commit, assertAvailable } = await existing();
+      const free = await w.sold();
+      assertAvailable.mockImplementationOnce(() => db.telegramManagedPost.update({ where: { id: item.post.id }, data: { status: 'PUBLISHING' } }));
+      await expect(commit({ existingPlacementId: free.id }, true)).rejects.toThrow(ConflictException);
+      expect((await w.stored(free)).attachmentIdempotencyKey).toBeNull();
+    });
+
     it('lets another command take the ad after a lost post', async () => {
       const { w, item, commit, assertAvailable } = await existing();
       const [next, free] = [await w.sold(), await w.sold()];

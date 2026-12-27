@@ -766,7 +766,7 @@ export class TelegramAdSalesCheckoutService {
     if (channelIds.length) this.responseCache.clearByPrefix(
       `telegram-ad-sales:availability:${workspaceId}:`,
     );
-    if (postIds.length) {
+    if (postIds.length || managedPostId) {
       notifyScheduledTaskDueWorkChanged('telegram_ad_sales.due_deletions');
       notifyScheduledTaskDueWorkChanged('telegram.managed_posts.reconcile_due');
     }
