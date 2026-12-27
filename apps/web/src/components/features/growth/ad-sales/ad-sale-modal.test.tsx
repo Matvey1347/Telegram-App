@@ -1,7 +1,8 @@
 import type { ComponentProps } from "react";
 import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { renderWithI18n as render } from "@/test/render-with-i18n";
+import { renderWithI18n as render, TestI18nProvider } from "@/test/render-with-i18n";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramAdSalesApi } from "@/lib/api";
@@ -17,6 +18,7 @@ vi.mock("@/providers/toast-provider", () => ({
 function renderModal(
   overrides: Partial<ComponentProps<typeof AdSaleModal>> = {},
   hosted = false,
+  wrapper = TestI18nProvider,
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -110,7 +112,7 @@ function renderModal(
       {hosted ? <BackgroundModalProvider><BackgroundModalMount id="test-sale" open onClose={props.onClose}><AdSaleModal {...props} {...next} /></BackgroundModalMount></BackgroundModalProvider> : <AdSaleModal {...props} {...next} />}
     </QueryClientProvider>
   );
-  const result = render(view());
+  const result = render(view(), { wrapper });
   return { ...result, updateProps: (next: Partial<ComponentProps<typeof AdSaleModal>>) => result.rerender(view(next)) };
 }
 
@@ -591,6 +593,20 @@ describe("AdSaleModal", () => {
         fallback: "USD",
       }),
     ).toBe("UAH");
+  });
+
+  it("stores the same client and post names whatever the interface language is", async () => {
+    const onSubmit = vi.fn().mockResolvedValue({});
+    renderModal({ onSubmit }, false, ({ children }) => <I18nProvider initialLocale="ru">{children}</I18nProvider>);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Показать размещения" }));
+    await screen.findByText(/1\/24 · 125грн/);
+    const create = screen.getByRole("button", { name: "Создать продажу" });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+
+    // The deal card recognizes a sale without a client by this exact name.
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ advertiserId: null, advertiserName: "Direct sale" })));
   });
 
   it("submits the selected sale origin", async () => {
