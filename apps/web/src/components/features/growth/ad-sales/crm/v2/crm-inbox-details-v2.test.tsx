@@ -120,13 +120,16 @@ describe("chat side panel in the new design", () => {
     expect(screen.queryAllByRole("button", { name: /^Изменить/ })).toHaveLength(buttons);
   });
 
-  it("offers to create a client in the chosen language when the chat has none", async () => {
-    vi.spyOn(telegramCrmApi, "promoteInboxPeer").mockRejectedValue(new Error("no"));
+  it("shows an empty client card without creating a client on opening", async () => {
+    const promote = vi.spyOn(telegramCrmApi, "promoteInboxPeer");
     mount({ chat: { ...conversation, contactId: null } });
-    expect(screen.queryByRole("region", { name: "Статус" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Создать клиента" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось создать клиента");
+    expect(await row("Статус")).toBeInTheDocument();
+    expect(await row("Теги")).toBeInTheDocument();
+    expect(await row("Каналы")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Создать клиента" })).toBeNull();
     expect(telegramCrmApi.getContact).not.toHaveBeenCalled();
+    expect(promote).not.toHaveBeenCalled();
+    expect(telegramAdSalesApi.listAdvertiserChannels).not.toHaveBeenCalled();
   });
 
   it("speaks English in an English interface", async () => {

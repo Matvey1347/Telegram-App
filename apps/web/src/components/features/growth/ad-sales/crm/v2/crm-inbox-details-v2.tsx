@@ -4,7 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { deriveCrmBoardStatus, type CrmContactDetail, type CrmConversationListItem, type CrmInboxConversationItem } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { Button, Modal } from "@/components/ui/primitives";
+import { Modal } from "@/components/ui/primitives";
 import { StepAvatar } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
@@ -18,7 +18,6 @@ import { CrmInboxPurchases } from "../crm-inbox-purchases";
 import { CrmSharedStatusDialog } from "../crm-shared-status-dialog";
 import { useCrmSalesCopy } from "../crm-sales-copy";
 import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "../crm-tag-presentation";
-import { useCreateCrmClient } from "../use-create-crm-client";
 import { useCrmConversationStatus } from "../use-crm-conversation-status";
 import { statusColumn, useCrmStatusColumns } from "../use-crm-status-columns";
 
@@ -42,7 +41,6 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
     enabled: Boolean(contactId),
     staleTime: 60_000,
   });
-  const create = useCreateCrmClient(conversation);
   const canEdit = canManage || Boolean(canEditOwn && currentMemberId && contact.data?.ownerMemberId === currentMemberId);
   const username = peer.username?.replace(/^@/, "");
   const name = contact.data?.displayName || item?.contact?.displayName || [peer.firstName, peer.lastName].filter(Boolean).join(" ") || username || "Telegram";
@@ -52,10 +50,10 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
       <div className="font-semibold">{name}</div>
       {username && <a className="text-blue-300 hover:underline" href={`https://t.me/${encodeURIComponent(username)}`} target="_blank" rel="noreferrer">@{username}</a>}
     </div>
-    {!contactId ? <div className="space-y-3">
-      <p className="text-xs text-neutral-400">{t("crmDetails.noClient")}</p>
-      {canManage && <Button disabled={create.isPending} onClick={() => create.mutate()}>{t("crmDetails.createClient")}</Button>}
-      {create.isError && <p role="alert" className="text-xs text-rose-300">{t("crmDetails.createFailed")}</p>}
+    {!contactId ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
+      <Row label={t("crmDetails.status")} value={t("crmClients.status.UNCLASSIFIED")} />
+      <Row label={t("crmDetails.tags")} value={t("crmDetails.noTags")} />
+      <Row label={t("crmDetails.channels")} value={t("crmDetails.noChannels")} />
     </div> : <>
       {contact.isError && <Failure text={t("crmDetails.loadFailed")} onRetry={() => void contact.refetch()} />}
       {contact.data ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
