@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import ru from "./ui-text/ru";
 
 /** Owner: «в CRM есть моменты без переводов». Every CRM and chat text goes through a dictionary. */
-const roots = ["components/features/growth/ad-sales", "components/chat"].map((dir) => path.join(__dirname, "..", dir));
+const roots = ["components/features/growth/ad-sales", "components/features/growth/ad-campaigns", "components/chat"].map((dir) => path.join(__dirname, "..", dir));
+// Advertising screens still without a dictionary. Translate a file, then drop it from here; never add one.
+const notTranslatedYet = /ad-campaigns\/(mutual-promotion\/|cross-promotion-|own-promotion-|promo-|promotion-|use-promotion-|use-cross-promotion-|ads-workspace|ads-section-|campaign-(form|invite-links|creative|multi-value)-)/;
 const visibleAttribute = /^(aria-label|title|placeholder|alt|label|subtitle|description|text|emptyText|errorText|message|confirmLabel|cancelLabel|submitLabel|retryLabel|helperText|hint|loadingLabel|actionLabel|buttonLabel|heading|ariaLabel|tip|fieldLabel|allSelectedLabel|editLabel|textPlaceholder|content|channelTitle|value)$/;
 const labelProperty = /^(label|compactLabel|title|description|detail|text|message|emptyText)$/;
 const english = /[A-Za-z]{2,}/;
@@ -21,6 +23,7 @@ function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const file = path.join(dir, entry.name);
     if (entry.isDirectory()) return sources(file);
+    if (notTranslatedYet.test(file) && !file.endsWith("ads-workspace-hypotheses.tsx")) return [];
     return /\.tsx?$/.test(entry.name) && !/\.(test|spec)\.|test-support|-copy\.ts$/.test(entry.name) ? [file] : [];
   });
 }
@@ -99,7 +102,7 @@ function scan() {
   return { bare, untranslated, translatedIds };
 }
 
-describe("CRM and chat texts", () => {
+describe("CRM, chat and advertising texts", () => {
   const found = scan();
   it("has no bare English or Russian string in the markup", () => expect(found.bare).toEqual([]));
   it("has a Russian entry for every translated sentence and label", () => expect(found.untranslated).toEqual([]));

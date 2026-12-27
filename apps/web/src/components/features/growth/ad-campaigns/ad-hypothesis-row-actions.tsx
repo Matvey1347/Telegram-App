@@ -6,6 +6,7 @@ import {
   CardMenuAction,
 } from "@/components/ui/card-actions-menu";
 import type { AdHypothesis } from "@/lib/api";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AdHypothesisRowActions({
   hypothesis,
@@ -21,21 +22,22 @@ export function AdHypothesisRowActions({
   ) => void;
   onDelete: (hypothesis: AdHypothesis) => void;
 }) {
+  const tx = useUiText();
   if (hypothesis.isSystem) return null;
   return (
-    <CardActionsMenu label={`Actions for ${hypothesis.name}`}>
+    <CardActionsMenu label={tx("Actions for {name}", { name: hypothesis.name })}>
       {
         <>
           <CardMenuAction
-            label="Edit hypothesis"
+            label={tx("Edit hypothesis")}
             icon={<Pencil size={16} />}
             onClick={() => onEdit(hypothesis)}
           />
           <CardMenuAction
             label={
               hypothesis.allCampaignsExcludedFromAnalytics
-                ? "Include campaigns in analytics"
-                : "Exclude campaigns from analytics"
+                ? tx("Include campaigns in analytics")
+                : tx("Exclude campaigns from analytics")
             }
             icon={<EyeOff size={16} />}
             onClick={() =>
@@ -46,7 +48,7 @@ export function AdHypothesisRowActions({
             }
           />
           <CardMenuAction
-            label="Delete hypothesis"
+            label={tx("Delete hypothesis")}
             icon={<Trash2 size={16} />}
             danger
             onClick={() => onDelete(hypothesis)}
