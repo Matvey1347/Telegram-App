@@ -30,6 +30,7 @@ import { AdSalePlacementLifecyclePreview } from "./ad-sale-placement-lifecycle-p
 import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
 import { isUnpaidLeadsDeal } from "./pay-leads-model";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
+import { useUiText } from "@/i18n/ui-text";
 
 const panelClass = "rounded-[18px] border border-neutral-800 bg-[#111111]";
 
@@ -98,6 +99,7 @@ export function SalesTab(props: {
   onCreateSale?: () => void;
   embedded?: boolean;
 }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const leadsLabel = i18n?.t("adSale.leads") ?? "Leads";
   const [menuSaleId, setMenuSaleId] = useState<string | null>(null);
@@ -129,22 +131,22 @@ export function SalesTab(props: {
       {!props.embedded ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-lg font-semibold text-white">All deals</h2>
+            <h2 className="text-lg font-semibold text-white">{tx("All deals")}</h2>
             <p className="text-sm text-neutral-500">
-              Complete sales history, independent of the slot calendar period.
+              {tx("Complete sales history, independent of the slot calendar period.")}
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             {props.onPayLeads ? (
               <Button type="button" onClick={props.onPayLeads}>
-                {i18n?.t("adSale.payLeads") ?? "Leads paid"}
+                {i18n?.t("adSale.payLeads") ?? tx("Leads paid")}
               </Button>
             ) : null}
             <Input
               value={props.search}
               onChange={(event) => props.onSearchChange(event.target.value)}
-              placeholder="Search client"
-              aria-label="Search deals"
+              placeholder={tx("Search client")}
+              aria-label={tx("Search deals")}
               className="w-full sm:w-72"
             />
           </div>
@@ -157,19 +159,19 @@ export function SalesTab(props: {
           rows={props.sales.length || props.pageSize}
         />
       ) : null}
-      {props.error ? <ErrorState text="Could not load ad sales." /> : null}
+      {props.error ? <ErrorState text={tx("Could not load ad sales.")} /> : null}
       {!props.loading && !props.error ? (
         <div className={`${panelClass} overflow-hidden`}>
           <Table tableClassName="min-w-[900px] w-full text-left text-sm">
               <thead className="border-b border-neutral-800 bg-neutral-950/60 text-xs uppercase text-neutral-500">
                 <tr>
-                  <th className="px-4 py-3">Client</th>
-                  <th className="px-4 py-3">Sale details</th>
-                  <th className="px-4 py-3">Placement</th>
-                  <th className="w-48 px-4 py-3 text-right">Received</th>
+                  <th className="px-4 py-3">{tx("Client")}</th>
+                  <th className="px-4 py-3">{tx("Sale details")}</th>
+                  <th className="px-4 py-3">{tx("Placement")}</th>
+                  <th className="w-48 px-4 py-3 text-right">{tx("Received")}</th>
                   {!props.embedded ? (
                     <th className="w-12 px-2 py-3">
-                      <span className="sr-only">Actions</span>
+                      <span className="sr-only">{tx("Actions")}</span>
                     </th>
                   ) : null}
                 </tr>
@@ -220,12 +222,11 @@ export function SalesTab(props: {
                               {adSaleClientLabel(sale)}
                             </p>
                             {sale.externalChannelOwner && (
-                              <p className="mt-1 text-xs text-neutral-400">External channels · {sale.externalChannelOwner}</p>
+                              <p className="mt-1 text-xs text-neutral-400">{tx("External channels ·")}{" "}{sale.externalChannelOwner}</p>
                             )}
                             {publicationEnabled ? (
                               <p className="mt-1 text-xs text-neutral-500">
-                                {linkedPosts}/{sale.placements.length} posts
-                                linked
+                                {linkedPosts}/{sale.placements.length}{" "}{tx("posts linked")}
                               </p>
                             ) : null}
                           </div>
@@ -247,7 +248,7 @@ export function SalesTab(props: {
                             </div>
                           ) : (
                             <span className="text-xs text-neutral-500">
-                              Unassigned
+                              {tx("Unassigned")}
                             </span>
                           )}
                         </div>
@@ -265,11 +266,11 @@ export function SalesTab(props: {
                       <td className="px-4 py-3 text-right">
                         {isUnpaidLeadsDeal(sale) && !(Number(sale.totalPaidAmount || 0) > 0) ? (
                           <span className="text-sm font-semibold text-amber-300">
-                            {i18n?.t("adSale.notPaid") ?? "Not paid"}
+                            {i18n?.t("adSale.notPaid") ?? tx("Not paid")}
                           </span>
                         ) : sale.financeSkipped ? (
                           <span className="text-sm font-semibold text-emerald-300">
-                            {sale.dealKind === "LEADS" ? "—" : "Free"}
+                            {sale.dealKind === "LEADS" ? "—" : tx("Free")}
                           </span>
                         ) : sale.displayReceived ? (
                           sale.displayReceived.map((money) => (
@@ -287,7 +288,7 @@ export function SalesTab(props: {
                         )}
                         {isUnpaidLeadsDeal(sale) && Number(sale.totalPaidAmount || 0) > 0 ? (
                           <p data-testid="leads-outstanding" className="mt-1 text-xs font-semibold text-amber-300">
-                            {i18n?.t("adSale.notPaid") ?? "Not paid"}{" "}
+                            {i18n?.t("adSale.notPaid") ?? tx("Not paid")}{" "}
                             <NativeMoney
                               amount={sale.outstandingAmount}
                               currency={sale.settlementCurrency}
@@ -303,7 +304,7 @@ export function SalesTab(props: {
                                 : "text-amber-400"
                             }`}
                           >
-                            {paymentLabel(sale)}
+                            {tx(paymentLabel(sale))}
                           </p>
                         ) : null}
                         <AdSalePostMetrics
@@ -318,7 +319,7 @@ export function SalesTab(props: {
                         >
                           <button
                             type="button"
-                            aria-label={`Actions for ${adSaleClientLabel(sale)}`}
+                            aria-label={tx("Actions for {name}", { name: adSaleClientLabel(sale) })}
                             className="rounded-md p-2 text-neutral-400 hover:bg-neutral-800 hover:text-white"
                             onClick={() =>
                               setMenuSaleId((current) =>
@@ -343,7 +344,7 @@ export function SalesTab(props: {
                                   props.onOpenSale(sale.id);
                                 }}
                               >
-                                <Pencil size={16} /> Edit deal
+                                <Pencil size={16} />{" "}{tx("Edit deal")}
                               </button>
                               <button
                                 type="button"
@@ -355,7 +356,7 @@ export function SalesTab(props: {
                                   botConfirmation.mutate(sale.id);
                                 }}
                               >
-                                <Bot size={16} /> Send confirmation to bot
+                                <Bot size={16} />{" "}{tx("Send confirmation to bot")}
                               </button>
                               <button
                                 type="button"
@@ -366,7 +367,7 @@ export function SalesTab(props: {
                                   setDeleteSale(sale);
                                 }}
                               >
-                                <Trash2 size={16} /> Delete deal
+                                <Trash2 size={16} />{" "}{tx("Delete deal")}
                               </button>
                             </div>
                           ) : null}
@@ -379,7 +380,7 @@ export function SalesTab(props: {
           </Table>
           {!props.sales.length ? (
             <div className="p-5">
-              <EmptyState text="No deals found." />
+              <EmptyState text={tx("No deals found.")} />
             </div>
           ) : null}
         </div>
@@ -402,7 +403,7 @@ export function SalesTab(props: {
         open={Boolean(deleteSale)}
         onClose={() => setDeleteSale(null)}
         entityName={deleteSale ? adSaleClientLabel(deleteSale) : "deal"}
-        description="The deal, its placements, finance transactions, and linked posts will be deleted from the system. Published posts will also be deleted from Telegram."
+        description={tx("The deal, its placements, finance transactions, and linked posts will be deleted from the system. Published posts will also be deleted from Telegram.")}
         onConfirm={async () => {
           if (!deleteSale) return;
           await props.onDeleteSale(deleteSale);

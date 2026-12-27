@@ -20,6 +20,7 @@ import { isUnpaidLeadsDeal } from "../pay-leads-model";
 import { PaymentStatus } from "./payment-status";
 import { activePlacements, groupDeals, hasRunningSpan, placementStateText, shownPlacement, type DealGroup } from "./sales-list-model";
 import { channelName } from "@/lib/channel-name";
+import { useUiText } from "@/i18n/ui-text";
 
 /** The deal's sum, as the prototype shows it; what has arrived is on the deal card. */
 function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
@@ -33,6 +34,7 @@ function Amount({ sale }: { sale: TelegramAdSaleListItem }) {
 function DealFacts({ sale, group, channelTitles, now, ru }: {
   sale: TelegramAdSaleListItem; group: DealGroup; channelTitles: Map<string, string>; now: number; ru: boolean;
 }) {
+  const tx = useUiText();
   const active = activePlacements(sale);
   const first = shownPlacement(sale, group, now);
   const at = (options: Intl.DateTimeFormatOptions) => first
@@ -40,7 +42,7 @@ function DealFacts({ sale, group, channelTitles, now, ru }: {
   const time = at({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const date = at({ day: "numeric", month: "short" });
   const missing = active.filter((placement) => !hasLinkedPlacementPost(placement)).length;
-  const names = [...new Set(active.map((placement) => channelTitles.get(placement.telegramChannelId) ?? (ru ? "Неизвестный канал" : "Unknown channel")))];
+  const names = [...new Set(active.map((placement) => channelTitles.get(placement.telegramChannelId) ?? (ru ? "Неизвестный канал" : tx("Unknown channel"))))];
   const facts = [
     group === "today" ? time : [date, group === "upcoming" ? time : ""].filter(Boolean).join(" "),
     missing ? (active.length > 1 ? `${missing} ${ru ? "без поста" : "without a post"}` : ru ? "нет поста" : "no post") : "",
@@ -53,6 +55,7 @@ function DealFacts({ sale, group, channelTitles, now, ru }: {
 }
 
 export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const [deleteSale, setDeleteSale] = useState<TelegramAdSaleListItem | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -75,7 +78,7 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
       {!props.embedded && <div className="flex flex-wrap items-center justify-end gap-2">
         <Input value={props.search} onChange={(event) => props.onSearchChange(event.target.value)}
           placeholder={ru ? "Поиск по имени клиента" : "Search client"} aria-label={ru ? "Поиск сделок" : "Search deals"} className="min-w-0 flex-1" />
-        {props.onPayLeads && <Button variant="secondary" onClick={props.onPayLeads}>{i18n?.t("adSale.payLeads") ?? "Leads paid"}</Button>}
+        {props.onPayLeads && <Button variant="secondary" onClick={props.onPayLeads}>{i18n?.t("adSale.payLeads") ?? tx("Leads paid")}</Button>}
       </div>}
       {props.loading && <TableLoadingState columns={3} rows={props.sales.length || props.pageSize} />}
       {props.error ? <ErrorState text={ru ? "Не удалось загрузить сделки." : "Could not load ad sales."} /> : null}
