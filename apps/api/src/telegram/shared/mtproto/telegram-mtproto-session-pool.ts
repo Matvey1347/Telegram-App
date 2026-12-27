@@ -29,7 +29,8 @@ type Borrower<T> = {
   entry: PoolEntry<T>;
   closed: boolean;
   signal?: AbortSignal;
-  cancelBorrowerOnly: boolean;
+  cancelBorrowerOnly: boolean | 'borrower';
+  pendingCalls: Set<() => void>;
   invalidationHandlers: Set<InvalidationHandler>;
   removeAbort: () => void;
 };
@@ -159,7 +160,7 @@ export class TelegramMtprotoSessionPool<T extends object> {
     identity: string,
     open: (signal: AbortSignal) => Promise<T>,
     signal?: AbortSignal,
-    cancelBorrowerOnly = false,
+    cancelBorrowerOnly: boolean | 'borrower' = false,
   ): Promise<T> {
     signal?.throwIfAborted();
     const entryKey = key ?? Symbol('unpersisted Telegram session');
@@ -217,6 +218,7 @@ export class TelegramMtprotoSessionPool<T extends object> {
       closed: false,
       signal,
       cancelBorrowerOnly,
+      pendingCalls: new Set(),
       invalidationHandlers: new Set(),
       removeAbort: () => undefined,
     };
@@ -241,8 +243,10 @@ export class TelegramMtprotoSessionPool<T extends object> {
             ) {
               borrowedEntry.pendingCalls += 1;
               const finish = () => {
+                if (!borrower.pendingCalls.delete(finish)) return;
                 borrowedEntry.pendingCalls -= 1;
               };
+              borrower.pendingCalls.add(finish);
               void result.then(finish, finish);
             }
             return result;
@@ -297,6 +301,8 @@ export class TelegramMtprotoSessionPool<T extends object> {
         ).catch(() => undefined);
       borrower.closed = true;
       borrower.removeAbort();
+      if (borrower.cancelBorrowerOnly === true && borrower.signal?.aborted)
+        for (const finish of borrower.pendingCalls) finish();
       for (const handler of borrower.invalidationHandlers) {
         borrower.entry.invalidationHandlers.delete(handler);
         borrower.entry.handoffParticipants.delete(handler);

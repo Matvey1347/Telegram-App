@@ -1,5 +1,6 @@
 import {
   TelegramMtprotoSessionPool,
+  TelegramOperatorSessionHandoff,
   TelegramSessionCloseError,
 } from './telegram-mtproto-session-pool';
 
@@ -23,6 +24,7 @@ function harness() {
       return this.handlers;
     },
     send: jest.fn().mockResolvedValue('sent'),
+    readAsync: jest.fn(),
     destroy: jest.fn().mockResolvedValue(undefined),
   };
   const open = jest.fn().mockResolvedValue(physical);
@@ -37,6 +39,39 @@ function harness() {
 }
 
 describe('shared physical Telegram session pool', () => {
+  it('allows operator handoff after a cancelled background read stalls', async () => {
+    const h = harness();
+    const crm = await h.pool.acquire('session', 'identity', h.open);
+    h.pool.subscribeInvalidation(crm, jest.fn(), () => true);
+    const controller = new AbortController();
+    const read = await h.pool.acquire('session', 'identity', h.open, controller.signal, true);
+    h.physical.readAsync.mockReturnValue(new Promise(() => undefined));
+    void read.readAsync();
+    controller.abort();
+    await h.pool.yieldIdleCrmSession(
+      'session', 'identity', new TelegramOperatorSessionHandoff(Promise.resolve()),
+      new AbortController().signal,
+    );
+    expect(h.close).toHaveBeenCalledTimes(1);
+  });
+  it('keeps an aborted CRM write fenced until it actually settles', async () => {
+    const h = harness();
+    const crm = await h.pool.acquire('session', 'identity', h.open);
+    h.pool.subscribeInvalidation(crm, jest.fn(), () => true);
+    const controller = new AbortController();
+    const writer = await h.pool.acquire('session', 'identity', h.open, controller.signal, 'borrower');
+    const pending = deferred<string>();
+    h.physical.send.mockReturnValue(pending.promise);
+    const send = writer.send();
+    controller.abort();
+    const reason = new TelegramOperatorSessionHandoff(Promise.resolve());
+    const signal = new AbortController().signal;
+    await expect(h.pool.yieldIdleCrmSession('session', 'identity', reason, signal))
+      .rejects.toThrow('in use');
+    pending.resolve('sent');
+    await send;
+    await h.pool.yieldIdleCrmSession('session', 'identity', reason, signal);
+  });
   it('cancelling a background read leaves a concurrent publication connected', async () => {
     const h = harness();
     const publication = await h.pool.acquire('session', 'identity', h.open);

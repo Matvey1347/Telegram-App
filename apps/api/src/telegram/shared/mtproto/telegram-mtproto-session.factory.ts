@@ -194,7 +194,8 @@ export async function createTelegramMtprotoSession(
     digest(`${credentials.apiId}:${credentials.apiHash}`),
     (connectSignal) => openPhysical(credentials, connectSignal),
     signal,
-    cancelBorrowerOnly ||
-      (signal !== undefined && telegramReadSignals.has(signal)),
+    cancelBorrowerOnly
+      ? 'borrower'
+      : signal !== undefined && telegramReadSignals.has(signal),
   );
 }
