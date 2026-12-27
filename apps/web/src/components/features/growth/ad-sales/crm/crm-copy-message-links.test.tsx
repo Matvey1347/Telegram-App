@@ -62,3 +62,16 @@ it("copies a plain URL when Telegram supplies an empty entity list", async () =>
   expect(writeText).toHaveBeenCalledWith("https://example.com");
   vi.unstubAllGlobals();
 });
+
+it.each([
+  ['See "https://example.com/invite"', "https://example.com/invite"],
+  ["See **https://example.com/#section**", "https://example.com/#section"],
+])("copies the exact URL from formatted text: %s", (text, address) => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const model = toChatMessage({ id: "m", conversationId: "c", direction: "OUTBOUND", origin: "MANUAL", text, deliveryState: "SENT", sentAt: "2026-01-01T00:00:00Z" } as never);
+  render(<>{model.content}</>);
+  fireEvent.click(screen.getByRole("link"));
+  expect(writeText).toHaveBeenCalledWith(address);
+  vi.unstubAllGlobals();
+});
