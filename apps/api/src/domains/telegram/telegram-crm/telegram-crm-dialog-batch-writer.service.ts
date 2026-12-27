@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma, TelegramCrmReadState } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import type {
   TelegramCrmMtprotoCheckpoint,
   TelegramCrmMtprotoDialog,
@@ -48,12 +49,29 @@ export class TelegramCrmDialogBatchWriter {
               (item) => !blocked.has(item.peer.telegramUserId),
             ),
           };
+        // Folder reconciliation takes this lock before conversation rows.
+        // Match that order when the import will update folder or mute data.
+        if (
+          context.folders !== undefined ||
+          context.dialogs.some(
+            (dialog) =>
+              Array.isArray(dialog.folderMembershipIds ?? dialog.folderIds) ||
+              dialog.muteUntil !== undefined,
+          )
+        ) {
+          await acquirePostgresTransactionLock(
+            tx,
+            `crm-folders:${context.workspaceId}:${context.accountId}`,
+          );
+        }
         let importedPeers = 0;
         const telegramUserIds = [
           ...new Set(context.dialogs.map((item) => item.peer.telegramUserId)),
         ];
         if (telegramUserIds.length) {
-          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmConversation" WHERE "workspaceId" = ${context.workspaceId} AND "telegramCrmPeerId" IN (SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)})) ORDER BY "id" FOR UPDATE`);
+          await tx.$queryRaw(
+            Prisma.sql`SELECT "id" FROM "TelegramCrmConversation" WHERE "workspaceId" = ${context.workspaceId} AND "telegramCrmPeerId" IN (SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)})) ORDER BY "id" FOR UPDATE`,
+          );
         }
         const existingPeers = await tx.telegramCrmPeer.findMany({
           where: {
@@ -107,7 +125,9 @@ export class TelegramCrmDialogBatchWriter {
             : [{ ...peer, photoUrl }];
         });
         if (changedPeerDialogs.length) {
-          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)}) ORDER BY "id" FOR UPDATE`);
+          await tx.$queryRaw(
+            Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)}) ORDER BY "id" FOR UPDATE`,
+          );
           await tx.$executeRaw(Prisma.sql`
             UPDATE "TelegramCrmPeer" AS peer
             SET
@@ -144,9 +164,14 @@ export class TelegramCrmDialogBatchWriter {
           select: { id: true, telegramUserId: true, contactId: true },
         });
         if (peers.length) {
-          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(peers.map((peer) => peer.id))}) ORDER BY "id" FOR UPDATE`);
+          await tx.$queryRaw(
+            Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(peers.map((peer) => peer.id))}) ORDER BY "id" FOR UPDATE`,
+          );
           peers = await tx.telegramCrmPeer.findMany({
-            where: { workspaceId: context.workspaceId, telegramUserId: { in: telegramUserIds } },
+            where: {
+              workspaceId: context.workspaceId,
+              telegramUserId: { in: telegramUserIds },
+            },
             select: { id: true, telegramUserId: true, contactId: true },
           });
         }
@@ -221,11 +246,17 @@ export class TelegramCrmDialogBatchWriter {
                 })
               : [];
           if (matchingContacts.length) {
-            await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramAdvertiser" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(matchingContacts.map((contact) => contact.id))}) ORDER BY "id" FOR UPDATE`);
+            await tx.$queryRaw(
+              Prisma.sql`SELECT "id" FROM "TelegramAdvertiser" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(matchingContacts.map((contact) => contact.id))}) ORDER BY "id" FOR UPDATE`,
+            );
           }
           const eligibleContacts = matchingContacts.length
             ? await tx.telegramAdvertiser.findMany({
-                where: { workspaceId: context.workspaceId, id: { in: matchingContacts.map((contact) => contact.id) }, crmPeers: { none: {} } },
+                where: {
+                  workspaceId: context.workspaceId,
+                  id: { in: matchingContacts.map((contact) => contact.id) },
+                  crmPeers: { none: {} },
+                },
                 select: { id: true, telegramUsername: true, phone: true },
               })
             : [];

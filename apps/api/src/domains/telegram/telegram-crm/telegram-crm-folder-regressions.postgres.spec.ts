@@ -7,6 +7,7 @@ import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writ
 import { TelegramCrmInboxCommandService } from './telegram-crm-inbox-command.service';
 import { reconcileLeadsFolderStatus } from './telegram-crm-folder-leads-sync';
 import * as folderLeads from './telegram-crm-folder-leads-sync';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 jest.setTimeout(30000);
 const database =
   process.env.CRM_FOLDER_TEST_DATABASE_URL ??
@@ -175,8 +176,7 @@ const db = database
       db as never,
       { require: async () => ({ workspaceId: w, memberId: null }) } as never,
       { emit: jest.fn() } as never,
-    )
-      .promote(u, x.peer.id, { stage: 'NEW' } as never);
+    ).promote(u, x.peer.id, { stage: 'NEW' } as never);
     await reconcileLeadsFolderStatus(db as never, scope, [x.c.id], false);
     await show('D after', x.c.id);
   });
@@ -230,6 +230,48 @@ const db = database
       reconcileLeadsFolderStatus(db as never, scope, [x.c.id], false),
     ]);
     expect(out.map((o) => o.status)).toEqual(['fulfilled', 'fulfilled']);
+  });
+  it('folder reconciliation and dialog import do not deadlock', async () => {
+    const contact = await db.telegramAdvertiser.create({
+      data: { workspaceId: w, displayName: 'folder lock' },
+    });
+    const x = await mk('folder-lock-inversion', {}, contact.id, true);
+    let ready!: () => void;
+    let proceed!: () => void;
+    const hasFolderLock = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const continueReconcile = new Promise<void>((resolve) => {
+      proceed = resolve;
+    });
+    const reconcile = db.$transaction(
+      async (tx) => {
+        await acquirePostgresTransactionLock(tx, `crm-folders:${w}:${a}`);
+        ready();
+        await continueReconcile;
+        await tx.$queryRaw`SELECT id FROM "TelegramCrmConversation" WHERE id = ${x.c.id} FOR UPDATE`;
+      },
+      { timeout: 15000 },
+    );
+    await hasFolderLock;
+    const importing = imp('folder-lock-inversion', [1]);
+    let blocked = false;
+    try {
+      for (let attempt = 0; attempt < 150 && !blocked; attempt++) {
+        const [row] = await db.$queryRaw<Array<{ blocked: boolean }>>`
+          SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0) AS blocked`;
+        blocked = row.blocked;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    } finally {
+      proceed();
+    }
+    const results = await Promise.allSettled([reconcile, importing]);
+    expect(blocked).toBe(true);
+    expect(results.map((result) => result.status)).toEqual([
+      'fulfilled',
+      'fulfilled',
+    ]);
   });
   it('E reconcile failure after committed import', async () => {
     const contact = await db.telegramAdvertiser.create({
