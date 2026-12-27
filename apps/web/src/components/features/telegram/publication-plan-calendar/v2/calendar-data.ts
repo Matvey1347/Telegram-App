@@ -135,7 +135,12 @@ export function combineCalendar(
       const { id, channelId, at, title, kind, status } = post;
       const match = kind === "VP" ? byPost.get(channelId+":"+id) ?? bySlot.get(minute(channelId,at)) : events.get(id);
       if (match) match.status = status;
-      else events.set(id, { id, channelId, title, kind, status, scheduledAt: at, time: time(at), slotId: null });
+      else {
+        const promotion = kind === "VP" ? post.promotion : null;
+        const planId = promotion && !promotion.id.startsWith("folder:") && promotion.id.includes(":") ? promotion.id.split(":")[0] : undefined;
+        events.set(id, { id, channelId, title, kind, status, scheduledAt: at, time: time(at), slotId: null,
+          crossPromotionPlanId:planId, avatarUrl:promotion?.partner?.photoUrl });
+      }
     }
   }
   for (const event of [...events.values()].sort((a,b) => a.scheduledAt.localeCompare(b.scheduledAt))) {

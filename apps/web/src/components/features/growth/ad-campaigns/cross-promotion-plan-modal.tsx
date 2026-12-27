@@ -16,7 +16,6 @@ import type {
   CrossPromotionPlanKind,
   TelegramChannelNetworkOption,
   TelegramAdProduct,
-  TelegramSystemBotPostDraft,
 } from "@telegram-system/shared";
 import {
   apiErrorMessage,
@@ -38,7 +37,7 @@ import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { FORMATS_LOADING_FALLBACK, savePartialProblem, summarizeSaveReport } from "./cross-promotion-save-report";
-import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
+import { hasInlineButtons, postFingerprint, promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type { StepProblem } from "@/components/ui/v2/step-window";
@@ -52,20 +51,6 @@ import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invali
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
 const searchAdvertisers = (query: string) =>
   telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 });
-
-const postFingerprint = (post: TelegramSystemBotPostDraft | undefined) =>
-  JSON.stringify({
-    title: post?.title ?? "",
-    text: post?.text ?? "",
-    plainText: post?.plainText ?? "",
-    formattedHtml: post?.formattedHtml ?? "",
-    imageUrls: post?.imageUrls ?? [],
-    mediaItems: post?.mediaItems ?? [],
-    buttonRows: post?.buttonRows ?? [],
-  });
-
-const hasInlineButtons = (post: TelegramSystemBotPostDraft | undefined) =>
-  Boolean(post?.buttonRows?.some((row) => row.length));
 
 export function CrossPromotionPlanModal({
   open,
@@ -174,7 +159,7 @@ export function CrossPromotionPlanModal({
     draftValue,
     drafts,
   } = state;
-  const wizard = v2 && (!initial || canSaveCrossPromotionDraft(initial, mode));
+  const wizard = v2 && (!initial || mode === "edit" || canSaveCrossPromotionDraft(initial, mode));
   const wizardForm = promotionForm(state, kind);
   const [botFlowTarget, setBotFlowTarget] = useState("post");
   const [showValidationErrors, setShowValidationErrors] = useState(false);
@@ -395,7 +380,7 @@ export function CrossPromotionPlanModal({
     replaceAndPublishNow = false,
     publicationId?: string,
     channelId?: string,
-  ): Promise<StepProblem | undefined> => {
+  ): Promise<StepProblem | false | undefined> => {
     const fail = (message: string) => { setError(message); return { message }; };
     const uniqueLinks = kind === "OWN_CHANNELS" && targets.some((target) =>
       publisherIds.some((id) => Boolean(target.publisherInviteLinks?.[id])));
@@ -420,13 +405,11 @@ export function CrossPromotionPlanModal({
       outboundMode !== (initial?.publicationPost.partnerPostSource ?? "PROMO")
     );
     if (unifiedEdit && !scheduleChanged && !changedIds.length && !outgoingChanged) {
-      await updateDetails();
-      return;
+      return updateDetails();
     }
     if (unifiedEdit && !scheduleChanged && requiresRepublish && initial.status === "ACTIVE") {
-      if (changedIds.length === 1) setConfirmPublishNow(changedIds[0]);
-      else setError("Update posts requiring replacement one at a time.");
-      return;
+      if (changedIds.length === 1) { setConfirmPublishNow(changedIds[0]); return false; }
+      return fail("Update posts requiring replacement one at a time.");
     }
     const invalidFields = invalidCrossPromotionFields({
       form: draftValue,
@@ -614,8 +597,8 @@ export function CrossPromotionPlanModal({
     }
     return problem;
   };
-  const updateDetails = async () => {
-    if (!onUpdateDetails || submittingScheduleRef.current) return;
+  const updateDetails = async (): Promise<StepProblem | undefined> => {
+    if (!onUpdateDetails || submittingScheduleRef.current) return { message: "Could not update details." };
     submittingScheduleRef.current = true;
     setSubmittingSchedule(true);
     try {
@@ -623,8 +606,9 @@ export function CrossPromotionPlanModal({
       const trackingChanged = kind === "DIRECT_MUTUAL" &&
         JSON.stringify(targets) !== JSON.stringify(initial?.targets ?? []);
       if (trackingChanged && !promoReady && targets.length) {
-        setError("Choose the promoted channel, promo and tracking invite link.");
-        return;
+        const message = "Choose the promoted channel, promo and tracking invite link.";
+        setError(message);
+        return { message };
       }
       const advertiserId =
         kind === "DIRECT_MUTUAL" && partnerContact.trim()
@@ -645,9 +629,9 @@ export function CrossPromotionPlanModal({
       });
       drafts.clearCurrentDraft();
     } catch (cause) {
-      setError(
-        cause instanceof Error ? failureText(cause) : "Could not update details.",
-      );
+      const message = cause instanceof Error ? failureText(cause) : "Could not update details.";
+      setError(message);
+      return { message };
     } finally {
       submittingScheduleRef.current = false;
       setSubmittingSchedule(false);
@@ -676,10 +660,11 @@ export function CrossPromotionPlanModal({
   };
   if (wizard) {
     if (!open || background?.visible === false) return null;
-    return (
+    return (<>
       <PromotionWizard
         form={wizardForm}
         plan={initial}
+        lockedDraft={Boolean(initial && initial.status === "DRAFT" && !canSaveCrossPromotionDraft(initial, mode))}
         drafts={drafts}
         meaningful={state.meaningful}
         timezone={timezone}
@@ -705,7 +690,12 @@ export function CrossPromotionPlanModal({
           return submit();
         }}
       />
-    );
+      <CrossPromotionPublishConfirmation open={Boolean(confirmPublishNow)} isDraft={initial?.status === "DRAFT"} saving={saving}
+        onClose={() => setConfirmPublishNow(null)} onConfirm={() => {
+          setConfirmPublishNow(null);
+          void submit(true,confirmPublishNow === "all" ? undefined : (confirmPublishNow ?? undefined));
+        }}/>
+    </>);
   }
   return (
     <>

@@ -4,6 +4,7 @@ import { useMemo, useState, type ComponentProps, type Dispatch, type SetStateAct
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   CreateCrossPromotionPlanPayload,
+  UpdateCrossPromotionPlanDetails,
   CrossPromotionPlan,
   CrossPromotionSaveReport,
   TelegramPublicationPlanCalendarEvent,
@@ -13,6 +14,9 @@ import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad
 import { useCrossPromotionPublishNowJob,
   useCrossPromotionUpdatePublicationsJob, useCrossPromotionRescheduleJob } from "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job";
 import { CrossPromotionPlanModal } from "@/components/features/growth/ad-campaigns/cross-promotion-plan-modal";
+import { publicationEditDetails } from "@/components/features/growth/ad-campaigns/cross-promotion-edit-changes";
+import { Button, Modal } from "@/components/ui/v2/primitives";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { summarizeSaveReport } from "@/components/features/growth/ad-campaigns/cross-promotion-save-report";
 import {
   accountsApi,
@@ -63,6 +67,7 @@ export function PublicationCalendarEventEditor({
   displayCurrency?: string;
 }) {
   const queryClient = useQueryClient();
+  const ru = useOptionalI18n()?.locale === "ru";
   const isAd = event?.kind === "AD";
   const isVp = event?.kind === "VP";
   const [postEditorPlacement, setPostEditorPlacement] =
@@ -154,6 +159,13 @@ export function PublicationCalendarEventEditor({
   const publishNowJob = useCrossPromotionPublishNowJob();
   const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
   const [planEditorVersion, setPlanEditorVersion] = useState(0);
+  const updateDetailsMutation = useMutation({
+    mutationFn: (details: UpdateCrossPromotionPlanDetails) => {
+      if (!plan) throw new Error("Direct exchange is no longer available.");
+      return crossPromotionPlansApi.updateDetails(plan.id, details);
+    },
+    onSuccess: refreshPlan,
+  });
   const savePlanMutation = useMutation<
     unknown,
     Error,
@@ -253,6 +265,10 @@ export function PublicationCalendarEventEditor({
       refreshCalendar(),
     ]);
   };
+  if (isVp && !plan) return <Modal open title={ru?"ВП":"VP"} onClose={onClose} loading={plansQuery.isLoading} allowCloseWhileLoading>
+    {!plansQuery.isLoading && <><p role="alert">{ru?"Не удалось загрузить ВП. Попробуйте ещё раз.":"Could not load the promotion. Try again."}</p>
+      <Button onClick={()=>void plansQuery.refetch()}>{ru?"Повторить":"Retry"}</Button></>}
+  </Modal>;
   if (isVp)
     return (
       <StableCalendarCrossPromotionModal
@@ -271,9 +287,19 @@ export function PublicationCalendarEventEditor({
           publishPlanMutation.isPending ||
           updatePublicationMutation.isPending ||
           replacePublicationMutation.isPending ||
+          updateDetailsMutation.isPending ||
           saveDraftMutation.isPending
         }
         onClose={onClose}
+        onUpdateDetails={(details)=>updateDetailsMutation.mutateAsync(details)}
+        onApplyPublicationEdits={async (ids,payload)=>{
+          if (!plan) throw new Error("Direct exchange is no longer available.");
+          try {
+            await crossPromotionPlansApi.updateDetails(plan.id,publicationEditDetails(plan,payload));
+            if (ids.length) await updatePublicationsJob(plan.id,ids,payload);
+            onClose();
+          } finally { await refreshPlan(); }
+        }}
         onSubmit={(payload) => savePlanMutation.mutateAsync(payload)}
         onReplaceAndPublishNow={(payload) =>
           publishPlanMutation.mutateAsync(payload)
