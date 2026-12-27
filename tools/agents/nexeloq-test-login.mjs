@@ -5,13 +5,14 @@
 // Credentials come from .env.users inside this process; only our own fixed
 // messages are printed, never API bodies, tokens, cookies or the login.
 import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   LoginError,
+  ROOTS,
   TRUSTED as GROSHLY,
+  loadChromium,
   parseTestEnv,
   publicMessage,
   saveStorage,
@@ -28,11 +29,6 @@ export const STORAGE_FILE = join(
   ".config/nexeloq-agents/nexeloq-test-storage.json",
 );
 const MIN_LEFT_MS = 6 * 60 * 60_000;
-const MAIN_CHECKOUT = join(homedir(), "Documents/Telegram-App");
-const ROOTS = [
-  join(dirname(fileURLToPath(import.meta.url)), "..", ".."),
-  MAIN_CHECKOUT,
-];
 const bad = (msg) => new LoginError(msg);
 
 /** Saved state if its session cookie lives long enough for a scenario, else null. */
@@ -107,20 +103,6 @@ export async function enterWorkspace(page) {
   await page.waitForTimeout(1500); // a rejected session redirects to /login here
   if (new URL(page.url()).pathname.endsWith("/login"))
     throw bad("The app asks to log in again");
-}
-
-/** Verifier worktrees have no node_modules: fall back to the main checkout. */
-async function loadChromium() {
-  for (const root of ROOTS) {
-    try {
-      const file = createRequire(join(root, "package.json")).resolve("playwright-core");
-      const mod = await import(pathToFileURL(file).href);
-      return mod.chromium ?? mod.default.chromium;
-    } catch {
-      /* try the next checkout */
-    }
-  }
-  throw bad("playwright-core not found: run pnpm install in the main checkout");
 }
 
 function readEnv() {
