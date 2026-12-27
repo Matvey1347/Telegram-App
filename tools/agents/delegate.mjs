@@ -79,9 +79,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
       ...list.filter((c) => c.family !== prefer),
     ];
   if (pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct)) {
-    const fallback = critical || tier === "critical" || tier === "review" || kind === "review";
-    list = fallback ? [...list.filter(c => c.family === "codex"), ...list.filter(c => c.family === "claude")]
-      : list.filter(c => c.family !== "claude");
+    list = [...list.filter(c => c.family === "codex"), ...list.filter(c => c.family === "claude")];
   }
   const age = now.getTime() - Date.parse(reading?.observedAt);
   const today = now.toISOString().slice(0, 10);
@@ -101,7 +99,6 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
 
 export function plannedCandidates(opts) {
   if (!opts.plan) return routeCandidates(opts);
-  if (opts.pace && (opts.pace.usedPct > opts.pace.targetPct || opts.pace.usedPct > opts.pace.allowedPct + opts.pace.slackPct)) return [];
   return [CLAUDE("claude-haiku-5-5", "medium")];
 }
 
@@ -231,7 +228,7 @@ export const WORKFLOW = `Порядок работы (обязателен):
    и напиши в отчёте «видно на http://localhost:3310». Не жди ответа владельца: CI, ревью и мердж идут параллельно.
    Конфликт: влей свежий origin/main в ветку и повтори. Если команда пишет, что стек идёт не из превью, это не блокер.
 4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.
-5. Ревью: один запуск delegate.mjs run --tier review --author <твой провайдер>, не больше 2 раундов на PR.
+5. Ревью: один запуск delegate.mjs run --tier review --author <твой провайдер>, не больше 2 раундов на PR; при недоступности Codex Claude проверяет свои изменения.
    После второго раунда: CI зелёный и нет жёстких нарушений -> мерж; иначе status: blocked в файле задачи с причиной.`;
 const REVIEW_GRAPH = `Ревью по скиллу code-review (.claude/skills/code-review, Codex: .codex/skills/code-review), две оси отдельно:
 Standards = docs/agents/CODING_STANDARDS.md (жёсткие нарушения отдельно от суждений), Spec = файл задачи tasks/<номер>-*.md.
@@ -564,10 +561,6 @@ async function main() {
   if (rejected) {
     console.log(JSON.stringify(rejected, null, 2));
     process.exit(1);
-  }
-  if (paceBlocked && !opts.critical && opts.tier !== "critical" && opts.tier !== "review" && opts.kind !== "review") {
-    console.error("Claude закрыт по недельному темпу; Codex недоступен.");
-    process.exit(76);
   }
   console.error(
     "Every provider is out of usage. Run `delegate.mjs status` for when they come back.",

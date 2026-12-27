@@ -139,9 +139,10 @@ export function currentWeeklyReading(readings, now = new Date()) {
     .reduce((max, reading) => (!max || reading.weeklyPct > max.weeklyPct ? reading : max), null);
 }
 
-export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {} }) {
-  return family === "claude" ? policy.minFreeWeeklyPct ?? 0 : (instance && instance === config.temporaryCodexPlus?.proInstance) ? 10
-    : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
+export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {}, plan }) {
+  if (family === "claude") return policy.minFreeWeeklyPct ?? 0;
+  const minimum = isProPlan(plan) || (instance && instance === config.temporaryCodexPlus?.proInstance) ? 15 : DEFAULT_MIN_FREE_WEEKLY_PCT;
+  return Math.max(minimum, policy.minFreeWeeklyPct ?? 0);
 }
 
 // Returns why an instance must not get new work, or null when it may.
@@ -168,13 +169,17 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
     if (!accountId || !knownPro || direct?.denied || (config.codexQuotaBindings?.[instance] && (!direct || direct.error)))
       return `${name}: аккаунт не используется по правилу владельца`;
   }
-  if (!reading) return null;
-  const minFree = effectiveWeeklyReserve({ family, instance, policy, config });
+  const plan = usage.codexQuotaReads?.[instance]?.plan ?? reading?.plan;
+  // An unidentified plan may be Pro, so it must not bypass its reserve.
+  const pro = family === "codex" && (plan !== "plus" || instance === route?.proInstance);
+  const minFree = effectiveWeeklyReserve({ family, instance, policy, config, plan: pro ? "pro" : plan });
   // The stored hold was resolved when the accounts were collected; re-check it at this moment.
-  const held = family === "codex" && "weeklyHold" in reading
+  const held = family === "codex" && reading && "weeklyHold" in reading
     ? reading.weeklyHold : family === "codex" ? currentWeeklyReading([reading], now) : null;
   const weekly = family === "codex" ? (held && quotaWindowCurrent(held, "weekly", now) ? held : null)
     : quotaWindowFresh(reading, "weekly", now) ? reading : null;
+  if (pro && !weekly) return `${name}: нет свежих данных недельной квоты`;
+  if (!reading) return null;
   // Codex runs in parallel and keeps spending: stop one point before the reserve.
   if (weekly && weekly.weeklyPct >= 100 - minFree - (family === "codex" ? 1 : 0)) return `${name}: неделя ${weekly.weeklyPct}%, резерв ${minFree}%`;
   if (/fable/i.test(model) && quotaWindowFresh(reading, "fableWeekly", now)) {

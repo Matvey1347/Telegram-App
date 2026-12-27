@@ -155,7 +155,7 @@ function stopReason({ instances, accountId, reading, config, misses, now }) {
     return null;
   }
   // The owner's own account: a week-only reserve, and a failed read stops nothing.
-  const reserve = effectiveWeeklyReserve({ family: "codex", instance: instances[0], policy: config.accounts?.[accountId], config });
+  const reserve = effectiveWeeklyReserve({ family: "codex", instance: instances[0], policy: config.accounts?.[accountId], config, plan: reading?.plan });
   return !reading?.error && reading?.weeklyPct >= 100 - reserve - 1 ? "weekly reserve is near" : null;
 }
 
