@@ -8,7 +8,7 @@ import { telegramChannelNetworksApi } from "@/lib/api";
 import { ToastProvider } from "@/providers/toast-provider";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
 
-const planList = vi.hoisted(() => ({ load: vi.fn() }));
+const planList = vi.hoisted(() => ({ load: vi.fn(), get: vi.fn() }));
 
 vi.mock(
   "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog",
@@ -25,6 +25,7 @@ vi.mock(
   () => ({
     CrossPromotionPlanModal: ({
       initial,
+      kind,
       onSubmit,
       onReplaceAndPublishNow,
       onUpdatePublicationInTelegram,
@@ -32,6 +33,7 @@ vi.mock(
       onApplyPublicationEdits,
     }: {
       initial: { id: string } | null;
+      kind: string;
       onSubmit: (payload: unknown) => Promise<unknown>;
       onReplaceAndPublishNow: (payload: unknown) => Promise<unknown>;
       onUpdatePublicationInTelegram: (id: string, payload: unknown) => Promise<unknown>;
@@ -40,6 +42,7 @@ vi.mock(
     }) => (
       <div>
         VP editor: {initial?.id ?? "loading"}
+        <span>Kind: {kind}</span>
         <button onClick={()=>void onUpdateDetails?.({title:"Changed"})}>Update details</button>
         <button onClick={()=>void onApplyPublicationEdits?.(["pub-1"], {title:"Changed",kind:"DIRECT_MUTUAL",publicationPost:{iconId:null},targets:[],advertiserId:null,partnerTelegramUsername:null})}>Apply post edits</button>
         <button
@@ -100,9 +103,11 @@ vi.mock(
   }),
 );
 vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
-  crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind] },
+  crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind], combined: ["plans", "combined"], detail: (id: string) => ["plans", "detail", id] },
   crossPromotionPlansApi: {
     list: planList.load,
+    listAll: () => planList.load(),
+    get: planList.get,
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
     updateDetails,
@@ -113,7 +118,8 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
 const onClose = vi.fn();
 
 beforeEach(() => {
-  planList.load.mockReset().mockResolvedValue([{ id: "vp-1", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null},targets:[] }]);
+  planList.load.mockReset().mockResolvedValue([]);
+  planList.get.mockReset().mockResolvedValue({ id: "vp-1", kind: "DIRECT_MUTUAL", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null},targets:[] });
 });
 
 function renderEditor(event: TelegramPublicationPlanCalendarEvent) {
@@ -173,8 +179,60 @@ describe("PublicationCalendarEventEditor", () => {
     crossPromotionPlanId: "vp-1",
   } as TelegramPublicationPlanCalendarEvent;
 
+  it("opens an own-channels promotion from the calendar with its original kind and saves details", async () => {
+    planList.get.mockResolvedValue({ id: "vp-1", kind: "OWN_CHANNELS", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null}, targets:[] });
+    updateDetails.mockReset().mockResolvedValue({});
+    rescheduleJob.mockReset();
+    renderEditor(vpEvent);
+    expect(await screen.findByText("VP editor: vp-1")).toBeVisible();
+    expect(screen.getByText("Kind: OWN_CHANNELS")).toBeVisible();
+    expect(planList.get).toHaveBeenCalledWith("vp-1");
+    expect(planList.load).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", {name:"Update details"}));
+    await waitFor(()=>expect(updateDetails).toHaveBeenCalledWith("vp-1",{title:"Changed"}));
+    expect(rescheduleJob).not.toHaveBeenCalled();
+  });
+
+  it("waits for the fresh plan when reopening instead of showing the cached version", async () => {
+    let resolve!: (value: unknown) => void;
+    const pending = new Promise((done) => { resolve = done; });
+    planList.get.mockResolvedValueOnce({id:"vp-1",kind:"DIRECT_MUTUAL"}).mockReturnValueOnce(pending);
+    const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
+    const view = (event: TelegramPublicationPlanCalendarEvent | null) => <QueryClientProvider client={client}>
+      <ToastProvider><PublicationCalendarEventEditor event={event} onClose={onClose}/></ToastProvider>
+    </QueryClientProvider>;
+    const rendered=render(view(vpEvent));
+    expect(await screen.findByText("Kind: DIRECT_MUTUAL")).toBeVisible();
+    rendered.rerender(view(null));
+    rendered.rerender(view(vpEvent));
+    expect(screen.queryByText(/VP editor:/)).toBeNull();
+    resolve({id:"vp-1",kind:"OWN_CHANNELS"});
+    expect(await screen.findByText("Kind: OWN_CHANNELS")).toBeVisible();
+  });
+
+  it("shows an error when a cached plan was deleted before reopening", async () => {
+    planList.get.mockResolvedValueOnce({id:"vp-1",kind:"DIRECT_MUTUAL"}).mockRejectedValueOnce(new Error("not found"));
+    const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
+    const view = (event: TelegramPublicationPlanCalendarEvent | null) => <QueryClientProvider client={client}>
+      <ToastProvider><PublicationCalendarEventEditor event={event} onClose={onClose}/></ToastProvider>
+    </QueryClientProvider>;
+    const rendered=render(view(vpEvent));
+    expect(await screen.findByText("Kind: DIRECT_MUTUAL")).toBeVisible();
+    rendered.rerender(view(null));
+    rendered.rerender(view(vpEvent));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the promotion");
+    expect(screen.queryByText(/VP editor:/)).toBeNull();
+  });
+
+  it("does not create a promotion when its selected ID is no longer available", async () => {
+    planList.get.mockResolvedValue(null);
+    renderEditor(vpEvent);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the promotion");
+    expect(screen.queryByText(/VP editor:/)).toBeNull();
+  });
+
   it("does not offer a new promotion when loading the selected VP fails", async () => {
-    planList.load.mockReset().mockRejectedValue(new Error("unavailable"));
+    planList.get.mockReset().mockRejectedValue(new Error("unavailable"));
     renderEditor(vpEvent);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the promotion");
     expect(screen.queryByText(/VP editor:/)).toBeNull();

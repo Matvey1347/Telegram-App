@@ -160,7 +160,7 @@ export class TelegramAdvertiserChannelsService {
         const leads = links.flatMap((link) => pageLeadOf(link.url) ?? []);
         // An old link may have stopped working: the next one leads to the same channel.
         for (const lead of leads.slice(0, 3)) {
-          const page = await this.invitePages.read(lead);
+          const page = await this.invitePages.read(lead, client.workspaceId);
           if (page)
             return [
               {
@@ -195,7 +195,9 @@ export class TelegramAdvertiserChannelsService {
       input.url,
     );
     const lead = own ? undefined : pageLeadOf(input.url);
-    const page = lead ? await this.invitePages.read(lead) : null;
+    const page = lead
+      ? await this.invitePages.read(lead, client.workspaceId)
+      : null;
     const title = cutText(
       typed ?? (own?.title.trim() || page?.title || ''),
       160,
