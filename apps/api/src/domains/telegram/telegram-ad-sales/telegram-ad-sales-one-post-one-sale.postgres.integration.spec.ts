@@ -26,7 +26,7 @@ import {
 } from './telegram-ad-sales-sale-projections';
 import { cancelSalePublications } from './telegram-ad-sales-publication-lifecycle';
 import { deleteSale } from './telegram-ad-sales-sale-records';
-import { serializableWithRetry } from './telegram-ad-sales-sold-post';
+import { linkPostToAd, serializableWithRetry } from './telegram-ad-sales-sold-post';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -596,6 +596,28 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
     await Promise.all([take(rows), take([...rows].reverse())]);
     for (const row of rows)
       expect((await w.stored(row)).expectedViews).toBe(102);
+  });
+
+  it('moves the sold removal time when the bot creates a sale with a post', async () => {
+    const w = await world();
+    const { post } = await w.published();
+    const product = await timedProduct(w);
+    await w.checkouts.reserveWithoutPayment(userId, {
+      advertiserName: 'Synthetic advertiser', origin: 'DIRECT', settlementCurrency: 'UAH',
+      financeSkipped: true, idempotencyKey: randomUUID(),
+      placements: [{ telegramChannelId: w.channel.id, scheduledAt: postDate.toISOString(), timezone: 'UTC', pricingMode: 'MANUAL', agreedPrice: 10, expectedViews: 100, recommendedPrice: 0, minimumPrice: 0, currency: 'UAH', telegramAdProductId: product.id }],
+    } as never, { managedPostId: post.id });
+    const placement = await db.telegramAdSalePlacement.findFirstOrThrow({ where: { managedPostId: post.id } });
+    expect(placement.deleteAfterHoursSnapshot).toBe(24);
+    expect((await db.telegramManagedPost.findUniqueOrThrow({ where: { id: post.id } })).deleteAfterHours).toBe(24);
+  });
+
+  it('moves the sold removal time when the bot links an existing placement', async () => {
+    const w = await world();
+    const { post } = await w.published();
+    const placement = await w.sold({ deleteAfterHoursSnapshot: 48 });
+    await linkPostToAd(prisma, { workspaceId: w.workspaceId, placementId: placement.id }, post.id);
+    expect((await db.telegramManagedPost.findUniqueOrThrow({ where: { id: post.id } })).deleteAfterHours).toBe(48);
   });
 
   it('does not bring back a link that was taken off meanwhile', async () => {

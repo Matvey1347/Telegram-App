@@ -1,3 +1,5 @@
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
+import { moveSoldRemovalToPost } from './telegram-ad-sales-sold-removal';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma, TelegramAdSaleStatus } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
@@ -341,11 +343,13 @@ export async function linkPostToAd(
 ) {
   await serializableWithRetry(prisma, async (tx) => {
     await claimPostForAd(tx, buyer, { managedPostId });
-    await tx.telegramAdSalePlacement.update({
+    const saved = await tx.telegramAdSalePlacement.update({
       where: { id: buyer.placementId, workspaceId: buyer.workspaceId },
       data: { managedPostId },
     });
+    await moveSoldRemovalToPost(tx, saved);
   });
+  notifyScheduledTaskDueWorkChanged('telegram.managed_posts.reconcile_due');
 }
 
 const MAX_ATTEMPTS = 6;

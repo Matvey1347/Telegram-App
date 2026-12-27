@@ -55,7 +55,7 @@ import {
   soldAdSalesTerms,
 } from './telegram-ad-sales-format-aliases';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
-import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPaymentDto } from './dto';
+import { CreateTelegramAdSaleCheckoutDto } from './dto';
 import { claimPostsForAds, serializableWithRetry } from './telegram-ad-sales-sold-post';
 import { moveSoldRemovalToPost } from './telegram-ad-sales-sold-removal';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
@@ -73,33 +73,8 @@ type CheckoutPost = {
 type CheckoutNetwork = Prisma.TelegramChannelNetworkGetPayload<{
   include: { channels: { select: { telegramChannelId: true } } };
 }>;
-type CreatedPlacement = {
-  id: string;
-  telegramChannelId: string;
-  agreedPrice: Prisma.Decimal;
-  status: TelegramAdPlacementStatus;
-  publishedAt: Date | null;
-};
-
-export type TelegramAdSalesPaymentlessReservationInput = Omit<
-  CreateTelegramAdSaleCheckoutDto,
-  'payment'
-> & {
-  idempotencyKey: string;
-  financeSkipped: true;
-};
-
 /** `managedPostId`: a post of the caller for the only placement of the deal. */
 type CheckoutOptions = { generatedPaymentTimestamp?: boolean; managedPostId?: string };
-
-type TelegramAdSalesReservationInput = Omit<
-  CreateTelegramAdSaleCheckoutDto,
-  'payment'
-> & {
-  idempotencyKey?: string | null;
-  financeSkipped?: boolean;
-  payment?: CreateTelegramAdSaleCheckoutPaymentDto;
-};
 
 @Injectable()
 export class TelegramAdSalesCheckoutService {
@@ -689,7 +664,7 @@ export class TelegramAdSalesCheckoutService {
                 plannedDeleteAt,
               },
             });
-            if (input.telegramPostId) await moveSoldRemovalToPost(tx, placement);
+            if (input.telegramPostId || managedPostId) await moveSoldRemovalToPost(tx, placement);
             await tx.telegramAdSalePlacement.update({
               where: { id: placement.id },
               data: {
