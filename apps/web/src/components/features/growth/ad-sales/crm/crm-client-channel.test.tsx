@@ -259,7 +259,7 @@ describe("the client's channels", () => {
     await waitFor(() => expect(screen.getByLabelText("Link to the channel")).toBeDisabled());
     expect(screen.getByRole("button", { name: "Add channel" })).toBeDisabled();
     refuse({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED" } } });
-    expect(await screen.findByLabelText("Channel name")).toBeEnabled();
+    await waitFor(() => expect(screen.getByLabelText("Channel name")).toBeEnabled());
     expect(screen.getByLabelText("Link to the channel")).toHaveValue("t.me/+new");
     expect(api.createAdvertiserChannel).toHaveBeenCalledOnce();
   });
