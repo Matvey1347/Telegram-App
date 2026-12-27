@@ -48,6 +48,7 @@ function setup(manualStatus: CrmManualSalesStatus | null = null, own = false) {
     telegramCrmPeer: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
     telegramCrmConversation: {
       findFirst: jest.fn().mockResolvedValue(row),
+      findMany: jest.fn().mockResolvedValue([{ id: 'conversation-current' }, { id: 'conversation-other-account' }]),
       update: jest.fn(async ({ data }) => Object.assign(row, data)),
       updateMany: jest.fn(),
     },
@@ -267,7 +268,7 @@ describe('TelegramCrmSalesWorkflowService', () => {
   });
 
   it('moves one selected peer and its dialogs to a new contact, copying tags and leaving the old status intact', async () => {
-    const { service, prisma, row, contact } = setup('INTERESTED');
+    const { service, prisma, row, contact, events } = setup('INTERESTED');
     prisma.telegramCrmPeer.findMany.mockResolvedValue([
       { id: 'peer-a', telegramUserId: '1', username: 'one', firstName: 'Example', lastName: null, photoUrl: null },
       { id: 'peer-b', telegramUserId: '2', username: 'two', firstName: 'Example', lastName: null, photoUrl: null },
@@ -281,6 +282,8 @@ describe('TelegramCrmSalesWorkflowService', () => {
     expect(prisma.telegramCrmPeer.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'peer-a', contactId: contact.id }), data: { contactId: 'new-contact' } }));
     expect(prisma.telegramCrmConversation.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ telegramCrmPeerId: 'peer-a', contactId: contact.id }), data: { contactId: 'new-contact' } }));
     expect(prisma.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith(expect.objectContaining({ data: [expect.objectContaining({ tagId: 'tag-1', advertiserId: 'new-contact' })] }));
+    expect(events.emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'conversation.metadataChanged', conversationId: 'conversation-other-account' }));
+    expect(events.emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'folders.updated' }));
   });
 
   it('writes one meaningful manual decision and event with exact workspace ownership', async () => {

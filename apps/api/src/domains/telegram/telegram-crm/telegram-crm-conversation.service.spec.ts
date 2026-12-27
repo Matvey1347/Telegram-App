@@ -65,6 +65,7 @@ describe('TelegramCrmConversationService', () => {
       },
       telegramCrmBlockedChat: { findMany: jest.fn().mockResolvedValue([]) },
       $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'peer-1', contactId: null }]),
       $transaction: jest.fn((run: (tx: unknown) => unknown) => run(prisma)),
     };
     const authorization = {
@@ -88,6 +89,13 @@ describe('TelegramCrmConversationService', () => {
       ),
     };
   };
+
+  it('rejects creation if the peer was moved after access was checked', async () => {
+    const { service, prisma } = setup();
+    prisma.$queryRaw.mockResolvedValue([{ id: 'peer-1', contactId: 'new-contact' }]);
+    await expect(service.create('user-1', { telegramCrmPeerId: 'peer-1', accountId: 'account-1' })).rejects.toMatchObject({ status: 409 });
+    expect(prisma.telegramCrmConversation.create).not.toHaveBeenCalled();
+  });
 
   it('does not start a chat that was removed for good', async () => {
     const { service, prisma } = setup();

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramCrmSalesWorkflowService } from './telegram-crm-sales-workflow.service';
+import { TelegramCrmConversationService } from './telegram-crm-conversation.service';
 
 const database = process.env.PUBLICATION_TEST_DATABASE_URL;
 (database ? describe : describe.skip)('shared CRM status on PostgreSQL', () => {
@@ -103,12 +104,51 @@ const database = process.env.PUBLICATION_TEST_DATABASE_URL;
       require: jest.fn().mockResolvedValue({ workspaceId }),
       scope: jest.fn().mockResolvedValue({}),
       can: jest.fn().mockResolvedValue(true),
+      context: jest.fn().mockResolvedValue({ workspaceId }),
+      requireOwnOrAny: jest.fn().mockResolvedValue({}),
     };
     const service = new TelegramCrmSalesWorkflowService(
       prisma as never,
       auth as never,
       { emit: jest.fn() } as never,
     );
+    const anotherAccount = await prisma.telegramUserAccountIntegration.create({
+      data: {
+        workspaceId,
+        label: 'Second',
+        apiId: '1',
+        apiHashEncrypted: 'x',
+        apiHashIv: 'x',
+        apiHashAuthTag: 'x',
+      },
+    });
+    let fetched!: () => void;
+    let resumeCreate!: () => void;
+    const peerFetched = new Promise<void>((resolve) => {
+      fetched = resolve;
+    });
+    const continueCreate = new Promise<void>((resolve) => {
+      resumeCreate = resolve;
+    });
+    const conversations = new TelegramCrmConversationService(
+      prisma as never,
+      auth as never,
+      {
+        requireUsableSender: async () => {
+          fetched();
+          await continueCreate;
+        },
+      } as never,
+    );
+    const creating = conversations.create(userId, {
+      telegramCrmPeerId: first.id,
+      accountId: anotherAccount.id,
+    });
+    const creationResult = creating.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await peerFetched;
     let locked!: () => void;
     const ready = new Promise<void>((resolve) => {
       locked = resolve;
@@ -132,6 +172,17 @@ const database = process.env.PUBLICATION_TEST_DATABASE_URL;
       peerVersion: [first.id, second.id].sort().join(','),
     });
     await Promise.all([incoming, change]);
+    resumeCreate();
+    expect(await creationResult).toMatchObject({ status: 409 });
+    expect(
+      await prisma.telegramCrmConversation.findFirst({
+        where: {
+          workspaceId,
+          mtprotoAccountId: anotherAccount.id,
+          telegramCrmPeerId: first.id,
+        },
+      }),
+    ).toBeNull();
     expect((await service.read(userId, conversation.id)).manualStatus).toBe(
       'LEADS',
     );
