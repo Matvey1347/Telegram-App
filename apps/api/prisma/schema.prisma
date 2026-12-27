@@ -1265,7 +1265,6 @@ model TelegramUserAccountIntegration {
   crmSendEnabled            Boolean                   @default(false)
   mtprotoPublishingEnabled  Boolean                   @default(true)
   isPriorityPublisher       Boolean                   @default(false)
-  inviteProbeToken          String?
   isPreferredInviteLinkAccount Boolean                 @default(false)
   sessionEncrypted          String?
   sessionIv                 String?

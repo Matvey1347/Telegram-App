@@ -1,7 +1,6 @@
 import { ChannelAvatarEmojiProcessorService } from '../telegram-channels/channel-avatar-emoji-processor.service';
 import {
   BadRequestException,
-  ConflictException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -301,14 +300,6 @@ export class TelegramUserAccountsService {
       }
       await this.prisma.$transaction(async (tx) => {
         if (dto.isPriorityPublisher) {
-          const eligible = await tx.telegramUserAccountIntegration.updateMany({
-            where: { id, workspaceId, inviteProbeToken: null },
-            data: { mtprotoPublishingEnabled: true },
-          });
-          if (!eligible.count)
-            throw new ConflictException(
-              'An invite preview is active. Reconnect this account if the preview does not finish.',
-            );
           await tx.telegramUserAccountIntegration.updateMany({
             where: { workspaceId, isPriorityPublisher: true },
             data: { isPriorityPublisher: false },

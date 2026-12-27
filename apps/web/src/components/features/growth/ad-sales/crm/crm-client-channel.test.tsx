@@ -204,10 +204,20 @@ describe("the client's channels", () => {
     api.createAdvertiserChannel.mockResolvedValue(channel());
     show();
     await screen.findByText("Cooking");
-    expect(screen.queryByLabelText("Channel name")).toBeNull();
+    expect(screen.getByLabelText("Channel name")).toBeInTheDocument();
     type("Link to the channel", " t.me/+new ");
     press("Add channel");
     await waitFor(() => expect(api.createAdvertiserChannel).toHaveBeenCalledWith("client-1", { url: "t.me/+new" }));
+  });
+
+  it("adds a private channel immediately with a manually entered name", async () => {
+    api.createAdvertiserChannel.mockResolvedValue(channel());
+    show();
+    await screen.findByText("Cooking");
+    type("Link to the channel", "t.me/+new");
+    type("Channel name", "Books");
+    press("Add channel");
+    await waitFor(() => expect(api.createAdvertiserChannel).toHaveBeenCalledWith("client-1", { url: "t.me/+new", title: "Books" }));
   });
 
   it("asks for the name of a channel that is not ours", async () => {

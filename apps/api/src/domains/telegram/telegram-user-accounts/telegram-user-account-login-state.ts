@@ -51,7 +51,6 @@ export function safeTelegramUserAccount<T extends Record<string, unknown>>(
     sessionEncrypted: undefined,
     sessionIv: undefined,
     sessionAuthTag: undefined,
-    inviteProbeToken: undefined,
     loginPhoneCodeHash: undefined,
     loginTempSessionEncrypted: undefined,
     loginTempSessionIv: undefined,

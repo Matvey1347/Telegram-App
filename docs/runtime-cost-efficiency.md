@@ -647,21 +647,11 @@ of actual use.
 once when a person adds an invite link that is not one of the workspace's own
 channels: one `GET https://t.me/+<code>` and, when the page has a real picture,
 one from Telegram's file hosts. Each takes at most five seconds and 256 KB,
-follows no redirect and is never retried automatically. Successful answers are kept in
-process memory for ten minutes (200 invites); a later user action can retry a failure. A process sends at most twenty
-page requests a minute; above that the person types the name. The stored picture
+follows no redirect and is never retried automatically. Successful answers are
+kept in process memory for ten minutes (200 invites); a later user action can
+retry a failure. A process sends at most twenty page requests a minute; above
+that the person types the name. The stored picture
 is a webp of at most 6 KB. Nothing is logged: the address is the invite.
-If the public page has no details, a private invite may be checked once using a
-connected non-publishing, non-priority account from the same workspace with no
-stored channel posting, editing or deletion rights and no post history. A
-persistent reservation prevents enabling publication while the account is in
-use. It is cleared only after transport shutdown is confirmed; if shutdown
-cannot be confirmed, reconnecting with a new session clears it. The check never
-joins the channel, has a five-second response deadline and is limited to 20
-starts per minute and two simultaneous operations per process. A channel role
-update racing an already started check is accepted by the coordinator. With no
-eligible account, or on failure, the user can enter the name. The optional photo
-is downloaded only when Telegram returns one.
 
 ### CRM conversation history deletion
 

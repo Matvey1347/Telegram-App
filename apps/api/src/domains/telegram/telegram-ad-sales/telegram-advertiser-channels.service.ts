@@ -10,7 +10,7 @@ import {
   type TelegramAdvertiserChannelInput,
   type TelegramAdvertiserChannelPage,
 } from '@telegram-system/shared';
-import { TelegramAdvertiserInvitePreviewService } from './telegram-advertiser-invite-preview.service';
+import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
 import { cutText } from '../../../common/cut-text';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -108,7 +108,7 @@ export class TelegramAdvertiserChannelsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
-    private readonly invitePages: TelegramAdvertiserInvitePreviewService,
+    private readonly invitePages: TelegramInvitePageService,
   ) {}
 
   /** The channel advertised longest ago comes first, as its links do. */
@@ -160,7 +160,7 @@ export class TelegramAdvertiserChannelsService {
         const leads = links.flatMap((link) => pageLeadOf(link.url) ?? []);
         // An old link may have stopped working: the next one leads to the same channel.
         for (const lead of leads.slice(0, 3)) {
-          const page = await this.invitePages.read(client.workspaceId, lead);
+          const page = await this.invitePages.read(lead);
           if (page)
             return [
               {
@@ -195,7 +195,7 @@ export class TelegramAdvertiserChannelsService {
       input.url,
     );
     const lead = own ? undefined : pageLeadOf(input.url);
-    const page = lead ? await this.invitePages.read(client.workspaceId, lead) : null;
+    const page = lead ? await this.invitePages.read(lead) : null;
     const title = cutText(
       typed ?? (own?.title.trim() || page?.title || ''),
       160,

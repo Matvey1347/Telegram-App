@@ -1,43 +1,6 @@
 import { TelegramCrmAccountCapabilitiesService } from './telegram-crm-account-capabilities.service';
 
 describe('TelegramCrmAccountCapabilitiesService', () => {
-  it('refuses to enable publishing while an invite preview owns the session', async () => {
-    const accounts = { updateMany: jest.fn().mockResolvedValue({ count: 0 }) };
-    const service = new TelegramCrmAccountCapabilitiesService(
-      { telegramUserAccountIntegration: accounts } as never,
-      {
-        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
-        requireOwnOrAny: jest.fn().mockResolvedValue({}),
-      } as never,
-      {
-        find: jest.fn().mockResolvedValue({
-          id: 'account-1',
-          mtprotoPublishingEnabled: false,
-        }),
-      } as never,
-    );
-    await expect(
-      service.update('user-1', 'account-1', { mtprotoPublishingEnabled: true }),
-    ).rejects.toThrow('preview');
-  });
-  it('refuses to enable CRM sync while an invite preview owns the session', async () => {
-    const accounts = { updateMany: jest.fn().mockResolvedValue({ count: 0 }) };
-    const service = new TelegramCrmAccountCapabilitiesService(
-      { telegramUserAccountIntegration: accounts } as never,
-      {
-        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
-        requireOwnOrAny: jest.fn().mockResolvedValue({}),
-      } as never,
-      {
-        find: jest
-          .fn()
-          .mockResolvedValue({ id: 'account-1', crmSyncEnabled: false }),
-      } as never,
-    );
-    await expect(
-      service.update('user-1', 'account-1', { crmSyncEnabled: true }),
-    ).rejects.toThrow('preview');
-  });
   it('refuses account capability changes without MTProto management permission', async () => {
     const update = jest.fn();
     const service = new TelegramCrmAccountCapabilitiesService(
@@ -68,8 +31,7 @@ describe('TelegramCrmAccountCapabilitiesService', () => {
     const prisma = {
       telegramAdCrmWorkspaceSettings: { findFirst: jest.fn() },
       telegramUserAccountIntegration: {
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue({
+        update: jest.fn().mockResolvedValue({
           ...account,
           crmSendEnabled: true,
         }),
@@ -88,9 +50,7 @@ describe('TelegramCrmAccountCapabilitiesService', () => {
       crmSendEnabled: true,
     });
 
-    expect(
-      prisma.telegramUserAccountIntegration.updateMany,
-    ).toHaveBeenCalledWith(
+    expect(prisma.telegramUserAccountIntegration.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: { crmSendEnabled: true } }),
     );
     expect(result).toEqual({

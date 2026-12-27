@@ -72,7 +72,6 @@ describe('TelegramUserAccountLoginFinalizer', () => {
         sessionEncrypted: 'encrypted-session',
         sessionIv: 'session-iv',
         sessionAuthTag: 'session-tag',
-        inviteProbeToken: null,
         telegramUserId: '42',
         status: TelegramUserAccountStatus.connected,
         lastErrorMessage: null,
