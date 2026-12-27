@@ -138,6 +138,50 @@ const db = database
     expect(r.contact?.manualSalesStatus).toBe(expected[label]);
   };
 
+  it('records and refreshes the bot classification of an existing peer', async () => {
+    const { peer } = await mk('bot-classification');
+    const writer = new TelegramCrmDialogBatchWriter(
+      db as never,
+      new TelegramCrmMessageBatchWriter({ emit: jest.fn() } as never),
+    );
+    const importPeer = (isBot: boolean) =>
+      writer.store({
+        workspaceId: w,
+        accountId: a,
+        dialogs: [
+          {
+            peer: {
+              telegramUserId: 'bot-classification',
+              telegramAccessHash: '1',
+              username: null,
+              firstName: 'Bot',
+              lastName: null,
+              photoUrl: null,
+              ...(isBot ? { isBot: true as const } : {}),
+            },
+            telegramDialogId: 'bot-classification',
+            unreadCount: 0,
+            lastMessage: null,
+          },
+        ],
+        advanceCheckpoint: async () => {},
+      });
+    expect(
+      (await db.telegramCrmPeer.findUniqueOrThrow({ where: { id: peer.id } }))
+        .isBot,
+    ).toBeNull();
+    await importPeer(true);
+    expect(
+      (await db.telegramCrmPeer.findUniqueOrThrow({ where: { id: peer.id } }))
+        .isBot,
+    ).toBe(true);
+    await importPeer(false);
+    expect(
+      (await db.telegramCrmPeer.findUniqueOrThrow({ where: { id: peer.id } }))
+        .isBot,
+    ).toBe(false);
+  });
+
   it('B manual VP / removal on unlinked then import link', async () => {
     const vp = await mk('b1', {
       manualSalesStatus: 'VP',

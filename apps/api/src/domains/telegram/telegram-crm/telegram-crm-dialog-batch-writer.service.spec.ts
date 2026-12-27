@@ -141,7 +141,7 @@ describe('TelegramCrmDialogBatchWriter', () => {
           .mockResolvedValueOnce([])
           .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peer])
-          .mockResolvedValueOnce([peerMetadata])
+          .mockResolvedValueOnce([{ ...peerMetadata, isBot: true }])
           .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peer]),
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -200,6 +200,7 @@ describe('TelegramCrmDialogBatchWriter', () => {
           expect.objectContaining({
             workspaceId: 'workspace-1',
             telegramUserId: '42',
+            isBot: true,
           }),
         ],
       }),

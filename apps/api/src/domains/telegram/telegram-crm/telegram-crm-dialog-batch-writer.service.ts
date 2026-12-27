@@ -80,6 +80,7 @@ export class TelegramCrmDialogBatchWriter {
           },
           select: {
             telegramUserId: true,
+            isBot: true,
             username: true,
             firstName: true,
             lastName: true,
@@ -98,6 +99,7 @@ export class TelegramCrmDialogBatchWriter {
               data: missing.map(({ peer }) => ({
                 workspaceId: context.workspaceId,
                 telegramUserId: peer.telegramUserId,
+                isBot: peer.isBot === true,
                 username: peer.username,
                 firstName: peer.firstName,
                 lastName: peer.lastName,
@@ -120,6 +122,7 @@ export class TelegramCrmDialogBatchWriter {
           return current.username === peer.username &&
             current.firstName === peer.firstName &&
             current.lastName === peer.lastName &&
+            current.isBot === (peer.isBot === true) &&
             current.photoUrl === photoUrl
             ? []
             : [{ ...peer, photoUrl }];
@@ -134,6 +137,7 @@ export class TelegramCrmDialogBatchWriter {
               "username" = incoming."username",
               "firstName" = incoming."firstName",
               "lastName" = incoming."lastName",
+              "isBot" = incoming."isBot",
               "photoUrl" = CASE WHEN peer."photoUrl" LIKE 'data:image/webp;%'
                 AND COALESCE(incoming."photoUrl", '') NOT LIKE 'data:image/webp;%'
                 THEN peer."photoUrl" ELSE incoming."photoUrl" END,
@@ -147,11 +151,12 @@ export class TelegramCrmDialogBatchWriter {
                     CAST(${peer.username} AS TEXT),
                     CAST(${peer.firstName} AS TEXT),
                     CAST(${peer.lastName} AS TEXT),
-                    CAST(${peer.photoUrl} AS TEXT)
+                    CAST(${peer.photoUrl} AS TEXT),
+                    CAST(${peer.isBot === true} AS BOOLEAN)
                   )`,
                 ),
               )}
-            ) AS incoming("telegramUserId", "username", "firstName", "lastName", "photoUrl")
+            ) AS incoming("telegramUserId", "username", "firstName", "lastName", "photoUrl", "isBot")
             WHERE peer."workspaceId" = ${context.workspaceId}
               AND peer."telegramUserId" = incoming."telegramUserId"
           `);
