@@ -3,7 +3,7 @@ id: 9362
 title: ВП: vpViews по каналам читает только старые папки
 project: nexeloq
 stage: 1
-status: backlog
+status: in_progress
 order: 9362
 depends: [9361]
 links: issue #2663

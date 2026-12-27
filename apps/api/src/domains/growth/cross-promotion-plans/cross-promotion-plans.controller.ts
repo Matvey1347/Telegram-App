@@ -72,6 +72,11 @@ export class CrossPromotionPlansController {
     return this.service.list(user.sub, kind);
   }
 
+  @Get(':id')
+  get(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    return this.service.get(user.sub, id);
+  }
+
   /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Post('schedule-stream')
   retiredCreateStream() {

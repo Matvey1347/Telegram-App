@@ -32,6 +32,7 @@ import {
   PageHeader,
 } from "@/components/ui/primitives";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
+import { publicationEditDetails } from "./cross-promotion-edit-changes";
 import { BackgroundModalMount } from "@/providers/background-modal-provider";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
@@ -201,7 +202,7 @@ function CrossPromotionPlansContent({
     setOpen(false);
     setEditingPlan(null);
   };
-  const { channelsQuery, networksQuery, runPlanAction, saveMutation, saveDraftMutation } =
+  const { channelsQuery, networksQuery, networksLoading, runPlanAction, saveMutation, saveDraftMutation } =
     usePromotionPlanWindow({ open, modalKind, alsoChannels: Boolean(previewPromoId), onSaved: closePlan });
   const updateDetailsMutation = useMutation({
     mutationFn: (details: UpdateCrossPromotionPlanDetails) => {
@@ -397,6 +398,7 @@ function CrossPromotionPlansContent({
       />
       {sectionTabs}
       <CrossPromotionPlanStatusTabs
+        v2={v2}
         plans={plans}
         folderCounts={folderPages[0]?.statusCounts}
         value={planTab}
@@ -442,6 +444,7 @@ function CrossPromotionPlansContent({
               return (
                 <div key={plan.id} className="mb-3 break-inside-avoid">
                   <CrossPromotionPlanCard
+                    v2={v2}
                     plan={plan}
                     onEdit={(source) => {
                       setEditingPlan(source);
@@ -497,7 +500,8 @@ function CrossPromotionPlansContent({
         mode={editingPlan ? "edit" : "create"}
         channels={channelsQuery.data ?? []}
         networks={networksQuery.data ?? []}
-        loading={channelsQuery.isLoading || networksQuery.isLoading}
+        networkOptionsState={networksLoading ? "refreshing" : networksQuery.isError ? "unavailable" : undefined}
+        loading={channelsQuery.isLoading}
         saving={
           saveMutation.isPending ||
           updateDetailsMutation.isPending ||
@@ -539,14 +543,7 @@ function CrossPromotionPlansContent({
           try {
             // Saved first: the plan refuses other changes while the job runs.
             // Called directly, so a refused job leaves the form open.
-            await crossPromotionPlansApi.updateDetails(editingPlan.id, {
-              title: payload.title,
-              ...(payload.publicationPost.iconId !== editingPlan.publicationPost.iconId ? { iconId: payload.publicationPost.iconId } : {}),
-              advertiserId: payload.advertiserId,
-              partnerTelegramUsername: payload.partnerTelegramUsername,
-              ...(payload.kind === "DIRECT_MUTUAL" && JSON.stringify(editingPlan.targets) !== JSON.stringify(payload.targets)
-                ? { targets: payload.targets } : {}),
-            });
+            await crossPromotionPlansApi.updateDetails(editingPlan.id, publicationEditDetails(editingPlan,payload));
             if (ids.length) await updatePublicationsJob(editingPlan.id, ids, payload);
             setOpen(false);
             setEditingPlan(null);

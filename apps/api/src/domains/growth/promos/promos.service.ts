@@ -227,6 +227,8 @@ export class PromosService {
           : []),
       ],
       assignedMemberId: query.assignedMemberId || undefined,
+      advertiserId: query.advertiserId || undefined,
+      leadTypes: query.leadType ? { has: query.leadType } : undefined,
       archivedAt: query.archived === 'true' ? { not: null } : null,
       ...(query.isClient !== undefined
         ? { isClient: query.isClient === 'true' }

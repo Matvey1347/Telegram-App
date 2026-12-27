@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { UserRound } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type {
   CrmContactDetail,
   CrmContactListItem,
@@ -39,6 +40,7 @@ import { CrmClientLinks } from "./crm-client-links";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmContactTasks } from "./crm-contact-tasks";
 import { crmPermissions } from "./crm-permissions";
+import { useUiText } from "@/i18n/ui-text";
 
 export type CrmContactAction =
   | "conversations"
@@ -101,8 +103,10 @@ function CrmContactDetailActionModal({
   initialContact,
 }: Props & { action: Exclude<CrmContactAction, "conversations"> }) {
   const t = useContactInfoText();
+  const tx = useUiText();
   const i18n = useOptionalI18n();
-  const actionLabel = action === "info" ? (i18n?.t("crmClients.card.info") ?? "Contact info") : crmContactActionLabels[action];
+  const v2 = useIsV2();
+  const actionLabel = action === "info" ? (i18n?.t("crmClients.card.info") ?? tx("Contact info")) : tx(crmContactActionLabels[action]);
   const queryClient = useQueryClient();
   const detail = useQuery({
     queryKey: telegramCrmKeys.contactDetail(contactId),
@@ -181,9 +185,10 @@ function CrmContactDetailActionModal({
       onClose={onClose}
       loading={update.isPending || syncTelegram.isPending}
       size={crmContactActionSizes[action]}
+      titleIcon={v2 && headerContact ? null : undefined}
       title={
         headerContact ? (
-          <span className="inline-flex min-w-0 items-center gap-2.5">
+          <span className="flex min-w-0 items-center gap-2.5">
             <TelegramEntityAvatar
               imageUrl={contactAvatarUrl(headerContact)}
               alt=""
@@ -192,9 +197,9 @@ function CrmContactDetailActionModal({
               fallback={<UserRound size={16} aria-hidden="true" />}
             />
             <span className="truncate">
-              {headerContact.displayName.replace(/^@+/, "")} ·{" "}
-              {actionLabel}
+              {headerContact.displayName.replace(/^@+/, "")}
             </span>
+            <span className="-ml-2.5 shrink-0 whitespace-pre"> · {actionLabel}</span>
           </span>
         ) : (
           actionLabel
@@ -254,6 +259,7 @@ function ContactActionContent({
   onSyncTelegram: (reference: string) => void;
 }) {
   const t = useContactInfoText();
+  const tx = useUiText();
   const [ownerMemberId, setOwnerMemberId] = useState(
     () => contact.ownerMemberId ?? "",
   );
@@ -262,7 +268,7 @@ function ContactActionContent({
     return canViewSales ? (
       <CrmContactDeals contact={contact} />
     ) : (
-      <EmptyState text="You do not have access to Deals." />
+      <EmptyState text={tx("You do not have access to Deals.")} />
     );
   if (action === "tags")
     return <CrmContactTagsEditor contact={contact} canEdit={canEdit} />;
