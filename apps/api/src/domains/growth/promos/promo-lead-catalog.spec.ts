@@ -11,21 +11,19 @@ describe('workspace lead type catalog', () => {
           .mockResolvedValue([{ leadTypes: ['Спорт', 'Старый'] }]),
       },
       promoLeadType: {
-        findMany: jest
-          .fn()
-          .mockResolvedValue([
-            {
-              name: 'спорт',
-              iconId: 'icon-1',
-              icon: {
-                id: 'icon-1',
-                type: 'emoji',
-                name: 'rocket',
-                emoji: '🚀',
-                imageUrl: null,
-              },
+        findMany: jest.fn().mockResolvedValue([
+          {
+            name: 'спорт',
+            iconId: 'icon-1',
+            icon: {
+              id: 'icon-1',
+              type: 'emoji',
+              name: 'rocket',
+              emoji: '🚀',
+              imageUrl: null,
             },
-          ]),
+          },
+        ]),
         create: jest.fn().mockResolvedValue({ id: 'type-1' }),
       },
     };
