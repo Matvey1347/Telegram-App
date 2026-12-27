@@ -9,11 +9,9 @@ import {
   includeSaleRelations,
 } from '../telegram-ad-sales/telegram-ad-sales-sale-projections';
 import { deleteSale } from '../telegram-ad-sales/telegram-ad-sales-sale-records';
-import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
+import { publicationLane } from './__fixtures__/publication-lane.fixture';
 import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
-import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
-import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
@@ -317,9 +315,14 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
     ]);
   });
 
-  it.each(['post', 'group'])(
-    'still publishes at its time a post sold during a move of its %s when Telegram takes no new schedule',
-    async (moved) => {
+  it.each([
+    ['post', 'BOT'],
+    ['post', 'MTPROTO'],
+    ['group', 'BOT'],
+    ['group', 'MTPROTO'],
+  ] as const)(
+    'delivers once and on time a post sold during a move of its %s when Telegram takes no new schedule (sender %s)',
+    async (moved, sender) => {
       const at = new Date(Date.now() + 60 * 60_000);
       const { cancelScheduledManagedPost, placement, ...rest } = await world(
         { status: 'SCHEDULED', managedPostId: null },
@@ -334,7 +337,7 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
         },
       );
       const { move, moveGroup, posts, publishManagedPost, soldPost } = rest;
-      const { source, workspaceId } = rest;
+      const { source } = rest;
       const claim = 'native-cancel-acked:synthetic';
       cancelScheduledManagedPost.mockImplementation(async () => {
         await db.telegramManagedPost.update({
@@ -359,50 +362,33 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
         source.id,
       ]);
 
-      const published = jest.fn((...sent: string[]) =>
-        db.telegramManagedPost.update({
-          where: { id: sent[2] },
-          data: { status: 'PUBLISHED' },
-        }),
-      );
-      const stub = {} as never;
-      const lane = new TelegramManagedPostReconciliationService(
-        db as never,
-        stub,
-        stub,
-        stub,
-        { isProductionDeliveryRuntime: () => true } as never,
-        stub,
-        stub,
-        stub,
-        stub,
-        new TelegramManagedPostDeliveryDispatcherService(
-          db as never,
-          { publishManagedPost: published } as never,
-          new TelegramManagedPostSendJournalService(db as never),
-          stub,
-        ),
-      );
-      const sent = () =>
-        published.mock.calls.filter(([, , id]) => id === soldPost.id);
-      await lane.publishDueLocallyScheduledManagedPosts();
-      expect(sent()).toEqual([]);
-      jest.useFakeTimers({
-        now: new Date(+at + 1_000),
-        doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout'],
+      const lane = publicationLane(db, sender);
+      const stored = () =>
+        db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: soldPost.id },
+        });
+      const settled = async () => {
+        const post = await stored();
+        return post.status !== 'SCHEDULED' && !post.deliveryClaimOwner;
+      };
+      await lane.pass(new Date(), () => Promise.resolve(true));
+      expect(await stored()).toMatchObject({
+        status: 'SCHEDULED',
+        scheduledAt: at,
       });
-      try {
-        await lane.publishDueLocallyScheduledManagedPosts();
-        const released = async () => {
-          const post = (await posts())[1];
-          return post.status === 'PUBLISHED' && !post.deliveryClaimOwner;
-        };
-        for (let i = 0; i < 100 && !(await released()); i += 1)
-          await new Promise((resolve) => setTimeout(resolve, 10));
-      } finally {
-        jest.useRealTimers();
-      }
-      expect(sent()).toEqual([[workspaceId, source.id, soldPost.id]]);
+      await lane.pass(new Date(+at + 1_000), settled);
+      // The next pass finds nothing left to send.
+      await lane.pass(new Date(+at + 60_000), settled);
+
+      expect(await stored()).toMatchObject({
+        status: 'PUBLISHED',
+        telegramChannelId: source.id,
+        telegramMessageIds: [lane.messageId],
+        sourceType: sender,
+        lastError: null,
+      });
+      expect(lane.bot).toHaveBeenCalledTimes(sender === 'BOT' ? 1 : 0);
+      expect(lane.account).toHaveBeenCalledTimes(sender === 'BOT' ? 0 : 1);
     },
   );
 
