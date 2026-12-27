@@ -16,7 +16,7 @@ describe("sources for existing promotion edits", () => {
     expect(editSourceProblem([{ ...target, promoId: null }], new Map([["channel", source]]), true)).toBeNull();
   });
   it("allows deliberate later and custom post without a promo", () => {
-    expect(editSourceProblem([{ ...target, promoId: null, inviteLinkId: undefined }], new Map(), true)).toBeNull();
-    expect(editSourceProblem([{ ...target, inviteLinkId: undefined }], new Map(), false)).toBeNull();
+    expect(editSourceProblem([{ ...target, promoId: null, inviteLinkId: "" }], new Map(), true)).toBeNull();
+    expect(editSourceProblem([{ ...target, inviteLinkId: "" }], new Map(), false)).toBeNull();
   });
 });
