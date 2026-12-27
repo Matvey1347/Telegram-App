@@ -32,7 +32,7 @@ vi.mock("@/providers/toast-provider", () => ({
   }),
 }));
 vi.mock("@/components/icons/icon-picker", () => ({
-  IconPicker: () => <button type="button">Add emoji</button>,
+  IconPicker: ({ buttonLabel }: { buttonLabel: string }) => <button type="button">{buttonLabel}</button>,
 }));
 const look = vi.hoisted(() => ({ design: "v2" }));
 vi.mock("@/providers/appearance-provider", () => ({
@@ -76,6 +76,7 @@ describe("a leads creative", () => {
     expect(screen.getByText("Внутреннее название")).toBeVisible();
     expect(screen.getByPlaceholderText("Название промо")).toBeVisible();
     expect(screen.getByText("Эмодзи")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Добавить эмодзи" })).toBeVisible();
   });
   it("does not mark types as required when no client is selected", () => {
     form({ defaultIsLeads: true });

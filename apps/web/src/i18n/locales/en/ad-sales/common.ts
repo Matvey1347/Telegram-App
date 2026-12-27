@@ -2,6 +2,7 @@ import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
   "ads.promo_emoji_label": "Emoji",
+  "ads.promo_add_emoji": "Add emoji",
   "ads.promo_internal_title": "Internal title",
   "ads.promo_title_placeholder": "Promo title",
   "ads.invite_restriction_link": "Link to restrict",

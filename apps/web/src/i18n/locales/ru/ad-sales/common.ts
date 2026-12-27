@@ -2,6 +2,7 @@ import type en from "@/i18n/locales/en/ad-sales/common";
 
 const messages = {
   "ads.promo_emoji_label": "Эмодзи",
+  "ads.promo_add_emoji": "Добавить эмодзи",
   "ads.promo_internal_title": "Внутреннее название",
   "ads.promo_title_placeholder": "Название промо",
   "ads.invite_restriction_link": "Ссылка для ограничения",

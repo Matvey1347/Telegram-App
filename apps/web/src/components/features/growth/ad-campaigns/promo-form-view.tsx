@@ -120,7 +120,7 @@ export function PromoFormView(props: {
               iconId={p.iconId}
               icon={p.icon}
               onChange={p.onIconChange}
-              buttonLabel="Add emoji"
+              buttonLabel={tr("ads.promo_add_emoji", "Add emoji")}
               iconOnly
             />
           </FormField>
