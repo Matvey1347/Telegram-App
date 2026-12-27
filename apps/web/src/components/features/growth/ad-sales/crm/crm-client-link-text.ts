@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CLIENT_CHANNEL_NAME_REQUIRED, CLIENT_CHANNEL_TAKEN, CLIENT_LINK_USED } from "@telegram-system/shared";
+import { CLIENT_CHANNEL_NAME_REQUIRED, CLIENT_CHANNEL_TAKEN, CLIENT_INVITE_LINK_EXPIRED, CLIENT_LINK_USED } from "@telegram-system/shared";
 import en from "@/i18n/locales/en/crm-clients";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
@@ -56,6 +56,8 @@ export function useClientChange(advertiserId: string) {
   const failure = failureOf(change.error);
   const errorKey: LinkTextKey | null = !change.isError || nameNeeded(change.error)
     ? null
+    : failure?.data?.code === CLIENT_INVITE_LINK_EXPIRED
+      ? "crmClients.channels.expired"
     : failure?.status === 409
       ? failure.data?.message === CLIENT_LINK_USED ? "crmClients.links.used"
         : failure.data?.message === CLIENT_CHANNEL_TAKEN ? "crmClients.channels.taken" : "crmClients.links.duplicate"
