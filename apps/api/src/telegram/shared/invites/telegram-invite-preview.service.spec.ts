@@ -1,4 +1,5 @@
 import { Api } from 'telegram';
+import { Logger } from '@nestjs/common';
 import sharp from 'sharp';
 import { TelegramInvitePreviewService } from './telegram-invite-preview.service';
 import {
@@ -66,6 +67,36 @@ it('returns no preview when the account or Telegram is unavailable', async () =>
     }),
   );
   await expect(service.read('+SyntheticHash1')).resolves.toBeNull();
+});
+
+it('reports a safe Telegram error code while refusing the preview', async () => {
+  const warn = jest
+    .spyOn(Logger.prototype, 'warn')
+    .mockImplementation(() => undefined);
+  try {
+    const error = Object.assign(new Error('sensitive invite and credentials'), {
+      errorMessage: 'AUTH_KEY_UNREGISTERED',
+    });
+    jest.mocked(createTelegramMtprotoSession).mockResolvedValue({
+      invoke: jest.fn().mockRejectedValue(error),
+    } as never);
+    const service = makeService(() =>
+      Promise.resolve({
+        apiId: '1',
+        apiHash: 'secret',
+        session: 'diagnostic-test',
+      }),
+    );
+    await expect(service.read('+SyntheticHash1')).resolves.toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('AUTH_KEY_UNREGISTERED'),
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(
+      /sensitive|secret|SyntheticHash1/,
+    );
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 it('does not open a transport while another process owns the preview account', async () => {

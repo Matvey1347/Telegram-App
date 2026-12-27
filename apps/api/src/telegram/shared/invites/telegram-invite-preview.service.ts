@@ -1,4 +1,5 @@
 import { Api } from 'telegram';
+import { Logger } from '@nestjs/common';
 import {
   createTelegramMtprotoSession,
   closeTelegramMtprotoSession,
@@ -44,6 +45,22 @@ function safePhotoThumb(photo: Api.TypePhoto) {
     : selected;
 }
 
+const logger = new Logger('TelegramInvitePreview');
+const safeErrorCodes = new Set([
+  'AUTH_KEY_UNREGISTERED',
+  'AUTH_KEY_DUPLICATED',
+  'SESSION_REVOKED',
+  'SESSION_EXPIRED',
+  'USER_DEACTIVATED',
+  'USER_DEACTIVATED_BAN',
+  'INVITE_HASH_EXPIRED',
+  'INVITE_HASH_INVALID',
+  'CHANNEL_PRIVATE',
+  'API_ID_INVALID',
+  'AUTH_KEY_INVALID',
+  'FLOOD_WAIT',
+]);
+
 export class TelegramInvitePreviewService {
   constructor(
     private readonly credentials: (
@@ -58,11 +75,20 @@ export class TelegramInvitePreviewService {
     workspaceId?: string,
   ): Promise<TelegramInvitePage | null> {
     if (!/^\+[\w-]{8,64}$/.test(lead)) return null;
+    let stage = 'credentials';
     try {
       const credentials = await this.credentials(workspaceId);
-      if (!credentials) return null;
+      if (!credentials) {
+        logger.warn('Preview unavailable: credentials');
+        return null;
+      }
+      stage = 'lease';
       const lease = await this.leases.acquire(this.accountId, 5_000);
-      if (!lease) return null;
+      if (!lease) {
+        logger.warn('Preview unavailable: lease');
+        return null;
+      }
+      stage = 'transport';
       let started = false;
       let removeLost = () => {};
       const close = async (
@@ -102,6 +128,7 @@ export class TelegramInvitePreviewService {
           },
           close,
           run: async (client) => {
+            stage = 'telegram';
             const invite = await client.invoke(
               new Api.messages.CheckChatInvite({ hash: lead.slice(1) }),
             );
@@ -149,7 +176,16 @@ export class TelegramInvitePreviewService {
       } finally {
         if (!started) await lease.release();
       }
-    } catch {
+    } catch (error) {
+      const value =
+        typeof error === 'object' && error !== null
+          ? (error as Record<string, unknown>).errorMessage
+          : undefined;
+      const code =
+        typeof value === 'string' && safeErrorCodes.has(value)
+          ? value
+          : 'UNKNOWN';
+      logger.warn(`Preview failed: stage=${stage} code=${code}`);
       return null;
     }
   }
