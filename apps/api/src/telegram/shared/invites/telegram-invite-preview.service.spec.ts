@@ -1,12 +1,34 @@
 import { Api } from 'telegram';
 import sharp from 'sharp';
 import { TelegramInvitePreviewService } from './telegram-invite-preview.service';
-import { createTelegramMtprotoSession } from '../mtproto/telegram-mtproto-session.factory';
+import {
+  createTelegramMtprotoSession,
+  closeTelegramMtprotoSession,
+} from '../mtproto/telegram-mtproto-session.factory';
 
 jest.mock('../mtproto/telegram-mtproto-session.factory', () => ({
   createTelegramMtprotoSession: jest.fn(),
   closeTelegramMtprotoSession: jest.fn().mockResolvedValue(undefined),
 }));
+
+const makeService = (
+  credentials: () => Promise<{
+    apiId: string;
+    apiHash: string;
+    session: string;
+  } | null>,
+) =>
+  new TelegramInvitePreviewService(
+    credentials,
+    {
+      acquire: () =>
+        Promise.resolve({
+          signal: new AbortController().signal,
+          release: () => Promise.resolve(),
+        }),
+    } as never,
+    'account',
+  );
 
 it('previews a private invite without joining', async () => {
   const invoke = jest.fn().mockResolvedValue(
@@ -23,20 +45,20 @@ it('previews a private invite without joining', async () => {
   const credentials = () =>
     Promise.resolve({ apiId: '1', apiHash: 'hash', session: 'dedicated' });
   await expect(
-    new TelegramInvitePreviewService(credentials).read('+SyntheticHash1'),
+    makeService(credentials).read('+SyntheticHash1'),
   ).resolves.toEqual({ title: 'Books', photoUrl: null, subscribers: 42 });
   expect(invoke).toHaveBeenCalledTimes(1);
-  expect(invoke.mock.calls[0][0]).toBeInstanceOf(Api.messages.CheckChatInvite);
+  expect(invoke).toHaveBeenCalledWith(expect.any(Api.messages.CheckChatInvite));
 });
 
 it('returns no preview when the account or Telegram is unavailable', async () => {
-  const missing = new TelegramInvitePreviewService(() => Promise.resolve(null));
+  const missing = makeService(() => Promise.resolve(null));
   await expect(missing.read('+SyntheticHash1')).resolves.toBeNull();
   const invoke = jest.fn().mockRejectedValue(new Error('offline'));
   jest
     .mocked(createTelegramMtprotoSession)
     .mockResolvedValue({ invoke } as never);
-  const service = new TelegramInvitePreviewService(() =>
+  const service = makeService(() =>
     Promise.resolve({
       apiId: '1',
       apiHash: 'hash',
@@ -44,6 +66,102 @@ it('returns no preview when the account or Telegram is unavailable', async () =>
     }),
   );
   await expect(service.read('+SyntheticHash1')).resolves.toBeNull();
+});
+
+it('does not open a transport while another process owns the preview account', async () => {
+  jest.mocked(createTelegramMtprotoSession).mockClear();
+  const credentials = () =>
+    Promise.resolve({ apiId: '1', apiHash: 'hash', session: 'dedicated-busy' });
+  const lease = { acquire: jest.fn().mockResolvedValue(null) };
+  const Service = TelegramInvitePreviewService as unknown as new (
+    resolver: typeof credentials,
+    coordinator: typeof lease,
+  ) => TelegramInvitePreviewService;
+  await expect(
+    new Service(credentials, lease).read('+SyntheticHash1'),
+  ).resolves.toBeNull();
+  expect(createTelegramMtprotoSession).not.toHaveBeenCalled();
+});
+
+it('holds the lease until a timed-out transport confirms shutdown', async () => {
+  jest.useFakeTimers();
+  let closed!: () => void;
+  const shutdown = new Promise<void>((resolve) => {
+    closed = resolve;
+  });
+  const release = jest.fn().mockResolvedValue(undefined);
+  jest.mocked(closeTelegramMtprotoSession).mockReturnValueOnce(shutdown);
+  const invoke = jest.fn().mockResolvedValue(
+    new Api.ChatInvite({
+      title: 'Books',
+      photo: new Api.PhotoEmpty({ id: 1 as never }),
+      participantsCount: 42,
+      color: 0,
+    }),
+  );
+  jest
+    .mocked(createTelegramMtprotoSession)
+    .mockResolvedValue({ invoke } as never);
+  const service = new TelegramInvitePreviewService(
+    () =>
+      Promise.resolve({ apiId: '1', apiHash: 'hash', session: 'slow-close' }),
+    {
+      acquire: () =>
+        Promise.resolve({ signal: new AbortController().signal, release }),
+    } as never,
+    'account',
+  );
+  try {
+    const pending = service.read('+SyntheticHash1');
+    await jest.advanceTimersByTimeAsync(10_000);
+    await expect(pending).resolves.toBeNull();
+    expect(release).not.toHaveBeenCalled();
+    closed();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(release).toHaveBeenCalledTimes(1);
+  } finally {
+    closed();
+    jest.useRealTimers();
+  }
+});
+
+it('closes the transport if the process loses its lease', async () => {
+  const controller = new AbortController();
+  const release = jest.fn().mockResolvedValue(undefined);
+  let respond!: (value: Api.ChatInvite) => void;
+  const response = new Promise<Api.ChatInvite>((resolve) => {
+    respond = resolve;
+  });
+  const invoke = jest.fn().mockReturnValue(response);
+  const client = { invoke };
+  jest.mocked(closeTelegramMtprotoSession).mockClear();
+  jest.mocked(createTelegramMtprotoSession).mockResolvedValue(client as never);
+  const service = new TelegramInvitePreviewService(
+    () =>
+      Promise.resolve({ apiId: '1', apiHash: 'hash', session: 'lease-loss' }),
+    {
+      acquire: () => Promise.resolve({ signal: controller.signal, release }),
+    } as never,
+    'account',
+  );
+  const pending = service.read('+SyntheticHash1');
+  for (let i = 0; i < 10 && !invoke.mock.calls.length; i++)
+    await Promise.resolve();
+  expect(invoke).toHaveBeenCalledTimes(1);
+  controller.abort();
+  for (let i = 0; i < 10 && !release.mock.calls.length; i++)
+    await Promise.resolve();
+  expect(closeTelegramMtprotoSession).toHaveBeenCalledWith(client);
+  expect(release).toHaveBeenCalledTimes(1);
+  respond(
+    new Api.ChatInvite({
+      title: 'Books',
+      photo: new Api.PhotoEmpty({ id: 1 as never }),
+      participantsCount: 42,
+      color: 0,
+    }),
+  );
+  await pending;
 });
 
 it('returns the picture along with the channel name and subscriber count', async () => {
@@ -75,7 +193,7 @@ it('returns the picture along with the channel name and subscriber count', async
   jest
     .mocked(createTelegramMtprotoSession)
     .mockResolvedValue({ invoke, downloadMedia } as never);
-  const service = new TelegramInvitePreviewService(() =>
+  const service = makeService(() =>
     Promise.resolve({
       apiId: '1',
       apiHash: 'hash',
@@ -86,10 +204,10 @@ it('returns the picture along with the channel name and subscriber count', async
   expect(result).toMatchObject({
     title: 'Books',
     subscribers: 42,
-    photoUrl: expect.stringMatching(/^data:image\/webp;base64,/),
   });
+  expect(result?.photoUrl).toMatch(/^data:image\/webp;base64,/);
   expect(invoke).toHaveBeenCalledTimes(1);
-  expect(invoke.mock.calls[0][0]).toBeInstanceOf(Api.messages.CheckChatInvite);
+  expect(invoke).toHaveBeenCalledWith(expect.any(Api.messages.CheckChatInvite));
 });
 
 it.each(['already', 'peek'])(
@@ -110,7 +228,7 @@ it.each(['already', 'peek'])(
     jest
       .mocked(createTelegramMtprotoSession)
       .mockResolvedValue({ invoke } as never);
-    const service = new TelegramInvitePreviewService(() =>
+    const service = makeService(() =>
       Promise.resolve({
         apiId: '1',
         apiHash: 'hash',
@@ -122,8 +240,8 @@ it.each(['already', 'peek'])(
       photoUrl: null,
       subscribers: 42,
     });
-    expect(invoke.mock.calls[0][0]).toBeInstanceOf(
-      Api.messages.CheckChatInvite,
+    expect(invoke).toHaveBeenCalledWith(
+      expect.any(Api.messages.CheckChatInvite),
     );
   },
 );

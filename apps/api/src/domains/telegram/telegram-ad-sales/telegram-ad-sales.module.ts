@@ -45,6 +45,9 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
 import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
 import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
 import { TelegramInvitePreviewService } from '@api/telegram/shared/invites/telegram-invite-preview.service';
+import { TelegramInvitePreviewLease } from '@api/telegram/shared/invites/telegram-invite-preview-lease';
+import { ScheduledTaskLockService } from '../../operations/scheduled-tasks/scheduled-task-lock.service';
+import { reservePreviewSession } from '@api/telegram/shared/mtproto/telegram-preview-session-guard';
 import { TelegramCrmAccountSessionService } from '../telegram-crm/telegram-crm-account-session.service';
 import {
   telegramInvitePreviewAccount,
@@ -115,20 +118,47 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramAdvertiserChannelChoiceService,
     TelegramAdvertiserChannelsService,
     TelegramInvitePageService,
+    ScheduledTaskLockService,
     {
       provide: TelegramInvitePreviewService,
-      inject: [TelegramCrmAccountSessionService],
-      useFactory: (accounts: TelegramCrmAccountSessionService) => {
+      inject: [TelegramCrmAccountSessionService, ScheduledTaskLockService],
+      useFactory: async (
+        accounts: TelegramCrmAccountSessionService,
+        locks: ScheduledTaskLockService,
+      ) => {
         const accountId = telegramInvitePreviewAccount();
         const workspaces = telegramInvitePreviewWorkspaces();
-        return new TelegramInvitePreviewService(async (workspaceId) => {
-          if (!accountId || !workspaceId || !workspaces.has(workspaceId))
-            return null;
-          const account = await accounts.find(accountId);
-          if (!account || !account.isActive || account.status !== 'connected')
-            return null;
-          return accounts.credentials(account);
-        });
+        let ready = false;
+        if (accountId && workspaces.size) {
+          try {
+            const account = await accounts.find(accountId);
+            if (account && account.isActive && account.status === 'connected') {
+              await reservePreviewSession(
+                accounts.credentials(account).session,
+              );
+              ready = true;
+            }
+          } catch {
+            // Without a reserved key, previews remain disabled.
+          }
+        }
+        return new TelegramInvitePreviewService(
+          async (workspaceId) => {
+            if (
+              !ready ||
+              !accountId ||
+              !workspaceId ||
+              !workspaces.has(workspaceId)
+            )
+              return null;
+            const account = await accounts.find(accountId);
+            if (!account || !account.isActive || account.status !== 'connected')
+              return null;
+            return accounts.credentials(account);
+          },
+          new TelegramInvitePreviewLease(locks),
+          accountId ?? '',
+        );
       },
     },
   ],
