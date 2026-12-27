@@ -70,6 +70,14 @@ describe("SalesTab", () => {
     ).toBe("astrakarmaved");
   });
 
+  it("names a sale without a client in the interface language", () => {
+    const tx = (text: string) => `ru:${text}`;
+    const sale = { advertiserId: null, advertiserName: "Direct sale" } as unknown as TelegramAdSale;
+    expect(adSaleClientLabel(sale, tx)).toBe("ru:Direct sale");
+    expect(adSaleClientLabel(sale)).toBe("Direct sale");
+    expect(adSaleClientLabel({ ...sale, advertiserId: "a" }, tx)).toBe("Direct sale");
+  });
+
   it("shows deal details and sends the bot confirmation in one action", async () => {
     const send = vi.spyOn(telegramAdSalesApi, "sendToBot").mockResolvedValue({ status: "SENT" });
     const onOpenSale = vi.fn();

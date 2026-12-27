@@ -8,6 +8,7 @@ import {
   leadKeys,
   leadQueryPolicy,
 } from "@/lib/features/growth/lead-discovery-query";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadSourceFilter({
   workspace,
   value,
@@ -17,6 +18,7 @@ export function LeadSourceFilter({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const tx = useUiText();
   const t = useLeadText();
   const [open, setOpen] = useState(false);
   const filter = { limit: 50 };
@@ -40,18 +42,18 @@ export function LeadSourceFilter({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {value ? "Source filter selected" : "Choose source filter"}
+        {value ? tx("Source filter selected") : tx("Choose source filter")}
       </Button>
       {open ? (
         <>
           <Select
-            aria-label="Filter by source"
+            aria-label={tx("Filter by source")}
             value={value}
             onChange={(e) => onChange(e.target.value)}
           >
-            <option value="">{t("All sources")}</option>
+            <option value="">{t(tx("All sources"))}</option>
             {value && !items.some((v) => v.id === value) ? (
-              <option value={value}>{t("Selected source")}</option>
+              <option value={value}>{t(tx("Selected source"))}</option>
             ) : null}
             {items.map((v) => (
               <option key={v.id} value={v.id}>
@@ -67,12 +69,12 @@ export function LeadSourceFilter({
               disabled={query.isFetchingNextPage}
               onClick={() => void query.fetchNextPage()}
             >
-              {t("Load source choices")}
+              {t(tx("Load source choices"))}
             </Button>
           ) : null}
           {query.isError ? (
             <p role="alert" className="text-xs">
-              {t("Source choices could not be loaded.")}
+              {t(tx("Source choices could not be loaded."))}
             </p>
           ) : null}
         </>

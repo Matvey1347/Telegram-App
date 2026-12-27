@@ -1,4 +1,5 @@
 import { splitLeadsPayment, type TelegramAdSaleListItem } from "@telegram-system/shared";
+import type { UiText } from "@/i18n/ui-text";
 import { adSaleClientLabel, advertiserAvatarUrl } from "./ad-sales-sales-tab";
 
 /** A ticked deal: the two inputs, and how much had been received for it when it was ticked. The server refuses
@@ -12,11 +13,11 @@ export const paidBefore = (sale: TelegramAdSaleListItem) => paidAmountOf(sale) >
 export const clientKeyOf = (sale: TelegramAdSaleListItem) => sale.advertiserId ?? `name:${adSaleClientLabel(sale)}`;
 
 /** Clients with leads deals; those who still have something to pay come first. */
-export function payingClients(sales: TelegramAdSaleListItem[]) {
+export function payingClients(sales: TelegramAdSaleListItem[], tx?: UiText) {
   const clients = new Map<string, { key: string; id: string | null; name: string; photo: string | null; unpaid: number }>();
   for (const sale of sales) {
     const key = clientKeyOf(sale);
-    const client = clients.get(key) ?? { key, id: sale.advertiserId ?? null, name: adSaleClientLabel(sale), photo: advertiserAvatarUrl(sale), unpaid: 0 };
+    const client = clients.get(key) ?? { key, id: sale.advertiserId ?? null, name: adSaleClientLabel(sale, tx), photo: advertiserAvatarUrl(sale), unpaid: 0 };
     if (!paidBefore(sale)) client.unpaid += 1;
     clients.set(key, client);
   }
