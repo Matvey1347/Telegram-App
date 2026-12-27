@@ -49,6 +49,16 @@ it("attaches sibling deliveries to their publication by managed ID, even after d
   ]);
 });
 
+it("keeps the promotion id for a dashboard VP when its plan-calendar row is absent", () => {
+  const at="2030-01-02T18:00:00Z";
+  const publication={id:"post",channelId:"a",at,title:"VP",kind:"VP" as const,status:"PUBLISHED" as const,managedPostId:"post",
+    promotion:{id:"plan:publication",partner:null,arrivals:null}};
+  const data=combineCalendar([], [{placements:[],carriedTops:[],adSlotsByChannel:{},publications:[publication]}],"UTC");
+  expect(data.get("2030-01-02")?.events[0].crossPromotionPlanId).toBe("plan");
+  const folder=combineCalendar([], [{placements:[],carriedTops:[],adSlotsByChannel:{},publications:[{...publication,promotion:{...publication.promotion,id:"folder:post"}}]}],"UTC");
+  expect(folder.get("2030-01-02")?.events[0].crossPromotionPlanId).toBeUndefined();
+});
+
 it("marks unpaid inventory without treating an absent payment status as paid", () => {
   const ad = {id:"a",title:"Sale",channelId:"a",kind:"AD" as const,slotId:null,scheduledAt:"2030-01-02T18:00:00Z"};
   const result = combineCalendar([ad,{...ad,id:"b"}],[],"UTC",new Map([["a","UNPAID"]]));
