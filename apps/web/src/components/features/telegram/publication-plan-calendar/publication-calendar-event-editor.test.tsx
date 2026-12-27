@@ -25,6 +25,7 @@ vi.mock(
   () => ({
     CrossPromotionPlanModal: ({
       initial,
+      kind,
       onSubmit,
       onReplaceAndPublishNow,
       onUpdatePublicationInTelegram,
@@ -32,6 +33,7 @@ vi.mock(
       onApplyPublicationEdits,
     }: {
       initial: { id: string } | null;
+      kind: string;
       onSubmit: (payload: unknown) => Promise<unknown>;
       onReplaceAndPublishNow: (payload: unknown) => Promise<unknown>;
       onUpdatePublicationInTelegram: (id: string, payload: unknown) => Promise<unknown>;
@@ -40,6 +42,7 @@ vi.mock(
     }) => (
       <div>
         VP editor: {initial?.id ?? "loading"}
+        <span>Kind: {kind}</span>
         <button onClick={()=>void onUpdateDetails?.({title:"Changed"})}>Update details</button>
         <button onClick={()=>void onApplyPublicationEdits?.(["pub-1"], {title:"Changed",kind:"DIRECT_MUTUAL",publicationPost:{iconId:null},targets:[],advertiserId:null,partnerTelegramUsername:null})}>Apply post edits</button>
         <button
@@ -100,9 +103,10 @@ vi.mock(
   }),
 );
 vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
-  crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind] },
+  crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind], combined: ["plans", "combined"] },
   crossPromotionPlansApi: {
     list: planList.load,
+    listAll: () => planList.load(),
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
     updateDetails,
@@ -113,7 +117,7 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
 const onClose = vi.fn();
 
 beforeEach(() => {
-  planList.load.mockReset().mockResolvedValue([{ id: "vp-1", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null},targets:[] }]);
+  planList.load.mockReset().mockResolvedValue([{ id: "vp-1", kind: "DIRECT_MUTUAL", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null},targets:[] }]);
 });
 
 function renderEditor(event: TelegramPublicationPlanCalendarEvent) {
@@ -172,6 +176,20 @@ describe("PublicationCalendarEventEditor", () => {
     slotId: "slot-1",
     crossPromotionPlanId: "vp-1",
   } as TelegramPublicationPlanCalendarEvent;
+
+  it("opens an own-channels promotion from the calendar with its original kind and saves details", async () => {
+    planList.load.mockImplementation(async (kind?: string) => kind === "DIRECT_MUTUAL" ? [] : [{
+      id: "vp-1", kind: "OWN_CHANNELS", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null}, targets:[],
+    }]);
+    updateDetails.mockReset().mockResolvedValue({});
+    rescheduleJob.mockReset();
+    renderEditor(vpEvent);
+    expect(await screen.findByText("VP editor: vp-1")).toBeVisible();
+    expect(screen.getByText("Kind: OWN_CHANNELS")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", {name:"Update details"}));
+    await waitFor(()=>expect(updateDetails).toHaveBeenCalledWith("vp-1",{title:"Changed"}));
+    expect(rescheduleJob).not.toHaveBeenCalled();
+  });
 
   it("does not offer a new promotion when loading the selected VP fails", async () => {
     planList.load.mockReset().mockRejectedValue(new Error("unavailable"));

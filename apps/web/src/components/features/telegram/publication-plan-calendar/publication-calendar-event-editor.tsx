@@ -90,8 +90,8 @@ export function PublicationCalendarEventEditor({
     staleTime: 24 * 60 * 60_000,
   });
   const plansQuery = useQuery({
-    queryKey: crossPromotionPlanKeys.list("DIRECT_MUTUAL"),
-    queryFn: () => crossPromotionPlansApi.list("DIRECT_MUTUAL"),
+    queryKey: crossPromotionPlanKeys.combined,
+    queryFn: crossPromotionPlansApi.listAll,
     enabled: isVp,
   });
   const saleId = isAd ? (event?.adSaleId ?? null) : null;
@@ -144,6 +144,9 @@ export function PublicationCalendarEventEditor({
     await Promise.all([
       queryClient.invalidateQueries({
         queryKey: crossPromotionPlanKeys.list("DIRECT_MUTUAL"),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: crossPromotionPlanKeys.list("OWN_CHANNELS"),
       }),
       queryClient.invalidateQueries({
         queryKey: crossPromotionPlanKeys.combined,
@@ -239,7 +242,7 @@ export function PublicationCalendarEventEditor({
     }: {
       draft: Record<string, unknown>;
       id?: string;
-    }) => crossPromotionPlansApi.saveDraft("DIRECT_MUTUAL", draft, id),
+    }) => crossPromotionPlansApi.saveDraft(plan?.kind ?? "DIRECT_MUTUAL", draft, id),
     onSuccess: async () => {
       await refreshPlan();
       onClose();
@@ -361,7 +364,7 @@ function StableCalendarCrossPromotionModal({ plan, ...props }: StableCalendarCro
   return (
     <CrossPromotionPlanModal
       {...props}
-      kind="DIRECT_MUTUAL"
+      kind={initial?.kind ?? "DIRECT_MUTUAL"}
       initial={initial}
       mode="edit"
     />

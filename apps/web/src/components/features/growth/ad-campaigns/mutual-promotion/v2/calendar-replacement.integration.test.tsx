@@ -71,7 +71,7 @@ it("keeps the calendar error after replacement succeeds but saving details fails
     placementPostIds:[{telegramChannelId:"a",managedPostId:"m",publicationId:"pub-1",isPublishedInTelegram:true}],
     baselineTargetCounters:[],baselinePublisherSubscribers:[],targetResults:[],publisherResults:[],partnerResults:[],
     publicationPost:{...post,publisherPlacements:[placement],publisherPublications:[{id:"pub-1",post,placements:[placement]}]}} as unknown as CrossPromotionPlan;
-  vi.spyOn(crossPromotionPlansApi,"list").mockResolvedValue([plan]);
+  vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
   const replace = vi.spyOn(crossPromotionPlansApi,"replacePublicationAndPublishNow").mockResolvedValue({} as never);
   vi.spyOn(crossPromotionPlansApi,"updateDetails").mockRejectedValue(new Error("Details could not be saved"));
   vi.spyOn(telegramChannelsApi,"select").mockResolvedValue(channels as never);
@@ -92,4 +92,22 @@ it("keeps the calendar error after replacement succeeds but saving details fails
   expect(screen.getByRole("button",{name:"Save changes"})).toBeDisabled();
   expect(replace).toHaveBeenCalledOnce();
   expect(close).not.toHaveBeenCalled();
+});
+
+it("opens an own-channels calendar event on its own review", async () => {
+  const at="2030-01-11T11:00:00.000Z", post=written("Own channel post");
+  const placement={telegramChannelId:"a",scheduledAt:at,telegramAdProductId:null};
+  const plan={...last,id:"vp-1",kind:"OWN_CHANNELS",status:"SCHEDULED",scheduledAt:at,partnerChannelIds:[],targets:[],
+    baselineTargetCounters:[],baselinePublisherSubscribers:[],targetResults:[],publisherResults:[],partnerResults:[],placementPostIds:[],
+    publicationPost:{...post,partnerPostSource:"CUSTOM",publisherPlacements:[placement],publisherPublications:[{id:"pub-1",post,placements:[placement]}]}} as unknown as CrossPromotionPlan;
+  vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
+  vi.spyOn(telegramChannelsApi,"select").mockResolvedValue(channels as never);
+  vi.spyOn(telegramChannelNetworksApi,"listOptions").mockResolvedValue([]);
+  const event={id:"pub-1",kind:"VP",channelId:"a",scheduledAt:at,title:"Own",crossPromotionPlanId:"vp-1"} as never;
+  renderWithI18n(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>
+    <PublicationCalendarEventEditor event={event} onClose={vi.fn()}/>
+  </QueryClientProvider>);
+  expect(await screen.findByRole("heading",{name:"Review"})).toBeVisible();
+  expect(screen.getAllByText("My channels").length).toBeGreaterThan(0);
+  expect(screen.queryByText("Could not load the promotion. Try again.")).toBeNull();
 });

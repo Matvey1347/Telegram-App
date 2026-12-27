@@ -16,6 +16,7 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
   crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind], combined: ["plans", "combined"] },
   crossPromotionPlansApi: {
     list: planList.load,
+    listAll: planList.load,
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
     replacePublicationAndPublishNow: vi.fn(),
