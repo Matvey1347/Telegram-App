@@ -48,7 +48,7 @@ const CODEX = (effort, model = "gpt-6.1-terra") => ({
 const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
 const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
 
-export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, pace, starts = [], now = new Date() }) {
+export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, pace, starts = [], now = new Date(), claudeReview = false }) {
   // Owner 2026-12-25: no Sonnet and no Fable; Claude work runs on Opus, the
   // quick tier on Haiku. docs/agents/MULTI_AGENT.md.
   let list;
@@ -72,6 +72,10 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
   } else {
     list = [CODEX("medium"), opus("medium")];
   }
+  // Owner 2026-12-27 (config.claudeReviewOnly): a fresh Claude thread reviews,
+  // also work written by Claude.
+  const reviewOnClaude = claudeReview && (tier === "review" || kind === "review");
+  if (reviewOnClaude) list = [opus(critical ? "high" : "medium")];
   // Standard always starts with Terra, including dispatcher preference overrides.
   if (prefer && tier !== "standard")
     list = [
@@ -96,7 +100,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
       reading.weeklyPct <= 100 - trial.minFreeWeeklyPct &&
       (!reading.weeklyResetsAt || Date.parse(reading.weeklyResetsAt) > now.getTime()))
     list.unshift({ ...CODEX(trial.effort, trial.model), trialInstance: instance });
-  return list;
+  return reviewOnClaude ? list.filter((c) => c.family === "claude") : list;
 }
 
 export function plannedCandidates(opts) {
@@ -483,7 +487,7 @@ async function main() {
   const paceBlocked = pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct);
   if (paceBlocked)
     console.error(`  Claude: недельный темп ${pace.usedPct}% выше допустимых ${pace.allowedPct.toFixed(1)}% (цель ${pace.targetPct}%)`);
-  const routing = { ...opts, pace, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
+  const routing = { ...opts, pace, trial, claudeReview: config.claudeReviewOnly === true, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
   let rejected = null;
   for (const candidate of plannedCandidates(routing)) {
