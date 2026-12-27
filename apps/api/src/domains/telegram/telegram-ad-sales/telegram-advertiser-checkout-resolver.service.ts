@@ -205,7 +205,7 @@ export class TelegramAdvertiserCheckoutResolverService {
   }
 
   private normalizePhone(value?: string | null) {
-    if (!value || value.includes('@') || /[a-z_]/i.test(value)) return null;
+    if (!value || value.includes('@') || /[\p{L}_]/u.test(value)) return null;
     return value.trim().replace(/[^\d+]/g, '') || null;
   }
 

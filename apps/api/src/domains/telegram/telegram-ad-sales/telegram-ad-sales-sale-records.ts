@@ -206,7 +206,6 @@ export async function updateSale(
     typedContact &&
     typedContact === dto.advertiserName?.trim() &&
     /\p{L}/u.test(typedContact) &&
-    !/[@/]/.test(typedContact) &&
     !isExternalAdSaleClientContact(typedContact);
   const buyerContact = nameOnly ? null : dto.advertiserContact?.trim() || null;
   const saleUpdate = {

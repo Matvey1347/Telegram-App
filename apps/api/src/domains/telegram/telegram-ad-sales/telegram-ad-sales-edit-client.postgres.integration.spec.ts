@@ -97,7 +97,7 @@ integration('Editing a deal client in PostgreSQL', () => {
     expect(sale.advertiserId).toBe(clients[0].id);
   });
 
-  it.each(['Ivan', 'Иван 2'])(
+  it.each(['Ivan', 'Иван 2', 'Реклама 24/7'])(
     'saves and retries a plain name %s',
     async (name) => {
       const dto = {
@@ -131,7 +131,7 @@ integration('Editing a deal client in PostgreSQL', () => {
           where: { id, workspaceId },
           include: { advertiser: true, placements: true, payments: true },
         }),
-    } as typeof operations;
+    } as unknown as typeof operations;
     const dto = {
       advertiserId: null,
       advertiserName: 'new_buyer',
