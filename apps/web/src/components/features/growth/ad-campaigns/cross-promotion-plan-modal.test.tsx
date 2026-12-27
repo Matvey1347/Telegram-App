@@ -521,6 +521,25 @@ it.each([["classic form", false], ["calendar editor", true]])(
   },
 );
 
+it.each([["classic", false], ["v2", true]] as const)(
+  "9995: the %s started-plan editor refuses an update until formats load",
+  async (_design, v2) => {
+    appearance.v2 = v2;
+    vi.mocked(telegramAdSalesApi.listProductsByChannels).mockReturnValueOnce(new Promise(() => {}));
+    const updateDetails = vi.fn();
+    const { onSubmit } = await renderSavedPlan({
+      ...savedPlan,
+      status: "ACTIVE",
+      publisherChannelIds: ["own-1"],
+      publicationPost: { ...post, formDraft: { ...formDraft, publisherIds: ["own-1"] } },
+    } as never, updateDetails);
+    fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+    expect(await screen.findByText(/channel formats are still loading/i)).toBeVisible();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(updateDetails).not.toHaveBeenCalled();
+  },
+);
+
 it("9995: once the formats load, the saved placement keeps its format's delete time", async () => {
   vi.mocked(telegramAdSalesApi.listProductsByChannels).mockResolvedValue({
     "own-1": [{ id: "fmt-1", name: "Post", deleteAfterHours: 24 } as never],
