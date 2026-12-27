@@ -93,7 +93,7 @@ describe('TelegramCrmConversationAttachService', () => {
         telegramUserId: '42',
         contactId: 'contact-target',
       }),
-      { manualAttach: true },
+      { manualAttach: true, expectedContactId: 'contact-target' },
     );
     expect(context.conversations.create).toHaveBeenCalledWith(
       'user-1',
@@ -136,6 +136,6 @@ describe('TelegramCrmConversationAttachService', () => {
     const context = setup();
     context.prisma.telegramCrmPeer.findUnique.mockResolvedValue(null as never);
     await context.service.attach('user-1', 'contact-target', { accountId: 'account-1', reference: '@alice' });
-    expect(context.peers.upsert).toHaveBeenCalledWith('user-1', expect.objectContaining({ contactId: 'contact-target' }), { manualAttach: true });
+    expect(context.peers.upsert).toHaveBeenCalledWith('user-1', expect.objectContaining({ contactId: 'contact-target' }), { manualAttach: true, expectedContactId: null });
   });
 });

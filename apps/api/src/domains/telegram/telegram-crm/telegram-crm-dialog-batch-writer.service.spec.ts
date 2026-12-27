@@ -60,6 +60,7 @@ describe('TelegramCrmDialogBatchWriter', () => {
         findMany: jest
           .fn()
           .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peer]),
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn(),
@@ -136,7 +137,9 @@ describe('TelegramCrmDialogBatchWriter', () => {
           .fn()
           .mockResolvedValueOnce([])
           .mockResolvedValueOnce([peer])
+          .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peerMetadata])
+          .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peer]),
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
         update: jest.fn(),
@@ -149,6 +152,7 @@ describe('TelegramCrmDialogBatchWriter', () => {
           .mockResolvedValueOnce([conversation('account-2')]),
         update: jest.fn(),
       },
+      $queryRaw: jest.fn().mockResolvedValue([]),
     };
     const prisma = {
       $transaction: jest.fn(

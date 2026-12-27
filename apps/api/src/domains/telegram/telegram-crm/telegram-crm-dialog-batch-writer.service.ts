@@ -50,6 +50,9 @@ export class TelegramCrmDialogBatchWriter {
         const telegramUserIds = [
           ...new Set(context.dialogs.map((item) => item.peer.telegramUserId)),
         ];
+        if (telegramUserIds.length) {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmConversation" WHERE "workspaceId" = ${context.workspaceId} AND "telegramCrmPeerId" IN (SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)})) ORDER BY "id" FOR UPDATE`);
+        }
         const existingPeers = await tx.telegramCrmPeer.findMany({
           where: {
             workspaceId: context.workspaceId,
@@ -96,6 +99,7 @@ export class TelegramCrmDialogBatchWriter {
             ? [] : [{ ...peer, photoUrl }];
         });
         if (changedPeerDialogs.length) {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)}) ORDER BY "id" FOR UPDATE`);
           await tx.$executeRaw(Prisma.sql`
             UPDATE "TelegramCrmPeer" AS peer
             SET
@@ -131,6 +135,13 @@ export class TelegramCrmDialogBatchWriter {
           },
           select: { id: true, telegramUserId: true, contactId: true },
         });
+        if (peers.length) {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(peers.map((peer) => peer.id))}) ORDER BY "id" FOR UPDATE`);
+          peers = await tx.telegramCrmPeer.findMany({
+            where: { workspaceId: context.workspaceId, telegramUserId: { in: telegramUserIds } },
+            select: { id: true, telegramUserId: true, contactId: true },
+          });
+        }
         const botIds = new Set(context.dialogs.flatMap(({ peer }) => peer.isBot ? [peer.telegramUserId] : []));
         const unlinkedPeers = context.autoContact
           ? peers.filter((peer) => !peer.contactId && !botIds.has(peer.telegramUserId))

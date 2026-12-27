@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CrmPeer } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -42,7 +42,7 @@ export class TelegramCrmPeerService {
     private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
-  async upsert(userId: string, dto: UpsertCrmPeerDto, options?: { manualAttach?: boolean }): Promise<CrmPeer> {
+  async upsert(userId: string, dto: UpsertCrmPeerDto, options?: { manualAttach?: boolean; expectedContactId?: string | null }): Promise<CrmPeer> {
     const access = await this.authorization.require(
       userId,
       'adSales.crm.editAny',
@@ -51,7 +51,7 @@ export class TelegramCrmPeerService {
     for (let attempt = 0; ; attempt += 1) {
       try {
         const row = await this.prisma.$transaction((tx) =>
-          this.upsertInTransaction(tx, access.workspaceId, telegramUserId, dto, options?.manualAttach ? userId : undefined),
+          this.upsertInTransaction(tx, access.workspaceId, telegramUserId, dto, options?.manualAttach ? userId : undefined, options?.expectedContactId),
         );
         return mapCrmPeer(row);
       } catch (error) {
@@ -67,6 +67,7 @@ export class TelegramCrmPeerService {
     telegramUserId: string,
     dto: UpsertCrmPeerDto,
     manualActorId?: string,
+    expectedContactId?: string | null,
   ) {
     if (manualActorId && dto.contactId) {
       await tx.$queryRaw`SELECT "id" FROM "TelegramCrmConversation" WHERE "workspaceId" = ${workspaceId} AND "telegramCrmPeerId" IN (SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${workspaceId} AND "telegramUserId" = ${telegramUserId}) ORDER BY "id" FOR UPDATE`;
@@ -90,6 +91,9 @@ export class TelegramCrmPeerService {
       where: { workspaceId_telegramUserId: { workspaceId, telegramUserId } },
       select: crmPeerSelect,
     });
+    if (expectedContactId !== undefined && (existing?.contactId ?? null) !== expectedContactId) {
+      throw new ConflictException('CRM peer changed; retry attachment');
+    }
     if (!existing) {
       const created = await tx.telegramCrmPeer.create({
         data: {
