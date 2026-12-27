@@ -2,7 +2,7 @@ const { ORIGIN, assert, eventually } = require('../lib/harness.cjs');
 
 module.exports = {
   slug: 'v2-shell',
-  name: 'New design shell at 390 and 1440 px: theme in the popover, notifications, account, AI tabs, analytics, collapsed menu',
+  name: 'New design shell at 390 and 1440 px: theme, notifications, account, AI tabs, removed analytics, collapsed menu',
   async run({ page }) {
     const menu = page.locator('[data-v2-sidebar]');
     const header = page.locator('header').first();
@@ -22,8 +22,10 @@ module.exports = {
 
     // Desktop.
     await page.goto(ORIGIN + '/new/settings');
-    await menu.getByRole('link', { name: 'Analytics' }).click({ timeout: 60000 });
-    await at('/new/analytics');
+    await menu.waitFor();
+    assert.equal(await menu.getByRole('link', { name: 'Analytics' }).count(), 0);
+    await page.goto(ORIGIN + '/new/analytics');
+    await at('/new');
     const operations = menu.getByRole('region', { name: 'Operations' });
     await operations.getByRole('link', { name: 'AI', exact: true }).click();
     await at('/new/ai');
