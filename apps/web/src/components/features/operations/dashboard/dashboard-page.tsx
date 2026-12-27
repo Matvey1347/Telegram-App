@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import type { DashboardComparisonPeriod, DashboardRequestPrice } from "@telegram-system/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Megaphone, WalletCards } from "lucide-react";
@@ -39,7 +40,14 @@ export function DashboardPage() {
 
 /** The classic analytics address continues to show the dashboard. */
 export function AnalyticsPage() {
-  return <AppShell><DashboardPageContent /></AppShell>;
+  const v2 = useIsV2();
+  return v2 ? <RemovedAnalyticsRedirect /> : <AppShell><DashboardPageContent /></AppShell>;
+}
+
+function RemovedAnalyticsRedirect() {
+  const router = useRouter();
+  useEffect(() => { router.replace("/"); }, [router]);
+  return null;
 }
 
 function DashboardPageContent() {

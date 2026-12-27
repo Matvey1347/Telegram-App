@@ -8,7 +8,9 @@ import { currentCalendarMonthPeriod, currentCalendarWeekPeriod } from "../dashbo
 import { DashboardPage } from "../dashboard-page";
 
 const design = vi.hoisted(() => ({ v2: true }));
+const replace = vi.hoisted(() => vi.fn());
 const day = vi.hoisted(() => ({ failed: false }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => design.v2 }));
 vi.mock("@/components/layout/app-shell", () => ({ AppShell: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }), useOptionalI18n: () => null }));
@@ -83,6 +85,11 @@ describe("v2 Today", () => {
 });
 
 describe("classic Analytics", () => {
+  it("returns saved new-design users from analytics to Today", () => {
+    show(<AnalyticsRoute />);
+    expect(replace).toHaveBeenCalledWith("/");
+    expect(screen.queryByText("Tests block")).toBeNull();
+  });
   it.each(["Current week", "Current month", "Custom period"])("keeps the classic dashboard: %s", async (period) => {
     design.v2 = false;
     const classic = show(<DashboardPage />);
