@@ -1,8 +1,10 @@
 import { syncCrmDialogFolders } from './telegram-crm-folder-sync';
-import { Injectable } from '@nestjs/common';
+import { reconcileLeadsFolderStatus } from './telegram-crm-folder-leads-sync';
+import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma, TelegramCrmReadState } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import type {
   TelegramCrmMtprotoCheckpoint,
   TelegramCrmMtprotoDialog,
@@ -13,6 +15,7 @@ import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writ
 
 @Injectable()
 export class TelegramCrmDialogBatchWriter {
+  private readonly logger = new Logger(TelegramCrmDialogBatchWriter.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly messages: TelegramCrmMessageBatchWriter,
@@ -46,12 +49,29 @@ export class TelegramCrmDialogBatchWriter {
               (item) => !blocked.has(item.peer.telegramUserId),
             ),
           };
+        // Folder reconciliation takes this lock before conversation rows.
+        // Match that order when the import will update folder or mute data.
+        if (
+          context.folders !== undefined ||
+          context.dialogs.some(
+            (dialog) =>
+              Array.isArray(dialog.folderMembershipIds ?? dialog.folderIds) ||
+              dialog.muteUntil !== undefined,
+          )
+        ) {
+          await acquirePostgresTransactionLock(
+            tx,
+            `crm-folders:${context.workspaceId}:${context.accountId}`,
+          );
+        }
         let importedPeers = 0;
         const telegramUserIds = [
           ...new Set(context.dialogs.map((item) => item.peer.telegramUserId)),
         ];
         if (telegramUserIds.length) {
-          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmConversation" WHERE "workspaceId" = ${context.workspaceId} AND "telegramCrmPeerId" IN (SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)})) ORDER BY "id" FOR UPDATE`);
+          await tx.$queryRaw(
+            Prisma.sql`SELECT "id" FROM "TelegramCrmConversation" WHERE "workspaceId" = ${context.workspaceId} AND "telegramCrmPeerId" IN (SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)})) ORDER BY "id" FOR UPDATE`,
+          );
         }
         const existingPeers = await tx.telegramCrmPeer.findMany({
           where: {
@@ -90,16 +110,24 @@ export class TelegramCrmDialogBatchWriter {
         const changedPeerDialogs = context.dialogs.flatMap(({ peer }) => {
           const current = existingByTelegramId.get(peer.telegramUserId);
           if (!current) return [];
-          const photoUrl = current.photoUrl?.startsWith('data:image/') && (
-            !peer.photoUrl?.startsWith('data:image/') ||
-            (current.photoUrl.startsWith('data:image/webp;') && !peer.photoUrl.startsWith('data:image/webp;'))
-          ) ? current.photoUrl : peer.photoUrl;
-          return current.username === peer.username && current.firstName === peer.firstName &&
-            current.lastName === peer.lastName && current.photoUrl === photoUrl
-            ? [] : [{ ...peer, photoUrl }];
+          const photoUrl =
+            current.photoUrl?.startsWith('data:image/') &&
+            (!peer.photoUrl?.startsWith('data:image/') ||
+              (current.photoUrl.startsWith('data:image/webp;') &&
+                !peer.photoUrl.startsWith('data:image/webp;')))
+              ? current.photoUrl
+              : peer.photoUrl;
+          return current.username === peer.username &&
+            current.firstName === peer.firstName &&
+            current.lastName === peer.lastName &&
+            current.photoUrl === photoUrl
+            ? []
+            : [{ ...peer, photoUrl }];
         });
         if (changedPeerDialogs.length) {
-          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)}) ORDER BY "id" FOR UPDATE`);
+          await tx.$queryRaw(
+            Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)}) ORDER BY "id" FOR UPDATE`,
+          );
           await tx.$executeRaw(Prisma.sql`
             UPDATE "TelegramCrmPeer" AS peer
             SET
@@ -136,15 +164,26 @@ export class TelegramCrmDialogBatchWriter {
           select: { id: true, telegramUserId: true, contactId: true },
         });
         if (peers.length) {
-          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(peers.map((peer) => peer.id))}) ORDER BY "id" FOR UPDATE`);
+          await tx.$queryRaw(
+            Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(peers.map((peer) => peer.id))}) ORDER BY "id" FOR UPDATE`,
+          );
           peers = await tx.telegramCrmPeer.findMany({
-            where: { workspaceId: context.workspaceId, telegramUserId: { in: telegramUserIds } },
+            where: {
+              workspaceId: context.workspaceId,
+              telegramUserId: { in: telegramUserIds },
+            },
             select: { id: true, telegramUserId: true, contactId: true },
           });
         }
-        const botIds = new Set(context.dialogs.flatMap(({ peer }) => peer.isBot ? [peer.telegramUserId] : []));
+        const botIds = new Set(
+          context.dialogs.flatMap(({ peer }) =>
+            peer.isBot ? [peer.telegramUserId] : [],
+          ),
+        );
         const unlinkedPeers = context.autoContact
-          ? peers.filter((peer) => !peer.contactId && !botIds.has(peer.telegramUserId))
+          ? peers.filter(
+              (peer) => !peer.contactId && !botIds.has(peer.telegramUserId),
+            )
           : [];
         if (unlinkedPeers.length && context.autoContact) {
           const dialogByUserId = new Map(
@@ -207,11 +246,17 @@ export class TelegramCrmDialogBatchWriter {
                 })
               : [];
           if (matchingContacts.length) {
-            await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramAdvertiser" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(matchingContacts.map((contact) => contact.id))}) ORDER BY "id" FOR UPDATE`);
+            await tx.$queryRaw(
+              Prisma.sql`SELECT "id" FROM "TelegramAdvertiser" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(matchingContacts.map((contact) => contact.id))}) ORDER BY "id" FOR UPDATE`,
+            );
           }
           const eligibleContacts = matchingContacts.length
             ? await tx.telegramAdvertiser.findMany({
-                where: { workspaceId: context.workspaceId, id: { in: matchingContacts.map((contact) => contact.id) }, crmPeers: { none: {} } },
+                where: {
+                  workspaceId: context.workspaceId,
+                  id: { in: matchingContacts.map((contact) => contact.id) },
+                  crmPeers: { none: {} },
+                },
                 select: { id: true, telegramUsername: true, phone: true },
               })
             : [];
@@ -497,6 +542,10 @@ export class TelegramCrmDialogBatchWriter {
           importedConversations,
           stored,
           invalidatedNotificationMemberIds,
+          conversationIds: conversations.map((conversation) => conversation.id),
+          linksChanged: changedConversations.some(
+            (conversation) => conversation.updateContact,
+          ),
         };
       },
       { timeout: 30_000 },
@@ -511,6 +560,44 @@ export class TelegramCrmDialogBatchWriter {
       context.workspaceId,
       result.invalidatedNotificationMemberIds,
     );
+    const hasFolderData =
+      context.folders !== undefined ||
+      context.dialogs.some((dialog) =>
+        Array.isArray(dialog.folderMembershipIds ?? dialog.folderIds),
+      );
+    if (hasFolderData || result.linksChanged) {
+      try {
+        await reconcileLeadsFolderStatus(
+          this.prisma,
+          {
+            workspaceId: context.workspaceId,
+            mtprotoAccountId: context.accountId,
+          },
+          result.conversationIds,
+          context.folders !== undefined,
+        );
+      } catch {
+        this.logger.warn(
+          'CRM folder status reconciliation failed; scheduling retry',
+        );
+        try {
+          await this.prisma.telegramCrmAccountSyncState.upsert({
+            where: {
+              mtprotoAccountId: context.accountId,
+              workspaceId: context.workspaceId,
+            },
+            create: {
+              mtprotoAccountId: context.accountId,
+              workspaceId: context.workspaceId,
+              folderRefreshVersion: 1,
+            },
+            update: { folderRefreshVersion: { increment: 1 } },
+          });
+        } catch {
+          this.logger.error('CRM folder status retry could not be recorded');
+        }
+      }
+    }
     return {
       importedPeers: result.importedPeers,
       importedConversations: result.importedConversations,
