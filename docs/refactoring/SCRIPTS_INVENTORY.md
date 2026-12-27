@@ -87,7 +87,7 @@ Finance через `scripts/quality/check-architecture.mjs`. Для локаль
 ## Вычисляемые пути и внешние потребители
 
 - Railway использует `railway.json` и Docker CMD. Launcher запускает reporter из `scripts/deployment`. Build checker читает артефакты от корня независимо от cwd.
-- CI вызывает `pnpm test:deployment`, strict architecture и scoped artifact checks. Pre-push вызывает `pnpm ai:sync:check`. Имена pnpm-команд прежние.
+- CI вызывает `pnpm test:deployment`, strict architecture и scoped artifact checks. Имена pnpm-команд прежние.
 - API supervisor разрешает архив CLI Nest относительно `apps/api`. Operator запускает `scripts/dev/dev-live-parent.cjs`. Dev profile и AI sync используют `createRequire` рядом с API package.
 - Labeling, sample, evaluate и source-links используют локальное дерево `research/telegram-ad-filter`. Source-links загружает список источников из локального экспортера только при явном запуске CLI. Обычные тесты используют временный корпус или чистые функции.
 - Архив собирает отслеживаемые и неигнорируемые исходники. Docker и Vercel исключают корпус, кеши и локальные артефакты. Приватные данные и ручные labels остались на месте.

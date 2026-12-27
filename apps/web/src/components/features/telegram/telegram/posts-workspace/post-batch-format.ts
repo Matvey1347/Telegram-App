@@ -1,10 +1,11 @@
 import type { TelegramPostBatchLifetimeHours } from "@telegram-system/shared";
 
+/** Names by placement format; the caller names "permanent" in the interface language. */
 export const POST_BATCH_FORMAT_OPTIONS = [
   { value: "24", label: "1/24" },
   { value: "48", label: "1/48" },
   { value: "72", label: "1/72" },
-  { value: "permanent", label: "No auto-delete" },
+  { value: "permanent" },
 ] as const;
 
 export function postBatchFormatValue(

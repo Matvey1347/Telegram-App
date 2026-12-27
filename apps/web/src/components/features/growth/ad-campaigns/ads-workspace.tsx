@@ -1,5 +1,7 @@
 "use client";
 
+import { X } from "lucide-react";
+
 import type { ReactNode } from "react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -8,6 +10,8 @@ import { useModalAction } from "@/hooks/use-modal-action";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
 import { CampaignsTableSkeleton } from "@/components/features/growth/ad-campaigns/campaigns-table-skeleton";
 import { AdsFiltersPanel } from "@/components/features/growth/ad-campaigns/ads-filters-panel";
+import { PromoClientFilter, PromoLeadTypeFilter } from "./promo-library-filter-fields";
+import type { PromoClient } from "./promo-form-model";
 import { FilterSurface, useFilterPresentation } from "@/components/ui/filter-presentation";
 import { useAdsChannelScopeState } from "@/components/features/growth/ad-campaigns/ads-channel-scope-filter";
 import { PromoPreviewModal } from "@/components/features/growth/ad-campaigns/promo-preview-modal";
@@ -18,7 +22,6 @@ import { adCampaignsApi, adHypothesesApi, promosApi, type AdHypothesis, type Pro
 import { adCampaignKeys, adHypothesisKeys, telegramChannelKeys } from "@/lib/query-keys";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useAdCampaignMutations } from "@/components/features/growth/ad-campaigns/use-ad-campaign-mutations";
-import { useCampaignInviteLinkRefresh } from "@/components/features/growth/ad-campaigns/use-campaign-invite-link-refresh";
 import { ErrorState, Button, ConfirmDeleteModal, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { useCreateRequest } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
@@ -27,7 +30,6 @@ import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 import { PromoLibraryTabs, usePromoLibraryTab } from "./promo-library-tabs";
-import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { type AdCampaignsViewMode } from "@/components/features/growth/ad-campaigns/ad-campaign-route-state";
 import { Pagination, THREE_COLUMN_GRID_PAGE_SIZES } from "@/components/ui/pagination";
 import { usePagination } from "@/hooks/use-pagination";
@@ -38,7 +40,7 @@ import { useAdsWorkspaceReads } from "./use-ads-workspace-reads";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { PurchaseRows } from "./v2/purchase-rows";
-import { PurchasesHeader, PURCHASES_VIEWS } from "./v2/purchases-header";
+import { PurchasesHeader } from "./v2/purchases-header";
 import { useAdsFilterVisibility } from "./use-ads-filter-visibility";
 import { PromosSection } from "./ads-workspace-promos";
 import { CampaignSelectRow, HypothesesSection, HypothesisCampaignsModal, HypothesisInviteLinkHistoryModal } from "./ads-workspace-hypotheses";
@@ -77,6 +79,12 @@ export function AdCampaignsPage({
   const [channelScopeFilter, setChannelScopeFilter] = useState("");
   const channelScopeState = useAdsChannelScopeState();
   const [promoTab, setPromoTab] = usePromoLibraryTab(authWorkspace?.id);
+  const [promoClient, setPromoClient] = useState<PromoClient | null>(null);
+  const [promoLeadType, setPromoLeadType] = useState("");
+  const dialogFilters = filterPresentation.design === "v2";
+  const filterPromoByClient = dialogFilters && topSection === "promo" && promoTab === "client";
+  const filterPromoByType = dialogFilters && topSection === "promo" && promoTab === "leads";
+  const hideChannelScope = filterPromoByClient || filterPromoByType;
   const viewMode: AdCampaignsViewMode =
     topSection === "promo"
       ? "promos"
@@ -86,13 +94,7 @@ export function AdCampaignsPage({
   const [search, setSearch] = useState("");
   const v2Purchases = useIsV2() && viewMode === "campaigns";
   const [, toggleFilters] = useAdsFilterVisibility();
-  const [purchasesView, setPurchasesView] = useRememberedTab({
-    scope: "ads-purchases-view",
-    workspaceId: authWorkspace?.id,
-    allowedValues: PURCHASES_VIEWS,
-    defaultValue: "rows",
-  });
-  const CampaignList = v2Purchases && purchasesView === "rows" ? PurchaseRows : AdCampaignsTable;
+  const CampaignList = v2Purchases ? PurchaseRows : AdCampaignsTable;
   const [sort, setSort] = useState<AdCampaignSort>("date_desc");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -120,7 +122,9 @@ export function AdCampaignsPage({
   const { moneySettings, rates, channels, channelNetworks, data, isLoading, isFetching, error, hypothesesPage, hypothesesLoading, hypothesesError, promosPage, promosLoading, promosFetching, promosError, hypotheses, promos } = useAdsWorkspaceReads({
     viewMode, createOpen, editing, hypothesisFormOpen,
     campaignsPagination, hypothesesPagination, promosPagination,
-    deferredSearch, channelScopeFilter, promoTab, dateFrom, dateTo, sort,
+    deferredSearch, channelScopeFilter: hideChannelScope ? "" : channelScopeFilter, promoTab, dateFrom, dateTo, sort,
+    promoAdvertiserId: filterPromoByClient ? promoClient?.id : undefined,
+    promoLeadType: filterPromoByType ? promoLeadType || undefined : undefined,
   });
 const requestedPromoId = searchParams.get("promoId") || "";
   const promoDeepLink = usePromoDeepLink(
@@ -157,7 +161,6 @@ const requestedPromoId = searchParams.get("promoId") || "";
         "error",
       ),
   });
-  const campaignInviteLinkRefresh = useCampaignInviteLinkRefresh();
   const createHypothesisMutation = useMutation({
     mutationFn: adHypothesesApi.create,
     onSuccess: () => {
@@ -242,16 +245,16 @@ const requestedPromoId = searchParams.get("promoId") || "";
   const visibleCampaigns = campaigns;
   const visibleHypotheses = hypotheses;
   const visiblePromos = promos;
-  const sectionHeaderKeys: Record<typeof topSection, { title: TranslationKey; subtitle: TranslationKey; action: TranslationKey }> = {
+  const sectionHeaderKeys: Record<typeof topSection, { title: TranslationKey; subtitle?: TranslationKey; action: TranslationKey }> = {
     campaigns: { title: "ads.campaigns_title", subtitle: "ads.campaigns_subtitle", action: "ads.create_campaign" },
-    hypotheses: { title: "ads.hypotheses_title", subtitle: "ads.hypotheses_subtitle", action: "ads.create_hypothesis" },
-    promo: { title: "ads.promo_title", subtitle: "ads.promo_subtitle", action: "ads.create_promo" },
+    hypotheses: { title: "ads.hypotheses_title", action: "ads.create_hypothesis" },
+    promo: { title: "ads.promo_title", action: "ads.create_promo" },
   };
   const headerKeys = sectionHeaderKeys[topSection];
   const sectionHeader = {
     ...adsSectionHeader(topSection),
     title: t(headerKeys.title),
-    subtitle: t(headerKeys.subtitle),
+    subtitle: headerKeys.subtitle ? t(headerKeys.subtitle) : undefined,
     actionLabel: t(headerKeys.action),
   };
   const openCreateForCurrentView = () => {
@@ -283,6 +286,25 @@ const requestedPromoId = searchParams.get("promoId") || "";
     campaignsPagination.resetPage();
   };
 
+  const dialogSummary = [
+    search.trim(),
+    filterPromoByClient && promoClient?.displayName,
+    filterPromoByType && promoLeadType,
+    !hideChannelScope && channelScopeFilter && `${t("ads.channels")}: ${channelScopeFilter.split(",").length}`,
+  ].filter(Boolean).join(" · ");
+  const clearDialogFilters = () => {
+    setSearch("");
+    if (filterPromoByClient) setPromoClient(null);
+    if (filterPromoByType) setPromoLeadType("");
+    if (!hideChannelScope) {
+      setChannelScopeFilter("");
+      channelScopeState.setSelectedNetworkId("");
+      channelScopeState.setSelectedChannelIds([]);
+    }
+    hypothesesPagination.resetPage();
+    promosPagination.resetPage();
+  };
+
   return (
     <>
       {v2Purchases ? (
@@ -290,11 +312,8 @@ const requestedPromoId = searchParams.get("promoId") || "";
           title={sectionHeader.title}
           createLabel={sectionHeader.actionLabel}
           onCreate={canCreateCampaign ? openCreateForCurrentView : undefined}
-          view={purchasesView}
-          onToggleView={() => setPurchasesView(purchasesView === "rows" ? "table" : "rows")}
           onFilters={() => filterPresentation.isMobile ? filterPresentation.setOpen(true) : toggleFilters()}
           activeFilter={filterSummary ? { label: filterSummary, clear: clearFilters } : undefined}
-          extra={<AdsHeaderActions>{null}</AdsHeaderActions>}
         />
       ) : <PageHeader
         title={sectionHeader.title}
@@ -310,9 +329,28 @@ const requestedPromoId = searchParams.get("promoId") || "";
         }
       />}
       {sectionTabs}
+      {dialogFilters && dialogSummary && (
+        <div className="nx-chips mb-4">
+          <button type="button" className="max-w-full" aria-label={`${t("common.clear")}: ${dialogSummary}`} onClick={() => {
+            clearDialogFilters();
+            document.getElementById(filterPresentation.triggerId)?.focus();
+          }}>
+            <span className="min-w-0 break-words">{dialogSummary}</span>
+            <X size={16} className="shrink-0" aria-hidden />
+          </button>
+        </div>
+      )}
       <FilterSurface presentation={filterPresentation} desktopOpen={filtersOpen}>
           <AdsFiltersPanel
             viewMode={viewMode}
+            dialog={dialogFilters}
+            extra={filterPromoByClient ? <PromoClientFilter value={promoClient} onChange={(client) => {
+              setPromoClient(client);
+              promosPagination.resetPage();
+            }} /> : filterPromoByType ? <PromoLeadTypeFilter value={promoLeadType} onChange={(type) => {
+              setPromoLeadType(type);
+              promosPagination.resetPage();
+            }} /> : undefined}
             networks={channelNetworks ?? []}
             channels={ownTelegramChannels}
             channelScopeState={channelScopeState}
@@ -331,6 +369,11 @@ const requestedPromoId = searchParams.get("promoId") || "";
             sort={sort}
             setSort={setSort}
           />
+          {dialogFilters && (
+            <Button type="button" variant="secondary" className="mt-3" onClick={clearDialogFilters}>
+              {t("common.clear")}
+            </Button>
+          )}
       </FilterSurface>
 
       {showCampaignsInitialLoading ? <CampaignsTableSkeleton /> : null}
@@ -372,13 +415,6 @@ const requestedPromoId = searchParams.get("promoId") || "";
           onToggleExclude={!canEditCampaign ? undefined : (campaign, excludeFromAnalytics) =>
             excludeMutation.mutate({ id: campaign.id, excludeFromAnalytics })
           }
-          onRefreshInviteLinks={!canEditCampaign ? undefined : (campaign) =>
-            campaignInviteLinkRefresh.refreshInviteLinks(campaign)
-          }
-          refreshingInviteLinkCampaignId={
-            campaignInviteLinkRefresh.refreshingCampaignId ?? null
-          }
-          inviteLinkRefreshProgress={campaignInviteLinkRefresh.progress}
           onOpenPromo={async (promo) => {
             try {
               setPreviewPromo(await promosApi.get(promo.id));

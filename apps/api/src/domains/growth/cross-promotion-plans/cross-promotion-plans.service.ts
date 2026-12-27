@@ -216,6 +216,15 @@ export class CrossPromotionPlansService {
     return this.readService.shape(workspaceId, row);
   }
 
+  async get(userId: string, id: string) {
+    const workspaceId = await this.workspace(userId);
+    const row = await this.prisma.crossPromotionPlan.findFirst({
+      where: { id, workspaceId },
+    });
+    if (!row) throw new NotFoundException('Cross-promotion plan not found');
+    return this.readService.shape(workspaceId, row);
+  }
+
   async list(userId: string, kind?: string) {
     const workspaceId = await this.workspace(userId);
     const rows = await this.prisma.crossPromotionPlan.findMany({

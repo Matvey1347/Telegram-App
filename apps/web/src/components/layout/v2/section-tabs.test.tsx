@@ -9,7 +9,7 @@ import { TelegramPostsViewNavigation } from "@/components/features/telegram/tele
 const mocks = vi.hoisted(() => ({ design: "v2" }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-campaigns", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: mocks.design, theme: "light" } }) }));
-vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }), useOptionalI18n: () => ({ t: (key: string) => key }) }));
 
 const v2Tabs = () => document.querySelector("[data-v2-section-tabs]");
 
