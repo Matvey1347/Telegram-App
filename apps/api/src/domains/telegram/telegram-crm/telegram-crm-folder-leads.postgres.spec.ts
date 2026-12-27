@@ -406,59 +406,62 @@ if (database) {
       ).toBeNull();
     });
 
-    it('rolls back the status when the sync becomes stale before completion', async () => {
-      const contact = await db.telegramAdvertiser.create({
-        data: { workspaceId, displayName: 'ZZ-20185-stale-sync' },
-      });
-      const peer = await db.telegramCrmPeer.create({
-        data: {
-          workspaceId,
-          telegramUserId: 'ZZ-20185-stale-sync',
-          contactId: contact.id,
-        },
-      });
-      const conversation = await db.telegramCrmConversation.create({
-        data: {
-          workspaceId,
-          mtprotoAccountId: accountId,
-          telegramCrmPeerId: peer.id,
-          telegramDialogId: peer.telegramUserId,
-          contactId: contact.id,
-          leadsFolderProcessed: false,
-        },
-      });
-      await db.telegramCrmConversationFolder.create({
-        data: {
-          workspaceId,
-          mtprotoAccountId: accountId,
-          folderId,
-          conversationId: conversation.id,
-        },
-      });
-      let checks = 0;
-      const changed = await reconcileLeadsFolderStatus(
-        db as never,
-        { workspaceId, mtprotoAccountId: accountId },
-        [conversation.id],
-        false,
-        () => ++checks <= 2,
-      );
-      expect(changed).toBe(false);
-      expect(
-        (
-          await db.telegramAdvertiser.findUniqueOrThrow({
-            where: { id: contact.id },
-          })
-        ).manualSalesStatus,
-      ).toBeNull();
-      expect(
-        (
-          await db.telegramCrmConversation.findUniqueOrThrow({
-            where: { id: conversation.id },
-          })
-        ).leadsFolderProcessed,
-      ).toBe(false);
-    });
+    it.each([2, 3])(
+      'rolls back the status when the sync becomes stale after %i checks',
+      async (allowedChecks) => {
+        const contact = await db.telegramAdvertiser.create({
+          data: { workspaceId, displayName: 'ZZ-20185-stale-sync' },
+        });
+        const peer = await db.telegramCrmPeer.create({
+          data: {
+            workspaceId,
+            telegramUserId: `ZZ-20185-stale-sync-${allowedChecks}`,
+            contactId: contact.id,
+          },
+        });
+        const conversation = await db.telegramCrmConversation.create({
+          data: {
+            workspaceId,
+            mtprotoAccountId: accountId,
+            telegramCrmPeerId: peer.id,
+            telegramDialogId: peer.telegramUserId,
+            contactId: contact.id,
+            leadsFolderProcessed: false,
+          },
+        });
+        await db.telegramCrmConversationFolder.create({
+          data: {
+            workspaceId,
+            mtprotoAccountId: accountId,
+            folderId,
+            conversationId: conversation.id,
+          },
+        });
+        let checks = 0;
+        const changed = await reconcileLeadsFolderStatus(
+          db as never,
+          { workspaceId, mtprotoAccountId: accountId },
+          [conversation.id],
+          false,
+          () => ++checks <= allowedChecks,
+        );
+        expect(changed).toBe(false);
+        expect(
+          (
+            await db.telegramAdvertiser.findUniqueOrThrow({
+              where: { id: contact.id },
+            })
+          ).manualSalesStatus,
+        ).toBeNull();
+        expect(
+          (
+            await db.telegramCrmConversation.findUniqueOrThrow({
+              where: { id: conversation.id },
+            })
+          ).leadsFolderProcessed,
+        ).toBe(false);
+      },
+    );
 
     it('does not mark an unlinked conversation whose peer already belongs to a shared card', async () => {
       const peer = await db.telegramCrmPeer.create({

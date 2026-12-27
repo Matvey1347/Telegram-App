@@ -352,6 +352,7 @@ export async function reconcileLeadsFolderStatus(
           planned.decisions,
           refreshDefinitions,
         );
+        if (isCurrent && !isCurrent()) throw stale;
         return (
           planned.changed ||
           planned.decisions.some((decision) => decision.assignUnlinked)
