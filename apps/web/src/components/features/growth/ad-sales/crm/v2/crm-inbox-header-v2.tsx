@@ -1,9 +1,9 @@
 "use client";
 
-import { Archive, ChevronLeft, ChevronRight, Search, SlidersHorizontal, SquarePen, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Archive, ChevronLeft, ChevronRight, Search, SquarePen, X } from "lucide-react";
+import { type ReactNode } from "react";
 import { Input } from "@/components/ui/primitives";
-import { Modal } from "@/components/ui/v2/modal";
+import { FilterButton, FilterSurface, useFilterPresentation } from "@/components/ui/filter-presentation";
 import { useCrmSalesCopy } from "../crm-sales-copy";
 import styles from "../crm-inbox.module.css";
 
@@ -34,7 +34,7 @@ export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onS
   tagFilter: ReactNode;
 }) {
   const t = useCrmSalesCopy();
-  const [open, setOpen] = useState(false);
+  const filters = useFilterPresentation("v2");
   const active = [
     ...(unread ? [{ key: "unread", label: t("crmInbox.filter.unread"), clear: onUnread }] : []),
     ...(tagName ? [{ key: "tag", label: tagName, clear: onClearTag }] : []),
@@ -47,10 +47,7 @@ export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onS
       </button>
       <span className="flex-1" />
       {saved}
-      <button type="button" className={`nx-btn ${crmHeadIconButton}`} data-variant="secondary" aria-label={t("crmInbox.filter")} title={t("crmInbox.filter")}
-        aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <SlidersHorizontal size={16} aria-hidden />
-      </button>
+      <FilterButton presentation={filters} label={t("crmInbox.filter")} />
     </div>
     {active.length > 0 && <div className={`nx-chips ${styles.v2Chips}`}>
       {active.map((filter) => <button key={filter.key} type="button" aria-label={t("crmClients.filters.remove", { name: filter.label })} onClick={filter.clear}>
@@ -72,7 +69,7 @@ export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onS
         </button>
       </div>
     </div>
-    <Modal open={open} onClose={() => setOpen(false)} title={t("crmInbox.filter")} closeLabel={t("common.done")}>
+    <FilterSurface presentation={filters} label={t("crmInbox.filter")}>
       <div className="flex flex-col gap-3 pt-1">
         <div className="nx-chips">
           <button type="button" aria-pressed={unread} onClick={onUnread}>
@@ -81,6 +78,6 @@ export function CrmInboxHeaderV2({ selecting, onToggleSelect, saved, search, onS
         </div>
         {tagFilter}
       </div>
-    </Modal>
+    </FilterSurface>
   </div>;
 }

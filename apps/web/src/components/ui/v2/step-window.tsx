@@ -60,7 +60,7 @@ type Props<T> = {
   /** Stores the draft elsewhere (server). The browser copy is dropped once this resolves. */
   onSaveDraft?: () => Promise<void>;
   /** First question to show, for example after a draft was restored. */
-  startAt?: string;
+  startAt?: string | null;
   /** Message of the feature itself above every question. */
   notice?: ReactNode;
   loading?: boolean;
@@ -102,7 +102,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   const ru = useOptionalI18n()?.locale === "ru";
   const [opened, setOpened] = useState<readonly string[]>([]);
   const steps = allSteps.filter(item => !item.later || opened.includes(item.id));
-  const [id, setId] = useState<string | null>(startAt ?? steps[0]?.id ?? null);
+  const [id, setId] = useState<string | null>(startAt === null ? null : startAt ?? steps[0]?.id ?? null);
   const [editing, setEditing] = useState(false);
   const [failure, setError] = useState("");
   // An answer refused by its own check: the reason goes away as soon as the answer is right.

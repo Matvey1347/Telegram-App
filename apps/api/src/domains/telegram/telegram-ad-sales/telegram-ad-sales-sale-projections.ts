@@ -196,6 +196,7 @@ export function includeSaleRelations(_operations: unknown) {
           select: {
             id: true,
             workspaceId: true,
+            telegramChannelId: true,
             telegramMessageId: true,
             viewsCount: true,
             forwardsCount: true,

@@ -97,4 +97,6 @@ export class PromoQueryDto extends PaginationQueryDto {
   @IsOptional() @IsIn(['true', 'false']) isLeads?: string;
   /** Only what this client may be sold: their pinned creatives and free ones. */
   @IsOptional() @IsString() forAdvertiserId?: string;
+  @IsOptional() @IsString() advertiserId?: string;
+  @IsOptional() @IsString() @MaxLength(40) leadType?: string;
 }

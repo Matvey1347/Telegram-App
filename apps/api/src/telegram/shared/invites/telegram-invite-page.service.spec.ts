@@ -25,6 +25,106 @@ describe('the public page of an invite', () => {
   beforeEach(() => request.mockReset());
   afterAll(() => request.mockRestore());
 
+  it('uses the account preview for a private invite when the public page has no channel data', async () => {
+    request.mockResolvedValueOnce(page(general));
+    const preview = {
+      read: jest.fn().mockResolvedValue({
+        title: 'Books',
+        photoUrl: 'data:image/webp;base64,abc',
+        subscribers: 42,
+      }),
+    };
+    const Service = TelegramInvitePageService as unknown as new (
+      adapter: typeof preview,
+    ) => TelegramInvitePageService;
+    await expect(new Service(preview).read(hash)).resolves.toEqual({
+      title: 'Books',
+      photoUrl: 'data:image/webp;base64,abc',
+      subscribers: 42,
+    });
+  });
+
+  it('fills missing private invite details from the account preview', async () => {
+    request.mockResolvedValueOnce(
+      page(html('Books', '').replace('5 subscribers', '')),
+    );
+    const preview = {
+      read: jest.fn().mockResolvedValue({
+        title: 'Books',
+        photoUrl: 'data:image/webp;base64,abc',
+        subscribers: 42,
+      }),
+    };
+    const Service = TelegramInvitePageService as unknown as new (
+      adapter: typeof preview,
+    ) => TelegramInvitePageService;
+    await expect(new Service(preview).read(hash)).resolves.toEqual({
+      title: 'Books',
+      photoUrl: 'data:image/webp;base64,abc',
+      subscribers: 42,
+    });
+  });
+
+  it('keeps public details if an account preview fails', async () => {
+    request.mockResolvedValueOnce(page(html('Books', '')));
+    const preview = { read: jest.fn().mockRejectedValue(new Error('offline')) };
+    const Service = TelegramInvitePageService as unknown as new (
+      adapter: typeof preview,
+    ) => TelegramInvitePageService;
+    await expect(new Service(preview).read(hash)).resolves.toEqual({
+      title: 'Books',
+      photoUrl: null,
+      subscribers: 5,
+    });
+  });
+
+  it('still tries the account preview when the public page is unavailable', async () => {
+    request.mockRejectedValueOnce(new Error('offline'));
+    const preview = {
+      read: jest
+        .fn()
+        .mockResolvedValue({ title: 'Books', photoUrl: null, subscribers: 42 }),
+    };
+    const Service = TelegramInvitePageService as unknown as new (
+      adapter: typeof preview,
+    ) => TelegramInvitePageService;
+    await expect(new Service(preview).read(hash)).resolves.toMatchObject({
+      title: 'Books',
+      subscribers: 42,
+    });
+  });
+
+  it('does not share a private invite preview between workspaces', async () => {
+    request.mockResolvedValue(page(general));
+    const preview = {
+      read: jest
+        .fn()
+        .mockImplementation((_lead: string, workspace: string) =>
+          Promise.resolve(
+            workspace === 'allowed'
+              ? { title: 'Books', photoUrl: null, subscribers: 42 }
+              : null,
+          ),
+        ),
+    };
+    const Service = TelegramInvitePageService as unknown as new (
+      adapter: typeof preview,
+    ) => { read(lead: string, workspace: string): Promise<unknown> };
+    const service = new Service(preview);
+    await expect(service.read(hash, 'allowed')).resolves.toMatchObject({
+      title: 'Books',
+    });
+    await expect(service.read(hash, 'other')).resolves.toBeNull();
+  });
+
+  it('tries again after a temporary failure', async () => {
+    request.mockRejectedValueOnce(new Error('temporary failure'));
+    request.mockResolvedValueOnce(page(html('Books', '')));
+    const service = new TelegramInvitePageService();
+    await expect(service.read(hash)).resolves.toBeNull();
+    await expect(service.read(hash)).resolves.toMatchObject({ title: 'Books' });
+  });
+
   it.each([
     ['Test 2', 'Test 2'],
     ['Tom &amp; &#39;Jerry&#39; &lt;b&gt; &#x1F373;', "Tom & 'Jerry' <b> 🍳"],
@@ -160,12 +260,12 @@ describe('the public page of an invite', () => {
       'an endless page',
       () => Promise.resolve(page(html('x') + ' '.repeat(300 * 1024))),
     ],
-  ])('gives nothing and does not try again after %s', async (_name, answer) => {
+  ])('allows another attempt after %s', async (_name, answer) => {
     request.mockImplementation(answer);
     const service = new TelegramInvitePageService();
     await expect(service.read(hash)).resolves.toBeNull();
     await expect(service.read(hash)).resolves.toBeNull();
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it('sends nothing for a strange invite and at most twenty requests a minute', async () => {

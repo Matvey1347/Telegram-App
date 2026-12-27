@@ -104,7 +104,7 @@ export class TelegramManagedPostQueryService {
     },
     adSalePlacements: {
       where: { status: TelegramAdPlacementStatus.SCHEDULED },
-      select: { timezone: true, workspaceId: true },
+      select: { timezone: true, workspaceId: true, telegramChannelId: true },
     },
   } as const;
 
@@ -176,7 +176,11 @@ export class TelegramManagedPostQueryService {
     return posts.map((post) => {
       const { adSalePlacements, aiPostingGeneration, ...managedPost } =
         post as ManagedPostReadRow & {
-          adSalePlacements?: Array<{ timezone: string; workspaceId: string }>;
+          adSalePlacements?: Array<{
+            timezone: string;
+            workspaceId: string;
+            telegramChannelId: string;
+          }>;
         };
       const linkedMessageIds = this.linkedMessageIds(post);
       return {
@@ -186,7 +190,9 @@ export class TelegramManagedPostQueryService {
           typeof post.aiPostingApprovedWithoutEdits === 'boolean',
         scheduleTimezone:
           adSalePlacements?.find(
-            ({ workspaceId }) => workspaceId === post.workspaceId,
+            (placement) =>
+              placement.workspaceId === post.workspaceId &&
+              placement.telegramChannelId === channel.id,
           )?.timezone ?? null,
         readOnlyTelegramPost: false,
         primaryTelegramMessageUrl:

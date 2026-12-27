@@ -99,6 +99,21 @@ describe("the client's channels", () => {
     expect(screen.getAllByText("Telegram did not show the number of subscribers")).toHaveLength(1);
   });
 
+  it("retries missing public details when reopened while retaining previously loaded details", async () => {
+    api.listAdvertiserChannels.mockResolvedValue([channel(), channel({ id: "channel-2", title: "Travel", links: [] })]);
+    api.listAdvertiserChannelPages
+      .mockResolvedValueOnce([{ channelId: "channel-1", photoUrl: null, subscribers: 123 }])
+      .mockResolvedValueOnce([{ channelId: "channel-2", photoUrl: null, subscribers: 456 }]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = () => <QueryClientProvider client={client}><CrmClientLinks advertiserId="client-1" canEdit /></QueryClientProvider>;
+    const first = render(view());
+    expect(await screen.findByText("Subscribers: 123")).toBeInTheDocument();
+    first.unmount();
+    render(view());
+    expect(await screen.findByText("Subscribers: 456")).toBeInTheDocument();
+    expect(screen.getByText("Subscribers: 123")).toBeInTheDocument();
+  });
+
   it("says nothing about subscribers when nobody could ask", async () => {
     api.listAdvertiserChannelPages.mockRejectedValue({ response: { status: 404 } });
     show();
@@ -204,10 +219,20 @@ describe("the client's channels", () => {
     api.createAdvertiserChannel.mockResolvedValue(channel());
     show();
     await screen.findByText("Cooking");
-    expect(screen.queryByLabelText("Channel name")).toBeNull();
+    expect(screen.getByLabelText("Channel name")).toBeInTheDocument();
     type("Link to the channel", " t.me/+new ");
     press("Add channel");
     await waitFor(() => expect(api.createAdvertiserChannel).toHaveBeenCalledWith("client-1", { url: "t.me/+new" }));
+  });
+
+  it("adds a private channel immediately with a manually entered name", async () => {
+    api.createAdvertiserChannel.mockResolvedValue(channel());
+    show();
+    await screen.findByText("Cooking");
+    type("Link to the channel", "t.me/+new");
+    type("Channel name", "Books");
+    press("Add channel");
+    await waitFor(() => expect(api.createAdvertiserChannel).toHaveBeenCalledWith("client-1", { url: "t.me/+new", title: "Books" }));
   });
 
   it("asks for the name of a channel that is not ours", async () => {
@@ -234,7 +259,7 @@ describe("the client's channels", () => {
     await waitFor(() => expect(screen.getByLabelText("Link to the channel")).toBeDisabled());
     expect(screen.getByRole("button", { name: "Add channel" })).toBeDisabled();
     refuse({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED" } } });
-    expect(await screen.findByLabelText("Channel name")).toBeEnabled();
+    await waitFor(() => expect(screen.getByLabelText("Channel name")).toBeEnabled());
     expect(screen.getByLabelText("Link to the channel")).toHaveValue("t.me/+new");
     expect(api.createAdvertiserChannel).toHaveBeenCalledOnce();
   });

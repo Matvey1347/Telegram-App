@@ -11,7 +11,6 @@ import {
 import type { BulkActionResultItem } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
-import { extractInternalPostLinkIds } from '@api/telegram/shared/imports/internal-post-links';
 import { MovePostChannelDto } from './dto';
 import {
   bulkActionCounts,
@@ -21,16 +20,20 @@ import {
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
+import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
 import { verifyMissingNativeDraft } from './telegram-managed-post-missing-draft';
 import { rollbackDeletionWhere } from './telegram-managed-post-rollback-deletion';
 import {
+  assertGroupScheduleLinks,
   assertNoScheduledLinkDependants,
-  loadScheduleLinkTargets,
-  validateScheduleLinks,
 } from './telegram-managed-post-link-guard';
 import {
+  ActiveAdSaleConflict,
+  activeAdSaleRefusal,
+  assertNoActiveAdSale,
+  detachLeavingPost,
   nonBatchPost,
   liveVpPlacementGuard,
 } from './telegram-managed-post-ownership';
@@ -122,6 +125,13 @@ export class TelegramManagedPostMoveService {
         +post.updatedAt !== +expected.updatedAt)
     )
       throw new ConflictException('Post changed before rollback.');
+    // Before the schedule is cancelled in Telegram: a refusal changes nothing.
+    await assertNoActiveAdSale(
+      this.prisma,
+      workspaceId,
+      post.telegramChannelId,
+      [post.id],
+    );
     const previousStatus = post.status;
     const previousSchedule: OriginalSchedule | null =
       previousStatus === TelegramManagedPostStatus.SCHEDULED && post.scheduledAt
@@ -142,7 +152,18 @@ export class TelegramManagedPostMoveService {
           )
         : undefined;
 
-    await this.prisma.$transaction(async (tx) => {
+    // Sold while Telegram cancelled the schedule: the post stays and keeps its
+    // time. The delivery dispatcher sends it, so nothing has to be accepted by
+    // Telegram again and no failure can leave the ad without a schedule.
+    const sold = await this.prisma.$transaction(async (tx) => {
+      await detachLeavingPost(tx, { ...post, workspaceId });
+      const refusal = await activeAdSaleRefusal(
+        tx,
+        workspaceId,
+        post.telegramChannelId,
+        [post.id],
+      );
+      if (refusal && !cancellation) throw refusal;
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,
         post,
@@ -153,24 +174,32 @@ export class TelegramManagedPostMoveService {
         where: {
           id: post.id,
           workspaceId,
+          telegramChannelId: post.telegramChannelId,
           status: previousStatus,
           deliveryClaimOwner: cancellation ?? null,
-          ...(expected && { telegramChannelId: expected.channelId }),
           ...(expected && !cancellation && { updatedAt: expected.updatedAt }),
         },
         data: {
-          telegramChannelId: targetTelegramChannelId,
+          telegramChannelId: refusal
+            ? post.telegramChannelId
+            : targetTelegramChannelId,
           deliveryClaimOwner: null,
           deliveryClaimExpiresAt: null,
           ...movedPostDatabaseState(
             previousStatus,
             post.scheduledAt,
-            keepGroup,
+            keepGroup || Boolean(refusal),
             null,
           ),
-          ...(expected?.restore && {
-            scheduleMode: expected.restore.scheduleMode,
-            botOnlySchedule: expected.restore.botOnlySchedule,
+          ...(!refusal &&
+            expected?.restore && {
+              scheduleMode: expected.restore.scheduleMode,
+              botOnlySchedule: expected.restore.botOnlySchedule,
+            }),
+          ...(refusal && {
+            status: TelegramManagedPostStatus.SCHEDULED,
+            scheduleMode: 'LOCAL',
+            deliveryNextAttemptAt: null,
           }),
           telegramScheduledMessageIds: [],
         },
@@ -181,16 +210,22 @@ export class TelegramManagedPostMoveService {
           post.groupId,
         );
       }
+      return refusal;
     });
 
-    if ((previousSchedule || expected?.restore)?.scheduledAt) {
-      const schedule = expected?.restore ?? previousSchedule!;
+    if (sold) {
+      notifyManagedPostSchedulePersisted(post, post.scheduledAt ?? undefined);
+      throw sold;
+    }
+
+    const schedule = expected?.restore ?? previousSchedule;
+    if (schedule?.scheduledAt) {
       try {
         const args = [
           workspaceId,
           targetTelegramChannelId,
           post.id,
-          schedule.scheduledAt!,
+          schedule.scheduledAt,
           schedule.publishMode === 'CAPTION_THEN_TEXT'
             ? 'CAPTION_THEN_TEXT'
             : 'IMAGES_THEN_TEXT',
@@ -212,7 +247,7 @@ export class TelegramManagedPostMoveService {
           keepGroup &&
           (scheduledPost.status !== TelegramManagedPostStatus.SCHEDULED ||
             !scheduledPost.scheduledAt ||
-            +scheduledPost.scheduledAt !== +schedule.scheduledAt! ||
+            +scheduledPost.scheduledAt !== +schedule.scheduledAt ||
             (schedule.scheduleMode &&
               scheduledPost.scheduleMode !== schedule.scheduleMode) ||
             scheduledPost.botOnlySchedule !== schedule.botOnlySchedule)
@@ -418,52 +453,14 @@ export class TelegramManagedPostMoveService {
       );
     }
     const originalChannelId = group.telegramChannelId;
-
-    const scheduledPosts = group.posts.filter(
-      (post) => post.status === TelegramManagedPostStatus.SCHEDULED,
+    // Ask for all posts first: a refusal in the middle would move some back.
+    await assertNoActiveAdSale(
+      this.prisma,
+      workspaceId,
+      originalChannelId,
+      group.posts.map((post) => post.id),
     );
-    if (scheduledPosts.length) {
-      const targets = await loadScheduleLinkTargets(
-        this.prisma,
-        workspaceId,
-        scheduledPosts.map(({ text }) => text),
-      );
-      for (const post of scheduledPosts) {
-        if (!post.scheduledAt)
-          throw new ConflictException(
-            `Scheduled post ${post.id} has no verified time.`,
-          );
-        const times = [
-          post.scheduledAt,
-          post.scheduleTargetAt,
-          ...(post.scheduleIntentTimes ?? []),
-        ].filter((time): time is Date => time instanceof Date);
-        for (const time of times) validateScheduleLinks(post, time, targets);
-      }
-    }
-
-    const groupPostIds = new Set(group.posts.map(({ id }) => id));
-    if (groupPostIds.size) {
-      const candidates = await this.prisma.telegramManagedPost.findMany({
-        where: {
-          workspaceId,
-          status: 'SCHEDULED',
-          OR: [...groupPostIds].map((id) => ({
-            text: { contains: `tg-post:${id}` },
-          })),
-        },
-        select: { id: true, title: true, text: true },
-      });
-      const dependants = candidates.filter(({ text }) =>
-        extractInternalPostLinkIds(text ?? '').some((id) =>
-          groupPostIds.has(id),
-        ),
-      );
-      if (dependants.length)
-        throw new ConflictException(
-          `Scheduled posts link to this group: ${dependants.map(({ title, id }) => `"${title}" (${id})`).join(', ')}.`,
-        );
-    }
+    await assertGroupScheduleLinks(this.prisma, workspaceId, group.posts);
 
     const rawResults: Array<{
       postId: string;
@@ -525,6 +522,8 @@ export class TelegramManagedPostMoveService {
     for (const [index, post] of group.posts.entries()) {
       let moved: Awaited<ReturnType<typeof this.moveManagedPostInternal>>;
       let moveUncertain = false;
+      // Sold after the check above: the post is known to have stayed.
+      let refusal: ActiveAdSaleConflict | undefined;
       try {
         const args = [
           workspaceId,
@@ -540,7 +539,8 @@ export class TelegramManagedPostMoveService {
             })
           : await this.moveManagedPostInternal(...args);
       } catch (error) {
-        moveUncertain = true;
+        if (error instanceof ActiveAdSaleConflict) refusal = error;
+        else moveUncertain = true;
         moved = {
           post: null,
           previousSchedule: null,
@@ -552,7 +552,9 @@ export class TelegramManagedPostMoveService {
             scheduledAt: null,
             action: 'RESCHEDULE_FAILED',
             success: false,
-            error: `${error instanceof Error ? error.message : 'Move failed'}. State of post ${post.id} could not be verified`,
+            error:
+              refusal?.message ??
+              `${error instanceof Error ? error.message : 'Move failed'}. State of post ${post.id} could not be verified`,
           },
         };
       }
@@ -604,10 +606,12 @@ export class TelegramManagedPostMoveService {
 
       const moveError = moved.result.error || 'Could not move post';
       if (rollbackFailures.length) {
-        throw new InternalServerErrorException(
-          `Could not move group. ${moveError}. Rollback also failed for: ${rollbackFailures.join('; ')}`,
-        );
+        const message = `Could not move group. ${moveError}. Rollback also failed for: ${rollbackFailures.join('; ')}`;
+        throw refusal
+          ? new ConflictException(message)
+          : new InternalServerErrorException(message);
       }
+      if (refusal) throw refusal;
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_PUBLISH_FAILED',
         `Could not move group. ${moveError}. The group was left in the original channel.`,

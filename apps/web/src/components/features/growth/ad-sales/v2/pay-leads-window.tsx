@@ -13,6 +13,7 @@ import { channelName } from "@/lib/channel-name";
 import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 import { adSaleClientLabel } from "../ad-sales-sales-tab";
 import { agreedLine, MAX_PAID_DEALS, paidBefore } from "../pay-client-leads-model";
 import { usePayClientLeads } from "../use-pay-client-leads";
@@ -24,6 +25,7 @@ type PayChannel = { id: string; title: string; photoUrl?: string | null };
 /** «Оплатили заявки»: a client, their unpaid leads deals, price × count of each or one amount, the account. */
 export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; onClose: () => void }) {
   const i18n = useI18n(), { t } = i18n;
+  const tx = useUiText();
   const pay = usePayClientLeads(onClose);
   const [exiting, setExiting] = useState(false), paidAtErrorId = useId();
   const { form, patch, setLine, currency, client, deals, unpaid, summary, shown, drafts } = pay;
@@ -32,7 +34,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
 
   const about = (sale: TelegramAdSaleListItem) => {
     const ids = new Set(sale.placements?.map(item => item.telegramChannelId)), own = channels.filter(channel => ids.has(channel.id));
-    const first = sale.placements?.[0], name = own.map(channel => channelName(channel.title)).join(", ") || sale.title || adSaleClientLabel(sale);
+    const first = sale.placements?.[0], name = own.map(channel => channelName(channel.title)).join(", ") || sale.title || adSaleClientLabel(sale, tx);
     const day = first?.scheduledAt ? dayLabel(i18n, channelLocalDateKey(first.scheduledAt, first.timezone), channelLocalDateKey(new Date(), first.timezone)) : "";
     return { name, day, label: [name, day].filter(Boolean).join(", "), avatar: <StepAvatar channel name={name} url={own[0]?.photoUrl} /> };
   };
