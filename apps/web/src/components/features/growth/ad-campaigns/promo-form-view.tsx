@@ -129,11 +129,11 @@ export function PromoFormView(props: {
               iconOnly
             />
           </FormField>
-          <FormField label="Internal title" required>
+          <FormField label={tr("ads.promo_internal_title", "Internal title")} required>
             <Input
               value={p.titleValue}
               onChange={(event) => p.onTitleChange(event.target.value)}
-              placeholder="Promo title"
+              placeholder={tr("ads.promo_title_placeholder", "Promo title")}
             />
           </FormField>
         </div>}

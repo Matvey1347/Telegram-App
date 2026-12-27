@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { render as renderRaw, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
+import { I18nProvider } from "@/providers/i18n-provider";
+import ru from "@/i18n/locales/ru/ad-sales/common";
 import { PromoFormModal } from "./promo-form-modal";
 import { promoLibraryFilter } from "./promo-library-tabs";
 
@@ -65,6 +67,15 @@ beforeEach(() => {
 });
 
 describe("a leads creative", () => {
+  it("localizes the promo title fields in Russian v2", () => {
+    renderRaw(<I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": ru }}>
+      <QueryClientProvider client={new QueryClient()}>
+        <PromoFormModal open title="Промо" channels={[]} onClose={vi.fn()} onSubmit={vi.fn()} defaultIsLeads />
+      </QueryClientProvider>
+    </I18nProvider>);
+    expect(screen.getByText("Внутреннее название")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: /Внутреннее название/ })).toBeVisible();
+  });
   it("does not mark types as required when no client is selected", () => {
     form({ defaultIsLeads: true });
     expect(screen.getByText("Types").parentElement).not.toHaveTextContent("*");
