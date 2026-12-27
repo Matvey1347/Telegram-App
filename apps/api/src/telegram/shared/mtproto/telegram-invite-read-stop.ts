@@ -14,10 +14,19 @@ export class InviteReadStopError extends Error {
 
 export function inviteReadStop(error: unknown): InviteReadStopError | null {
   if (error instanceof InviteReadStopError) return error;
-  const seconds = getTelegramFloodWaitSeconds(error);
+  const code =
+    error &&
+    typeof error === 'object' &&
+    'errorMessage' in error &&
+    typeof error.errorMessage === 'string'
+      ? error.errorMessage
+      : '';
+  const seconds =
+    getTelegramFloodWaitSeconds(error) ?? getTelegramFloodWaitSeconds(code);
   if (seconds)
     return new InviteReadStopError('flood', `FLOOD_WAIT_${seconds}`, seconds);
-  const message = error instanceof Error ? error.message : String(error);
+  const message =
+    `${error instanceof Error ? error.message : String(error)} ${code}`.trim();
   if (/FLOOD_WAIT/i.test(message))
     return new InviteReadStopError('flood', message, null);
   if (

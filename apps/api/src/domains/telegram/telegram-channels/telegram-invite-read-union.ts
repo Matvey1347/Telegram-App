@@ -13,8 +13,8 @@ type ConnectedAccount = Awaited<
 >;
 
 /** The account must not be asked again in this pass: it is limited or stalled. */
-export const inviteReadStopped = (warnings: string[]) =>
-  warnings.some((text) => Boolean(inviteReadStop(text)));
+export const inviteReadStopped = (signals: unknown[]) =>
+  signals.some((signal) => Boolean(inviteReadStop(signal)));
 
 /**
  * Fills what one read left unverified from another read of the same link.
@@ -131,7 +131,7 @@ export async function addLinksOfOtherAdmins(
       }
     } catch (error) {
       input.budget?.recordFloodWait(source.sourceId, error);
-      if (inviteReadStopped([String(error)])) input.onStopped?.(source.sourceId, [error]);
+      if (inviteReadStopped([error])) input.onStopped?.(source.sourceId, [error]);
       remote.warnings.push(
         'One connected administrator could not read invite links.',
       );

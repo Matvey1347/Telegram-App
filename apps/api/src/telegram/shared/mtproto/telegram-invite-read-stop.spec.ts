@@ -8,6 +8,22 @@ describe('invite read stop signal', () => {
     });
   });
 
+  it('recognizes Telegram error codes stored separately from the message', () => {
+    expect(
+      inviteReadStop(
+        Object.assign(new Error('limited'), { errorMessage: 'FLOOD_WAIT' }),
+      ),
+    ).toMatchObject({ kind: 'flood', seconds: null });
+  });
+
+  it('retains the wait duration stored only in Telegram errorMessage', () => {
+    expect(
+      inviteReadStop(
+        Object.assign(new Error('limited'), { errorMessage: 'FLOOD_WAIT_42' }),
+      ),
+    ).toMatchObject({ kind: 'flood', seconds: 42 });
+  });
+
   it('keeps the first stop across a single read pass', () => {
     const pass = new InviteReadPass();
     const first = pass.record(new Error('lookup timed out'));

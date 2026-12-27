@@ -375,7 +375,7 @@ export class TelegramInviteSyncService {
           detail = detail ? mergeInviteObservation(result, detail) : result;
           return detail.usageObserved !== false && detail.requestedObserved !== false;
         } catch (error) {
-          if (inviteReadStopped([String(error)])) stopped.add(account.id);
+          if (inviteReadStopped([error])) stopped.add(account.id);
           return false;
         }
       };

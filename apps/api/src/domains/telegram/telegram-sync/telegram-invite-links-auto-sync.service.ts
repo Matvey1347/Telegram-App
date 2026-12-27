@@ -16,6 +16,7 @@ import { TelegramChannelAccessService } from '../telegram-channels/telegram-chan
 import { TelegramInviteAttributionService } from '../telegram-channels/telegram-invite-attribution.service';
 import { remoteInviteLinkPayload } from '../telegram-channels/telegram-invite-remote-payload';
 import { addLinksOfOtherAdmins, inviteReadStopped } from '../telegram-channels/telegram-invite-read-union';
+import { inviteReadStop } from '@api/telegram/shared/mtproto/telegram-invite-read-stop';
 import { TelegramInviteMembershipService } from '../telegram-channels/telegram-invite-membership.service';
 
 type InviteAttributionMaps = ReturnType<
@@ -175,7 +176,7 @@ export class TelegramInviteLinksAutoSyncService {
         let timedOut = false;
         const stop = (id: string, signals: unknown[]) => {
           stopped.add(id);
-          if (signals.some((signal) => /INVITE_READ_TIMEOUT|timed out|temporarily unavailable after timeout/i.test(String(signal)))) timedOut = true;
+          if (signals.some((signal) => inviteReadStop(signal)?.kind === 'timeout')) timedOut = true;
         };
         let limited = budget.deferred(accountId);
         if (!limited) {
@@ -197,7 +198,7 @@ export class TelegramInviteLinksAutoSyncService {
             if (!limited) reader = account;
           } catch (error) {
             this.budget.recordFloodWait(accountId, error);
-            if (inviteReadStopped([String(error)])) stop(accountId, [error]);
+            if (inviteReadStopped([error])) stop(accountId, [error]);
             failure = error;
           }
         }
@@ -219,6 +220,8 @@ export class TelegramInviteLinksAutoSyncService {
             onStopped: stop,
           },
         );
+        // Preserve Telegram's structured error for flood-wait handling upstream.
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
         if (failure && !other.answered) throw failure;
         counts.imported += await this.insertMissing(
           workspaceId,
@@ -356,7 +359,7 @@ export class TelegramInviteLinksAutoSyncService {
       return counts;
     } catch (error) {
       const limited = this.budget.recordFloodWait(account.id, error);
-      if (limited || inviteReadStopped([String(error)])) onStopped(account.id, [error]);
+      if (limited || inviteReadStopped([error])) onStopped(account.id, [error]);
       this.logger.warn(
         `Invite membership read failed for channel=${channel.id}: ${sanitizeOperationalError(error, 'unknown error')}`,
       );
