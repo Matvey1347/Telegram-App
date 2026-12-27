@@ -36,16 +36,16 @@ export function CrossPromotionPlanCard({
   const workspaceTimezone = useWorkspaceTimezone();
   const i18n = useOptionalI18n();
   const ownPromotion = plan.kind === "OWN_CHANNELS";
+  const wrapHeading = v2 || !ownPromotion;
   const publishingChannels = plan.publisherResults.map((channel) => ({
     id: channel.telegramChannelId,
     title: channel.title,
     photoUrl: channel.photoUrl,
   }));
   const canEdit = plan.status !== "CANCELLED";
-  const advertiser = advertiserPresentation(plan.advertiser);
-    const partnerUsername = (plan.advertiser?.telegramUsername ?? plan.partnerTelegramUsername)?.replace(/^@+/, "").trim();
+  const partnerUsername = (plan.advertiser?.telegramUsername ?? plan.partnerTelegramUsername)?.replace(/^@+/, "").trim();
   const partnerPhotoUrl =
-    advertiser.photoUrl || (partnerUsername ? `https://t.me/i/userpic/320/${partnerUsername}.jpg` : null);
+    plan.advertiser?.photoUrl || (partnerUsername ? `https://t.me/i/userpic/320/${partnerUsername}.jpg` : null);
   const partnerNick =
     partnerUsername ||
     plan.advertiser?.displayName?.trim() ||
@@ -95,7 +95,7 @@ export function CrossPromotionPlanCard({
           : "flex items-start justify-between gap-3"
         }>
           <div className={ownPromotion ? "contents" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap"}>
-            <div className={`flex w-full min-w-0 items-center gap-2 sm:w-auto ${v2 ? "flex-wrap" : ""}`}>
+            <div className={`flex w-full min-w-0 items-center gap-2 sm:w-auto ${wrapHeading ? "flex-wrap" : ""}`}>
               {showPartnerAvatar ? (
                 <TelegramEntityAvatar
                   imageUrl={partnerPhotoUrl}
@@ -107,9 +107,9 @@ export function CrossPromotionPlanCard({
               ) : (
                 <IconAvatar icon={plan.iconPresentation} label={plan.title} size="xs" className="shrink-0 rounded-full" />
               )}
-              <h2 className={`${v2 ? "min-w-[7rem] flex-1" : "min-w-0"} truncate font-semibold text-white`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
+              <h2 className={`${wrapHeading ? "min-w-[7rem] flex-1" : "min-w-0"} truncate font-semibold text-white`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
               <PromotionTypeBadge kind={plan.kind} />
-              {v2 && !ownPromotion && channelList && <div className="pointer-events-auto shrink-0 whitespace-nowrap">{channelList}</div>}
+              {!ownPromotion && channelList && <div className="pointer-events-auto shrink-0 whitespace-nowrap">{channelList}</div>}
             </div>
             {displayTitle ? null : <time
               dateTime={cardScheduledAt}
@@ -152,22 +152,6 @@ export function CrossPromotionPlanCard({
             </div>
           </div>
         </div>
-        {!ownPromotion && ((plan.advertiser && !displayTitle) || (!v2 && channelList)) ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            {plan.advertiser && !displayTitle ? (
-              <div className="flex min-w-0 items-center gap-2">
-                <TelegramEntityAvatar
-                  imageUrl={advertiser.photoUrl}
-                  kind="person"
-                  alt={plan.advertiser.displayName}
-                  size="xs"
-                />
-                <span className="truncate text-xs text-neutral-200">{advertiser.label}</span>
-              </div>
-            ) : null}
-            {!v2 && channelList}
-          </div>
-        ) : null}
         {postsKept ? (
           <p className="mt-1 text-[11px] text-neutral-400">
             {i18n?.t("ads.promotion_posts_kept") ?? "Posts remain published"}
@@ -302,26 +286,6 @@ function PromoLink({
   ) : (
     <div className={className} title={title}>{content}</div>
   );
-}
-
-function advertiserPresentation(advertiser: CrossPromotionPlan["advertiser"]) {
-  if (!advertiser) return { label: "", photoUrl: null };
-  const username = advertiser.telegramUsername?.replace(/^@+/, "").trim();
-  const displayName = advertiser.displayName.trim();
-  const comparableName = displayName.replace(/^@+/, "");
-  const repeated =
-    username?.toLocaleLowerCase() === comparableName.toLocaleLowerCase();
-  const primaryLabel =
-    displayName || (username ? `@${username}` : "Unnamed client");
-  return {
-    label:
-      !repeated && displayName && username
-        ? `${displayName} · @${username}`
-        : primaryLabel,
-    photoUrl:
-      advertiser.photoUrl ||
-      (username ? `https://t.me/i/userpic/320/${username}.jpg` : null),
-  };
 }
 
 function Stat({

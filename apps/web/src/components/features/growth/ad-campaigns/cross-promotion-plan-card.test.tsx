@@ -487,6 +487,14 @@ describe("CrossPromotionPlanCard", () => {
   describe("R258 partner card", () => {
     const auto: CrossPromotionPlan = { ...plan, title: "Partner · 15/9" };
 
+    it("places publishing channels in the heading in the standard card", () => {
+      render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
+      const heading = screen.getByRole("heading", { name: "15/9//partner" });
+      expect(heading.parentElement).toContainElement(screen.getByRole("button", { name: "My channels: 1" }));
+      expect(heading.parentElement).toHaveClass("flex-wrap");
+      expect(heading).toHaveClass("min-w-[7rem]", "flex-1");
+    });
+
     it("places the publishing channels in the heading and leaves the results unshaded in v2", () => {
       render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} v2 />);
       const heading = screen.getByRole("heading", { name: "15/9//partner" });
@@ -510,18 +518,18 @@ describe("CrossPromotionPlanCard", () => {
       const noPhoto = { ...plan, advertiser: { ...plan.advertiser!, photoUrl: null, telegramUsername: null }, partnerTelegramUsername: null };
       render(<CrossPromotionPlanCard plan={noPhoto} onEdit={vi.fn()} onDelete={vi.fn()} />);
       const heading = screen.getByRole("heading", { name: "15/9//Partner Client" });
-      expect(heading.parentElement?.querySelector("img")).toBeNull();
-      expect(heading.parentElement).toHaveTextContent("P");
-      expect(heading.parentElement).not.toHaveTextContent("USER");
+      expect(heading.previousElementSibling?.querySelector("img")).toBeNull();
+      expect(heading.previousElementSibling).toHaveTextContent("P");
+      expect(heading.previousElementSibling).not.toHaveTextContent("USER");
     });
 
     it("falls back to the nick initial when the photo fails to load", () => {
       render(<CrossPromotionPlanCard plan={auto} onEdit={vi.fn()} onDelete={vi.fn()} />);
       const heading = screen.getByRole("heading", { name: "15/9//partner" });
-      fireEvent.error(heading.parentElement!.querySelector("img")!);
-      expect(heading.parentElement?.querySelector("img")).toBeNull();
-      expect(heading.parentElement).toHaveTextContent("P");
-      expect(heading.parentElement).not.toHaveTextContent("USER");
+      fireEvent.error(heading.previousElementSibling!.querySelector("img")!);
+      expect(heading.previousElementSibling?.querySelector("img")).toBeNull();
+      expect(heading.previousElementSibling).toHaveTextContent(/^p$/);
+      expect(heading.previousElementSibling).not.toHaveTextContent("USER");
     });
 
     it("keeps the stored title and the date for own-channel promotions", () => {
