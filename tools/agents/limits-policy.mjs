@@ -14,6 +14,12 @@ const PLUS_PERMISSION_END = Date.parse("2026-12-14T21:00:00Z");
 export const BOGDAN_RESERVES = { minFreeWeeklyPct: 30, minFreeFiveHourPct: 20 };
 export const DIMA_NIGHT = { from: "20:00", to: "02:00", timeZone: "Europe/Warsaw", minFreeFiveHourPct: 50 };
 
+// Until the router can interrupt an active turn on stale/low quota, a launch
+// cannot safely spend these accounts even when its initial reading is healthy.
+// Check both provider instance and account identity so aliases cannot bypass it.
+const PROTECTED_INSTANCES = new Set(["codex_2", "codex_4"]);
+const PROTECTED_ACCOUNTS = new Set(["d8b71154-7cd1-4bf7-8975-0e7b7dab0f46", "ad6ed4dc-edbf-4d62-8ac1-37ff9dfd0f70"]);
+
 export function enabledProviderInstances(settings, config) {
   const out = { claude: [], codex: [] };
   for (const [id, profile] of Object.entries(settings.providerInstances ?? {})) {
@@ -104,6 +110,8 @@ export function effectiveWeeklyReserve({ family, instance, policy = {}, config =
 // Returns why an instance must not get new work, or null when it may.
 export function checkPolicy({ instance, family, model = "", config = {}, usage = {}, now = new Date() }) {
   const accountId = accountForInstance(instance, family, config);
+  if (family === "codex" && (PROTECTED_INSTANCES.has(instance) || PROTECTED_ACCOUNTS.has(accountId)))
+    return `${instance}: защищённый аккаунт недоступен без контроля активного прогона`;
   const policy = (accountId && config.accounts?.[accountId]) || {};
   const name = policy.label ?? accountId ?? instance;
   const accountReading = usage.accounts?.find((a) => a.id === accountId);
