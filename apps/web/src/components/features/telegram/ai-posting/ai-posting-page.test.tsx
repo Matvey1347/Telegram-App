@@ -139,7 +139,7 @@ describe("AiPostingPage", () => {
 
   it("shows the publication tabs, settings tabs, and analysis action in one toolbar", async () => {
     renderPage(true);
-    const navigation = screen.getByRole("tablist", { name: "Публикации канала" });
+    const navigation = screen.getByRole("tablist", { name: "Channel posts" });
     const analysis = await screen.findByRole("button", { name: "Детальный анализ канала" });
     const settings = screen.getByRole("group", { name: "Разделы AI Posting" });
     expect(navigation.nextElementSibling).toBe(settings);
