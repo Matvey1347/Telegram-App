@@ -170,7 +170,7 @@ test("limits show the two windows, source, expired reset and unknown quota", asy
     t3: { claude: {}, codexByInstance: {} },
     codex: { accounts: {} },
     config: {
-      temporaryCodexPlus: { bogdanInstance: "local-only-profile" },
+      accounts: { "local-only-account": { label: "Codex Plus · Богдан", ownerReserve: { weeklyPct: 30, fiveHourPct: 30 } } },
       codexInstanceAccounts: { "local-only-profile": "local-only-account" },
     },
     codexQuotaReads: { "local-only-profile": {
@@ -185,9 +185,9 @@ test("limits show the two windows, source, expired reset and unknown quota", asy
   assert.match(view, /Богдан[^]*codex-app-server-read/);
   assert.match(view, /Неделя[^]*76%[^]*сброс прошёл/);
   assert.match(view, /5 часов[^]*неизвестно/);
-  assert.match(view, /Резерв недели 30%[^]*5 ч 20%/);
+  assert.match(view, /Резерв недели 30%[^]*5 ч 30%/);
   const digest = renderOwnerDigest({ tasks: snapshot.tasks, state });
-  assert.match(digest.html, /Богдан[^]*резерв недели 30% · 5 ч 20%/);
+  assert.match(digest.html, /Богдан[^]*резерв недели 30% · 5 ч 30%/);
 });
 
 test("spend tab shows T3 window, providers and unpriced records apart from project logs", async () => {

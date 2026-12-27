@@ -48,8 +48,8 @@ test("a blocked account is never used, whatever its percentages", () => {
 
 test("weekly reserve stops new work at 90% and frees it after the reset", () => {
   const at = (pct, resets) => ({ accounts: [{ id: OWNER, observedAt, plan: "prolite", weeklyPct: pct, weeklyResetsAt: resets }] });
-  assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(89, future) }), null);
-  assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(90, future) }), /резерв 10%/);
+  assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(88, future) }), null);
+  assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(89, future) }), /резерв 10%/);
   assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(95, "2000-01-01T00:00:00Z") }), null);
   assert.match(checkPolicy({ instance: "claudeAgent", family: "claude", config, usage: { accounts: [{ id: "claude", observedAt, weeklyPct: 99, weeklyResetsAt: future }] } }), /резерв 10%/);
 });
@@ -60,8 +60,8 @@ test("Claude respects its configured reserve and designated Pro retains its rese
     accounts: { claude: { minFreeWeeklyPct: 30 }, [OWNER]: { minFreeWeeklyPct: 40 } } };
   const usage = (id, pct) => ({ accounts: [{ id, observedAt, plan: "pro", weeklyPct: pct, weeklyResetsAt: future }] });
   assert.match(checkPolicy({ instance: "claudeAgent", family: "claude", config: routing, usage: usage("claude", 99) }), /резерв 30%/);
-  assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: usage(OWNER, 89) }), null);
-  assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: usage(OWNER, 90) }), /резерв 10%/);
+  assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: usage(OWNER, 88) }), null);
+  assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: usage(OWNER, 89) }), /резерв 10%/);
 });
 
 test("evening reserve covers the 5-hour window that runs into 20:00-22:00", () => {
@@ -225,54 +225,17 @@ test("Fable stops at its own weekly cap while other Claude models continue", () 
   assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", model: "claude-fable-5-2", usage: reset }), null);
 });
 
-test("Plus order, account isolation, fresh quotas and Warsaw boundaries", () => {
-  const grant = { bogdanInstance: "bogdan", plusInstance: "codex_fixture_dima", proInstance: "codex_pro",
-    accessConfirmed: true, bogdanAccessConfirmed: true };
-  const routing = { ...config, temporaryCodexPlus: grant, accounts: { [DIMA]: { blocked: false } },
-    codexInstanceAccounts: { ...config.codexInstanceAccounts, bogdan: "acc-bogdan", alias: DIMA } };
+test("configured order, account isolation and no Plus start outside the open rule", () => {
+  const routing = { ...config, codexFirst: ["bogdan", "codex_pro"], accounts: {},
+    codexInstanceAccounts: { ...config.codexInstanceAccounts, bogdan: "acc-bogdan" } };
   const profile = { driver: "codex", enabled: true };
-  const instances = (enabled) => enabledProviderInstances({ providerInstances: {
-    alias: profile, codex_pro: profile, codex_fixture_dima: { ...profile, enabled }, bogdan: profile,
-  } }, routing).codex;
-  assert.deepEqual(instances(false), ["bogdan", "codex_pro", "alias"]);
-  assert.deepEqual(instances(true), ["bogdan", "codex_fixture_dima", "codex_pro", "alias"]);
-  const now = new Date("2026-12-13T23:59:59Z");
-  const reading = {
-    plan: "plus", quotaSource: CODEX_READ_SOURCE, observedAt: now.toISOString(),
-    weeklyPct: 79, weeklyResetsAt: future, fiveHourPct: 49, fiveHourResetsAt: future,
-  };
-  const input = { instance: "codex_fixture_dima", family: "codex", config: routing, now };
-  const check = (windows, overrides = {}) => checkPolicy({
-    ...input, usage: { codexQuotaReads: { codex_fixture_dima: windows } }, ...overrides,
-  });
-  assert.equal(check(reading), null);
-  const at = (date, used = 50) => check({ ...reading, fiveHourPct: used, observedAt: date }, { now: new Date(date) });
-  assert.equal(at("2026-12-13T18:59:59Z"), null);
-  assert.match(at("2026-12-13T19:00:00Z"), /резерв 50%/);
-  assert.match(at("2026-12-14T00:59:59Z"), /резерв 50%/);
-  assert.equal(at("2026-12-14T01:00:00Z", 99), null);
-  assert.match(at("2026-12-14T01:00:00Z", 100), /исчерпан/);
-  assert.equal(at("2026-12-14T20:59:59Z", 49), null);
-  assert.match(at("2026-12-14T21:00:00Z", 49), /доступа/);
-  assert.match(check(reading, { config: { ...routing, temporaryCodexPlus: { ...grant, accessConfirmed: false } } }), /доступа/);
-  assert.match(check(reading, { usage: { codexQuotaReads: { bogdan: reading }, codexInstanceQuotas: { codex_fixture_dima: reading } } }), /не подтверждён/);
-  assert.match(check({ ...reading, error: "provider_error" }), /не подтверждён/);
-  assert.match(check({ ...reading, weeklyPct: undefined }), /не подтверждён/);
-  assert.match(check({ ...reading, observedAt: "2026-12-13T22:00:00Z" }), /не подтверждён/);
-  assert.match(check({ ...reading, fiveHourResetsAt: now.toISOString() }), /не подтверждён/);
-  assert.match(check({ ...reading, weeklyPct: 80 }), /резерв 20%/);
-  const bogdan = (fiveHourPct, weeklyPct = 69) => checkPolicy({ ...input, instance: "bogdan",
-    usage: { codexQuotaReads: { bogdan: { ...reading, fiveHourPct, weeklyPct } } } });
-  assert.match(bogdan(80), /20% окна 5 ч/);
-  assert.match(bogdan(79, 70), /недельный резерв 30%/);
-  assert.equal(bogdan(79, 69), null);
-  const bogdanCheck = (quota) => checkPolicy({ ...input, instance: "bogdan",
-    usage: { codexQuotaReads: { bogdan: quota } } });
-  assert.match(bogdanCheck({ ...reading, weeklyPct: 70, weeklyResetsAt: now.toISOString() }), /не подтверждён/);
-  assert.equal(bogdanCheck({ ...reading, weeklyPct: 0, weeklyResetsAt: future }), null);
-  assert.match(check(reading, { instance: "alias" }), /не используется/);
-  assert.match(check(reading, { instance: "unmapped" }), /не используется/);
-  assert.equal(check(reading, { instance: "codex_pro" }), null);
+  assert.deepEqual(enabledProviderInstances({ providerInstances: {
+    alias: profile, codex_pro: profile, off: { ...profile, enabled: false }, bogdan: profile,
+  } }, routing).codex, ["bogdan", "codex_pro", "alias"]);
+  const usage = { accounts: [{ id: "acc-bogdan", observedAt, plan: "plus", weeklyPct: 1, weeklyResetsAt: future }] };
+  assert.match(checkPolicy({ instance: "bogdan", family: "codex", config: routing, usage }), /не используется/);
+  assert.equal(checkPolicy({ instance: "bogdan", family: "codex", config: { ...routing, codexPlusOpen: true }, usage }), null);
+  assert.match(checkPolicy({ instance: "unmapped", family: "codex", config: routing, usage }), /не используется/);
 });
 
 test("quota collection skips other Codex limit buckets and leaves omitted Claude windows unknown", () => {
@@ -356,7 +319,7 @@ test("a fresh Pro weekly reserve blocks even when the provider reports no reset"
     usage: { accounts: buildAccounts({ config: routing, now, t3: { claude: {}, codexByInstance: { codex_pro: readings[0] } },
       codex: { accounts: {} }, codexQuotaReads: { codex_pro: readings[1] ?? {} } }) } });
   assert.match(block([observation({ weeklyPct: 95 })]), /неделя 95%, резерв 10%/);
-  assert.equal(block([observation({ weeklyPct: 89 })]), null);
+  assert.equal(block([observation({ weeklyPct: 88 })]), null);
   assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", config: routing, now,
     usage: { accounts: [{ id: "claude", observedAt: "2026-12-13T11:55:00Z", weeklyPct: 100 }] } }), null);
 });
@@ -462,10 +425,10 @@ test("rv-c<N>-<epoch> review worktrees belong to the PR's task, else to task N, 
   assert.equal(classifyCwd(wt("rv-c99-1796938819"), { taskIds: ids }).role, "coordination");
 });
 
-test("one Bogdan row: a configured account is not duplicated by the blocked placeholder", () => {
-  const config = { accounts: { acc_b: { label: "Codex Plus · Богдан" } }, codexInstanceAccounts: { codex_fixture_dima: "acc_b" } };
-  const accounts = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
-  assert.equal(accounts.filter((a) => a.label === "Codex Plus · Богдан").length, 1);
+test("a protected account shows the owner's 30% reserve in both windows", () => {
+  const config = { codexInstanceAccounts: { codex_2: "acc_b" }, accounts: { acc_b: { label: "Codex Plus · Богдан", evening: { from: "05:00", to: "24:00", minFreeFiveHourPct: 10 } } } };
+  const [, bogdan] = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
+  assert.deepEqual([bogdan.minFreeWeeklyPct, bogdan.minFreeFiveHourPct, bogdan.evening], [30, 30, undefined]);
 });
 
 test("the owner's weekly reserve applies when no instance is preferred (undefined is not the Pro route)", () => {

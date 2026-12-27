@@ -37,7 +37,7 @@ import {
   financeDebtView,
 } from '@consumer-finance/api/obligations/finance-obligation-view';
 import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
-import { lockFinanceImport } from '@consumer-finance/api/portability/finance-portability-settlements';
+import { lockFinancePreferencesAgainstImport, lockFinanceWriterAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 import {
   removeFinanceGrowthExpense,
   removeFinanceDebtAndAllocations,
@@ -104,6 +104,7 @@ export class FinanceDebtService {
         ])
       : null;
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       const [obligationProfile, account] = await Promise.all([
         financeObligationProfile(tx, profileId),
         tx.financeAccount.findFirst({
@@ -249,7 +250,8 @@ export class FinanceDebtService {
     const receipts = participants.flatMap(({ receipt }) => receipt ? [receipt.input] : []);
 
     const result = await this.prisma.$transaction(async (tx) => {
-      if (transactionId || debtIds.length || receipts.length) await lockFinanceImport(tx, profileId);
+      if (transactionId || debtIds.length || receipts.length) await lockFinanceWriterAgainstImport(tx, profileId);
+      else await lockFinancePreferencesAgainstImport(tx, profileId);
       const previous = transactionId ? await tx.financeTransaction.findFirst({
         where: {
           id: transactionId, profileId, deletedAt: null, type: 'EXPENSE', purpose: 'ORDINARY',
@@ -439,6 +441,7 @@ export class FinanceDebtService {
   async update(profileId: string, id: string, input: FinanceDebtInputDto) {
     const amount = this.amount(input.amount);
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       const existing = await tx.financeDebt.findFirst({
         where: { id, profileId },
         select: { ...financeDebtSelect, growths: { select: { id: true }, take: 1 } },
@@ -537,7 +540,7 @@ export class FinanceDebtService {
 
   async remove(profileId: string, id: string) {
     await this.prisma.$transaction(async (tx) => {
-      await lockFinanceImport(tx, profileId);
+      await lockFinanceWriterAgainstImport(tx, profileId);
       await removeFinanceDebtAndAllocations(tx, profileId, id, (debtId) =>
         this.refreshDebtReminder(tx, profileId, debtId),
       );
@@ -552,7 +555,7 @@ export class FinanceDebtService {
     transactionId: string,
   ) {
     await this.prisma.$transaction(async (tx) => {
-      await lockFinanceImport(tx, profileId);
+      await lockFinanceWriterAgainstImport(tx, profileId);
       await removeFinanceGrowthExpense(
         tx, profileId, transactionId,
         (id) => this.refreshDebtReminder(tx, profileId, id),
@@ -565,7 +568,7 @@ export class FinanceDebtService {
 
   async removeSharedExpenseTransaction(profileId: string, transactionId: string) {
     const changed = await this.prisma.$transaction(async (tx) => {
-      await lockFinanceImport(tx, profileId);
+      await lockFinanceWriterAgainstImport(tx, profileId);
       return this.removeSharedExpenseInTransaction(tx, profileId, transactionId);
     });
     if (changed) await this.delivery.reschedule();

@@ -2,16 +2,18 @@
 // here can start an agent or touch the machine's own dispatcher state (9981).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { profileFingerprint } from "./codex-quota-read.mjs";
 
 const ROUTER = fileURLToPath(new URL("./delegate.mjs", import.meta.url));
 const CATALOG = ["gpt-6-luna", "claude-haiku-5-5", "gpt-6.1-terra"];
 
-function route({ catalog = CATALOG, base, parallel = false, config = { codexPlusOpen: true }, providers = { codex_x: { driver: "codex", enabled: true }, claudeAgent: { driver: "claudeAgent", enabled: true } } } = {}) {
+function route({ catalog = CATALOG, base, parallel = false, config = { codexPlusOpen: true }, providers = { codex_x: { driver: "codex", enabled: true }, claudeAgent: { driver: "claudeAgent", enabled: true } }, prepare } = {}) {
   const home = mkdtempSync(join(tmpdir(), "delegate-launch-"));
   const state = join(home, "state");
   const calls = join(home, "calls");
@@ -22,6 +24,8 @@ function route({ catalog = CATALOG, base, parallel = false, config = { codexPlus
   // A held lock keeps the detached graph refresh from doing any work.
   writeFileSync(join(state, "graph-refresh.lock"), "test");
   writeFileSync(join(home, ".t3", "userdata", "settings.json"), JSON.stringify({ providerInstances: providers }));
+  const extra = prepare?.({ home, state });
+  if (extra) writeFileSync(join(state, "config.json"), JSON.stringify(extra.config));
   const t3 = join(home, "t3");
   writeFileSync(t3, `#!${process.execPath}
 const a = process.argv.slice(2);
@@ -41,7 +45,7 @@ p.stdout.on("data", chunk => out += chunk); p.on("close", status => resolve({sta
 .then(results => console.log(JSON.stringify(results)));`;
   const res = spawnSync(process.execPath, parallel ? ["-e", launcher, JSON.stringify(command)] : command, {
     encoding: "utf8",
-    env: { PATH: process.env.PATH, HOME: home, T3CODE_CLI_PATH: t3, T3CODE_HOME: join(home, ".t3"), NEXELOQ_AGENT_LIMITS: join(state, "limits.json"), NEXELOQ_AGENT_STATE: state, NEXELOQ_NO_SITE_REFRESH: "1" },
+    env: { PATH: extra ? `${extra.path}:${process.env.PATH}` : process.env.PATH, HOME: home, T3CODE_CLI_PATH: t3, T3CODE_HOME: join(home, ".t3"), NEXELOQ_AGENT_LIMITS: join(state, "limits.json"), NEXELOQ_AGENT_STATE: state, NEXELOQ_NO_SITE_REFRESH: "1" },
   });
   return { ...res, models: readFileSync(calls, "utf8").trim().split("\n") };
 }
@@ -80,10 +84,53 @@ test("the router does not start either protected account without verified quotas
   }
 });
 
-test("parallel router invocations cannot select a protected account", () => {
+test("parallel router invocations cannot select a protected account without a live reading", () => {
   const res = route({ base, parallel: true, providers: { codex_2: { driver: "codex", enabled: true }, claudeAgent: { driver: "claudeAgent", enabled: true } },
     config: { codexPlusOpen: true } });
   const results = JSON.parse(res.stdout);
   assert.deepEqual(results.map(r => [r.status, JSON.parse(r.out).provider]), [[0, "claudeAgent"], [0, "claudeAgent"]]);
   assert.deepEqual(res.models, ["claude-haiku-5-5", "claude-haiku-5-5"]);
+});
+
+const DIMA = "ad6ed4dc-edbf-4d62-8ac1-37ff9dfd0f70";
+const dima = { driver: "codex", enabled: true };
+// A stand-in `codex app-server` answering with the given usage, and T3's run table.
+function protectedRoute({ fiveHour = 10, weekly = 10, running = false, guard = true, parallel = false } = {}) {
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+  const answers = { 1: {}, 2: { account: { type: "chatgpt", email: "dima@example.test" } },
+    3: { accountId: DIMA, rateLimits: { planType: "plus", primary: { usedPercent: fiveHour, windowDurationMins: 300, resetsAt },
+      secondary: { usedPercent: weekly, windowDurationMins: 10080, resetsAt } } } };
+  const providers = { codex_4: dima, claudeAgent: { driver: "claudeAgent", enabled: true } };
+  return route({ parallel, providers, base, prepare({ home, state }) {
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "codex"), `#!${process.execPath}
+require("readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id } = JSON.parse(line);
+  if (id) console.log(JSON.stringify({ id, result: ${JSON.stringify(answers)}[id] }));
+});
+`, { mode: 0o755 });
+    const sql = `create table orchestration_v2_projection_runs (run_id text, thread_id text, status text, provider_instance_id text);
+      create table orchestration_v2_projection_threads (thread_id text, payload_json text, deleted_at text);
+      ${running ? "insert into orchestration_v2_projection_runs values ('r','t','running','codex_4'); insert into orchestration_v2_projection_threads values ('t','{}',null);" : ""}`;
+    execFileSync("sqlite3", [join(home, ".t3", "userdata", "statev2.sqlite"), sql]);
+    if (guard) writeFileSync(join(state, "quota-guard.json"), JSON.stringify({ at: new Date().toISOString(), canInterrupt: true, pid: process.pid }));
+    return { path: bin, config: { codexPlusOpen: true, codexInstanceAccounts: { codex_4: DIMA },
+      codexQuotaBindings: { codex_4: { codexHome: home, profileFingerprint: profileFingerprint(dima),
+        emailSha256: createHash("sha256").update("dima@example.test").digest("hex") } } } };
+  } });
+}
+
+test("a protected account starts when both live windows are low and nothing runs on it", () => {
+  const res = protectedRoute();
+  assert.equal(JSON.parse(res.stdout).provider, "codex_4", res.stderr);
+});
+
+test("a protected account is not started near the reserve, while busy or without the watchdog", () => {
+  for (const [options, reason] of [[{ fiveHour: 51 }, /5 ч 51%/], [{ weekly: 61 }, /неделя 61%/],
+    [{ running: true }, /уже идёт прогон/], [{ guard: false }, /сторож/]]) {
+    const res = protectedRoute(options);
+    assert.equal(JSON.parse(res.stdout).provider, "claudeAgent", res.stderr);
+    assert.match(res.stderr, reason);
+  }
 });
