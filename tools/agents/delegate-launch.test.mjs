@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { profileFingerprint } from "./codex-quota-read.mjs";
+import { launchAll, launchOutcome } from "./dispatch.mjs";
 
 const ROUTER = fileURLToPath(new URL("./delegate.mjs", import.meta.url));
 const CATALOG = ["gpt-6-luna", "claude-haiku-5-5", "gpt-6.1-terra"];
@@ -34,7 +35,7 @@ if (a[1] === "show") { console.log(JSON.stringify({ thread: { status: "completed
 const model = a[a.indexOf("--model") + 1];
 require("fs").writeFileSync(${JSON.stringify(join(home, "message"))}, require("fs").readFileSync(0));
 require("fs").appendFileSync(${JSON.stringify(calls)}, model + "\\n");
-if (model === ${JSON.stringify(failModel)}) { console.error("authentication required"); process.exit(1); }
+if (${JSON.stringify(failModel)} === "*" || model === ${JSON.stringify(failModel)}) { console.error("could not create worktree"); process.exit(1); }
 if (!${JSON.stringify(catalog)}.includes(model)) { console.error("Model " + model + " is not advertised by provider " + a[a.indexOf("--provider") + 1] + ". Advertised models: x"); process.exit(1); }
 console.log(JSON.stringify({ threadId: "mcp:test" }));
 `, { mode: 0o755 });
@@ -149,6 +150,25 @@ test("Pro falls back to Claude without live quota, watchdog or free account slot
 test("a Codex startup failure without a thread falls back to Claude", () => {
   const res = protectedRoute({ pro: true, failModel: "gpt-6-luna" });
   assert.equal(JSON.parse(res.stdout).provider, "claudeAgent", res.stderr);
+});
+
+test("startup failures are reported as task errors instead of exhausted limits", () => {
+  const res = protectedRoute({ pro: true, failModel: "*" });
+  assert.equal(res.status, 1);
+  assert.match(JSON.parse(res.stdout).error, /could not create worktree/);
+});
+
+test("a failed worktree does not stop the next task in the dispatcher", () => {
+  const state = {};
+  const launch = [1, 2].map(id => ({ lane: "build", task: { id } }));
+  const outcome = launchAll({ launch, state, now: () => 10, save: () => {}, warn: () => {}, start: ({ task }) =>
+    launchOutcome(() => {
+      const res = protectedRoute({ pro: true, failModel: task.id === 1 ? "*" : undefined });
+      if (res.status) throw Object.assign(new Error("router failed"), { status: res.status, stderr: res.stderr });
+      return res.stdout;
+    }) });
+  assert.deepEqual(outcome.started, ["build:2"]);
+  assert.equal(state["fail:build:1"], 10);
 });
 
 test("parallel Pro starts share one account slot", () => {

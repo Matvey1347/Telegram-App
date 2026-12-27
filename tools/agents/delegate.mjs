@@ -498,6 +498,7 @@ async function main() {
   const routing = { ...opts, pace, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
   let rejected = null;
+  let startFailure = null;
   for (const candidate of plannedCandidates(routing)) {
     for (const instance of instances[candidate.family]) {
       if (candidate.trialInstance && candidate.trialInstance !== instance) continue;
@@ -565,8 +566,7 @@ async function main() {
         continue;
       }
       if (result.error && !result.threadId) {
-        state.exhausted[instance] = Date.now() + 60_000;
-        saveState(state);
+        startFailure = { provider: instance, model: candidate.model, ...result };
         console.error(`  ${instance} did not start, trying the next model`);
         continue;
       }
@@ -582,8 +582,8 @@ async function main() {
     }
   }
   // A model name T3 does not know is a routing bug, not a limit: name it.
-  if (rejected) {
-    console.log(JSON.stringify(rejected, null, 2));
+  if (startFailure || rejected) {
+    console.log(JSON.stringify(startFailure ?? rejected, null, 2));
     process.exit(1);
   }
   console.error(
