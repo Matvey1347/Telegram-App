@@ -90,9 +90,9 @@ export function AdCampaignsPage({
     scope: "ads-purchases-view",
     workspaceId: authWorkspace?.id,
     allowedValues: PURCHASES_VIEWS,
-    defaultValue: "rows",
+    defaultValue: "table",
   });
-  const CampaignList = v2Purchases && purchasesView === "rows" ? PurchaseRows : AdCampaignsTable;
+  const CampaignList = v2Purchases ? PurchaseRows : AdCampaignsTable;
   const [sort, setSort] = useState<AdCampaignSort>("date_desc");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -340,6 +340,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       !showCampaignsInitialLoading &&
       visibleCampaigns.length ? (
         <CampaignList
+          {...(v2Purchases ? { table: purchasesView === "table" } : {})}
           campaigns={visibleCampaigns}
           showHypotheses={false}
           moneySettings={moneySettings}
