@@ -45,11 +45,12 @@ export function KindTabs({ kind, onKind }: { kind: PromotionKind; onKind?: (kind
   ]} /> : null;
 }
 
-export function PromotionWizard({ form, plan, lockedDraft, drafts, meaningful, timezone, loading, channels, networks, products, productsReady, bot, onKind, onClose, onSchedule, onSaveDraft }: {
+export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meaningful, timezone, loading, channels, networks, products, productsReady, bot, onKind, onClose, onSchedule, onSaveDraft }: {
   form: PromotionForm;
   /** A saved draft being continued. */
   plan: CrossPromotionPlan | null;
   lockedDraft?: boolean;
+  notice?: string;
   drafts: ReturnType<typeof useCrossPromotionDraftState>["drafts"];
   meaningful: boolean;
   timezone: string;
@@ -197,7 +198,9 @@ export function PromotionWizard({ form, plan, lockedDraft, drafts, meaningful, t
     <StepWindow open title={plan ? say("Изменить", "Edit") : direct ? say("Взаимопиар", "Mutual promotion") : say("Свои каналы", "My channels")}
       steps={loading ? [] : editingPlan ? ordered.map(step=>({...step,validate:undefined})) : ordered} drafts={plan ? null : drafts} dirty={touched && (meaningful || Boolean(plan))} onClose={onClose}
       startAt={editingPlan ? null : undefined}
-      readOnlyReason={plan?.additionInterrupted ? say("Публикация могла быть отправлена в Telegram; дождитесь проверки.", "A publication may have been sent to Telegram; wait for reconciliation.")
+      notice={notice && <p role="alert" className="mb-2 text-sm text-rose-300">{notice}</p>}
+      readOnlyReason={notice ? say("Не удалось подтвердить замену. Закройте окно и откройте ВП снова, чтобы проверить состояние.", "The replacement could not be confirmed. Close and reopen the promotion to check its state.")
+        : plan?.additionInterrupted ? say("Публикация могла быть отправлена в Telegram; дождитесь проверки.", "A publication may have been sent to Telegram; wait for reconciliation.")
         : lockedDraft ? say("Черновик нельзя редактировать, пока публикация обрабатывается.", "This draft cannot be edited while its publication is being processed.") : undefined}
       submitLabel={editingPlan ? say("Сохранить изменения", "Save changes") : missing.length ? say("Сохранить черновиком", "Save as a draft") : say("Поставить в расписание", "Schedule")}
       reviewNote={(nav) => <>

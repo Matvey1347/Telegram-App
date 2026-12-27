@@ -179,6 +179,7 @@ export function CrossPromotionPlanModal({
         : apiErrorMessage(cause)
       : cause.message;
   const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(null);
+  const [confirmationError, setConfirmationError] = useState("");
   const resolvedTargets = useRef(
     new Map<string, { promo?: Promo; inviteLink?: TelegramInviteLinkOption }>(),
   );
@@ -425,8 +426,8 @@ export function CrossPromotionPlanModal({
       return fail(`Fix the highlighted fields before saving: ${formatInvalidCrossPromotionFields(invalidFields)}.`);
     }
     if (placementChannelIds.length && !productsQuery.isSuccess) return fail(i18n?.t("telegramPosts.errors.formatsLoading") ?? FORMATS_LOADING_FALLBACK);
-    if (!publicationPost) return;
-    if (submittingScheduleRef.current) return;
+    if (!publicationPost) return fail("Could not load the post to save.");
+    if (submittingScheduleRef.current) return false;
     if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
       return fail("Switch back to the original workspace to submit this promotion.");
     }
@@ -665,10 +666,11 @@ export function CrossPromotionPlanModal({
         form={wizardForm}
         plan={initial}
         lockedDraft={Boolean(initial && initial.status === "DRAFT" && !canSaveCrossPromotionDraft(initial, mode))}
+        notice={confirmationError}
         drafts={drafts}
         meaningful={state.meaningful}
         timezone={timezone}
-        loading={loading || state.waitingForDefaultNetwork || (!initial && !drafts.currentDraft)}
+        loading={loading || saving || submittingSchedule || state.waitingForDefaultNetwork || (!initial && !drafts.currentDraft)}
         channels={ownChannels}
         networks={ownNetworks}
         products={productsByChannelId}
@@ -686,14 +688,19 @@ export function CrossPromotionPlanModal({
         onClose={background ? background.close : onClose}
         onSaveDraft={saveDraft}
         onSchedule={(sources) => {
+          setConfirmationError("");
           resolvedTargets.current = new Map(Object.entries(sources).map(([id, { promo, link }]) => [id, { promo, inviteLink: link }]));
           return submit();
         }}
       />
       <CrossPromotionPublishConfirmation open={Boolean(confirmPublishNow)} isDraft={initial?.status === "DRAFT"} saving={saving}
         onClose={() => setConfirmPublishNow(null)} onConfirm={() => {
+          const publicationId = confirmPublishNow === "all" ? undefined : (confirmPublishNow ?? undefined);
           setConfirmPublishNow(null);
-          void submit(true,confirmPublishNow === "all" ? undefined : (confirmPublishNow ?? undefined));
+          void submit(true,publicationId).then(result=>{
+            if (result === false) return;
+            if (result) setConfirmationError(result.message); else onClose();
+          });
         }}/>
     </>);
   }
