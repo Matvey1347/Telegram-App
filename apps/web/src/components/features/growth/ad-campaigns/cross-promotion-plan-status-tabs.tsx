@@ -19,7 +19,6 @@ export const crossPromotionPlanTabDefinitions: Array<{
   label: string;
   statuses: CrossPromotionPlanStatus[];
   icon: LucideIcon;
-  activeClassName: string;
   countClassName: string;
 }> = [
   {
@@ -27,7 +26,6 @@ export const crossPromotionPlanTabDefinitions: Array<{
     label: "Draft",
     statuses: ["DRAFT"],
     icon: FilePenLine,
-    activeClassName: "bg-violet-600 text-white",
     countClassName: "bg-violet-500/15 text-violet-300",
   },
   {
@@ -35,7 +33,6 @@ export const crossPromotionPlanTabDefinitions: Array<{
     label: "Active",
     statuses: ["ACTIVE"],
     icon: Circle,
-    activeClassName: "bg-emerald-600 text-white",
     countClassName: "bg-emerald-500/15 text-emerald-300",
   },
   {
@@ -43,7 +40,6 @@ export const crossPromotionPlanTabDefinitions: Array<{
     label: "Scheduled",
     statuses: ["SCHEDULED"],
     icon: Clock3,
-    activeClassName: "bg-sky-600 text-white",
     countClassName: "bg-sky-500/15 text-sky-300",
   },
   {
@@ -51,7 +47,6 @@ export const crossPromotionPlanTabDefinitions: Array<{
     label: "Completed",
     statuses: ["CANCELLED", "COMPLETED"],
     icon: Check,
-    activeClassName: "bg-neutral-600 text-white",
     countClassName: "bg-neutral-700 text-neutral-300",
   },
 ];
@@ -101,7 +96,7 @@ export function CrossPromotionPlanStatusTabs({
             onClick={() => onChange(tab.value)}
             className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition ${
               active
-                ? tab.activeClassName
+                ? "bg-emerald-600 text-white"
                 : "text-neutral-300 hover:bg-neutral-800 hover:text-white"
             }`}
           >
