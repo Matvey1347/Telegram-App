@@ -46,6 +46,7 @@ import { promotionForm } from "./mutual-promotion/v2/promotion-form";
 import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
 import { editSourceMessage, editSourceProblem, type EditSource } from "./mutual-promotion/v2/edit-source-validation";
 import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
+import { useUiText } from "@/i18n/ui-text";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
 const searchAdvertisers = (query: string) =>
@@ -119,6 +120,7 @@ export function CrossPromotionPlanModal({
   onApplyPublicationEdits?: (ids: string[], payload: CreateCrossPromotionPlanPayload) => Promise<unknown>;
   onUpdateDetails?: (details: UpdateCrossPromotionPlanDetails) => Promise<unknown>;
 }) {
+  const tx = useUiText();
   const backgroundSession = useOptionalBackgroundModal();
   const background = initial && initial.status !== "DRAFT" ? null : backgroundSession;
   const v2 = useIsV2();
@@ -304,8 +306,8 @@ export function CrossPromotionPlanModal({
     },
     errorCopy: {
       preview:
-        "Select a promo and invite link, then try sending it to the bot again.",
-      read: "Could not load the forwarded post from the bot.",
+        tx("Select a promo and invite link, then try sending it to the bot again."),
+      read: tx("Could not load the forwarded post from the bot."),
     },
   });
   const resetBotFlow = botFlow.reset;
@@ -411,7 +413,7 @@ export function CrossPromotionPlanModal({
     if (sourceProblem) return fail(editSourceMessage(sourceProblem, i18n?.locale === "ru"));
     if (unifiedEdit && !scheduleChanged && requiresRepublish && initial.status === "ACTIVE") {
       if (changedIds.length === 1) { setConfirmPublishNow(changedIds[0]); return false; }
-      return fail("Update posts requiring replacement one at a time.");
+      return fail(tx("Update posts requiring replacement one at a time."));
     }
     const invalidFields = invalidCrossPromotionFields({
       form: draftValue,
@@ -424,13 +426,13 @@ export function CrossPromotionPlanModal({
     if (invalidFields.length) {
       setShowValidationErrors(true);
       setValidationReveal((current) => ({ token: current.token + 1, fields: invalidFields }));
-      return fail(`Fix the highlighted fields before saving: ${formatInvalidCrossPromotionFields(invalidFields)}.`);
+      return fail(tx("Fix the highlighted fields before saving: {fields}.", { fields: formatInvalidCrossPromotionFields(invalidFields, tx) }));
     }
     if (placementChannelIds.length && (!productsQuery.isSuccess || productsQuery.isPlaceholderData)) return fail(i18n?.t("telegramPosts.errors.formatsLoading") ?? FORMATS_LOADING_FALLBACK);
-    if (!publicationPost) return fail("Could not load the post to save.");
+    if (!publicationPost) return fail(tx("Could not load the post to save."));
     if (submittingScheduleRef.current) return false;
     if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
-      return fail("Switch back to the original workspace to submit this promotion.");
+      return fail(tx("Switch back to the original workspace to submit this promotion."));
     }
     submittingScheduleRef.current = true;
     let problem: StepProblem | undefined;
@@ -591,7 +593,7 @@ export function CrossPromotionPlanModal({
       problem = fail(
         cause instanceof Error
           ? failureText(cause)
-          : "Could not create and schedule this placement.",
+          : tx("Could not create and schedule this placement."),
       );
     } finally {
       submittingScheduleRef.current = false;
@@ -600,7 +602,7 @@ export function CrossPromotionPlanModal({
     return problem;
   };
   const updateDetails = async (): Promise<StepProblem | undefined> => {
-    if (!onUpdateDetails || submittingScheduleRef.current) return { message: "Could not update details." };
+    if (!onUpdateDetails || submittingScheduleRef.current) return { message: tx("Could not update details.") };
     submittingScheduleRef.current = true;
     setSubmittingSchedule(true);
     try {
@@ -608,7 +610,7 @@ export function CrossPromotionPlanModal({
       const trackingChanged = kind === "DIRECT_MUTUAL" &&
         JSON.stringify(targets) !== JSON.stringify(initial?.targets ?? []);
       if (trackingChanged && !promoReady && targets.length) {
-        const message = "Choose the promoted channel, promo and tracking invite link.";
+        const message = tx("Choose the promoted channel, promo and tracking invite link.");
         setError(message);
         return { message };
       }
@@ -631,7 +633,7 @@ export function CrossPromotionPlanModal({
       });
       drafts.clearCurrentDraft();
     } catch (cause) {
-      const message = cause instanceof Error ? failureText(cause) : "Could not update details.";
+      const message = cause instanceof Error ? failureText(cause) : tx("Could not update details.");
       setError(message);
       return { message };
     } finally {
@@ -653,7 +655,7 @@ export function CrossPromotionPlanModal({
       drafts.clearCurrentDraft();
       onClose();
     } catch (cause) {
-      const message = cause instanceof Error ? failureText(cause) : "Could not save this draft.";
+      const message = cause instanceof Error ? failureText(cause) : tx("Could not save this draft.");
       setError(message);
       return { message };
     } finally {
@@ -718,7 +720,7 @@ export function CrossPromotionPlanModal({
         savingDraft={savingDraft}
         onClose={background ? background.close : onClose}
         allowCloseWhileLoading={Boolean(background && submittingSchedule)}
-        readOnlyReason={background?.workspaceId && typeof window !== "undefined" && localStorage.getItem("selected-workspace-id") !== background.workspaceId ? "Switch back to the original workspace to edit this promotion." : undefined}
+        readOnlyReason={background?.workspaceId && typeof window !== "undefined" && localStorage.getItem("selected-workspace-id") !== background.workspaceId ? tx("Switch back to the original workspace to edit this promotion.") : undefined}
         onSubmit={() => void submit()}
         onUpdatePublicationInTelegram={
           initial?.status !== "DRAFT" && onUpdatePublicationInTelegram

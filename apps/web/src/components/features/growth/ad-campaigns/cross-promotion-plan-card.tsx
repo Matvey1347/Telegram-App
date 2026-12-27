@@ -13,6 +13,7 @@ import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { PromotionTypeBadge } from "./cross-promotion-create-steps";
 import { placementDayMonth, placementDisplayTitle } from "./placement-link-name";
 import { MutualPromotionFolderStatusBadge } from "./mutual-promotion/mutual-promotion-folder-status-badge";
+import { useUiText, type UiText } from "@/i18n/ui-text";
 
 export function CrossPromotionPlanCard({
   plan,
@@ -33,6 +34,7 @@ export function CrossPromotionPlanCard({
   onOpenPromo?: (promoId: string) => void;
   v2?: boolean;
 }) {
+  const tx = useUiText();
   const workspaceTimezone = useWorkspaceTimezone();
   const i18n = useOptionalI18n();
   const ownPromotion = plan.kind === "OWN_CHANNELS";
@@ -42,7 +44,7 @@ export function CrossPromotionPlanCard({
     photoUrl: channel.photoUrl,
   }));
   const canEdit = plan.status !== "CANCELLED";
-  const advertiser = advertiserPresentation(plan.advertiser);
+  const advertiser = advertiserPresentation(plan.advertiser, tx);
     const partnerUsername = (plan.advertiser?.telegramUsername ?? plan.partnerTelegramUsername)?.replace(/^@+/, "").trim();
   const partnerPhotoUrl =
     advertiser.photoUrl || (partnerUsername ? `https://t.me/i/userpic/320/${partnerUsername}.jpg` : null);
@@ -75,8 +77,8 @@ export function CrossPromotionPlanCard({
     : splitPublisherViews(publisherViews, plan.targetResults);
 
   const channelList = publishingChannels.length ? (
-    <TelegramChannelAvatarList channels={publishingChannels} ariaLabel={v2 ? `${i18n?.t("ads.channels") ?? "Channels"}: ${publishingChannels.length}` : `My channels: ${publishingChannels.length}`}
-      countLabel={v2 ? `${i18n?.t("ads.channels") ?? "Channels"}: ${publishingChannels.length}` : undefined} />
+    <TelegramChannelAvatarList channels={publishingChannels} ariaLabel={v2 ? `${i18n?.t("ads.channels") ?? tx("Channels")}: ${publishingChannels.length}` : tx("My channels: {count}", { count: publishingChannels.length })}
+      countLabel={v2 ? `${i18n?.t("ads.channels") ?? tx("Channels")}: ${publishingChannels.length}` : undefined} />
   ) : null;
 
   return (
@@ -84,7 +86,7 @@ export function CrossPromotionPlanCard({
       {canEdit ? (
         <button
           type="button"
-          aria-label={`Open promotion ${plan.title}`}
+          aria-label={tx("Open promotion {title}", { title: plan.title })}
           className="absolute inset-0 rounded-2xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
           onClick={() => onEdit(plan)}
         />
@@ -128,21 +130,21 @@ export function CrossPromotionPlanCard({
             {!plan.additionInterrupted && <MutualPromotionFolderStatusBadge status={plan.status} />}
             <div className="pointer-events-auto">
               <CardActionsMenu
-                label={`Actions for ${plan.title}`}
-                editLabel={plan.status === "DRAFT" && !plan.lastError ? "Continue draft" : "Edit promotion"}
+                label={tx("Actions for {title}", { title: plan.title })}
+                editLabel={plan.status === "DRAFT" && !plan.lastError ? tx("Continue draft") : tx("Edit promotion")}
                 onEdit={canEdit ? () => onEdit(plan) : undefined}
                 onDelete={onDelete}
               >
               {plan.status === "DRAFT" && plan.lastError && onResume && !plan.activeJob && !plan.additionInterrupted ? (
                 <CardMenuAction
-                  label="Continue scheduling"
+                  label={tx("Continue scheduling")}
                   icon={<RefreshCw size={16} />}
                   onClick={() => onResume(plan)}
                 />
               ) : null}
               {onSendToBot && plan.status !== "DRAFT" ? (
                 <CardMenuAction
-                  label="Send confirmation to bot"
+                  label={tx("Send confirmation to bot")}
                   disabled={sendingToBot}
                   icon={<Send size={16} />}
                   onClick={() => onSendToBot(plan)}
@@ -170,14 +172,14 @@ export function CrossPromotionPlanCard({
         ) : null}
         {postsKept ? (
           <p className="mt-1 text-[11px] text-neutral-400">
-            {i18n?.t("ads.promotion_posts_kept") ?? "Posts remain published"}
+            {i18n?.t("ads.promotion_posts_kept") ?? tx("Posts remain published")}
           </p>
         ) : null}
       </div>
 
       {plan.additionInterrupted ? (
         <p role="alert" className="pointer-events-none relative mx-4 mt-3 rounded-lg border border-amber-700 bg-amber-950/30 p-3 text-xs text-amber-200">
-          {i18n?.t("ads.vp_addition_interrupted") ?? "Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation."}
+          {i18n?.t("ads.vp_addition_interrupted") ?? tx("Adding the partner post was interrupted. The post may have been sent to Telegram. Check Telegram before retrying; retry is unavailable until reconciliation.")}
         </p>
       ) : plan.activeJob ? (
         <WorkspaceJobProgress summary={plan.activeJob} className="pointer-events-none relative mx-4 mt-3" />
@@ -185,9 +187,9 @@ export function CrossPromotionPlanCard({
         <div
           className={`pointer-events-none relative mx-4 mt-3 rounded-lg border p-3 text-xs ${plan.lastError ? "border-rose-900/70 bg-rose-950/20 text-rose-200" : "border-blue-900/70 bg-blue-950/20 text-blue-100"}`}
         >
-          <p className="font-medium">{plan.lastError ? "This placement was not scheduled." : "Saved draft."}</p>
+          <p className="font-medium">{plan.lastError ? tx("This placement was not scheduled.") : tx("Saved draft.")}</p>
           <p className={plan.lastError ? "mt-1 text-rose-300/80" : "mt-1 text-blue-200/80"}>
-            {plan.lastError || "Continue it from any device, or delete the draft when it is no longer needed."}
+            {plan.lastError || tx("Continue it from any device, or delete the draft when it is no longer needed.")}
           </p>
         </div>
       ) : plan.lastError ? (
@@ -210,20 +212,20 @@ export function CrossPromotionPlanCard({
                 </span>
               </div>
               <Stat
-                label={i18n?.t("ads.vp_peak_requests") ?? "Peak requests"}
+                label={i18n?.t("ads.vp_peak_requests") ?? tx("Peak requests")}
                 showLabel
                 icon={UsersRound}
                 value={target.peakRequestedCount?.toLocaleString() ?? "—"}
               />
               <Stat
-                label={i18n?.t("ads.vp_joined_via_link") ?? "Joined via link"}
+                label={i18n?.t("ads.vp_joined_via_link") ?? tx("Joined via link")}
                 showLabel
                 icon={UserPlus}
                 value={target.currentJoinedCount?.toLocaleString() ?? "—"}
                 tone="text-emerald-300"
               />
               <Stat
-                label={ownPromotion || plan.targetResults.length === 1 ? "Actual views" : "Allocated placement views"}
+                label={ownPromotion || plan.targetResults.length === 1 ? tx("Actual views") : tx("Allocated placement views")}
                 icon={Eye}
                 value={targetViews[index]?.toLocaleString() ?? "—"}
               />
@@ -277,6 +279,7 @@ function PromoLink({
   title: string;
   onOpenPromo?: (promoId: string) => void;
 }) {
+  const tx = useUiText();
   const content = (
     <>
       <IconAvatar
@@ -294,7 +297,7 @@ function PromoLink({
     <button
       type="button"
       onClick={() => onOpenPromo(promoId)}
-      title={`Promo: ${title}. Click to open its preview.`}
+      title={tx("Promo: {title}. Click to open its preview.", { title })}
       className={`pointer-events-auto ${className} hover:text-sky-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500`}
     >
       {content}
@@ -304,7 +307,7 @@ function PromoLink({
   );
 }
 
-function advertiserPresentation(advertiser: CrossPromotionPlan["advertiser"]) {
+function advertiserPresentation(advertiser: CrossPromotionPlan["advertiser"], tx: UiText) {
   if (!advertiser) return { label: "", photoUrl: null };
   const username = advertiser.telegramUsername?.replace(/^@+/, "").trim();
   const displayName = advertiser.displayName.trim();
@@ -312,7 +315,7 @@ function advertiserPresentation(advertiser: CrossPromotionPlan["advertiser"]) {
   const repeated =
     username?.toLocaleLowerCase() === comparableName.toLocaleLowerCase();
   const primaryLabel =
-    displayName || (username ? `@${username}` : "Unnamed client");
+    displayName || (username ? `@${username}` : tx("Unnamed client"));
   return {
     label:
       !repeated && displayName && username
