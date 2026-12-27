@@ -299,6 +299,7 @@ export function renderOwnerDigest({ tasks, queue = null, state = null, history =
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%">
 <tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}</div><div style="${txt(13, C.muted)};margin-top:4px">Снимок от ${esc(stamp)}${mainCommit ? ` · main ${esc(mainCommit.slice(0, 7))}` : ""}</div>${publication ? `<div style="${txt(13, C.muted)};margin-top:4px">${esc(publicationNote(publication, now))}</div>` : ""}</td></tr>
 <tr><td style="padding:0 0 16px 0">${tabs}</td></tr>
+${queue && !queue.available ? card(`${title("Нет данных очереди")}`) : ""}
 ${queue ? "" : card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
 ${stateCard(tasks, queue)}
 ${spendCard(tasks, state)}

@@ -328,6 +328,7 @@ test("digest with issue queue never falls back to task files when no queue exist
   assert.equal(saved.queue.available, false);
   assert.deepEqual(saved.tasks, []);
   assert.match(run.stdout, /готово 0 из 0/);
+  assert.match(run.stdout, /Нет данных очереди/);
 });
 
 test("digest shows the published snapshot, also after a failed publication, and local changes do not leak", (t) => {
