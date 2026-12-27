@@ -181,6 +181,7 @@ const ru: Record<string, string> = {
   "Completed": "Завершено",
   "New Direct VP": "Новое ВП",
   "New own-channel promo": "Новое продвижение своего канала",
+  "Delete current post & schedule again": "Удалить текущий пост и запланировать заново",
 };
 
 export default ru;
