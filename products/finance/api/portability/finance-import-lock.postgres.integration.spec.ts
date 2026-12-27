@@ -66,7 +66,13 @@ const inProgress = expect.objectContaining({
   it('rejects every debt write at once instead of timing out', async () => {
     const release = await holdLock(lockFinanceImport);
     try {
+      const debtInput = {
+        accountId, direction: 'OWE', name: 'Friend', amount: '5', dueDate: '2030-01-01',
+        recordTransaction: false,
+      } as never;
       const writes: Array<() => Promise<unknown>> = [
+        () => debts().create(profileId, debtInput),
+        () => debts().update(profileId, randomUUID(), debtInput),
         () => debts().createSharedExpense(profileId, {
           accountId, amount: '10', occurredAt: new Date().toISOString(),
           participants: [{ name: 'Friend', amount: '5', dueDate: '2030-01-01' }],

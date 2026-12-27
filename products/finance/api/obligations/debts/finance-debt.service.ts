@@ -104,6 +104,7 @@ export class FinanceDebtService {
         ])
       : null;
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       const [obligationProfile, account] = await Promise.all([
         financeObligationProfile(tx, profileId),
         tx.financeAccount.findFirst({
@@ -440,6 +441,7 @@ export class FinanceDebtService {
   async update(profileId: string, id: string, input: FinanceDebtInputDto) {
     const amount = this.amount(input.amount);
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       const existing = await tx.financeDebt.findFirst({
         where: { id, profileId },
         select: { ...financeDebtSelect, growths: { select: { id: true }, take: 1 } },
