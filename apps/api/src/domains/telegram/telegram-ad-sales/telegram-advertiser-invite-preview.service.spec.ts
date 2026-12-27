@@ -1,8 +1,16 @@
 import { TelegramAdvertiserInvitePreviewService } from './telegram-advertiser-invite-preview.service';
 
 describe('client channel invite preview', () => {
-  it('uses a non-publishing account when the public page has no data', async () => {
-    const page = { read: jest.fn().mockResolvedValue(null) };
+  it('fills missing private-invite details when a public page is incomplete', async () => {
+    const page = {
+      read: jest
+        .fn()
+        .mockResolvedValue({
+          title: 'Public',
+          photoUrl: null,
+          subscribers: null,
+        }),
+    };
     const accounts = {
       findFirst: jest.fn().mockResolvedValue({ id: 'reader' }),
     };
@@ -13,10 +21,35 @@ describe('client channel invite preview', () => {
       read: jest
         .fn()
         .mockResolvedValue({
-          title: 'News',
-          photoUrl: 'data:image/webp;base64,abc',
+          title: 'Private',
+          photoUrl: 'photo',
           subscribers: 123,
         }),
+    };
+    const service = new TelegramAdvertiserInvitePreviewService(
+      { telegramUserAccountIntegration: accounts } as never,
+      page as never,
+      sessions as never,
+      telegram as never,
+    );
+    await expect(service.read('workspace', '+SyntheticHash1')).resolves.toEqual(
+      { title: 'Public', photoUrl: 'photo', subscribers: 123 },
+    );
+  });
+  it('uses a non-publishing account when the public page has no data', async () => {
+    const page = { read: jest.fn().mockResolvedValue(null) };
+    const accounts = {
+      findFirst: jest.fn().mockResolvedValue({ id: 'reader' }),
+    };
+    const sessions = {
+      credentials: jest.fn().mockReturnValue({ session: 'test' }),
+    };
+    const telegram = {
+      read: jest.fn().mockResolvedValue({
+        title: 'News',
+        photoUrl: 'data:image/webp;base64,abc',
+        subscribers: 123,
+      }),
     };
     const service = new TelegramAdvertiserInvitePreviewService(
       { telegramUserAccountIntegration: accounts } as never,

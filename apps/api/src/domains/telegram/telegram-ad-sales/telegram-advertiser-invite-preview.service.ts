@@ -19,7 +19,11 @@ export class TelegramAdvertiserInvitePreviewService {
 
   async read(workspaceId: string, lead: string) {
     const page = await this.pages.read(lead);
-    if (page || !/^\+[\w-]{8,64}$/.test(lead)) return page;
+    if (
+      !/^\+[\w-]{8,64}$/.test(lead) ||
+      (page?.photoUrl && page.subscribers !== null)
+    )
+      return page;
     const account = await this.prisma.telegramUserAccountIntegration.findFirst({
       where: {
         workspaceId,
@@ -34,14 +38,20 @@ export class TelegramAdvertiserInvitePreviewService {
       orderBy: { id: 'asc' },
       select: crmRuntimeAccountSelect,
     });
-    if (!account) return null;
+    if (!account) return page;
     try {
-      return await this.telegram.read(
+      const preview = await this.telegram.read(
         this.sessions.credentials(account),
         lead.slice(1),
       );
+      if (!page) return preview;
+      return {
+        title: page.title,
+        photoUrl: page.photoUrl ?? preview?.photoUrl ?? null,
+        subscribers: page.subscribers ?? preview?.subscribers ?? null,
+      };
     } catch {
-      return null;
+      return page;
     }
   }
 }
