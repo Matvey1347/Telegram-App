@@ -130,6 +130,7 @@ export class TelegramAdSaleBotNotificationService {
               managedPost: {
                 select: {
                   workspaceId: true,
+                  telegramChannelId: true,
                   status: true,
                   title: true,
                   publishedAt: true,

@@ -43,6 +43,7 @@ html[data-design="v2"] {
 
 /* Dark is derived from the forest palette. Telegram previews keep it in light too:
    they imitate the Telegram client, not the app. */
+html[data-design="v2"][data-theme="dark"] { color-scheme: dark; }
 html[data-design="v2"][data-theme="dark"],
 html[data-design="v2"] :is(
   .telegram-preview-wallpaper, .telegram-preview-text,
@@ -165,7 +166,6 @@ html[data-design="v2"][data-theme="light"] :is(
 html[data-design="v2"][data-theme="light"] .bg-white { background-color: #fff; }
 
 /* Campaign chart series use the light palette and need a light surface. */
-html[data-design="v2"][data-theme="light"] .campaign-table-row.bg-black { background-color: var(--color-neutral-900); }
 html[data-design="v2"][data-theme="light"] .campaign-table-row:hover { background-color: var(--color-neutral-800); }
 html[data-design="v2"][data-theme="light"] .campaign-performance-card { background-color: var(--color-neutral-900); }
 

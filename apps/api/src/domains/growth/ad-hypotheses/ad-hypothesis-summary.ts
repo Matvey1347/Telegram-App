@@ -339,6 +339,9 @@ export function aggregateSummary(
     (sum, campaign) => sum + campaign.joinedSubscribers,
     0,
   );
+  const totalLeftSubscribers = campaignSummaries.some(
+    (campaign) => campaign.countsUnavailable || campaign.leftSubscribers == null,
+  ) ? null : campaignSummaries.reduce((sum, campaign) => sum + Math.max(0, campaign.leftSubscribers ?? 0), 0);
   const totalPendingSubscribers = campaignSummaries.reduce(
     (sum, campaign) => sum + campaign.pendingSubscribers,
     0,
@@ -389,6 +392,7 @@ export function aggregateSummary(
     totalSpendDisplay,
     displaySpendByCurrency,
     totalJoinedSubscribers,
+    totalLeftSubscribers,
     totalPendingSubscribers,
     totalAttributedSubscribers,
     avgCpa,

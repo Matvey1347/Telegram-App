@@ -66,10 +66,11 @@ describe("chart colours in the new design", () => {
   it("keeps campaign rows and performance cards light behind the uplift chart", () => {
     const theme = read("app/(internal)/nexeloq-v2.css").replace(/\/\*[\s\S]*?\*\//g, "");
     const table = read("components/features/growth/ad-campaigns/campaigns-table.tsx");
-    const performance = read("components/features/growth/ad-campaigns/campaign-performance-cell.tsx");
+    const performance = read("components/features/growth/ad-campaigns/campaign-performance-card.tsx");
+    const presentation = read("components/features/growth/ad-campaigns/campaign-list-presentation.tsx");
     expect(table).toContain("campaign-table-row");
     expect(performance).toContain("campaign-performance-card");
-    expect(theme).toMatch(/html\[data-design="v2"\]\[data-theme="light"\] \.campaign-table-row\.bg-black\s*\{\s*background-color:\s*var\(--color-neutral-900\)/);
+    expect(presentation).toContain('"bg-neutral-950" : "bg-neutral-900"');
     expect(theme).toMatch(/html\[data-design="v2"\]\[data-theme="light"\] \.campaign-table-row:hover\s*\{\s*background-color:\s*var\(--color-neutral-800\)/);
     expect(theme).toMatch(/html\[data-design="v2"\]\[data-theme="light"\] \.campaign-performance-card[^{}]*\{\s*background-color:\s*var\(--color-neutral-900\)/);
   });
