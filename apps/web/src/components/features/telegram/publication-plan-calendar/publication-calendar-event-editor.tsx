@@ -158,7 +158,6 @@ export function PublicationCalendarEventEditor({
   const rescheduleJob = useCrossPromotionRescheduleJob();
   const publishNowJob = useCrossPromotionPublishNowJob();
   const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
-  const [planEditorVersion, setPlanEditorVersion] = useState(0);
   const updateDetailsMutation = useMutation({
     mutationFn: (details: UpdateCrossPromotionPlanDetails) => {
       if (!plan) throw new Error("Direct exchange is no longer available.");
@@ -231,7 +230,6 @@ export function PublicationCalendarEventEditor({
     },
     onSuccess: async () => {
       await refreshPlan();
-      setPlanEditorVersion((version) => version + 1);
     },
   });
   const saveDraftMutation = useMutation({
@@ -272,7 +270,7 @@ export function PublicationCalendarEventEditor({
   if (isVp)
     return (
       <StableCalendarCrossPromotionModal
-        key={`${plan ? plan.id : `loading:${event?.crossPromotionPlanId}`}:${planEditorVersion}`}
+        key={plan ? plan.id : `loading:${event?.crossPromotionPlanId}`}
         plan={plan ?? null}
         open={Boolean(event)}
         channels={channelsQuery.data ?? []}

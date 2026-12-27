@@ -46,6 +46,7 @@ import { importCrossPromotionPost } from "./cross-promotion-bot-flow-status";
 import type { PromotionKind } from "./cross-promotion-create-steps";
 import { promotionForm } from "./mutual-promotion/v2/promotion-form";
 import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
+import { editSourceMessage, editSourceProblem } from "./mutual-promotion/v2/edit-source-validation";
 import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
@@ -181,7 +182,7 @@ export function CrossPromotionPlanModal({
   const [confirmPublishNow, setConfirmPublishNow] = useState<string | null>(null);
   const [confirmationError, setConfirmationError] = useState("");
   const resolvedTargets = useRef(
-    new Map<string, { promo?: Promo; inviteLink?: TelegramInviteLinkOption }>(),
+    new Map<string, { promo?: Promo; inviteLink?: TelegramInviteLinkOption; loading?: boolean; failed?: boolean }>(),
   );
   useEffect(() => {
     if (!open) return;
@@ -408,6 +409,8 @@ export function CrossPromotionPlanModal({
     if (unifiedEdit && !scheduleChanged && !changedIds.length && !outgoingChanged) {
       return updateDetails();
     }
+    const sourceProblem = v2 && initial && initial.status !== "DRAFT" && editSourceProblem(targets, resolvedTargets.current, outboundMode === "PROMO");
+    if (sourceProblem) return fail(editSourceMessage(sourceProblem, i18n?.locale === "ru"));
     if (unifiedEdit && !scheduleChanged && requiresRepublish && initial.status === "ACTIVE") {
       if (changedIds.length === 1) { setConfirmPublishNow(changedIds[0]); return false; }
       return fail("Update posts requiring replacement one at a time.");
@@ -689,7 +692,7 @@ export function CrossPromotionPlanModal({
         onSaveDraft={saveDraft}
         onSchedule={(sources) => {
           setConfirmationError("");
-          resolvedTargets.current = new Map(Object.entries(sources).map(([id, { promo, link }]) => [id, { promo, inviteLink: link }]));
+          resolvedTargets.current = new Map(Object.entries(sources).map(([id, { promo, link, loading, failed }]) => [id, { promo, inviteLink: link, loading, failed }]));
           return submit();
         }}
       />
