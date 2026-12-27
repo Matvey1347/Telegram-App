@@ -27,6 +27,7 @@ import { expectedPaymentAccount } from './telegram-ad-sales-pay-later';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueSaleDetailMoney } from './telegram-ad-sale-display-money';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
+import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
 
 export async function listSales(
   operations: Pick<TelegramAdSalesOperations, 'saleReadService'>,
@@ -279,6 +280,23 @@ export async function updateSale(
     },
     include: operations.includeSaleRelations(),
   } satisfies Prisma.TelegramAdSaleUpdateArgs;
+  const resolveClient = dto.advertiserId === null && dto.advertiserName !== undefined && dto.advertiserName.trim() !== 'Direct sale' && dto.advertiserName.trim() !== '';
+  const updateClient = async (tx: Prisma.TransactionClient) => {
+    await tx.$queryRaw`SELECT id FROM "TelegramAdSale" WHERE id = ${id} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
+    const current = await tx.telegramAdSale.findFirstOrThrow({
+      where: { id, workspaceId },
+      select: { advertiserId: true, advertiserName: true, assignedMemberId: true },
+    });
+    if (current.advertiserName.trim() === dto.advertiserName!.trim()) {
+      return tx.telegramAdSale.update({ ...saleUpdate, data: { ...saleUpdate.data, advertiserId: current.advertiserId } });
+    }
+    const advertiser = await new TelegramAdvertiserCheckoutResolverService().resolve(
+      tx,
+      { ...dto, advertiserName: dto.advertiserName!, createAdvertiser: true },
+      { workspaceId, userId, ownerMemberId: assignedMemberId ?? current.assignedMemberId, selected: null },
+    );
+    return tx.telegramAdSale.update({ ...saleUpdate, data: { ...saleUpdate.data, advertiserId: advertiser?.id ?? null } });
+  };
   const sale =
     dto.settlementCurrency !== undefined
       ? await operations.prisma
@@ -309,12 +327,14 @@ export async function updateSale(
                     'Cannot change the settlement currency of a paid sale',
                   );
               }
-              return tx.telegramAdSale.update(saleUpdate);
+              return resolveClient ? updateClient(tx) : tx.telegramAdSale.update(saleUpdate);
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           )
           .catch(rethrowPaymentWriteConflict)
-      : await operations.prisma.telegramAdSale.update(saleUpdate);
+      : resolveClient
+        ? await operations.prisma.$transaction(updateClient)
+        : await operations.prisma.telegramAdSale.update(saleUpdate);
   operations.invalidateAvailabilityCache(workspaceId);
   if (sale.advertiserId) {
     await operations.recalculateAdvertiserStats(workspaceId, sale.advertiserId);

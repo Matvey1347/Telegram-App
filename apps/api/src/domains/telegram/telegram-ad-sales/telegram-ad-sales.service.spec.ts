@@ -819,6 +819,9 @@ describe('TelegramAdSalesService', () => {
       advertiserTelegramSnapshot: '@old_buyer',
     });
     prisma.telegramAdSale.findFirst.mockResolvedValue(existing);
+    prisma.telegramAdSale.findFirstOrThrow = jest.fn().mockResolvedValue(existing);
+    prisma.telegramAdvertiserContact.findFirst.mockResolvedValue({ advertiser: { id: 'advertiser-new', displayName: 'new_buyer', telegramUsername: 'new_buyer', companyName: null } });
+    jest.spyOn(service as any, 'recalculateAdvertiserStats').mockResolvedValue(undefined);
     prisma.telegramAdSale.update.mockImplementation(({ data }: any) =>
       Promise.resolve(makeSale({ ...existing, ...data, advertiser: null })),
     );
@@ -833,7 +836,7 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.telegramAdSale.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          advertiserId: null,
+          advertiserId: 'advertiser-new',
           advertiserNameSnapshot: 'new_buyer',
           advertiserTelegramSnapshot: '@new_buyer',
         }),
