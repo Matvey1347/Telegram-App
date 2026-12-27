@@ -68,7 +68,7 @@ function PaidSubscriberKpiTooltip({
 
   return (
     <div className="w-72 space-y-2">
-      <div className="font-semibold text-white">{tx("KPI ({currency})", { currency: currencyLabel(kpi.currency) })}</div>
+      <div className="font-semibold text-white">{tx("KPI ({unit})", { unit: currencyLabel(kpi.currency) })}</div>
       {kpi.rateUnavailable ? <p className="text-amber-300">{tx("Exchange rate unavailable")}</p> : null}
       <div className="flex flex-wrap gap-1.5">
         <KpiChip tone="target" label={`${tx("target")} ${target}`} />

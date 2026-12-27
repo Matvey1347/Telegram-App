@@ -4,6 +4,7 @@ import { useUiText } from "@/i18n/ui-text";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { renderWithProviders } from "@/test/render-with-providers";
 import { adsSectionHeader } from "./ads-section-header";
+import { PromotionTypeBadge } from "./cross-promotion-create-steps";
 import { crossPromotionModalTitle } from "./cross-promotion-modal-title";
 import { CrossPromotionPlanStatusTabs } from "./cross-promotion-plan-status-tabs";
 import { formatInvalidCrossPromotionFields } from "./cross-promotion-submit-validation";
@@ -30,10 +31,12 @@ describe("promotion copy", () => {
   ] as const)("follows the interface language (%s)", (locale, title, action, fields, status, promo, windows) => {
     renderWithProviders(<I18nProvider initialLocale={locale}>
       <Copy />
+      <PromotionTypeBadge kind="DIRECT_MUTUAL" />
       <CrossPromotionPlanStatusTabs plans={[]} value="DRAFT" onChange={() => {}} />
       <PromoPicker promos={[{ id: "p1", title: promo, text: "" } as never]} placeholder={title} value="p1" onChange={() => {}} />
     </I18nProvider>);
     expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByText(locale === "ru" ? "ВП" : "VP")).toBeInTheDocument();
     for (const name of windows) expect(screen.getByRole("heading", { name })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: action })).toBeInTheDocument();
     expect(screen.getByText(fields)).toBeInTheDocument();
