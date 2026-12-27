@@ -20,6 +20,7 @@ import {
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
+import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
 import { verifyMissingNativeDraft } from './telegram-managed-post-missing-draft';
@@ -151,8 +152,9 @@ export class TelegramManagedPostMoveService {
           )
         : undefined;
 
-    // Sold while Telegram cancelled the schedule: the post stays, and the
-    // schedule that the ad needs is made again where it was.
+    // Sold while Telegram cancelled the schedule: the post stays and keeps its
+    // time. The delivery dispatcher sends it, so nothing has to be accepted by
+    // Telegram again and no failure can leave the ad without a schedule.
     const sold = await this.prisma.$transaction(async (tx) => {
       await detachLeavingPost(tx, { ...post, workspaceId });
       const refusal = await activeAdSaleRefusal(
@@ -194,6 +196,11 @@ export class TelegramManagedPostMoveService {
               scheduleMode: expected.restore.scheduleMode,
               botOnlySchedule: expected.restore.botOnlySchedule,
             }),
+          ...(refusal && {
+            status: TelegramManagedPostStatus.SCHEDULED,
+            scheduleMode: 'LOCAL',
+            deliveryNextAttemptAt: null,
+          }),
           telegramScheduledMessageIds: [],
         },
       });
@@ -206,25 +213,27 @@ export class TelegramManagedPostMoveService {
       return refusal;
     });
 
-    const schedule = sold
-      ? previousSchedule
-      : (expected?.restore ?? previousSchedule);
+    if (sold) {
+      notifyManagedPostSchedulePersisted(post, post.scheduledAt ?? undefined);
+      throw sold;
+    }
+
+    const schedule = expected?.restore ?? previousSchedule;
     if (schedule?.scheduledAt) {
       try {
         const args = [
           workspaceId,
-          sold ? post.telegramChannelId : targetTelegramChannelId,
+          targetTelegramChannelId,
           post.id,
           schedule.scheduledAt,
           schedule.publishMode === 'CAPTION_THEN_TEXT'
             ? 'CAPTION_THEN_TEXT'
             : 'IMAGES_THEN_TEXT',
           actorUserId,
-          // For a sold ad any schedule is better than none.
-          keepGroup && !sold && schedule.scheduleMode === 'TELEGRAM_NATIVE',
+          keepGroup && schedule.scheduleMode === 'TELEGRAM_NATIVE',
         ] as const;
         const scheduledPost =
-          (keepGroup || sold) && schedule.scheduleMode === 'LOCAL'
+          keepGroup && schedule.scheduleMode === 'LOCAL'
             ? await this.telegramManagedPostPublicationService.publishManagedPost(
                 ...args,
                 undefined,
@@ -234,7 +243,6 @@ export class TelegramManagedPostMoveService {
             : await this.telegramManagedPostPublicationService.publishManagedPost(
                 ...args,
               );
-        if (sold) throw sold;
         if (
           keepGroup &&
           (scheduledPost.status !== TelegramManagedPostStatus.SCHEDULED ||
@@ -261,12 +269,6 @@ export class TelegramManagedPostMoveService {
           },
         };
       } catch (error) {
-        if (sold)
-          throw error === sold
-            ? sold
-            : new ActiveAdSaleConflict(
-                `${sold.message} Its schedule was cancelled and could not be made again: ${error instanceof Error ? error.message : 'unknown error'}. Schedule the post again.`,
-              );
         const failedPost = await this.prisma.telegramManagedPost.findUnique({
           where: { id: post.id },
           include: this.managedPostInclude,
@@ -290,7 +292,6 @@ export class TelegramManagedPostMoveService {
         };
       }
     }
-    if (sold) throw sold;
 
     const movedPost = await this.prisma.telegramManagedPost.findUnique({
       where: { id: post.id },
