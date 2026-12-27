@@ -127,6 +127,7 @@ const crmClients = {
   "crmClients.links.loadFailed": "Не удалось загрузить ссылки.",
   "crmClients.links.name": "Название ссылки (можно пропустить)",
   "crmClients.links.inChannel": "Ссылка уже в канале: переименуйте сам канал.",
+  "crmClients.channels.expired": "Ссылка больше не действует — пришлите новую",
   "crmClients.channels.title": "Каналы клиента",
   "crmClients.channels.hint": "Вставьте ссылку на канал. Данные загрузятся, если Telegram их показывает. Название можно указать вручную.",
   "crmClients.channels.url": "Ссылка на канал",
