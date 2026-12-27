@@ -59,13 +59,7 @@ export function AppProvider({
                     {routeContent}
                   </>
                 ) : (
-                  <Suspense
-                    fallback={
-                      <ClientErrorReporter>
-                        <ProtectedRoute>{children}</ProtectedRoute>
-                      </ClientErrorReporter>
-                    }
-                  >
+                  <Suspense fallback={null}>
                     <TabIdentityProvider>{routeContent}</TabIdentityProvider>
                   </Suspense>
                 )}

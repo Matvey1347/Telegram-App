@@ -213,6 +213,28 @@ describe("nothing typed is lost without a question", () => {
     expect(asked()).toBeInTheDocument();
   });
 
+  it("asks before «Leads paid» leaves a payment typed but not sent", () => {
+    const leads = { ...deal, dealKind: "LEADS", leadUnitPrice: "5", leadCount: 20 } as unknown as TelegramAdSale;
+    open(leads, { onCreatePayment: vi.fn(async () => undefined), onPayLeads: vi.fn() });
+    const typed = () => { edit("Payment"); fireEvent.click(button("Record payment")); };
+    typed();
+    type("Amount (USD)", "7");
+    back();
+    back();
+    fireEvent.click(button("Leads paid"));
+    expect(asked()).toBeInTheDocument();
+    expect(props.onPayLeads).not.toHaveBeenCalled();
+    fireEvent.click(button("Continue editing"));
+    typed();
+    expect(screen.getByLabelText("Amount (USD)")).toHaveValue("7");
+    back();
+    back();
+    fireEvent.click(button("Leads paid"));
+    discard();
+    expect(props.onPayLeads).toHaveBeenCalledOnce();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
   it("keeps a payment typed but not sent while a placement is changed and saved", async () => {
     const view = open(deal, { onCreatePayment: vi.fn(async () => undefined) });
     // The dialog hands over the fresh deal as soon as the save is through.

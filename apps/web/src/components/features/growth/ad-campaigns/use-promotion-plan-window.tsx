@@ -1,18 +1,20 @@
 "use client";
 
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan, CrossPromotionPlanKind } from "@telegram-system/shared";
 import { Modal } from "@/components/ui/primitives";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
 import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
+import { withFreshApiReads } from "@/lib/http/api-client";
 import { networkKeys, telegramChannelKeys, telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
 import { CrossPromotionKindChoice, type PromotionKind } from "./cross-promotion-create-steps";
 import { CrossPromotionDraftChooser } from "./cross-promotion-draft-chooser";
 import { crossPromotionSavePath } from "./cross-promotion-plan-save-mode";
-import { summarizeSaveReport } from "./cross-promotion-save-report";
+import { savePartialProblem, summarizeSaveReport } from "./cross-promotion-save-report";
 import { useCrossPromotionRescheduleJob, useCrossPromotionScheduleJob } from "./use-cross-promotion-schedule-job";
 
 /** First step of a new promotion: its type, then a saved draft of that type or a clean form. */
@@ -55,10 +57,18 @@ export function usePromotionPlanWindow({ open, modalKind, alsoChannels = false, 
   });
   const networksQuery = useQuery({
     queryKey: networkKeys.options(),
-    queryFn: telegramChannelNetworksApi.listOptions,
+    queryFn: () => withFreshApiReads(telegramChannelNetworksApi.listOptions),
     enabled: open,
-    staleTime: 24 * 60 * 60_000,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
   });
+  // Wait for the first options read in this opening. A later invalidation must
+  // not restart the draft session or discard the person's current selection.
+  const [networkSeedReady, setNetworkSeedReady] = useState(false);
+  if (!open && networkSeedReady) setNetworkSeedReady(false);
+  if (open && !networksQuery.isFetching && !networkSeedReady) setNetworkSeedReady(true);
+  const networksLoading = !networkSeedReady && networksQuery.isFetching;
+
   const runPlanAction = async <T,>(action: () => Promise<T>) => {
     const result = await planAction.run(action, { rethrow: true });
     return (result as { status: "success"; value: T }).value;
@@ -95,8 +105,7 @@ export function usePromotionPlanWindow({ open, modalKind, alsoChannels = false, 
         // what the user entered; saving again repeats only what is still
         // different from Telegram (the server compares with its own state).
         pushToast(
-          i18n?.t("telegramPosts.saveReport.partial", { failed: report.failed, total: report.total }) ??
-            `Telegram did not confirm ${report.failed} of ${report.total} channel changes.`,
+          savePartialProblem(report, i18n?.t),
           "error",
         );
         return;
@@ -125,5 +134,5 @@ export function usePromotionPlanWindow({ open, modalKind, alsoChannels = false, 
       onSaved();
     },
   });
-  return { channelsQuery, networksQuery, runPlanAction, saveMutation, saveDraftMutation };
+  return { channelsQuery, networksQuery, networksLoading, runPlanAction, saveMutation, saveDraftMutation };
 }

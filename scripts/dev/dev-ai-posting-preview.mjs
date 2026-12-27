@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, openSync, realpathSync } from "nod
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { apiBuildStatusFile, previewHome, resolveAiPostingPorts, scheduledSyncHours } from "./dev-ai-posting-config.mjs";
+import { apiBuildStatusFile, assertLocalMachine, previewHome, resolveAiPostingPorts, scheduledSyncHours } from "./dev-ai-posting-config.mjs";
 import {
   PREVIEW_BRANCH,
   ensureClean,
@@ -206,22 +206,26 @@ function printMerged(label, files) {
 }
 
 async function main() {
+  assertLocalMachine();
   const startOnly = flag("--start");
   const positional = args.filter((arg) => !arg.startsWith("--"));
   const finish = await withLock(join(HOME, ".lock"), async () => {
     ensureWorktree();
-    ensureClean(WORKTREE);
     const state = readState(STATE_FILE);
     // Every path settles after its git step: a pending step that a new merge fixes must not block that merge.
     if (flag("--status")) {
+      const dirty = git(WORKTREE, ["status", "--porcelain"]).out;
+      if (dirty) console.log(`[preview] !!! незакоммиченные изменения: ${dirty.split("\n").slice(0, 5).join(", ")}`);
       const merged = state.refs.filter((target) => !target.conflict);
       console.log(`[preview] worktree ${WORKTREE}, ветка ${PREVIEW_BRANCH} @ ${git(WORKTREE, ["rev-parse", "--short", "HEAD"]).out}; влито: ${merged.map(targetLabel).join(", ") || "ничего"}; стек из превью: ${stackRunsFromPreview() ? `да, ${webUrl}` : "нет"}`);
       printConflicts(state);
       const problem = apiBuildProblem(readLastApiBuild(apiBuildStatusFile(), realpathSync(WORKTREE)));
       for (const line of problem) console.log(`[preview] ${line}`);
-      if (problem.length || state.held || merged.length < state.refs.length) process.exitCode = 2;
-      return settle(state, []);
-    } else if (flag("--reset")) {
+      if (dirty || problem.length || state.held || merged.length < state.refs.length) process.exitCode = 2;
+      return dirty ? undefined : settle(state, []);
+    }
+    ensureClean(WORKTREE);
+    if (flag("--reset")) {
       git(WORKTREE, ["fetch", "origin", "main"]);
       git(WORKTREE, ["reset", "--hard", "refs/remotes/origin/main"]);
       state.refs = [];

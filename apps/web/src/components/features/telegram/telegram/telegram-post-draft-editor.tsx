@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
-import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
+import type { TelegramPostMediaItem, TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramCustomEmojiPackSummary } from "@telegram-system/shared";
 import {
   normalizeTelegramPostMediaItems,
@@ -68,11 +68,15 @@ export function TelegramPostDraftEditor({
   mediaFooter,
   titleField = "visible",
   previewFooter,
+  previewSide,
+  parts,
   textPlaceholder,
   copy,
   previewDraft,
   onPreviewTextChange,
   stacked,
+  onMediaChange,
+  onMediaUploading,
   onChange,
 }: {
   draft: TelegramSystemBotPostDraft;
@@ -88,6 +92,10 @@ export function TelegramPostDraftEditor({
   titleField?: "visible" | "hidden";
   /** Shown right under the preview, in its column. */
   previewFooter?: ReactNode;
+  /** Buttons beside the preview; under it where there is no room. */
+  previewSide?: ReactNode;
+  /** The parts of the editor that are open; both without it. */
+  parts?: { text?: boolean; media?: boolean };
   textPlaceholder?: string;
   /** Field names of the caller, for a window that is translated in the classic design too. */
   copy?: {
@@ -99,6 +107,9 @@ export function TelegramPostDraftEditor({
   previewDraft?: TelegramSystemBotPostDraft;
   onPreviewTextChange?: (text: string) => void;
   stacked?: boolean;
+  /** Takes the media instead of `onChange`: an upload may end after the text of the post was changed. */
+  onMediaChange?: (items: TelegramPostMediaItem[]) => void;
+  onMediaUploading?: (uploading: boolean) => void;
   onChange: (draft: TelegramSystemBotPostDraft) => void;
 }) {
   const { say } = useWindowText();
@@ -181,10 +192,7 @@ export function TelegramPostDraftEditor({
     return () => controller.abort();
   }, [customEmojiDocumentIdsKey]);
 
-  return (
-    <TelegramPostDraftEditorLayout
-      stacked={stacked}
-      preview={
+  const previewPart = (
         <>
         <TelegramPostPreview
           channelTitle={channelTitle}
@@ -202,7 +210,14 @@ export function TelegramPostDraftEditor({
         />
         {previewFooter}
         </>
-      }
+  );
+  return (
+    <TelegramPostDraftEditorLayout
+      stacked={stacked}
+      preview={previewSide ? <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="min-w-0 flex-1">{previewPart}</div>
+        <div className="grid shrink-0 gap-2 sm:w-48">{previewSide}</div>
+      </div> : previewPart}
       editor={
         <>
           {titleField === "visible" ? (
@@ -215,7 +230,7 @@ export function TelegramPostDraftEditor({
               />
             </FormField>
           ) : null}
-          <FormField label={copy?.text ?? say("channelWindows.post.text")}>
+          {parts && !parts.text ? null : <div data-editor-part="text"><FormField label={copy?.text ?? say("channelWindows.post.text")}>
             <TelegramTextEditor
               value={draft.text}
               disabled={disabled}
@@ -234,21 +249,23 @@ export function TelegramPostDraftEditor({
               }
               placeholder={textPlaceholder ?? say("channelWindows.post.textPlaceholder")}
             />
-          </FormField>
-          <TelegramPostMediaUpload
+          </FormField></div>}
+          {parts && !parts.media ? null : <div data-editor-part="media"><TelegramPostMediaUpload
             {...copy?.media}
             value={mediaItems}
             disabled={disabled}
             onChange={(nextMedia) =>
+              onMediaChange ? onMediaChange(nextMedia) :
               update({
                 mediaItems: nextMedia,
                 imageUrls: telegramPostPhotoUrls(nextMedia),
               })
             }
+            onUploadingChange={onMediaUploading}
             compact
             allowedKinds={mediaAllowedKinds}
             maxItems={mediaMaxItems}
-          />
+          /></div>}
           {mediaFooter}
           {emojiProgress ? (
             <p className="-mt-2 text-xs text-muted-foreground" role="status">

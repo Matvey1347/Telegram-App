@@ -92,6 +92,44 @@ function setup(
 }
 
 describe('TelegramManagedPostQueryService unified read model', () => {
+  it('takes the time zone of a sale of the same workspace and channel only', async () => {
+    const post = (id: string, adSalePlacements: unknown[]) => ({
+      id,
+      workspaceId: 'workspace-1',
+      telegramMessageIds: [],
+      telegramMessageUrls: [],
+      adSalePlacements,
+    });
+    const own = {
+      timezone: 'Europe/Kyiv',
+      workspaceId: 'workspace-1',
+      telegramChannelId: 'channel-1',
+    };
+    const foreign = {
+      ...own,
+      timezone: 'Asia/Tokyo',
+      workspaceId: 'workspace-2',
+    };
+    const moved = {
+      ...own,
+      timezone: 'Asia/Seoul',
+      telegramChannelId: 'channel-2',
+    };
+    const { service } = setup([
+      post('own', [foreign, moved, own]),
+      post('foreign', [foreign, moved]),
+    ]);
+    const posts = await service.managedPosts('user-1', 'channel-1', {
+      all: true,
+    });
+    expect(posts).toMatchObject({
+      items: [
+        { id: 'own', scheduleTimezone: 'Europe/Kyiv' },
+        { id: 'foreign', scheduleTimezone: null },
+      ],
+    });
+  });
+
   it('only reads generated posts listed in the scoped autopilot report', async () => {
     const { service, prisma, syntheticRead } = setup([]);
     prisma.telegramAiPostingAutopilotRun.findFirst.mockResolvedValue({

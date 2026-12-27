@@ -14,7 +14,7 @@ import type {
   TelegramWorkspaceSyncProgressItem,
   TelegramWorkspaceSyncSelection,
 } from '@telegram-system/shared';
-import { sanitizeOperationalError } from '../../../common/security/operational-error';
+import { sanitizeStoredFailureReason } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-tracked-promotions';
 import { TelegramChannelRoleRecovery } from './telegram-channel-role-recovery';
@@ -305,7 +305,7 @@ export class TelegramWorkspaceFullSyncService {
       } catch (error) {
         failed += 1;
         channelsWithErrors += 1;
-        const reason = sanitizeOperationalError(error, 'Channel sync failed');
+        const reason = sanitizeStoredFailureReason(error, 'Channel sync failed');
         await this.warnChannel(input.workspaceId, channel.id, reason, nightStartedAt);
         failures.push({
           channelId: channel.id,
@@ -327,7 +327,7 @@ export class TelegramWorkspaceFullSyncService {
     );
   }
 
-  /** Production keeps warnings only; links never reach the log. */
+  /** Production keeps warnings only; `reason` is already sanitized, links never reach the log. */
   private async warnChannel(workspaceId: string, channelId: string, reason: string, nightStartedAt?: Date) {
     // Links Telegram did not confirm in this run, whatever the cause. They keep their last counters.
     const unread = nightStartedAt && await this.prisma.telegramInviteLink
@@ -341,7 +341,7 @@ export class TelegramWorkspaceFullSyncService {
       })
       .catch(() => 'unknown');
     this.logger.warn(
-      `Channel sync incomplete for channel=${channelId}${unread === undefined ? '' : `, links not read=${unread}`}: ${reason.replace(/\S*(?:t\.me|telegram\.me|:\/\/)\S*/gi, '[link]')}`,
+      `Channel sync incomplete for channel=${channelId}${unread === undefined ? '' : `, links not read=${unread}`}: ${reason}`,
     );
   }
 
@@ -361,10 +361,10 @@ export class TelegramWorkspaceFullSyncService {
         const label = step.step || 'sync step';
         const detail =
           step.message || step.errorCode || `${step.status} result`;
-        return `${label}: ${sanitizeOperationalError(detail, 'step failed')}`;
+        return `${label}: ${sanitizeStoredFailureReason(detail, 'step failed')}`;
       });
     return problems.length
-      ? sanitizeOperationalError(problems.join('; '), 'Channel sync failed')
+      ? sanitizeStoredFailureReason(problems.join('; '), 'Channel sync failed')
       : `Channel sync finished with ${outcome.status} status`;
   }
 

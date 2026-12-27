@@ -28,6 +28,7 @@ function fixture() {
       id: 'sale',
       workspaceId: 'ws',
       settlementCurrency: 'UAH',
+      expectedAccountId: null as string | null,
       advertiserId: null as string | null,
       sellerMemberId: null as string | null,
       sellerCommissionEnabled: false,
@@ -193,6 +194,17 @@ function fixture() {
 }
 
 describe('changeSaleCurrency', () => {
+  it('drops the expected account of an unpaid deal: it was in the old currency (#9888)', async () => {
+    const { db, change } = fixture();
+    Object.assign(db, { payments: [], allocations: [], transactions: [] });
+    db.sale.expectedAccountId = 'acc-uah';
+    await change({ currency: 'USD' });
+    expect(db.sale).toMatchObject({
+      settlementCurrency: 'USD',
+      expectedAccountId: null,
+    });
+  });
+
   it('moves the deal, its placements, payment, allocations and ledger entry to the new currency without converting amounts', async () => {
     const { db, client, change } = fixture();
 

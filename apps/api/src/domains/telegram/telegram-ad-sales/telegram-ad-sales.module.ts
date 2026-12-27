@@ -43,6 +43,13 @@ import { TelegramAdSalesDraftsController } from './telegram-ad-sales-drafts.cont
 
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
+import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
+import { TelegramAdvertiserChannelChoiceService } from './telegram-advertiser-channel-choice.service';
+import {
+  TelegramAdvertiserChannelsController,
+  TelegramAdvertiserLeadPriceController,
+} from './telegram-advertiser-channels.controller';
+import { TelegramAdvertiserChannelsService } from './telegram-advertiser-channels.service';
 import { TelegramAdvertiserLinksController } from './telegram-advertiser-links.controller';
 import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.service';
 
@@ -64,6 +71,8 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramAdSalesAnalyticsController,
     TelegramAdSalesCrmController,
     TelegramAdvertiserLinksController,
+    TelegramAdvertiserChannelsController,
+    TelegramAdvertiserLeadPriceController,
     TelegramAdSalesPlacementController,
     TelegramAdSalesController,
   ],
@@ -97,6 +106,9 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramAdSaleBotNotificationService,
     TelegramAdSalesDraftsService,
     TelegramAdvertiserLinksService,
+    TelegramAdvertiserChannelChoiceService,
+    TelegramAdvertiserChannelsService,
+    TelegramInvitePageService,
   ],
   exports: [
     TelegramAdSalesService,

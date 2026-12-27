@@ -4,6 +4,7 @@ import axios from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   TELEGRAM_SYSTEM_BOT_IMPORT_ACTIVE_ERROR_CODE,
+  TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE,
   type TelegramSystemBotPostDraft,
   type TelegramSystemBotPostImportMode,
   type TelegramSystemBotPostImportStatus,
@@ -68,7 +69,8 @@ export function useTelegramSystemBotPostFlow<
   useEffect(() => {
     latest.current = { mode, onImported, onPreviewSent, previewDraft };
   }, [mode, onImported, onPreviewSent, previewDraft]);
-  const checkingRef = useRef(false);
+  /** The import being read; a read that hangs does not hold back the next import. */
+  const checkingRef = useRef("");
   const recoveryAttemptedWorkflowRef = useRef("");
   const pollDeadlineRef = useRef(0);
   const pollStartedAtRef = useRef(0);
@@ -97,6 +99,7 @@ export function useTelegramSystemBotPostFlow<
     useState<TelegramSystemBotPostImportStatus | null>(null);
   const [sendStatus, setSendStatus] = useState<ActionStatus>("idle");
   const [error, setError] = useState("");
+  const [notListening, setNotListening] = useState(false);
   const [dots, setDots] = useState(1);
 
   const clearWorkflow = useCallback(
@@ -130,7 +133,7 @@ export function useTelegramSystemBotPostFlow<
       const restored =
         key && ownsRecovery ? window.localStorage.getItem(key) || "" : "";
       keyRef.current = key;
-      checkingRef.current = false;
+      checkingRef.current = "";
       pollStartedAtRef.current = restored ? Date.now() : 0;
       pollDeadlineRef.current = restored ? Date.now() + 120_000 : 0;
       workflowIdRef.current = restored;
@@ -163,13 +166,14 @@ export function useTelegramSystemBotPostFlow<
 
   const checkImport = useCallback(async () => {
     const checkedWorkflowId = workflowIdRef.current;
-    if (!checkedWorkflowId || checkingRef.current) return false;
+    if (!checkedWorkflowId || checkingRef.current === checkedWorkflowId)
+      return false;
     const checkedKey = keyRef.current;
     const isCurrent = () =>
       mountedRef.current &&
       keyRef.current === checkedKey &&
       workflowIdRef.current === checkedWorkflowId;
-    checkingRef.current = true;
+    checkingRef.current = checkedWorkflowId;
     try {
       const result = await readPostImportOnce(checkedWorkflowId);
       if (!isCurrent()) return false;
@@ -250,7 +254,7 @@ export function useTelegramSystemBotPostFlow<
       setError(readError ?? "Could not load the post from the system bot.");
       return false;
     } finally {
-      checkingRef.current = false;
+      if (checkingRef.current === checkedWorkflowId) checkingRef.current = "";
     }
   }, [clearWorkflow, importContext, ownImport, readError]);
 
@@ -300,6 +304,11 @@ export function useTelegramSystemBotPostFlow<
         pollDeadlineRef.current += Date.now() - hiddenAt;
         hiddenAt = 0;
       }
+      // Telegram often opens beside the page, which then only loses focus: coming back goes on waiting.
+      pollDeadlineRef.current = Math.max(
+        pollDeadlineRef.current,
+        Date.now() + 120_000,
+      );
       schedule(0);
     };
     schedule(1_000);
@@ -338,6 +347,7 @@ export function useTelegramSystemBotPostFlow<
       if (!confirmed || start !== startRef.current) return false;
     }
     setError("");
+    setNotListening(false);
     setDots(1);
     setTerminalStatus(null);
     setImportStatus("working");
@@ -404,9 +414,14 @@ export function useTelegramSystemBotPostFlow<
           "noopener,noreferrer",
         );
       return true;
-    } catch {
+    } catch (caught) {
       if (start !== startRef.current) return false;
       setImportStatus("idle");
+      setNotListening(
+        axios.isAxiosError(caught) &&
+          caught.response?.data?.code ===
+            TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE,
+      );
       setError(startError ?? "Could not start the bot post import.");
       return false;
     }
@@ -517,6 +532,8 @@ export function useTelegramSystemBotPostFlow<
     terminalStatus,
     sendStatus,
     error,
+    /** The last start was refused because this server does not hear the bot. */
+    notListening,
     dots,
     startImport,
     checkImport,

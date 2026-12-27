@@ -27,6 +27,7 @@ describe('scheduled task registry executors', () => {
     const fullSync = {
       syncWorkspace: jest.fn().mockResolvedValue({
         summary: 'Synced 3 channels: 2 successful, 1 failed.',
+        successful: 2, channelsWithErrors: 1, failures: [],
       }),
     };
     const retention = {
@@ -216,18 +217,17 @@ describe('scheduled task registry executors', () => {
         summary: `Synced ${successful}/9 channels.`,
         successful,
         channelsWithErrors,
-        failures: [{ reason: 'invite_links: No connected Telegram account' }],
+        failures: [{ channelId: 'channel-1', reason: 'invite_links: No connected Telegram account' }],
       });
       const run = executor.executors['telegram.channels.full_sync']({
         taskKey: 'telegram.channels.full_sync',
         workspaceId: 'workspace-1',
         trigger: 'SCHEDULE',
       });
-      if (fails)
-        await expect(run).rejects.toThrow(
-          'Synced 0/9 channels. invite_links: No connected Telegram account',
-        );
-      else await expect(run).resolves.toMatchObject({ summary: expect.any(String) as unknown });
+      const result = await run;
+      if (!result) throw new Error('Expected full sync result');
+      expect(Boolean(result.failureReason)).toBe(fails);
+      expect(result.summary).toContain('channel-1: invite_links: No connected Telegram account');
     },
   );
 

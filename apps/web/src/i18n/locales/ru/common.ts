@@ -1,6 +1,9 @@
 import workspaceSettings from "./workspace-settings";
 import workspaceRoles from "./workspace-roles";
 import channelWindows from "./channel-windows";
+import botAds from "./bot-ads";
+import botFinance from "./bot-finance";
+import botPanel from "./bot-panel";
 import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
@@ -11,11 +14,14 @@ import money from "./money";
 import agents from "./agents";
 import dealCard from "./deal-card";
 import newSale from "./new-sale";
+import postChoice from "./post-choice";
 import moneyForms from "./money-forms";
 
 const common = {
+  "common.selectAnotherDate": "Выбрать другую дату",
   ...agents,
   ...newSale,
+  ...postChoice,
   ...dealCard,
   ...workspaceSettings,
   ...workspaceRoles,
@@ -23,6 +29,9 @@ const common = {
   "scheduledTasks.inviteDescription": "Раз в сутки добавляет новые ссылки из Telegram; уже известные обновляет суточная полная синхронизация канала.",
   "scheduledTasks.inviteResult": "Создано: {created}; обновлено: {updated}; пропущено: {skipped}",
   ...channelWindows,
+  ...botAds,
+  ...botFinance,
+  ...botPanel,
   ...botsV2,
   ...channelsV2,
   "adSale.belowReceived": "Сумма меньше уже полученного — сначала измените поступление.",
@@ -55,6 +64,7 @@ const common = {
   "adSale.statsLeadDeals": "Сделок на заявки",
   "adSale.statsAdPlacements": "Рекламных размещений",
   "adSale.uncertain": "Сделка могла быть создана — проверьте список сделок.",
+  "adSale.savedWithoutPost": "Сделка уже сохранена без этого поста, откройте её и добавьте пост.",
   "adSale.viewSales": "Открыть список сделок",
   "adSale.differentSaleNotice": "Здесь можно начать другую сделку. Предыдущая сделка ещё может обрабатываться.",
   "adSale.differentSale": "Начать другую сделку",
@@ -215,6 +225,9 @@ const common = {
   "crmSales.status.humanReview": "Решение менеджера",
   "crmSales.status.none": "Нет активности продаж",
   "crmThread.historyRefreshFailed": "Не удалось обновить историю Telegram.",
+  "crmThread.older": "Загрузить более ранние",
+  "crmThread.olderLoading": "Загружаем более ранние…",
+  "crmThread.olderFailed": "Более ранние сообщения не загрузились.",
   "crmThread.retryHistory": "Повторить",
   "crmThread.removeReaction": "Убрать мою реакцию",
   "crmThread.chooseReaction": "Выбрать реакцию",
@@ -246,6 +259,30 @@ const common = {
   "crmInbox.select.edit": "Изменить",
   "crmInbox.select.done": "Готово",
   "crmInbox.select.editShort": "Изм.",
+  "crmDetails.close": "Закрыть панель",
+  "crmDetails.title": "О клиенте",
+  "crmDetails.edit": "Изменить",
+  "crmDetails.done": "Готово",
+  "crmDetails.status": "Статус",
+  "crmDetails.tags": "Теги",
+  "crmDetails.channels": "Каналы",
+  "crmDetails.noTags": "Не назначены",
+  "crmDetails.noChannels": "Не добавлены",
+  "crmDetails.loading": "Загружаем…",
+  "crmDetails.loadFailed": "Не удалось загрузить данные клиента.",
+  "crmDetails.channelsFailed": "Каналы не загрузились.",
+  "crmDetails.statusFailed": "Не удалось изменить статус.",
+  "crmDetails.sharedStatusTitle": "Изменить статус",
+  "crmDetails.sharedStatusBody": "В карточке {count} аккаунтов. Выберите, кому изменить статус.",
+  "crmDetails.sharedStatusNote": "При отделении сделки, оплаты, задачи и заметки останутся в прежней карточке. Теги сохранятся в обеих карточках.",
+  "crmDetails.sharedStatusPerson": "Только у этого человека",
+  "crmDetails.sharedStatusAll": "У всех {count}",
+  "crmDetails.sharedStatusChanged": "Не удалось применить выбор. Состав карточки мог измениться; проверьте его и выберите снова.",
+  "crmDetails.sharedBoardBlocked": "У этого клиента несколько людей, измените статус в чате или в карточке.",
+  "crmDetails.retry": "Повторить",
+  "crmDetails.noClient": "Свяжите переписку с клиентом, чтобы менять статус, теги и каналы.",
+  "crmDetails.createClient": "Создать клиента",
+  "crmDetails.createFailed": "Не удалось создать клиента. Попробуйте ещё раз.",
   "crmInbox.folders.label": "Статусы чатов",
   "crmInbox.folders.all": "Все",
   "crmInbox.filter": "Фильтр",
@@ -671,6 +708,9 @@ const common = {
     "Этот ВП отменён, его больше нельзя редактировать.",
   "telegramPosts.errors.crossPromotionPlanChanged":
     "ВП изменился, пока вы его редактировали. Обновите страницу и повторите.",
+  "telegramPosts.saveReport.moveLimit":
+    "Telegram не перенёс этот пост: его уже переносили слишком много раз. Дождитесь, пока текущие переносы применятся.",
+  "telegramPosts.errors.formatsLoading": "Форматы каналов ещё загружаются. Нажми ещё раз через пару секунд.",
   "telegramPosts.saveReport.partial":
     "Сохранено, но Telegram не подтвердил {failed} из {total} изменений по каналам. Эти слоты остались со старым временем или текстом; сохраните ещё раз, чтобы повторить.",
   "telegramPosts.errors.crossPromotionPlanBusy":

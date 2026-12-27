@@ -94,6 +94,14 @@ async function check(page, open, label, { calendar = false, sheet = false, close
       where + ': focus stays inside');
     if (calendar) await checkCalendar(page, dialog, viewport);
     await page.keyboard.press('Escape');
+    if (calendar) {
+      // Choosing a date edited the expense. Escape keeps it open until the member decides what to do.
+      const exit = page.getByRole('dialog', { name: 'Save draft?', exact: true });
+      await exit.waitFor();
+      assert.ok(await dialog.isVisible(), where + ': expense stays open behind the draft prompt');
+      await exit.getByRole('button', { name: 'Delete draft', exact: true }).click();
+      await exit.waitFor({ state: 'detached' });
+    }
     await dialog.waitFor({ state: 'detached' });
   }
 }

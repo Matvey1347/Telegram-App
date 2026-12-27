@@ -348,7 +348,7 @@ export class TelegramChannelsController {
     @Body() dto: ScheduleTelegramManagedPostDto,
   ) {
     await this.authorization.require(user.sub, 'posts.schedule');
-    return this.service.scheduleManagedPost(user.sub, id, postId, dto);
+    return this.service.scheduleManagedPostForUser(user.sub, id, postId, dto);
   }
 
   @Post(':id/managed-posts/:postId/schedule-stream')
@@ -364,7 +364,7 @@ export class TelegramChannelsController {
       eventPrefix: 'telegram_channel.managed_post_schedule_stream',
       heartbeatIntervalMs: 10_000,
       action: (onProgress) =>
-        this.service.scheduleManagedPost(user.sub, id, postId, dto, onProgress),
+        this.service.scheduleManagedPostForUser(user.sub, id, postId, dto, onProgress),
     });
   }
 
@@ -393,7 +393,7 @@ export class TelegramChannelsController {
     @Body() dto?: ReturnTelegramManagedPostToDraftDto,
   ) {
     await this.authorization.require(user.sub, 'posts.editAny');
-    return this.service.returnManagedPostToDraft(
+    return this.service.returnManagedPostToDraftForUser(
       user.sub,
       id,
       postId,
@@ -460,7 +460,7 @@ export class TelegramChannelsController {
     @Param('postId') postId: string,
   ) {
     await this.authorization.require(user.sub, 'posts.deleteAny');
-    return this.service.deleteManagedPost(user.sub, id, postId);
+    return this.service.deleteManagedPostForUser(user.sub, id, postId);
   }
 
   /**
@@ -475,7 +475,7 @@ export class TelegramChannelsController {
     @Param('postId') postId: string,
   ) {
     await this.authorization.require(user.sub, 'posts.deleteAny');
-    return this.service.deleteManagedPost(user.sub, id, postId, {
+    return this.service.deleteManagedPostForUser(user.sub, id, postId, {
       onlyUnpublished: true,
     });
   }

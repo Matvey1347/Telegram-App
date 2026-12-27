@@ -25,6 +25,6 @@ describe("v2 campaign page", () => {
     renderWithProviders(<CampaignDetailV2 id="campaign" />);
     expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
     expect(screen.getByText("—")).toBeInTheDocument();
-    expect(screen.getByText("Spent 18.00 USD")).toBeInTheDocument();
+    expect(screen.getByText("Spent 18 USD")).toBeInTheDocument();
   });
 });

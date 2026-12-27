@@ -7,6 +7,9 @@ import messageTemplates from "./message-templates";
 import publicationSchedules from "./publication-schedules";
 import actions from "./common-actions";
 import channelWindows from "./channel-windows";
+import botAds from "./bot-ads";
+import botFinance from "./bot-finance";
+import botPanel from "./bot-panel";
 import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
 import feedback from "./common-feedback";
@@ -15,10 +18,13 @@ import navigation from "./common-navigation";
 import agents from "./agents";
 import dealCard from "./deal-card";
 import newSale from "./new-sale";
+import postChoice from "./post-choice";
 
 const common = {
+  "common.selectAnotherDate": "Select another date",
   ...agents,
   ...newSale,
+  ...postChoice,
   ...dealCard,
   ...workspaceSettings,
   ...workspaceRoles,
@@ -26,6 +32,9 @@ const common = {
   "scheduledTasks.inviteDescription": "Adds new Telegram links daily; the daily full channel sync refreshes existing links.",
   "scheduledTasks.inviteResult": "Created: {created}; updated: {updated}; skipped: {skipped}",
   ...channelWindows,
+  ...botAds,
+  ...botFinance,
+  ...botPanel,
   ...botsV2,
   ...channelsV2,
   "common.previousMonth": "Previous month",
@@ -63,6 +72,7 @@ const common = {
   "adSale.statsLeadDeals": "Lead deals",
   "adSale.statsAdPlacements": "Ad placements",
   "adSale.uncertain": "The sale may have been created. Check the sales list.",
+  "adSale.savedWithoutPost": "The deal is already saved without this post. Open it and add the post.",
   "adSale.viewSales": "View sales",
   "adSale.differentSaleNotice": "Only start a different sale here. The earlier sale may still be processing.",
   "adSale.differentSale": "Start a different sale",
@@ -224,6 +234,9 @@ const common = {
   "crmSales.status.humanReview": "Human review",
   "crmSales.status.none": "No sales activity",
   "crmThread.historyRefreshFailed": "Could not refresh Telegram history.",
+  "crmThread.older": "Load older messages",
+  "crmThread.olderLoading": "Loading older messages…",
+  "crmThread.olderFailed": "Older messages did not load.",
   "crmThread.retryHistory": "Retry",
   "crmThread.removeReaction": "Remove my reaction",
   "crmThread.chooseReaction": "Choose reaction",
@@ -255,6 +268,30 @@ const common = {
   "crmInbox.select.edit": "Edit",
   "crmInbox.select.done": "Done",
   "crmInbox.select.editShort": "Edit",
+  "crmDetails.close": "Close details",
+  "crmDetails.title": "Client details",
+  "crmDetails.edit": "Change",
+  "crmDetails.done": "Done",
+  "crmDetails.status": "Status",
+  "crmDetails.tags": "Tags",
+  "crmDetails.channels": "Channels",
+  "crmDetails.noTags": "None",
+  "crmDetails.noChannels": "Not added",
+  "crmDetails.loading": "Loading…",
+  "crmDetails.loadFailed": "Client details could not be loaded.",
+  "crmDetails.channelsFailed": "Channels could not be loaded.",
+  "crmDetails.statusFailed": "The status could not be changed.",
+  "crmDetails.sharedStatusTitle": "Change status",
+  "crmDetails.sharedStatusBody": "This client has {count} accounts. Choose whose status to change.",
+  "crmDetails.sharedStatusNote": "If separated, deals, payments, tasks and notes remain on the original client. Tags remain on both clients.",
+  "crmDetails.sharedStatusPerson": "Only this person",
+  "crmDetails.sharedStatusAll": "All {count}",
+  "crmDetails.sharedStatusChanged": "The choice could not be applied. The client may have changed; check and choose again.",
+  "crmDetails.sharedBoardBlocked": "This client contains several people. Change the status in the chat or client details.",
+  "crmDetails.retry": "Retry",
+  "crmDetails.noClient": "Link the conversation to a client to change the status, tags and channels.",
+  "crmDetails.createClient": "Create client",
+  "crmDetails.createFailed": "The client could not be created. Try again.",
   "crmInbox.folders.label": "Chat statuses",
   "crmInbox.folders.all": "All",
   "crmInbox.filter": "Filter",
@@ -602,6 +639,9 @@ const common = {
     "This promotion is cancelled and can no longer be edited.",
   "telegramPosts.errors.crossPromotionPlanChanged":
     "The promotion changed while you were editing. Reload it and try again.",
+  "telegramPosts.saveReport.moveLimit":
+    "Telegram did not move this post: it has already been moved too many times. Wait for the current moves to settle.",
+  "telegramPosts.errors.formatsLoading": "Channel formats are still loading. Try again in a few seconds.",
   "telegramPosts.saveReport.partial":
     "Saved, but Telegram did not confirm {failed} of {total} channel changes. Those slots keep their previous time or text; save again to retry.",
   "telegramPosts.errors.crossPromotionPlanBusy":

@@ -19,6 +19,7 @@ vi.mock("@/lib/features/operations/agents-api", () => ({
 const overview = (patch: Partial<AgentsOverview> = {}): AgentsOverview => ({
   canManage: true,
   stopped: false,
+  autopilots: [],
   agents: [
     {
       key: "content",
@@ -74,6 +75,10 @@ const overview = (patch: Partial<AgentsOverview> = {}): AgentsOverview => ({
   ],
   ...patch,
 });
+const openAgent = async () =>
+  fireEvent.click(
+    await screen.findByRole("button", { name: /^Publication agent/ }),
+  );
 const show = (data: AgentsOverview) => {
   vi.mocked(agentsApi.overview).mockResolvedValue(data);
   render(
@@ -88,7 +93,10 @@ describe("AgentsPanel", () => {
 
   it("shows the report and the change with its reason and numbers", async () => {
     show(overview());
+    // The last result is in the list, the rest opens under it.
     expect(await screen.findByText("Views fell by 14%")).toBeInTheDocument();
+    expect(screen.queryByText("People ask for it")).toBeNull();
+    await openAgent();
     expect(screen.getByText("Posts: 151")).toBeInTheDocument();
     expect(screen.getByText("People ask for it")).toBeInTheDocument();
     expect(screen.getByText("2410 views")).toBeInTheDocument();
@@ -99,6 +107,7 @@ describe("AgentsPanel", () => {
     done.agents[0].changes[0].status = "REVERTED";
     vi.mocked(agentsApi.revert).mockResolvedValue(done);
     show(overview());
+    await openAgent();
     fireEvent.click(
       await screen.findByRole("button", { name: "Undo: New rubric" }),
     );
@@ -113,6 +122,7 @@ describe("AgentsPanel", () => {
     off.agents[0].enabled = false;
     vi.mocked(agentsApi.run).mockResolvedValue(off);
     show(off);
+    await openAgent();
     fireEvent.click(
       await screen.findByRole("button", { name: "Preview without changes" }),
     );
@@ -130,6 +140,7 @@ describe("AgentsPanel", () => {
       overview({ stopped: true }),
     );
     show(overview());
+    await openAgent();
     fireEvent.click(
       await screen.findByRole("button", { name: "Stop all agents" }),
     );
@@ -142,8 +153,35 @@ describe("AgentsPanel", () => {
 
   it("gives no controls to people who may only look", async () => {
     show(overview({ canManage: false }));
+    await openAgent();
     expect(await screen.findByText("New rubric")).toBeInTheDocument();
     for (const name of ["Run now", "Stop all agents", "Undo: New rubric"])
       expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("lists channels on autopilot with their state and a way to their settings", async () => {
+    const autopilot = {
+      channelId: "c1",
+      title: "First",
+      running: false,
+      failed: false,
+      lastRunAt: null,
+      nextRunAt: null,
+    };
+    show(
+      overview({
+        autopilots: [
+          autopilot,
+          { ...autopilot, channelId: "c2", title: "Second", failed: true },
+        ],
+      }),
+    );
+    expect(await screen.findByRole("link", { name: /First/ })).toHaveAttribute(
+      "href",
+      "/telegram-posts/c1/ai-posting",
+    );
+    expect(screen.getByRole("link", { name: /Second/ })).toHaveTextContent(
+      "Last run failed",
+    );
   });
 });

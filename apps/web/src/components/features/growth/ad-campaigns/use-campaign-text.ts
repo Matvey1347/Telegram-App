@@ -4,10 +4,20 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 
 const keys: Record<string, TranslationKey> = {
+  "Campaign invite-link trend": "ads.campaign_history",
+  "Loading campaign history…": "ads.history_loading",
+  "Failed to load campaign history.": "ads.history_error",
+  "Invite links breakdown": "ads.links_breakdown",
+  "links": "ads.links_count_label",
+  "current": "ads.history_current",
+  "peak": "ads.history_peak",
+  "drop": "ads.history_drop",
   "Campaign": "ads.campaign",
   "Performance": "ads.performance",
   "Actions": "ads.actions",
   "Hypotheses": "ads.hypotheses",
+  "Hypothesis": "ads.hypothesis_search",
+  "Campaigns": "ads.section_campaigns",
   "Spend": "ads.spend",
   "Attributed": "ads.attributed",
   "Joined": "ads.joined",

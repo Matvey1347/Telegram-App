@@ -78,6 +78,15 @@ describe('TelegramAdSalesEditWorkflowService', () => {
     expect(sales.updateSale).toHaveBeenCalledWith('user-a', 'sale-a', { externalAgreedAmount: 0 });
   });
 
+  it('saves "add later" and "no post" with the placement', async () => {
+    const { sales, service } = setup();
+    await service.save('user-a', 'sale-a', {
+      placements: [{ ...placement, managedPostDraft: undefined, postPlan: 'NONE' }],
+      payments: [],
+    } as never, () => undefined);
+    expect(sales.updatePlacement.mock.calls[0][3]).toMatchObject({ postPlan: 'NONE' });
+  });
+
   it('writes nothing when a payment account is inactive, including the external amount', async () => {
     const { sales, service } = setup();
     sales.assertActiveAccounts.mockRejectedValue(new Error('Account not found'));

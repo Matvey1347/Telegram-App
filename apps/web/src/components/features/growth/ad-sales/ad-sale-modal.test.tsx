@@ -1,7 +1,8 @@
 import type { ComponentProps } from "react";
 import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { renderWithI18n as render } from "@/test/render-with-i18n";
+import { renderWithI18n as render, TestI18nProvider } from "@/test/render-with-i18n";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramAdSalesApi } from "@/lib/api";
@@ -17,6 +18,7 @@ vi.mock("@/providers/toast-provider", () => ({
 function renderModal(
   overrides: Partial<ComponentProps<typeof AdSaleModal>> = {},
   hosted = false,
+  wrapper = TestI18nProvider,
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -110,7 +112,7 @@ function renderModal(
       {hosted ? <BackgroundModalProvider><BackgroundModalMount id="test-sale" open onClose={props.onClose}><AdSaleModal {...props} {...next} /></BackgroundModalMount></BackgroundModalProvider> : <AdSaleModal {...props} {...next} />}
     </QueryClientProvider>
   );
-  const result = render(view());
+  const result = render(view(), { wrapper });
   return { ...result, updateProps: (next: Partial<ComponentProps<typeof AdSaleModal>>) => result.rerender(view(next)) };
 }
 
@@ -593,6 +595,20 @@ describe("AdSaleModal", () => {
     ).toBe("UAH");
   });
 
+  it("stores the same client and post names whatever the interface language is", async () => {
+    const onSubmit = vi.fn().mockResolvedValue({});
+    renderModal({ onSubmit }, false, ({ children }) => <I18nProvider initialLocale="ru">{children}</I18nProvider>);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Показать размещения" }));
+    await screen.findByText(/1\/24 · 125грн/);
+    const create = screen.getByRole("button", { name: "Создать продажу" });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+
+    // The deal card recognizes a sale without a client by this exact name.
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ advertiserId: null, advertiserName: "Direct sale" })));
+  });
+
   it("submits the selected sale origin", async () => {
     const onSubmit = vi.fn().mockResolvedValue({});
     renderModal({ onSubmit });
@@ -625,7 +641,7 @@ describe("AdSaleModal", () => {
     );
     fireEvent.click(externalNewSaleOption);
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
     await waitFor(() =>
       expect(
         window.localStorage.getItem("telegram-ad-sales:draft:default"),
@@ -720,7 +736,7 @@ describe("AdSaleModal", () => {
     const onSubmit = vi.fn().mockResolvedValue({});
     renderModal({ onSubmit, initialScheduledAt: futureScheduledAt() });
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
     expect(
       screen.queryByRole("switch", {
         name: "Use one advertising post for all channels",
@@ -813,7 +829,7 @@ describe("AdSaleModal", () => {
     const onSubmit = vi.fn().mockResolvedValue({});
     renderModal({ onSubmit, initialScheduledAt: futureScheduledAt() });
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
     fireEvent.click(screen.getByRole("switch", { name: "Advertising post" }));
     expect(
       screen.queryByRole("button", { name: "Create shared post" }),
@@ -823,6 +839,8 @@ describe("AdSaleModal", () => {
     expect(onSubmit.mock.calls[0][0].placements[0]).toEqual(
       expect.objectContaining({ managedPostDraft: null, telegramPostId: null }),
     );
+    // Only the step window asks what to do without a post (#9938).
+    expect(onSubmit.mock.calls[0][0].placements[0].postPlan).toBeUndefined();
   });
 
   it("submits a new client username in canonical Telegram form", async () => {
@@ -835,7 +853,7 @@ describe("AdSaleModal", () => {
       },
     );
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
     fireEvent.click(screen.getByRole("button", { name: "Create sale" }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0][0]).toEqual(
@@ -852,7 +870,7 @@ describe("AdSaleModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Choose network" }));
     fireEvent.click(await screen.findByRole("button", { name: /Improvement/ }));
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
 
     fireEvent.change(screen.getByLabelText("Time"), {
       target: { value: "18:30" },
@@ -873,7 +891,7 @@ describe("AdSaleModal", () => {
   it("fills the calculated Setup price and refreshes it when the format changes", async () => {
     renderModal();
     await revealPlacements();
-    await screen.findByText(/1\/24 · 125 UAH/);
+    await screen.findByText(/1\/24 · 125грн/);
 
     fireEvent.change(screen.getByLabelText("Time"), {
       target: { value: "18:30" },
@@ -883,7 +901,7 @@ describe("AdSaleModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Format" }));
     fireEvent.click(await screen.findByRole("option", { name: "1/48" }));
 
-    await screen.findByText(/1\/48 · 250 UAH/);
+    await screen.findByText(/1\/48 · 250грн/);
 
 
     fireEvent.click(screen.getByRole("button", { name: "Format" }));

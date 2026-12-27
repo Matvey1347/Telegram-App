@@ -60,8 +60,8 @@ it("shows only the deals of the chosen client, with the price of each and no emo
   await choose("Ann");
   const unpaid = screen.getByRole("region", { name: "Unpaid deals" });
   expect(within(unpaid).getAllByRole("checkbox")).toHaveLength(2);
-  expect(within(unpaid).getByRole("checkbox", { name: /^City/ })).toHaveTextContent(/2\.50 .*per lead/);
-  expect(within(unpaid).getByRole("checkbox", { name: /^Garden/ })).toHaveTextContent(/7 .*per lead/);
+  expect(within(unpaid).getByRole("checkbox", { name: /^City/ })).toHaveTextContent(/2\.50грн per lead/);
+  expect(within(unpaid).getByRole("checkbox", { name: /^Garden/ })).toHaveTextContent(/7грн per lead/);
   expect(document.body).not.toHaveTextContent(/🌸|🌳/);
   expect(submit()).toBeDisabled();
 });
@@ -237,7 +237,7 @@ it("reads hryvnias as «грн» and speaks Russian", async () => {
   render(<I18nProvider initialLocale="ru">{page()}</I18nProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Клиент" }));
   fireEvent.click(screen.getByRole("option", { name: /Ann/ }));
-  expect(screen.getByRole("checkbox", { name: /^City/ })).toHaveTextContent("2,50 грн за заявку");
+  expect(screen.getByRole("checkbox", { name: /^City/ })).toHaveTextContent("2,50грн за заявку");
   expect(document.body).not.toHaveTextContent("UAH");
 });
 

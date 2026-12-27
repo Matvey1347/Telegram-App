@@ -217,7 +217,7 @@ describe("CrmContactCard", () => {
       />,
     );
 
-    expect(screen.getByText("735 UAH")).toBeTruthy();
+    expect(screen.getByText("735грн")).toBeTruthy();
     expect(screen.getByText("4 -")).toBeTruthy();
     const owner = screen.getByLabelText("Show contact manager: Matthew");
     expect(owner).toBeInTheDocument();
@@ -286,8 +286,8 @@ describe("CrmContactCard", () => {
       />,
     );
 
-    expect(screen.getByText("Внешний")).toBeVisible();
-    expect(screen.getByText("Внутренний")).toBeVisible();
+    expect(screen.getByText("External")).toBeVisible();
+    expect(screen.getByText("Internal")).toBeVisible();
     expect(screen.queryByText("Priority")).not.toBeInTheDocument();
   });
 

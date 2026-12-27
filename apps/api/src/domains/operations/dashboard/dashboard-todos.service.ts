@@ -91,16 +91,14 @@ export class DashboardTodosService {
     const items = [...debts, ...promotions.items, ...botPosts];
     return {
       items,
-      total:
-        (unpaid[0]?.total ?? 0) +
-        promotions.total +
-        botPosts.length,
+      total: (unpaid[0]?.total ?? 0) + promotions.total + botPosts.length,
     };
   }
 
   /**
    * The rule of the deal card: one recorded payment settles a deal, whatever the agreed price was.
    * Only a deal paid per request is paid in parts. A free deal is not a debt. The nearest dates come first.
+   * LEADS checkout sets financeSkipped even when the deal is not free.
    */
   private unpaid(workspaceId: string, now: Date) {
     return this.prisma.$queryRaw<Unpaid[]>`
@@ -119,7 +117,8 @@ export class DashboardTodosService {
         FROM "TelegramAdSalePayment" m WHERE m."telegramAdSaleId" = s.id AND m.status = 'ACTIVE'
       ) pay
       WHERE s."workspaceId" = ${workspaceId} AND s.status NOT IN ('DRAFT', 'CANCELLED')
-        AND NOT s."financeSkipped" AND (place.at IS NOT NULL OR s."externalAgreedAmount" IS NOT NULL)
+        AND (NOT s."financeSkipped" OR s."dealKind" = 'LEADS')
+        AND (place.at IS NOT NULL OR s."externalAgreedAmount" IS NOT NULL)
         AND (pay.paid = 0 OR (s."dealKind" = 'LEADS'
           AND ROUND(pay.paid, 2) < ROUND(COALESCE(s."externalAgreedAmount", place.agreed, 0), 2)))
       ORDER BY ABS(EXTRACT(EPOCH FROM COALESCE(place.at, s."createdAt") - ${now.toISOString()}::timestamp)), s.id

@@ -35,4 +35,10 @@ describe("CrossPromotionPlanStatusTabs", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Scheduled 1" }));
     expect(onChange).toHaveBeenCalledWith("SCHEDULED");
   });
+
+  it.each(["DRAFT", "ACTIVE", "SCHEDULED", "COMPLETED"] as const)("shows the selected %s status in the v2 action colour", (value) => {
+    render(<CrossPromotionPlanStatusTabs plans={[]} value={value} onChange={vi.fn()} v2 />);
+    expect(screen.getByRole("tab", { selected: true })).toHaveStyle({ background: "var(--action)", color: "#fff" });
+    expect(screen.getByRole("tab", { selected: true }).querySelector("span")).toHaveStyle({ color: "#fff" });
+  });
 });

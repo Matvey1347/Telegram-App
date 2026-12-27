@@ -590,8 +590,6 @@ integration('A ready draft takes the time of a scheduled post', () => {
   );
 
   const day = () => new Date(Math.floor(Date.now() / 1000) * 1000 + 86_400_000);
-  const looked = (id: string, before: Date) => async () =>
-    +((await read(id)).deliveryNextAttemptAt ?? 0) !== +before;
 
   it('reads Telegram about a hundred times, not thousands, for a post a day ahead', async () => {
     const when = day();
@@ -605,12 +603,12 @@ integration('A ready draft takes the time of a scheduled post', () => {
       looks.push(+next);
       // The attempt first takes its own lease, then saves the next look.
       await pass(next, async () => {
-        const seen = await read(old.id);
+        // One read: two could see the lease from both sides and take it for the
+        // next look, which counts a pass that never read Telegram.
+        const { status, deliveryNextAttemptAt } = await read(old.id);
         return (
-          seen.status !== 'SCHEDULED' ||
-          (Boolean(seen.lastError) &&
-            (await looked(old.id, next)()) &&
-            +seen.deliveryNextAttemptAt! !== +next + 90_000)
+          status !== 'SCHEDULED' ||
+          ![+next, +next + 90_000].includes(+deliveryNextAttemptAt!)
         );
       });
       row = await read(old.id);

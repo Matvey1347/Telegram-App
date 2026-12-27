@@ -1,10 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const providerMocks = vi.hoisted(() => ({
   tabIdentity: vi.fn(({ children }: { children: ReactNode }) => children),
   notificationNavigation: vi.fn(({ children }: { children: ReactNode }) => children),
+  pathname: "/login",
 }));
 
 vi.mock("./appearance-provider", () => ({ AppearanceProvider: passthrough }));
@@ -21,7 +22,7 @@ vi.mock("./background-modal-provider", () => ({ BackgroundModalProvider: passthr
 vi.mock("./client-error-reporter", () => ({ ClientErrorReporter: passthrough }));
 vi.mock("@/components/features/identity/auth/protected-route", () => ({ ProtectedRoute: passthrough }));
 vi.mock("./notification-navigation-coordinator", () => ({ NotificationNavigationCoordinator: providerMocks.notificationNavigation }));
-vi.mock("@/hooks/use-app-pathname", () => ({ useAppPathname: () => "/login" }));
+vi.mock("@/hooks/use-app-pathname", () => ({ useAppPathname: () => providerMocks.pathname }));
 vi.mock("./tab-identity-provider", async () => {
   return { TabIdentityProvider: providerMocks.tabIdentity };
 });
@@ -49,6 +50,30 @@ function LoginProbe() {
 describe("AppProvider Suspense boundary", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    providerMocks.pathname = "/login";
+    providerMocks.tabIdentity.mockImplementation(({ children }) => children);
+  });
+
+  it("does not show an interactive duplicate page while protected route providers suspend", async () => {
+    providerMocks.pathname = "/ad-sales/inbox";
+    let ready = false;
+    let resolve!: () => void;
+    const loading = new Promise<void>((done) => { resolve = () => { ready = true; done(); }; });
+    providerMocks.tabIdentity.mockImplementation(({ children }) => {
+      if (!ready) throw loading;
+      return children;
+    });
+    function InboxProbe() {
+      const [open, setOpen] = useState(false);
+      return <><button onClick={() => setOpen(true)}>Saved messages</button>{open && <div role="dialog">Saved messages window</div>}</>;
+    }
+    render(<AppProvider><InboxProbe /></AppProvider>);
+    expect(screen.queryByRole("button", { name: "Saved messages" })).toBeNull();
+    await act(async () => { resolve(); await loading; });
+    const button = screen.getByRole("button", { name: "Saved messages" });
+    fireEvent.click(button);
+    expect(screen.getByRole("button", { name: "Saved messages" })).toBe(button);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Saved messages window");
   });
 
   it("keeps auth forms outside search-param provider boundaries", () => {
