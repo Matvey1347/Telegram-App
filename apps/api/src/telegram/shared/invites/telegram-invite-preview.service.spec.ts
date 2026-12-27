@@ -99,6 +99,13 @@ it('reports a safe Telegram error code while refusing the preview', async () => 
   }
 });
 
+it('signals an expired invite when the caller requests a reason', async () => {
+  const error = Object.assign(new Error('sensitive invite'), { errorMessage: 'INVITE_HASH_EXPIRED' });
+  jest.mocked(createTelegramMtprotoSession).mockResolvedValue({ invoke: jest.fn().mockRejectedValue(error) } as never);
+  const service = makeService(() => Promise.resolve({ apiId: '1', apiHash: 'hash', session: 'expired-test' }));
+  await expect(service.read('+SyntheticHash1', 'test', true)).rejects.toMatchObject({ name: 'TelegramInviteExpiredError' });
+});
+
 it('does not open a transport while another process owns the preview account', async () => {
   jest.mocked(createTelegramMtprotoSession).mockClear();
   const credentials = () =>

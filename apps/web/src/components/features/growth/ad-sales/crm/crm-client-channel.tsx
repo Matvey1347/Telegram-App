@@ -3,8 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { Archive, ArchiveRestore, Pencil, Plus } from "lucide-react";
 import type { TelegramAdvertiserChannel, TelegramAdvertiserChannelPage } from "@telegram-system/shared";
-import { Button, FormField, Input } from "@/components/ui/primitives";
-import { StepAvatar } from "@/components/ui/v2/step-parts";
+import { Button, Input } from "@/components/ui/primitives";
+import { StepAvatar, StepField } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { ChannelChoice } from "./crm-client-channel-choice";
@@ -35,19 +35,22 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
   };
   return (
     <form className="space-y-2" onSubmit={add}>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <Input value={url} maxLength={512} disabled={change.isPending} aria-label={t("crmClients.channels.url")} placeholder={t("crmClients.channels.url")}
+      <StepField label={t("crmClients.channels.url")}>
+        <Input value={url} maxLength={512} disabled={change.isPending} aria-label={t("crmClients.channels.url")}
           onChange={(event) => {
             setUrl(event.target.value);
+            setTitle("");
             setUnknown(false);
             change.reset();
           }} />
-        <Input value={title} maxLength={160} disabled={change.isPending} aria-label={t("crmClients.channels.name")} placeholder={t("crmClients.channels.name")}
-          className="sm:col-start-1" onChange={(event) => setTitle(event.target.value)} />
-        <Button type="submit" disabled={change.isPending || !url.trim() || (unknown && !title.trim())}>
-          {t("crmClients.channels.add")}
-        </Button>
-      </div>
+      </StepField>
+      {unknown && <StepField label={t("crmClients.channels.name")}>
+        <Input value={title} maxLength={160} disabled={change.isPending} aria-label={t("crmClients.channels.name")}
+          onChange={(event) => setTitle(event.target.value)} />
+      </StepField>}
+      <Button type="submit" disabled={change.isPending || !url.trim() || (unknown && !title.trim())}>
+        {t("crmClients.channels.add")}
+      </Button>
       {unknown ? <p role="status" className="text-xs text-amber-200">{t("crmClients.channels.typeName")}</p> : null}
       <LinkError errorKey={change.errorKey} />
     </form>
@@ -124,9 +127,9 @@ export function ClientChannelCard({ channel, page, canEdit, archived }: {
         </div>
       ) : (
         <form className="grid gap-3" onSubmit={rename}>
-          <FormField label={t("crmClients.channels.name")}>
+          <StepField label={t("crmClients.channels.name")}>
             <Input value={title} maxLength={160} aria-label={t("crmClients.channels.name")} onChange={(event) => setTitle(event.target.value)} />
-          </FormField>
+          </StepField>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={change.isPending || !title.trim()}>{t("crmClients.links.save")}</Button>
             <Button type="button" variant="secondary" onClick={() => setTitle(null)}>{t("crmClients.links.cancel")}</Button>
