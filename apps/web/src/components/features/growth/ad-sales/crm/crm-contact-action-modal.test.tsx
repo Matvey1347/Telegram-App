@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
 }));
 
+const design = vi.hoisted(() => ({ value: "classic" }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: design.value } }) }));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push }),
 }));
@@ -261,6 +264,19 @@ describe("CrmContactActionModal", () => {
       expect.objectContaining({ advertiserId: "contact-1" }),
       expect.any(AbortSignal),
     );
+  });
+
+  it.each([["v2", 0], ["classic", 1]])("heads the %s client window with the client's picture and %i general icons", async (value, icons) => {
+    design.value = value;
+    try {
+      renderModal("info");
+      const dialog = await screen.findByRole("dialog", { name: "Ada Client · Contact info" });
+      expect(dialog.querySelectorAll('[data-modal-title-icon="true"]')).toHaveLength(icons);
+      // A long name gives way, so the window's own name stays readable next to the close button.
+      expect(screen.getByText("Ada Client", { selector: "h3 span" })).toHaveClass("truncate");
+    } finally {
+      design.value = "classic";
+    }
   });
 
   it("keeps a recoverable error state inside the modal", async () => {

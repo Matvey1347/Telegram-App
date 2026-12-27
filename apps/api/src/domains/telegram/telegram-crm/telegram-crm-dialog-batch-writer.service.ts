@@ -50,6 +50,9 @@ export class TelegramCrmDialogBatchWriter {
         const telegramUserIds = [
           ...new Set(context.dialogs.map((item) => item.peer.telegramUserId)),
         ];
+        if (telegramUserIds.length) {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmConversation" WHERE "workspaceId" = ${context.workspaceId} AND "telegramCrmPeerId" IN (SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)})) ORDER BY "id" FOR UPDATE`);
+        }
         const existingPeers = await tx.telegramCrmPeer.findMany({
           where: {
             workspaceId: context.workspaceId,
@@ -96,6 +99,7 @@ export class TelegramCrmDialogBatchWriter {
             ? [] : [{ ...peer, photoUrl }];
         });
         if (changedPeerDialogs.length) {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "telegramUserId" IN (${Prisma.join(telegramUserIds)}) ORDER BY "id" FOR UPDATE`);
           await tx.$executeRaw(Prisma.sql`
             UPDATE "TelegramCrmPeer" AS peer
             SET
@@ -131,6 +135,13 @@ export class TelegramCrmDialogBatchWriter {
           },
           select: { id: true, telegramUserId: true, contactId: true },
         });
+        if (peers.length) {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(peers.map((peer) => peer.id))}) ORDER BY "id" FOR UPDATE`);
+          peers = await tx.telegramCrmPeer.findMany({
+            where: { workspaceId: context.workspaceId, telegramUserId: { in: telegramUserIds } },
+            select: { id: true, telegramUserId: true, contactId: true },
+          });
+        }
         const botIds = new Set(context.dialogs.flatMap(({ peer }) => peer.isBot ? [peer.telegramUserId] : []));
         const unlinkedPeers = context.autoContact
           ? peers.filter((peer) => !peer.contactId && !botIds.has(peer.telegramUserId))
@@ -195,9 +206,18 @@ export class TelegramCrmDialogBatchWriter {
                   select: { id: true, telegramUsername: true, phone: true },
                 })
               : [];
+          if (matchingContacts.length) {
+            await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "TelegramAdvertiser" WHERE "workspaceId" = ${context.workspaceId} AND "id" IN (${Prisma.join(matchingContacts.map((contact) => contact.id))}) ORDER BY "id" FOR UPDATE`);
+          }
+          const eligibleContacts = matchingContacts.length
+            ? await tx.telegramAdvertiser.findMany({
+                where: { workspaceId: context.workspaceId, id: { in: matchingContacts.map((contact) => contact.id) }, crmPeers: { none: {} } },
+                select: { id: true, telegramUsername: true, phone: true },
+              })
+            : [];
           const contactIdByUsername = new Map<string, string>();
           const ambiguousUsernames = new Set<string>();
-          for (const contact of matchingContacts) {
+          for (const contact of eligibleContacts) {
             const username = normalizedUsername(contact.telegramUsername);
             if (!username) continue;
             const existingContactId = contactIdByUsername.get(username);
@@ -210,7 +230,7 @@ export class TelegramCrmDialogBatchWriter {
           }
           const contactIdByPhone = new Map<string, string>();
           const ambiguousPhones = new Set<string>();
-          for (const contact of matchingContacts) {
+          for (const contact of eligibleContacts) {
             const phone = normalizedPhone(contact.phone);
             if (!phone) continue;
             const existingContactId = contactIdByPhone.get(phone);
@@ -222,6 +242,7 @@ export class TelegramCrmDialogBatchWriter {
             }
           }
           const matchedContactIdByPeerId = new Map<string, string>();
+          const claimedContacts = new Set<string>();
           for (const peer of unlinkedPeers) {
             const dialog = dialogByUserId.get(peer.telegramUserId)!;
             const username = normalizedUsername(dialog.peer.username);
@@ -229,7 +250,10 @@ export class TelegramCrmDialogBatchWriter {
             const contactId =
               (username ? contactIdByUsername.get(username) : undefined) ??
               (phone ? contactIdByPhone.get(phone) : undefined);
-            if (contactId) matchedContactIdByPeerId.set(peer.id, contactId);
+            if (contactId && !claimedContacts.has(contactId)) {
+              matchedContactIdByPeerId.set(peer.id, contactId);
+              claimedContacts.add(contactId);
+            }
           }
           const peersNeedingContact = unlinkedPeers.filter(
             (peer) => !matchedContactIdByPeerId.has(peer.id),
