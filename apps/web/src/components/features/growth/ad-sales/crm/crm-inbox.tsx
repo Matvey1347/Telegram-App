@@ -155,7 +155,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     else window.history.pushState(null, "", keepDesign(href));
   };
   const closeDetails = () => {
-    if (detailNavigated.current && mobileDetails) { detailNavigated.current = false; window.history.back(); }
+    if (detailNavigated.current) { detailNavigated.current = false; window.history.back(); }
     else {
       detailNavigated.current = false;
       window.history.replaceState(null, "", keepDesign(`/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId!)}${mobileDetails ? "" : "&details=0"}`));
@@ -164,8 +164,14 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const openDetails = () => {
     if (!conversationId) return;
     if (detailsOpen) { closeDetails(); return; }
-    detailNavigated.current = true;
-    window.history.pushState(null, "", keepDesign(`/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId)}&details=1`));
+    const base = `/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId)}`;
+    if (mobileDetails) {
+      window.history.replaceState(null, "", keepDesign(`${base}&details=0`));
+      detailNavigated.current = true;
+      window.history.pushState(null, "", keepDesign(`${base}&details=1`));
+    } else {
+      window.history.replaceState(null, "", keepDesign(`${base}&details=1`));
+    }
   };
   const back = () => {
     if (navigated.current) { navigated.current = false; window.history.back(); }

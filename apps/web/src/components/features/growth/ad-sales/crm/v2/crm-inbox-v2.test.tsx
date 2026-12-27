@@ -82,7 +82,7 @@ describe("CrmInbox in the v2 design", () => {
     vi.unstubAllGlobals();
   });
 
-  it("closes details after opening them on mobile and resizing to desktop", () => {
+  it("closes details after opening them on mobile and resizing to desktop", async () => {
     vi.stubGlobal("innerWidth", 390);
     const view = mount("a");
     fireEvent.click(screen.getByRole("button", { name: "Профиль" }));
@@ -91,6 +91,7 @@ describe("CrmInbox in the v2 design", () => {
     vi.stubGlobal("innerWidth", 1440);
     fireEvent(window, new Event("resize"));
     fireEvent.click(screen.getByRole("button", { name: "Закрыть панель" }));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("details")).toBe("0"));
     view.select("a");
     expect(screen.queryByRole("button", { name: "Закрыть панель" })).not.toBeInTheDocument();
     vi.unstubAllGlobals();
