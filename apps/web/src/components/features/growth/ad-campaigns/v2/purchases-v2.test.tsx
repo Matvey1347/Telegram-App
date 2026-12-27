@@ -45,13 +45,14 @@ describe("v2 purchases", () => {
       currentJoinedCount: 20, currentRequestedCount: 5, currentTotalAttributed: 25,
       peakJoinedCount: 45, peakRequestedCount: 5, peakTotalAttributed: 50,
       drawdownFromPeak: 25, drawdownPercent: 50, hasHighDropoff: true, inviteLinksCount: 1,
-    } } as AdCampaign;
+    } } as unknown as AdCampaign;
     renderWithProviders(<PurchaseRows campaigns={[row]} table />);
     expect(within(screen.getByRole("table")).getByText("50%")).toBeVisible();
   });
 
   it("does not report zero unsubscribes when the count and history are unknown", () => {
-    renderWithProviders(<PurchaseRows campaigns={[{ ...campaign, leftCount: null }]} table />);
+    const row = { ...campaign, leftCount: null } as unknown as AdCampaign;
+    renderWithProviders(<PurchaseRows campaigns={[row]} table />);
     const cells = within(screen.getByRole("row", { name: new RegExp(title) })).getAllByRole("cell");
     expect(cells[4]).toHaveTextContent("—");
   });
