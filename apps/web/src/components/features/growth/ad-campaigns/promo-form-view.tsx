@@ -116,7 +116,7 @@ export function PromoFormView(props: {
     >
       <Panel className="space-y-3">
         {v2 ? <IconNameField label={tr("ads.promo_internal_title", "Internal title")}
-          picker={{ iconId: p.iconId, icon: p.icon, onChange: p.onIconChange }}
+          picker={{ iconId: p.iconId, icon: p.icon, onChange: p.onIconChange, buttonLabel: tr("ads.promo_add_emoji", "Add emoji") }}
           input={{ required: true, value: p.titleValue, onChange: (event) => p.onTitleChange(event.target.value) }}
         /> : <div className="grid min-w-0 gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
           <FormField label="Emoji">
@@ -125,7 +125,7 @@ export function PromoFormView(props: {
               iconId={p.iconId}
               icon={p.icon}
               onChange={p.onIconChange}
-              buttonLabel="Add emoji"
+              buttonLabel={tr("ads.promo_add_emoji", "Add emoji")}
               iconOnly
             />
           </FormField>
