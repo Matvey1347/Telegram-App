@@ -15,7 +15,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import { crmConversationWriteScope } from './telegram-crm-contact-write-access';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { loadNextCrmFollowUp } from '../telegram-ad-sales/telegram-ad-sales-crm-task-schedule';
-import { requireSharedStatusChoice } from './telegram-crm-shared-status';
+import { requireSharedStatusChoice, retryCrmDeadlock } from './telegram-crm-shared-status';
 
 const workflowSelect = {
   id: true,
@@ -130,7 +130,7 @@ export class TelegramCrmSalesWorkflowService {
     input: CrmSalesStatusInput,
   ) {
     const { workspaceId, ownerMemberId } = await crmConversationWriteScope(this.authorization, userId);
-    const changed = await this.prisma.$transaction(async (tx) => {
+    const changed = await retryCrmDeadlock(() => this.prisma.$transaction(async (tx) => {
       const conversation = await tx.telegramCrmConversation.findFirst({
         where: { id: conversationId, workspaceId: workspaceId },
         select: { contactId: true, state: true, telegramCrmPeerId: true },
@@ -243,12 +243,7 @@ export class TelegramCrmSalesWorkflowService {
         },
       });
       return updated;
-    }).catch((error: unknown) => {
-      if (typeof error === 'object' && error !== null && 'code' in error && (error.code === 'P2034' || error.code === '40P01')) {
-        throw new ConflictException('CRM contact changed; refresh and try again');
-      }
-      throw error;
-    });
+    }));
     if (changed && 'conversationId' in changed) {
       this.events.emit({
         type: 'conversation.metadataChanged',

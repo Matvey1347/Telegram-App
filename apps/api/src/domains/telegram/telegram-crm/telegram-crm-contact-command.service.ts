@@ -27,7 +27,7 @@ import {
 } from './telegram-crm-contact-write-access';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { findCanonicalAdvertiser } from './telegram-advertiser-identity-resolver';
-import { requireSharedStatusChoice } from './telegram-crm-shared-status';
+import { requireSharedStatusChoice, retryCrmDeadlock } from './telegram-crm-shared-status';
 
 @Injectable()
 export class TelegramCrmContactCommandService {
@@ -199,7 +199,7 @@ export class TelegramCrmContactCommandService {
       dto.ownerMemberId !== existing.ownerMemberId;
     let invalidatedMemberIds: string[] = [];
     const row = ownerChanged
-      ? await this.prisma.$transaction(async (tx) => {
+      ? await retryCrmDeadlock(() => this.prisma.$transaction(async (tx) => {
           const updated = await update(tx);
           invalidatedMemberIds =
             await this.notifications.contactVisibilityChanged(
@@ -208,9 +208,9 @@ export class TelegramCrmContactCommandService {
               existing.id,
             );
           return updated;
-        })
+        }))
       : dto.manualSalesStatus !== undefined
-        ? await this.prisma.$transaction(update)
+        ? await retryCrmDeadlock(() => this.prisma.$transaction(update))
         : await update(this.prisma);
     if (invalidatedMemberIds.length) {
       this.notifications.invalidateVisibility(
