@@ -168,7 +168,7 @@ test("a PR belongs to an Issue by the pr marker, then by its task id", () => {
     pull(2628, "t3/filter", { state: "closed" }), pull(9, "t3/other"),
   ]);
   assert.deepEqual(got.get(10069), { open: [{ number: 2602, sha: "s2602" }], merged: [] });
-  assert.deepEqual(got.get(20002), { open: [], merged: [{ number: 2624, sha: "s2624" }] });
+  assert.deepEqual(got.get(20002), { open: [], merged: [{ number: 2624, sha: "s2624", at: "2026-12-26T10:00:00Z" }] });
 });
 
 test("an open PR named by an Issue keeps the dispatcher from building it again", () => {
@@ -177,4 +177,9 @@ test("an open PR named by an Issue keeps the dispatcher from building it again",
   const builds = (prs) => plan({ tasks, threads: [], prs }).launch.filter((l) => l.lane === "build").map((l) => l.task.id);
   assert.deepEqual(builds([pull]), [20005]);
   assert.deepEqual(builds(withNamedTask([pull], tasks)), []);
+});
+
+test("a t3/<id>- branch belongs to the task without a letter", () => {
+  const got = prsOf([{ number: 134, body: "<!-- task: 9857 -->" }], [{ number: 2157, title: "fix", head: { ref: "t3/9857-dev-bot" }, state: "closed", merged_at: "2026-12-25T00:00:00Z", merge_commit_sha: "a" }]);
+  assert.deepEqual(got.get(9857).merged.map((p) => p.number), [2157]);
 });

@@ -46,13 +46,15 @@ export function SectionTabs({ label, tabs, action, trailing }: {
   return (
     <div className={styles.wrap} data-v2-section-tabs data-action={action ? true : undefined}>
       <nav ref={rowRef} aria-label={label} className={styles.row}>
-        {tabs.map((tab) => {
-          const props = { "aria-current": tab.active ? ("page" as const) : undefined, className: styles.tab };
-          const content = <>{tab.label}{tab.badge ? <span title={tab.badgeTitle} className={styles.badge}>{tab.badge}</span> : null}</>;
-          return tab.href
-            ? <Link key={tab.id} href={tab.href} {...props}>{content}</Link>
-            : <button key={tab.id} type="button" onClick={tab.onSelect} {...props}>{content}</button>;
-        })}
+        <div className={styles.track} data-v2-tab-track>
+          {tabs.map((tab) => {
+            const props = { "aria-current": tab.active ? ("page" as const) : undefined, className: styles.tab };
+            const content = <>{tab.label}{tab.badge ? <span title={tab.badgeTitle} className={styles.badge}>{tab.badge}</span> : null}</>;
+            return tab.href
+              ? <Link key={tab.id} href={tab.href} {...props}>{content}</Link>
+              : <button key={tab.id} type="button" onClick={tab.onSelect} {...props}>{content}</button>;
+          })}
+        </div>
       </nav>
       {action ? <div className={styles.action}>{action}</div> : null}
       {trailing ? <div className={styles.trailing}>{trailing}</div> : null}

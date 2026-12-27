@@ -180,6 +180,15 @@ describe("AI spending page", () => {
 });
 
 describe("AI monthly limit", () => {
+  it("uses the shared bordered field without a second card in the v2 dialog", async () => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}><AiMonthlyLimit workspaceId="one" inModal /></QueryClientProvider>,
+    );
+    const input = await screen.findByRole("textbox", { name: "Monthly limit" });
+    expect(input.closest(".nx-box")).not.toBeNull();
+    expect(container.querySelector("div.rounded-lg.border")).toBeNull();
+  });
+
   it("saves only the monthly limit and reuses the returned configuration", async () => {
     const saved = { ...config, settings: { ...config.settings, monthlyBudget: "120.500000000000" } };
     mocks.updateWorkspace.mockResolvedValue(saved);

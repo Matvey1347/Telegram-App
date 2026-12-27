@@ -234,6 +234,47 @@ describe('TelegramManagedPostReconciliationService sender queue', () => {
 });
 
 describe('TelegramManagedPostReconciliationService automatic deletion', () => {
+  it('writes a missing deadline only for the removal time it was counted from', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 0 });
+    const service = new TelegramManagedPostReconciliationService(
+      {
+        telegramManagedPost: {
+          findMany: jest
+            .fn()
+            .mockResolvedValueOnce([
+              {
+                id: 'post-a',
+                publishedAt: new Date('2026-03-01T09:00:00.000Z'),
+                deleteAfterHours: 24,
+              },
+            ])
+            .mockResolvedValueOnce([]),
+          updateMany,
+        },
+      } as never,
+      ...(Array.from({ length: 8 }, () => ({})) as [
+        never,
+        never,
+        never,
+        never,
+        never,
+        never,
+        never,
+        never,
+      ]),
+    );
+    await (service as any).deleteDueManagedPosts();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'post-a',
+        status: 'PUBLISHED',
+        deleteAt: null,
+        deleteAfterHours: 24,
+      },
+      data: { deleteAt: new Date('2026-03-02T09:00:00.000Z') },
+    });
+  });
+
   it('deletes due published posts only within their own workspace', async () => {
     const prisma = {
       telegramManagedPost: {

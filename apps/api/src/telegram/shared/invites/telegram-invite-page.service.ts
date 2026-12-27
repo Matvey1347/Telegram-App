@@ -1,7 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { cutText } from '@api/common/cut-text';
 import { telegramAvatarDataUrl } from '../mtproto/telegram-crm-profile-photos';
-import { TelegramInvitePreviewService } from './telegram-invite-preview.service';
+import { TelegramInvitePreviewService, TelegramInviteExpiredError } from './telegram-invite-preview.service';
 
 export type TelegramInvitePage = {
   title: string;
@@ -123,9 +123,9 @@ export class TelegramInvitePageService {
   >();
   private started: number[] = [];
 
-  read(lead: string, workspaceId?: string): Promise<TelegramInvitePage | null> {
+  read(lead: string, workspaceId?: string, signalExpired = false): Promise<TelegramInvitePage | null> {
     const now = Date.now();
-    const key = `${workspaceId ?? ''}:${lead}`;
+    const key = `${workspaceId ?? ''}:${signalExpired}:${lead}`;
     const known = this.pages.get(key);
     if (known && known.until > now) return known.page;
     this.started = this.started.filter((at) => at > now - 60_000);
@@ -135,8 +135,14 @@ export class TelegramInvitePageService {
     )
       return Promise.resolve(null);
     this.started.push(now);
-    const page = this.load(lead, workspaceId)
-      .catch(() => null)
+    const page = this.load(lead, workspaceId, signalExpired)
+      .catch((error: unknown) => {
+        if (error instanceof TelegramInviteExpiredError) {
+          if (this.pages.get(key)?.page === page) this.pages.delete(key);
+          throw error;
+        }
+        return null;
+      })
       .then((result) => {
         if (!result && this.pages.get(key)?.page === page)
           this.pages.delete(key);
@@ -152,6 +158,7 @@ export class TelegramInvitePageService {
   private async load(
     lead: string,
     workspaceId?: string,
+    signalExpired = false,
   ): Promise<TelegramInvitePage | null> {
     const html = await readBytes(
       `https://t.me/${lead}`,
@@ -162,7 +169,7 @@ export class TelegramInvitePageService {
     // A name of a person or a bot is not the name of a channel.
     if (!page || (!lead.startsWith('+') && page.subscribers === null))
       return lead.startsWith('+')
-        ? ((await this.preview?.read(lead, workspaceId)) ?? null)
+        ? ((await this.preview?.read(lead, workspaceId, signalExpired)) ?? null)
         : null;
     const address = photoAddress(page.photo);
     // A channel without a readable picture still has its name.
@@ -179,8 +186,11 @@ export class TelegramInvitePageService {
       (!publicPage.photoUrl || publicPage.subscribers === null)
     ) {
       const preview = await this.preview
-        ?.read(lead, workspaceId)
-        .catch(() => null);
+        ?.read(lead, workspaceId, signalExpired)
+        .catch((error: unknown) => {
+          if (error instanceof TelegramInviteExpiredError) throw error;
+          return null;
+        });
       if (preview)
         return {
           title: preview.title || publicPage.title,
