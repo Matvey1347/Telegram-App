@@ -182,7 +182,7 @@ function overview(){
 }
 function tasksView(f){const all=SNAP.tasks.filter(t=>t.status!=="done"&&(!PROJ[f]||t.project===f)),section=f.startsWith("section-")?f.slice(8):PROJ[f]?"unassigned":Object.keys(SECTIONS).find(k=>all.some(t=>(t.section||"unassigned")===k))??"fix",l=all.filter(t=>(t.section||"unassigned")===section).sort((a,b)=>(a.stage??9)-(b.stage??9)||(a.order??0)-(b.order??0));
   const chips=Object.entries(SECTIONS).map(([k,v])=>`<a class="chip ${k===section?"on":""}" href="#section-${k}">${v}</a>`).join("");
-  return `<div class="card"><h2>Задачи · ${SECTIONS[section]||SECTIONS.unassigned}<span class="r">${l.length}</span></h2><div class="chips">${chips}</div>${l.length?l.map(taskRow).join(""):'<p class="muted">В этом разделе пока нет задач.</p>'}</div>`}
+  return `<div class="card"><h2>Задачи · ${SECTIONS[section]||SECTIONS.unassigned}<span class="r">${l.length}</span></h2><div class="chips">${chips}</div>${SNAP.queue?'<p class="muted small">Приоритет очереди; запуск зависит от слотов и зависимостей</p>':""}${l.length?l.map(taskRow).join(""):'<p class="muted">В этом разделе пока нет задач.</p>'}</div>`}
 const overviewStatus=key=>key==="overview"||/^s\d$/.test(key);
 function statusView(key,st){const live=SNAP.tasks.filter(t=>t.status!=="done"),list=/^s\d$/.test(key)?live.filter(t=>t.stage===+key[1]):PROJ[key]?live.filter(t=>t.project===key):live;
   const l=list.filter(t=>t.status!=="done"&&t.status===st);if(!SNAP.queue)l.sort((a,b)=>(sp(b.id)?.usd||0)-(sp(a.id)?.usd||0));const total=l.reduce((a,t)=>a+(sp(t.id)?.usd||0),0);const name=PROJ[key]?PROJ[key][0]:STAGE[key.slice(1)]?.[0]||"Все задачи";

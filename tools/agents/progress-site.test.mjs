@@ -224,6 +224,7 @@ test("queue tabs show only their open tasks in dispatch order and explain depend
   assert.match(view, /Новый функционал/);
   assert.match(view, /Автоматизация/);
   assert.match(view, /Без раздела/);
+  assert.match(view, /Приоритет очереди; запуск зависит от слотов и зависимостей/);
   assert.ok(view.indexOf("#112 Задача 12") < view.indexOf("#111 Задача 11"));
   assert.doesNotMatch(view, /#113 Задача 13|#142 Задача 14/);
   assert.match(view, /Ждёт ответа владельца/);
