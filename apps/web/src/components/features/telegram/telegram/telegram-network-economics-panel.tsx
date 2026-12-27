@@ -62,7 +62,7 @@ export function TelegramNetworkEconomicsPanel({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {[
               ["1/24", pricing.h24],
-              ["2/48", pricing.h48],
+              ["1/48", pricing.h48],
               ["No delete", pricing.permanent],
             ].map(([label, item]) => {
               const window = item as typeof pricing.h24;

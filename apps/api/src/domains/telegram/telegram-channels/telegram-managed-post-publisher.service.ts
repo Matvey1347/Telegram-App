@@ -1,3 +1,4 @@
+import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import {
   admitNativeManagedPostSchedule,
   commitManualSchedule,
@@ -21,6 +22,7 @@ import {
   rescheduleContext,
 } from './telegram-managed-post-rescheduler.remote';
 import { managedPostPublisherInclude } from './managed-post-publisher-read-model';
+import { recountRemovalTime } from './managed-post-removal-time';
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
@@ -105,6 +107,7 @@ export class TelegramManagedPostPublisherService {
     ) => void,
     autopilotBotSchedule?: AutopilotBotSchedule,
     manualSchedule?: ManualScheduleCommit,
+    preserveLocalSchedule = false,
   ): Promise<
     Prisma.TelegramManagedPostGetPayload<{
       include: typeof managedPostPublisherInclude;
@@ -153,6 +156,17 @@ export class TelegramManagedPostPublisherService {
         'The post changed during scheduling. Refresh it before retrying.',
       );
     }
+    // Placed from a preview: only the very draft that was looked at may go. The
+    // admission then refuses if the post changes after this read.
+    if (
+      manualSchedule?.reviewedUpdatedAt &&
+      (foundPost.status !== TelegramManagedPostStatus.DRAFT ||
+        +foundPost.updatedAt !== +manualSchedule.reviewedUpdatedAt)
+    )
+      throw new ScheduleRefusedError({
+        code: 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
+        message: 'The draft changed after it was shown. Look at it again.',
+      });
     if (
       foundPost.deliveryClaimOwner?.startsWith('operator:') &&
       managedPostDeliveryContext.getStore()?.owner !==
@@ -254,6 +268,7 @@ export class TelegramManagedPostPublisherService {
     const delivery = managedPostDeliveryContext.getStore();
     const requiresScheduledBot =
       Boolean(autopilotBotSchedule) ||
+      preserveLocalSchedule ||
       (post.scheduleMode === 'LOCAL' && post.botOnlySchedule);
     const { source, sources } = await resolveManagedPostPublisherSource({
       refusedSenders:
@@ -653,6 +668,7 @@ export class TelegramManagedPostPublisherService {
           },
           include: managedPostPublisherInclude,
         });
+        await recountRemovalTime(tx, post.deleteAfterHours, updated);
         if (admission.unreleased) await releaseManagedPostSchedule(tx, post.id);
         if (post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(

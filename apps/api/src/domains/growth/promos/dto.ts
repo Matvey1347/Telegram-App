@@ -19,6 +19,8 @@ import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-format
 export class CreatePromoDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() telegramChannelId?: string | null;
+  /** CRM client a client promo is made for; null clears it. */
+  @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsString() @MaxLength(160) title!: string;
   @IsOptional() @IsString() @MaxLength(20_000) text?: string;
@@ -39,11 +41,21 @@ export class CreatePromoDto {
   @ArrayMaxSize(20)
   buttonRows?: TelegramPostButtonRows;
   @IsOptional() @IsBoolean() isClient?: boolean;
+  /** A «Заливы» creative: it needs a type or a pinned client. */
+  @IsOptional() @IsBoolean() isLeads?: boolean;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  leadTypes?: string[];
   @IsOptional() @IsEnum(PromoStatus) status?: PromoStatus;
 }
 export class UpdatePromoDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() telegramChannelId?: string | null;
+  /** CRM client a client promo is made for; null clears it. */
+  @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() iconId?: string | null;
   @IsOptional() @IsString() @MaxLength(160) title?: string;
   @IsOptional() @IsString() @MaxLength(20_000) text?: string;
@@ -64,6 +76,14 @@ export class UpdatePromoDto {
   @ArrayMaxSize(20)
   buttonRows?: TelegramPostButtonRows;
   @IsOptional() @IsBoolean() isClient?: boolean;
+  /** A «Заливы» creative: it needs a type or a pinned client. */
+  @IsOptional() @IsBoolean() isLeads?: boolean;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  leadTypes?: string[];
   @IsOptional() @IsEnum(PromoStatus) status?: PromoStatus;
 }
 
@@ -74,4 +94,7 @@ export class PromoQueryDto extends PaginationQueryDto {
   @IsOptional() @IsString() @MaxLength(120) search?: string;
   @IsOptional() @IsString() archived?: string;
   @IsOptional() @IsIn(['true', 'false']) isClient?: string;
+  @IsOptional() @IsIn(['true', 'false']) isLeads?: string;
+  /** Only what this client may be sold: their pinned creatives and free ones. */
+  @IsOptional() @IsString() forAdvertiserId?: string;
 }

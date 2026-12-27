@@ -8,7 +8,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { ModalDraftPicker } from "../modal-draft-picker";
 import { ExitDialog } from "./exit-dialog";
 import { Button, Modal } from "./primitives";
-import { StepRefusal } from "./step-parts";
+import { StepRefusal, StepRefusalAttempt } from "./step-parts";
 
 export type StepProblem = { stepId?: string; message: string };
 
@@ -19,7 +19,7 @@ export type StepNavigation = {
 };
 
 /** One titled block of the review: rows of a caption and its value. */
-export type ReviewBlock = { title: string; rows: ReadonlyArray<readonly [string, ReactNode]> };
+export type ReviewBlock = { title: string; icon?: ReactNode; rows: ReadonlyArray<readonly [string, ReactNode]> };
 
 export type WindowStep = {
   id: string;
@@ -107,6 +107,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   const [failure, setError] = useState("");
   // An answer refused by its own check: the reason goes away as soon as the answer is right.
   const [refused, setRefused] = useState(false);
+  const [refusalAttempt, setRefusalAttempt] = useState(0);
   const [exiting, setExiting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [storing, setStoring] = useState(false);
@@ -153,7 +154,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
     if (submitting.current) return;
     for (const item of steps) {
       const message = item.validate?.();
-      if (message) { showProblem({ stepId: item.id, message: "" }); return setRefused(true); }
+      if (message) { showProblem({ stepId: item.id, message: "" }); setRefusalAttempt(n => n + 1); return setRefused(true); }
     }
     submitting.current = true;
     setSaving(true);
@@ -174,7 +175,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   }
 
   function next() {
-    if (step.validate?.()) return setRefused(true);
+    if (step.validate?.()) { setRefusalAttempt(n => n + 1); return setRefused(true); }
     forward();
   }
 
@@ -186,6 +187,7 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
   function jump(position: number) {
     const missing = position > index ? steps.slice(0, position).find(item => item.validate?.()) : undefined;
     go(missing ?? steps[position]);
+    if (missing) setRefusalAttempt(n => n + 1);
     setRefused(!!missing);
   }
 
@@ -232,14 +234,14 @@ function Session<T>({ steps: allSteps, title, onClose, submitLabel, submitDisabl
       {notice}
       {step ? <div key={step.id} onClickCapture={event => {
         if (isEcho()) event.stopPropagation();
-      }}><StepRefusal value={refused && error ? errorId : null}><StepContent content={step.content} navigation={navigation} /></StepRefusal></div> : <>
+      }}><StepRefusal value={refused && error ? errorId : null}><StepRefusalAttempt value={refusalAttempt}><StepContent content={step.content} navigation={navigation} /></StepRefusalAttempt></StepRefusal></div> : <>
         <StepContent content={reviewNote} navigation={{ ...navigation, goTo: stepId => go(allSteps.find(item => item.id === stepId), true) }} />
         {allSteps.map(item => {
           const waiting = item.later && !opened.includes(item.id), action = waiting ? add : edit;
           const button = (subject: string) => <button type="button" className="min-h-11 min-w-11 shrink-0 text-sm font-[560] text-blue-300"
             aria-label={`${action} ${subject}`} onClick={() => go(item, true)}>{action}</button>;
           if (item.review) return item.review.map((block, i) => <section key={item.id + i} className="nx-review">
-            <header><b>{block.title}</b>{button(block.title)}</header>
+            <header>{block.icon ? <div className="flex min-w-0 items-center gap-2">{block.icon}<b>{block.title}</b></div> : <b>{block.title}</b>}{button(block.title)}</header>
             {block.rows.map(([caption, value], row) => <div key={row}><span>{caption}</span><span>{value}</span></div>)}
           </section>);
           return <div key={item.id} className="flex items-center justify-between gap-3 border-b border-neutral-800 py-3">

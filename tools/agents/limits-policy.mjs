@@ -71,6 +71,20 @@ export function quotaWindowFresh(reading, window, now = new Date()) {
   return quotaObservationFresh(reading, window, now) && Date.parse(reading?.[`${window}ResetsAt`]) > now.getTime();
 }
 
+export function weeklyPace(pace, reading, now = new Date()) {
+  const from = Date.parse(pace?.from), reset = Date.parse(reading?.weeklyResetsAt);
+  const target = pace?.targetPct ?? 100, slack = pace?.slackPct;
+  if (!quotaWindowFresh(reading, "weekly", now) || !Number.isFinite(from) ||
+      ![pace?.fromPct, target, slack].every(Number.isFinite) || pace.fromPct < 0 ||
+      pace.fromPct > target || target > 100 || slack < 0 || from > now.getTime()) return null;
+  const start = reset - 7 * 24 * 60 * 60 * 1000;
+  const anchor = from >= start ? from : start;
+  const anchorPct = from >= start ? pace.fromPct : 0;
+  if (anchor >= reset || now.getTime() < anchor) return null;
+  return { allowedPct: anchorPct + (target - anchorPct) * (now.getTime() - anchor) / (reset - anchor),
+    targetPct: target, slackPct: slack, usedPct: reading.weeklyPct };
+}
+
 // The weekly reading that governs new Codex work. Fresh readings that disagree about the
 // current window are resolved conservatively to the highest use, unless a fresh reading
 // with a later known reset proves a new window. Expired windows never count.
@@ -83,7 +97,7 @@ export function currentWeeklyReading(readings, now = new Date()) {
 }
 
 export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {} }) {
-  return family === "claude" ? 0 : (instance && instance === config.temporaryCodexPlus?.proInstance) ? 10
+  return family === "claude" ? policy.minFreeWeeklyPct ?? 0 : (instance && instance === config.temporaryCodexPlus?.proInstance) ? 10
     : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
 }
 

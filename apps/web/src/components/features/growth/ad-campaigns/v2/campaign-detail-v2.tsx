@@ -15,6 +15,7 @@ import { campaignRowNumbers, subscriberPrice } from "../campaign-row-numbers";
 import { useCampaignDetail } from "../use-campaign-detail";
 import { useCampaignText } from "../use-campaign-text";
 import { KPI_PILL } from "./purchase-rows";
+import { channelName } from "@/lib/channel-name";
 
 const BLOCK_TITLE = "text-[17px] font-[640]";
 
@@ -43,7 +44,7 @@ export function CampaignDetailV2({ id }: { id: string }) {
       <PageTabHead title={`Campaign · ${title} · Telegram System`} />
       <PageHeader
         title={title}
-        subtitle={campaign.telegramChannel?.title || "Campaign analytics"}
+        subtitle={channelName(campaign.telegramChannel?.title) || "Campaign analytics"}
         menu={{ label: "Campaign actions", children: <>
           <CardMenuLink label="Back to campaigns" href="/ad-campaigns" icon={<ArrowLeft size={16} />} />
           <CardMenuAction label={recalcMutation.isPending ? "Recalculating..." : "Recalculate"} icon={<RotateCw size={16} />}

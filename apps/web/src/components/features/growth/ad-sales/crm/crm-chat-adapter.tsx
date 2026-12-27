@@ -3,7 +3,7 @@ import { type CrmForwardSource, type CrmInboxConversationItem, type CrmMessageLi
 import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
 import { renderChatEntities } from "./crm-chat-entities";
 import type { CrmChatCapabilities } from "@telegram-system/shared";
-import { crmStatusColumns } from "./crm-status-presentation";
+import { statusColumn, type useCrmStatusColumns } from "./use-crm-status-columns";
 import { CrmTagIcon, crmTagDisplayName } from "./crm-tag-presentation";
 import type { ChatCapabilities, ChatConversation, ChatMessage } from "@/components/chat/types";
 import { renderTelegramPreviewInlineMarkup, telegramPreviewPlainText } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
@@ -20,9 +20,9 @@ export function crmConversationTitle(item: Pick<CrmInboxConversationItem, "conta
     (item.peer.username ? `@${item.peer.username}` : item.peer.telegramUserId);
 }
 
-export function toChatConversation(item: CrmInboxConversationItem): ChatConversation {
+export function toChatConversation(item: CrmInboxConversationItem, columns: ReturnType<typeof useCrmStatusColumns>): ChatConversation {
   const status = item.state === "ACTIVE"
-    ? crmStatusColumns.find(({ key }) => key === (item.clientStatus ?? "UNCLASSIFIED"))
+    ? statusColumn(columns, item.clientStatus ?? "UNCLASSIFIED")
     : undefined;
   return { id: item.id, title: crmConversationTitle(item),
     muted: (item.telegramMuteUntil ?? 0) > Date.now() / 1000,

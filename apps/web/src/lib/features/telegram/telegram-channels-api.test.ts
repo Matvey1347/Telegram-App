@@ -385,3 +385,23 @@ describe("telegramChannelsApi workspace custom emoji packs", () => {
     expect(remove).toHaveBeenCalledWith("/telegram-custom-emoji-packs/pack_1");
   });
 });
+
+describe("telegramChannelsApi.deleteUnpublishedManagedPost", () => {
+  it("uses its own address, so an API that does not know it cannot delete the post", async () => {
+    const remove = vi.fn().mockResolvedValue({ data: { id: "p1" } });
+    const client = createTelegramChannelsApi({
+      api: { delete: remove } as unknown as AxiosInstance,
+      crud: vi.fn(() => ({ list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() })),
+      getPaginated: vi.fn(),
+      getAllPaginatedItems: vi.fn(),
+      streamBulkAction: vi.fn(),
+      streamProgressAction: vi.fn(),
+      silentFeedbackConfig: {},
+      quietMutationConfig: {},
+    });
+
+    await client.deleteUnpublishedManagedPost("c1", "p1");
+
+    expect(remove).toHaveBeenCalledExactlyOnceWith("/telegram-channels/c1/managed-posts/p1/unpublished");
+  });
+});

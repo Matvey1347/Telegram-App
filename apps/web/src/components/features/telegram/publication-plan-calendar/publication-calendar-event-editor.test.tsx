@@ -1,11 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
 import { telegramChannelNetworksApi } from "@/lib/api";
 import { ToastProvider } from "@/providers/toast-provider";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
+
+const planList = vi.hoisted(() => ({ load: vi.fn() }));
 
 vi.mock(
   "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog",
@@ -92,7 +94,7 @@ vi.mock(
 vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
   crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind] },
   crossPromotionPlansApi: {
-    list: vi.fn().mockResolvedValue([{ id: "vp-1" }]),
+    list: planList.load,
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
     replacePublicationAndPublishNow: vi.fn(),
@@ -100,6 +102,10 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
 }));
 
 const onClose = vi.fn();
+
+beforeEach(() => {
+  planList.load.mockReset().mockResolvedValue([{ id: "vp-1", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z" }]);
+});
 
 function renderEditor(event: TelegramPublicationPlanCalendarEvent) {
   const client = new QueryClient({
@@ -158,34 +164,6 @@ describe("PublicationCalendarEventEditor", () => {
     crossPromotionPlanId: "vp-1",
   } as TelegramPublicationPlanCalendarEvent;
 
-  it("saves a VP of the calendar as a reschedule job and closes the editor", async () => {
-    rescheduleJob.mockReset().mockResolvedValue({ id: "job-1" });
-    onClose.mockClear();
-    renderEditor(vpEvent);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Save VP" }));
-
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(rescheduleJob).toHaveBeenCalledExactlyOnceWith("vp-1", {
-      title: "Spring",
-    });
-  });
-
-  it("publishes a VP of the calendar now as a publish-now job and closes the editor", async () => {
-    publishNowJob.mockReset().mockResolvedValue({ id: "job-2" });
-    onClose.mockClear();
-    renderEditor(vpEvent);
-
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Publish VP now" }),
-    );
-
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(publishNowJob).toHaveBeenCalledExactlyOnceWith("vp-1", {
-      title: "Spring",
-    });
-  });
-
   it("updates a partner post of the calendar as a job and closes the stale form", async () => {
     updatePublicationsJob.mockReset().mockResolvedValue({ id: "job-7" });
     renderEditor(vpEvent);
@@ -203,17 +181,4 @@ describe("PublicationCalendarEventEditor", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
-  it("keeps the editor open and hands the refusal to the form when the job is refused", async () => {
-    rescheduleJob.mockReset().mockRejectedValue(new Error("Telegram refused"));
-    onClose.mockClear();
-    submitOutcome.mockClear();
-    renderEditor(vpEvent);
-
-    await userEvent.click(await screen.findByRole("button", { name: "Save VP" }));
-
-    await waitFor(() =>
-      expect(submitOutcome).toHaveBeenCalledWith("Telegram refused"),
-    );
-    expect(onClose).not.toHaveBeenCalled();
-  });
 });

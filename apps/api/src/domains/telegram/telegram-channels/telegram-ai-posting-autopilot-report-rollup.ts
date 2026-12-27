@@ -13,13 +13,17 @@ const NEEDS_OWNER = [
   'PLANNING_FAILED',
 ];
 
+export function needsOwnerNow(result: RunNotificationSummary) {
+  return Boolean(result.schedulingErrorCount) ||
+    result.errors.some((code) => NEEDS_OWNER.includes(code) &&
+      // A request rate limit reads as a budget error but passes by itself.
+      !(code === 'AI_BUDGET_OR_QUOTA' && (result.nextCheckHours ?? 24) < 1));
+}
+
 export function holdsTopUpReport(result: RunNotificationSummary, since: Date) {
   return (
     result.topUpPending === true &&
-    !result.schedulingErrorCount &&
-    !result.errors.some((code) => NEEDS_OWNER.includes(code) &&
-      // A request rate limit reads as a budget error but passes by itself.
-      !(code === 'AI_BUDGET_OR_QUOTA' && (result.nextCheckHours ?? 24) < 1)) &&
+    !needsOwnerNow(result) &&
     Date.now() - +since < TOP_UP_REPORT_MAX_WAIT_MS
   );
 }

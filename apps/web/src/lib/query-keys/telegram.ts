@@ -29,6 +29,8 @@ export const telegramChannelKeys = {
       params?.owned ?? null,
     ] as const,
   selects: () => ["telegram-channels", "select"] as const,
+  /** `cost`: whether the reader may see AI prices, so an answer with them is never reused without the right. */
+  publicationSummary: (cost: boolean) => ["telegram-channels", "publication-summary", cost] as const,
   detail: (channelId: string) =>
     ["telegram-channels", "detail", channelId] as const,
   analytics: (channelId: string) =>
@@ -217,6 +219,10 @@ export const telegramPublicationScheduleKeys = {
     ] as const,
   calendarRoot: () =>
     [...telegramPublicationScheduleKeys.all(), "calendar"] as const,
+  adTop: (workspaceId: string, channelId: string, at: string) =>
+    [...telegramPublicationScheduleKeys.calendarRoot(), "ad-top", workspaceId, channelId, at] as const,
+  postsUnderTops: (workspaceId: string, ads: { channelId: string; at: string; minutes: number }[]) =>
+    [...telegramPublicationScheduleKeys.calendarRoot(), "posts-under-tops", workspaceId, ads] as const,
   dashboard: (workspaceId: string, ids: string[], range: { from: string; to: string }) =>
     [...telegramPublicationScheduleKeys.calendarRoot(), "dashboard", workspaceId, [...ids].sort(), range] as const,
   calendar: (

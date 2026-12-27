@@ -61,6 +61,7 @@ export class TelegramChannelsService {
   reorderPostGroup: TelegramPostGroupsService['reorderPostGroup'];
   managedPosts: TelegramManagedPostQueryService['managedPosts'];
   managedPost: TelegramManagedPostQueryService['managedPost'];
+  slotDrafts: TelegramManagedPostQueryService['slotDrafts'];
   managedPostsCalendar: TelegramManagedPostCalendarService['managedPostsCalendar'];
   setManagedPostTelegramUrl: TelegramManagedPostLinksService['setManagedPostTelegramUrl'];
   managedPostLinkTargets: TelegramManagedPostLinksService['managedPostLinkTargets'];
@@ -80,12 +81,16 @@ export class TelegramChannelsService {
   managedPostHistory: TelegramManagedPostHistoryService['managedPostHistory'];
   restoreManagedPostRevision: TelegramManagedPostHistoryService['restoreManagedPostRevision'];
   updateManagedPost: TelegramManagedPostHistoryService['updateManagedPost'];
+  replaceScheduledPost: TelegramManagedPostPublicationService['replaceScheduledPost'];
   returnManagedPostToDraft: TelegramManagedPostPublicationService['returnManagedPostToDraft'];
+  returnManagedPostToDraftForUser: TelegramManagedPostPublicationService['returnManagedPostToDraftForUser'];
   publishManagedPostNow: TelegramManagedPostPublicationService['publishManagedPostNow'];
   scheduleManagedPost: TelegramManagedPostPublicationService['scheduleManagedPost'];
+  scheduleManagedPostForUser: TelegramManagedPostPublicationService['scheduleManagedPostForUser'];
   moveManagedPost: TelegramManagedPostMoveService['moveManagedPost'];
   movePostGroup: TelegramManagedPostMoveService['movePostGroup'];
   deleteManagedPost: TelegramManagedPostMoveService['deleteManagedPost'];
+  deleteManagedPostForUser: TelegramManagedPostMoveService['deleteManagedPostForUser'];
   adAnalyses: TelegramChannelInsightsService['adAnalyses'];
   createAdAnalysis: TelegramChannelInsightsService['createAdAnalysis'];
   updateAdAnalysis: TelegramChannelInsightsService['updateAdAnalysis'];
@@ -183,6 +188,7 @@ export class TelegramChannelsService {
     this.removePostFromGroup = groups.removePostFromGroup.bind(groups);
     this.reorderPostGroup = groups.reorderPostGroup.bind(groups);
     this.managedPosts = query.managedPosts.bind(query);
+    this.slotDrafts = query.slotDrafts.bind(query);
     this.managedPost = query.managedPost.bind(query);
     this.managedPostsCalendar = calendar.managedPostsCalendar.bind(calendar);
     this.setManagedPostTelegramUrl =
@@ -214,15 +220,22 @@ export class TelegramChannelsService {
     this.restoreManagedPostRevision =
       history.restoreManagedPostRevision.bind(history);
     this.updateManagedPost = history.updateManagedPost.bind(history);
+    this.replaceScheduledPost =
+      publication.replaceScheduledPost.bind(publication);
     this.returnManagedPostToDraft =
       publication.returnManagedPostToDraft.bind(publication);
+    this.returnManagedPostToDraftForUser =
+      publication.returnManagedPostToDraftForUser.bind(publication);
     this.publishManagedPostNow =
       publication.publishManagedPostNow.bind(publication);
     this.scheduleManagedPost =
       publication.scheduleManagedPost.bind(publication);
+    this.scheduleManagedPostForUser =
+      publication.scheduleManagedPostForUser.bind(publication);
     this.moveManagedPost = moves.moveManagedPost.bind(moves);
     this.movePostGroup = moves.movePostGroup.bind(moves);
     this.deleteManagedPost = moves.deleteManagedPost.bind(moves);
+    this.deleteManagedPostForUser = moves.deleteManagedPostForUser.bind(moves);
     this.adAnalyses = insights.adAnalyses.bind(insights);
     this.createAdAnalysis = insights.createAdAnalysis.bind(insights);
     this.updateAdAnalysis = insights.updateAdAnalysis.bind(insights);

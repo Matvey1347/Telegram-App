@@ -18,7 +18,22 @@ type Occurrence = {
   exactSlot?: boolean;
 };
 
-export class PublicationSlotOccupiedError extends StructuredBadRequestException {
+/**
+ * Posts that hold their publication time against a new one. A failed post with
+ * a next attempt will still go out. Asked only when a post is being scheduled:
+ * delivery and its retries never check the slot.
+ */
+export const publicationSlotHolderWhere = {
+  OR: [
+    { status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] } },
+    { status: 'FAILED', deliveryNextAttemptAt: { not: null } },
+  ],
+} satisfies Prisma.TelegramManagedPostWhereInput;
+
+/** The schedule request is turned down; the post itself stays as it was. */
+export class ScheduleRefusedError extends StructuredBadRequestException {}
+
+export class PublicationSlotOccupiedError extends ScheduleRefusedError {
   constructor(message: string) {
     super({ code: 'TELEGRAM_PUBLICATION_SLOT_OCCUPIED', message });
   }
@@ -95,8 +110,25 @@ export async function assertManagedPostPublicationSlot(
       postId,
     },
     exactSlot,
+    slot.kind === 'CONTENT',
   );
   return slot.kind;
+}
+
+async function organicPostIds(
+  db: Prisma.TransactionClient,
+  scope: { workspaceId: string; telegramChannelId: string },
+  ids: string[],
+) {
+  const organic = await db.telegramManagedPost.findMany({
+    where: {
+      ...organicManagedPostWhere(scope),
+      botAdLink: { is: null },
+      id: { in: ids },
+    },
+    select: { id: true },
+  });
+  return new Set(organic.map(({ id }) => id));
 }
 
 async function assertManagedPostPublicationSlotVacant(
@@ -108,29 +140,45 @@ async function assertManagedPostPublicationSlotVacant(
     postId,
   }: Omit<Occurrence, 'publicationSlotId' | 'exactSlot'>,
   matchOccurrenceSecond = false,
+  contentSlot = false,
 ) {
   const occurrenceSecond = {
     gte: scheduledAt,
     lt: new Date(+scheduledAt + 1000),
   };
-  const occupied = await db.telegramManagedPost.findFirst({
-    where: {
-      workspaceId,
-      telegramChannelId: channelId,
-      id: { not: postId },
-      status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
-      ...(matchOccurrenceSecond
-        ? {
-            OR: [
-              { scheduledAt: occurrenceSecond },
-              { scheduledAt: null, publishedAt: occurrenceSecond },
-              { scheduleTargetAt: occurrenceSecond },
-            ],
-          }
-        : { scheduledAt }),
-    },
-    select: { id: true, title: true },
-  });
+  const where = {
+    workspaceId,
+    telegramChannelId: channelId,
+    id: { not: postId },
+    AND: [publicationSlotHolderWhere],
+    ...(matchOccurrenceSecond
+      ? {
+          OR: [
+            { scheduledAt: occurrenceSecond },
+            { scheduledAt: null, publishedAt: occurrenceSecond },
+            { scheduleTargetAt: occurrenceSecond },
+          ],
+        }
+      : { scheduledAt }),
+  };
+  const select = { id: true, title: true, status: true };
+  let occupied: Prisma.TelegramManagedPostGetPayload<{
+    select: typeof select;
+  }> | null = await db.telegramManagedPost.findFirst({ where, select });
+  if (contentSlot && occupied?.status === 'FAILED') {
+    // As in the claim: a waiting content post never refuses an ad or VP here.
+    const holders = await db.telegramManagedPost.findMany({ where, select });
+    const organic = await organicPostIds(
+      db,
+      { workspaceId, telegramChannelId: channelId },
+      [postId, ...holders.map(({ id }) => id)],
+    );
+    if (!organic.has(postId))
+      occupied =
+        holders.find(
+          ({ id, status }) => status !== 'FAILED' || !organic.has(id),
+        ) ?? null;
+  }
   if (occupied) {
     throw new PublicationSlotOccupiedError(
       `Publication slot is already used by "${occupied.title}"`,
@@ -226,23 +274,18 @@ export async function claimProtectedPublicationSlot(
     where: {
       ...scope,
       id: { not: postId },
-      status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+      AND: [publicationSlotHolderWhere],
       scheduledAt,
     },
     select: { id: true, title: true },
   });
   if (contentSlot && occupants.length) {
-    const organic = await tx.telegramManagedPost.findMany({
-      where: {
-        ...organicManagedPostWhere(scope),
-        botAdLink: { is: null },
-        id: { in: occupants.map((post) => post.id) },
-      },
-      select: { id: true },
-    });
-    occupants = occupants.filter(
-      (post) => !organic.some(({ id }) => id === post.id),
+    const organic = await organicPostIds(
+      tx,
+      scope,
+      occupants.map((post) => post.id),
     );
+    occupants = occupants.filter((post) => !organic.has(post.id));
   }
   if (occupants.length) {
     throw new PublicationSlotOccupiedError(

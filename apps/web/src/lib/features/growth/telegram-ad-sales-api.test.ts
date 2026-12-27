@@ -42,6 +42,18 @@ it("keeps validation failures retryable", async () => {
   expect(isAdSaleCheckoutUncertain()).toBe(false);
 });
 
+it.each([
+  new ApiStreamError("Failed", { status: 500 }),
+  new ApiStreamError("Failed after creating the sale", { status: 400, afterProgress: true }),
+  new ApiStreamError("Key used", { status: 409, code: "AD_SALE_CHECKOUT_KEY_USED" }),
+])("keeps uncertain outcomes recoverable", async error => {
+  sessionStorage.clear();
+  const api = createTelegramAdSalesApi({ api: {} as never, getPaginated: vi.fn() as never,
+    silentFeedbackConfig: {}, streamProgressAction: vi.fn().mockRejectedValue(error) as never });
+  await expect(api.checkoutSaleWorkflow({} as never, () => undefined)).rejects.toThrow();
+  expect(isAdSaleCheckoutUncertain()).toBe(true);
+});
+
 it("keeps the original workspace header and signal when the workspace changes", async () => {
   sessionStorage.clear();
   localStorage.setItem("selected-workspace-id", "workspace-a");

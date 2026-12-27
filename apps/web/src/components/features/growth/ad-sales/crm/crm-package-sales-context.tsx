@@ -1,5 +1,6 @@
 "use client";
 
+import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/primitives";
 import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-api";
@@ -25,9 +26,9 @@ export function CrmPackageSalesContext() {
     {!products.length ? <p className="text-neutral-500">{t("crmSales.noProducts")}</p> : null}
     {products.map((product) => <article key={product.id} className="space-y-2 border-t border-neutral-800 pt-3">
       <p className="break-words font-medium text-neutral-200">{product.name} · {product.channel.title}</p>
-      <p>{t("crmSales.price")}: {product.fixedPrice === null ? t("crmSales.notRecorded") : `${product.fixedPrice} ${product.currency}`}</p>
-      {product.cpm !== null ? <p>CPM: {product.cpm} {product.currency}</p> : null}
-      {product.minimumPrice !== null ? <p>{t("crmSales.minimum")}: {product.minimumPrice} {product.currency}</p> : null}
+      <p>{t("crmSales.price")}: {product.fixedPrice === null ? t("crmSales.notRecorded") : moneyLabel(product.fixedPrice, product.currency)}</p>
+      {product.cpm !== null ? <p>CPM: {moneyLabel(product.cpm, product.currency)}</p> : null}
+      {product.minimumPrice !== null ? <p>{t("crmSales.minimum")}: {moneyLabel(product.minimumPrice, product.currency)}</p> : null}
       {product.quoteRequired ? <p className="text-amber-300">{t("crmSales.quoteRequired")}</p> : null}
       {product.constraints ? <p className="break-words text-neutral-400">{t("crmSales.constraints", { ads: product.constraints.maxAdsPerDay, hours: product.constraints.minHoursBetweenAds, days: product.constraints.minDaysBetweenAds })} · {product.constraints.timezone}</p> : <p className="text-neutral-500">{t("crmSales.noConstraints")}</p>}
       {product.isPermanent ? <p>{t("crmSales.permanent")}</p> : null}

@@ -1,3 +1,4 @@
+import type { PostSource, PostValue } from "@/components/features/telegram/post-choice/post-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 
 export type SalePlacementDraft = {
@@ -12,6 +13,10 @@ export type SalePlacementDraft = {
   autoTime?: { time: string; free: boolean; /** For how many channels it was found free. */ channels?: number } | null;
   timezone: string;
   productId: string;
+  /** The format the window put here itself when the formats came after it opened; void once `productId` differs. Never sent. */
+  autoProductId?: string;
+  /** Minutes on top chosen for this sale; without it the format's own (one hour). */
+  topMinutes?: number;
   expectedViews: number | null;
   targetCpm: string;
   recommendedPrice: string;
@@ -28,6 +33,10 @@ export type SalePlacementDraft = {
   telegramPostId?: string | null;
   managedPostDraft?: PlacementManagedPostDraft | null;
   inviteLinkUrl?: string;
+  /** v2 window only: where the user takes the post from, see `PostValue`. Missing until something is chosen. */
+  postSource?: PostSource;
+  postCreativeId?: string;
+  keptPosts?: PostValue["kept"];
   /** v2 window only: the written post while a published one or "later" is chosen. Never sent. */
   writtenPost?: { draft: PlacementManagedPostDraft; separate: boolean };
 };

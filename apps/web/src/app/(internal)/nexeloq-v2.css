@@ -168,6 +168,13 @@ html[data-design="v2"][data-theme="light"] .bg-white { background-color: #fff; }
 html[data-design="v2"] .bg-blue-600:is(button, a):not(:disabled):hover { background-color: #136a40; }
 html[data-design="v2"] .bg-blue-600:is(button, a):not(:disabled):active { background-color: #0f5a36; }
 
+/* A grey button that darkens under the pointer turns its text and icon white (above 4.5:1 on this grey).
+   The dark theme already has white text on its hover grey. */
+html[data-design="v2"][data-theme="light"] :is(.hover\:bg-neutral-600, .hover\:bg-neutral-500):is(button, a):not(:disabled):hover {
+  background-color: #59615c; color: #fff; --color-white: #fff;
+  --color-neutral-100: #fff; --color-neutral-200: #fff; --color-neutral-300: #fff; --color-neutral-400: #fff;
+}
+
 /* Neutral fills use the softer block colour; the scale value itself is a border. */
 html[data-design="v2"][data-theme="light"] :is(.bg-neutral-700, .bg-neutral-800):not(:hover) { background-color: #eceeed; }
 /* Off switches need a visible track behind the white thumb. */

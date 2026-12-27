@@ -1,6 +1,6 @@
 "use client";
 
-import { BriefcaseBusiness, Megaphone, Send } from "lucide-react";
+import { BriefcaseBusiness, Megaphone, Send, UserPlus } from "lucide-react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -18,11 +18,25 @@ import { DraftModalScaffold } from "@/components/ui/draft-modal-scaffold";
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import type { WorkspaceFormDraft } from "@/hooks/use-workspace-modal-drafts";
 import type { ReusablePromoPost } from "./promo-invite-template";
-import { hasPromoPostContent, type PromoModalDraft } from "./promo-form-model";
+import {
+  hasPromoPostContent,
+  type PromoClient,
+  type PromoModalDraft,
+} from "./promo-form-model";
+import { CrmClientField } from "../crm/crm-client-field";
+import { telegramAdSalesApi } from "@/lib/api";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useAppearance } from "@/providers/appearance-provider";
+import type { TranslationKey } from "@/i18n/catalog";
+
+const searchClients = (query: string) =>
+  telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 });
 import { PromoLinkReplace } from "./promo-link-replace";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
+import { PromoLeadTypesField } from "./promo-lead-types-field";
 
 type FlowStatus = "idle" | "working" | "waiting" | "done";
+export type PromoCategory = "own" | "client" | "leads";
 
 export function PromoFormView(props: {
   open: boolean;
@@ -36,7 +50,12 @@ export function PromoFormView(props: {
   icon: Icon | ResolvedEmoji | null;
   assignedMemberId: string | null;
   channelId: string;
+  client: PromoClient | null;
+  onClientPick: (client: PromoClient | null) => void;
   isClient: boolean;
+  isLeads: boolean;
+  leadTypes: string[];
+  onLeadTypesChange: (types: string[]) => void;
   post: ReusablePromoPost;
   renderedPost: ReusablePromoPost;
   selectedChannel?: TelegramChannel;
@@ -59,7 +78,7 @@ export function PromoFormView(props: {
   onTitleChange: (value: string) => void;
   onChannelChange: (value: string) => void;
   onMemberChange: (value: string | null) => void;
-  onClientChange: (value: boolean) => void;
+  onCategoryChange: (value: PromoCategory) => void;
   onToggleEditor: () => void;
   onImport: () => void;
   onPreviewTextChange: (text: string) => void;
@@ -69,6 +88,13 @@ export function PromoFormView(props: {
   titleValue: string;
 }) {
   const p = props;
+  const v2 = useAppearance().appearance.design === "v2";
+  const i18n = useOptionalI18n();
+  const tr = (key: TranslationKey, fallback: string) =>
+    (v2 ? i18n?.t(key) : undefined) ?? fallback;
+  const leads = v2 && !p.botAds && p.isLeads;
+  // A leads creative is for somebody: a type of audience or one client.
+  const unaddressed = leads && !p.client && !p.leadTypes.length;
   return (
     <DraftModalScaffold
       open={p.open}
@@ -103,42 +129,111 @@ export function PromoFormView(props: {
             />
           </FormField>
         </div>
+        {v2 && !p.botAds && p.initial?.createdByUser?.name?.trim() ? (
+          <p className="text-xs text-neutral-400">
+            {tr("ads.promo_created_by", "Created by")}{" "}
+            <span className="font-medium text-neutral-200">
+              {p.initial.createdByUser.name.trim()}
+            </span>
+          </p>
+        ) : null}
         {!p.botAds ? (
           <>
             <div className="grid gap-3">
-              <FormField label="Channel">
-                <CustomSelect
-                  value={p.channelId}
-                  onChange={p.onChannelChange}
-                  placeholder="No channel"
-                  options={[
-                    { value: "", label: "No channel" },
-                    ...p.channels.map((channel) => ({
-                      value: channel.id,
-                      label: channel.title,
-                      iconUrl: channel.photoUrl,
-                      iconFallback: channel.title,
-                    })),
-                  ]}
+              {v2 && (p.isClient || p.isLeads) ? (
+                <FormField
+                  label={
+                    p.isLeads
+                      ? tr("ads.promo_pinned_client", "Only for one client")
+                      : tr("ads.promo_field_client", "Client")
+                  }
+                >
+                  <CrmClientField
+                    existingOnly={{
+                      emptyLabel: tr("ads.promo_no_client", "No client"),
+                      searchPlaceholder: tr(
+                        "ads.promo_client_search",
+                        "Search clients",
+                      ),
+                      hint: tr(
+                        "ads.promo_client_hint",
+                        "Optional. Type at least 2 characters to search.",
+                      ),
+                      searchingLabel: tr(
+                        "ads.promo_client_searching",
+                        "Searching clients…",
+                      ),
+                    }}
+                    contact=""
+                    selectedAdvertiserId={p.client?.id ?? null}
+                    selectedClient={p.client}
+                    onContactChange={() => undefined}
+                    onTelegramChange={() => undefined}
+                    onSearchAdvertisers={searchClients}
+                    onSelect={(advertiser) =>
+                      p.onClientPick(
+                        advertiser
+                          ? {
+                              id: advertiser.id,
+                              displayName: advertiser.displayName,
+                              photoUrl:
+                                advertiser.photoUrl ??
+                                (advertiser.id === p.client?.id
+                                  ? p.client.photoUrl
+                                  : null),
+                            }
+                          : null,
+                      )
+                    }
+                  />
+                </FormField>
+              ) : (
+                <FormField label={tr("ads.promo_field_channel", "Channel")}>
+                  <CustomSelect
+                    value={p.channelId}
+                    onChange={p.onChannelChange}
+                    placeholder={tr("ads.promo_no_channel", "No channel")}
+                    options={[
+                      {
+                        value: "",
+                        label: tr("ads.promo_no_channel", "No channel"),
+                      },
+                      ...p.channels.map((channel) => ({
+                        value: channel.id,
+                        label: channel.title,
+                        iconUrl: channel.photoUrl,
+                        iconFallback: channel.title,
+                      })),
+                    ]}
+                  />
+                </FormField>
+              )}
+              {leads ? (
+                <PromoLeadTypesField
+                  value={p.leadTypes}
+                  onChange={p.onLeadTypesChange}
+                  pinned={Boolean(p.client)}
                 />
-              </FormField>
+              ) : null}
             </div>
             <div className="grid gap-3 md:grid-cols-2">
-              <FormField label="Member">
+              <FormField label={tr("ads.promo_field_member", "Member")}>
                 <MemberSelect
                   value={p.assignedMemberId}
                   onChange={p.onMemberChange}
                   defaultToCurrent={!p.initial}
                 />
               </FormField>
-              <FormField label="Category">
+              <FormField label={tr("ads.promo_field_category", "Category")}>
                 <CustomSelect
-                  value={p.isClient ? "client" : "own"}
-                  onChange={(value) => p.onClientChange(value === "client")}
+                  value={leads ? "leads" : p.isClient ? "client" : "own"}
+                  onChange={(value) =>
+                    p.onCategoryChange(value as PromoCategory)
+                  }
                   options={[
                     {
                       value: "own",
-                      label: "Own promo",
+                      label: tr("ads.promo_category_own", "Own promo"),
                       icon: (
                         <Megaphone
                           size={16}
@@ -150,7 +245,7 @@ export function PromoFormView(props: {
                     },
                     {
                       value: "client",
-                      label: "Client",
+                      label: tr("ads.promo_category_client", "Client"),
                       icon: (
                         <BriefcaseBusiness
                           size={16}
@@ -160,6 +255,21 @@ export function PromoFormView(props: {
                         />
                       ),
                     },
+                    ...(v2
+                      ? [
+                          {
+                            value: "leads",
+                            label: tr("ads.promo_category_leads", "Leads"),
+                            icon: (
+                              <UserPlus
+                                size={16}
+                                aria-hidden
+                                className="shrink-0 text-amber-300"
+                              />
+                            ),
+                          },
+                        ]
+                      : []),
                   ]}
                 />
               </FormField>
@@ -231,7 +341,7 @@ export function PromoFormView(props: {
             <Button
               type="button"
               loading={Boolean(p.saving)}
-              disabled={!p.titleValue.trim()}
+              disabled={!p.titleValue.trim() || unaddressed}
               onClick={p.onSubmit}
             >
               {p.initial ? "Save promo" : "Create promo"}

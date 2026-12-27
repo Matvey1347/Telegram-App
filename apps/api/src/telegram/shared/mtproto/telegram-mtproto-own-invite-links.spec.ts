@@ -70,6 +70,19 @@ function connect(
 }
 
 describe('invite links of an admin without owner rights', () => {
+  it('records when Telegram read each page of invite counters', async () => {
+    let responseAt = 0;
+    const { collect } = connect((revoked) => {
+      responseAt = Date.now();
+      return Promise.resolve({ invites: [ownLink(`https://t.me/+own-${revoked}`, revoked)], users: [], count: 1 });
+    });
+    const result = await collect();
+    const link = result.links[result.links.length - 1]!;
+    expect(link.requestedReadStartedAt?.getTime()).toBeLessThanOrEqual(responseAt);
+    expect(link.requestedReadFinishedAt?.getTime()).toBeGreaterThanOrEqual(responseAt);
+    expect(link.joinedReadStartedAt?.getTime()).toBeLessThanOrEqual(responseAt);
+    expect(link.joinedReadFinishedAt?.getTime()).toBeGreaterThanOrEqual(responseAt);
+  });
   it('collects own links as a partial result', async () => {
     const { collect, requestedAdmins } = connect((revoked) =>
       Promise.resolve({

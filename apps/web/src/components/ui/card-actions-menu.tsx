@@ -72,6 +72,7 @@ export function CardActionsMenu({
   onEdit,
   editLabel = "Edit",
   onDelete,
+  deleteLabel = "Delete",
 }: {
   label: string;
   children: ReactNode;
@@ -84,6 +85,7 @@ export function CardActionsMenu({
   editLabel?: string;
   /** Shown last, styled as destructive. */
   onDelete?: () => void;
+  deleteLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -180,7 +182,7 @@ export function CardActionsMenu({
               ) : null}
               {children}
               {onDelete ? (
-                <CardMenuAction danger label="Delete" icon={<Trash2 size={16} />} onClick={onDelete} />
+                <CardMenuAction danger label={deleteLabel} icon={<Trash2 size={16} />} onClick={onDelete} />
               ) : null}
             </div>,
             document.body,

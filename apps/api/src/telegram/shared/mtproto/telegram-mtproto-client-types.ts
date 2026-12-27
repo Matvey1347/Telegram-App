@@ -1,11 +1,15 @@
 import { Api } from 'telegram';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
+import type { TelegramMtprotoLocalStandUse } from './telegram-mtproto-local-readonly';
 import { type ResolvedTelegramEntity } from '@api/telegram/shared/imports/telegram-import.helpers';
 import type { TelegramChannelSyncProgressItem } from '@telegram-system/shared';
 
 export type ApiCredentials = { apiId: string; apiHash: string };
 
-export type SessionParams = ApiCredentials & { session?: string };
+export type SessionParams = ApiCredentials & {
+  session?: string;
+  localStandUse?: TelegramMtprotoLocalStandUse;
+};
 
 export type ImportableTelegramEntity = Api.User | Api.Channel | Api.Chat;
 

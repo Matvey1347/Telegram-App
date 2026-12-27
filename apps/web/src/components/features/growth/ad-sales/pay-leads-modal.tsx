@@ -1,4 +1,5 @@
 "use client";
+import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { Button, CustomSelect, DateInput, FormField, Modal, Input, TimeInput } from "@/components/ui/primitives";
@@ -10,9 +11,9 @@ import { adSaleClientLabel } from "./ad-sales-sales-tab";
 import { usePayLeads } from "./use-pay-leads";
 import { PayLeadsWindow } from "./v2/pay-leads-window";
 
-type PayLeadsProps = { channels: { id: string; title: string }[]; onClose: () => void };
+type PayLeadsProps = { channels: { id: string; title: string; photoUrl?: string | null }[]; onClose: () => void };
 
-/** «Оплатили заявки»: one price per lead, a count per unpaid lead deal, one receipt per deal. */
+/** «Оплатили заявки»: the new design pays the deals of one client, the classic one gives one price to any deals. */
 export function PayLeadsModal(props: PayLeadsProps) {
   return useIsV2() ? <PayLeadsWindow {...props} /> : <ClassicPayLeadsModal {...props} />;
 }
@@ -33,7 +34,7 @@ function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
             className="text-sm text-neutral-300"
             data-testid="pay-leads-total"
           >
-            {summary.quantity} × {unitPrice || "0"} = {summary.total} {currency}
+            {summary.quantity} × {unitPrice || "0"} = {moneyLabel(summary.total, currency)}
           </span>
           <Button
             type="button"
@@ -64,14 +65,14 @@ function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
                 placeholder={t("adSale.account")}
                 options={active.map((account) => ({
                   value: account.id,
-                  label: `${accountDisplayName(account)} (${account.currency})`,
+                  label: `${accountDisplayName(account)} (${currencyLabel(account.currency)})`,
                   iconUrl: account.iconPresentation?.type === "image" ? account.iconPresentation.url : undefined,
                   iconEmoji: account.iconPresentation?.type === "unicode" ? account.iconPresentation.value : undefined,
                   iconFallback: account.name,
                 }))}
               />
             </FormField>
-            <FormField label={`${t("adSale.pricePerLead")}${currency ? `, ${currency}` : ""}`} required>
+            <FormField label={`${t("adSale.pricePerLead")}${currency ? `, ${currencyLabel(currency)}` : ""}`} required>
               <CurrencyAmountInput
                 currency={currency}
                 inputMode="decimal"
@@ -118,7 +119,7 @@ function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
             ) : !active.length ? (
               <li>{t("adSale.noAccount")}</li>
             ) : !deals.length ? (
-              <li>{t("adSale.noLeads", { currency })}</li>
+              <li>{t("adSale.noLeads", { currency: currencyLabel(currency) })}</li>
             ) : null}
           </ul>
           <div className="mt-4 grid grid-cols-2 gap-3 [&>*]:min-w-0" data-testid="pay-leads-paid-at">

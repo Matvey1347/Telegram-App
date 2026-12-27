@@ -14,6 +14,7 @@ vi.mock("@/lib/api",()=>({
   telegramPublicationSchedulesApi:{
     list:async()=>[], calendar:async()=>({events:[]}), dashboardCalendar:async()=>({adSlotsByChannel:{},placements:[],carriedTops:[],publications:[
       {id:"p",channelId:"a",kind:"CONTENT",title:"News",at:new Date().toISOString(),status:"PUBLISHED"},
+      {id:"ad",channelId:"a",kind:"AD",title:"Shop",at:new Date().toISOString(),status:"PUBLISHED"},
     ]}),
   },
 }));
@@ -23,14 +24,15 @@ it("defaults to three weeks without publication tabs, filters channels without l
   expect(screen.getByRole("button",{name:"View period"})).toHaveTextContent("3 weeks");
   expect(screen.queryByText("AI posts")).toBeNull();
   expect(screen.queryByText("Posts")).toBeNull();
-  expect(await screen.findByText("Regular posts: 1")).toBeVisible();
+  expect(await screen.findByText("Shop")).toBeVisible();
+  expect(screen.queryByText("News")).toBeNull();
   fireEvent.click(screen.getByRole("button",{name:"Two"}));
-  expect(screen.queryByText("Regular posts: 1")).toBeNull();
+  expect(screen.queryByText("Shop")).toBeNull();
   fireEvent.click(screen.getByRole("button",{name:"View period"}));
   fireEvent.click(screen.getByText("Month"));
   expect(screen.getByRole("button",{name:"Two"})).toHaveAttribute("aria-pressed","true");
   fireEvent.click(screen.getByText("Show all"));
-  expect(await screen.findByText("Regular posts: 1")).toBeVisible();
+  expect(await screen.findByText("Shop")).toBeVisible();
 });
 
 it("hands the exact channel and instant to creation",async()=>{
@@ -67,10 +69,26 @@ it("does not call grey time free on a day whose slots are all occupied",async()=
     const slot=await screen.findByRole("button",{name:/23:59.*Occupied 1/});
     const today=screen.getAllByRole("region").find(day=>day.dataset.current==="true")!;
     expect(slot).toBeDisabled();
-    fireEvent.click(within(today).getByRole("button"));
+    fireEvent.click(within(today).getAllByRole("button")[0]);
     expect(screen.getByRole("button",{name:"23:59 · Occupied"})).toBeDisabled();
     expect(screen.queryByText(/^Grey time is free/)).toBeNull();
   } finally {unmount(); read.mockRestore();}
+});
+
+it("does not call grey time free on a day with only slots under a running ad",async()=>{
+  vi.useFakeTimers({toFake:["Date"],now:new Date("2026-12-24T12:00:00Z")});
+  const {telegramPublicationSchedulesApi: api}=await import("@/lib/api");
+  const read=vi.spyOn(api,"dashboardCalendar").mockResolvedValue({publications:[],carriedTops:[],placements:[
+    {id:"ad",channelId:"a",adSaleId:"s",title:"Shop",paid:true,hasPost:true,scheduledAt:"2026-12-24T17:30:00.000Z",publishedAt:null,topMinutes:120,feedHours:24,
+      permanent:false,plannedDeleteAt:null,deletedAt:null,actualTopMinutes:null,projectedTopMinutes:null,violation:null,reason:null}],adSlotsByChannel:{a:[
+    {slotId:"s",title:"Evening",time:"18:00",scheduledAt:"2026-12-24T18:00:00.000Z",kind:"AD",timezone:"UTC",state:"AVAILABLE"}]}});
+  const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
+  try {
+    await screen.findByRole("button",{name:/18:00.*On top 1/});
+    fireEvent.click(within(screen.getByRole("region",{name:"24 December"})).getAllByRole("button")[0]);
+    expect(screen.getByRole("button",{name:"18:00 top"})).toBeEnabled();
+    expect(screen.queryByText(/^Grey time is free/)).toBeNull();
+  } finally {unmount(); read.mockRestore(); vi.useRealTimers();}
 });
 
 it("hands the day of \"Add on\" to creation, with the channel and time still to choose",async()=>{
@@ -170,12 +188,13 @@ it("loads only the main plan initially, lets the user switch plans and exposes t
   const {telegramPublicationSchedulesApi: api}=await import("@/lib/api");
   const now=new Date().toISOString();
   const plans=["Other","Main"].map((name,i)=>({id:name,name,slots:[],isDefault:!!i,assignedChannelsCount:1,
-    assignedChannelIds:[i?"a":"b"],timezone:"UTC",createdAt:now,updatedAt:now,iconId:null,iconPresentation:null}));
+    assignedChannelIds:[i?"a":"b"],timezone:"UTC",createdAt:now,updatedAt:now,iconId:null,iconPresentation:i?{type:"unicode" as const,value:"🌿"}:null}));
   const list=vi.spyOn(api,"list").mockResolvedValue(plans);
   const read=vi.spyOn(api,"calendar");
   const {unmount}=render(<QueryClientProvider client={new QueryClient()}><CalendarScreen/></QueryClientProvider>);
   try {
     expect(await screen.findByText("Main")).toBeVisible();
+    expect(screen.getByRole("button",{name:"Publication plan"})).toHaveTextContent("🌿");
     expect(read.mock.calls.map(([id])=>id)).toEqual(["Main"]);
     fireEvent.click(screen.getByRole("button",{name:"Publication plan"}));
     fireEvent.click(screen.getByText("Other"));

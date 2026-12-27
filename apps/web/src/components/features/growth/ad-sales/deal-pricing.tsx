@@ -1,8 +1,11 @@
+import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { FormField, Input } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SegmentedControl as Chips } from "@/components/ui/v2/primitives";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { DealPricing } from "@/lib/features/growth/telegram-ad-sales-api";
 import { payLeadsSummary } from "./pay-leads-model";
@@ -73,7 +76,9 @@ export function useDealPricing(sale: TelegramAdSale, draft: Draft) {
   const pricing: DealPricing | undefined = !changed || invalid ? undefined : leads
     ? { dealKind: "LEADS", unitPrice: price, count: summary.quantity, expectedAmount }
     : { dealKind: "PLACEMENT", expectedAmount };
-  const received = (sale.payments ?? []).filter(p => p.status !== "VOIDED")
+  const payments = (sale.payments ?? []).filter(p => p.status !== "VOIDED");
+  // Money in another currency cannot be compared with the price, so the balance is not shown.
+  const received = payments.some(p => p.currency !== sale.settlementCurrency) ? 0 : payments
     .reduce((sum, p) => sum + Math.round(Number(p.amount) * 100), 0) / 100;
   return {
     pricing, leads,
@@ -89,8 +94,9 @@ type FieldProps = { draft: Draft; onChange: (draft: Draft) => void; disabled: bo
 /** Compact «Placement / Leads» switch for the very top of the deal modal. */
 export function DealKindSwitch({ draft, onChange, disabled }: FieldProps) {
   const i18n = useOptionalI18n();
+  const Control = useIsV2() ? Chips : SegmentedControl;
   return (
-    <SegmentedControl
+    <Control
       ariaLabel={i18n?.t("adSale.dealKind") ?? "Deal type"}
       value={draft.kind}
       disabled={disabled}
@@ -116,7 +122,7 @@ export function DealLeadFields({ draft, onChange, disabled, total, currency, rec
   return (
     <div className="min-w-0 space-y-1 xl:col-span-2">
       <div className="grid min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0">
-        <FormField label={`${price}${currency ? `, ${currency}` : ""}`}>
+        <FormField label={`${price}${currency ? `, ${currencyLabel(currency)}` : ""}`}>
           <CurrencyAmountInput currency={currency} aria-label={price} inputMode="decimal" value={draft.price} disabled={disabled}
             onChange={(event) => onChange({ ...draft, price: event.target.value })} />
         </FormField>
@@ -126,13 +132,13 @@ export function DealLeadFields({ draft, onChange, disabled, total, currency, rec
         </FormField>
       </div>
       <output className="block break-words text-right text-sm font-semibold tabular-nums text-neutral-100">
-        {total ? `${total} ${currency}` : "—"}
+        {total ? moneyLabel(total, currency) : "—"}
       </output>
       {received > 0 && total && Number(total) !== received && (
         <p data-testid="lead-balance" className="break-words text-right text-sm text-amber-300">
           {Number(total) > received
-            ? (i18n?.t("adSale.unpaidBalance", { received: `${received.toFixed(2)} ${currency}`, outstanding: `${(Number(total) - received).toFixed(2)} ${currency}` })
-              ?? `Received ${received.toFixed(2)} ${currency}, not paid ${(Number(total) - received).toFixed(2)} ${currency}`)
+            ? (i18n?.t("adSale.unpaidBalance", { received: moneyLabel(received, currency), outstanding: moneyLabel(Number(total) - received, currency) })
+              ?? `Received ${moneyLabel(received, currency)}, not paid ${moneyLabel(Number(total) - received, currency)}`)
             : (i18n?.t("adSale.belowReceived") ?? "Less than already received: edit the payment first.")}
         </p>
       )}

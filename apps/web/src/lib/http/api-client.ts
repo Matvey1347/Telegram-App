@@ -4,6 +4,7 @@ import { publicWebEnvironment } from "@/config/public-env";
 import {
   markSession,
   isAuthPath,
+  leaveForLogin,
   getAuthRedirectPath,
   rememberAuthReturnTo,
 } from "../features/identity/auth";
@@ -67,6 +68,7 @@ export type StructuredApiErrorPayload = Partial<StructuredApiError> & {
 };
 
 export type ApiMutationEventDetail = {
+  method?: string;
   id: string;
   phase: "start" | "success" | "error";
   title?: string;
@@ -92,12 +94,6 @@ function isMutationMethod(method?: string) {
   return ["post", "put", "patch", "delete"].includes(
     String(method || "").toLowerCase(),
   );
-}
-
-function successMessage(method?: string) {
-  if (String(method).toLowerCase() === "delete") return "Deleted successfully.";
-  if (String(method).toLowerCase() === "post") return "Created successfully.";
-  return "Saved successfully.";
 }
 
 function extractStructuredApiError(
@@ -293,8 +289,10 @@ api.interceptors.response.use(
         id: requestId,
         phase: "success",
         title: feedback?.title,
-        message:
-          feedback?.successMessage || successMessage(response.config.method),
+        // No default English text here: the toast picks the interface-language
+        // notice from the HTTP method when no explicit message was given.
+        message: feedback?.successMessage,
+        method: response.config.method,
         icon: feedback?.icon,
         mode: feedback?.mode || "automatic",
       });
@@ -327,12 +325,13 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       typeof window !== "undefined"
     ) {
-      markSession("signed-out");
-      clearPersistedQueryCache();
-      if (!isAuthPath(window.location.pathname)) {
+      if (isAuthPath(window.location.pathname)) {
+        markSession("signed-out");
+      } else {
         rememberAuthReturnTo();
-        window.location.href = getAuthRedirectPath();
+        leaveForLogin(getAuthRedirectPath());
       }
+      clearPersistedQueryCache();
     }
     if (isStaleWorkspaceDenied(error)) {
       // The stored workspace is no longer accessible to this user (membership
@@ -352,10 +351,10 @@ function isStaleWorkspaceDenied(error: unknown): error is AxiosError & {
 } {
   if (typeof window === "undefined" || !axios.isAxiosError(error)) return false;
   const config = error.config as
-    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean; selectedWorkspace?: boolean })
+    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean; selectedWorkspace?: boolean; retryWorkspace?: boolean })
     | undefined;
   // A request made for one workspace must not be answered from another one.
-  if (!config?.selectedWorkspace || config.__workspaceRetried) return false;
+  if (!config?.selectedWorkspace || config.__workspaceRetried || config.retryWorkspace === false) return false;
   if (error.response?.status !== 403) return false;
   const message = (error.response.data as { message?: unknown } | undefined)?.message;
   if (typeof message !== "string" || !message.includes("Access denied for this workspace")) {

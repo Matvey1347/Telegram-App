@@ -29,7 +29,7 @@ type Input = Pick<
     ReturnType<typeof useTelegramWorkspaceView>,
     "workspaceView" | "postView" | "queryClient" | "customEmojiPacksOpen"
   > &
-  Pick<ReturnType<typeof useTelegramPostEditorState>, "editing"> &
+  Pick<ReturnType<typeof useTelegramPostEditorState>, "editing" | "text" | "buttonRows"> &
   Pick<
     ReturnType<typeof useTelegramCalendarState>,
     "calendarMonth" | "showAdSalesOverlay"
@@ -45,6 +45,8 @@ export function useTelegramPostWorkspaceQueries(input: Input) {
     queryClient,
     customEmojiPacksOpen,
     editing,
+    text,
+    buttonRows,
     calendarMonth,
     showAdSalesOverlay,
   } = input;
@@ -93,7 +95,11 @@ export function useTelegramPostWorkspaceQueries(input: Input) {
   const customEmojiPacks = useQuery({
     queryKey: workspaceKeys.telegramCustomEmojiPacks(),
     queryFn: () => telegramChannelsApi.customEmojiPacks(),
-    enabled: customEmojiPacksOpen,
+    enabled:
+      customEmojiPacksOpen ||
+      (workspaceView === "posts" && postView === "editor" &&
+        (text.includes("tg://emoji") ||
+          buttonRows.some((row) => row.some((button) => Boolean(button.iconCustomEmojiId))))),
   });
 
   const refreshCustomEmojiPacks = useCallback(async () => {

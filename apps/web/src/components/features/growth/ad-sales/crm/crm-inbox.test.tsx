@@ -156,7 +156,7 @@ describe("CrmInbox", () => {
     vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([]);
     vi.spyOn(telegramCrmApi, "listMessages").mockResolvedValue({ items: [], hasMore: false, nextCursor: null });
     vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 5,
-      statuses: { UNCLASSIFIED: 2, INTERESTED: 1, CLOSED: 0, HUMAN_REVIEW: 1, NO_REPLY: 1, SCHEDULED: 0, VIP: 0, VP: 0 },
+      statuses: { UNCLASSIFIED: 2, INTERESTED: 1, CLOSED: 0, HUMAN_REVIEW: 1, NO_REPLY: 1, SCHEDULED: 0, VIP: 0, VP: 0, LEADS: 0 },
       tags: [{ id: "tag-one", name: "внеш", color: null, count: 2 }] });
     vi.mocked(getCrmChatNotifications).mockResolvedValue({ muteUntil: null });
     vi.mocked(listCrmInboxFolders).mockResolvedValue({ items: [], totalUnread: 0 });
@@ -197,7 +197,7 @@ describe("CrmInbox", () => {
 
   it("shows the same unread conversation count in navigation and the inbox filter", async () => {
     vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 3, unread: 2,
-      statuses: { UNCLASSIFIED: 3, INTERESTED: 0, CLOSED: 0, HUMAN_REVIEW: 0, NO_REPLY: 0, SCHEDULED: 0, VIP: 0, VP: 0 }, tags: [] });
+      statuses: { UNCLASSIFIED: 3, INTERESTED: 0, CLOSED: 0, HUMAN_REVIEW: 0, NO_REPLY: 0, SCHEDULED: 0, VIP: 0, VP: 0, LEADS: 0 }, tags: [] });
     vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [listed("a", "First unread"), listed("b", "Second unread")], nextCursor: null, hasMore: false });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}>
@@ -257,12 +257,13 @@ describe("CrmInbox", () => {
     expect(button).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("puts VIP and VP immediately before unclassified conversations", async () => {
+  it("does not offer retired VIP and keeps VP before unclassified conversations", async () => {
     renderInbox(null, null);
     await screen.findByRole("button", { name: "Без статуса 2" });
     const toolbar = screen.getByRole("group", { name: "Статусы клиентов" });
-    expect(within(toolbar).getAllByRole("button").slice(1, 4).map((button) => button.getAttribute("aria-label")))
-      .toEqual(["VIP 0", "ВП 0", "Без статуса 2"]);
+    expect(within(toolbar).getAllByRole("button").slice(1, 3).map((button) => button.getAttribute("aria-label")))
+      .toEqual(["ВП 0", "Без статуса 2"]);
+    expect(within(toolbar).queryByRole("button", { name: /VIP/ })).not.toBeInTheDocument();
   });
 
   it("keeps editing tabs open during successive tag and status writes", async () => {
@@ -272,7 +273,7 @@ describe("CrmInbox", () => {
     vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [{ ...listed("bot-actions", "Bot actions"), contact: null,
       peer: { ...conversation.peer, firstName: "Bot actions" } }], nextCursor: null, hasMore: false });
     const status = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockResolvedValue({
-      conversationId: "bot-actions", contactId: null, manualStatus: "VIP", attentionStatus: "VIP",
+      conversationId: "bot-actions", contactId: null, manualStatus: "VP", attentionStatus: "VP",
       canEdit: true, conversationState: "ACTIVE", nextFollowUp: null, nextContactAt: null,
       commercialOutreachAllowed: false, outreachBlockedReason: "UNLINKED",
     });
@@ -287,8 +288,8 @@ describe("CrmInbox", () => {
     expect(setCrmConversationTags).toHaveBeenLastCalledWith("bot-actions", []);
     await userEvent.click(screen.getByRole("menuitem", { name: "Move to status" }));
     const menu = screen.getByRole("menu", { name: "Move to status" });
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "VIP" }));
-    await waitFor(() => expect(status).toHaveBeenCalledWith("bot-actions", { manualStatus: "VIP" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Mutual promotion" }));
+    await waitFor(() => expect(status).toHaveBeenCalledWith("bot-actions", { manualStatus: "VP" }));
     expect(menu).toBeVisible();
     expect(screen.queryByRole("menu", { name: "Назначить теги" })).not.toBeInTheDocument();
   });
@@ -359,6 +360,14 @@ describe("CrmInbox", () => {
       await userEvent.keyboard("{Escape}");
       expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
       expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    });
+
+    it("offers no bulk status, tag or archive in the classic design", async () => {
+      two();
+      renderInbox(null, null);
+      await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      await userEvent.click(screen.getAllByRole("checkbox")[0]);
+      for (const name of ["Status", "Tag", "Archive"]) expect(screen.queryByRole("button", { name })).toBeNull();
     });
 
     it("enters on a touch long press with that chat checked and a haptic tick", async () => {
@@ -659,8 +668,9 @@ describe("CrmInbox", () => {
     const view = renderInbox();
     await screen.findByText("Exact thread conversation-exact");
     expect(telegramCrmApi.getChatContext).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Показать данные клиента" })).not.toBeInTheDocument();
     await userEvent.click(
-      screen.getByRole("button", { name: "Показать данные клиента" }),
+      screen.getByRole("button", { name: "Открыть профиль" }),
     );
     expect(window.history.pushState).toHaveBeenCalledWith(
       null, "", "/ad-sales/inbox?conversationId=conversation-exact&details=1",
@@ -673,7 +683,7 @@ describe("CrmInbox", () => {
       expect.any(AbortSignal),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Скрыть данные клиента" }),
+      screen.getByRole("button", { name: "Закрыть профиль" }),
     );
     expect(window.history.back).toHaveBeenCalledOnce();
     await waitFor(() =>
@@ -684,7 +694,7 @@ describe("CrmInbox", () => {
 
 describe("CrmInbox tab switching", () => {
   it("shows skeletons while a status tab loads and replaces them with its conversations", async () => {
-    vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 5, statuses: { UNCLASSIFIED: 2, INTERESTED: 1, CLOSED: 0, HUMAN_REVIEW: 1, NO_REPLY: 1, SCHEDULED: 0, VIP: 0, VP: 0 }, tags: [] });
+    vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 5, statuses: { UNCLASSIFIED: 2, INTERESTED: 1, CLOSED: 0, HUMAN_REVIEW: 1, NO_REPLY: 1, SCHEDULED: 0, VIP: 0, VP: 0, LEADS: 0 }, tags: [] });
     vi.mocked(listCrmInboxFolders).mockResolvedValue({ items: [], totalUnread: 0 });
     vi.mocked(listCrmInboxConversations).mockImplementation(async (params) => params.filter === "UNREAD"
       ? new Promise(() => {}) : { items: [], nextCursor: null, hasMore: false });

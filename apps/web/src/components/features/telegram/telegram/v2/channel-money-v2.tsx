@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TooltipBubble } from "@/components/ui/primitives";
-import { type ChannelFigures, type Payback } from "./channel-figures";
+import type { ChannelFigures } from "./channel-figures";
 import { Meter } from "./channel-parts";
 import styles from "./channels-v2.module.css";
 import type { ChannelText } from "./use-channel-text";
@@ -32,12 +32,13 @@ function Spend({ figures, text }: { figures: MoneyFigures; text: ChannelText }) 
       <button type="button" aria-expanded={open} onBlur={() => setOpen(false)}
         onPointerDown={(event) => { mouse.current = event.pointerType === "mouse"; }}
         onClick={() => { setOpen(mouse.current || !open); mouse.current = false; }}>
-        <span>{say("channelsV2.spent")}</span>
+        <span className="sr-only">{say("channelsV2.spent")} </span>
         <b data-tone="bad">{money(payback.spent, currency, true)}</b>
       </button>
       {open ? (
         <TooltipBubble side="bottom" align="left">
           <span className={styles.breakdown}>
+            <span><span>{say("channelsV2.spent")}</span><b>{money(payback.spent, currency, true)}</b></span>
             {parts.map(([label, value]) => (value > 0 ? <span key={label}><span>{say(label)}</span><b>{money(value, currency, true)}</b></span> : null))}
           </span>
         </TooltipBubble>
@@ -46,35 +47,36 @@ function Spend({ figures, text }: { figures: MoneyFigures; text: ChannelText }) 
   );
 }
 
-function adsLeftSay({ state, percent, adsLeft }: Payback, { say, num, plural }: ChannelText) {
-  if (state === "percent" && percent >= 100) return say("channelsV2.paidBackAlready");
-  if (!adsLeft) return "—";
-  return `${num(adsLeft)} ${say(plural(adsLeft, ["channelsV2.adOne", "channelsV2.adFew", "channelsV2.adMany"], ["channelsV2.adOne", "channelsV2.adMany"]) as "channelsV2.adOne")}`;
-}
-
-/** The money of a channel or a network: what was spent, then payback, earned and the ads left as three tiles. */
+/** The money of a channel or a network: spent in red and earned in green on one line, the payback across the card, the ads left under it. */
 export function ChannelMoneyV2({ figures, text }: { figures: MoneyFigures; text: ChannelText }) {
-  const { say, money, num } = text;
+  const { say, money, num, plural } = text;
   const { payback, currency } = figures;
+  const { adsLeft } = payback;
   const known = payback.state === "percent";
   return (
     <span className={styles.money}>
-      {payback.spent > 0 ? <Spend figures={figures} text={text} /> : null}
-      <span className={styles.tiles}>
-        <span>
-          <small>{say("channelsV2.payback")}</small>
-          <b>{known ? `${num(payback.percent)}%` : say(payback.state === "none" ? "channelsV2.tileNone" : "channelsV2.noData")}</b>
-          <Meter payback={payback} label={say("channelsV2.payback")} />
+      {payback.spent > 0 || payback.earned != null ? (
+        <span className={styles.sums}>
+          {payback.spent > 0 ? <Spend figures={figures} text={text} /> : null}
+          {payback.earned == null ? null : (
+            <span className={styles.earned} title={say("channelsV2.earned")}>
+              <span className="sr-only">{say("channelsV2.earned")} </span>
+              <b data-tone="good">{money(payback.earned, currency, true)}</b>
+            </span>
+          )}
         </span>
-        <span>
-          <small>{say("channelsV2.earned")}</small>
-          <b data-tone="good">{payback.earned == null ? say("channelsV2.noData") : money(payback.earned, currency, true)}</b>
-        </span>
-        <span>
-          <small>{say("channelsV2.toBreakEven")}</small>
-          <b>{adsLeftSay(payback, text)}</b>
-        </span>
+      ) : null}
+      <span className={styles.payLine}>
+        <small>{say("channelsV2.payback")}</small>
+        <b>{known ? `${num(payback.percent)}%` : say(payback.state === "none" ? "channelsV2.nothingInvested" : "channelsV2.noData")}</b>
       </span>
+      {known ? <Meter payback={payback} label={say("channelsV2.payback")} /> : null}
+      {known && adsLeft ? (
+        <span className={styles.payLine}>
+          <small>{say("channelsV2.toBreakEven")}</small>
+          <b>{num(adsLeft)} {say(plural(adsLeft, ["channelsV2.adOne", "channelsV2.adFew", "channelsV2.adMany"], ["channelsV2.adOne", "channelsV2.adMany"]) as "channelsV2.adOne")}</b>
+        </span>
+      ) : null}
     </span>
   );
 }

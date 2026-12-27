@@ -16,15 +16,15 @@ describe("channel break-even", () => {
 
     const news = within(screen.getByRole("row", { name: /News/ }));
     expect(news.getByText("1,000 → 992")).toBeInTheDocument();
-    expect(news.getByText("15.00 $")).toBeInTheDocument();
-    expect(within(screen.getByRole("row", { name: /Music/ })).getByText("0.00 $")).toBeInTheDocument();
-    expect(screen.getByText("11.00 $")).toBeInTheDocument();
-    expect(screen.getByText("4.00 $")).toBeInTheDocument();
+    expect(news.getByText("15 $")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /Music/ })).getByText("0 $")).toBeInTheDocument();
+    expect(screen.getByText("11 $")).toBeInTheDocument();
+    expect(screen.getByText("4 $")).toBeInTheDocument();
 
     rerender(<DashboardChannelBreakEven />);
     rerender(<DashboardChannelBreakEven channels={[{ ...channels[0], adRevenue: 100 }]} currency="USD" />);
     expect(screen.getByRole("textbox")).toHaveValue("2,5");
-    expect(screen.getByText("0.00 $")).toBeInTheDocument();
+    expect(screen.getByText("0 $")).toBeInTheDocument();
   });
 
   it("shows missing data separately from zero and rejects a negative price", () => {
@@ -35,10 +35,10 @@ describe("channel break-even", () => {
     const price = screen.getByRole("textbox");
     fireEvent.change(price, { target: { value: "3" } });
     expect(screen.getByText("Cost for channels with data")).toBeInTheDocument();
-    expect(screen.getByText("Additional ad revenue needed for measured channels").nextElementSibling).toHaveTextContent("10.00 $");
+    expect(screen.getByText("Additional ad revenue needed for measured channels").nextElementSibling).toHaveTextContent("10 $");
     fireEvent.change(price, { target: { value: "-1" } });
     expect(price).toHaveAttribute("aria-invalid", "true");
-    expect(screen.queryByText("18.00 $")).not.toBeInTheDocument();
+    expect(screen.queryByText("18 $")).not.toBeInTheDocument();
   });
 
   it("loads a saved workspace price, estimates cost with partial VP data, and saves a new price on blur", async () => {
@@ -60,9 +60,9 @@ describe("channel break-even", () => {
     const row = screen.getByRole("row", { name: /News/ });
     expect(price).toHaveValue("5");
     expect(row.querySelector("img")).toHaveAttribute("src", "/news.webp");
-    expect(within(row).getByText("40.00 $")).toBeInTheDocument();
+    expect(within(row).getByText("40 $")).toBeInTheDocument();
     fireEvent.change(price, { target: { value: "7" } });
-    expect(within(row).getByText("56.00 $")).toBeInTheDocument();
+    expect(within(row).getByText("56 $")).toBeInTheDocument();
     expect(save).not.toHaveBeenCalled();
     fireEvent.blur(price);
     await waitFor(() => expect(save).toHaveBeenCalledWith({ amount: 7, currency: "USD" }));
@@ -79,8 +79,8 @@ describe("channel break-even", () => {
     const table = within(screen.getByRole("table"));
     const names = () => table.getAllByRole("rowheader").map((cell) => cell.textContent);
     expect(names()).toEqual([expect.stringContaining("Archive"), expect.stringContaining("News"), expect.stringContaining("Music")]);
-    expect(within(table.getByRole("row", { name: /News/ })).getByText("-7.00 $")).toBeInTheDocument();
-    expect(within(table.getByRole("row", { name: /Music/ })).getByText("+3.00 $")).toBeInTheDocument();
+    expect(within(table.getByRole("row", { name: /News/ })).getByText("-7 $")).toBeInTheDocument();
+    expect(within(table.getByRole("row", { name: /Music/ })).getByText("+3 $")).toBeInTheDocument();
 
     const delta = table.getByRole("button", { name: "Delta" });
     fireEvent.click(delta);

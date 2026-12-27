@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { TelegramDashboardCalendar } from "@telegram-system/shared";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
@@ -33,17 +33,26 @@ async function readCalendar(ids: string[], range: { from: string; to: string }):
   };
 }
 
-/** Pass ISO instants for [from, to), including the offsets of both local midnights. */
-export function useDashboardCalendar(
-  workspaceId: string,
-  channelIds: string[],
-  range: { from: string; to: string },
-) {
+type CalendarRange = { from: string; to: string };
+
+const calendarQuery = (workspaceId: string, channelIds: string[], range: CalendarRange) => {
   const ids = [...new Set(channelIds)];
-  return useQuery({
+  return queryOptions({
     queryKey: telegramPublicationScheduleKeys.dashboard(workspaceId, ids, range),
     queryFn: () => readCalendar(ids, range),
     enabled: Boolean(workspaceId && ids.length),
     placeholderData: () => undefined,
   });
+};
+
+/** Pass ISO instants for [from, to), including the offsets of both local midnights. */
+export function useDashboardCalendar(workspaceId: string, channelIds: string[], range: CalendarRange) {
+  return useQuery(calendarQuery(workspaceId, channelIds, range));
+}
+
+const loaded = (results: UseQueryResult<TelegramDashboardCalendar>[]) => results.map((result) => result.data);
+
+/** Several periods of the same channels, for dates further apart than one read allows: one entry per period, empty until it is loaded. */
+export function useDashboardCalendars(workspaceId: string, channelIds: string[], ranges: CalendarRange[]) {
+  return useQueries({ queries: ranges.map((range) => calendarQuery(workspaceId, channelIds, range)), combine: loaded });
 }

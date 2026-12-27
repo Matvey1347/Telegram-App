@@ -28,6 +28,7 @@ import {
 import type { useChannelAnalyticsMutations } from "../use-channel-analytics-mutations";
 import type { useChannelAnalyticsQueries } from "../use-channel-analytics-queries";
 import type { useChannelAnalyticsReport } from "../use-channel-analytics-report";
+import { channelName } from "@/lib/channel-name";
 
 const TABS = [
   { id: "overview", label: "Overview", opens: [] },
@@ -56,7 +57,7 @@ export function ChannelAnalyticsV2({
 } & ReturnType<typeof useChannelAnalyticsMutations>) {
   const [tab, setTab] = useState<Tab["id"]>("overview");
   const { activeChannel, computed, latestSnapshot, isInitialPageLoading, statCards } = report;
-  const title = (!isInitialPageLoading && activeChannel?.title) || "Channel analytics";
+  const title = (!isInitialPageLoading && channelName(activeChannel?.title)) || "Channel analytics";
 
   // A section fetches its data only once opened, so a tab opens the sections it shows.
   const select = (next: Tab) => {

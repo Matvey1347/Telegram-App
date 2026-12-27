@@ -48,6 +48,34 @@ describe('isSystemDescription', () => {
     expect(isSystemDescription(item)).toBe(true);
   });
 
+  // The server marks what it wrote, so a later rename of the member keeps the row recognized.
+  it.each([
+    [
+      'an investment written before a rename',
+      row('Investment from Anna', {
+        investment: { notes: null, descriptionGenerated: true },
+      }),
+    ],
+    [
+      'a reinvestment written before a rename',
+      row('Reinvestment withdrawn by Anna', {
+        investment: { notes: null, descriptionGenerated: true },
+      }),
+    ],
+  ])('recognizes %s after the member is renamed', (_, item) => {
+    expect(isSystemDescription(item)).toBe(true);
+  });
+
+  it('leaves a typed text of a marked investment as written once a note is kept', () => {
+    expect(
+      isSystemDescription(
+        row('Investment from Anna', {
+          investment: { notes: 'Investment from Anna', descriptionGenerated: true },
+        }),
+      ),
+    ).toBe(false);
+  });
+
   // A manual contribution copies its description to the investment, and its date has no time.
   it.each([
     [

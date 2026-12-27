@@ -6,7 +6,9 @@ import {
 } from "@testing-library/react";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { telegramChannelsApi } from "@/lib/api";
 import { describe, expect, it, vi } from "vitest";
 import {
   EditableTelegramPreviewText,
@@ -297,6 +299,7 @@ describe("TelegramPostPreview", () => {
         channelTitle="Channel"
         text="![‼️](tg://emoji?id=5440660757194744323)`В останній раз`"
         imageUrls={[]}
+        customEmojiPacks={[]}
       />,
     );
 
@@ -385,35 +388,45 @@ describe("TelegramPostPreview", () => {
   });
 
   it("marks static Premium emoji for inline, text-sized rendering", () => {
+    // The page stops passing the packs while they are read again.
+    vi.spyOn(telegramChannelsApi, "customEmojiPacks").mockReturnValue(
+      new Promise(() => {}),
+    );
+    const client = new QueryClient();
+    const withQueries = (node: ReactNode) => (
+      <QueryClientProvider client={client}>{node}</QueryClientProvider>
+    );
     const { container, rerender } = render(
-      <TelegramPostPreview
-        channelTitle="Channel"
-        text="![spark](tg://emoji?id=123)"
-        imageUrls={[]}
-        onTextChange={() => {}}
-        customEmojiPacks={[
-          {
-            id: "pack_1",
-            shortName: "team",
-            title: "Team",
-            telegramLink: "https://t.me/addemoji/team",
-            emojis: [
-              {
-                id: "emoji_1",
-                documentId: "123",
-                alt: "spark",
-                kind: "STATIC",
-                mimeType: "image/webp",
-                isFree: true,
-                needsRepainting: false,
-                position: 0,
-                assetUrl: "https://cdn.test/spark.webp",
-                renderAssetUrl: null,
-              },
-            ],
-          },
-        ]}
-      />,
+      withQueries(
+        <TelegramPostPreview
+          channelTitle="Channel"
+          text="![spark](tg://emoji?id=123)"
+          imageUrls={[]}
+          onTextChange={() => {}}
+          customEmojiPacks={[
+            {
+              id: "pack_1",
+              shortName: "team",
+              title: "Team",
+              telegramLink: "https://t.me/addemoji/team",
+              emojis: [
+                {
+                  id: "emoji_1",
+                  documentId: "123",
+                  alt: "spark",
+                  kind: "STATIC",
+                  mimeType: "image/webp",
+                  isFree: true,
+                  needsRepainting: false,
+                  position: 0,
+                  assetUrl: "https://cdn.test/spark.webp",
+                  renderAssetUrl: null,
+                },
+              ],
+            },
+          ]}
+        />,
+      ),
     );
 
     expect(container.querySelector(".tg-custom-emoji > img")).toHaveAttribute(
@@ -422,12 +435,14 @@ describe("TelegramPostPreview", () => {
     );
 
     rerender(
-      <TelegramPostPreview
-        channelTitle="Channel"
-        text="![spark](tg://emoji?id=123) updated"
-        imageUrls={[]}
-        onTextChange={() => {}}
-      />,
+      withQueries(
+        <TelegramPostPreview
+          channelTitle="Channel"
+          text="![spark](tg://emoji?id=123) updated"
+          imageUrls={[]}
+          onTextChange={() => {}}
+        />,
+      ),
     );
 
     expect(container.querySelector(".tg-custom-emoji > img")).toHaveAttribute(

@@ -42,14 +42,14 @@ describe("existing deal pricing", () => {
     const submit = screen.getByRole("button", { name: "Save changes" });
     fireEvent.click(submit);
     expect(save).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Цена за заявку").nextElementSibling).toHaveTextContent("UAH");
+    expect(screen.getByLabelText("Цена за заявку").nextElementSibling).toHaveTextContent("грн");
     fireEvent.change(screen.getByLabelText("Цена за заявку"), { target: { value: "12,50" } });
     fireEvent.change(screen.getByLabelText("Количество заявок"), { target: { value: "6" } });
-    expect(screen.getByText("75.00 UAH")).toBeTruthy();
-    // 100 UAH already received, the deal becomes 75: the payment is never rewritten.
+    expect(screen.getByRole("status")).toHaveTextContent("75грн");
+    // 100грн already received, the deal becomes 75: the payment is never rewritten.
     expect(screen.getByTestId("lead-balance")).toHaveTextContent("меньше уже полученного");
     fireEvent.change(screen.getByLabelText("Количество заявок"), { target: { value: "10" } });
-    expect(screen.getByTestId("lead-balance")).toHaveTextContent("Получено 100.00 UAH, не оплачено 25.00 UAH");
+    expect(screen.getByTestId("lead-balance")).toHaveTextContent("Получено 100грн, не оплачено 25грн");
     fireEvent.change(screen.getByLabelText("Количество заявок"), { target: { value: "6" } });
     fireEvent.click(submit);
     await waitFor(() => expect(close).toHaveBeenCalledWith(null));

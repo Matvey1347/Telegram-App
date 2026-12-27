@@ -103,6 +103,13 @@ describe("MasonryGrid", () => {
     expect(tallItem).not.toHaveClass("md:col-start-1", "xl:col-start-1");
     expect(shortItem).not.toHaveClass("md:col-start-2", "xl:col-start-2");
   });
+
+  it("measures a card that came in the place of another one", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 90 } as DOMRect);
+    const { rerender } = render(<MasonryGrid><article key="a">First</article></MasonryGrid>);
+    rerender(<MasonryGrid><article key="b">Second</article></MasonryGrid>);
+    expect(screen.getByText("Second").parentElement?.parentElement).toHaveStyle({ gridRowEnd: "span 90" });
+  });
 });
 
 describe("Modal", () => {
@@ -702,6 +709,19 @@ describe("CurrencySelect", () => {
     expect(screen.getByRole("button", { name: /🇬🇭.*GHS.*GH₵/u })).toBeTruthy();
     expect(screen.getByRole("button", { name: /🇬🇮.*GIP.*£/u })).toBeTruthy();
     expect(screen.getByRole("button", { name: /🇬🇲.*GMD.*D/u })).toBeTruthy();
+  });
+
+  it.each([
+    ["грн", "UAH"], ["гривна", "UAH"], ["гривня", "UAH"], ["Украинская", "UAH"], ["українська", "UAH"], ["UAH", "UAH"], ["₴", "UAH"],
+    ["долл", "USD"], ["доллар", "USD"], ["$", "USD"], ["евро", "EUR"], ["євро", "EUR"], ["€", "EUR"],
+    ["злотый", "PLN"], ["злотий", "PLN"], ["zł", "PLN"], ["руб", "RUB"], ["рубль", "RUB"], ["тенге", "KZT"],
+  ])("finds a currency by the word people use, the usual one first: %s", async (word, code) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<CurrencySelect value="" currencies={Intl.supportedValuesOf("currency")} onChange={onChange} ariaLabel="Currency" />);
+    await user.click(screen.getByRole("button", { name: "Currency" }));
+    await user.type(screen.getByRole("textbox"), `${word}{Enter}`);
+    expect(onChange).toHaveBeenCalledWith(code);
   });
 });
 

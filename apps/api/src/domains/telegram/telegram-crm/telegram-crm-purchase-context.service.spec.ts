@@ -275,6 +275,20 @@ describe('CRM compact purchase context', () => {
     expect(result.items[0].placements[0].productName).toBeNull();
   });
 
+  it('shows the hours a purchase was sold with after the format was renamed', async () => {
+    const row = sale('sale-c');
+    Object.assign(row.placements[0], {
+      product: { name: '1/48', workspaceId: 'workspace-a' },
+      topDurationMinutesSnapshot: 120,
+      feedDurationHoursSnapshot: 48,
+    });
+    const { service } = setup([row]);
+    const result = await service.list('user-a', 'contact-a', {});
+    expect(
+      result.items[0].placements.map((item) => item.productName),
+    ).toEqual(['2/48', 'Recorded product']);
+  });
+
   it('does not present absent placement records as known history', async () => {
     const row = sale('sale-c');
     row.placements = [];

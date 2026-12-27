@@ -19,7 +19,6 @@ import { TelegramChannelScopeSelector } from "./telegram-channel-scope-selector"
 import type { readTelegramChannelMessageTemplateLayout } from "./telegram-channel-message-template-format";
 import type { TelegramChannelMessageTemplatePriceMode } from "./telegram-channel-message-template-format";
 import type { TelegramChannelMessageTemplateEditorSection } from "./telegram-channel-message-template-editor-tabs";
-import { TelegramChannelMessageTemplateLayoutOptions } from "./telegram-channel-message-template-layout-options";
 import { TelegramChannelMessageTemplatePriceOptions } from "./telegram-channel-message-template-price-options";
 import { TelegramChannelMessageTemplateOrder } from "./telegram-channel-message-template-order";
 import { TelegramTextEditor } from "./telegram-text-editor";
@@ -28,17 +27,16 @@ import { TelegramCustomEmojiPacksModal } from "./telegram-custom-emoji-packs-mod
 import { resolveTemplateInviteLink } from "./telegram-channel-message-template-format";
 import { customEmojiToken } from "./telegram-custom-emoji";
 import { useMessageTemplateText } from "./use-message-template-text";
+import type { MessageTemplateEditorLook } from "./message-template-editor-look";
 
 type Layout = ReturnType<typeof readTelegramChannelMessageTemplateLayout>;
 type SourceChannels = Awaited<
   ReturnType<typeof telegramChannelMessageTemplatesApi.source>
 >["channels"];
 
-const displayEmoji = (value: string) =>
-  value.match(/^!\[([^\]\n]*)\]\(tg:\/\/emoji\?id=\d+\)$/)?.[1] || value;
-
 export function TelegramChannelMessageTemplateSettings({
   section,
+  look,
   channels,
   networks,
   mode,
@@ -98,6 +96,7 @@ export function TelegramChannelMessageTemplateSettings({
   onBundleOfferTemplateChange,
 }: {
   section: TelegramChannelMessageTemplateEditorSection;
+  look: MessageTemplateEditorLook;
   channels: TelegramChannel[];
   networks: TelegramChannelNetwork[];
   mode: "network" | "channels";
@@ -170,7 +169,7 @@ export function TelegramChannelMessageTemplateSettings({
   ) => void;
   onBundleOfferTemplateChange: (value: string) => void;
 }) {
-  const { say, v2 } = useMessageTemplateText();
+  const { say } = useMessageTemplateText();
   const [premiumEmojiPickerOpen, setPremiumEmojiPickerOpen] = useState(false);
   const [premiumEmojiRequested, setPremiumEmojiRequested] = useState(false);
   const [premiumEmojiPacksOpen, setPremiumEmojiPacksOpen] = useState(false);
@@ -196,47 +195,21 @@ export function TelegramChannelMessageTemplateSettings({
           <TelegramTextEditor
             value={introText}
             onChange={onIntroTextChange}
-            placeholder={
-              v2
-                ? say("messageTemplates.text.beforePlaceholder")
-                : "Optional opening text for the whole message. Use {{total_subscribers}} for the rounded channel total."
-            }
+            placeholder={look.beforePlaceholder}
             rows={7}
             enableCustomEmoji
           />
-          <p className="mt-1.5 text-xs text-neutral-400">
-            {v2 ? (
-              say("messageTemplates.text.totalHint", {
-                total: "{{total_subscribers}}",
-              })
-            ) : (
-              <>
-                {"{{total_subscribers}}"} is the total number of readers across
-                all selected channels, rounded down to hundreds. This text
-                touches the channel list by default; add line breaks here when
-                you want space before the first channel.
-              </>
-            )}
-          </p>
+          <p className="mt-1.5 text-xs text-neutral-400">{look.beforeHint}</p>
         </FormField>
         <FormField label={say("messageTemplates.text.after")}>
           <TelegramTextEditor
             value={outroText}
             onChange={onOutroTextChange}
-            placeholder={
-              v2
-                ? say("messageTemplates.text.afterPlaceholder")
-                : "Optional closing text for the whole message"
-            }
+            placeholder={look.afterPlaceholder}
             rows={7}
             enableCustomEmoji
           />
-          {v2 ? null : (
-            <p className="mt-1.5 text-xs text-neutral-400">
-              Add line breaks here when you want space after the list or package
-              offer.
-            </p>
-          )}
+          {look.afterHint}
         </FormField>
       </div>
     );
@@ -276,11 +249,7 @@ export function TelegramChannelMessageTemplateSettings({
             <span className="block text-sm font-medium text-white">
               {say("messageTemplates.channels.blankLine")}
             </span>
-            {v2 ? null : (
-              <span className="block text-xs text-neutral-400">
-                Turn this off to render channel entries without an extra gap.
-              </span>
-            )}
+            {look.blankLineHint}
           </span>
         </label>
         {sourceChannels?.length ? (
@@ -306,17 +275,12 @@ export function TelegramChannelMessageTemplateSettings({
       <div className="space-y-4">
         <div>
           <h3
-            className={`text-sm font-medium text-white ${v2 ? "mb-3" : ""}`}
+            className={`text-sm font-medium text-white ${look.includeHeadingClassName}`}
           >
             {say("messageTemplates.info.include")}
           </h3>
-          {v2 ? null : (
-            <p className="mb-3 mt-0.5 text-xs text-neutral-400">
-              Build every channel heading with switches instead of template
-              code.
-            </p>
-          )}
-          <TelegramChannelMessageTemplateLayoutOptions
+          {look.includeHint}
+          <look.LayoutOptions
             value={layout}
             onChange={onLayoutChange}
           />
@@ -335,11 +299,7 @@ export function TelegramChannelMessageTemplateSettings({
               <span className="block text-sm font-medium text-white">
                 {say("messageTemplates.info.ownLinks")}
               </span>
-              {v2 ? null : (
-                <span className="block text-xs text-neutral-400">
-                  By default, templates use each channel’s public invite link.
-                </span>
-              )}
+              {look.ownLinksHint}
             </span>
           </label>
           {overrideInviteLinks && sourceChannels?.length ? (
@@ -387,21 +347,10 @@ export function TelegramChannelMessageTemplateSettings({
               <span className="block text-sm font-medium text-white">
                 {say("messageTemplates.views.total")}
               </span>
-              {v2 ? null : (
-                <span className="block text-xs text-neutral-400">
-                  Show estimated totals for each selected format below the
-                  channel list.
-                </span>
-              )}
+              {look.totalViewsHint}
             </span>
           </label>
-          <div
-            className={
-              v2
-                ? "grid grid-cols-[auto_minmax(0,1fr)] items-end gap-3"
-                : "grid gap-3 sm:grid-cols-2"
-            }
-          >
+          <div className={look.viewsRowClassName}>
             <FormField label={say("messageTemplates.views.emoji")}>
               <button
                 type="button"
@@ -410,7 +359,7 @@ export function TelegramChannelMessageTemplateSettings({
                 onClick={() => setPremiumEmojiPickerOpen(true)}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-lg hover:border-blue-500 hover:bg-neutral-800"
               >
-                {displayEmoji(viewsEmoji || "👁")}
+                {look.viewsSign(viewsEmoji)}
               </button>
             </FormField>
             <FormField label={say("messageTemplates.views.round")}>
@@ -442,12 +391,7 @@ export function TelegramChannelMessageTemplateSettings({
             <legend className="text-sm font-medium text-white">
               {say("messageTemplates.views.formats")}
             </legend>
-            {v2 ? null : (
-              <p className="mt-0.5 text-xs text-neutral-400">
-                Select formats to show their estimated views independently from
-                prices.
-              </p>
-            )}
+            {look.formatsHint}
             <div className="mt-3 space-y-2">
               {availableProductNames.map((name) => {
                 const checked = viewProductNames.includes(name);

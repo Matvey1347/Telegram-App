@@ -14,5 +14,5 @@ it("keeps empty rings visible and marks amounts when the accounting currency is 
   const capital = screen.getByRole("region", { name: "Capital contributions" });
   expect(capital.querySelector('circle[stroke-width="26"]')).toBeInTheDocument();
   expect(capital.querySelector("[data-segment]")).toBeNull();
-  expect(screen.getByRole("region", { name: "All spending" })).toHaveTextContent("60.00 ₴");
+  expect(screen.getByRole("region", { name: "All spending" })).toHaveTextContent("60 ₴");
 });

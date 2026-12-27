@@ -29,6 +29,8 @@ export function leadPrompt(input: {
   alarms: LeadAlarm[];
   /** Ideas of earlier reports: the owner has already seen them. */
   earlier: string[];
+  /** What the owner has decided about earlier suggestions. */
+  plan: string[];
 }) {
   return {
     instructions: `${LEAD_ROLE}
@@ -40,6 +42,7 @@ Rules:
 - Do not claim a cause that the facts do not prove. Say what is likely and how to check it.
 - A decision is one concrete action for the owner this week with a clear object (which channel, which spending), not "improve" or "analyse".
 - A theory is a small cheap experiment: what is changed, where, for how long, and which number decides. Do not repeat theories that are already being tested and earlier ideas.
+- PLAN shows what the owner accepted, declined or finished. Never suggest a line of it again, also in other words. When the facts show how an accepted or finished line worked out, say it in conclusions.
 - Channels keep their idea and audience: never advise to turn a channel into another kind of channel.
 - When money or data are too few for a conclusion, say so.
 Shape: {"summary":string,"conclusions":[{"text":string,"basedOn":[string]}],"decisions":[{"what":string,"why":string,"basedOn":[string]}],"theories":[{"theory":string,"how":string,"success":string,"basedOn":[string]}]}
@@ -48,6 +51,7 @@ Shape: {"summary":string,"conclusions":[{"text":string,"basedOn":[string]}],"dec
       `FACTS\n${factLines(input.facts)}`,
       `ALARMS\n${wrapUntrusted('alarms', input.alarms.map(({ text }) => text).join('\n') || 'none')}`,
       `EARLIER IDEAS\n${wrapUntrusted('earlier', input.earlier.join('\n') || 'none')}`,
+      `PLAN\n${wrapUntrusted('plan', input.plan.join('\n') || 'none')}`,
     ].join('\n\n'),
   };
 }

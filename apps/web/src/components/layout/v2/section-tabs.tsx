@@ -21,17 +21,30 @@ export function useIsV2() {
 }
 
 /** Switch between the sub-pages of one section in the v2 design: underlined text tabs in one scrolling row. */
-export function SectionTabs({ label, tabs, trailing }: { label: string; tabs: readonly SectionTab[]; trailing?: ReactNode }) {
+export function SectionTabs({ label, tabs, action, trailing }: {
+  label: string;
+  tabs: readonly SectionTab[];
+  /** The small main button of the page; it stays at the end of the tabs row at every width. */
+  action?: ReactNode;
+  trailing?: ReactNode;
+}) {
   const rowRef = useRef<HTMLElement>(null);
   const activeId = tabs.find((tab) => tab.active)?.id;
   useLayoutEffect(() => {
     const row = rowRef.current;
     const active = row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row || !active) return;
     // Moves only the row, never the page.
-    if (row && active) row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2;
+    const showActive = () => { row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2; };
+    showActive();
+    if (typeof ResizeObserver === "undefined") return;
+    // The tabs get wider once the interface font is in; without this the last one slips out of sight again.
+    const observer = new ResizeObserver(showActive);
+    observer.observe(active);
+    return () => observer.disconnect();
   }, [activeId]);
   return (
-    <div className={styles.wrap} data-v2-section-tabs>
+    <div className={styles.wrap} data-v2-section-tabs data-action={action ? true : undefined}>
       <nav ref={rowRef} aria-label={label} className={styles.row}>
         {tabs.map((tab) => {
           const props = { "aria-current": tab.active ? ("page" as const) : undefined, className: styles.tab };
@@ -41,6 +54,7 @@ export function SectionTabs({ label, tabs, trailing }: { label: string; tabs: re
             : <button key={tab.id} type="button" onClick={tab.onSelect} {...props}>{content}</button>;
         })}
       </nav>
+      {action ? <div className={styles.action}>{action}</div> : null}
       {trailing ? <div className={styles.trailing}>{trailing}</div> : null}
     </div>
   );

@@ -27,6 +27,7 @@ import {
   MoveCrossPromotionPublicationTimesDto,
   RenameCrossPromotionPlanDto,
   SaveCrossPromotionPlanDraftDto,
+  ScheduleCrossPromotionPlanDto,
   UpdateCrossPromotionPlanDetailsDto,
 } from './dto';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
@@ -84,7 +85,7 @@ export class CrossPromotionPlansController {
   admitSchedule(
     @CurrentUser() user: JwtUser,
     @Headers('idempotency-key') key: string | undefined,
-    @Body() dto: CreateCrossPromotionPlanDto,
+    @Body() dto: ScheduleCrossPromotionPlanDto,
   ) {
     return this.admission.createAndSchedule(user.sub, dto, key);
   }
@@ -109,7 +110,7 @@ export class CrossPromotionPlansController {
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Headers('idempotency-key') key: string | undefined,
-    @Body() dto: CreateCrossPromotionPlanDto,
+    @Body() dto: ScheduleCrossPromotionPlanDto,
   ) {
     return this.admission.reschedule(user.sub, id, dto, key);
   }

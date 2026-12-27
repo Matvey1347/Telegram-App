@@ -1,5 +1,6 @@
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
+import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 import {
   assertManagedPostDeliveryActive,
   managedPostDeliveryContext,
@@ -136,6 +137,27 @@ describe('durable publication dispatch', () => {
   afterEach(() => {
     jest.clearAllTimers();
     jest.useRealTimers();
+  });
+
+  it('sends a neighboring post when another post has an unresolved link', async () => {
+    const test = setup();
+    test.publication.publishManagedPost.mockRejectedValueOnce(
+      new UnresolvedManagedPostLinksError('Unresolved target', 1),
+    );
+    await expect(test.service.dispatch(post)).resolves.toBe(true);
+    await expect(
+      test.service.dispatch({
+        ...post,
+        id: 'second',
+        telegramChannelId: 'another',
+      }),
+    ).resolves.toBe(true);
+    await flush();
+    expect(test.publication.publishManagedPost).toHaveBeenCalledWith(
+      'workspace',
+      'another',
+      'second',
+    );
   });
 
   it('returns after durable claim and sends another channel while a publisher never settles', async () => {

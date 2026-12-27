@@ -1,5 +1,6 @@
 "use client";
 
+import { withCurrency } from "@/lib/features/finance/currency-label";
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -55,7 +56,7 @@ function formatNumber(value: unknown, digits: number, locale?: string) {
 function formatMoney(value: number | null, currency: string, locale?: string) {
   return value == null
     ? "—"
-    : `${formatNumber(value, value < 10 ? 2 : 1, locale)} ${currency}`;
+    : withCurrency(formatNumber(value, value < 10 ? 2 : 1, locale), currency);
 }
 
 function cpaTone(value: number | null, target: unknown) {

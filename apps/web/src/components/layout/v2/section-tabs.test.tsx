@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdsSectionTabs } from "@/components/features/growth/ad-campaigns/ads-section-tabs";
+import { SectionTabs } from "./section-tabs";
 import { TelegramPostsViewNavigation } from "@/components/features/telegram/telegram/telegram-posts-workspace-navigation";
 
 const mocks = vi.hoisted(() => ({ design: "v2" }));
@@ -33,5 +36,46 @@ describe("section tabs", () => {
     expect(screen.getByRole("button", { name: "Calendar" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(screen.getByRole("button", { name: "Editor" }));
     expect(change).toHaveBeenCalledWith("editor");
+  });
+
+  it("keeps the main button of the page at the end of the tabs row, outside the scrolling tabs", () => {
+    const tabs = [{ id: "a", label: "Channels", active: true }, { id: "b", label: "Networks", active: false }];
+    const { rerender } = render(<SectionTabs label="Resources" tabs={tabs} action={<button type="button">Add</button>} />);
+    const add = screen.getByRole("button", { name: "Add" });
+    expect(add.closest("[data-v2-section-tabs]")).toHaveAttribute("data-action");
+    expect(add.closest("nav")).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Resources" }).nextElementSibling).toContainElement(add);
+    // The tabs give way and scroll, so the button never drops to a line of its own.
+    const css = readFileSync(resolve(__dirname, "section-tabs.module.css"), "utf8");
+    expect(css).toMatch(/\.wrap\[data-action\] \.row \{ flex-basis: 0; \}/);
+    expect(css).toMatch(/\.action \{[^}]*flex: none;/);
+    rerender(<SectionTabs label="Resources" tabs={tabs} />);
+    expect(v2Tabs()).not.toHaveAttribute("data-action");
+  });
+
+  it("brings the current tab back into view when the loaded font makes the tabs wider", () => {
+    let grow = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { grow = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    let offset = 100;
+    const size = (name: string, get: (this: HTMLElement) => number) => vi.spyOn(HTMLElement.prototype, name as "offsetLeft", "get").mockImplementation(get as () => number);
+    const spies = [size("offsetLeft", () => offset), size("offsetWidth", () => 40)];
+    try {
+      const { unmount } = render(<SectionTabs label="Panel" tabs={[{ id: "a", label: "First", active: false }, { id: "b", label: "Last", active: true }]} />);
+      const row = screen.getByRole("navigation", { name: "Panel" });
+      expect(row.scrollLeft).toBe(120);
+      offset = 300;
+      grow();
+      expect(row.scrollLeft).toBe(320);
+      unmount();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+      vi.unstubAllGlobals();
+    }
   });
 });

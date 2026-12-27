@@ -46,9 +46,9 @@ describe("linked advertising transactions", () => {
     }));
     render(<LinkedAdSaleTransactionModal transaction={transaction} onClose={vi.fn()} onSubmit={vi.fn()} />);
 
-    expect(screen.getByText("6,600.00 ₴")).toBeInTheDocument();
-    expect(screen.getAllByText("2,200.00 ₴")).toHaveLength(2);
-    expect(screen.getByText(/Unrecognized cash:/)).toHaveTextContent("1,100.00 ₴");
+    expect(screen.getByText("6,600 ₴")).toBeInTheDocument();
+    expect(screen.getAllByText("2,200 ₴")).toHaveLength(2);
+    expect(screen.getByText(/Unrecognized cash:/)).toHaveTextContent("1,100 ₴");
     expect(screen.queryByText(/zł/)).toBeNull();
   });
 

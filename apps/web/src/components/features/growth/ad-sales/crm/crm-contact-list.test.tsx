@@ -217,7 +217,7 @@ describe("CrmContactCard", () => {
       />,
     );
 
-    expect(screen.getByText("735 UAH")).toBeTruthy();
+    expect(screen.getByText("735грн")).toBeTruthy();
     expect(screen.getByText("4 -")).toBeTruthy();
     const owner = screen.getByLabelText("Show contact manager: Matthew");
     expect(owner).toBeInTheDocument();
@@ -350,7 +350,7 @@ describe("CrmContactCard", () => {
 
   it("moves a client from the compact card menu and hides legacy actions", () => {
     const onMoveStatus = vi.fn();
-    render(<CrmContactCard contact={contact} canViewSales onMoveStatus={onMoveStatus} onAction={vi.fn()} />);
+    render(<QueryClientProvider client={new QueryClient()}><CrmContactCard contact={contact} canViewSales onMoveStatus={onMoveStatus} onAction={vi.fn()} /></QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Actions for Ada Client" }));
     expect(screen.getByRole("menuitem", { name: "Tags" })).toBeVisible();
     for (const name of ["Conversations", "Deals", "Reminder"]) {
