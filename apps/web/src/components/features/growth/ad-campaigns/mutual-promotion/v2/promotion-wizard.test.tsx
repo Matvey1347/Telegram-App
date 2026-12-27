@@ -247,7 +247,8 @@ it("keeps cached networks available without applying a stale default after a ref
 it("opens an editable legacy draft with an empty post and keeps its partner", async () => {
   const draft = { ...last, status: "DRAFT", placementPostIds: [], publisherResults: [], targetResults: [], publicationPost: {} } as unknown as CrossPromotionPlan;
   open("DIRECT_MUTUAL", draft);
-  expect(await screen.findByLabelText("Telegram username")).toHaveValue("@partner_one");
+  const partner = await screen.findByLabelText("Telegram username");
+  await waitFor(() => expect(partner).toHaveValue("@partner_one"));
   expect(screen.getByRole("button", { name: "Write manually" })).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Review" })).not.toBeInTheDocument();
 });
