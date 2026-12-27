@@ -41,7 +41,7 @@ export function useCampaignDetail(id: string) {
       pushToast(tx("Campaign analytics recalculated."), "success");
     },
     onError: (err) =>
-      pushToast(errorMessage(err, "Failed to recalculate campaign."), "error"),
+      pushToast(errorMessage(err, tx("Failed to recalculate campaign.")), "error"),
   });
 
   return { campaign, displayCurrency, isLoading, error, retention, retentionLoading, recalcMutation };
