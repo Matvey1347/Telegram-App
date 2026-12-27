@@ -66,7 +66,7 @@ export function TelegramPostsViewNavigation({
   return (
     <div
       role="tablist"
-      aria-label="Публикации канала"
+      aria-label={i18n?.t("telegram.posts.channelViews") ?? "Публикации канала"}
       className="inline-flex max-w-full flex-wrap rounded-lg border border-neutral-800 bg-neutral-950 p-1"
     >
       {tabs.map(({ view: value, icon: Icon }) => (
