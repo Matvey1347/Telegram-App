@@ -113,9 +113,38 @@ export class AgentControlService {
           };
         }),
     );
+    const stopped = isStopped(states);
+    const definitions = this.registry.all();
+    const registered = new Set(definitions.map(({ key }) => key));
+    const enabled = states.some(
+      (row) => row.enabled && registered.has(row.agentKey),
+    );
+    const visibleRunning = agents.some((agent) => agent.running);
+    // Visible runs are already loaded above. Read at most 20 status-only rows per hidden agent,
+    // using the same index and history limit; do no extra work for viewers or enabled agents.
+    const hidden =
+      viewer.canManage && !stopped && !enabled && !visibleRunning
+        ? definitions.filter((definition) => !visible(definition, viewer))
+        : [];
+    const hiddenRuns = await Promise.all(
+      hidden.map(({ key }) =>
+        this.prisma.agentRun.findMany({
+          where: { workspaceId, agentKey: key },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+          select: { status: true },
+        }),
+      ),
+    );
+    const running =
+      visibleRunning ||
+      hiddenRuns.some((runs) =>
+        runs.some(({ status }) => status === 'QUEUED' || status === 'RUNNING'),
+      );
     return {
       canManage: viewer.canManage,
-      stopped: isStopped(states),
+      stopped,
+      anyActive: viewer.canManage && (enabled || running),
       agents,
       autopilots,
     };
