@@ -35,6 +35,7 @@ import { ClassicHypothesisRowActions } from "./classic-hypothesis-row-actions";
 import { useCampaignText } from "./use-campaign-text";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { SourceChip } from "./ads-workspace-source-chip";
+import { useUiText } from "@/i18n/ui-text";
 
 // recharts живёт в этих компонентах: не в начальном чанке.
 const InviteLinkHistoryPanel = dynamic(
@@ -55,7 +56,8 @@ function MemberChip({
 }: {
   member: NonNullable<AdCampaign["assignedMember"]>;
 }) {
-  const label = member.user?.name || "Member";
+  const tx = useUiText();
+  const label = member.user?.name || tx("Member");
   const avatarImageUrl =
     member.avatarPresentation?.type === "image"
       ? member.avatarPresentation.url
@@ -67,7 +69,7 @@ function MemberChip({
   return (
     <a
       href="/workspace-members"
-      title={`Assigned member: ${label}\nClick to open workspace members.\nCtrl/Cmd + click opens it in a new tab.`}
+      title={tx("Assigned member: {label}\nClick to open workspace members.\nCtrl/Cmd + click opens it in a new tab.", { label })}
       className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/70 px-2 py-1 text-xs text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
     >
       {avatarImageUrl ? (
@@ -115,16 +117,17 @@ function CompactHypothesesSection({
     excludeFromAnalytics: boolean,
   ) => void;
 }) {
+  const tx = useUiText();
   const t = useCampaignText();
   const i18n = useOptionalI18n();
   return (
     <>
       {loading ? <LoadingState /> : null}
       {error ? (
-        <ErrorState text="Failed to load hypotheses." />
+        <ErrorState text={tx("Failed to load hypotheses.")} />
       ) : null}
       {!loading && !error && !hypotheses.length ? (
-        <EmptyState text="No hypotheses yet." />
+        <EmptyState text={tx("No hypotheses yet.")} />
       ) : null}
       {hypotheses.length ? (
         <div className="mb-5 overflow-x-auto">
@@ -132,9 +135,9 @@ function CompactHypothesesSection({
             <thead className="text-neutral-500"><tr>
               <th className="text-left">{t("Hypothesis")}</th>
               <th>{t("Spend")}</th><th>{t("Attributed")}</th>
-              <th>{i18n?.t("ads.per_request") ?? "Per request"}</th>
-              <th>{i18n?.t("ads.per_subscriber") ?? "Per subscriber"}</th>
-              <th>{i18n?.t("ads.unsubscribed_share") ?? "Unsubscribed"}</th>
+              <th>{i18n?.t("ads.per_request") ?? tx("Per request")}</th>
+              <th>{i18n?.t("ads.per_subscriber") ?? tx("Per subscriber")}</th>
+              <th>{i18n?.t("ads.unsubscribed_share") ?? tx("Unsubscribed")}</th>
               <th><span className="sr-only">{t("Actions")}</span></th>
             </tr></thead>
             <tbody>{hypotheses.map((hypothesis) => {
@@ -159,7 +162,7 @@ function CompactHypothesesSection({
                   <div className="flex items-center gap-3"><AdHypothesisAvatar hypothesis={hypothesis} compactTable displayName={label} />
                     <div className="min-w-0"><button type="button" className="font-semibold hover:underline focus-visible:outline" onClick={() => onOpenHistory(hypothesis)}>{label}</button>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-normal text-neutral-500">
-                      {!hypothesis.isSystem ? <button type="button" className="hover:underline" onClick={() => onOpenCampaigns(hypothesis)}>{i18n?.t("ads.campaign_count") ?? "Campaigns"}: {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</button> : <span>{i18n?.t("ads.campaign_count") ?? "Campaigns"}: {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</span>}
+                      {!hypothesis.isSystem ? <button type="button" className="hover:underline" onClick={() => onOpenCampaigns(hypothesis)}>{i18n?.t("ads.campaign_count") ?? tx("Campaigns")}: {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</button> : <span>{i18n?.t("ads.campaign_count") ?? tx("Campaigns")}: {formatMetric(summary?.campaignsCount ?? hypothesis.campaignsCount)}</span>}
                       {hypothesis.assignedMember && <MemberChip member={hypothesis.assignedMember} />}
                       {hypothesis.telegramChannel && <SourceChip source={hypothesis.telegramChannel} compact />}
                       </div>
@@ -205,25 +208,27 @@ export function HypothesesSection({
     excludeFromAnalytics: boolean,
   ) => void;
 }) {
+  const t = useCampaignText();
+  const tx = useUiText();
   const isV2 = useIsV2();
   if (isV2) return <CompactHypothesesSection hypotheses={hypotheses} loading={loading} error={error} moneySettings={moneySettings} onEdit={onEdit} onDelete={onDelete} onOpenCampaigns={onOpenCampaigns} onOpenHistory={onOpenHistory} onToggleExclude={onToggleExclude} />;
   return (
     <>
       {loading ? <LoadingState /> : null}
       {error ? (
-        <ErrorState text="Failed to load hypotheses." />
+        <ErrorState text={tx("Failed to load hypotheses.")} />
       ) : null}
       {!loading && !error && !hypotheses.length ? (
-        <EmptyState text="No hypotheses yet." />
+        <EmptyState text={tx("No hypotheses yet.")} />
       ) : null}
       {hypotheses.length ? (
         <CampaignListTable tableClassName="w-full min-w-[880px] table-fixed text-left text-sm">
             <thead className="bg-slate-950 text-xs uppercase text-neutral-400">
               <tr>
-                <th className="w-[52%] px-4 py-3 font-medium">Hypothesis</th>
-                <th className="w-[38%] px-4 py-3 font-medium">Performance</th>
+                <th className="w-[52%] px-4 py-3 font-medium">{tx("Hypothesis")}</th>
+                <th className="w-[38%] px-4 py-3 font-medium">{tx("Performance")}</th>
                 <th className="w-[10%] px-4 py-3 text-right font-medium">
-                  Actions
+                  {tx("Actions")}
                 </th>
               </tr>
             </thead>
@@ -244,7 +249,7 @@ export function HypothesesSection({
                           <div className="mt-1 flex flex-wrap items-center gap-2">
                             {hypothesis.isSystem ? (
                               <span className="rounded-full border border-cyan-700/80 bg-cyan-950/40 px-2 py-0.5 text-xs font-medium text-cyan-200">
-                                System
+                                {tx("System")}
                               </span>
                             ) : null}
                             {hypothesis.assignedMember ? (
@@ -258,7 +263,7 @@ export function HypothesesSection({
                             ) : null}
                             {hypothesis.isSystem ? (
                               <span className="inline-flex items-center rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300">
-                                Campaigns{" "}
+                                {tx("Campaigns")}{" "}
                                 {formatMetric(
                                   hypothesis.summary?.campaignsCount ??
                                     hypothesis.campaignsCount,
@@ -270,7 +275,7 @@ export function HypothesesSection({
                                 onClick={() => onOpenCampaigns(hypothesis)}
                                 className="inline-flex items-center rounded-full border border-blue-700 px-2 py-0.5 text-xs text-blue-200 transition-colors hover:border-blue-500 hover:text-white"
                               >
-                                Campaigns{" "}
+                                {tx("Campaigns")}{" "}
                                 {formatMetric(
                                   hypothesis.summary?.campaignsCount ??
                                     hypothesis.campaignsCount,
@@ -292,7 +297,7 @@ export function HypothesesSection({
                       <CampaignPerformanceMetrics>
                         <div>
                           <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
-                            Spend
+                            {tx("Spend")}
                           </p>
                           {hypothesis.summary?.displaySpendByCurrency
                             ? hypothesis.summary.displaySpendByCurrency.map((money) => (
@@ -315,7 +320,7 @@ export function HypothesesSection({
                         </div>
                         <div>
                           <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
-                            Attributed
+                            {tx("Attributed")}
                           </p>
                           <p
                             className={`font-semibold leading-snug ${kpiMetricTextClass(hypothesis.summary?.kpiStatus)}`}
@@ -326,7 +331,7 @@ export function HypothesesSection({
                           </p>
                           <div className="mt-0.5 space-y-0.5 text-[11px] leading-snug text-slate-500">
                             <p>
-                              Joined{" "}
+                              {tx("Joined")}{" "}
                               {formatMetric(
                                 hypothesis.summary?.totalJoinedSubscribers,
                               )}
@@ -335,7 +340,7 @@ export function HypothesesSection({
                               hypothesis.summary?.totalPendingSubscribers ?? 0,
                             ) > 0 ? (
                               <p>
-                                Pending{" "}
+                                {t("Pending")}{" "}
                                 {formatMetric(
                                   hypothesis.summary?.totalPendingSubscribers,
                                 )}
@@ -345,7 +350,7 @@ export function HypothesesSection({
                         </div>
                         <div>
                           <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
-                            CPA
+                            {tx("CPA")}
                           </p>
                           <NativeMoney
                             amount={
@@ -399,6 +404,7 @@ export function HypothesisCampaignsModal({
   rates: ExchangeRate[] | undefined;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const displayCurrency = useFinanceValuationCurrency();
   const detailQuery = useQuery({
     queryKey: adHypothesisKeys.detail(hypothesis?.id, displayCurrency),
@@ -411,13 +417,13 @@ export function HypothesisCampaignsModal({
       open={Boolean(hypothesis)}
       onClose={onClose}
       title={
-        hypothesis ? `${hypothesis.name} campaigns` : "Hypothesis campaigns"
+        hypothesis ? tx("{name} campaigns", { name: hypothesis.name }) : tx("Hypothesis campaigns")
       }
       size="xl"
     >
       {detailQuery.isLoading ? <LoadingState /> : null}
       {detailQuery.error ? (
-        <ErrorState text="Failed to load hypothesis campaigns." onRetry={() => void detailQuery.refetch()} />
+        <ErrorState text={tx("Failed to load hypothesis campaigns.")} onRetry={() => void detailQuery.refetch()} />
       ) : null}
       {detailQuery.data?.campaigns?.length ? (
         <AdCampaignsTable
@@ -431,7 +437,7 @@ export function HypothesisCampaignsModal({
       {!detailQuery.isLoading &&
       !detailQuery.error &&
       !detailQuery.data?.campaigns?.length ? (
-        <EmptyState text="No campaigns in this hypothesis." />
+        <EmptyState text={tx("No campaigns in this hypothesis.")} />
       ) : null}
     </Modal>
   );
@@ -444,6 +450,7 @@ export function HypothesisInviteLinkHistoryModal({
   hypothesis: AdHypothesis | null;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const t = useCampaignText();
   const [previewLink, setPreviewLink] = useState<TelegramInviteLink | null>(
@@ -460,19 +467,19 @@ export function HypothesisInviteLinkHistoryModal({
     <Modal
       open={Boolean(hypothesis)}
       onClose={onClose}
-      title={hypothesis?.name ?? i18n?.t("ads.hypothesis_history") ?? "Hypothesis invite-link trend"}
+      title={hypothesis?.name ?? i18n?.t("ads.hypothesis_history") ?? tx("Hypothesis invite-link trend")}
       size="xl"
     >
       {historyQuery.isLoading ? <LoadingState /> : null}
       {historyQuery.error ? (
-        <ErrorState text={i18n?.t("ads.hypothesis_history_error") ?? "Failed to load hypothesis trend."} onRetry={() => void historyQuery.refetch()} />
+        <ErrorState text={i18n?.t("ads.hypothesis_history_error") ?? tx("Failed to load hypothesis trend.")} onRetry={() => void historyQuery.refetch()} />
       ) : null}
       {history ? (
         <div className="space-y-4">
           <InviteLinkHistoryPanel
             flat
-            title={i18n?.t("ads.hypothesis_history") ?? "Hypothesis invite-link trend"}
-            subtitle={i18n?.t("ads.hypothesis_history_subtitle") ?? "Aggregate joined and pending requests across all linked campaigns after each sync."}
+            title={i18n?.t("ads.hypothesis_history") ?? tx("Hypothesis invite-link trend")}
+            subtitle={i18n?.t("ads.hypothesis_history_subtitle") ?? tx("Aggregate joined and pending requests across all linked campaigns after each sync.")}
             points={history.points}
             summary={history.summary}
           />
@@ -539,6 +546,8 @@ export function CampaignSelectRow({
   moneySettings: CampaignMoneySettings;
   onToggle: () => void;
 }) {
+  const t = useCampaignText();
+  const tx = useUiText();
   const joined = campaign.analytics?.joinedCount ?? campaign.joinedCount ?? 0;
   const pending = campaignPendingCount(campaign);
   const attributed = campaignAttributedCount(campaign);
@@ -571,9 +580,9 @@ export function CampaignSelectRow({
             : <NativeMoney amount={campaign.price ?? campaign.costAmount} currency={campaign.currency} displayMode={moneySettings.currencyDisplayMode} />}
         </div>
         <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-400">
-          <span>Attributed {formatMetric(attributed)}</span>
-          <span>Joined {formatMetric(joined)}</span>
-          {pending > 0 ? <span>Pending {formatMetric(pending)}</span> : null}
+          <span>{tx("Attributed")} {formatMetric(attributed)}</span>
+          <span>{tx("Joined")} {formatMetric(joined)}</span>
+          {pending > 0 ? <span>{t("Pending")} {formatMetric(pending)}</span> : null}
         </div>
       </div>
     </label>

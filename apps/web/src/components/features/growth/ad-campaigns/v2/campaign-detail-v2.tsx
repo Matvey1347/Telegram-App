@@ -16,15 +16,17 @@ import { useCampaignDetail } from "../use-campaign-detail";
 import { useCampaignText } from "../use-campaign-text";
 import { KPI_PILL } from "./purchase-rows";
 import { channelName } from "@/lib/channel-name";
+import { useUiText } from "@/i18n/ui-text";
 
 const BLOCK_TITLE = "text-[17px] font-[640]";
 
 /** The campaign page: what a subscriber cost first, then the same analytics in quieter blocks. */
 export function CampaignDetailV2({ id }: { id: string }) {
+  const tx = useUiText();
   const { campaign, displayCurrency, isLoading, error, retention, retentionLoading, recalcMutation } = useCampaignDetail(id);
   const formatMoney = useDisplayMoneyFormat();
   const t = useCampaignText();
-  if (error) return <ErrorState text="Failed to load campaign." />;
+  if (error) return <ErrorState text={tx("Failed to load campaign.")} />;
   if (isLoading || !displayCurrency || !campaign) return <LoadingState />;
 
   const numbers = campaignRowNumbers(campaign, undefined);
@@ -41,27 +43,27 @@ export function CampaignDetailV2({ id }: { id: string }) {
 
   return (
     <div className="mx-auto max-w-4xl space-y-3">
-      <PageTabHead title={`Campaign · ${title} · Telegram System`} />
+      <PageTabHead title={tx("Campaign · {title} · Telegram System", { title })} />
       <PageHeader
         title={title}
-        subtitle={channelName(campaign.telegramChannel?.title) || "Campaign analytics"}
-        menu={{ label: "Campaign actions", children: <>
-          <CardMenuLink label="Back to campaigns" href="/ad-campaigns" icon={<ArrowLeft size={16} />} />
-          <CardMenuAction label={recalcMutation.isPending ? "Recalculating..." : "Recalculate"} icon={<RotateCw size={16} />}
+        subtitle={channelName(campaign.telegramChannel?.title) || tx("Campaign analytics")}
+        menu={{ label: tx("Campaign actions"), children: <>
+          <CardMenuLink label={tx("Back to campaigns")} href="/ad-campaigns" icon={<ArrowLeft size={16} />} />
+          <CardMenuAction label={recalcMutation.isPending ? tx("Recalculating...") : tx("Recalculate")} icon={<RotateCw size={16} />}
             disabled={recalcMutation.isPending} onClick={() => recalcMutation.mutate()} />
         </> }}
       />
       <Card>
-        <p className="text-[13px] text-neutral-500">Price per subscriber</p>
+        <p className="text-[13px] text-neutral-500">{tx("Price per subscriber")}</p>
         <p className="text-[36px] font-bold tabular-nums">{price == null ? "—" : formatMoney(price, currency)}</p>
-        <p className="text-[15px]">Spent {formatMoney(money?.spend ?? numbers.cost, currency)}</p>
+        <p className="text-[15px]">{tx("Spent")} {formatMoney(money?.spend ?? numbers.cost, currency)}</p>
         {money?.rateUnavailable ? <p className="text-[13px] text-neutral-500">{t("Exchange rate unavailable")}</p> : null}
         <div className="mt-2 flex flex-wrap gap-2">
           <StatusPill value={t(pill.label)} tone={pill.tone} />
           {campaign.overallStatus ? <StatusPill value={campaign.overallStatus} /> : null}
           {campaign.excludeFromAnalytics ? <StatusPill value={t("Excluded")} /> : null}
         </div>
-        <p className="mt-2 text-sm text-neutral-300">{campaign.decisionText || "Not enough data yet."}</p>
+        <p className="mt-2 text-sm text-neutral-300">{tx(campaign.decisionText || "Not enough data yet.")}</p>
       </Card>
 
       <AnalyticsPanel campaign={campaign} />
@@ -71,27 +73,27 @@ export function CampaignDetailV2({ id }: { id: string }) {
       <PlacementsPanel campaignId={id} />
 
       <Card>
-        <h2 className={BLOCK_TITLE}>Attribution</h2>
+        <h2 className={BLOCK_TITLE}>{tx("Attribution")}</h2>
         <div className="mt-2 grid gap-2">
           <AttributionPreview item={campaign.telegramChannel} kind="channel" fallback="-" />
           {sources.map((source) => (
-            <AttributionPreview key={source.selectionId || source.id} item={source} fallback="Advertising source"
+            <AttributionPreview key={source.selectionId || source.id} item={source} fallback={tx("Advertising source")}
               kind={source.sourceKind === "person" || source.kind === "person" ? "person" : "channel"} />
           ))}
         </div>
-        <Row title="Promos" amount={promos || "-"} />
-        <Row title="Invite links" amount={links || "-"} />
-        <Row title="Attribution" amount={campaign.isMixedAttribution ? "Mixed" : "Clean"} />
+        <Row title={tx("Promos")} amount={promos || "-"} />
+        <Row title={tx("Invite links")} amount={links || "-"} />
+        <Row title={tx("Attribution")} amount={campaign.isMixedAttribution ? tx("Mixed attribution") : tx("Clean attribution")} />
       </Card>
 
       <Card>
-        <h2 className={BLOCK_TITLE}>Data quality</h2>
-        <Row title="Quality" caption={[campaign.adDataQualityReason, campaign.adDataQualityWarning].filter(Boolean).join(" ")}
-          amount={campaign.adDataQuality || "normal"} />
-        <Row title="Calculated" amount={formatDateTime(campaign.analyticsLastCalculatedAt)} />
-        <Row title="Auto synced" amount={formatDateTime(campaign.analyticsLastAutoSyncedAt)} />
-        <Row title="Manual synced" amount={formatDateTime(campaign.analyticsLastManualSyncedAt)} />
-        <Row title="Clicks after" amount={formatNumber(campaign.clicksAfter)} />
+        <h2 className={BLOCK_TITLE}>{tx("Data quality")}</h2>
+        <Row title={tx("Quality")} caption={[campaign.adDataQualityReason, campaign.adDataQualityWarning].flatMap((text) => text ? [tx(text)] : []).join(" ")}
+          amount={tx(campaign.adDataQuality || "normal")} />
+        <Row title={tx("Calculated")} amount={formatDateTime(campaign.analyticsLastCalculatedAt)} />
+        <Row title={tx("Auto synced")} amount={formatDateTime(campaign.analyticsLastAutoSyncedAt)} />
+        <Row title={tx("Manual synced")} amount={formatDateTime(campaign.analyticsLastManualSyncedAt)} />
+        <Row title={tx("Clicks after")} amount={formatNumber(campaign.clicksAfter)} />
       </Card>
     </div>
   );

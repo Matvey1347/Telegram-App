@@ -4,6 +4,8 @@ import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import type { AdCampaign } from "@/lib/api";
 import { formatDateTime as formatDisplayDateTime } from "@/lib/date-format";
+import { useUiText, type UiText } from "@/i18n/ui-text";
+import { admissionDataQualityMessage } from "./campaign-performance-metrics";
 
 function toNumber(value: unknown) {
   const parsed = Number(value);
@@ -143,27 +145,25 @@ export function AnalyticsPanel({
 }: {
   campaign: AdCampaign;
 }) {
+  const tx = useUiText();
   const metrics = analyticsMetrics(campaign);
   if (!metrics.length) {
     return (
       <Card>
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div>
-            <h3 className="text-lg font-semibold">Analytics</h3>
+            <h3 className="text-lg font-semibold">{tx("Analytics")}</h3>
             <p className="mt-2 max-w-3xl text-sm text-slate-300">
-              Analytics is collected automatically from Telegram snapshots and
-              invite-link data. No manual input is required here.
+              {tx("Analytics is collected automatically from Telegram snapshots and invite-link data. No manual input is required here.")}
             </p>
             <p className="mt-2 max-w-3xl text-sm text-amber-200">
-              There is not enough captured data for this campaign yet. If the
-              placement is old and snapshots were not captured at the time,
-              early-window metrics cannot be reconstructed retroactively.
+              {tx("There is not enough captured data for this campaign yet. If the placement is old and snapshots were not captured at the time, early-window metrics cannot be reconstructed retroactively.")}
             </p>
           </div>
           <span
             className={`inline-flex rounded border px-2 py-0.5 text-xs ${dataQualityClass(campaign.adDataQuality)}`}
           >
-            {campaign.adDataQuality || "no data"}
+            {tx(campaign.adDataQuality || "no data")}
           </span>
         </div>
       </Card>
@@ -171,13 +171,13 @@ export function AnalyticsPanel({
   }
   return (
     <Card>
-      <h3 className="mb-3 text-lg font-semibold">Analytics</h3>
+      <h3 className="mb-3 text-lg font-semibold">{tx("Analytics")}</h3>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
         {metrics.map((metric) => (
           <MetricCard
             key={metric.label}
-            title={metric.label}
-            value={metric.display}
+            title={tx(metric.label)}
+            value={typeof metric.display === "string" ? tx(metric.display) : metric.display}
           />
         ))}
       </div>
@@ -190,6 +190,7 @@ export function AdmissionViewAnalyticsPanel({
 }: {
   campaign: AdCampaign;
 }) {
+  const tx = useUiText();
   const batch = campaign.admissionViewAnalytics?.latestBatch;
   if (!batch) return null;
   const observed = batch.baselineMethod === "EARLIEST_OBSERVED";
@@ -197,11 +198,11 @@ export function AdmissionViewAnalyticsPanel({
     <Card>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-lg font-semibold">View uplift</h3>
+          <h3 className="text-lg font-semibold">{tx("View uplift")}</h3>
           <p className="text-sm text-slate-400">
             {batch.detectionMode === "BOOTSTRAPPED_CUMULATIVE"
-              ? "Reconstructed from existing invite-link snapshots"
-              : "Detected from invite-link joined-count deltas"}
+              ? tx("Reconstructed from existing invite-link snapshots")
+              : tx("Detected from invite-link joined-count deltas")}
           </p>
         </div>
         <span
@@ -212,11 +213,11 @@ export function AdmissionViewAnalyticsPanel({
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
         <MetricCard
-          title="Released"
+          title={tx("Released")}
           value={`+${formatNumber(batch.releasedSubscribersCount)}`}
         />
         <MetricCard
-          title={observed ? "Observed avg views" : "Avg views"}
+          title={observed ? tx("Observed avg views") : tx("Avg views")}
           value={
             batch.baselineAvgViews == null || batch.currentAvgViews == null
               ? "-"
@@ -224,15 +225,15 @@ export function AdmissionViewAnalyticsPanel({
           }
         />
         <MetricCard
-          title={observed ? "Observed view growth" : "View uplift"}
+          title={observed ? tx("Observed view growth") : tx("View uplift")}
           value={
             batch.cumulativeAvgViewsUplift == null
-              ? "Not enough historical post data"
+              ? tx("Not enough historical post data")
               : `+${formatNumber(batch.cumulativeAvgViewsUplift)}`
           }
         />
         <MetricCard
-          title="Estimated active"
+          title={tx("Estimated active")}
           value={
             batch.estimatedActiveSubscribers == null
               ? "-"
@@ -242,8 +243,8 @@ export function AdmissionViewAnalyticsPanel({
         <MetricCard
           title={
             batch.detectionMode === "BOOTSTRAPPED_CUMULATIVE"
-              ? "Activation estimate"
-              : "Activation"
+              ? tx("Activation estimate")
+              : tx("Activation")
           }
           value={
             batch.activationRate == null
@@ -252,7 +253,7 @@ export function AdmissionViewAnalyticsPanel({
           }
         />
         <MetricCard
-          title="Last sync uplift"
+          title={tx("Last sync uplift")}
           value={
             batch.incrementalAvgViewsUplift == null
               ? "-"
@@ -262,34 +263,15 @@ export function AdmissionViewAnalyticsPanel({
       </div>
       {batch.baselineMethod === "EARLIEST_OBSERVED" ? (
         <p className="mt-3 rounded border border-amber-800 bg-amber-950/20 px-3 py-2 text-sm text-amber-100">
-          Observed growth from the earliest available post snapshot
+          {tx("Observed growth from the earliest available post snapshot")}
         </p>
       ) : null}
-      {admissionDataQualityMessage(batch.dataQualityReason) ? (
+      {admissionDataQualityMessage(batch.dataQualityReason, tx) ? (
         <p className="mt-3 text-sm text-slate-400">
-          {admissionDataQualityMessage(batch.dataQualityReason)}
+          {admissionDataQualityMessage(batch.dataQualityReason, tx)}
         </p>
       ) : null}
     </Card>
-  );
-}
-
-function admissionDataQualityMessage(reason?: string | null) {
-  if (!reason) return null;
-  const messages: Record<string, string> = {
-    bootstrapped_from_first_snapshot:
-      "Result is reconstructed from the first available invite-link measurement.",
-    using_earliest_observed_metrics:
-      "Uses the earliest available post measurements.",
-    missing_pre_admission_post_metrics:
-      "Not enough historical post measurements.",
-  };
-  return (
-    reason
-      .split("; ")
-      .map((item) => messages[item] ?? null)
-      .filter(Boolean)
-      .join(" ") || null
   );
 }
 
@@ -341,7 +323,8 @@ export function AttributionPreview({
   fallback: string;
 }) {
   const title = item?.title || item?.name || fallback;
-  const subtitle = attributionSubtitle(item, kind);
+  const tx = useUiText();
+  const subtitle = attributionSubtitle(item, kind, tx);
   const imageUrl = item?.photoUrl || item?.imageUrl;
   return (
     <div className="flex min-w-0 items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2">
@@ -364,21 +347,22 @@ export function AttributionPreview({
 function attributionSubtitle(
   item: AttributionItem | null | undefined,
   kind: "channel" | "person",
+  tx: UiText,
 ) {
   if (!item) return "";
   const username = item.username || item.telegramUsername;
   if (username) return `@${String(username).replace(/^@/, "")}`;
   const subscribers = item.currentSubscribersCount ?? item.subscribersCount;
   if (subscribers != null && Number.isFinite(Number(subscribers))) {
-    return `${Number(subscribers).toLocaleString()} subscribers`;
+    return tx("{count} subscribers", { count: Number(subscribers).toLocaleString() });
   }
   if (item.telegramChatId) return `ID ${item.telegramChatId}`;
   if (item.label) return item.label;
   return kind === "person"
-    ? "Person"
+    ? tx("Person")
     : item.sourceKind === "own_channel"
-      ? "Own channel"
-      : "Telegram channel";
+      ? tx("Own channel")
+      : tx("Telegram channel");
 }
 
 export function InfoRow({ label, value }: { label: string; value: string }) {
