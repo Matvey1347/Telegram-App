@@ -57,6 +57,7 @@ export function PromoFormModal({
   botAdsScope,
   saving,
   defaultIsClient = false,
+  defaultIsLeads = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -67,12 +68,15 @@ export function PromoFormModal({
   botAdsScope?: string;
   saving?: boolean;
   defaultIsClient?: boolean;
+  defaultIsLeads?: boolean;
 }) {
   const [iconId, setIconId] = useState<string | null>(null);
   const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
   const [channelId, setChannelId] = useState("");
   const [client, setClient] = useState<PromoClient | null>(null);
   const [isClient, setIsClient] = useState(defaultIsClient);
+  const [isLeads, setIsLeads] = useState(defaultIsLeads);
+  const [leadTypes, setLeadTypes] = useState<string[]>([]);
   // Picking a client belongs to the new design; the classic window stays as it was.
   const v2 = useAppearance().appearance.design === "v2";
   const [titleValue, setTitleValue] = useState("");
@@ -100,13 +104,15 @@ export function PromoFormModal({
     setChannelId(initial?.telegramChannelId ?? "");
     setClient(initial?.advertiser ?? null);
     setIsClient(initial?.isClient ?? defaultIsClient);
+    setIsLeads(initial?.isLeads ?? defaultIsLeads);
+    setLeadTypes(initial?.leadTypes ?? []);
     setTitleValue(initial?.title ?? "");
     setPost(postFromPromo(initial));
     // Existing promos should open with their creative visible for a quick
     // preview. Keep the editor collapsed for a brand-new promo.
     setPostEditorExpanded(Boolean(initial));
     setError("");
-  }, [initial, open, defaultIsClient]);
+  }, [initial, open, defaultIsClient, defaultIsLeads]);
 
   const draftValue = useMemo<PromoModalDraft>(
     () => ({
@@ -115,10 +121,22 @@ export function PromoFormModal({
       channelId,
       client,
       isClient,
+      isLeads,
+      leadTypes,
       title: titleValue,
       post,
     }),
-    [assignedMemberId, channelId, client, iconId, isClient, post, titleValue],
+    [
+      assignedMemberId,
+      channelId,
+      client,
+      iconId,
+      isClient,
+      isLeads,
+      leadTypes,
+      post,
+      titleValue,
+    ],
   );
   const draftPreview = useMemo(
     () => ({
@@ -153,6 +171,8 @@ export function PromoFormModal({
       setChannelId(draft.channelId);
       setClient(draft.client ?? null);
       setIsClient(draft.isClient);
+      setIsLeads(draft.isLeads ?? false);
+      setLeadTypes(draft.leadTypes ?? []);
       setTitleValue(draft.title);
       setPost(draft.post);
       setError("");
@@ -167,7 +187,8 @@ export function PromoFormModal({
     enabled: !initial,
     value: draftValue,
     preview: draftPreview,
-    createInitialValue: () => emptyPromoModalDraft(defaultIsClient),
+    createInitialValue: () =>
+      emptyPromoModalDraft(defaultIsClient, defaultIsLeads),
     normalize: normalizePromoModalDraft,
     onRestore: restoreDraft,
     isMeaningful: isMeaningfulPromoModalDraft,
@@ -287,7 +308,14 @@ export function PromoFormModal({
       await onSubmit({
         ...(botAdsScope || !v2
           ? { telegramChannelId: channelId || null }
-          : promoPayloadOwner({ isClient, channelId, client, initial })),
+          : promoPayloadOwner({
+              isClient,
+              isLeads,
+              leadTypes,
+              channelId,
+              client,
+              initial,
+            })),
         assignedMemberId,
         iconId,
         title: titleValue.trim(),
@@ -329,6 +357,9 @@ export function PromoFormModal({
         client={client}
         onClientPick={setClient}
         isClient={isClient}
+        isLeads={isLeads}
+        leadTypes={leadTypes}
+        onLeadTypesChange={setLeadTypes}
         post={post}
         renderedPost={postWithLegacyLink}
         selectedChannel={selectedChannel}
@@ -360,7 +391,10 @@ export function PromoFormModal({
         onTitleChange={setTitleValue}
         onChannelChange={setChannelId}
         onMemberChange={(value) => setAssignedMemberId(value || null)}
-        onClientChange={setIsClient}
+        onCategoryChange={(category) => {
+          setIsClient(category === "client");
+          setIsLeads(category === "leads");
+        }}
         onToggleEditor={() => setPostEditorExpanded((expanded) => !expanded)}
         onImport={() => void startBotImport()}
         onPreviewTextChange={(text) =>

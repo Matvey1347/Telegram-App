@@ -1,7 +1,9 @@
 "use client";
 
+import { currencyLabel, moneyLabel, moneyNumber } from "@/lib/features/finance/currency-label";
 import { type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { CampaignPerformanceCard, CampaignPerformanceMetrics } from "./campaign-performance-card";
 import { KpiStatusBadge } from "./campaign-kpi-status-badge";
 import { CreativeVerdictBadge } from "./creative-verdict-badge";
 import { useCampaignText } from "./use-campaign-text";
@@ -21,7 +23,6 @@ import {
   formatPercent,
   numberOrNull,
   kpiMetricTextClass,
-  performanceCardClass,
 } from "./campaign-performance-metrics";
 
 const CampaignPerformanceSparkline = dynamic(
@@ -65,18 +66,18 @@ export function KpiTooltip({
       style={{ left, top, width: 430 }}
     >
       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-        <span className="text-white">KPI ({currency}):</span>
+        <span className="text-white">KPI ({currencyLabel(currency)}):</span>
         <KpiRangeChip
           tone="target"
-          label={`target ${goodTo == null ? "-" : `to ${formatMetric(goodTo, 2)} ${currency}`}`}
+          label={`target ${goodTo == null ? "-" : `to ${moneyLabel(Number(goodTo), currency)}`}`}
         />
         <KpiRangeChip
           tone="ok"
-          label={`ok ${goodTo != null && stopFrom != null ? `${formatMetric(goodTo, 2)}-${formatMetric(stopFrom, 2)} ${currency}` : "-"}`}
+          label={`ok ${goodTo != null && stopFrom != null ? `${moneyNumber(Number(goodTo))}-${moneyLabel(Number(stopFrom), currency)}` : "-"}`}
         />
         <KpiRangeChip
           tone="stop"
-          label={`stop ${stopFrom == null ? "-" : `from ${formatMetric(stopFrom, 2)} ${currency}`}`}
+          label={`stop ${stopFrom == null ? "-" : `from ${moneyLabel(Number(stopFrom), currency)}`}`}
         />
       </div>
     </div>
@@ -127,7 +128,6 @@ export function PerformanceCell({
 }) {
   const incomplete = campaign.periodCountsUnavailable === true;
   const kpiTextClass = kpiMetricTextClass(incomplete ? "unknown" : kpiStatus);
-  const cardClass = performanceCardClass(incomplete ? "unknown" : kpiStatus);
   const shouldShowKpiTooltip =
     !incomplete && (kpiStatus === "good" || kpiStatus === "acceptable" || kpiStatus === "bad");
   const peakJoined = joined + Math.max(0, left);
@@ -181,8 +181,9 @@ export function PerformanceCell({
     : channel;
 
   return (
-    <div
-      data-testid="campaign-performance-card"
+    <CampaignPerformanceCard
+      status={incomplete ? "unknown" : kpiStatus}
+      testId="campaign-performance-card"
       title={
         campaign.inviteLinkWindows?.some(
           (window) =>
@@ -192,9 +193,8 @@ export function PerformanceCell({
           ? t("Last confirmed values")
           : undefined
       }
-      className={`w-fit max-w-full rounded-lg border p-2.5 ${cardClass}`}
     >
-      <div className="inline-grid grid-cols-[minmax(90px,auto)_minmax(92px,auto)_minmax(90px,auto)] gap-x-6">
+      <CampaignPerformanceMetrics>
         <div>
           <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
             {t("Spend")}
@@ -250,7 +250,7 @@ export function PerformanceCell({
             </div>
           ) : null}
         </div>
-      </div>
+      </CampaignPerformanceMetrics>
       {metrics.length ? (
         <div className="mt-2 flex flex-wrap gap-1">
           {metrics.slice(0, 4).map((metric) => (
@@ -306,7 +306,7 @@ export function PerformanceCell({
         campaign={campaign}
         onOpenDetails={onOpenAdmissionAnalytics}
       />
-    </div>
+    </CampaignPerformanceCard>
   );
 }
 

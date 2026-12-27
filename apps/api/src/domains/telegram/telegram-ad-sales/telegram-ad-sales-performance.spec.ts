@@ -118,8 +118,8 @@ function channels(count: number) {
 function products(channelIds: string[], perChannel = 4) {
   const formats = [
     { name: '1/24', hours: 24, permanent: false },
-    { name: '2/48', hours: 48, permanent: false },
-    { name: '3/72', hours: 72, permanent: false },
+    { name: '1/48', hours: 48, permanent: false },
+    { name: '1/72', hours: 72, permanent: false },
     { name: 'No auto-delete', hours: null, permanent: true },
   ];
   return channelIds.flatMap((channelId) =>

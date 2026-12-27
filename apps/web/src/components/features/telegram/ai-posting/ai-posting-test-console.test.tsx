@@ -2,10 +2,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, streamProgressAction } from "@/lib/api";
-import { renderWithProviders } from "@/test/render-with-providers";
+import { renderWithProviders as renderWithClient } from "@/test/render-with-providers";
+import { TestI18nProvider } from "@/test/render-with-i18n";
 import { ToastProvider } from "@/providers/toast-provider";
 import type { TestRun } from "./ai-posting-test-console-model";
 import { AiPostingTestConsole } from "./ai-posting-test-console";
+
+const renderWithProviders = (ui: React.ReactElement) => renderWithClient(<TestI18nProvider>{ui}</TestI18nProvider>);
 
 vi.mock("@/lib/api", () => ({
   API_MUTATION_EVENT: "test:api-mutation",
@@ -126,7 +129,7 @@ describe("AiPostingTestConsole", () => {
       />,
     );
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Число публикаций" }),
+      screen.getByRole("textbox", { name: "Number of posts" }),
       {
         target: { value: "2" },
       },
@@ -153,7 +156,7 @@ describe("AiPostingTestConsole", () => {
       />,
     );
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Число публикаций" }),
+      screen.getByRole("textbox", { name: "Number of posts" }),
       { target: { value: "1" } },
     );
     first.unmount();
@@ -167,7 +170,7 @@ describe("AiPostingTestConsole", () => {
       />,
     );
     expect(
-      screen.getByRole("textbox", { name: "Число публикаций" }),
+      screen.getByRole("textbox", { name: "Number of posts" }),
     ).toHaveValue("1");
     fireEvent.click(
       screen.getByRole("button", { name: "Сгенерировать" }),
@@ -185,7 +188,7 @@ describe("AiPostingTestConsole", () => {
     vi.mocked(api.get).mockResolvedValue({ data: [] });
     vi.mocked(api.post).mockResolvedValue({ data: { runId: "batch-of-ten" } });
     renderWithProviders(<AiPostingTestConsole channelId="channel-ten" channelTitle="Channel" settingsReady />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Число публикаций" }), { target: { value: "10" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Number of posts" }), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: "Сгенерировать" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(
       "/telegram-channels/channel-ten/ai-posting/generate/background",
@@ -390,7 +393,7 @@ describe("AiPostingTestConsole", () => {
     render(
       <QueryClientProvider client={client}>
         <ToastProvider>
-          <AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />
+          <TestI18nProvider><AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady /></TestI18nProvider>
         </ToastProvider>
       </QueryClientProvider>,
     );

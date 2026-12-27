@@ -252,7 +252,7 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
     });
   });
 
-  it('follows a format changed after publication', async () => {
+  it('keeps the sold terms and post deadline when a format edit is refused after publication', async () => {
     const { managedPost, patch, placement, post, product, stored } =
       await world(published);
     await db.telegramAdSalePlacement.update({
@@ -266,19 +266,14 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
     });
 
     const permanent = await product('Permanent', { permanent: true });
-    await patch({ telegramAdProductId: permanent.id });
+    await expect(
+      patch({ telegramAdProductId: permanent.id }),
+    ).rejects.toThrow();
     expect(await post()).toMatchObject({
-      deleteAfterHours: null,
-      deleteAt: null,
+      deleteAfterHours: managedPost.deleteAfterHours,
+      deleteAt: managedPost.deleteAt,
     });
-    expect((await stored()).plannedDeleteAt).toBeNull();
-
-    const threeDays = await product('Three days', { hours: 72 });
-    await patch({ telegramAdProductId: threeDays.id });
-    expect(await post()).toMatchObject({
-      deleteAfterHours: 72,
-      deleteAt: after(72),
-    });
+    expect((await stored()).plannedDeleteAt).toEqual(after(48));
   });
 
   it('follows a link changed by an edit, and a repeat changes nothing', async () => {
@@ -372,11 +367,53 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
     expect((await first.stored()).managedPostId).toBe(first.managedPost.id);
   });
 
+  it('saves the new post and its sold removal time before rescheduling it', async () => {
+    const first = await world({
+      status: 'SCHEDULED',
+      scheduledAt: publishedAt,
+    });
+    await db.telegramAdSalePlacement.update({
+      where: { id: first.placement.id },
+      data: { managedPostId: first.managedPost.id, status: 'SCHEDULED' },
+    });
+    const replacement = await db.telegramManagedPost.create({
+      data: {
+        ...first.scope,
+        title: 'Replacement',
+        text: 'Replacement',
+        assignedMemberId: first.managedPost.assignedMemberId,
+        status: 'SCHEDULED',
+        scheduledAt: publishedAt,
+        deleteAfterHours: 24,
+      },
+    });
+    first.scheduleManagedPost.mockImplementation(async () => {
+      expect((await first.stored()).managedPostId).toBe(replacement.id);
+      const saved = await db.telegramManagedPost.findUniqueOrThrow({
+        where: { id: replacement.id },
+      });
+      expect(saved.deleteAfterHours).toBe(48);
+    });
+    await first.patch({
+      managedPostId: replacement.id,
+      scheduledAt: after(1).toISOString(),
+    });
+    expect(first.scheduleManagedPost).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['attach', 'edit'])(
     'replaces the managed post by the one that sent the message (%s)',
     async (way) => {
-      const { attach, managedPost, patch, placement, post, product, scope, stored } =
-        await world(published);
+      const {
+        attach,
+        managedPost,
+        patch,
+        placement,
+        post,
+        product,
+        scope,
+        stored,
+      } = await world(published);
       await db.telegramAdSalePlacement.update({
         where: { id: placement.id },
         data: { managedPostId: managedPost.id },
@@ -406,10 +443,12 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
       expect((await sent()).deleteAt).toEqual(after(48));
 
       const permanent = await product('Permanent', { permanent: true });
-      await patch({ telegramAdProductId: permanent.id });
+      await expect(
+        patch({ telegramAdProductId: permanent.id }),
+      ).rejects.toThrow();
       expect(await sent()).toMatchObject({
-        deleteAfterHours: null,
-        deleteAt: null,
+        deleteAfterHours: 48,
+        deleteAt: after(48),
       });
       expect(await post()).toEqual(managedPost);
     },
@@ -434,7 +473,7 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
     expect((await post()).deleteAfterHours).toBe(48);
   });
 
-  it('follows the same product when its removal time was edited', async () => {
+  it('keeps the sold time when the price list product changes', async () => {
     const { managedPost, patch, placement, post, product, stored } =
       await world(published);
     const { id } = await product('Two days', { hours: 48 });
@@ -451,10 +490,10 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
     });
     await patch({ telegramAdProductId: id });
     expect(await post()).toMatchObject({
-      deleteAfterHours: 48,
-      deleteAt: after(48),
+      deleteAfterHours: 24,
+      deleteAt: after(24),
     });
-    expect((await stored()).plannedDeleteAt).toEqual(after(48));
+    expect((await stored()).plannedDeleteAt).toEqual(after(24));
   });
 
   it('keeps the longest time when two sales share the post', async () => {
@@ -544,6 +583,13 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
       'being published right now',
     );
     // The form always sends the format; the same one moves nothing.
+    await expect(
+      ask({ telegramAdProductId: twoDays.id }),
+    ).resolves.toBeUndefined();
+    await db.telegramAdProduct.update({
+      where: { id: twoDays.id },
+      data: { deleteAfterHours: 72 },
+    });
     await expect(
       ask({ telegramAdProductId: twoDays.id }),
     ).resolves.toBeUndefined();

@@ -15,7 +15,6 @@ describe('prepareTelegramChannelFinancialSummaries', () => {
         },
       ],
       campaigns: [],
-      inviteLinks: [],
       transactions: [
         {
           id: 'purchase-1',

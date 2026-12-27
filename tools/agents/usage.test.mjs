@@ -1,12 +1,30 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { buildSnapshot } from "./snapshot.mjs";
 import { optimizationPlan } from "./digest-html.mjs";
 import { CODEX_READ_SOURCE } from "./codex-quota-read.mjs";
-import { checkPolicy, enabledProviderInstances, inEveningGuard, quotaWindowFresh } from "./limits-policy.mjs";
+import { checkPolicy, enabledProviderInstances, inEveningGuard, quotaWindowFresh, weeklyPace } from "./limits-policy.mjs";
+
+test("weekly pace follows its anchor, then restarts from zero after reset", () => {
+  const pace = { from: "2026-12-25T00:00:00Z", fromPct: 40, targetPct: 80, slackPct: 3 };
+  const now = new Date("2026-12-28T12:00:00Z");
+  const reading = { observedAt: now.toISOString(), weeklyPct: 65, weeklyResetsAt: "2027-01-01T00:00:00Z" };
+  assert.equal(weeklyPace(pace, reading, now).allowedPct, 60);
+  const next = new Date("2027-01-04T12:00:00Z");
+  assert.equal(weeklyPace(pace, { ...reading, observedAt: next.toISOString(), weeklyResetsAt: "2027-01-08T00:00:00Z" }, next).allowedPct, 40);
+  assert.equal(weeklyPace(pace, reading, new Date("2026-12-28T14:00:00Z")), null);
+});
+
+test("Claude's configured weekly reserve blocks every new launch", () => {
+  const now = new Date("2026-12-26T12:00:00Z");
+  const config = { accounts: { claude: { minFreeWeeklyPct: 10 } } };
+  const check = (weeklyPct) => checkPolicy({ family: "claude", config, now, usage: { accounts: [{ id: "claude", weeklyPct, observedAt: now.toISOString(), weeklyResetsAt: "2027-01-01T00:00:00Z" }] } });
+  assert.equal(check(89), null);
+  assert.match(check(90), /резерв 10%/);
+});
 import { attribute, buildAccounts, classifyCwd, codexSessions, collect, readT3Spend } from "./usage-collect.mjs";
 import { loadRates, resetRatesForTests } from "./pricing.mjs";
 
@@ -18,14 +36,14 @@ const config = {
     [OWNER]: { label: "Pro", minFreeWeeklyPct: 10 },
     [DIMA]: { label: "Plus · Дмитрий", blocked: true, minFreeWeeklyPct: 20, evening: { from: "20:00", to: "22:00", minFreeFiveHourPct: 30 } },
   },
-  codexInstanceAccounts: { codex_2: DIMA, codex_pro: OWNER },
+  codexInstanceAccounts: { codex_fixture_dima: DIMA, codex_pro: OWNER },
 };
 const observedAt = new Date().toISOString();
 const future = "2099-01-01T00:00:00Z";
 
 test("a blocked account is never used, whatever its percentages", () => {
   const usage = { accounts: [{ id: DIMA, weeklyPct: 0, weeklyResetsAt: future }] };
-  assert.match(checkPolicy({ instance: "codex_2", family: "codex", config, usage }), /не используется/);
+  assert.match(checkPolicy({ instance: "codex_fixture_dima", family: "codex", config, usage }), /не используется/);
 });
 
 test("weekly reserve stops new work at 90% and frees it after the reset", () => {
@@ -33,16 +51,15 @@ test("weekly reserve stops new work at 90% and frees it after the reset", () => 
   assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(89, future) }), null);
   assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(90, future) }), /резерв 10%/);
   assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(95, "2000-01-01T00:00:00Z") }), null);
-  assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", config, usage: { accounts: [{ id: "claude", observedAt, weeklyPct: 99, weeklyResetsAt: future }] } }), null);
-  assert.match(checkPolicy({ instance: "claudeAgent", family: "claude", config, usage: { accounts: [{ id: "claude", observedAt, weeklyPct: 100, weeklyResetsAt: future }] } }), /резерв 0%/);
+  assert.match(checkPolicy({ instance: "claudeAgent", family: "claude", config, usage: { accounts: [{ id: "claude", observedAt, weeklyPct: 99, weeklyResetsAt: future }] } }), /резерв 10%/);
 });
 
 
-test("owner reserves override local values for Claude and designated Pro", () => {
+test("Claude respects its configured reserve and designated Pro retains its reserve", () => {
   const routing = { ...config, temporaryCodexPlus: { proInstance: "codex_pro" },
     accounts: { claude: { minFreeWeeklyPct: 30 }, [OWNER]: { minFreeWeeklyPct: 40 } } };
   const usage = (id, pct) => ({ accounts: [{ id, observedAt, plan: "pro", weeklyPct: pct, weeklyResetsAt: future }] });
-  assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", config: routing, usage: usage("claude", 99) }), null);
+  assert.match(checkPolicy({ instance: "claudeAgent", family: "claude", config: routing, usage: usage("claude", 99) }), /резерв 30%/);
   assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: usage(OWNER, 89) }), null);
   assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: usage(OWNER, 90) }), /резерв 10%/);
 });
@@ -56,9 +73,9 @@ test("evening reserve covers the 5-hour window that runs into 20:00-22:00", () =
   assert.equal(inEveningGuard(ev, local(22, 0)), false);
   const unblocked = { ...config, accounts: { ...config.accounts, [DIMA]: { ...config.accounts[DIMA], blocked: false } } };
   const usage = { accounts: [{ id: DIMA, observedAt: local(20, 30).toISOString(), plan: "pro", weeklyPct: 50, weeklyResetsAt: future, fiveHourPct: 75, fiveHourResetsAt: future }] };
-  assert.match(checkPolicy({ instance: "codex_2", family: "codex", config: unblocked, usage, now: local(20, 30) }), /вечерний резерв 30%/);
-  assert.equal(checkPolicy({ instance: "codex_2", family: "codex", config: unblocked, usage: { accounts: [{ ...usage.accounts[0], observedAt: local(10, 0).toISOString() }] }, now: local(10, 0) }), null);
-  assert.match(checkPolicy({ instance: "codex_2", family: "codex", config: unblocked, usage: { accounts: [{ id: DIMA, observedAt, plan: "pro", weeklyPct: 80, weeklyResetsAt: future }] } }), /резерв 20%/);
+  assert.match(checkPolicy({ instance: "codex_fixture_dima", family: "codex", config: unblocked, usage, now: local(20, 30) }), /вечерний резерв 30%/);
+  assert.equal(checkPolicy({ instance: "codex_fixture_dima", family: "codex", config: unblocked, usage: { accounts: [{ ...usage.accounts[0], observedAt: local(10, 0).toISOString() }] }, now: local(10, 0) }), null);
+  assert.match(checkPolicy({ instance: "codex_fixture_dima", family: "codex", config: unblocked, usage: { accounts: [{ id: DIMA, observedAt, plan: "pro", weeklyPct: 80, weeklyResetsAt: future }] } }), /резерв 20%/);
 });
 
 test("worktree folders map to tasks, reviews and PR numbers", () => {
@@ -209,24 +226,24 @@ test("Fable stops at its own weekly cap while other Claude models continue", () 
 });
 
 test("Plus order, account isolation, fresh quotas and Warsaw boundaries", () => {
-  const grant = { bogdanInstance: "bogdan", plusInstance: "codex_2", proInstance: "codex_pro",
+  const grant = { bogdanInstance: "bogdan", plusInstance: "codex_fixture_dima", proInstance: "codex_pro",
     accessConfirmed: true, bogdanAccessConfirmed: true };
   const routing = { ...config, temporaryCodexPlus: grant, accounts: { [DIMA]: { blocked: false } },
     codexInstanceAccounts: { ...config.codexInstanceAccounts, bogdan: "acc-bogdan", alias: DIMA } };
   const profile = { driver: "codex", enabled: true };
   const instances = (enabled) => enabledProviderInstances({ providerInstances: {
-    alias: profile, codex_pro: profile, codex_2: { ...profile, enabled }, bogdan: profile,
+    alias: profile, codex_pro: profile, codex_fixture_dima: { ...profile, enabled }, bogdan: profile,
   } }, routing).codex;
   assert.deepEqual(instances(false), ["bogdan", "codex_pro", "alias"]);
-  assert.deepEqual(instances(true), ["bogdan", "codex_2", "codex_pro", "alias"]);
+  assert.deepEqual(instances(true), ["bogdan", "codex_fixture_dima", "codex_pro", "alias"]);
   const now = new Date("2026-12-13T23:59:59Z");
   const reading = {
     plan: "plus", quotaSource: CODEX_READ_SOURCE, observedAt: now.toISOString(),
     weeklyPct: 79, weeklyResetsAt: future, fiveHourPct: 49, fiveHourResetsAt: future,
   };
-  const input = { instance: "codex_2", family: "codex", config: routing, now };
+  const input = { instance: "codex_fixture_dima", family: "codex", config: routing, now };
   const check = (windows, overrides = {}) => checkPolicy({
-    ...input, usage: { codexQuotaReads: { codex_2: windows } }, ...overrides,
+    ...input, usage: { codexQuotaReads: { codex_fixture_dima: windows } }, ...overrides,
   });
   assert.equal(check(reading), null);
   const at = (date, used = 50) => check({ ...reading, fiveHourPct: used, observedAt: date }, { now: new Date(date) });
@@ -238,7 +255,7 @@ test("Plus order, account isolation, fresh quotas and Warsaw boundaries", () => 
   assert.equal(at("2026-12-14T20:59:59Z", 49), null);
   assert.match(at("2026-12-14T21:00:00Z", 49), /доступа/);
   assert.match(check(reading, { config: { ...routing, temporaryCodexPlus: { ...grant, accessConfirmed: false } } }), /доступа/);
-  assert.match(check(reading, { usage: { codexQuotaReads: { bogdan: reading }, codexInstanceQuotas: { codex_2: reading } } }), /не подтверждён/);
+  assert.match(check(reading, { usage: { codexQuotaReads: { bogdan: reading }, codexInstanceQuotas: { codex_fixture_dima: reading } } }), /не подтверждён/);
   assert.match(check({ ...reading, error: "provider_error" }), /не подтверждён/);
   assert.match(check({ ...reading, weeklyPct: undefined }), /не подтверждён/);
   assert.match(check({ ...reading, observedAt: "2026-12-13T22:00:00Z" }), /не подтверждён/);
@@ -295,10 +312,10 @@ test("effective reserves appear in collected accounts and stale windows are unkn
     accounts: { claude: { minFreeWeeklyPct: 40 }, [OWNER]: { minFreeWeeklyPct: 50 } } };
   const reading = { observedAt: now.toISOString(), weeklyPct: 90, weeklyResetsAt: "2026-12-13T13:00:00Z" };
   const accounts = buildAccounts({ config: routing, now, t3: { claude: reading, codexByInstance: { codex_pro: { ...reading, plan: "pro" } } }, codex: { accounts: {} } });
-  assert.equal(accounts.find(a => a.id === "claude").minFreeWeeklyPct, 0);
+  assert.equal(accounts.find(a => a.id === "claude").minFreeWeeklyPct, 40);
   assert.equal(accounts.find(a => a.id === OWNER).minFreeWeeklyPct, 10);
   const snapshot = buildSnapshot({ tasks: [], state: { accounts }, now });
-  assert.equal(snapshot.accounts[0].minFreeWeeklyPct, 0);
+  assert.equal(snapshot.accounts[0].minFreeWeeklyPct, 40);
   assert.equal(snapshot.accounts[1].minFreeWeeklyPct, 10);
   for (const id of ["claude", OWNER]) {
     const account = accounts.find(a => a.id === id);
@@ -421,11 +438,11 @@ test("manual quota from the usage page wins only while newer than automatic read
 
 test("codexPlusOpen lets Plus accounts run like any other account within their reserve", async () => {
   const { checkPolicy } = await import("./limits-policy.mjs");
-  const config = { codexPlusOpen: true, codexInstanceAccounts: { codex_4: "plus1" }, accounts: { plus1: { label: "Plus", minFreeWeeklyPct: 5 } } };
+  const config = { codexPlusOpen: true, codexInstanceAccounts: { codex_fixture_plus: "plus1" }, accounts: { plus1: { label: "Plus", minFreeWeeklyPct: 5 } } };
   const now = new Date("2026-12-13T22:00:00Z");
-  const usage = (weeklyPct) => ({ accounts: [{ id: "plus1", weeklyPct, weeklyResetsAt: "2026-12-20T00:00:00Z", observedAt: now.toISOString(), plan: "plus" }], codexInstanceQuotas: { codex_4: { plan: "plus" } } });
-  assert.equal(checkPolicy({ family: "codex", instance: "codex_4", model: "gpt", usage: usage(20), config, now }), null);
-  assert.match(checkPolicy({ family: "codex", instance: "codex_4", model: "gpt", usage: usage(97), config, now }) ?? "", /резерв/);
+  const usage = (weeklyPct) => ({ accounts: [{ id: "plus1", weeklyPct, weeklyResetsAt: "2026-12-20T00:00:00Z", observedAt: now.toISOString(), plan: "plus" }], codexInstanceQuotas: { codex_fixture_plus: { plan: "plus" } } });
+  assert.equal(checkPolicy({ family: "codex", instance: "codex_fixture_plus", model: "gpt", usage: usage(20), config, now }), null);
+  assert.match(checkPolicy({ family: "codex", instance: "codex_fixture_plus", model: "gpt", usage: usage(97), config, now }) ?? "", /резерв/);
 });
 
 test("v<id>-verify-<tag> worktrees belong to the verified task, not coordination", () => {
@@ -446,7 +463,7 @@ test("rv-c<N>-<epoch> review worktrees belong to the PR's task, else to task N, 
 });
 
 test("one Bogdan row: a configured account is not duplicated by the blocked placeholder", () => {
-  const config = { accounts: { acc_b: { label: "Codex Plus · Богдан" } }, codexInstanceAccounts: { codex_2: "acc_b" } };
+  const config = { accounts: { acc_b: { label: "Codex Plus · Богдан" } }, codexInstanceAccounts: { codex_fixture_dima: "acc_b" } };
   const accounts = buildAccounts({ config, now: new Date(), t3: { claude: {}, codexByInstance: {} }, codex: { accounts: {} } });
   assert.equal(accounts.filter((a) => a.label === "Codex Plus · Богдан").length, 1);
 });
@@ -496,6 +513,15 @@ test("anonymous t3-* threads whose first prompt is an executor task count as dev
   assert.equal(out.coordination.usd, 0);
 });
 
+test("a t3-* thread whose brief is a pasted task file belongs to that task, not to coordination", () => {
+  const cwd = "/Users/x/.t3/worktrees/Telegram-App/t3-b1e58209-0123456789abcdef";
+  const file = "---\nid: 9872\ntitle: \"ВП\"\nstatus: accepting\n---\nТекст";
+  const taskIds = new Set([9872]);
+  for (const prompt of [file, `[T3 Code: the agent in T3 thread "mcp:1" sent this message, not the user.]\n\n${file}`])
+    assert.deepEqual(classifyCwd(cwd, { prompt, taskIds }), { task: 9872, role: "impl" });
+  assert.equal(classifyCwd(cwd, { prompt: `Ты координатор. Пример задачи:\n${file}`, taskIds }).role, "coordination");
+});
+
 test("codex sessions keep the first real user prompt so executor t3-* threads are not coordinators", () => {
   const home = mkdtempSync(join(tmpdir(), "codex-prompt-"));
   const day = join(home, "2026", "12", "17");
@@ -510,4 +536,61 @@ test("codex sessions keep the first real user prompt so executor t3-* threads ar
   const [s] = codexSessions(home, 0).spend;
   assert.match(s.prompt, /^Ты исполнитель/);
   assert.deepEqual(classifyCwd(s.cwd, { prompt: s.prompt }), { task: 5, role: "impl" });
+});
+
+// 9981: the dispatcher reads all transcripts once per pass; each launch only refreshes limits.
+test("collect with a base reuses its spend and still sees limits reported after it", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-base-"));
+  const day = join(home, ".codex", "sessions", "2026", "12", "11");
+  mkdirSync(day, { recursive: true });
+  const session = (name, id, at, used, tokens) => {
+    const lines = [
+      { type: "session_meta", timestamp: at, payload: { creator_account_id: id, cwd: "/w/.t3/worktrees/Telegram-App/r1-x-0123456789abcdef", timestamp: at } },
+      { type: "event_msg", timestamp: at, payload: { type: "token_count", info: { total_token_usage: { input_tokens: tokens, cached_input_tokens: 0, output_tokens: 0 } }, rate_limits: { plan_type: "pro", primary: { used_percent: used, window_minutes: 10080, resets_at: 4102444800 } } } },
+    ];
+    writeFileSync(join(day, name), lines.map((l) => JSON.stringify(l)).join("\n"));
+    utimesSync(join(day, name), new Date(at), new Date(at));
+  };
+  const tasks = [{ id: 1, links: "" }];
+  const at = (iso) => Date.parse(iso);
+  const pct = (state, id) => state.accounts.find((a) => a.id === id).weeklyPct;
+  session("rollout-a.jsonl", OWNER, "2026-12-11T09:00:00Z", 12, 1000);
+  session("rollout-b.jsonl", DIMA, "2026-12-11T09:00:00Z", 30, 500);
+  const base = JSON.parse(JSON.stringify(collect({ home, config, tasks, now: at("2026-12-11T10:00:00Z") })));
+  session("rollout-c.jsonl", OWNER, "2026-12-11T10:05:00Z", 97, 7000);
+  const next = collect({ home, config, base, now: at("2026-12-11T10:06:00Z") });
+  assert.equal(pct(next, OWNER), 97, "a limit reached during the pass is seen");
+  assert.equal(pct(next, DIMA), 30, "older readings come from the base");
+  assert.deepEqual(next.perTask, base.perTask);
+  assert.deepEqual(next.accounts, collect({ home, config, tasks, now: at("2026-12-11T10:06:00Z") }).accounts, "same limits as a full read");
+});
+
+test("the last seven days are counted per request, apart from the whole history", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-recent-"));
+  const now = Date.parse("2026-12-25T12:00:00Z");
+  const [old, fresh] = ["2026-12-10T10:00:00Z", "2026-12-24T10:00:00Z"];
+  const claude = join(home, ".claude", "projects", "p");
+  const codex = join(home, ".codex", "sessions", "2026", "12", "10");
+  for (const dir of [claude, codex]) mkdirSync(dir, { recursive: true });
+  const request = (cwd, id, timestamp, input) => JSON.stringify({ type: "assistant", cwd, timestamp,
+    message: { id, model: "claude-opus-5-6", usage: { input_tokens: input, output_tokens: 0 } } });
+  const coord = "/w/Telegram-App";
+  const worker = "/w/.t3/worktrees/Telegram-App/r1-x-0123456789abcdef";
+  // One coordinator session spans both periods: only its fresh request is recent.
+  writeFileSync(join(claude, "c.jsonl"), [request(coord, "1", old, 3_000_000), request(coord, "2", fresh, 1_000_000)].join("\n"));
+  writeFileSync(join(claude, "w.jsonl"), request(worker, "3", fresh, 2_000_000));
+  const turn = (timestamp, input, total) => ({ type: "event_msg", timestamp, payload: { type: "token_count", info: {
+    total_token_usage: { input_tokens: total, cached_input_tokens: 0, output_tokens: 0, total_tokens: total },
+    last_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0 } } } });
+  writeFileSync(join(codex, "rollout-w.jsonl"), [
+    { type: "session_meta", timestamp: old, payload: { cwd: worker, timestamp: old } },
+    { type: "turn_context", payload: { model: "gpt-6.2-sol" } },
+    turn(old, 200_000, 200_000), turn(fresh, 100_000, 300_000),
+  ].map((l) => JSON.stringify(l)).join("\n"));
+  const state = collect({ home, config, tasks: [{ id: 1, links: "" }], now });
+  const { recent, coordination, perTask } = state;
+  assert.equal(recent.days, 7);
+  assert.ok(Math.abs(recent.coordUsd - coordination.usd / 4) < 0.02, JSON.stringify(recent));
+  assert.ok(Math.abs(recent.devUsd - (perTask[1].usdClaude + perTask[1].usdCodex / 3)) < 0.02, JSON.stringify(recent));
+  assert.deepEqual(collect({ home, config, base: state, now }).recent, recent, "a base keeps its spend");
 });

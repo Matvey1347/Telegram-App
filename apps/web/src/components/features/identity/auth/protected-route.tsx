@@ -10,6 +10,7 @@ import {
   getAuthRedirectParam,
   getAuthRedirectPath,
   isAuthPath,
+  isLeavingForLogin,
   rememberAuthReturnTo,
 } from "@/lib/features/identity/auth";
 import { useAppToast } from "@/providers/toast-provider";
@@ -87,6 +88,7 @@ export function ProtectedRoute({ children }: PropsWithChildren) {
     }
 
     if (!isLoading && !isAuthenticated) {
+      if (isLeavingForLogin()) return;
       rememberAuthReturnTo();
       router.replace(getAuthRedirectPath());
       return;

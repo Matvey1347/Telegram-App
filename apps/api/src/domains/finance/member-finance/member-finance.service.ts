@@ -479,6 +479,7 @@ export class MemberFinanceService {
           exchangeRateToPrimary: rate,
           date,
           notes: dto.notes?.trim() || null,
+          descriptionGenerated: !dto.notes?.trim(),
           origin: InvestmentOrigin.REINVESTMENT,
           movementType: InvestmentMovementType.WITHDRAWAL,
           createdByUserId: userId,

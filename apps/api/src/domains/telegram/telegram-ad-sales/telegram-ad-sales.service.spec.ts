@@ -216,9 +216,11 @@ function createService() {
     transactionCategory: { findFirst: jest.fn() },
     transaction: { create: jest.fn(), deleteMany: jest.fn() },
     telegramManagedPost: {
+      findUnique: jest.fn().mockResolvedValue(null),
       findFirst: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn(),
+      updateMany: jest.fn(),
       deleteMany: jest.fn(),
     },
     telegramPostMetricSnapshot: { findMany: jest.fn() },
@@ -327,6 +329,7 @@ function createService() {
       update: jest.fn(),
     },
     telegramPost: {
+      findUnique: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn(),
       findFirst: jest.fn(),
@@ -400,7 +403,9 @@ function createService() {
       .mockResolvedValue({ id: 'advertise-group-1' }),
     addPostsToGroup: jest.fn(),
   };
-  const mtprotoClient: any = { deletePublishedMessages: jest.fn() };
+  const mtprotoClient: any = {
+    deletePublishedMessages: jest.fn(({ messageIds }) => Promise.resolve(messageIds)),
+  };
   const sourceAccessService: any = { sourcesForChannel: jest.fn() };
   const encryptionService: any = { decrypt: jest.fn() };
   const telegramChannelAccessService: any = {
@@ -459,6 +464,14 @@ function createService() {
   };
 }
 
+/** What the final transaction of a sale deletion reads about its post. */
+const stillLinkedPost = {
+  workspaceId: 'ws-1',
+  telegramChannelId: 'channel-1',
+  managedPostId: 'managed-post-1',
+  managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1' },
+};
+
 function createFinancialReviewService() {
   type Delegate<Method extends string> = Record<Method, jest.Mock>;
   return createService() as unknown as {
@@ -468,7 +481,7 @@ function createFinancialReviewService() {
         'findFirst' | 'findUniqueOrThrow' | 'update' | 'delete'
       >;
       telegramAdSalePayment: Delegate<'findFirst' | 'findMany' | 'count'>;
-      telegramAdSalePlacement: Delegate<'findFirst' | 'update' | 'updateMany'>;
+      telegramAdSalePlacement: Delegate<'findFirst' | 'findMany' | 'update' | 'updateMany'>;
       telegramAdSalePaymentAllocation: Delegate<'findMany'>;
       telegramManagedPost: Delegate<'update' | 'deleteMany'>;
       telegramPost: Delegate<'deleteMany'>;
@@ -550,13 +563,42 @@ describe('TelegramAdSalesService', () => {
     );
   });
 
+  it('limits CRM defaults to LEADS and searches all CRM statuses when no filter is given', async () => {
+    const { service, prisma } = createService();
+    prisma.telegramAdvertiser.findMany.mockResolvedValue([]);
+
+    await service.advertiserSearch(
+      'user-1',
+      { q: '', limit: 20, manualSalesStatus: 'LEADS' },
+      'member-1',
+    );
+    expect(prisma.telegramAdvertiser.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: expect.any(String),
+          archivedAt: null,
+          ownerMemberId: 'member-1',
+          manualSalesStatus: 'LEADS',
+        }),
+        take: 20,
+      }),
+    );
+
+    await service.advertiserSearch('user-1', { q: 'VIP', limit: 20 });
+    const [search] = prisma.telegramAdvertiser.findMany.mock.lastCall!;
+    expect(search.where).not.toHaveProperty('manualSalesStatus');
+    expect(search.where.OR).toContainEqual({
+      displayName: { contains: 'VIP', mode: 'insensitive' },
+    });
+  });
+
   it('hydrates sale-list metrics from the managed post Telegram message', async () => {
     const { service, prisma } = createService();
     const sale = makeSale({
       assignedMember: null,
       placements: [
         makePlacement({
-          managedPost: { telegramMessageIds: ['42'] },
+          managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', telegramMessageIds: ['42'] },
           telegramPost: null,
         }),
       ],
@@ -688,7 +730,7 @@ describe('TelegramAdSalesService', () => {
         assignedMember: null,
         placements: [
           makePlacement({
-            managedPost: { telegramMessageIds: ['42'] },
+            managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', telegramMessageIds: ['42'] },
             telegramPost: null,
           }),
         ],
@@ -697,6 +739,7 @@ describe('TelegramAdSalesService', () => {
     prisma.telegramPost.findMany.mockResolvedValue([
       {
         id: 'wrong-channel-post-42',
+        workspaceId: 'ws-1',
         telegramChannelId: 'channel-2',
         telegramMessageId: '42',
         viewsCount: 879,
@@ -707,6 +750,7 @@ describe('TelegramAdSalesService', () => {
       },
       {
         id: 'telegram-post-42',
+        workspaceId: 'ws-1',
         telegramChannelId: 'channel-1',
         telegramMessageId: '42',
         viewsCount: 1,
@@ -865,6 +909,40 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.telegramAdSale.update).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['drops the expected account', undefined, null],
+    ['takes the new expected account', 'account-eur', 'account-eur'],
+  ])(
+    'a new currency of an unpaid deal %s (#9888)',
+    async (_case, expectedAccountId, saved) => {
+      const { service, prisma } = createFinancialReviewService();
+      prisma.telegramAdSale.findFirst.mockResolvedValue(
+        makeSale({
+          payments: [],
+          settlementCurrency: 'USD',
+          expectedAccountId: 'account-usd',
+        }),
+      );
+      prisma.account.findFirst.mockResolvedValue({
+        id: 'account-eur',
+        currency: 'EUR',
+      });
+      prisma.telegramAdSale.update.mockResolvedValue(makeSale());
+      await service.updateSale('user-1', 'sale-1', {
+        settlementCurrency: 'EUR',
+        expectedAccountId,
+      });
+      expect(prisma.telegramAdSale.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            settlementCurrency: 'EUR',
+            expectedAccountId: saved,
+          }),
+        }),
+      );
+    },
+  );
+
   it('rejects settlement currency change on a paid deal', async () => {
     const { service, prisma } = createFinancialReviewService();
     prisma.telegramAdSale.findFirst.mockResolvedValue(
@@ -905,13 +983,14 @@ describe('TelegramAdSalesService', () => {
         placements: [
           makePlacement({
             publishedAt: null,
-            managedPost: { id: 'managed-post-1', telegramMessageIds: [], telegramScheduledMessageIds: [] },
-            telegramPost: { id: 'telegram-post-1', telegramMessageId: '42' },
+            managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', id: 'managed-post-1', telegramMessageIds: [], telegramScheduledMessageIds: [] },
+            telegramPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', id: 'telegram-post-1', telegramMessageId: '42' },
           }),
         ],
       }),
     );
     prisma.telegramAdSale.delete.mockResolvedValue({ id: 'sale-1' });
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([stillLinkedPost]);
     prisma.telegramAdSalePayment.findMany.mockResolvedValue([
       { transactionId: 'tx-1', reversalTransactionId: 'tx-reversal-1' },
       {
@@ -955,7 +1034,7 @@ describe('TelegramAdSalesService', () => {
           makePlacement({
             publishedAt: new Date('2026-08-22T09:00:00.000Z'),
             deletedAt: null,
-            managedPost: { id: 'managed-post-1', telegramMessageIds: ['42'], telegramScheduledMessageIds: [] },
+            managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', id: 'managed-post-1', telegramMessageIds: ['42'], telegramScheduledMessageIds: [] },
           }),
         ],
       }),
@@ -978,6 +1057,8 @@ describe('TelegramAdSalesService', () => {
       makePlacement({
         publishedAt: null,
         managedPost: {
+          workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-1',
           telegramMessageIds: [],
           telegramScheduledMessageIds: ['81'],
@@ -1007,6 +1088,8 @@ describe('TelegramAdSalesService', () => {
         id: 'placement-2',
         publishedAt: null,
         managedPost: {
+          workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-2',
           telegramMessageIds: [],
           telegramScheduledMessageIds: ['82'],
@@ -1027,6 +1110,8 @@ describe('TelegramAdSalesService', () => {
       const future = makePlacement({
         publishedAt: null,
         managedPost: {
+          workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-2',
           telegramMessageIds: [],
           telegramScheduledMessageIds: ['82'],
@@ -1084,6 +1169,8 @@ describe('TelegramAdSalesService', () => {
           makePlacement({
             publishedAt: null,
             managedPost: {
+              workspaceId: 'ws-1',
+              telegramChannelId: 'channel-1',
               id: 'managed-post-1',
               telegramMessageIds: [],
               telegramScheduledMessageIds: ['81'],
@@ -1093,11 +1180,13 @@ describe('TelegramAdSalesService', () => {
       }),
     );
     prisma.telegramAdSalePayment.findMany.mockResolvedValue([]);
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([stillLinkedPost]);
     telegramChannelsService.cancelScheduledManagedPost.mockResolvedValue(claim);
     prisma.telegramManagedPost.update.mockRejectedValueOnce(new Error('Claim changed'));
 
+    // The failure is inside the transaction, so the sale stays.
     await expect(service.deleteSale('user-1', 'sale-1')).rejects.toThrow('Claim changed');
-    expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
+    expect(prisma.telegramManagedPost.deleteMany).not.toHaveBeenCalled();
 
     await expect(service.deleteSale('user-1', 'sale-1')).resolves.toMatchObject({ id: 'sale-1' });
     expect(prisma.telegramManagedPost.update).toHaveBeenLastCalledWith({
@@ -1160,9 +1249,9 @@ describe('TelegramAdSalesService', () => {
     prisma.telegramAdvertiser.findFirst
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(advertiser);
-    prisma.telegramCrmPeer.findFirst.mockResolvedValue({
-      telegramUserId: 'telegram-user-1',
-    });
+    prisma.telegramCrmPeer.findFirst
+      .mockResolvedValueOnce({ telegramUserId: 'telegram-user-1' })
+      .mockResolvedValueOnce(null);
     prisma.telegramCrmPeer.findUnique.mockResolvedValue({
       id: 'peer-1',
       contactId: null,
@@ -1199,17 +1288,16 @@ describe('TelegramAdSalesService', () => {
     });
   });
 
-  it('reuses the largest client card for a case-insensitive name match when creating a deal', async () => {
+  it('creates a separate client when a deal supplies only a matching name', async () => {
     const { service, prisma } = createService();
-    const established = { id: 'advertiser-established' };
+    const established = { id: 'advertiser-new' };
     const hydrated = {
       ...established,
       workspaceId: 'ws-1',
       displayName: 'OnTheWay | Agency Owner',
     };
-    prisma.telegramAdvertiser.findFirst
-      .mockResolvedValueOnce(established)
-      .mockResolvedValueOnce(hydrated);
+    prisma.telegramAdvertiser.create.mockResolvedValue(established);
+    prisma.telegramAdvertiser.findFirst.mockResolvedValue(hydrated);
 
     await expect(
       (service as any).resolveAdvertiserForSale(
@@ -1224,27 +1312,7 @@ describe('TelegramAdSalesService', () => {
       ),
     ).resolves.toEqual(hydrated);
 
-    expect(prisma.telegramAdvertiser.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          workspaceId: 'ws-1',
-          OR: expect.arrayContaining([
-            {
-              displayName: {
-                equals: 'ontheway | agency owner',
-                mode: 'insensitive',
-              },
-            },
-          ]),
-        }),
-        orderBy: [
-          { totalSalesCount: 'desc' },
-          { createdAt: 'asc' },
-          { id: 'asc' },
-        ],
-      }),
-    );
-    expect(prisma.telegramAdvertiser.create).not.toHaveBeenCalled();
+    expect(prisma.telegramAdvertiser.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ displayName: 'ontheway | agency owner' }) }));
   });
 
   it('serializes advertiser details, contacts, activities and tasks', async () => {
@@ -1479,7 +1547,7 @@ describe('TelegramAdSalesService', () => {
     jest
       .spyOn(service as any, 'deletePublishedPlacement')
       .mockRejectedValue(new Error('Telegram unavailable'));
-    prisma.telegramAdSalePlacement.update.mockResolvedValue({});
+    prisma.telegramAdSalePlacement.updateMany.mockResolvedValue({ count: 1 });
     const wake = jest.fn();
     scheduledTaskWakeNotifier.on('changed', wake);
     try {
@@ -1491,8 +1559,11 @@ describe('TelegramAdSalesService', () => {
       scheduledTaskWakeNotifier.off('changed', wake);
     }
 
-    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith({
-      where: { id: 'placement-1' },
+    expect(prisma.telegramAdSalePlacement.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: 'placement-1',
+        workspaceId: 'ws-1',
+      }),
       data: {
         lastDeletionAttemptAt: new Date('2026-08-19T10:00:00.000Z'),
         lastDeletionError: 'Telegram unavailable',
@@ -1527,6 +1598,7 @@ describe('TelegramAdSalesService', () => {
 
     expect(remove).toHaveBeenCalledWith('ws-1', 'placement-1', {
       notifyScheduler: false,
+      dueAt: new Date('2026-08-28T08:31:00.000Z'),
     });
   });
 
@@ -1543,6 +1615,8 @@ describe('TelegramAdSalesService', () => {
         status: TelegramAdPlacementStatus.PUBLISHED,
         publishedAt: new Date(),
         managedPost: {
+          workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-1',
           telegramMessageIds: ['42'],
           telegramIdVerificationStatus: 'VERIFIED',
@@ -1603,6 +1677,8 @@ describe('TelegramAdSalesService', () => {
         publishedAt: new Date('2026-08-25T17:00:00.000Z'),
         plannedDeleteAt: new Date('2026-08-27T18:00:00.000Z'),
         managedPost: {
+          workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-1',
           telegramMessageIds: ['42'],
           telegramIdVerificationStatus: 'VERIFIED',
@@ -1652,7 +1728,7 @@ describe('TelegramAdSalesService', () => {
         lastDeletionError: null,
       }),
     });
-    expect(prisma.telegramManagedPost.update).toHaveBeenCalledWith(
+    expect(prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: 'PUBLISHED',
@@ -1691,6 +1767,8 @@ describe('TelegramAdSalesService', () => {
         publishedAt: new Date('2026-08-26T17:00:00.000Z'),
         plannedDeleteAt: new Date('2026-08-27T18:00:00.000Z'),
         managedPost: {
+          workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'legacy-managed-shell',
           telegramMessageIds: [],
           telegramIdVerificationStatus: 'UNVERIFIED',
@@ -1699,6 +1777,8 @@ describe('TelegramAdSalesService', () => {
           publishedAt: null,
         },
         telegramPost: {
+          workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'telegram-post-8411',
           telegramMessageId: '8411',
         },
@@ -1769,6 +1849,8 @@ describe('TelegramAdSalesService', () => {
         status: TelegramAdPlacementStatus.PUBLISHED,
         publishedAt: new Date(),
         managedPost: {
+          workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'managed-post-1',
           telegramMessageIds: ['86'],
           telegramIdVerificationStatus: 'VERIFIED',
@@ -1822,6 +1904,7 @@ describe('TelegramAdSalesService', () => {
     await (service as any).deletePublishedPlacement('ws-1', 'placement-1');
 
     expect(mtprotoClient.deletePublishedMessages).toHaveBeenCalledWith({
+      keep: expect.any(Function),
       apiId: 123,
       apiHash: 'decrypted-api-hash',
       session: 'decrypted-session',
@@ -2138,6 +2221,8 @@ describe('TelegramAdSalesService', () => {
         status: TelegramAdPlacementStatus.SCHEDULED,
         managedPostId: 'managed-post-1',
         managedPost: {
+          workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           status: TelegramManagedPostStatus.SCHEDULED,
           scheduledAt,
         },
@@ -2163,6 +2248,8 @@ describe('TelegramAdSalesService', () => {
       status: TelegramAdPlacementStatus.RESERVED,
       managedPostId: 'managed-post-1',
       managedPost: {
+        workspaceId: 'ws-1',
+        telegramChannelId: 'channel-1',
         status: TelegramManagedPostStatus.SCHEDULED,
         scheduledAt: new Date('2099-08-25T10:00:00.000Z'),
       },
@@ -2197,31 +2284,233 @@ describe('TelegramAdSalesService', () => {
     );
   });
 
-  it('replaces a future managed schedule when only the format changes', async () => {
+  it('changes only the format of a scheduled ad: its schedule, price and post text stay', async () => {
     const { service, prisma, telegramChannelsService } = createService();
     const scheduledAt = new Date('2099-08-25T12:00:00.000Z');
     const current = makePlacement({
       status: TelegramAdPlacementStatus.SCHEDULED,
       managedPostId: 'managed-post-1',
-      managedPost: { status: TelegramManagedPostStatus.SCHEDULED, scheduledAt },
+      managedPost: { workspaceId: 'ws-1', telegramChannelId: 'channel-1', status: TelegramManagedPostStatus.SCHEDULED, scheduledAt },
       scheduledAt,
-      telegramAdProductId: 'old-format',
+      telegramAdProductId: 'format-24',
     });
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
     prisma.telegramAdProduct.findFirst.mockResolvedValue({
-      id: 'new-format', topDurationMinutes: 120, feedDurationHours: 48,
-      deleteAfterHours: 48, isPermanent: false,
+      id: 'format-48', name: '1/48', topDurationMinutes: 60, feedDurationHours: 48,
+      deleteAfterHours: 48, isPermanent: false, defaultFixedPrice: decimal(999),
+    });
+    prisma.$queryRaw.mockResolvedValue([current]);
+    prisma.$executeRaw.mockResolvedValue(1);
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
+
+    await service.updatePlacement('user-1', 'sale-1', 'placement-1', {
+      telegramAdProductId: 'format-48',
+      topDurationMinutes: 120,
+    });
+
+    expect(telegramChannelsService.scheduleManagedPost).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith({
+      where: { id: 'placement-1' },
+      data: {
+        telegramAdProductId: 'format-48',
+        topDurationMinutesSnapshot: 120,
+        feedDurationHoursSnapshot: 48,
+        deleteAfterHoursSnapshot: 48,
+        isPermanentSnapshot: false,
+      },
+    });
+    // The post's own removal time follows in the same transaction.
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw.mock.calls[0]).toContain(48);
+  });
+
+  it('says that the format is saved and the time is not when Telegram refuses the new time', async () => {
+    const { service, prisma, telegramChannelsService } = createService();
+    const current = makePlacement({
+      status: TelegramAdPlacementStatus.SCHEDULED,
+      managedPostId: 'managed-post-1',
+      scheduledAt: new Date('2099-08-25T12:00:00.000Z'),
+      telegramAdProductId: 'format-24',
+    });
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
+    prisma.$queryRaw.mockResolvedValue([current]);
+    prisma.$executeRaw.mockResolvedValue(1);
+    const refusal = new BadRequestException('Too many scheduled messages');
+    telegramChannelsService.scheduleManagedPost.mockRejectedValue(refusal);
+    const scheduledAt = '2099-08-26T12:00:00.000Z';
+
+    const error: unknown = await service
+      .updatePlacement('user-1', 'sale-1', 'placement-1', { telegramAdProductId: 'format-48', scheduledAt })
+      .catch((cause: unknown) => cause);
+    expect(error).toMatchObject({
+      status: 400,
+      response: { code: 'AD_FORMAT_SAVED_TIME_KEPT', params: { reason: 'Too many scheduled messages', placementId: 'placement-1' } },
+    });
+    // Only the format was written.
+    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramAdSalePlacement.update.mock.calls[0][0].data).not.toHaveProperty('scheduledAt');
+
+    // Without a change of the format the refusal stays as it is.
+    await expect(
+      service.updatePlacement('user-1', 'sale-1', 'placement-1', { scheduledAt }),
+    ).rejects.toBe(refusal);
+  });
+
+  it('never moves the post in Telegram for a format-only edit, although the form sends the time', async () => {
+    const { service, prisma, telegramChannelsService } = createService();
+    const scheduledAt = new Date('2099-08-25T12:00:00.000Z');
+    const current = makePlacement({
+      status: TelegramAdPlacementStatus.SCHEDULED,
+      managedPostId: 'managed-post-1',
+      // The post and the placement disagree about the time.
+      managedPost: { status: TelegramManagedPostStatus.SCHEDULED, scheduledAt: new Date('2099-08-25T10:00:00.000Z') },
+      scheduledAt,
+      telegramAdProductId: 'format-24',
+    });
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
+    prisma.$queryRaw.mockResolvedValue([current]);
+    prisma.$executeRaw.mockResolvedValue(1);
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
+
+    await service.updatePlacement('user-1', 'sale-1', 'placement-1', {
+      telegramAdProductId: 'format-48',
+      scheduledAt: scheduledAt.toISOString(),
+    });
+
+    expect(telegramChannelsService.scheduleManagedPost).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves the format before it moves the post to a new time, and moves nothing when the format is refused', async () => {
+    const { service, prisma, telegramChannelsService } = createService();
+    const current = makePlacement({
+      status: TelegramAdPlacementStatus.SCHEDULED,
+      managedPostId: 'managed-post-1',
+      scheduledAt: new Date('2099-08-25T12:00:00.000Z'),
+      telegramAdProductId: 'format-24',
+    });
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
+    prisma.$queryRaw.mockResolvedValue([current]);
+    const edit = () => service.updatePlacement('user-1', 'sale-1', 'placement-1', {
+      telegramAdProductId: 'format-48',
+      scheduledAt: '2099-08-26T12:00:00.000Z',
+    });
+
+    // The post is being sent.
+    prisma.$executeRaw.mockResolvedValue(0);
+    await expect(edit()).rejects.toThrow('before the ad is published');
+    expect(telegramChannelsService.scheduleManagedPost).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
+
+    prisma.$executeRaw.mockResolvedValue(1);
+    await edit();
+    const [formatSaved, timeSaved] = prisma.telegramAdSalePlacement.update.mock.invocationCallOrder;
+    const [moved] = telegramChannelsService.scheduleManagedPost.mock.invocationCallOrder;
+    expect(formatSaved).toBeLessThan(moved);
+    expect(moved).toBeLessThan(timeSaved);
+  });
+
+  it.each([
+    ['managedPostId', 'telegramManagedPost', 'Managed post not found'],
+    ['telegramPostId', 'telegramPost', 'Telegram post not found'],
+  ] as const)('refuses a %s of another workspace or channel', async (field, model, message) => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement());
+    const { findFirst } = (prisma as unknown as Record<string, { findFirst: jest.Mock }>)[model];
+    findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.updatePlacement('user-1', 'sale-1', 'placement-1', { [field]: 'foreign' }),
+    ).rejects.toThrow(message);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: 'foreign', workspaceId: 'ws-1', telegramChannelId: 'channel-1' },
+      select: expect.objectContaining({ id: true }),
+    });
+    expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a published post and a new format in one edit', async () => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement({ telegramAdProductId: 'format-24' }));
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
+    (prisma as unknown as Record<string, { findFirst: jest.Mock }>).telegramPost.findFirst.mockResolvedValue({ id: 'post-b' });
+
+    await expect(
+      service.updatePlacement('user-1', 'sale-1', 'placement-1', { telegramPostId: 'post-b', telegramAdProductId: 'format-48' }),
+    ).rejects.toThrow('Link the published post separately');
+    expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing when the publication started while the format was being changed', async () => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(
+      makePlacement({ status: TelegramAdPlacementStatus.SCHEDULED, managedPostId: 'managed-post-1' }),
+    );
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({ id: 'format-48', name: '1/48' });
+    prisma.$queryRaw.mockResolvedValue([makePlacement()]);
+    prisma.$executeRaw.mockResolvedValue(0);
+
+    await expect(
+      service.updatePlacement('user-1', 'sale-1', 'placement-1', { telegramAdProductId: 'format-48' }),
+    ).rejects.toThrow('before the ad is published');
+    expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['48 hours', { deleteAfterHoursSnapshot: 48, isPermanentSnapshot: false }, '2026-08-05T10:00:00.000Z'],
+    ['no auto-delete', { deleteAfterHoursSnapshot: null, isPermanentSnapshot: true }, null],
+  ])('keeps the terms a deal was sold with when the same format is sent again: %s', async (_case, sold, deleteAt) => {
+    const { service, prisma } = createService();
+    const publishedAt = new Date('2026-08-03T10:00:00.000Z');
+    const current = makePlacement({
+      telegramAdProductId: 'format-48',
+      topDurationMinutesSnapshot: 120,
+      scheduledAt: publishedAt,
+      publishedAt,
+      ...sold,
+    });
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(current);
+    // The channel's format was changed to 24 hours after the sale.
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({
+      id: 'format-48', name: '1/48', topDurationMinutes: 60, feedDurationHours: 24,
+      deleteAfterHours: 24, isPermanent: false,
     });
     prisma.telegramAdSalePlacement.update.mockResolvedValue(current);
+
     await service.updatePlacement('user-1', 'sale-1', 'placement-1', {
-      telegramAdProductId: 'new-format',
+      telegramAdProductId: 'format-48',
+      scheduledAt: '2026-08-03T11:00:00.000Z',
     });
-    expect(telegramChannelsService.scheduleManagedPost).toHaveBeenCalledWith(
-      'user-1', 'channel-1', 'managed-post-1', { scheduledAt: scheduledAt.toISOString() },
-    );
-    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith(
+
+    const [{ data }] = prisma.telegramAdSalePlacement.update.mock.calls[0] as [
+      { data: { plannedDeleteAt: Date | null } },
+    ];
+    expect(Object.keys(data).filter((key) => key.endsWith('Snapshot'))).toEqual([]);
+    expect(data.plannedDeleteAt?.toISOString() ?? null).toBe(deleteAt);
+  });
+
+  it.each([
+    ['a changed duration alone', '1/48', { topDurationMinutes: 120 }, 60],
+    ['a rename to 1/72', 'Weekend', { name: '1/72' }, 60],
+    ['an old tab', '1/48', { name: '2/48', topDurationMinutes: 120 }, 60],
+    ['a custom format', 'Weekend', { topDurationMinutes: 120 }, 120],
+  ])('stores one hour for 1/48 and 1/72 only: %s', async (_case, name, patch, expected) => {
+    const { service, prisma } = createService();
+    const stamp = new Date('2026-08-01T00:00:00.000Z');
+    const stored = { id: 'product-1', name, createdAt: stamp, updatedAt: stamp };
+    prisma.telegramAdProduct.findFirst.mockResolvedValue(stored);
+    prisma.telegramAdProduct.update.mockResolvedValue(stored);
+
+    await service.updateProduct('user-1', 'product-1', patch);
+
+    expect(prisma.telegramAdProduct.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ telegramAdProductId: 'new-format', scheduledManagedAt: scheduledAt }),
+        data: expect.objectContaining({ topDurationMinutes: expected }),
       }),
     );
   });
@@ -2306,6 +2595,32 @@ describe('TelegramAdSalesService', () => {
       }),
       expect.objectContaining({ groupId: 'advertise-group-1' }),
     );
+    // The link and the end of "add later" are one write.
+    const { onCreated } = telegramChannelsService.createManagedPost.mock.calls[0][3];
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    await onCreated({ telegramAdSalePlacement: { updateMany } }, 'managed-post-1');
+    expect(updateMany.mock.calls[0][0].data).toMatchObject({
+      managedPostId: 'managed-post-1',
+      postPlan: null,
+    });
+  });
+
+  it.each([
+    ['ends "later" when a post is linked', { managedPostId: 'post-1' }, null, []],
+    ['leaves the choice alone when it is not sent', { timezone: 'UTC' }, undefined, []],
+    // Only a row that has no post takes it: see the race in telegram-ad-placement-post-plan.postgres.integration.spec.ts.
+    ['writes the choice under the condition that there is no post', { postPlan: 'NONE' }, undefined, ['NONE']],
+    ['takes the choice sent together with removing the post', { managedPostId: null, postPlan: 'LATER' }, undefined, ['LATER']],
+  ] as const)('%s', async (_name, dto, inEdit, planned) => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(makePlacement());
+    prisma.telegramAdSalePlacement.update.mockResolvedValue(makePlacement());
+    prisma.telegramAdSalePlacement.findUniqueOrThrow.mockResolvedValue(makePlacement());
+    await service.updatePlacement('user-1', 'sale-1', 'placement-1', dto);
+    expect(prisma.telegramAdSalePlacement.update.mock.calls[0][0].data.postPlan).toBe(inEdit);
+    expect(prisma.telegramAdSalePlacement.updateMany.mock.calls.map(([call]) => call)).toEqual(planned.map((postPlan) => ({
+      where: { id: 'placement-1', workspaceId: 'ws-1', managedPostId: null, telegramPostId: null }, data: { postPlan },
+    })));
   });
 
   it('attaches a published managed post to a past placement and marks it published', async () => {
@@ -2357,6 +2672,7 @@ describe('TelegramAdSalesService', () => {
         where: { id: 'placement-1' },
         data: expect.objectContaining({
           managedPostId: 'managed-post-1',
+          postPlan: null,
           creativeSnapshot: { preview: 'Offer', mediaKind: null },
           status: TelegramAdPlacementStatus.PUBLISHED,
           telegramPostId: 'post-1',
@@ -2775,6 +3091,44 @@ describe('TelegramAdSalesService', () => {
     expect(result.telegramChannelNetworkId).toBe('network-1');
   });
 
+  it.each([
+    [undefined, 60],
+    [120, 120],
+    [180, 180],
+  ])('adds a 1/48 placement asked for with %s minutes on top as %s', async (topDurationMinutes, stored) => {
+    const { service, prisma } = createService();
+    prisma.telegramAdSale.findFirst.mockResolvedValue(makeSale({ placements: [] }));
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1', workspaceId: 'ws-1', timePosts: [] });
+    prisma.telegramAdProduct.findFirst.mockResolvedValue({
+      id: 'product-1',
+      name: '1/48',
+      topDurationMinutes: 60,
+      feedDurationHours: 48,
+      deleteAfterHours: 48,
+      isPermanent: false,
+      defaultFixedPrice: decimal(500),
+    });
+    prisma.telegramAdSalePlacement.create.mockResolvedValue(makePlacement());
+
+    await service.addPlacement('user-1', 'sale-1', {
+      telegramChannelId: 'channel-1',
+      telegramAdProductId: 'product-1',
+      topDurationMinutes,
+      scheduledAt: '2026-08-02T10:00:00.000Z',
+      timezone: 'UTC',
+    });
+
+    expect(prisma.telegramAdSalePlacement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        telegramAdProductId: 'product-1',
+        topDurationMinutesSnapshot: stored,
+        feedDurationHoursSnapshot: 48,
+        deleteAfterHoursSnapshot: 48,
+        agreedPrice: decimal(500),
+      }),
+    });
+  });
+
   it('gives a new placement the currency the deal has once a currency change in flight has committed', async () => {
     const { service, prisma } = createService();
     // Read before the change committed, then again under the deal's currency lock.
@@ -2845,6 +3199,7 @@ describe('TelegramAdSalesService', () => {
           findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }),
         },
         telegramAdSale: {
+          count: jest.fn().mockResolvedValue(0),
           findFirst: jest.fn().mockResolvedValue({
             status: TelegramAdSaleStatus.CONFIRMED,
             financeSkipped: false,
@@ -3281,6 +3636,8 @@ describe('TelegramAdSalesService', () => {
         managedPostId: 'managed-post-1',
         telegramPostId: 'post-1',
         telegramPost: {
+          workspaceId: 'ws-1',
+          telegramChannelId: 'channel-1',
           id: 'post-1',
           postDate: new Date('2026-08-01T09:00:00.000Z'),
           viewsCount: 500,
@@ -3388,7 +3745,7 @@ describe('TelegramAdSalesService', () => {
         telegramIdVerificationStatus,
         telegramMessageIds: ['42'],
       });
-      prisma.telegramAdSalePlacement.update.mockResolvedValue(undefined);
+      prisma.telegramAdSalePlacement.updateMany.mockResolvedValue({ count: 1 });
 
       await service.reconcileSale('user-1', 'sale-1');
 
@@ -3397,11 +3754,9 @@ describe('TelegramAdSalesService', () => {
         'channel-1',
       );
       expect(prisma.telegramPost.findFirst).not.toHaveBeenCalled();
-      const data = prisma.telegramAdSalePlacement.update.mock.calls[0][0].data;
+      const data = prisma.telegramAdSalePlacement.updateMany.mock.calls[0][0].data;
       expect(data.status).toBeUndefined();
-      expect(data.telegramPost).toEqual(
-        telegramPostId ? { disconnect: true } : undefined,
-      );
+      expect(data.telegramPostId).toBe(telegramPostId ? null : undefined);
     },
   );
 
@@ -3952,8 +4307,8 @@ describe('TelegramAdSalesService', () => {
         skipDuplicates: true,
         data: expect.arrayContaining([
           expect.objectContaining({ name: '1/24' }),
-          expect.objectContaining({ name: '2/48' }),
-          expect.objectContaining({ name: '3/72' }),
+          expect.objectContaining({ name: '1/48' }),
+          expect.objectContaining({ name: '1/72' }),
           expect.objectContaining({
             name: 'No auto-delete',
             isPermanent: true,
@@ -4489,6 +4844,8 @@ describe('TelegramAdSalesService', () => {
     prisma.telegramAdSalePlacement.findFirst.mockResolvedValue({
       ...makePlacement({ status: TelegramAdPlacementStatus.SCHEDULED }),
       managedPost: {
+        workspaceId: 'ws-1',
+        telegramChannelId: 'channel-1',
         status: TelegramManagedPostStatus.PUBLISHED,
         telegramIdVerificationStatus: 'VERIFIED',
         publishedAt,

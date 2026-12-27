@@ -29,7 +29,9 @@ export function useCrmChatSelection(resetKey: string) {
   }, [resetKey]);
   /** Drops chats that no longer need action; the mode ends once nothing is left. */
   const remove = useCallback((ids: string[]) => setState((current) => {
-    const rest = new Set([...(current.resetKey === resetKey ? current.ids : [])].filter((id) => !ids.includes(id)));
+    // A request that finishes after the list changed must not touch the new choice.
+    if (current.resetKey !== resetKey) return current;
+    const rest = new Set([...current.ids].filter((id) => !ids.includes(id)));
     return { resetKey, active: rest.size > 0, ids: rest };
   }), [resetKey]);
   const enter = useCallback(() => setState({ resetKey, active: true, ids: new Set() }), [resetKey]);

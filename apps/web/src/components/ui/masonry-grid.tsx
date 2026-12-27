@@ -20,7 +20,10 @@ export function MasonryGrid({
   columnsClassName?: string;
 }>) {
   const gridRef = useRef<HTMLDivElement>(null);
-  const itemCount = Children.count(children);
+  // By key, not by count: another card in the place of one must be measured too.
+  const items = Children.map(children, (child, index) =>
+    isValidElement(child) && child.key != null ? String(child.key) : index,
+  )?.join("\n");
 
   useLayoutEffect(() => {
     const grid = gridRef.current;
@@ -48,7 +51,7 @@ export function MasonryGrid({
     });
     contents.forEach((content) => observer.observe(content));
     return () => observer.disconnect();
-  }, [itemCount]);
+  }, [items]);
 
   return (
     <div

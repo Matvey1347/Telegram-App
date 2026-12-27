@@ -17,6 +17,8 @@ import {
   TimeInput,
   localDateTimeInputToIso,
 } from "@/components/ui/primitives";
+import { channelName } from "@/lib/channel-name";
+import { useBotAdsText } from "./use-bot-ads-text";
 
 export type BotAdPlacementSeed = {
   title?: string;
@@ -43,6 +45,7 @@ export function BotAdLinkDialog({
   onSave: (input: BotAdPlacementInput) => void;
   onClose: () => void;
 }) {
+  const { say, v2 } = useBotAdsText();
   const [id] = useState(() => crypto.randomUUID());
   const [title, setTitle] = useState(seed.title ?? "");
   const [channelId, setChannelId] = useState(seed.channelId ?? "");
@@ -52,7 +55,7 @@ export function BotAdLinkDialog({
   return (
     <Modal
       open
-      title="Create invite link"
+      title={say("botAds.createInvite")}
       loading={pending}
       onClose={onClose}
       size="sm"
@@ -64,7 +67,7 @@ export function BotAdLinkDialog({
             disabled={pending}
             onClick={onClose}
           >
-            Cancel
+            {say("botAds.cancel")}
           </Button>
           <Button
             type="submit"
@@ -72,7 +75,7 @@ export function BotAdLinkDialog({
             loading={pending}
             disabled={disabled}
           >
-            Create link
+            {say("botAds.createLink")}
           </Button>
         </div>
       }
@@ -90,7 +93,7 @@ export function BotAdLinkDialog({
             });
         }}
       >
-        <FormField label="Name" required>
+        <FormField label={say("botAds.name")} required>
           <Input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
@@ -98,18 +101,18 @@ export function BotAdLinkDialog({
             required
           />
         </FormField>
-        <FormField label="Channel">
+        <FormField label={say("botAds.channel")}>
           <CustomSelect
             value={channelId}
             onChange={setChannelId}
             placeholder={
-              loading ? "Loading channels…" : "Select a workspace channel"
+              loading ? say("botAds.loadingChannels") : say("botAds.selectChannel")
             }
             options={[
-              { value: "", label: "No channel" },
+              { value: "", label: say("botAds.noChannel") },
               ...channels.map((channel) => ({
                 value: channel.id,
-                label: channel.title,
+                label: v2 ? channelName(channel.title) : channel.title,
                 iconPresentation: channel.avatarPresentation ?? undefined,
               })),
             ]}
@@ -117,7 +120,7 @@ export function BotAdLinkDialog({
           />
         </FormField>
         {channelsError ? (
-          <FormError message="Could not load workspace channels." />
+          <FormError message={say("botAds.channelsFailed")} />
         ) : null}
         {error ? <FormError message={error} /> : null}
       </form>
@@ -138,6 +141,7 @@ export function BotAdPublishDialog({
   onPublish: (id: string, scheduledAt?: string) => void;
   onClose: () => void;
 }) {
+  const { say, v2, locale } = useBotAdsText();
   const requested = link.post?.requestedPublication;
   const [mode, setMode] = useState<"now" | "schedule">(
     requested === "now" ? "now" : "schedule",
@@ -171,7 +175,7 @@ export function BotAdPublishDialog({
   return (
     <Modal
       open
-      title="Publish placement"
+      title={say("botAds.publishPlacement")}
       loading={pending}
       onClose={onClose}
       size="sm"
@@ -183,7 +187,7 @@ export function BotAdPublishDialog({
             disabled={pending}
             onClick={onClose}
           >
-            Cancel
+            {say("botAds.cancel")}
           </Button>
           <Button
             type="submit"
@@ -191,7 +195,7 @@ export function BotAdPublishDialog({
             loading={pending}
             disabled={disabled}
           >
-            {mode === "now" ? "Publish now" : "Schedule"}
+            {mode === "now" ? say("botAds.publishNow") : say("botAds.schedule")}
           </Button>
         </div>
       }
@@ -211,29 +215,29 @@ export function BotAdPublishDialog({
         }}
       >
         <p className="text-sm text-neutral-300">
-          {link.title} · {link.channel?.title}
+          {link.title} · {v2 ? channelName(link.channel?.title) : link.channel?.title}
         </p>
-        <FormField label="Publish">
+        <FormField label={say("botAds.publish")}>
           <CustomSelect
             value={mode}
             disabled={Boolean(requested)}
             onChange={(value) => setMode(value === "now" ? "now" : "schedule")}
             options={[
-              { value: "schedule", label: "Schedule" },
-              { value: "now", label: "Publish now" },
+              { value: "schedule", label: say("botAds.schedule") },
+              { value: "now", label: say("botAds.publishNow") },
             ]}
           />
         </FormField>
         {mode === "schedule" && !requested ? (
           <div className="grid grid-cols-2 gap-3">
-            <FormField label="Date" required>
+            <FormField label={say("botAds.date")} required>
               <DateInput
                 value={date}
                 onChange={(event) => setDate(event.target.value)}
               />
             </FormField>
             <FormField
-              label={`Time (${Intl.DateTimeFormat().resolvedOptions().timeZone})`}
+              label={say("botAds.time", { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })}
               required
             >
               <TimeInput
@@ -245,11 +249,11 @@ export function BotAdPublishDialog({
         ) : null}
         {requested && requested !== "now" ? (
           <p className="text-sm text-neutral-300">
-            {new Date(requested).toLocaleString()}
+            {new Date(requested).toLocaleString(locale)}
           </p>
         ) : null}
         {invalidTime ? (
-          <FormError message="Choose a future date and time." />
+          <FormError message={say("botAds.futureTime")} />
         ) : null}
         {error ? <FormError message={error} /> : null}
       </form>

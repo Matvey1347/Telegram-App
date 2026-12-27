@@ -13,14 +13,9 @@ import {
   TimeInput,
   canonicalizeTimeInputValue,
 } from "@/components/ui/primitives";
+import { usePublicationScheduleText } from "./use-publication-schedule-text";
 
-export const PUBLICATION_SLOT_KINDS: Array<{
-  value: TelegramPublicationSlotKind;
-  label: string;
-}> = [
-  { value: "CONTENT", label: "📝 Regular publication" },
-  { value: "AD", label: "📣 Advertising / mutual promotion" },
-];
+const PUBLICATION_SLOT_KINDS = ["CONTENT", "AD"] as const;
 
 export function sortPublicationSlots<T extends { time: string }>(
   slots: readonly T[],
@@ -43,6 +38,7 @@ export function PublicationScheduleEditor({
   onIconChange: (iconId: string | null, icon?: ResolvedEmoji | null) => void;
   onChange: (next: TelegramPublicationScheduleInput) => void;
 }) {
+  const { say } = usePublicationScheduleText();
   const patchSlot = (
     index: number,
     patch: Partial<TelegramPublicationScheduleInput["slots"][number]>,
@@ -56,20 +52,20 @@ export function PublicationScheduleEditor({
   return (
     <section className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)]">
-        <FormField label="Emoji">
+        <FormField label={say("publicationSchedules.emoji")}>
           <IconPicker
             compact
             iconId={draft.iconId}
             icon={icon}
             onChange={onIconChange}
-            buttonLabel="Add emoji"
+            buttonLabel={say("publicationSchedules.addEmoji")}
             iconOnly
           />
         </FormField>
-        <FormField label="Schedule name" required>
+        <FormField label={say("publicationSchedules.name")} required>
           <Input
             value={draft.name}
-            placeholder="Main publication plan"
+            placeholder={say("publicationSchedules.namePlaceholder")}
             onChange={(event) =>
               onChange({ ...draft, name: event.target.value })
             }
@@ -79,12 +75,10 @@ export function PublicationScheduleEditor({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-semibold text-neutral-100">
-            Daily publication slots
+            {say("publicationSchedules.slots")}
           </h3>
           <p className="text-xs text-neutral-500">
-            The plan describes the busiest channel. Other channels can use only
-            the slots they need. Optional regular slots can be skipped on some
-            days.
+            {say("publicationSchedules.slotsHint")}
           </p>
         </div>
         <Button
@@ -94,12 +88,12 @@ export function PublicationScheduleEditor({
               ...draft,
               slots: sortPublicationSlots([
                 ...draft.slots,
-                { title: "New slot", kind: "CONTENT" as const, time: "12:00" },
+                { title: say("publicationSchedules.newSlot"), kind: "CONTENT" as const, time: "12:00" },
               ]),
             })
           }
         >
-          <Plus size={16} /> Slot
+          <Plus size={16} /> {say("publicationSchedules.addSlot")}
         </Button>
       </div>
       <div className="space-y-2">
@@ -109,14 +103,14 @@ export function PublicationScheduleEditor({
             className="grid gap-2 rounded-lg border border-neutral-800 bg-neutral-950/50 p-3 sm:grid-cols-[minmax(0,1fr)_180px_150px_120px_44px]"
           >
             <Input
-              aria-label={`Slot ${index + 1} title`}
+              aria-label={say("publicationSchedules.slotTitle", { number: index + 1 })}
               value={slot.title}
               onChange={(event) =>
                 patchSlot(index, { title: event.target.value })
               }
             />
             <Select
-              aria-label={`Slot ${index + 1} type`}
+              aria-label={say("publicationSchedules.slotType", { number: index + 1 })}
               value={slot.kind}
               onChange={(event) =>
                 patchSlot(index, {
@@ -127,14 +121,14 @@ export function PublicationScheduleEditor({
               }
             >
               {PUBLICATION_SLOT_KINDS.map((kind) => (
-                <option key={kind.value} value={kind.value}>
-                  {kind.label}
+                <option key={kind} value={kind}>
+                  {say(`publicationSchedules.kind.${kind}`)}
                 </option>
               ))}
             </Select>
             {slot.kind === "CONTENT" ? (
               <Select
-                aria-label={`Slot ${index + 1} requirement`}
+                aria-label={say("publicationSchedules.slotRequirement", { number: index + 1 })}
                 value={slot.isOptional ? "optional" : "required"}
                 onChange={(event) =>
                   patchSlot(index, {
@@ -142,14 +136,14 @@ export function PublicationScheduleEditor({
                   })
                 }
               >
-                <option value="required">Required</option>
-                <option value="optional">Optional</option>
+                <option value="required">{say("publicationSchedules.required")}</option>
+                <option value="optional">{say("publicationSchedules.optional")}</option>
               </Select>
             ) : (
               <span aria-hidden="true" />
             )}
             <TimeInput
-              aria-label={`Slot ${index + 1} time`}
+              aria-label={say("publicationSchedules.slotTime", { number: index + 1 })}
               value={slot.time}
               onChange={(event) =>
                 patchSlot(index, { time: event.target.value })
@@ -166,7 +160,7 @@ export function PublicationScheduleEditor({
             <Button
               type="button"
               variant="danger"
-              aria-label={`Remove slot ${index + 1}`}
+              aria-label={say("publicationSchedules.removeSlot", { number: index + 1 })}
               onClick={() =>
                 onChange({
                   ...draft,

@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { AgentReport } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { AgentControlService } from '../agents/agent-control.service';
 import type {
   AgentRunContext,
   AgentRunResult,
@@ -10,6 +9,14 @@ import type {
 import { type LeadAlarm, leadAlarms } from './lead-agent-alarms';
 import { LeadAgentDataService } from './lead-agent-data.service';
 import { leadFacts } from './lead-agent-facts';
+import {
+  DECISION_MEMORY_MS,
+  offerText,
+  planDrafts,
+  planLines,
+  type PlanOffer,
+} from './lead-agent-plan';
+import { LeadAgentPlanService } from './lead-agent-plan.service';
 import { leadPrompt, parseLeadAdvice } from './lead-agent-prompts';
 import { earlierIdeas, leadReport } from './lead-agent-report';
 import { LEAD_AGENT, type LeadSnapshot } from './lead-agent-snapshot';
@@ -17,6 +24,8 @@ import { LEAD_AGENT, type LeadSnapshot } from './lead-agent-snapshot';
 const DAY = 86_400_000;
 /** The daily check may start a little earlier than the day before. */
 const WEEK = 7 * DAY - 6 * 60 * 60_000;
+/** A persistent trouble is told about every week; a longer silence means it had ended. */
+const GAP = 14 * DAY;
 const CONTENT_AGENT = 'content';
 
 /** Looks at the business every day, speaks once a week or when something breaks. */
@@ -25,7 +34,7 @@ export class LeadAgentWorker implements AgentWorker {
   constructor(
     private readonly prisma: PrismaService,
     private readonly data: LeadAgentDataService,
-    private readonly control: AgentControlService,
+    private readonly plan: LeadAgentPlanService,
   ) {}
 
   subjects() {
@@ -34,9 +43,10 @@ export class LeadAgentWorker implements AgentWorker {
 
   async run(context: AgentRunContext): Promise<AgentRunResult> {
     const { workspaceId, userId, now } = context;
-    const [snapshot, reports] = await Promise.all([
+    const [snapshot, reports, plan] = await Promise.all([
       this.data.snapshot(workspaceId, userId, now),
       this.reports(workspaceId, now),
+      this.plan.items(workspaceId),
     ]);
     const alarms = leadAlarms(snapshot);
     const told = new Set(
@@ -77,24 +87,53 @@ export class LeadAgentWorker implements AgentWorker {
         facts,
         alarms: shown,
         earlier: earlierIdeas(reports.slice(0, 4).map(({ report }) => report)),
+        plan: planLines(plan),
       }),
       parse: (value) => parseLeadAdvice(value, facts, shown),
     });
     await context.assertActive();
-    return {
+    // A weekly plan replaces unanswered offers, so it repeats those still needed.
+    const waiting = weekly
+      ? []
+      : plan.flatMap(({ status, command }) =>
+          status === 'PROPOSED' && command ? [command.subjectKey] : [],
+        );
+    const offers = (await this.offers(context, snapshot, alarms)).filter(
+      ({ command, alarms: reasons }) =>
+        reasons.some((alarm) => shown.includes(alarm)) &&
+        !waiting.includes(command.subjectKey) &&
+        !reasons.every(({ key }) =>
+          plan.some(
+            (item) =>
+              item.status === 'REJECTED' &&
+              // The owner said no to this very trouble, and it has not ended since.
+              item.command?.signals?.includes(key) &&
+              troubleSince(key, reports, now) <=
+                Date.parse(item.decidedAt ?? ''),
+          ),
+        ),
+    );
+    const result = {
       title: weekly ? 'Отчёт за неделю' : 'Тревога',
       report: leadReport({
         kind: weekly ? 'WEEKLY' : 'ALARM',
-        alarms: weekly ? alarms : fresh,
+        alarms: shown,
         advice,
         facts,
-        started: await this.startContentAgent(context, snapshot, fresh),
-        dryRun: context.dryRun,
+        offers: offers.map(offerText),
       }),
     };
+    if (!context.dryRun)
+      await this.prisma.$transaction(async (tx) => {
+        await context.assertActive(tx);
+        const drafts = planDrafts(advice, offers);
+        await this.plan.propose(tx, workspaceId, drafts, weekly);
+        await context.complete(tx, result);
+      });
+    return result;
   }
 
-  /** Full reports of the last weeks, newest first. */
+  /** Full reports of the last quarter, newest first. */
   private async reports(workspaceId: string, now: Date) {
     const runs = await this.prisma.agentRun.findMany({
       where: {
@@ -102,7 +141,7 @@ export class LeadAgentWorker implements AgentWorker {
         agentKey: LEAD_AGENT,
         dryRun: false,
         status: 'SUCCEEDED',
-        createdAt: { gte: new Date(now.getTime() - 35 * DAY) },
+        createdAt: { gte: new Date(now.getTime() - DECISION_MEMORY_MS) },
       },
       orderBy: { createdAt: 'desc' },
       select: { report: true, createdAt: true },
@@ -114,41 +153,58 @@ export class LeadAgentWorker implements AgentWorker {
     );
   }
 
-  /** A fallen channel does not wait for its week: the publication agent looks at it now. */
-  private async startContentAgent(
-    context: AgentRunContext,
+  /** A fallen channel should not wait for its week, but only the owner sends the agent there. */
+  private async offers(
+    { workspaceId, now }: AgentRunContext,
     snapshot: LeadSnapshot,
     alarms: LeadAlarm[],
-  ) {
-    const { workspaceId, now } = context;
-    if (!snapshot.agents.find(({ key }) => key === CONTENT_AGENT)?.enabled)
-      return [];
-    const started: string[] = [];
-    for (const channelId of new Set(alarms.map((alarm) => alarm.channelId))) {
-      const channel = snapshot.channels.find(({ id }) => id === channelId);
-      if (!channel) continue;
-      const recent = await this.prisma.agentRun.count({
-        where: {
-          workspaceId,
-          agentKey: CONTENT_AGENT,
+  ): Promise<PlanOffer[]> {
+    const agent = snapshot.agents.find(({ key }) => key === CONTENT_AGENT);
+    if (!agent?.enabled) return [];
+    const fallen = snapshot.channels
+      .map(({ id, title }) => ({
+        id,
+        title,
+        alarms: alarms.filter(({ channelId }) => channelId === id),
+      }))
+      .filter((channel) => channel.alarms.length);
+    if (!fallen.length) return [];
+    const recent = await this.prisma.agentRun.findMany({
+      where: {
+        workspaceId,
+        agentKey: CONTENT_AGENT,
+        subjectKey: { in: fallen.map(({ id }) => id) },
+        dryRun: false,
+        createdAt: { gte: new Date(now.getTime() - 3 * DAY) },
+      },
+      select: { subjectKey: true },
+    });
+    return fallen
+      .filter(({ id }) => !recent.some(({ subjectKey }) => subjectKey === id))
+      .map((channel) => ({
+        alarms: channel.alarms,
+        command: {
+          type: 'RUN',
+          agentKey: agent.key,
+          agentName: agent.name,
           subjectKey: channel.id,
-          dryRun: false,
-          createdAt: { gte: new Date(now.getTime() - 3 * DAY) },
+          subjectTitle: channel.title,
+          signals: channel.alarms.map(({ key }) => key),
         },
-      });
-      if (recent) continue;
-      if (!context.dryRun)
-        try {
-          await this.control.requestRun(workspaceId, CONTENT_AGENT, {
-            subjectKey: channel.id,
-            trigger: 'ALARM',
-          });
-        } catch {
-          // Switched off or removed meanwhile: the report itself is still needed.
-          continue;
-        }
-      started.push(`Агент публикаций разберётся с каналом «${channel.title}»`);
-    }
-    return started;
+      }));
   }
+}
+
+/** When a trouble that is still there was first told about; now for a new one. */
+function troubleSince(
+  key: string,
+  reports: { report: AgentReport; at: Date }[],
+  now: Date,
+) {
+  let since = now.getTime();
+  for (const { report, at } of reports) {
+    if (since - at.getTime() > GAP) break;
+    if (report.signals?.includes(key)) since = at.getTime();
+  }
+  return since;
 }

@@ -81,6 +81,9 @@ const messages = {
   "telegram.posts.editor.selectAllAction": "Select all",
   "telegram.posts.editor.clearAll": "Clear all",
   "telegram.posts.editor.clearTab": "Clear this tab",
+  "telegram.posts.editor.removeAfter": "Remove after publication",
+  "telegram.posts.editor.removeAfterHint": "The post will be deleted from Telegram after publication.",
+  "telegram.posts.editor.noAutoDelete": "No auto-delete",
   "telegram.posts.editor.all": "All",
   "telegram.posts.editor.allInThisTab": "All in this tab",
   "telegram.posts.editor.syncedCannotDelete":

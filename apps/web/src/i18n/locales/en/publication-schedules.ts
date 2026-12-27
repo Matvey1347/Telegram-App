@@ -1,0 +1,43 @@
+import type { TranslationCatalog } from "@/i18n/types";
+
+/** The window with publication schedules and the schedule editor. */
+const publicationSchedules = {
+  "publicationSchedules.title": "Publication schedules",
+  "publicationSchedules.back": "Back to schedules",
+  "publicationSchedules.new": "New schedule",
+  "publicationSchedules.save": "Save schedule",
+  "publicationSchedules.delete": "Delete",
+  "publicationSchedules.editNamed": "Edit {name}",
+  "publicationSchedules.deleteNamed": "Delete {name}",
+  "publicationSchedules.untitled": "Untitled schedule",
+  "publicationSchedules.unfinished": "Unfinished schedule",
+  "publicationSchedules.loading": "Loading schedules…",
+  "publicationSchedules.loadFailed": "Could not load schedules.",
+  "publicationSchedules.empty": "No publication schedules yet.",
+  "publicationSchedules.counts": "{slots} slots · {channels} channels",
+  "publicationSchedules.updated": "Schedule updated",
+  "publicationSchedules.created": "Schedule created",
+  "publicationSchedules.deleted": "Schedule deleted",
+  "publicationSchedules.saveFailed": "Could not save schedule. Your draft is still available.",
+  "publicationSchedules.deleteFailed": "Could not delete schedule",
+  "publicationSchedules.kind.CONTENT": "📝 Regular publication",
+  "publicationSchedules.kind.AD": "📣 Advertising / mutual promotion",
+  "publicationSchedules.emoji": "Emoji",
+  "publicationSchedules.addEmoji": "Add emoji",
+  "publicationSchedules.name": "Schedule name",
+  "publicationSchedules.namePlaceholder": "Main publication plan",
+  "publicationSchedules.slots": "Daily publication slots",
+  "publicationSchedules.slotsHint": "The plan describes the busiest channel. Other channels can use only the slots they need. Optional regular slots can be skipped on some days.",
+  "publicationSchedules.addSlot": "Slot",
+  "publicationSchedules.newSlot": "New slot",
+  "publicationSchedules.firstSlot": "Morning post",
+  "publicationSchedules.slotTitle": "Slot {number} title",
+  "publicationSchedules.slotType": "Slot {number} type",
+  "publicationSchedules.slotRequirement": "Slot {number} requirement",
+  "publicationSchedules.slotTime": "Slot {number} time",
+  "publicationSchedules.removeSlot": "Remove slot {number}",
+  "publicationSchedules.required": "Required",
+  "publicationSchedules.optional": "Optional",
+} as const satisfies TranslationCatalog;
+
+export default publicationSchedules;

@@ -95,13 +95,13 @@ describe("TelegramChannelAdSalesSection", () => {
       <TelegramChannelAdSalesSection channelId="channel-1" />
     </QueryClientProvider>;
     const { rerender } = render(page);
-    expect(await screen.findByText("400.00 ₴")).toBeVisible();
+    expect(await screen.findByText("400 ₴")).toBeVisible();
     selection.currency = "USD";
     try {
       rerender(<QueryClientProvider client={client}>
         <TelegramChannelAdSalesSection channelId="channel-1" />
       </QueryClientProvider>);
-      expect(await screen.findByText("10.00 $")).toBeVisible();
+      expect(await screen.findByText("10 $")).toBeVisible();
       expect(telegramAdSalesApi.channelAnalytics).toHaveBeenLastCalledWith("channel-1", {
         rangeDays: 30, displayCurrency: "USD",
       });

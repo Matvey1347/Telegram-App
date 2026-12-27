@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, withCurrency } from "@/lib/features/finance/currency-label";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { UsersRound, UserMinus } from "lucide-react";
@@ -23,7 +24,7 @@ const ChannelTrafficAttributionModal = dynamic(loadTrafficAttributionModal, {
 function money(value: number | null, currency: string) {
   return value == null
     ? "—"
-    : `${number(value, value < 10 ? 2 : 1)} ${currency}`;
+    : withCurrency(number(value, value < 10 ? 2 : 1), currency);
 }
 
 function number(value: unknown, digits = 0) {
@@ -39,7 +40,7 @@ function numberOrNull(value: unknown) {
 }
 
 function formatKpi(value: number | null, currency: string, prefix: string) {
-  return value == null ? "—" : `${prefix} ${number(value, 2)} ${currency}`;
+  return value == null ? "—" : `${prefix} ${withCurrency(number(value, 2), currency)}`;
 }
 
 function signed(value: number) {
@@ -77,7 +78,7 @@ function PaidCpaKpiTooltip({ channel }: { channel: TelegramChannel }) {
 
   return (
     <div className="w-72 space-y-2">
-      <div className="font-semibold text-white">KPI ({currency})</div>
+      <div className="font-semibold text-white">KPI ({currencyLabel(currency)})</div>
       <div className="flex flex-wrap gap-1.5">
         <KpiRangeChip
           tone="target"
@@ -85,7 +86,7 @@ function PaidCpaKpiTooltip({ channel }: { channel: TelegramChannel }) {
         />
         <KpiRangeChip
           tone="ok"
-          label={`ok ${targetTo != null && stopFrom != null ? `${number(targetTo, 2)}–${number(stopFrom, 2)} ${currency}` : "—"}`}
+          label={`ok ${targetTo != null && stopFrom != null ? `${number(targetTo, 2)}–${withCurrency(number(stopFrom, 2), currency)}` : "—"}`}
         />
         <KpiRangeChip
           tone="stop"

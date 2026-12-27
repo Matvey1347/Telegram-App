@@ -156,20 +156,24 @@ export async function assertDealEditCanMoveRemoval(
     const product = products.find(
       (item) => item.id === edit.telegramAdProductId,
     );
+    const newProduct =
+      product && product.id !== placement.telegramAdProductId
+        ? product
+        : undefined;
     const next = {
       ...placement,
       managedPostId:
         edit.postAttachment?.managedPostId ?? placement.managedPostId,
-      ...(product
+      ...(newProduct
         ? {
-            deleteAfterHoursSnapshot: product.deleteAfterHours,
-            isPermanentSnapshot: product.isPermanent,
+            deleteAfterHoursSnapshot: newProduct.deleteAfterHours,
+            isPermanentSnapshot: newProduct.isPermanent,
           }
         : {}),
     };
     if (
       next.managedPostId !== placement.managedPostId ||
-      (product && product.id !== placement.telegramAdProductId) ||
+      newProduct ||
       next.deleteAfterHoursSnapshot !== placement.deleteAfterHoursSnapshot ||
       next.isPermanentSnapshot !== placement.isPermanentSnapshot
     )

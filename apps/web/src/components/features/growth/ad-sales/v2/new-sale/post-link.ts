@@ -1,0 +1,96 @@
+import { PROMO_INVITE_LINK_TOKEN } from "../../../ad-campaigns/promo-invite-template";
+import type { PlacementManagedPostDraft } from "../../placement-post/placement-post-composer";
+
+/**
+ * Whole addresses only: "t.me/…" inside another address or word is not a link of its own.
+ * In the text of a forwarded post every special sign has a backslash: "https\://t.me/\+abc".
+ */
+const ADDRESS = /(?<![\p{L}\p{N}])https?\\?:\/\/(?:\\[_#+~:]|[^\s<>()[\]"'`*|\\])+|(?<![\p{L}\p{N}_.@:/=-])(?:t|telegram)\.me\/(?:\\[_#+~:]|[^\s<>()[\]"'`*|\\])+/giu;
+const TELEGRAM = /^(?:https?:\/\/)?(?:t|telegram)\.me\/./i;
+const ONE_LINK = /^(?:https?:\/\/)?(?:t|telegram)\.me\/[\w+/?=&-]*[\w/=-]$/i;
+/** The punctuation that follows an address in a sentence. The signs an address itself may end with, like "=", stay in it. */
+const SENTENCE_END = /(?:&(?:quot|lt|gt);|(?<!&amp);|[^\p{L}\p{N}_/=&#%+~$@;-])+$/u;
+/** Our markup that may close right after an address: italic, underlined, struck out. */
+const MARKERS = ["__", "++", "~~"];
+/** The address of a named link, "[Join](…" or href="…": it is written in full, like the address of a button. */
+const NAMED = /(?:\]\(|=")$/;
+
+export const isPostLink = (value: string) => ONE_LINK.test(value);
+
+const escaped = (value: string) => value.replace(/[\\`*_[\]()#+~|>:]/g, "\\$&");
+const unescaped = (value: string) => value.replace(/\\([\s\S])/g, "$1");
+const bare = (address: string) => address.replace(/&amp;/g, "&").replace(/^https?:\/\//i, "").replace(/^[^/]+/, host => host.toLowerCase());
+export const sameLink = (one: string, other: string) => bare(one) === bare(other);
+
+/** Changes every address of a text. In our markup "__", "++" or "~~" after an address is cut off only where it closes an open one. */
+function mapAddresses(value: string, markup: boolean, change: (address: string) => string) {
+  const open = new Set<string>();
+  let end = 0;
+  return value.replace(ADDRESS, (match, offset: number) => {
+    const between = value.slice(end, offset);
+    const plain = between.replace(/\\[\s\S]/g, "");
+    if (markup) for (const marker of MARKERS) if (plain.split(marker).length % 2 === 0 && !open.delete(marker)) open.add(marker);
+    let own = match;
+    if (!NAMED.test(between)) {
+      own = own.replace(SENTENCE_END, "");
+      const closing = new Set(open);
+      for (let marker; (marker = [...closing].find(item => own.endsWith(item) && !own.endsWith(`\\${item}`)));) {
+        closing.delete(marker);
+        own = own.slice(0, -2).replace(SENTENCE_END, "");
+      }
+    }
+    end = offset + own.length;
+    return change(own) + match.slice(own.length);
+  });
+}
+
+/** The different Telegram links of the post. A place left for a link is always the client's, so then it is the only one. */
+export function postLinks(post: PlacementManagedPostDraft) {
+  const links: string[] = [];
+  const add = (address: string) => {
+    if (TELEGRAM.test(address)) links.push(address.replace(/&amp;/g, "&").replace(/^(?!https?:)/i, "https://"));
+    return address;
+  };
+  const urls = post.buttonRows.flat().map(button => button.url.trim());
+  if ([unescaped(post.text), post.plainText, post.formattedHtml, ...urls].some(value => value?.includes(PROMO_INVITE_LINK_TOKEN))) return [PROMO_INVITE_LINK_TOKEN];
+  mapAddresses(post.text, true, address => { add(unescaped(address)); return address; });
+  for (const value of [post.plainText, post.formattedHtml]) mapAddresses(value ?? "", false, add);
+  urls.forEach(add);
+  return links.filter((link, index) => links.findIndex(other => sameLink(other, link)) === index);
+}
+
+/** Every different web address of the post, not only the Telegram ones. */
+export function postAddresses(post: PlacementManagedPostDraft) {
+  const found: string[] = [];
+  const add = (address: string) => { found.push(address.replace(/&amp;/g, "&").replace(/^(?!https?:)/i, "https://")); return address; };
+  mapAddresses(post.text, true, address => { add(unescaped(address)); return address; });
+  mapAddresses(post.formattedHtml ?? "", false, add);
+  post.buttonRows.flat().forEach(button => { if (button.url.trim()) add(button.url.trim()); });
+  return found.filter((address, index) => found.findIndex(other => sameLink(other, address)) === index);
+}
+
+/** Whether the post leads to this address, whatever site it is on. */
+export function postLeadsTo(post: PlacementManagedPostDraft, url: string) {
+  if (postAddresses(post).some(address => sameLink(address, url))) return true;
+  // An address with signs that end one in a sentence, like brackets, is never read whole, so it is looked for as it is.
+  let whole = false;
+  mapAddresses(url, false, address => { whole ||= address === url; return address; });
+  return !whole && [unescaped(post.text), post.formattedHtml?.replace(/&amp;/g, "&")].some(value => value?.includes(url));
+}
+
+/** The new address the post still waits for, while the link it was asked for is in the post. */
+export function openPostLink({ openLink, ...post }: PlacementManagedPostDraft) {
+  return openLink && postLinks(post).some(link => sameLink(link, openLink.link)) ? openLink : undefined;
+}
+
+/** The same post with `link` replaced by `next`; every other address in it stays as it was. */
+export function withPostLink<T extends PlacementManagedPostDraft>(post: T, link: string, next: string): T {
+  const token = link === PROMO_INVITE_LINK_TOKEN;
+  const put = (value: string, replacement = next) => token ? value.split(link).join(replacement)
+    : mapAddresses(value, false, address => sameLink(address, link) ? replacement : address);
+  const text = token ? put(post.text).split(escaped(link)).join(escaped(next))
+    : mapAddresses(post.text, true, address => !sameLink(unescaped(address), link) ? address : address.includes("\\") ? escaped(next) : next);
+  return { ...post, text, plainText: post.plainText && put(post.plainText),
+    formattedHtml: post.formattedHtml && put(post.formattedHtml, next.replace(/&/g, "&amp;")),
+    buttonRows: post.buttonRows.map(row => row.map(button => ({ ...button, url: token ? put(button.url) : sameLink(button.url.trim(), link) ? next : button.url }))) };
+}

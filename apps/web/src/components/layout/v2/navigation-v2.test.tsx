@@ -59,6 +59,12 @@ describe("NavigationV2", () => {
     expect(screen.queryByRole("button", { name: /^Posts:/ })).toBeNull();
   });
 
+  it("keeps Posts active without a submenu on the summary", () => {
+    show("/telegram-posts/summary");
+    expect(link("Posts")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: /^Posts:/ })).toBeNull();
+  });
+
   it("remembers sections folded by hand after the page mounts a new shell", () => {
     const first = show("/ad-campaigns");
     fireEvent.click(subPages("ADS"));

@@ -11,6 +11,7 @@ import {
 } from '../../../common/pagination/pagination.utils';
 import { parseAdsChannelIds } from '../ads-channel-scope';
 import { loadCampaignListHistorySummaries } from '../ad-campaigns/ad-campaign-list-history-summary';
+import { countCampaignLinks, type CountedCampaign } from '../ad-campaigns/ad-campaign-effective-windows';
 import { valueCampaignResults, type CampaignMoneyInput } from '../ad-campaigns/ad-campaign-result-money';
 import { campaignAttributed, type HypothesisValuation } from './ad-hypothesis-summary';
 import { AD_HYPOTHESIS_LIST_SELECT } from './ad-hypothesis-read-selects';
@@ -27,11 +28,10 @@ export type SystemHypothesisInputs = {
   campaigns: any[];
 };
 
-type CampaignSpend = Omit<CampaignMoneyInput, 'costAmount' | 'analytics'> & {
+type CampaignSpend = Omit<CampaignMoneyInput, 'costAmount' | 'analytics'> & CountedCampaign & {
   id: string;
   price: { toString(): string };
   inviteLinks: Parameters<typeof loadCampaignListHistorySummaries>[2][number]['inviteLinks'];
-  _count?: { inviteLinkWindows: number };
 };
 
 @Injectable()
@@ -56,7 +56,7 @@ export class AdSystemHypothesesService {
     for (let offset = 0; offset < unique.length; offset += batchSize) {
       const batch = unique.slice(offset, offset + batchSize);
       const history = includeHistory
-        ? await loadCampaignListHistorySummaries(this.prisma, workspaceId, batch.filter((row) => !row._count?.inviteLinkWindows))
+        ? await loadCampaignListHistorySummaries(this.prisma, workspaceId, batch.filter((row) => !row.linksNarrowed))
         : undefined;
       const amounts = await valueCampaignResults(
         this.conversion,
@@ -65,7 +65,7 @@ export class AdSystemHypothesesService {
         batch.map((campaign) => ({
           ...campaign,
           costAmount: Number(campaign.price),
-          analytics: { attributedCount: campaignAttributed(campaign) },
+          analytics: { attributedCount: campaign.countsUnavailable ? null : campaignAttributed(campaign) },
           inviteLinkHistorySummary: history?.get(campaign.id),
         })),
       );
@@ -208,7 +208,7 @@ export class AdSystemHypothesesService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
     ]);
-    return { requestedChannelIds, channels, networks, campaigns };
+    return { requestedChannelIds, channels, networks, campaigns: await countCampaignLinks(this.prisma, workspaceId, campaigns) };
   }
 
   async listPage(
@@ -237,7 +237,7 @@ export class AdSystemHypothesesService {
     );
     const manualSkip = Math.max(0, pagination.skip - systemRows.length);
     const manualTake = Math.max(0, pagination.take - visibleSystemRows.length);
-    const [manualRows, manualTotal] = await Promise.all([
+    const [storedRows, manualTotal] = await Promise.all([
       this.prisma.adHypothesis.findMany({
         where,
         select: AD_HYPOTHESIS_LIST_SELECT,
@@ -247,6 +247,7 @@ export class AdSystemHypothesesService {
       }),
       this.prisma.adHypothesis.count({ where }),
     ]);
+    const manualRows = await countHypothesisCampaigns(this.prisma, workspaceId, storedRows);
     const manualValuation = await this.valueCampaigns(
       workspaceId,
       query.displayCurrency,
@@ -261,6 +262,20 @@ export class AdSystemHypothesesService {
       pagination,
     );
   }
+}
+
+/** The campaigns of these hypotheses, counted the way the campaign list counts them. */
+export async function countHypothesisCampaigns<H extends { campaigns?: Array<{ adCampaign: any }> }>(
+  prisma: PrismaService,
+  workspaceId: string,
+  hypotheses: H[],
+): Promise<H[]> {
+  const stored: any[] = hypotheses.flatMap((row) => (row.campaigns ?? []).map(({ adCampaign }) => adCampaign));
+  const counted = new Map((await countCampaignLinks(prisma, workspaceId, stored)).map((row) => [row.id, row]));
+  return hypotheses.map((row) => ({
+    ...row,
+    campaigns: (row.campaigns ?? []).map((link) => ({ ...link, adCampaign: counted.get(link.adCampaign.id) })),
+  }));
 }
 
 export function buildSystemHypothesisRows(

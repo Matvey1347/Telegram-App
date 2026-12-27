@@ -22,7 +22,7 @@ type CrossPromotionForm = Pick<
 
 export function hasCrossPromotionPostContent(post: TelegramSystemBotPostDraft) {
   return Boolean(
-    post.text.trim() || post.imageUrls.length || post.mediaItems?.length,
+    post.text?.trim() || post.imageUrls?.length || post.mediaItems?.length,
   );
 }
 

@@ -23,6 +23,7 @@ export type TelegramInviteLink = TelegramInviteCounterObservation & {
   memberLimit?: number;
   createsJoinRequest?: boolean;
   creatorTelegramUserId?: string | null;
+  creatorIsSystemBot?: boolean;
   creatorUsername?: string | null;
   creatorFirstName?: string | null;
   creatorLastName?: string | null;
@@ -52,6 +53,7 @@ export type TelegramInviteLinkOption = Pick<
   | "name"
   | "url"
   | "creatorTelegramUserId"
+  | "creatorIsSystemBot"
   | "creatorUsername"
   | "creatorFirstName"
   | "creatorLastName"

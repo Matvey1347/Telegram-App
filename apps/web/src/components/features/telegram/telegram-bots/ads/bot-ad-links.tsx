@@ -12,17 +12,19 @@ import {
   Card,
   EmptyState,
   FormError,
-  StatusPill,
 } from "@/components/ui/primitives";
+import { channelName } from "@/lib/channel-name";
+import { BotAdStatus } from "./bot-ad-status";
+import { useBotAdsText } from "./use-bot-ads-text";
 
 const metrics = [
-  ["Views", "views"],
-  ["Reactions", "reactions"],
-  ["Link opens", "clicks"],
-  ["Bot starts", "starts"],
-  ["First action", "active"],
-  ["Returned after 30 days", "retained"],
-  ["Paid subscribers", "paid"],
+  ["botAds.views", "views"],
+  ["botAds.reactions", "reactions"],
+  ["botAds.clicks", "clicks"],
+  ["botAds.starts", "starts"],
+  ["botAds.firstAction", "active"],
+  ["botAds.retained", "retained"],
+  ["botAds.paid", "paid"],
 ] as const;
 
 function conversion(numerator: number, denominator: number | null) {
@@ -39,11 +41,12 @@ function BotAdMetrics({
 }: {
   data: Pick<BotAdLinkView, (typeof metrics)[number][1]>;
 }) {
+  const { say } = useBotAdsText();
   return (
     <dl className="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-4 xl:grid-cols-7">
       {metrics.map(([label, key]) => (
         <div key={key}>
-          <dt className="text-xs text-neutral-400">{label}</dt>
+          <dt className="text-xs text-neutral-400">{say(label)}</dt>
           <dd className="text-lg font-semibold tabular-nums text-white">
             {data[key]?.toLocaleString() ?? "—"}
           </dd>
@@ -58,12 +61,13 @@ export function BotAdCampaignSummary({
 }: {
   totals: BotAdCampaignTotals;
 }) {
+  const { say } = useBotAdsText();
   return (
     <Card className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="font-medium text-white">Campaign totals</h3>
+        <h3 className="font-medium text-white">{say("botAds.totals")}</h3>
         <p className="text-sm text-neutral-400">
-          {totals.published} published · {totals.placements} placements
+          {say("botAds.totalsHint", { published: totals.published, placements: totals.placements })}
         </p>
       </div>
       <BotAdMetrics data={totals} />
@@ -82,6 +86,7 @@ function BotAdLinkCard({
   onNewLink: () => void;
   onCampaign?: () => void;
 }) {
+  const { say, v2, locale } = useBotAdsText();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
     "idle",
   );
@@ -118,20 +123,20 @@ function BotAdLinkCard({
           </h3>
           <ul
             className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-neutral-300"
-            aria-label="Placement details"
+            aria-label={say("botAds.details")}
           >
             <li className="rounded border border-neutral-700 px-2 py-1">
-              {campaign?.date ?? new Date(link.createdAt).toLocaleDateString()}
+              {campaign?.date ?? new Date(link.createdAt).toLocaleDateString(locale)}
               {campaign?.plannedAt
-                ? ` · ${new Date(campaign.plannedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                ? ` · ${new Date(campaign.plannedAt).toLocaleTimeString(locale ?? [], { hour: "2-digit", minute: "2-digit" })}`
                 : ""}
             </li>
             {link.channel && (
               <li className="inline-flex items-center gap-1.5 rounded border border-neutral-700 px-2 py-1">
                 {channelIcon && (
-                  <IconAvatar icon={channelIcon} size="xs" decorative />
+                  <IconAvatar icon={channelIcon} size="xs" decorative bordered={!v2} />
                 )}{" "}
-                {link.channel.title}
+                {v2 ? channelName(link.channel.title) : link.channel.title}
               </li>
             )}
             {campaign?.networks.map((network) => (
@@ -156,25 +161,25 @@ function BotAdLinkCard({
             )}
           </ul>
         </div>
-        {publication ? <StatusPill value={publication.status} /> : null}
+        {publication ? <BotAdStatus value={publication.status} /> : null}
       </header>
       <BotAdMetrics data={link} />
       <dl
-        aria-label="Placement conversion"
+        aria-label={say("botAds.conversion")}
         className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-neutral-300"
       >
         <div className="flex gap-1">
-          <dt>Views → opens</dt>
+          <dt>{say("botAds.viewsToOpens")}</dt>
           <dd className="text-white">
             {link.clicks == null ? "—" : conversion(link.clicks, link.views)}
           </dd>
         </div>
         <div className="flex gap-1">
-          <dt>Opens → starts</dt>
+          <dt>{say("botAds.opensToStarts")}</dt>
           <dd className="text-white">{conversion(link.starts, link.clicks)}</dd>
         </div>
         <div className="flex gap-1">
-          <dt>Starts → paid</dt>
+          <dt>{say("botAds.startsToPaid")}</dt>
           <dd className="text-white">{conversion(link.paid, link.starts)}</dd>
         </div>
       </dl>
@@ -189,25 +194,25 @@ function BotAdLinkCard({
             {link.url}
           </a>
           {timestamp ? (
-            <p className="mt-1">{new Date(timestamp).toLocaleString()}</p>
+            <p className="mt-1">{new Date(timestamp).toLocaleString(locale)}</p>
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" onClick={() => void copy()}>
             {copyState === "copied" ? <Check /> : <Copy />}
-            {copyState === "copied" ? "Copied" : "Copy link"}
+            {say(copyState === "copied" ? "botAds.copied" : "botAds.copy")}
           </Button>
           <Button type="button" variant="secondary" onClick={onNewLink}>
-            <Plus /> New link
+            <Plus /> {say("botAds.newLink")}
           </Button>
           {onCampaign ? (
             <Button type="button" variant="secondary" onClick={onCampaign}>
-              View campaign
+              {say("botAds.viewCampaign")}
             </Button>
           ) : null}
           {canPublish ? (
             <Button type="button" onClick={onPublish}>
-              Publish
+              {say("botAds.publish")}
             </Button>
           ) : null}
           {publication?.url ? (
@@ -217,13 +222,13 @@ function BotAdLinkCard({
               target="_blank"
               rel="noreferrer"
             >
-              <ExternalLink size={16} /> Post
+              <ExternalLink size={16} /> {say("botAds.post")}
             </a>
           ) : null}
         </div>
       </div>
       {copyState === "failed" ? (
-        <FormError message="Could not copy the link. Select the URL to copy it manually." />
+        <FormError message={say("botAds.copyFailed")} />
       ) : null}
     </Card>
   );
@@ -242,10 +247,11 @@ export function BotAdLinks({
   placements: boolean;
   onCampaign?: (campaignId: string) => void;
 }) {
+  const { say } = useBotAdsText();
   if (!links.length)
     return (
       <EmptyState
-        text={placements ? "No placements yet." : "No invite links yet."}
+        text={placements ? say("botAds.noPlacements") : say("botAds.noLinks")}
       />
     );
   return (
@@ -264,11 +270,7 @@ export function BotAdLinks({
         />
       ))}
       <p className="text-sm text-neutral-400">
-        Bot starts count each user once per environment, on their first tracked
-        link. First action counts a bot interaction or a Finance Mini App
-        launch. Returned counts users with activity at least 30 days after
-        starting. Paid subscribers made a successful subscription payment. Link
-        opens can include repeat visits.
+        {say("botAds.explain")}
       </p>
     </div>
   );

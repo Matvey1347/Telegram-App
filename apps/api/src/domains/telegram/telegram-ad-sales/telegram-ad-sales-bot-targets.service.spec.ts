@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TelegramManagedPostStatus } from '@prisma/client';
+import { NOT_SUPERSEDED_AD_SALES_PRODUCT } from './telegram-ad-sales-format-aliases';
 import {
   TELEGRAM_AD_SALES_BOT_EXISTING_POST_LIMIT,
   TELEGRAM_AD_SALES_BOT_TARGET_LIMIT,
@@ -123,7 +124,7 @@ describe('TelegramAdSalesBotTargetsService', () => {
       {
         id: 'product-2a',
         telegramChannelId: 'channel-1',
-        name: '2/48',
+        name: '1/48',
         deleteAfterHours: 48,
         isPermanent: false,
       },
@@ -182,7 +183,10 @@ describe('TelegramAdSalesBotTargetsService', () => {
           workspaceId: 'workspace-1',
           telegramChannelId: { in: ['channel-1', 'channel-2'] },
           isActive: true,
-          name: { in: ['1/24', '2/48', '3/72', 'No auto-delete'] },
+          name: {
+            in: ['1/24', '1/48', '1/72', 'No auto-delete', '2/48', '3/72'],
+          },
+          ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
         },
         orderBy: [{ position: 'asc' }, { id: 'asc' }],
         take: 400,
@@ -195,6 +199,38 @@ describe('TelegramAdSalesBotTargetsService', () => {
         },
       }),
     );
+  });
+
+  it('offers one 1/48 when only some channels still store the old name', async () => {
+    const test = setup();
+    test.prisma.telegramChannel.findMany.mockResolvedValue([
+      { id: 'channel-1' },
+      { id: 'channel-2' },
+    ]);
+    test.prisma.telegramAdProduct.findMany.mockResolvedValue(
+      ['1/48', '2/48'].map((name, index) => ({
+        id: `product-${index + 1}`,
+        telegramChannelId: `channel-${index + 1}`,
+        name,
+        deleteAfterHours: 48,
+        isPermanent: false,
+      })),
+    );
+
+    const { formats } = await test.service.resolve('user-1', {
+      kind: 'CHANNELS',
+      channelIds: ['channel-1', 'channel-2'],
+    });
+
+    expect(formats).toEqual([
+      expect.objectContaining({
+        name: '1/48',
+        productIdsByChannel: {
+          'channel-1': 'product-1',
+          'channel-2': 'product-2',
+        },
+      }),
+    ]);
   });
 
   it('rejects unavailable channels without leaking another workspace', async () => {

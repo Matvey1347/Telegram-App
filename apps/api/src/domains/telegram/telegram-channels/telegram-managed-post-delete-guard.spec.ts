@@ -7,9 +7,15 @@ function serviceWith(
   admission: unknown = null,
 ) {
   const prisma = {
-    telegramManagedPost: { findFirst: jest.fn().mockResolvedValue(post) },
+    telegramManagedPost: {
+      findFirst: jest.fn().mockResolvedValue(post),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     telegramManagedPostScheduleAdmission: {
       findUnique: jest.fn().mockResolvedValue(admission),
+    },
+    telegramChannel: {
+      findFirst: jest.fn().mockResolvedValue({ id: 'other-channel' }),
     },
     $transaction: jest.fn(),
   };
@@ -27,6 +33,56 @@ function serviceWith(
   return { service, prisma };
 }
 
+it('keeps a target that has a scheduled dependent', async () => {
+  const { service, prisma } = serviceWith({
+    id: 'p1',
+    status: 'DRAFT',
+    telegramRemoteStatus: 'NONE',
+    telegramMessageIds: [],
+  });
+  prisma.telegramManagedPost.findMany.mockResolvedValueOnce([
+    { id: 'p2', title: 'Dependent post', text: '[target](tg-post:p1)' },
+  ]);
+  await expect(
+    service.deleteManagedPostForUser('u1', 'c1', 'p1'),
+  ).rejects.toThrow('Dependent post');
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+});
+
+it('does not query link dependants in the shared background deletion path', async () => {
+  const { service, prisma } = serviceWith({
+    id: 'p1',
+    status: 'DRAFT',
+    telegramRemoteStatus: 'NONE',
+    telegramMessageIds: [],
+  });
+  prisma.telegramManagedPost.findMany.mockRejectedValue(
+    new Error('guard must not run'),
+  );
+  prisma.$transaction.mockResolvedValue({ id: 'p1' });
+  await expect(service.deleteManagedPost('u1', 'c1', 'p1')).resolves.toEqual({
+    id: 'p1',
+  });
+  expect(prisma.telegramManagedPost.findMany).not.toHaveBeenCalled();
+});
+
+it('keeps a scheduled target in its channel while a scheduled post depends on it', async () => {
+  const { service, prisma } = serviceWith({
+    id: 'p1',
+    status: 'SCHEDULED',
+    telegramMessageIds: [],
+  });
+  prisma.telegramManagedPost.findMany.mockResolvedValueOnce([
+    { id: 'p2', title: 'Dependent post', text: '[target](tg-post:p1)' },
+  ]);
+  await expect(
+    service.moveManagedPost('u1', 'c1', 'p1', {
+      targetTelegramChannelId: 'other-channel',
+    }),
+  ).rejects.toThrow('Dependent post');
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+});
+
 describe('deleteManagedPost onlyUnpublished', () => {
   it.each([
     ['published', { status: 'PUBLISHED', telegramMessageIds: ['5'] }],
@@ -42,6 +98,28 @@ describe('deleteManagedPost onlyUnpublished', () => {
       service.deleteManagedPost('u1', 'c1', 'p1', { onlyUnpublished: true }),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+it('deletes only a post that still has the status it was checked with', async () => {
+  const { service, prisma } = serviceWith({
+    id: 'p1',
+    status: 'DRAFT',
+    telegramRemoteStatus: 'NONE',
+    telegramMessageIds: [],
+  });
+  const remove = jest.fn().mockResolvedValue({ id: 'p1' });
+  prisma.$transaction.mockImplementation((run: (tx: unknown) => unknown) =>
+    run({ telegramManagedPost: { delete: remove } }),
+  );
+  Object.assign(service, {
+    telegramManagedPostRevisionStore: { createManagedPostRevision: jest.fn() },
+  });
+  await service.deleteManagedPost('u1', 'c1', 'p1', { onlyUnpublished: true });
+  // A post published after the read no longer matches, so its row stays.
+  expect(remove).toHaveBeenCalledTimes(1);
+  expect((remove.mock.calls as unknown[][])[0][0]).toMatchObject({
+    where: { id: 'p1', status: 'DRAFT', deliveryClaimOwner: null },
   });
 });
 

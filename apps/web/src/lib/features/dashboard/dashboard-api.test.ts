@@ -12,3 +12,14 @@ describe("dashboard comparison request", () => {
     });
   });
 });
+
+describe("dashboard intake request", () => {
+  it("sends the test start to the API", async () => {
+    const get = vi.fn().mockResolvedValue({ data: {} });
+    const api = createDashboardApi({ get } as unknown as AxiosInstance);
+    await api.getIntakeTest({ since: "2026-12-26T16:29:00.000Z" });
+    expect(get).toHaveBeenCalledWith("/dashboard/theories/intake-test", {
+      params: { since: "2026-12-26T16:29:00.000Z" },
+    });
+  });
+});

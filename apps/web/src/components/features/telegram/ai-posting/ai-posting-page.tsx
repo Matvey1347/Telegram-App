@@ -154,6 +154,12 @@ export function isAiPostingConfigDirty(current?: Config, saved?: Config) {
     JSON.stringify(comparableConfig(saved))
   );
 }
+/** The new design hides this choice: without the field the server keeps the saved one. */
+function withoutBotApiChoice(config: Config): Config {
+  const visible = { ...config };
+  delete visible.autopilotScheduleViaBot;
+  return visible;
+}
 const key = telegramAiPostingKeys.settings;
 type SettingsResponse = {
   mediaPreferenceIcons?: Record<string, ResolvedEmoji>;
@@ -263,6 +269,8 @@ export function AiPostingPage({
   );
   const effectiveConfig = {
     ...config,
+    // The new design hides this choice, so an old draft of it must not count as an edit.
+    ...(v2 ? { autopilotScheduleViaBot: settings.data?.configuration?.autopilotScheduleViaBot } : {}),
     mediaPreferences: normalizeAiPostingMediaPreferences(config),
   };
   const save = useMutation({
@@ -271,10 +279,10 @@ export function AiPostingPage({
       local: configs[channelId],
       configuration,
     }),
-    mutationFn: async (configuration?: Config) =>
+    mutationFn: async (configuration: Config = effectiveConfig) =>
       (
         await api.put(`/telegram-channels/${channelId}/ai-posting`, {
-          configuration: configuration ?? effectiveConfig,
+          configuration: v2 ? withoutBotApiChoice(configuration) : configuration,
           expectedConfigurationVersion: settings.data?.configurationVersion,
         })
       ).data,
@@ -323,7 +331,7 @@ export function AiPostingPage({
           onChange={changeSettingsTab}
           hrefForTab={settingsTabHref}
         />}
-        {settings.data && <AiPostingChannelAnalysis key={channelId} channelId={channelId}
+        {settings.data && !v2 && <AiPostingChannelAnalysis key={channelId} channelId={channelId}
           version={settings.data.configurationVersion} dirty={!settingsReady}
           onUse={(configuration) => {
             patch(configuration as Partial<Config>);
@@ -625,12 +633,13 @@ export function AiPostingPage({
               </div>
               {settingsTab === "autopilot" ? (
                 <>
-                  <ToggleRow
+                  {/* The new design hides the switch; the saved choice stays in force. */}
+                  {v2 ? null : <ToggleRow
                     checked={config.autopilotScheduleViaBot === true}
                     onChange={(autopilotScheduleViaBot) => patch({ autopilotScheduleViaBot })}
                     label={t("telegram.posts.aiPostingAutopilot.viaBot")}
                     description={t("telegram.posts.aiPostingAutopilot.viaBotDescription")}
-                  />
+                  />}
                   <AiPostingAutopilot key={channelId} channelId={channelId} />
                 </>
               ) : null}

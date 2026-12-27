@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, Coins, Languages } from "lucide-react";
 import { CURRENCIES, currencyPresentation } from "@telegram-system/shared";
@@ -36,7 +37,7 @@ export function LanguageSwitcher({ label, children }: { label?: string; children
       <button
         ref={trigger}
         type="button"
-        aria-label={activeCurrency ? `${title}: ${activeCurrency.code}` : title}
+        aria-label={activeCurrency ? `${title}: ${currencyLabel(activeCurrency.code)}` : title}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
@@ -44,7 +45,7 @@ export function LanguageSwitcher({ label, children }: { label?: string; children
         className="flex h-8 shrink-0 cursor-pointer items-center whitespace-nowrap justify-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/45 px-2.5 text-sm font-medium transition hover:bg-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
         <span aria-hidden="true">{activeCurrency?.flag ?? current.flag}</span>
-        <span>{activeCurrency?.code ?? t(current.labelKey)}</span>
+        <span>{activeCurrency ? currencyLabel(activeCurrency.code) : t(current.labelKey)}</span>
         <ChevronDown size={14} aria-hidden="true" className="text-neutral-400" />
       </button>
       {open && (
@@ -62,7 +63,7 @@ export function LanguageSwitcher({ label, children }: { label?: string; children
                   return (
                     <button key={code} type="button" aria-pressed={selected} onClick={() => setCurrency(code)} className={preferenceTileClass(selected)}>
                       <span aria-hidden="true">{flag}</span>
-                      <span className="flex-1 whitespace-nowrap font-semibold">{symbol} · {code}</span>
+                      <span className="flex-1 whitespace-nowrap font-semibold">{symbol} · {currencyLabel(code)}</span>
                       {selected && <Check size={14} aria-hidden="true" className="shrink-0" />}
                     </button>
                   );

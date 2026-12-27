@@ -17,6 +17,7 @@ import { TelegramAdSalesBotDeletionPreflightService } from './telegram-ad-sales-
 import { TelegramAdSalesBotExistingPlacementService } from './telegram-ad-sales-bot-existing-placement.service';
 import { TelegramAdSalesBotTargetsService } from './telegram-ad-sales-bot-targets.service';
 import { TelegramAdSalesBotReservationService } from './telegram-ad-sales-bot-reservation.service';
+import { currentAdSalesProductName } from './telegram-ad-sales-format-aliases';
 import type {
   TelegramAdSalesBotCommitInput,
   TelegramAdSalesBotSale,
@@ -355,8 +356,11 @@ export class TelegramAdSalesBotCommandExecutorService {
         : null);
     if (!target) throw new BadRequestException('Target is required');
     const resolved = await this.targets.resolve(userId, target);
-    const format = input.formatName
-      ? resolved.formats.find((item) => item.name === input.formatName)
+    // A step stored before the one-hour rule still carries the old name.
+    const formatName =
+      input.formatName && currentAdSalesProductName(input.formatName);
+    const format = formatName
+      ? resolved.formats.find((item) => item.name === formatName)
       : resolved.formats.find(
           (item) =>
             input.channelId &&

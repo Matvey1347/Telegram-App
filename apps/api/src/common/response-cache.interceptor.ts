@@ -118,6 +118,7 @@ export class ResponseCacheInterceptor implements NestInterceptor {
       return true;
     if (
       /^\/(?:api\/)?(?:telegram-crm|telegram-ad-sales)(?:\?|\/|$)/.test(url) ||
+      /^\/(?:api\/)?publication-summary(?:\?|$)/.test(url) ||
       /^\/(?:api\/)?telegram-channel-message-templates\/[^/?]+(?:\?|$)/.test(
         url,
       ) ||

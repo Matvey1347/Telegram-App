@@ -35,6 +35,7 @@ const planRow = (id: string, over: Record<string, unknown> = {}) => ({
 
 function setup(rows: Record<string, unknown>) {
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     crossPromotionPlan: {
       update: jest.fn((args: { where: { id: string }; data: object }) =>
         Promise.resolve({ id: 'plan-1', ...args.data }),
@@ -60,6 +61,7 @@ function setup(rows: Record<string, unknown>) {
     $transaction: jest.fn(async (run: (client: typeof tx) => unknown) => {
       const staged: string[] = [];
       const stagedTx = {
+        $executeRaw: tx.$executeRaw,
         crossPromotionPlan: {
           update: (args: { where: { id: string }; data: object }) =>
             Promise.resolve(tx.crossPromotionPlan.update(args)).then((row) => {

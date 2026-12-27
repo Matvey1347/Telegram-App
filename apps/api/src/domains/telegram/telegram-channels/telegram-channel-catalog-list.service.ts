@@ -227,6 +227,7 @@ export class TelegramChannelCatalogListService {
         currentSubscribersCount: true,
         ownViewsPerPost: true,
         isActive: true,
+        isTest: true,
         adminLinks: {
           select: { id: true, telegramUserAccountIntegrationId: true },
         },

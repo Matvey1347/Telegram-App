@@ -8,7 +8,8 @@ import { deleteChatsSequentially, type BulkDeleteOutcome } from "./crm-bulk-dele
 import { useCrmSalesCopy } from "./crm-sales-copy";
 
 export function CrmBulkDeleteDialog({ chats, onClose, onFinished }: {
-  chats: Array<{ id: string; title: string }>;
+  /** `hidden` chats are chosen but not in the open list, so they are named before the deletion. */
+  chats: Array<{ id: string; title: string; hidden?: boolean }>;
   onClose: () => void;
   /** Ids confirmed deleted, so the caller can leave the selection mode. */
   onFinished: (confirmedIds: string[]) => void;
@@ -38,6 +39,7 @@ export function CrmBulkDeleteDialog({ chats, onClose, onFinished }: {
     onFinished(all.filter((outcome) => outcome.status === "CONFIRMED").map((outcome) => outcome.id));
   };
   const finished = Boolean(outcomes);
+  const hidden = chats.filter((chat) => chat.hidden);
   return <Modal open onClose={() => { if (!running) onClose(); }} title={t("crmInbox.bulk.deleteTitle", { count: chats.length })} size="sm" loading={running}
     footer={finished
       ? <div className="flex gap-2">
@@ -46,6 +48,10 @@ export function CrmBulkDeleteDialog({ chats, onClose, onFinished }: {
       </div>
       : <Button variant="danger" loading={running} onClick={() => void start()}>{t("crmInbox.bulk.deleteConfirm", { count: chats.length })}</Button>}>
     {!finished && <p className="mb-4 text-sm text-neutral-200">{t("crmThread.deleteConversationBody")}</p>}
+    {!finished && hidden.length > 0 && <div className="mb-4 text-sm">
+      <p className="text-amber-300">{t("crmInbox.bulk.deleteHidden")}</p>
+      <ul aria-label={t("crmInbox.bulk.deleteHidden")} className="max-h-40 list-disc overflow-y-auto ps-4">{hidden.map((chat) => <li key={chat.id} className="break-words">{chat.title}</li>)}</ul>
+    </div>}
     {finishedCount !== null && <p role="status" className="mb-3 text-sm text-neutral-300">{t("crmInbox.bulk.progress", { done: finishedCount, count: total })}</p>}
     {finished && problems.length > 0 && <div role="alert" className="mb-3 space-y-1 text-xs">
       <p className="text-amber-300">{t("crmInbox.bulk.partial", { failed: problems.length })}</p>

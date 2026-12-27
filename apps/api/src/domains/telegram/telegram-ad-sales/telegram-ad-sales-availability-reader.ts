@@ -17,14 +17,20 @@ import {
 } from './telegram-ad-sales-availability-builder';
 import { TelegramAdSalesPricingReader } from './telegram-ad-sales-pricing-reader';
 import { materializeDefaultAdSalesProductsForChannels } from './telegram-ad-sales-default-products';
+import {
+  NOT_SUPERSEDED_AD_SALES_PRODUCT,
+  currentAdSalesProduct,
+} from './telegram-ad-sales-format-aliases';
 import { valueAdSalesAvailability } from './telegram-ad-sales-availability-display-money';
 import { settleSale } from './domain/sale-settlement';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 
 type HydratablePlacement = {
   telegramChannelId: string;
   managedPost?: { telegramMessageIds: string[] } | null;
   telegramPost?: {
     id: string;
+    workspaceId: string;
     telegramMessageId: string;
     viewsCount: number | null;
     forwardsCount: number | null;
@@ -52,6 +58,13 @@ export class TelegramAdSalesAvailabilityReader {
   ) {
     const from = new Date(dto.from);
     const to = new Date(dto.to);
+    // An ad of another channel does not make a post an ad.
+    const organic = {
+      OR: channelIds.map((telegramChannelId) => ({
+        telegramChannelId,
+        adSalePlacements: { none: { workspaceId, telegramChannelId } },
+      })),
+    };
     const channels = await this.prisma.telegramChannel.findMany({
       where: { workspaceId, id: { in: channelIds } },
       include: {
@@ -88,6 +101,7 @@ export class TelegramAdSalesAvailabilityReader {
         where: {
           workspaceId,
           telegramChannelId: { in: channelIds },
+          ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
         },
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
       }),
@@ -107,10 +121,14 @@ export class TelegramAdSalesAvailabilityReader {
           ],
         },
         include: {
-          managedPost: { select: { telegramMessageIds: true } },
+          managedPost: {
+            select: { workspaceId: true, telegramChannelId: true, telegramMessageIds: true },
+          },
           telegramPost: {
             select: {
               id: true,
+              workspaceId: true,
+              telegramChannelId: true,
               telegramMessageId: true,
               viewsCount: true,
               forwardsCount: true,
@@ -127,7 +145,7 @@ export class TelegramAdSalesAvailabilityReader {
           telegramChannelId: { in: channelIds },
           postDate: { gte: historyFrom, lte: extendedTo },
           excludeFromAnalytics: false,
-          adSalePlacements: { none: {} },
+          AND: [organic],
         },
         select: {
           id: true,
@@ -146,7 +164,7 @@ export class TelegramAdSalesAvailabilityReader {
               TelegramManagedPostStatus.PUBLISHED,
             ],
           },
-          adSalePlacements: { none: {} },
+          AND: [organic],
           OR: [
             { scheduledAt: { gte: historyFrom, lte: extendedTo } },
             { publishedAt: { gte: historyFrom, lte: extendedTo } },
@@ -251,7 +269,7 @@ export class TelegramAdSalesAvailabilityReader {
       }),
     );
     const resolvedPlacements = placements.map((placement) => ({
-      ...placement,
+      ...withOwnPosts(placement),
       sale: salesById.get(placement.telegramAdSaleId) ?? null,
     }));
     let resolvedProducts = products;
@@ -265,15 +283,21 @@ export class TelegramAdSalesAvailabilityReader {
     );
     if (defaultsCreated) {
       resolvedProducts = await this.prisma.telegramAdProduct.findMany({
-        where: { workspaceId, telegramChannelId: { in: channelIds } },
+        where: {
+          workspaceId,
+          telegramChannelId: { in: channelIds },
+          ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
+        },
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
       });
     }
-    const activeProducts = resolvedProducts.filter(
-      (product) =>
-        product.isActive &&
-        (!dto.productIds?.length || dto.productIds.includes(product.id)),
-    );
+    const activeProducts = resolvedProducts
+      .map(currentAdSalesProduct)
+      .filter(
+        (product) =>
+          product.isActive &&
+          (!dto.productIds?.length || dto.productIds.includes(product.id)),
+      );
     await this.hydrateManagedTelegramPosts(workspaceId, [
       { placements: resolvedPlacements },
     ]);

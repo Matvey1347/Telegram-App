@@ -6,11 +6,13 @@ import type { TelegramBot } from "@/lib/api";
 import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
 
 export function RuntimeProfileModal({
+  ru = false,
   config,
   saving,
   onClose,
   onSubmit,
 }: {
+  ru?: boolean;
   config: {
     bot: TelegramBot;
     environment: TelegramBotRuntimeEnvironment;
@@ -35,7 +37,7 @@ export function RuntimeProfileModal({
       footer={
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {ru ? "Отмена" : "Cancel"}
           </Button>
           <Button
             type="submit"
@@ -43,11 +45,11 @@ export function RuntimeProfileModal({
             loading={saving}
             disabled={!confirmed || !name.trim()}
           >
-            {financeBot ? "Update bot name" : "Update Telegram profile"}
+            {ru ? (financeBot ? "Обновить имя бота" : "Обновить профиль Telegram") : (financeBot ? "Update bot name" : "Update Telegram profile")}
           </Button>
         </div>
       }
-      title={`Edit ${config?.environment === "LOCAL" ? "local" : "production"} Telegram profile`}
+      title={ru ? `Изменить профиль ${config?.environment === "LOCAL" ? "локального" : "рабочего"} бота в Telegram` : `Edit ${config?.environment === "LOCAL" ? "local" : "production"} Telegram profile`}
     >
       <form
         id="runtime-profile-form"
@@ -68,7 +70,7 @@ export function RuntimeProfileModal({
                   : "/brand/groshly-icon.png"
                 : runtime?.avatarUrl || fallbackAvatar
             }
-            alt="Current Telegram bot profile"
+            alt={ru ? "Текущий профиль бота в Telegram" : "Current Telegram bot profile"}
             className="h-14 w-14 rounded-full object-cover"
           />
           <div className="min-w-0">
@@ -76,11 +78,11 @@ export function RuntimeProfileModal({
               {runtime?.firstName || config?.bot.label}
             </p>
             <p className="text-xs text-neutral-400">
-              Current values pulled from Telegram for this runtime.
+              {ru ? "Текущие данные бота из Telegram." : "Current values pulled from Telegram for this runtime."}
             </p>
           </div>
         </div>
-        <FormField label="New Telegram bot name">
+        <FormField label={ru ? "Новое имя бота в Telegram" : "New Telegram bot name"}>
           <Input
             value={name}
             onChange={(event) => setName(event.target.value)}
@@ -89,7 +91,7 @@ export function RuntimeProfileModal({
           />
         </FormField>
         <p className="text-xs text-neutral-400">
-          The bot logo is set automatically from the project assets at startup.
+          {ru ? "Логотип бота устанавливается автоматически из ресурсов проекта при запуске." : "The bot logo is set automatically from the project assets at startup."}
         </p>
         <label className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
           <input
@@ -99,8 +101,7 @@ export function RuntimeProfileModal({
             onChange={(event) => setConfirmed(event.target.checked)}
           />
           <span>
-            I understand that saving changes the bot name in Telegram for the
-            selected token.
+            {ru ? "Я понимаю, что сохранение изменит имя бота в Telegram для выбранного токена." : "I understand that saving changes the bot name in Telegram for the selected token."}
           </span>
         </label>
       </form>
