@@ -84,6 +84,7 @@ describe('TelegramCrmDialogBatchWriter', () => {
         update: jest.fn(),
       },
       $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([]),
     };
     const messages = {
       store: jest

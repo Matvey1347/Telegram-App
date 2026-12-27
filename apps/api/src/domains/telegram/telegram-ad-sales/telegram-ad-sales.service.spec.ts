@@ -1194,9 +1194,9 @@ describe('TelegramAdSalesService', () => {
     prisma.telegramAdvertiser.findFirst
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(advertiser);
-    prisma.telegramCrmPeer.findFirst.mockResolvedValue({
-      telegramUserId: 'telegram-user-1',
-    });
+    prisma.telegramCrmPeer.findFirst
+      .mockResolvedValueOnce({ telegramUserId: 'telegram-user-1' })
+      .mockResolvedValueOnce(null);
     prisma.telegramCrmPeer.findUnique.mockResolvedValue({
       id: 'peer-1',
       contactId: null,

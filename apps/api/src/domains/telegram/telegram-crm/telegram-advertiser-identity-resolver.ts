@@ -21,12 +21,22 @@ type AdvertiserFinder = Pick<
  * history. Display names do not establish identity, even when no stronger
  * contact detail is available.
  */
-export function findCanonicalAdvertiser(
+export async function findCanonicalAdvertiser(
   advertiser: AdvertiserFinder,
   input: AdvertiserIdentityInput,
 ) {
+  if (input.telegramUserId && !input.requireNoPeers) {
+    const exact = await advertiser.findFirst({
+      where: {
+        workspaceId: input.workspaceId,
+        crmPeers: { some: { telegramUserId: input.telegramUserId } },
+        ...(input.advertiserId ? { id: input.advertiserId } : {}),
+      },
+      select: { id: true },
+    });
+    if (exact) return exact;
+  }
   const identities: Prisma.TelegramAdvertiserWhereInput[] = [
-    ...(input.telegramUserId ? [{ crmPeers: { some: { telegramUserId: input.telegramUserId } } }] : []),
     ...(input.username
       ? [
           {

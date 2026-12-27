@@ -1,4 +1,5 @@
 import { TelegramCrmPeerService } from './telegram-crm-peer.service';
+import { Prisma } from '@prisma/client';
 
 const peer = (overrides: Record<string, unknown> = {}) => ({
   id: 'peer-1',
@@ -15,6 +16,14 @@ const peer = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe('TelegramCrmPeerService', () => {
+  it('retries a transaction after a database write conflict', async () => {
+    const tx = { telegramAdvertiser: { findFirst: jest.fn().mockResolvedValue({ id: 'contact-1' }) }, telegramCrmPeer: { findUnique: jest.fn().mockResolvedValue(peer()) } };
+    const conflict = new Prisma.PrismaClientKnownRequestError('transaction conflict', { code: 'P2034', clientVersion: 'test' });
+    const prisma = { $transaction: jest.fn().mockRejectedValueOnce(conflict).mockImplementation((callback: (client: typeof tx) => unknown) => callback(tx)) };
+    const service = new TelegramCrmPeerService(prisma as never, { require: async () => ({ workspaceId: 'workspace-1' }) } as never);
+    await expect(service.upsert('user-1', { telegramUserId: '123456' })).resolves.toMatchObject({ id: 'peer-1' });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+  });
   it('records an explicit manual confirmation once, even for an existing link', async () => {
     const tx = {
       $queryRaw: jest.fn(),

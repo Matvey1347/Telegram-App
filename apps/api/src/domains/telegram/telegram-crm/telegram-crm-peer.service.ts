@@ -48,17 +48,16 @@ export class TelegramCrmPeerService {
       'adSales.crm.editAny',
     );
     const telegramUserId = dto.telegramUserId.trim();
-    try {
-      const row = await this.prisma.$transaction((tx) =>
-        this.upsertInTransaction(tx, access.workspaceId, telegramUserId, dto, options?.manualAttach ? userId : undefined),
-      );
-      return mapCrmPeer(row);
-    } catch (error) {
-      if (!isPrismaUniqueConflict(error)) throw error;
-      const row = await this.prisma.$transaction((tx) =>
-        this.upsertInTransaction(tx, access.workspaceId, telegramUserId, dto, options?.manualAttach ? userId : undefined),
-      );
-      return mapCrmPeer(row);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const row = await this.prisma.$transaction((tx) =>
+          this.upsertInTransaction(tx, access.workspaceId, telegramUserId, dto, options?.manualAttach ? userId : undefined),
+        );
+        return mapCrmPeer(row);
+      } catch (error) {
+        const conflict = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
+        if (attempt >= 2 || (!conflict && !isPrismaUniqueConflict(error))) throw error;
+      }
     }
   }
 
@@ -70,6 +69,8 @@ export class TelegramCrmPeerService {
     manualActorId?: string,
   ) {
     if (manualActorId && dto.contactId) {
+      await tx.$queryRaw`SELECT "id" FROM "TelegramCrmConversation" WHERE "workspaceId" = ${workspaceId} AND "telegramCrmPeerId" IN (SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${workspaceId} AND "telegramUserId" = ${telegramUserId}) ORDER BY "id" FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "TelegramCrmPeer" WHERE "workspaceId" = ${workspaceId} AND "telegramUserId" = ${telegramUserId} FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "TelegramAdvertiser" WHERE "id" = ${dto.contactId} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
     }
     await this.requireContact(tx, workspaceId, dto.contactId);
