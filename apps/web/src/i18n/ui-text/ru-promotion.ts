@@ -184,6 +184,7 @@ const ru: Record<string, string> = {
   "VP": "ВП",
   "Counting settings are saved, but Telegram returned no data for some links. Refresh the links later.": "Настройки подсчёта сохранены, но Telegram не вернул данные по некоторым ссылкам. Обновите ссылки позже.",
   "Campaign analytics recalculated.": "Аналитика кампании пересчитана.",
+  "Failed to recalculate campaign.": "Не удалось пересчитать кампанию.",
   "Updated {refreshedLinks} of {totalLinks} invite links. {failed} failed: {message}": "Обновлено пригласительных ссылок: {refreshedLinks} из {totalLinks}. С ошибкой {failed}: {message}",
   "Updated {refreshedLinks} of {totalLinks} invite links.": "Обновлено пригласительных ссылок: {refreshedLinks} из {totalLinks}.",
   "Failed to refresh invite-link data.": "Не удалось обновить данные пригласительных ссылок.",
