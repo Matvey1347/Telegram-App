@@ -89,10 +89,11 @@ export function PublicationCalendarEventEditor({
     enabled: isVp,
     staleTime: 24 * 60 * 60_000,
   });
+  const planId = event?.crossPromotionPlanId;
   const plansQuery = useQuery({
-    queryKey: crossPromotionPlanKeys.combined,
-    queryFn: crossPromotionPlansApi.listAll,
-    enabled: isVp,
+    queryKey: crossPromotionPlanKeys.detail(planId ?? "missing"),
+    queryFn: () => crossPromotionPlansApi.get(planId!),
+    enabled: isVp && Boolean(planId),
   });
   const saleId = isAd ? (event?.adSaleId ?? null) : null;
   const saleQuery = useQuery({
@@ -133,9 +134,7 @@ export function PublicationCalendarEventEditor({
     enabled: isAd && productChannelIds.length > 0,
     staleTime: 60_000,
   });
-  const plan = plansQuery.data?.find(
-    (item) => item.id === event?.crossPromotionPlanId,
-  );
+  const plan = plansQuery.data;
   const refreshCalendar = () =>
     queryClient.invalidateQueries({
       queryKey: telegramPublicationScheduleKeys.calendarRoot(),
@@ -151,6 +150,7 @@ export function PublicationCalendarEventEditor({
       queryClient.invalidateQueries({
         queryKey: crossPromotionPlanKeys.combined,
       }),
+      ...(planId ? [queryClient.invalidateQueries({ queryKey: crossPromotionPlanKeys.detail(planId) })] : []),
       queryClient.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
       queryClient.invalidateQueries({
         queryKey: telegramChannelKeys.cardLists(),

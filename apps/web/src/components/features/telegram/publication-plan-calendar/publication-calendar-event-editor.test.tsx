@@ -8,7 +8,7 @@ import { telegramChannelNetworksApi } from "@/lib/api";
 import { ToastProvider } from "@/providers/toast-provider";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
 
-const planList = vi.hoisted(() => ({ load: vi.fn() }));
+const planList = vi.hoisted(() => ({ load: vi.fn(), get: vi.fn() }));
 
 vi.mock(
   "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog",
@@ -103,10 +103,11 @@ vi.mock(
   }),
 );
 vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
-  crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind], combined: ["plans", "combined"] },
+  crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind], combined: ["plans", "combined"], detail: (id: string) => ["plans", "detail", id] },
   crossPromotionPlansApi: {
     list: planList.load,
     listAll: () => planList.load(),
+    get: planList.get,
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
     updateDetails,
@@ -117,7 +118,8 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
 const onClose = vi.fn();
 
 beforeEach(() => {
-  planList.load.mockReset().mockResolvedValue([{ id: "vp-1", kind: "DIRECT_MUTUAL", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null},targets:[] }]);
+  planList.load.mockReset().mockResolvedValue([]);
+  planList.get.mockReset().mockResolvedValue({ id: "vp-1", kind: "DIRECT_MUTUAL", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null},targets:[] });
 });
 
 function renderEditor(event: TelegramPublicationPlanCalendarEvent) {
@@ -178,21 +180,28 @@ describe("PublicationCalendarEventEditor", () => {
   } as TelegramPublicationPlanCalendarEvent;
 
   it("opens an own-channels promotion from the calendar with its original kind and saves details", async () => {
-    planList.load.mockImplementation(async (kind?: string) => kind === "DIRECT_MUTUAL" ? [] : [{
-      id: "vp-1", kind: "OWN_CHANNELS", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null}, targets:[],
-    }]);
+    planList.get.mockResolvedValue({ id: "vp-1", kind: "OWN_CHANNELS", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null}, targets:[] });
     updateDetails.mockReset().mockResolvedValue({});
     rescheduleJob.mockReset();
     renderEditor(vpEvent);
     expect(await screen.findByText("VP editor: vp-1")).toBeVisible();
     expect(screen.getByText("Kind: OWN_CHANNELS")).toBeVisible();
+    expect(planList.get).toHaveBeenCalledWith("vp-1");
+    expect(planList.load).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", {name:"Update details"}));
     await waitFor(()=>expect(updateDetails).toHaveBeenCalledWith("vp-1",{title:"Changed"}));
     expect(rescheduleJob).not.toHaveBeenCalled();
   });
 
+  it("does not create a promotion when its selected ID is no longer available", async () => {
+    planList.get.mockResolvedValue(null);
+    renderEditor(vpEvent);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the promotion");
+    expect(screen.queryByText(/VP editor:/)).toBeNull();
+  });
+
   it("does not offer a new promotion when loading the selected VP fails", async () => {
-    planList.load.mockReset().mockRejectedValue(new Error("unavailable"));
+    planList.get.mockReset().mockRejectedValue(new Error("unavailable"));
     renderEditor(vpEvent);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the promotion");
     expect(screen.queryByText(/VP editor:/)).toBeNull();

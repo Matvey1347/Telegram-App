@@ -71,7 +71,7 @@ it("keeps the calendar error after replacement succeeds but saving details fails
     placementPostIds:[{telegramChannelId:"a",managedPostId:"m",publicationId:"pub-1",isPublishedInTelegram:true}],
     baselineTargetCounters:[],baselinePublisherSubscribers:[],targetResults:[],publisherResults:[],partnerResults:[],
     publicationPost:{...post,publisherPlacements:[placement],publisherPublications:[{id:"pub-1",post,placements:[placement]}]}} as unknown as CrossPromotionPlan;
-  vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
+  vi.spyOn(crossPromotionPlansApi,"get").mockResolvedValue(plan);
   const replace = vi.spyOn(crossPromotionPlansApi,"replacePublicationAndPublishNow").mockResolvedValue({} as never);
   vi.spyOn(crossPromotionPlansApi,"updateDetails").mockRejectedValue(new Error("Details could not be saved"));
   vi.spyOn(telegramChannelsApi,"select").mockResolvedValue(channels as never);
@@ -100,7 +100,7 @@ it("opens an own-channels calendar event on its own review", async () => {
   const plan={...last,id:"vp-1",kind:"OWN_CHANNELS",status:"SCHEDULED",scheduledAt:at,partnerChannelIds:[],targets:[],
     baselineTargetCounters:[],baselinePublisherSubscribers:[],targetResults:[],publisherResults:[],partnerResults:[],placementPostIds:[],
     publicationPost:{...post,partnerPostSource:"CUSTOM",publisherPlacements:[placement],publisherPublications:[{id:"pub-1",post,placements:[placement]}]}} as unknown as CrossPromotionPlan;
-  vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
+  vi.spyOn(crossPromotionPlansApi,"get").mockResolvedValue(plan);
   vi.spyOn(telegramChannelsApi,"select").mockResolvedValue(channels as never);
   vi.spyOn(telegramChannelNetworksApi,"listOptions").mockResolvedValue([]);
   const event={id:"pub-1",kind:"VP",channelId:"a",scheduledAt:at,title:"Own",crossPromotionPlanId:"vp-1"} as never;

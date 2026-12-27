@@ -13,10 +13,11 @@ const rescheduleJob = vi.hoisted(() => vi.fn());
 
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => false }));
 vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
-  crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind], combined: ["plans", "combined"] },
+  crossPromotionPlanKeys: { list: (kind: string) => ["plans", kind], combined: ["plans", "combined"], detail: (id: string) => ["plans", "detail", id] },
   crossPromotionPlansApi: {
     list: planList.load,
     listAll: planList.load,
+    get: async () => (await planList.load())[0],
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
     replacePublicationAndPublishNow: vi.fn(),
