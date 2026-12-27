@@ -101,6 +101,7 @@ it("replaces the channels with their network only when the set is exactly that n
   const network = (ids: string[]) => [{id:"n",name:"News network",iconPresentation:{type:"image" as const,id:"i",url:"/network.jpg"},channels:ids.map(id=>({id}))}];
   const {unmount} = show([ad("a"),ad("b")],{networks:network(["b","a"])});
   expect(pictures(card(/Shop/))).toEqual(["/network.jpg"]);
+  expect(card(/Shop/)).toHaveTextContent("News network");
   unmount();
   show([ad("a"),ad("b")],{networks:network(["a","b","c"])});
   expect(pictures(card(/Shop/))).toEqual(["/a.jpg","/b.jpg"]);
