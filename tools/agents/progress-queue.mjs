@@ -12,7 +12,7 @@ export function writeQueueSnapshot({ dir, tasks, prs = [], now = new Date() }) {
   const issuesByTask = new Map(tasks.filter((task) => task.issue).map((task) => [task.id, task.issue]));
   const knownTasks = new Map(tasks.map((task) => [task.id, task]));
   const rows = tasks.filter((task) => task.issue).map((task) => ({
-    id: task.id, issue: task.issue, title: task.title, status: task.status === "blocked" && (task.labels ?? []).includes("status:backlog") && !(task.labels ?? []).includes("manual") ? "backlog" : task.status, order: task.order,
+    id: task.id, issue: task.issue, title: task.title, status: task.notPlanned ? "cancelled" : task.status === "blocked" && (task.labels ?? []).includes("status:backlog") && !(task.labels ?? []).includes("manual") ? "backlog" : task.status, order: task.order,
     labels: task.labels ?? [], pr: pullByTask.get(task.id) ?? null,
     blockedBy: (task.depends ?? []).map((id) => issuesByTask.get(id)).filter(Number.isInteger),
     unknownDependency: (task.depends ?? []).some((id) => !issuesByTask.has(id) && knownTasks.get(id)?.status !== "done"),
@@ -28,7 +28,7 @@ export function writeQueueSnapshot({ dir, tasks, prs = [], now = new Date() }) {
 export function readQueueSnapshot(dir) {
   try {
     const data = JSON.parse(readFileSync(join(dir, FILE), "utf8"));
-    const statuses = new Set(["queued", "backlog", "in_progress", "accepting", "blocked", "done"]);
+    const statuses = new Set(["queued", "backlog", "in_progress", "accepting", "blocked", "done", "cancelled"]);
     const valid = (row) => Number.isInteger(row?.id) && Number.isInteger(row.issue) && typeof row.title === "string" &&
       statuses.has(row.status) && Number.isFinite(row.order) && Array.isArray(row.labels) && row.labels.every((label) => typeof label === "string") &&
       Array.isArray(row.blockedBy) && row.blockedBy.every(Number.isInteger) && typeof row.unknownDependency === "boolean" && (row.pr === null || Number.isInteger(row.pr));

@@ -3,12 +3,16 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { costLabel, costLine, costOf, deployTargets, issueToTask, mergeQueue, nextStatus, prsOf, reportBody, toArchive, withLabel, withNamedTask } from "./issue-queue.mjs";
+import { costLabel, costLine, costOf, deployTargets, issueToTask, labelSet, mergeQueue, nextStatus, prsOf, reportBody, toArchive, withLabel, withNamedTask } from "./issue-queue.mjs";
 import { plan } from "./dispatch.mjs";
 import { advance, markStarted, writeCost } from "./issues.mjs";
 import { classifyCwd, withIssueIds } from "./usage-collect.mjs";
 
 const issue = (number, status, extra = {}) => ({ number, title: `edit ${number}`, author_association: "OWNER", body: "", state: "open", labels: ["queue", `status:${status}`, "area:crm"], ...extra });
+
+test("queue label catalog contains the four explicit Progress sections", () => {
+  assert.deepEqual(labelSet().filter((label) => label.name.startsWith("section:")).map((label) => label.name).sort(), ["section:automation", "section:design", "section:feature", "section:fix"]);
+});
 
 test("an Issue made from a task file keeps the task id, a new one never repeats an old id", () => {
   assert.equal(issueToTask(issue(2700, "new", { body: "<!-- task: 10060 -->\ntext" })).id, 10060);

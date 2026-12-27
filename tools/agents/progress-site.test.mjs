@@ -53,6 +53,49 @@ test("completed tasks are absent from task and expense lists", async () => {
   assert.match(tasks, /#2 Задача 2/);
 });
 
+test("queue digest accepts published tasks and retains the completed count", async () => {
+  const { applyQueueSnapshot } = await import("./snapshot.mjs");
+  const { renderDigest } = await import("./progress.mjs");
+  const queue = { readAt: "2026-12-26T10:00:00Z", tasks: [
+    { id: 8, issue: 99, title: "Open task", status: "queued", order: 1, labels: [], blockedBy: [] },
+    { id: 9, issue: 100, title: "Completed task", status: "done", order: 1, labels: [], blockedBy: [] },
+  ] };
+  const published = applyQueueSnapshot(snapshot, queue, { includeIssueTitles: true, publicOutput: true });
+  const digest = renderDigest({ tasks: published.tasks, queue: published.queue, state: { accounts: [], perTask: {} } });
+  assert.match(digest.subject, /готово 1\/2/);
+  assert.match(digest.html, /Open task/);
+  assert.doesNotMatch(digest.html, /Completed task/);
+});
+
+test("queue refresh signature ignores read time but detects dependency changes", async () => {
+  const { siteSignature } = await import("./progress.mjs");
+  const a = { ...structuredClone(snapshot), queue: { available: true, readAt: "2026-12-26T10:00:00Z", completedCount: 0 } };
+  a.tasks[0].blockedBy = [{ number: 7, status: "queued" }];
+  const b = structuredClone(a);
+  b.queue.readAt = "2026-12-26T11:00:00Z";
+  assert.equal(siteSignature(a), siteSignature(b));
+  b.tasks[0].blockedBy[0].status = "done";
+  assert.notEqual(siteSignature(a), siteSignature(b));
+});
+
+test("model totals include spend for completed tasks without listing them", async () => {
+  const data = structuredClone(snapshot);
+  data.queue = { available: true, completedCount: 1 };
+  data.tasks = data.tasks.filter((t) => t.status !== "done");
+  const view = await render("#models", "#view", "innerHTML", data);
+  assert.match(view, /opus-5-5/);
+  assert.doesNotMatch(view, /#1 Задача 1/);
+});
+
+test("queue health does not invent an inactivity warning without movement data", async () => {
+  const { applyQueueSnapshot } = await import("./snapshot.mjs");
+  const source = structuredClone(snapshot);
+  source.spend.perTask[2] = { ...source.spend.perTask[2], firstAt: "2026-12-26T01:00:00Z", lastAt: "2026-12-26T09:00:00Z" };
+  const queue = { readAt: "2026-12-26T10:00:00Z", tasks: [{ id: 2, issue: 22, title: "Working", status: "in_progress", order: 1, labels: [], blockedBy: [] }] };
+  const result = applyQueueSnapshot(source, queue, { includeIssueTitles: true, publicOutput: true });
+  assert.doesNotMatch(JSON.stringify(result.health), /нет движения/);
+});
+
 test("issue queue snapshots omit private titles by default and do not fall back when missing", async () => {
   const { buildSnapshot, applyQueueSnapshot } = await import("./snapshot.mjs");
   const privateTitle = "Приватный заголовок клиента";
@@ -118,6 +161,23 @@ test("queue dependencies distinguish known issues, completed files and unknown t
     const closedOnly = [{ ...base, id: 1, issue: 101, title: "First", depends: [3] }, { ...base, id: 3, status: "done" }];
     writeQueueSnapshot({ dir, tasks: closedOnly });
     assert.equal(readQueueSnapshot(dir).tasks[0].unknownDependency, false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("closed not-planned issues do not count as completed tasks", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { writeQueueSnapshot, readQueueSnapshot } = await import("./progress-queue.mjs");
+  const { issueToTask } = await import("./issue-queue.mjs");
+  const { applyQueueSnapshot } = await import("./snapshot.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "progress-cancelled-"));
+  try {
+    const closed = issueToTask({ number: 7, title: "Not planned", body: "", state: "closed", state_reason: "not_planned", labels: [] });
+    writeQueueSnapshot({ dir, tasks: [closed] });
+    const view = applyQueueSnapshot(snapshot, readQueueSnapshot(dir), { publicOutput: true });
+    assert.equal(view.queue.completedCount, 0);
+    assert.deepEqual(view.tasks, []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -254,7 +314,7 @@ test("site and digest built from one snapshot show the same total and status cou
   assert.match(site, /В работе 1\b/);
   assert.match(site, /Не начаты 2\b/);
   assert.match(mail, /Проверено на проде 1\b/);
-  assert.match(mail, /Всего задач[^]*Все задачи 1\/4/);
+  assert.match(mail, /Всего задач[^]*Открытые задачи 3/);
 });
 
 test("tasks view lists both projects together with project badge and origin", async () => {

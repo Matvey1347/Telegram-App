@@ -48,14 +48,14 @@ export function buildSnapshot({ tasks, state, deploys, plan, merges = [], fileCo
     at: now.toISOString(),
     mainCommit,
     tasks: queue !== undefined && !includeIssueTitles
-      ? sourceTasks.filter((task) => task.status !== "done").map((task) => ({ id: task.id, issue: task.issue, status: task.blockedReason === "Ждёт ответа владельца" ? "needs-owner" : task.blockedReason === "Выполняется вручную" ? "manual" : task.status,
+      ? sourceTasks.filter((task) => !["done", "cancelled"].includes(task.status)).map((task) => ({ id: task.id, issue: task.issue, status: task.blockedReason === "Ждёт ответа владельца" ? "needs-owner" : task.blockedReason === "Выполняется вручную" ? "manual" : task.status,
         order: task.order, section: task.section, pr: task.pr, unknownDependency: task.unknownDependency }))
       : sourceTasks.map(({ id, issue, title, project, stage, status, order, section, blockedBy, blockedReason, unknownDependency, origin = "owner", links, estimate, depends, body }) => ({ id, issue, title, project, stage, status, order, section, blockedReason, unknownDependency, ...(blockedBy && { blockedBy }), origin, links, estimate, depends, body })),
     ...(queue !== undefined && { queue: { available: Boolean(queue), readAt: queue?.readAt ?? null, completedCount: sourceTasks.filter((task) => task.status === "done").length } }),
     accounts: displayAccounts(state?.accounts),
     spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, unassignedDev: state?.unassignedDev ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null, t3Period: state?.t3PeriodSummary ?? null, reconciliation: state?.reconciliation ?? null, reconciliationError: state?.reconciliationError ?? null },
     budget: summarizeBudget(sourceTasks, state?.perTask ?? {}),
-    health: summarizeHealth({ tasks: sourceTasks, perTask: state?.perTask ?? {}, activity: activityMap(sourceTasks, { fileCommits, merges }), now }),
+    health: summarizeHealth({ tasks: sourceTasks, perTask: state?.perTask ?? {}, activity: activityMap(sourceTasks, { fileCommits, merges }), now, detectStuck: queue === undefined }),
     deploys: deploys ?? null,
     merges,
     plan: [...(state ? [...costFlags(sourceTasks, state).flags, ...costActions(sourceTasks, state)] : []), ...(plan ?? [])],
@@ -68,10 +68,10 @@ export function applyQueueSnapshot(snapshot, queue, { includeIssueTitles = false
   const state = { accounts: snapshot.accounts, perTask: snapshot.spend?.perTask ?? {} };
   const view = buildSnapshot({ tasks: [], state, queue, includeIssueTitles });
   const statuses = new Map((queue?.tasks ?? []).map((task) => [task.issue, task.status]));
-  const tasks = publicOutput ? view.tasks.filter((task) => task.status !== "done").sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((task) => ({
+  const tasks = publicOutput ? view.tasks.filter((task) => !["done", "cancelled"].includes(task.status)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map((task) => ({
     id: task.id, issue: task.issue, status: task.blockedReason === "Ждёт ответа владельца" ? "needs-owner" : task.blockedReason === "Выполняется вручную" ? "manual" : task.status,
     section: task.section, unknownDependency: Boolean(task.unknownDependency), ...(includeIssueTitles && { title: task.title, blockedBy: (task.blockedBy ?? []).map((number) => ({ number, status: statuses.get(number) ?? "missing" })) }),
-  })) : view.tasks;
+  })) : view.tasks.filter((task) => task.status !== "cancelled");
   return { ...snapshot, tasks, queue: view.queue, budget: view.budget, health: view.health, plan: [], merges: [] };
 }
 

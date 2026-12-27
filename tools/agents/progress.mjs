@@ -205,12 +205,13 @@ function markSkipped(state) {
 }
 
 // The owner email: digest-html.mjs. Manual spend records still add flags.
-export function renderDigest({ tasks, usage = [], state = null, activity, history = [], deploys = null, now = new Date(), logos, publication, mainCommit, snapshotAt }) {
+export function renderDigest({ tasks, queue = null, usage = [], state = null, activity, history = [], deploys = null, now = new Date(), logos, publication, mainCommit, snapshotAt }) {
+  if (queue) tasks = tasks.filter((t) => t.status !== "done").map((t) => ({ ...t, title: t.title ?? `Задача #${t.issue ?? t.id}`, project: t.project ?? "nexeloq", stage: t.stage ?? 1, status: ["needs-owner", "manual"].includes(t.status) ? "blocked" : t.status === "backlog" ? "queued" : t.status, depends: t.depends ?? [], body: t.body ?? "", links: t.links ?? "" }));
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
   const cost = costFlags(tasks, state).flags;
-  const health = state?.perTask ? summarizeHealth({ tasks, perTask: state.perTask, activity, now }).lines.map((l) => `Бюджет и застревание: ${l}`) : [];
+  const health = state?.perTask ? summarizeHealth({ tasks, perTask: state.perTask, activity, now, detectStuck: !queue }).lines.map((l) => `Бюджет и застревание: ${l}`) : [];
   const notes = [...cost, ...health, ...flags].filter(Boolean).join("\n");
-  return renderOwnerDigest({ tasks, state, history, deploys, notes, now, logos, publication, mainCommit, snapshotAt });
+  return renderOwnerDigest({ tasks, queue, state, history, deploys, notes, now, logos, publication, mainCommit, snapshotAt });
 }
 
 export function roadmapTable(tasks) {
@@ -312,8 +313,8 @@ export function siteSignature({ tasks, spend, merges = [], queue = null }) {
   ];
   const t3 = spend.t3;
   return JSON.stringify([
-    queue,
-    tasks.map(({ id, status, origin, title, links, order, section }) => [id, status, origin, title, links, order, section]),
+    queue && [queue.available, queue.completedCount],
+    tasks.map(({ id, status, origin, title, links, order, section, blockedBy, unknownDependency }) => [id, status, origin, title, links, order, section, blockedBy, unknownDependency]),
     merges,
     Object.entries(spend.perTask).sort().map(([id, row]) => [id, totals(row)]),
     totals(spend.coordination),
@@ -403,7 +404,7 @@ export function publishNow({ tasks = null, minGapMs, force = false, deploy = tru
     const sig = siteSignature(snap);
     const sigFile = join(dir, "site-last-signature");
     const keepPending = deploy && previous.pending?.signature === sig && previous.pending.mainCommit === sha;
-    if (!force && deploy && !mainMoved && !previous.pending && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) return "unchanged";
+    if (!force && deploy && !mainMoved && !previous.pending && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) { writeFileSync(stamp, snap.at); return "unchanged"; }
     const keep = deploy && previous.publishedAt ? [snapshotFile(previous.publishedAt)] : [];
     if (!keepPending) saveSnapshot(snap, deploy ? SNAP_DIR : LOCAL_SNAP_DIR, { keep });
     if (deploy) writeFileSync(attempt, snap.at);
@@ -453,28 +454,31 @@ async function main([cmd, ...rest]) {
   const at = new Date().toISOString();
   if (cmd === "digest") {
     const tasks = loadMainTasks(sha || TASKS_REF());
+    const config = readConfig(dir);
     const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
     if (state && !o["no-collect"]) saveUsageState(state);
     markSkipped(state);
     const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
     const logos = o.out ? INLINE_LOGOS : undefined;
     const activity = activityMap(tasks, { fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), merges: mergedPullRequests(sha || TASKS_REF()) });
-    const { plan } = renderDigest({ tasks, state, activity, now: new Date(at) });
-    const snap = buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha, now: new Date(at) });
+    const plan = config.issueQueue ? [] : renderDigest({ tasks, state, activity, now: new Date(at) }).plan;
+    let snap = buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha, now: new Date(at) });
+    if (config.issueQueue) snap = applyQueueSnapshot(snap, readQueueSnapshot(dir), { includeIssueTitles: config.progressIssueTitles !== false, publicOutput: true });
     if (!o["no-snapshot"]) saveSnapshot(snap, LOCAL_SNAP_DIR);
     if (o.publish) console.error(`site: ${publishNow({ snapshot: o["no-snapshot"] ? null : snap, sha })}`);
     // Counts and spend come from the snapshot the site shows, also after a failed or capped
     // publication; without any publication the local data is used and labelled as such.
     const publication = { ...readPublication(dir), checkoutError: readCheckoutError(dir) };
-    const published = readPublishedSnapshot(publication);
+    const candidate = readPublishedSnapshot(publication);
+    const published = config.issueQueue && !candidate?.queue ? null : candidate;
     const accounts = published?.accounts?.map((row) => ({
       ...row,
       id: state?.accounts?.find((a) => a.provider === row.provider && a.label === row.label)?.id,
     }));
     const shown = published ? {
-      tasks: published.tasks,
+      tasks: published.tasks, queue: published.queue,
       state: { accounts, perTask: published.spend?.perTask, coordination: published.spend?.coordination, otherProjects: published.spend?.otherProjects },
-    } : { tasks, state };
+    } : { tasks: snap.tasks, queue: snap.queue, state };
     const input = { ...shown, usage: loadUsage(), history: readHistory(), deploys, logos, now: new Date(at), mainCommit: published ? published.mainCommit : sha, snapshotAt: published?.at ?? snap.at, publication: { ...publication, unpublished: !published } };
     const { subject, html } = renderDigest(input);
     if (o.out) {
