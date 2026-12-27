@@ -66,13 +66,15 @@ it("estimates a planned ad's top time from the next scheduled post on its channe
     {id:"other",channelId:"b",at:"2030-01-02T18:05:00Z",kind:"CONTENT" as const,status:"SCHEDULED" as const,title:"Other",managedPostId:"other"},
     {id:"next",channelId:"a",at:"2030-01-02T18:20:00Z",kind:"CONTENT" as const,status:"SCHEDULED" as const,title:"Next",managedPostId:"next"},
   ];
-  const result = combineCalendar([], [{placements:[placement],publications,carriedTops:[],adSlotsByChannel:{}}], "UTC");
+  const result = combineCalendar([], [{placements:[placement],publications,carriedTops:[],adSlotsByChannel:{}}], "UTC", undefined, "overview", undefined, true);
   expect(result.get("2030-01-02")?.events.find(e=>e.id==="ad")?.scheduledTopMinutes).toBe(20);
+  const partial = combineCalendar([], [{placements:[placement],publications,carriedTops:[],adSlotsByChannel:{}}], "UTC", undefined, "overview", undefined, false);
+  expect(partial.get("2030-01-02")?.events.find(e=>e.id==="ad")?.scheduledTopMinutes).toBeUndefined();
   const removed = {...placement,plannedDeleteAt:"2030-01-02T18:10:00Z"};
-  const shorter = combineCalendar([], [{placements:[removed],publications,carriedTops:[],adSlotsByChannel:{}}], "UTC");
+  const shorter = combineCalendar([], [{placements:[removed],publications,carriedTops:[],adSlotsByChannel:{}}], "UTC", undefined, "overview", undefined, true);
   expect(shorter.get("2030-01-02")?.events.find(e=>e.id==="ad")?.scheduledTopMinutes).toBe(10);
   const overdue = {...placement,reason:"UNPUBLISHED" as const};
-  const notPublished = combineCalendar([], [{placements:[overdue],publications,carriedTops:[],adSlotsByChannel:{}}], "UTC");
+  const notPublished = combineCalendar([], [{placements:[overdue],publications,carriedTops:[],adSlotsByChannel:{}}], "UTC", undefined, "overview", undefined, true);
   expect(notPublished.get("2030-01-02")?.events.find(e=>e.id==="ad")?.scheduledTopMinutes).toBeUndefined();
 });
 

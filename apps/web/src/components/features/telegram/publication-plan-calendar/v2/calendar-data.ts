@@ -79,6 +79,7 @@ export function combineCalendar(
   payments = new Map<string, Payment>(),
   mode: "available" | "overview" = "available",
   leadsDeals = new Set<string>(),
+  scheduleComplete = false,
 ) {
   const days = new Map<string, Day>();
   const dayFor = (at: string) => {
@@ -152,7 +153,7 @@ export function combineCalendar(
   }
   for (const times of futurePosts.values()) times.sort((a,b)=>a-b);
   for (const event of events.values()) {
-    if (event.kind !== "AD" || !event.placement || event.placement.publishedAt || event.placement.reason === "UNPUBLISHED" ||
+    if (!scheduleComplete || event.kind !== "AD" || !event.placement || event.placement.publishedAt || event.placement.reason === "UNPUBLISHED" ||
       event.placement.actualTopMinutes != null || event.placement.projectedTopMinutes != null) continue;
     const start = Date.parse(event.scheduledAt), times = futurePosts.get(event.channelId) ?? [];
     let low = 0, high = times.length;

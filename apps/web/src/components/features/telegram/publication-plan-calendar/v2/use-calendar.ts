@@ -76,7 +76,7 @@ export function useCalendar(days: string[], selected?: string) {
       const payment = a && paymentOf(a);
       return payment ? [[a.id,payment] as const] : [];
     }) ?? [])), "overview", new Set(payments.flatMap(q => q.data?.slots.flatMap(({existingPlacement:a}) =>
-      a?.dealKind === "LEADS" ? [a.id] : []) ?? [])));
+      a?.dealKind === "LEADS" ? [a.id] : []) ?? [])), batches.length > 0 && batches.every(q=>q.isSuccess && !q.isError));
   return {
     result, channels: visible, allChannels: channels.data ?? [], schedules: options, scheduleId, displayCurrency, zone,
     loading: all.some(q => q.isLoading), failed, partial: !failed && all.some(q => q.isError),

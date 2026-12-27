@@ -55,9 +55,16 @@ export function EventDetails({ group, p, close, edit }: {
     facts.push([ru?"Прогноз просмотров":"Expected views", expected.toLocaleString(ru?"ru":"en-GB")]);
   }
   const topOf = (e: Event) => {
-    const top = e.placement?.actualTopMinutes ?? e.placement?.projectedTopMinutes ?? e.scheduledTopMinutes;
-    if (top == null) return null;
-    const estimate = e.placement?.actualTopMinutes == null && e.placement?.projectedTopMinutes == null;
+    const placement = e.placement;
+    let top = placement?.actualTopMinutes ?? placement?.projectedTopMinutes ?? e.scheduledTopMinutes;
+    const deletion = Date.parse(placement?.plannedDeleteAt ?? "");
+    const start = Date.parse(placement?.publishedAt ?? e.scheduledAt);
+    if (top == null) {
+      if (!placement || placement.publishedAt || placement.reason === "UNPUBLISHED" || !Number.isFinite(deletion) || deletion < start) return null;
+      return (ru?"не более ":"up to ") + duration((deletion-start)/60000,ru) + (ru?" по плану":" as planned");
+    }
+    const estimate = placement?.actualTopMinutes == null;
+    if (estimate && Number.isFinite(deletion) && Number.isFinite(start)) top = Math.min(top,Math.max(0,(deletion-start)/60000));
     return duration(top,ru) + (estimate ? (ru?" по расписанию":" based on schedule") : "");
   };
   const tops = group.map(topOf);

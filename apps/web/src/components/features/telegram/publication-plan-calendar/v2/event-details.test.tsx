@@ -87,6 +87,18 @@ it("marks a top estimate from scheduled posts as an estimate", () => {
   expect(screen.getByText("Время в топе").nextSibling).toHaveTextContent("20 мин по расписанию");
 });
 
+it("marks the server projection as a forecast and limits it by planned deletion", () => {
+  const event = ad("a",true,"5");
+  open([{...event,placement:{...event.placement!,projectedTopMinutes:120,plannedDeleteAt:"2030-01-02T19:00:00Z"}}]);
+  expect(screen.getByText("Время в топе").nextSibling).toHaveTextContent("1 ч по расписанию");
+});
+
+it("shows a planned upper bound when only a deletion time is known", () => {
+  const event = ad("a",true,"5");
+  open([{...event,placement:{...event.placement!,plannedDeleteAt:"2030-01-02T19:00:00Z"}}]);
+  expect(screen.getByText("Время в топе").nextSibling).toHaveTextContent("не более 1 ч по плану");
+});
+
 it("shows each channel's top time when one deal has different next posts", () => {
   open([{...ad("a",true,"5"),scheduledTopMinutes:20},{...ad("b",true,"5"),scheduledTopMinutes:45}]);
   expect(screen.getByText("Время в топе").nextSibling).toHaveTextContent("One: 20 мин по расписаниюTwo: 45 мин по расписанию");
