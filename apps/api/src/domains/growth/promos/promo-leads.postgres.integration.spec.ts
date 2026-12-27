@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { assertPlacementChoices } from '../../telegram/telegram-ad-sales/telegram-ad-sales-placement-choices';
 import { PromosService } from './promos.service';
+import { createLeadType, listLeadCatalog } from './promo-lead-catalog';
 
 const url = process.env.PROMO_TEST_DATABASE_URL;
 (url ? describe : describe.skip)('leads creatives in PostgreSQL', () => {
@@ -71,7 +72,12 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     if (user) await db.user.delete({ where: { id: user } });
     await db?.$disconnect();
   });
-  afterEach(() => db.promo.deleteMany({ where: { workspaceId } }));
+  afterEach(async () => {
+    await db.promo.deleteMany({ where: { workspaceId } });
+    await db.promoLeadType.deleteMany({
+      where: { workspaceId: { in: [workspaceId, otherWorkspaceId] } },
+    });
+  });
 
   it('needs a type or a client', async () => {
     await expect(create('Nobody', {})).rejects.toThrow(
@@ -83,6 +89,19 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     await expect(
       create('Pinned', { advertiserId: dima }),
     ).resolves.toMatchObject({ isLeads: true, leadTypes: [] });
+  });
+
+  it('keeps standalone lead types inside their own workspace', async () => {
+    await service.createLeadType(user, { name: 'Каталог без креатива' });
+    await createLeadType(db, otherWorkspaceId, { name: 'Чужой тип' });
+    expect(await service.leadTypes(user)).toContain('Каталог без креатива');
+    expect(await service.leadTypes(user)).not.toContain('Чужой тип');
+    expect(await listLeadCatalog(db, otherWorkspaceId)).toEqual([
+      { name: 'Чужой тип', iconId: null },
+    ]);
+    await expect(
+      service.createLeadType(user, { name: 'КАТАЛОГ БЕЗ КРЕАТИВА' }),
+    ).rejects.toThrow('Type already exists');
   });
 
   it('is never also a client promo', async () => {

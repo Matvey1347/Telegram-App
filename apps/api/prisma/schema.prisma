@@ -1178,6 +1178,7 @@ model Workspace {
   telegramPostBatchPosts                 TelegramPostBatchPost[]
   telegramPostBatchDeliveries            TelegramPostBatchDelivery[]
   promos                                 Promo[]
+  promoLeadTypes                         PromoLeadType[]
   advertisingSources                     AdvertisingSource[]
   adCampaigns                            AdCampaign[]
   mutualPromotionFolders                 MutualPromotionFolder[]
@@ -3714,6 +3715,20 @@ model TelegramChannelMessageTemplate {
   @@index([workspaceId, updatedAt])
   @@index([iconId])
   @@index([networkId])
+}
+
+model PromoLeadType {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  nameKey     String
+  iconId      String?
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  icon        Icon?     @relation(fields: [iconId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, nameKey])
+  @@index([iconId])
 }
 
 model Promo {
@@ -7166,6 +7181,7 @@ model Icon {
   transactions                     Transaction[]
   transactionCategories            TransactionCategory[]
   promos                           Promo[]
+  promoLeadTypes                   PromoLeadType[]
   adHypotheses                     AdHypothesis[]
   telegramChannelTimePosts         TelegramChannelTimePost[]
   telegramChannelNetworks          TelegramChannelNetwork[]
