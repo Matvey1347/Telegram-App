@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { assignLeadsInternalTag } from './telegram-crm-leads-internal-tag';
 import { TelegramCrmSalesWorkflowService } from './telegram-crm-sales-workflow.service';
 import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
@@ -19,6 +20,22 @@ if (database) {
 (database ? describe : describe.skip)(
   'LEADS internal tag on PostgreSQL',
   () => {
+    it('keeps an adopted legacy tag protected after renaming', async () => {
+      const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: database! }) });
+      const workspaceId = `zz-legacy-${randomUUID()}`;
+      try {
+        await db.workspace.create({ data: { id: workspaceId, name: 'ZZ legacy tag' } });
+        const contact = await db.telegramAdvertiser.create({ data: { workspaceId, displayName: 'ZZ test' } });
+        const tag = await db.telegramAdvertiserTag.create({ data: { workspaceId, name: 'внут' } });
+        await db.$transaction((tx) => assignLeadsInternalTag(tx, workspaceId, { contactId: contact.id }));
+        await db.telegramAdvertiserTag.update({ where: { id: tag.id }, data: { name: 'renamed' } });
+        expect((await db.telegramAdvertiserTag.findUniqueOrThrow({ where: { id: tag.id } })).audienceKey).toBe('внут');
+      } finally {
+        await db.workspace.deleteMany({ where: { id: workspaceId } });
+        await db.$disconnect();
+      }
+    });
+
     it('creates the correct tag, preserves it on leads and repairs a missing assignment', async () => {
       const db = new PrismaClient({
         adapter: new PrismaPg({ connectionString: database! }),
@@ -93,6 +110,7 @@ if (database) {
           data: { workspaceId, name: 'внут', audienceKey: 'внеш' },
         });
 
+        await db.telegramAdvertiserTag.create({ data: { workspaceId, name: 'Внутренний' } });
         await workflow.setStatus(userId, conversation.id, {
           manualStatus: 'LEADS',
         });

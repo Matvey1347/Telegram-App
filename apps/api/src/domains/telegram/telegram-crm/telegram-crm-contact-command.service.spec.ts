@@ -29,6 +29,8 @@ describe('TelegramCrmContactCommandService', () => {
   it('assigns the internal tag when a client is moved to leads', async () => {
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(0),
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      telegramCrmPeer: { findMany: jest.fn().mockResolvedValue([]) },
       telegramAdvertiser: { update: jest.fn().mockResolvedValue({ ...contactRow, manualSalesStatus: 'LEADS' }) },
       telegramAdvertiserTag: { findFirst: jest.fn().mockResolvedValue({ id: 'internal-tag' }) },
       telegramAdvertiserTagAssignment: { findUnique: jest.fn().mockResolvedValue(null), createMany: jest.fn().mockResolvedValue({ count: 1 }) },

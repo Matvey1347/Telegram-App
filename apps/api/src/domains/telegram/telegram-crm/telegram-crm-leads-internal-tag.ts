@@ -36,30 +36,32 @@ export async function assignLeadsInternalTag(
     where: { workspaceId, audienceKey: 'внут' },
     select: { id: true },
   });
-  tag ??= await tx.telegramAdvertiserTag.findFirst({
-    where: { workspaceId, name: 'внут', systemKey: null, audienceKey: null },
-    select: { id: true },
-  });
   if (!tag) {
-    const nameTaken = await tx.telegramAdvertiserTag.findFirst({
-      where: { workspaceId, name: 'внут', systemKey: null },
+    const legacy = await tx.telegramAdvertiserTag.findFirst({
+      where: { workspaceId, name: 'внут', systemKey: null, audienceKey: null },
       select: { id: true },
     });
+    if (legacy) {
+      tag = await tx.telegramAdvertiserTag.update({
+        where: { id: legacy.id }, data: { audienceKey: 'внут' }, select: { id: true },
+      });
+    }
+  }
+  if (!tag) {
+    let name = 'внут';
+    for (let suffix = 0; ; suffix++) {
+      const taken = await tx.telegramAdvertiserTag.findFirst({
+        where: { workspaceId, name, systemKey: null }, select: { id: true },
+      });
+      if (!taken) break;
+      name = suffix === 0 ? 'Внутренний' : `Внутренний ${suffix + 1}`;
+    }
     await tx.telegramAdvertiserTag.createMany({
-      data: [
-        {
-          workspaceId,
-          name: nameTaken ? 'Внутренний' : 'внут',
-          audienceKey: 'внут',
-          color: '#a78bfa',
-          position: 41,
-        },
-      ],
+      data: [{ workspaceId, name, audienceKey: 'внут', color: '#a78bfa', position: 41 }],
       skipDuplicates: true,
     });
     tag = await tx.telegramAdvertiserTag.findFirstOrThrow({
-      where: { workspaceId, audienceKey: 'внут' },
-      select: { id: true },
+      where: { workspaceId, audienceKey: 'внут' }, select: { id: true },
     });
   }
   if ('contactId' in target) {

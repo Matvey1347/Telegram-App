@@ -34,6 +34,13 @@ const event = (patch: Partial<CrmRealtimeEvent> = {}): CrmRealtimeEvent => ({ ty
 describe("CRM realtime integration", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [row], nextCursor: null, hasMore: false }); });
   afterEach(() => { vi.clearAllMocks(); vi.useRealTimers(); });
+  it("refreshes all loaded chat pages and client lists when a conversation changes cards", () => {
+    const { client } = setup();
+    const invalidation = vi.spyOn(client, "invalidateQueries");
+    act(() => handlers.onEvent({ type: "conversation.metadataChanged", workspaceId: "workspace-a", occurredAt: message.sentAt, conversationId: row.id, ownerMemberId: null, contactReassigned: true } as unknown as CrmRealtimeEvent));
+    expect(invalidation).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.inboxConversations(), refetchType: "active" });
+    expect(invalidation).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.contactLists(), refetchType: "active" });
+  });
   it("patches known message payloads and deduplicates edits without list refetch or fake history", () => {
     const { client } = setup();
     act(() => handlers.onEvent(event()));
@@ -117,6 +124,7 @@ describe("CRM realtime integration", () => {
     const invalidate = vi.spyOn(client, "invalidateQueries");
     act(() => handlers.onEvent({ type: "contact.updated", workspaceId: "workspace-a", occurredAt: message.sentAt, contactId: "client-a", ownerMemberId: null, tagsChanged: true }));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.contactDetail("client-a"), refetchType: "active" });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.contactLists(), refetchType: "active" });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.inboxConversations(), refetchType: "active" });
   });
 
