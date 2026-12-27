@@ -52,6 +52,7 @@ import {
 
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import type { CrmContactFiltersV2Props } from "./v2/crm-contact-filters-v2";
+import { useUiText } from "@/i18n/ui-text";
 
 export { CrmContactCard } from "./crm-contact-card";
 
@@ -67,6 +68,7 @@ export function CrmContactList({
   /** v2 draws its own filters over the same state; classic keeps the toolbar below. */
   renderFilters?: (props: CrmContactFiltersV2Props) => React.ReactNode;
 } = {}) {
+  const tx = useUiText();
   const t = useCrmSalesCopy();
   const router = useRouter();
   const pathname = useAppPathname();
@@ -261,10 +263,10 @@ export function CrmContactList({
       options={(query.data?.availableTags ?? []).filter(isCrmLocalTag).map((facet) => {
         return {
           value: facet.id,
-          label: `${crmTagDisplayName(facet)} (${facet.contactCount})`,
-          selectedLabel: crmTagDisplayName(facet),
-          editLabel: t("crmClients.tags.edit", { name: crmTagDisplayName(facet) }),
-          deleteLabel: t("crmClients.tags.delete", { name: crmTagDisplayName(facet) }),
+          label: `${crmTagDisplayName(facet, tx)} (${facet.contactCount})`,
+          selectedLabel: crmTagDisplayName(facet, tx),
+          editLabel: t("crmClients.tags.edit", { name: crmTagDisplayName(facet, tx) }),
+          deleteLabel: t("crmClients.tags.delete", { name: crmTagDisplayName(facet, tx) }),
           badgeClassName: "rounded-full border px-1.5 py-0.5",
           badgeStyle: crmTagColorStyle(facet),
           icon: <CrmTagIcon tag={facet} />,
@@ -307,7 +309,7 @@ export function CrmContactList({
         search, onSearch: setSearch,
         segment, onSegment: setSegment,
         tagFilter, exportButton,
-        tags: (query.data?.availableTags ?? []).filter((tag) => tagIds.includes(tag.id)).map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag) })),
+        tags: (query.data?.availableTags ?? []).filter((tag) => tagIds.includes(tag.id)).map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag, tx) })),
         onRemoveTag: (id) => setTagIds((current) => current.filter((value) => value !== id)),
       }) : (
         <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">

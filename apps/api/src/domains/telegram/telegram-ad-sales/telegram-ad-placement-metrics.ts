@@ -5,18 +5,19 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { decimal } from './domain/decimal';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 
 export async function reconcileTelegramAdPlacementMetrics(
   prisma: PrismaService,
   workspaceId: string,
   placementId: string,
 ) {
-  const placement = await prisma.telegramAdSalePlacement.findFirst({
+  const row = await prisma.telegramAdSalePlacement.findFirst({
     where: { id: placementId, workspaceId },
     include: { managedPost: true, telegramPost: true },
   });
-  if (!placement)
-    throw new NotFoundException('Telegram ad sale placement not found');
+  if (!row) throw new NotFoundException('Telegram ad sale placement not found');
+  const placement = withOwnPosts(row);
 
   const identityVerified =
     !placement.managedPost ||

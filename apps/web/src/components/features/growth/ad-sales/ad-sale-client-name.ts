@@ -8,3 +8,6 @@ export function isAdSaleClientName(value: string) {
   const name = value.trim();
   return /\p{L}/u.test(name) && !/[@/]/.test(name) && !isExternalAdSaleClientContact(name);
 }
+
+/** Stored with the sale and compared later: the same in every language. */
+export const DIRECT_SALE_NAME = "Direct sale";

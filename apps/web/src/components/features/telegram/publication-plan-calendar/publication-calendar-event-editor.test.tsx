@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import "@/components/ui/v2/dialog-test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
 import { telegramChannelNetworksApi } from "@/lib/api";
@@ -27,14 +28,20 @@ vi.mock(
       onSubmit,
       onReplaceAndPublishNow,
       onUpdatePublicationInTelegram,
+      onUpdateDetails,
+      onApplyPublicationEdits,
     }: {
       initial: { id: string } | null;
       onSubmit: (payload: unknown) => Promise<unknown>;
       onReplaceAndPublishNow: (payload: unknown) => Promise<unknown>;
       onUpdatePublicationInTelegram: (id: string, payload: unknown) => Promise<unknown>;
+      onUpdateDetails?: (details: {title:string}) => Promise<unknown>;
+      onApplyPublicationEdits?: (ids: string[], payload: unknown) => Promise<unknown>;
     }) => (
       <div>
         VP editor: {initial?.id ?? "loading"}
+        <button onClick={()=>void onUpdateDetails?.({title:"Changed"})}>Update details</button>
+        <button onClick={()=>void onApplyPublicationEdits?.(["pub-1"], {title:"Changed",kind:"DIRECT_MUTUAL",publicationPost:{iconId:null},targets:[],advertiserId:null,partnerTelegramUsername:null})}>Apply post edits</button>
         <button
           onClick={() =>
             onSubmit({ title: "Spring" }).catch((error: Error) =>
@@ -82,6 +89,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 const rescheduleJob = vi.hoisted(() => vi.fn());
 const publishNowJob = vi.hoisted(() => vi.fn());
 const updatePublicationsJob = vi.hoisted(() => vi.fn());
+const updateDetails = vi.hoisted(() => vi.fn());
 const submitOutcome = vi.hoisted(() => vi.fn());
 vi.mock(
   "@/components/features/growth/ad-campaigns/use-cross-promotion-schedule-job",
@@ -97,6 +105,7 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
     list: planList.load,
     saveDraft: vi.fn(),
     updateCompleted: vi.fn(),
+    updateDetails,
     replacePublicationAndPublishNow: vi.fn(),
   },
 }));
@@ -104,7 +113,7 @@ vi.mock("@/lib/features/growth/cross-promotion-plans-api", () => ({
 const onClose = vi.fn();
 
 beforeEach(() => {
-  planList.load.mockReset().mockResolvedValue([{ id: "vp-1", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z" }]);
+  planList.load.mockReset().mockResolvedValue([{ id: "vp-1", title: "Original", scheduledAt: "2030-01-01T10:00:00.000Z", publicationPost:{iconId:null},targets:[] }]);
 });
 
 function renderEditor(event: TelegramPublicationPlanCalendarEvent) {
@@ -164,6 +173,14 @@ describe("PublicationCalendarEventEditor", () => {
     crossPromotionPlanId: "vp-1",
   } as TelegramPublicationPlanCalendarEvent;
 
+  it("does not offer a new promotion when loading the selected VP fails", async () => {
+    planList.load.mockReset().mockRejectedValue(new Error("unavailable"));
+    renderEditor(vpEvent);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the promotion");
+    expect(screen.queryByText(/VP editor:/)).toBeNull();
+    expect(screen.queryByRole("button",{name:"Save VP"})).toBeNull();
+  });
+
   it("updates a partner post of the calendar as a job and closes the stale form", async () => {
     updatePublicationsJob.mockReset().mockResolvedValue({ id: "job-7" });
     renderEditor(vpEvent);
@@ -179,6 +196,28 @@ describe("PublicationCalendarEventEditor", () => {
     );
     // The job has the new content; the open form still shows the old one.
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("updates the selected VP's details from the calendar without rescheduling", async () => {
+    updateDetails.mockReset().mockResolvedValue({});
+    rescheduleJob.mockReset();
+    renderEditor(vpEvent);
+    await screen.findByText("VP editor: vp-1");
+    await userEvent.click(screen.getByRole("button",{name:"Update details"}));
+    await waitFor(()=>expect(updateDetails).toHaveBeenCalledWith("vp-1",{title:"Changed"}));
+    expect(rescheduleJob).not.toHaveBeenCalled();
+  });
+
+  it("updates existing VP posts from the calendar without rescheduling the plan", async () => {
+    updateDetails.mockReset().mockResolvedValue({});
+    updatePublicationsJob.mockReset().mockResolvedValue({});
+    rescheduleJob.mockReset();
+    renderEditor(vpEvent);
+    await screen.findByText("VP editor: vp-1");
+    await userEvent.click(screen.getByRole("button",{name:"Apply post edits"}));
+    await waitFor(()=>expect(updatePublicationsJob).toHaveBeenCalledWith("vp-1",["pub-1"],expect.objectContaining({title:"Changed"})));
+    expect(updateDetails).toHaveBeenCalled();
+    expect(rescheduleJob).not.toHaveBeenCalled();
   });
 
 });

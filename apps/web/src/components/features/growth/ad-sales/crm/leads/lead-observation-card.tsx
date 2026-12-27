@@ -15,6 +15,7 @@ import {
 import { aiMoney } from "@/components/features/operations/ai/ai-format";
 import { displayLeadDate, leadSafeUrl } from "./lead-utils";
 import { LeadManualCandidate } from "./lead-manual-candidate";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 export function LeadObservationCard({
   observation,
   workspace,
@@ -28,6 +29,8 @@ export function LeadObservationCard({
   selected?: boolean;
   onSelect?: (v: boolean) => void;
 }) {
+  const tx = useUiText();
+  const uiLocale = useUiLocale();
   const t = useLeadText();
   const client = useQueryClient();
   const [manual, setManual] = useState(false);
@@ -63,33 +66,33 @@ export function LeadObservationCard({
             {observation.sourceTitle}
           </h3>
           <p className="text-xs text-neutral-400">
-            Published {displayLeadDate(observation.publishedAt)} · Observed{" "}
-            {displayLeadDate(observation.observedAt)}
+            {tx("Published")}{" "}{displayLeadDate(observation.publishedAt, tx, uiLocale)}{" "}{tx("· Observed")}{" "}
+            {displayLeadDate(observation.observedAt, tx, uiLocale)}
           </p>
         </div>
         {onSelect ? (
           <label className="flex min-h-10 items-center gap-2 text-xs">
             <input
               type="checkbox"
-              aria-label={`Select material ${observation.externalMessageId}`}
+              aria-label={tx("Select material {id}", { id: observation.externalMessageId })}
               checked={!!selected}
               onChange={(e) => onSelect(e.target.checked)}
             />
-            {t("Analyze selection")}
+            {t(tx("Analyze selection"))}
           </label>
         ) : null}
       </div>
       <div className="mt-3 flex flex-wrap gap-2 text-xs">
-        <span>Предварительно: {observation.prefilterDecision === "LIKELY_AD" ? "Вероятная реклама" : observation.prefilterDecision === "LIKELY_VP" ? "Вероятный взаимопиар" : observation.prefilterDecision === "UNKNOWN" ? "Не определено" : "Нет сохранённого результата"}</span>
-        <span>AI-вердикт: {c?.classification ?? "не получен"}</span>
-        <span>Review: {observation.reviewStatus}</span>
-        <span>Original: {observation.originalStatus}</span>
+        <span>{tx("Preliminary:")}{" "}{observation.prefilterDecision === "LIKELY_AD" ? tx("Likely advertisement") : observation.prefilterDecision === "LIKELY_VP" ? tx("Likely mutual promotion") : observation.prefilterDecision === "UNKNOWN" ? tx("Not determined") : tx("No saved result")}</span>
+        <span>{tx("AI verdict:")}{" "}{c?.classification ?? tx("not received")}</span>
+        <span>{tx("Review:")}{" "}{observation.reviewStatus}</span>
+        <span>{tx("Original:")}{" "}{observation.originalStatus}</span>
         <span>
           {c
-            ? `Confidence ${Math.round(c.confidence * 100)}%`
-            : "Not classified"}
+            ? tx("Confidence {percent}%", { percent: Math.round(c.confidence * 100) })
+            : tx("Not classified")}
         </span>
-        <span>Обработка: {observation.processingStatus}</span>
+        <span>{tx("Processing:")}{" "}{observation.processingStatus}</span>
       </div>
       <p className="mt-3 whitespace-pre-wrap break-words text-sm text-neutral-200">
         {observation.text}
@@ -98,14 +101,14 @@ export function LeadObservationCard({
         {c ? (
           <>
             <p>
-              {c.niche || "Unknown niche"} · {c.offerType || "Unknown offer"} ·{" "}
+              {c.niche || tx("Unknown niche")} · {c.offerType || tx("Unknown offer")} ·{" "}
               {c.relevance}
             </p>
-            <p>{t("Commercial intent is not proof of paid placement.")}</p>
-            <p>Classification evidence: {c.evidence.join(" · ") || "None"}</p>
+            <p>{t(tx("Commercial intent is not proof of paid placement."))}</p>
+            <p>{tx("Classification evidence:")}{" "}{c.evidence.join(" · ") || tx("None")}</p>
             {c.risks.length ? (
               <p className="text-amber-200">
-                Risk signals require human review: {c.risks.join(" · ")}
+                {tx("Risk signals require human review:")}{" "}{c.risks.join(" · ")}
               </p>
             ) : null}
           </>
@@ -117,18 +120,17 @@ export function LeadObservationCard({
           </p>
         ))}
         <p>
-          Classification cost:{" "}
+          {tx("Classification cost:")}{" "}
           {aiMoney(observation.classificationOperation?.actualCost ?? null)} ·{" "}
-          {observation.classificationOperation?.pricingStatus ?? "UNKNOWN"}
+          {observation.classificationOperation?.pricingStatus ?? tx("UNKNOWN")}
         </p>
         <p>
-          Extraction cost:{" "}
+          {tx("Extraction cost:")}{" "}
           {aiMoney(observation.extractionOperation?.actualCost ?? null)} ·{" "}
-          {observation.extractionOperation?.pricingStatus ?? "UNKNOWN"}
+          {observation.extractionOperation?.pricingStatus ?? tx("UNKNOWN")}
         </p>
         <p>
-          Classifier: {observation.classificationVersion ?? "Not analyzed"} ·
-          Retained until {displayLeadDate(observation.expiresAt)}
+          {tx("Classifier:")}{" "}{observation.classificationVersion ?? tx("Not analyzed")}{" "}{tx("· Retained until")}{" "}{displayLeadDate(observation.expiresAt, tx, uiLocale)}
         </p>
       </div>
       {leadSafeUrl(observation.messageUrl) &&
@@ -139,12 +141,12 @@ export function LeadObservationCard({
           rel="noreferrer"
           className="mt-2 inline-flex min-h-10 items-center text-sm text-blue-300"
         >
-          {t("Open original reference")}
+          {t(tx("Open original reference"))}
         </a>
       ) : (
         <p className="mt-3 text-xs text-amber-200">
           {t(
-            "The original is deleted, unavailable or not linked. Saved evidence is not a currently available original.",
+            tx("The original is deleted, unavailable or not linked. Saved evidence is not a currently available original."),
           )}
         </p>
       )}
@@ -158,7 +160,7 @@ export function LeadObservationCard({
             }
             onClick={() => review.mutate("APPROVED")}
           >
-            {t("Approve evidence")}
+            {t(tx("Approve evidence"))}
           </Button>
           <Button
             className="max-w-full !whitespace-normal"
@@ -168,7 +170,7 @@ export function LeadObservationCard({
             }
             onClick={() => review.mutate("REJECTED")}
           >
-            {t("Reject evidence")}
+            {t(tx("Reject evidence"))}
           </Button>
           <Button
             className="max-w-full !whitespace-normal"
@@ -179,13 +181,13 @@ export function LeadObservationCard({
             }
             onClick={() => setManual(true)}
           >
-            {t("Create candidate manually")}
+            {t(tx("Create candidate manually"))}
           </Button>
         </div>
       ) : null}
       {review.isError ? (
         <p role="alert" className="mt-2 text-sm text-amber-200">
-          {t("Evidence review failed. Check current access and state.")}
+          {t(tx("Evidence review failed. Check current access and state."))}
         </p>
       ) : null}
       {manual ? (

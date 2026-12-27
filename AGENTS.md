@@ -69,7 +69,7 @@ Short map for every agent session. Full rules: `docs/agents/ENGINEERING_RULES.md
 - Files: 100-400 lines target, 800 hard; `pnpm architecture:check`.
   [File-size policy](docs/agents/ENGINEERING_RULES.md#file-size-policy)
 - Production timers, polling, logging, external calls: `docs/runtime-cost-efficiency.md`.
-- Release: `pnpm ai:sync`, `pnpm ai:sync --execute`, `pnpm release:check`.
+- Release: `pnpm release:check`.
   [Release gate](docs/agents/ENGINEERING_RULES.md#local-ai-expense-release-gate)
 - Pattern docs: modal drafts `docs/design-system/MODAL_DRAFTS.md`, System Bot
   post import `docs/external-integrations/system-bot-post-import.md`, icons
