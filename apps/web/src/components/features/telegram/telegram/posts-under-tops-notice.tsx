@@ -9,7 +9,7 @@ import { telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
 import { calendarDisplayTime } from "../publication-plan-calendar/publication-calendar-index";
 
-type Placement = { channelId: string; date: string; time: string; timezone: string; productId: string };
+type Placement = { channelId: string; date: string; time: string; timezone: string; productId: string; topMinutes?: number };
 
 /** One check for the whole sale. Only tells: the ads may still be sold for those times. */
 export function PostsUnderTopsNotice({ placements, productsByChannelId, channels }: {
@@ -19,8 +19,9 @@ export function PostsUnderTopsNotice({ placements, productsByChannelId, channels
 }) {
   const { workspace } = useAuth();
   const ru = useI18n().locale === "ru";
-  const sold = placements.flatMap(({ channelId, date, time, timezone, productId }) => {
-    const minutes = productsByChannelId[channelId]?.find(product => product.id === productId)?.topDurationMinutes;
+  const sold = placements.flatMap(({ channelId, date, time, timezone, productId, topMinutes }) => {
+    // The hours on top chosen for this ad win over those of its format.
+    const minutes = topMinutes ?? productsByChannelId[channelId]?.find(product => product.id === productId)?.topDurationMinutes;
     return minutes && isValidZonedDateTimeInput(date, time)
       ? [{ channelId, at: zonedDateTimeToUtc(date, time, timezone).toISOString(), minutes, date, timezone }] : [];
   });

@@ -8,9 +8,11 @@ import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { Button, Modal } from "@/components/ui/v2/primitives";
 import { calendarDateKey, calendarDisplayTime } from "../publication-calendar-index";
 import { dealGroupAmount } from "../publication-calendar-deal-groups";
-import { Avatar, EventPill, heading, Mosaic, type ViewProps } from "./calendar-views";
+import { Avatar } from "./calendar-avatar";
+import { EventPill, heading, Mosaic, type ViewProps } from "./calendar-views";
 import type { Event } from "./calendar-data";
 import s from "./calendar-windows.module.css";
+import { channelName } from "@/lib/channel-name";
 
 const paid = (group: Event[]) => dealGroupAmount(group.map(e=>({...e,dealAmount:undefined})))?.amounts.filter(m=>Number(m.amount)>0) ?? [];
 
@@ -24,7 +26,7 @@ export function EventDetails({ group, p, close, edit }: {
   const day = calendarDateKey(first.scheduledAt,zone);
   const own = kind==="CONTENT" && group.length>1;
   const title = kind==="AD" ? (ru?"Реклама":"Ad") : kind==="VP" ? (ru?"ВП":"VP") : own ? (ru?"Посты":"Posts") : (ru?"Пост":"Post");
-  const nameOf = (e: Event) => (p.allChannels??p.channels).find(c=>c.id===e.channelId)?.title ?? e.channelId;
+  const nameOf = (e: Event) => channelName((p.allChannels??p.channels).find(c=>c.id===e.channelId)?.title) || e.channelId;
   const avatars = (list: Event[]) => (p.allChannels??p.channels).filter(c=>list.some(e=>e.channelId===c.id));
   const postHref = (e: Event) => {
     const path = "/telegram-posts/"+encodeURIComponent(e.channelId);

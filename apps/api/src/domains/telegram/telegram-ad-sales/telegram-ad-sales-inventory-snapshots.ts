@@ -4,6 +4,10 @@ import { TelegramAdInventoryRebuildDto, TelegramAdPriceFillCorrelationQueryDto }
 import { decimal, decimalToString, exactSum } from './domain/decimal';
 import { ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES } from './telegram-ad-sales-reservation';
 import { bucketAdSalesAnalyticsDate, endOfUtcDay, startOfUtcDay } from './telegram-ad-sales-analytics-utils';
+import {
+  NOT_SUPERSEDED_AD_SALES_PRODUCT,
+  currentAdSalesProductName,
+} from './telegram-ad-sales-format-aliases';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function resolveAnalyticsChannelIds(
@@ -61,6 +65,7 @@ export async function buildInventorySnapshotForDate(
       workspaceId: params.workspaceId,
       telegramChannelId: params.channelId,
       isActive: true,
+      ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
     },
     select: {
       id: true,
@@ -180,7 +185,7 @@ export async function buildInventorySnapshotForDate(
     },
     productSnapshot: products.map((product) => ({
       id: product.id,
-      name: product.name,
+      name: currentAdSalesProductName(product.name),
       isActive: product.isActive,
       currency: product.currency,
     })),

@@ -20,6 +20,7 @@ import {
   toNumber,
   zonedDateTimeToUtc,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { isPricelessFormat } from "./ad-format-choice";
 import { productPrice } from "./ad-sale-placement-draft";
 import type { QuoteRequestDraft, SalePlacementDraft } from "./ad-sale-types";
 
@@ -28,7 +29,7 @@ export function buildQuotePreviewRequests(
   currency: string,
 ): TelegramAdQuotePreviewRequest[] {
   return placements.flatMap<TelegramAdQuotePreviewRequest>((placement) =>
-    isValidZonedDateTimeInput(placement.date, placement.time)
+    !isPricelessFormat(placement.productId) && isValidZonedDateTimeInput(placement.date, placement.time)
       ? [
           {
             requestId: placement.key,
@@ -121,7 +122,7 @@ export function applyQuotePreviewResults(
 export function useAdSaleQuotePreview({
   open,
   currency,
-  quoteRequests,
+  quoteRequests: allRequests,
   productsByChannelId,
   requestPreview,
   setPlacements,
@@ -136,6 +137,8 @@ export function useAdSaleQuotePreview({
   ) => Promise<TelegramAdQuotePreviewBatchResponse>;
   setPlacements: Dispatch<SetStateAction<SalePlacementDraft[]>>;
 }) {
+  // A feed without a format of the channel is priced by hand, so there is nothing to ask or to wait for.
+  const quoteRequests = useMemo(() => allRequests.filter((item) => !isPricelessFormat(item.productId)), [allRequests]);
   const [errors, setErrors] = useState<string[]>([]);
   const [completedRequestKey, setCompletedRequestKey] = useState("");
   const quoteRequestsRef = useRef(quoteRequests);
@@ -231,6 +234,6 @@ export function useAdSaleQuotePreview({
     // Seed product prices are expressed in their channel currency. They must
     // never be presented as the financial account's currency before this
     // quote request has completed.
-    hasResolvedQuote: completedRequestKey === requestKey && !!requestKey,
+    hasResolvedQuote: requestKey ? completedRequestKey === requestKey : open && allRequests.length > 0,
   };
 }

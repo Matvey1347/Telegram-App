@@ -3,7 +3,7 @@ id: 9875
 title: CI запускает гонки рекламы на Postgres и падает, если их пропустили
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 12
 depends: []
 origin: agent
@@ -64,3 +64,5 @@ estimate: 1
 - `SESSION_TEST_DATABASE_URL`: session-cookie (unit spec, not postgres)
 
 Уже в `ci.yml`: `AI_USAGE`, `BASELINE`, `FINANCE_DEBT`, `INVITE_LINKS`, `MEMBER_FINANCE`, `PUBLICATION`, `SOURCE_STATE`.
+
+проверено: 2026-12-25 16:18 UTC, версия ff771e5c0eecf2d46d704329f9cb869afe427c82 (api и web, содержит PR #2274, dd96940c8). Журнал `api-checks` на main 737b4334c (run 51808245019, job 160167595210): шаг рекламы — 4 набора из 4 и 14 тестов из 14 прошли, пропущенных нет. Команда этого шага локально с `CI=true` без `AD_SALES_TEST_DATABASE_URL`: код 1, упали все 4 набора с текстом «AD_SALES_TEST_DATABASE_URL is not set in CI»; сам `ci.yml` на GitHub не меняли. Без `CI` и без базы: 14 пропущено, код 0. Тестовых данных на проде не создавали.

@@ -131,7 +131,7 @@ describe('renderPublicationConfirmation', () => {
     };
     const shared = {
       scheduledAt: '2026-10-22T15:10:05.000Z',
-      formatLabel: '2/48',
+      formatLabel: '1/48',
     };
     const text = renderPublicationConfirmation({
       state: 'scheduled',
@@ -158,7 +158,7 @@ describe('renderPublicationConfirmation', () => {
     expect(text.match(/Дата —/g)).toHaveLength(2);
     expect(text.match(/Формат —/g)).toHaveLength(2);
     expect(text).toContain('Дата — <b>22.10</b>;');
-    expect(text).toContain('Формат — <b>2/48</b>');
+    expect(text).toContain('Формат — <b>1/48</b>');
     expect(text.indexOf('Пост «Перший пост»')).toBeLessThan(
       text.indexOf('Дата —'),
     );
@@ -185,7 +185,7 @@ describe('renderPublicationConfirmation', () => {
           placements: channels.map((item, index) => ({
             telegramChannelId: item.id,
             publishedAt: '2026-09-29T16:10:00.000Z',
-            formatLabel: '2/48',
+            formatLabel: '1/48',
             telegramMessageUrls: [`https://t.me/c/${index}/2`],
           })),
         },

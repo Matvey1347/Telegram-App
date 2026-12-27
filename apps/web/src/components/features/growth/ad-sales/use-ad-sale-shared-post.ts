@@ -5,14 +5,13 @@ import type { SalePlacementDraft } from "./ad-sale-types";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 
-/** The one post of the whole sale and its exchange with the system bot; both designs draw it. */
-export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, systemBotUsername, onImported, enabled }: {
+/** The one post of the whole sale and its exchange with the system bot, in the classic window. */
+export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, systemBotUsername, onImported }: {
   placements: SalePlacementDraft[];
   setPlacements: Dispatch<SetStateAction<SalePlacementDraft[]>>;
   workspaceId?: string | null;
   systemBotUsername?: string | null;
   onImported?: () => void;
-  enabled?: boolean;
 }) {
   const [pendingSharedDraft, setPendingSharedDraft] =
     useState<PlacementManagedPostDraft | null>(null);
@@ -57,7 +56,6 @@ export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, sy
     importContext: "Ad sale",
     workspaceId,
     botUsername: systemBotUsername,
-    enabled,
     onImported: (importedDraft) => {
       onImported?.();
       updateSharedDraft(importedDraft);

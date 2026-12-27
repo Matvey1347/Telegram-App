@@ -71,6 +71,7 @@ import * as saleRecords from './telegram-ad-sales-sale-records';
 import * as placementEditing from './telegram-ad-sales-placement-editing';
 import { TelegramAdSalesAnalyticsFacade } from './telegram-ad-sales-analytics.facade';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
 
 @Injectable()
@@ -254,12 +255,15 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
         telegramAdSaleId: saleId,
       },
       include: {
-        managedPost: { select: { status: true, scheduledAt: true } },
+        managedPost: {
+          select: { workspaceId: true, status: true, scheduledAt: true },
+        },
+        telegramPost: { select: { workspaceId: true } },
       },
     });
     if (!placement)
       throw new NotFoundException('Telegram ad sale placement not found');
-    return placement;
+    return withOwnPosts(placement);
   }
   private async resolvePrimaryCurrency(workspaceId: string) {
     const workspace = await this.prisma.workspace.findUnique({
@@ -535,15 +539,15 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
   private reconcilePlacementMetrics(workspaceId: string, placementId: string) {
     return publicationLifecycle.reconcilePlacementMetrics(this.operations, workspaceId, placementId);
   }
-  private deletePublishedPlacement(workspaceId: string, placementId: string, options: { notifyScheduler?: boolean } = {}) {
+  private deletePublishedPlacement(workspaceId: string, placementId: string, options: { notifyScheduler?: boolean; dueAt?: Date } = {}) {
     return placementDeletion.deletePublishedPlacement(this.operations, workspaceId, placementId, options);
   }
   private deletePlacementMessagesWithMtproto(workspaceId: string, channel: {
       telegramChatId: string | null;
       username: string | null;
       telegramAccessHash: string | null;
-    }, sourceId: string, messageIds: string[]) {
-    return placementDeletion.deletePlacementMessagesWithMtproto(this.operations, workspaceId, channel, sourceId, messageIds);
+    }, sourceId: string, messageIds: string[], wasMoved?: () => Promise<boolean>) {
+    return placementDeletion.deletePlacementMessagesWithMtproto(this.operations, workspaceId, channel, sourceId, messageIds, wasMoved);
   }
   retryDeletion(userId: string, saleId: string, placementId: string, _dto: RetryPlacementDeletionDto) {
     return placementDeletion.retryDeletion(this.operations, userId, saleId, placementId, _dto);

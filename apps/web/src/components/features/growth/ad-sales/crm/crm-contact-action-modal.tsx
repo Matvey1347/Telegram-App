@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { UserRound } from "lucide-react";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import type {
   CrmContactDetail,
   CrmContactListItem,
@@ -17,7 +19,6 @@ import {
   telegramCrmKeys,
 } from "@/lib/features/growth/telegram-crm-query";
 import {
-  Button,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -25,6 +26,8 @@ import {
 } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { MemberSelect } from "@/components/features/workspace/member-select";
+import { IconAvatar } from "@/components/icons/icon-avatar";
+import { useContactInfoText } from "./crm-contact-info-text";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { CrmChatWindow } from "./crm-chat-window";
 import type { CrmContactChatPreview } from "./crm-contact-chat-preview";
@@ -32,6 +35,7 @@ import { LeadContactPreparations } from "./leads/lead-contact-preparations";
 import { CrmContactDeals } from "./crm-contact-deals";
 import { CrmContactInfoForm } from "./crm-contact-info-form";
 import { CrmContactChannels } from "./crm-contact-channels";
+import { CrmClientLinks } from "./crm-client-links";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmContactTasks } from "./crm-contact-tasks";
 import { crmPermissions } from "./crm-permissions";
@@ -96,6 +100,9 @@ function CrmContactDetailActionModal({
   onClose,
   initialContact,
 }: Props & { action: Exclude<CrmContactAction, "conversations"> }) {
+  const t = useContactInfoText();
+  const i18n = useOptionalI18n();
+  const actionLabel = action === "info" ? (i18n?.t("crmClients.card.info") ?? "Contact info") : crmContactActionLabels[action];
   const queryClient = useQueryClient();
   const detail = useQuery({
     queryKey: telegramCrmKeys.contactDetail(contactId),
@@ -182,22 +189,23 @@ function CrmContactDetailActionModal({
               alt=""
               kind="person"
               size="sm"
+              fallback={<UserRound size={16} aria-hidden="true" />}
             />
             <span className="truncate">
               {headerContact.displayName.replace(/^@+/, "")} ·{" "}
-              {crmContactActionLabels[action]}
+              {actionLabel}
             </span>
           </span>
         ) : (
-          crmContactActionLabels[action]
+          actionLabel
         )
       }
     >
       {detail.isLoading && !initialContact ? (
-        <LoadingState text="Loading contact…" />
+        <LoadingState text={t("crmClients.info.loading")} />
       ) : null}
       {detail.error || (!detail.isLoading && !contact && !initialContact) ? (
-        <ErrorState text="Contact could not be loaded." onRetry={() => void detail.refetch()} />
+        <ErrorState text={t("crmClients.info.loadError")} onRetry={() => void detail.refetch()} />
       ) : null}
       {action === "tags" && initialContact ? (
         <CrmContactTagsEditor contact={initialContact} canEdit={canEdit} />
@@ -245,6 +253,7 @@ function ContactActionContent({
   onInfoSave: (payload: UpdateCrmContactPayload) => void;
   onSyncTelegram: (reference: string) => void;
 }) {
+  const t = useContactInfoText();
   const [ownerMemberId, setOwnerMemberId] = useState(
     () => contact.ownerMemberId ?? "",
   );
@@ -263,33 +272,40 @@ function ContactActionContent({
     <div className="space-y-4">
       {canEdit ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <IconPicker
               compact
               allowImages
               iconId={avatarIconId || null}
               icon={contact.avatarPresentation}
-              buttonLabel="Contact avatar"
+              bare={!avatarIconId}
+              className="shrink-0 !bg-transparent !border-0"
+              ariaLabel={t("crmClients.info.avatar")}
+              avatarFallbackLabel={contact.displayName}
+              transparentAvatarFallback
+              triggerContent={!avatarIconId ? <IconAvatar label={contact.displayName} decorative bordered={false} className="!bg-transparent" /> : undefined}
               onChange={(value) => setAvatarIconId(value || "")}
             />
-            <span className="text-xs text-neutral-400">
-              Custom contact avatar
+            <span className="min-w-0 break-words text-xs text-neutral-400">
+              {t("crmClients.info.customAvatar")}
             </span>
           </div>
           {canEditAll ? (
             <MemberSelect
               allowAssignOthers
+              unassignedLabel={t("channelReminders.unassigned")}
+              aria-label={t("crmClients.info.owner")}
               value={ownerMemberId}
               onChange={setOwnerMemberId}
             />
           ) : (
             <span className="self-center text-sm text-neutral-500">
-              Owner: {contact.ownerMember?.name || "Unassigned"}
+              {t("crmClients.info.owner")}: {contact.ownerMember?.name || t("channelReminders.unassigned")}
             </span>
           )}
           {updateError ? (
             <p className="text-xs text-rose-300 sm:col-span-2">
-              Contact changes could not be saved.
+              {t("crmClients.info.saveError")}
             </p>
           ) : null}
         </div>
@@ -302,6 +318,7 @@ function ContactActionContent({
         peerUsername={contact.peers[0]?.username}
         initialChannels={contact.contactChannels}
       />
+      <CrmClientLinks advertiserId={contact.id} canEdit={canEdit} />
       <CrmContactInfoForm
         contact={contact}
         canEdit={canEdit}

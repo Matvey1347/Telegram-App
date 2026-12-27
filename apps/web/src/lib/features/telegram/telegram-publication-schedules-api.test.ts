@@ -56,6 +56,26 @@ describe("telegram publication schedules api", () => {
     );
   });
 
+  it("reads posts under ad tops silently, so date/time changes raise no success toast", async () => {
+    const http = {
+      post: vi.fn().mockResolvedValue({ data: [] }),
+    };
+    const silentFeedbackConfig = { headers: { "x-skip-feedback": "true" } };
+    const client = createTelegramPublicationSchedulesApi(
+      http as never,
+      silentFeedbackConfig,
+    );
+    const ads = [{ channelId: "c1", at: "2026-12-26T10:00:00Z", minutes: 30 }];
+
+    await client.postsUnderTops(ads);
+
+    expect(http.post).toHaveBeenCalledWith(
+      "/telegram-publication-schedules/posts-under-tops",
+      { ads },
+      silentFeedbackConfig,
+    );
+  });
+
   it("requests occurrences for all selected channels in one call", async () => {
     const http = {
       get: vi.fn().mockResolvedValue({ data: { c1: [], c2: [] } }),

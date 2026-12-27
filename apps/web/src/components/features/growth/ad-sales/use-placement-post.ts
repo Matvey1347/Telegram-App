@@ -13,7 +13,7 @@ export function usePlacementPost(props: {
   onSave: (
     draft?: PlacementManagedPostDraft,
     attachment?: { telegramPostUrl?: string; telegramPostId?: string },
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
 }) {
   const { t } = useDealText();
   const [postEditorOpen, setPostEditorOpen] = useState(() => false);
@@ -110,7 +110,8 @@ export function usePlacementPost(props: {
     setPostSaving(true);
     setPostError("");
     try {
-      await props.onSave(undefined, payload);
+      // A refused save keeps the chosen post, so that the next try sends it again.
+      if (await props.onSave(undefined, payload) === false) return;
       setPostUrl("");
       setSelectedPostId("");
       setPostEditorOpen(false);
@@ -147,6 +148,8 @@ export function usePlacementPost(props: {
   };
 
   return {
+    /** Holds a written, received, picked or linked post that is not saved yet. */
+    pending: postEdited || Boolean(postUrl.trim() || selectedPostId),
     waitForBot, creatingPost, postEditorOpen, postInputMode, postUrl, setPostUrl, selectedPostId, setSelectedPostId,
     postOptions, postOptionsLoading, postSaving, postError, setPostError, managedPostDraft, setManagedPostDraft,
     hasLinkedPost, systemPostUrl, telegramPostUrl, openPostEditor, startCreating, changeDraft, importDraft, saveChanges,

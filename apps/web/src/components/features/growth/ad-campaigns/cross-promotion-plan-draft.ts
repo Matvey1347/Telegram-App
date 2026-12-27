@@ -17,7 +17,11 @@ export type AdditionalCrossPromotionPublisherPost = {
   settings: CrossPromotionPlacementSettingsValue;
   /** A person set this time: it no longer follows the main one. Kept in drafts, never sent. */
   timeChosen?: boolean;
+  /** The same for the format. */
+  formatChosen?: boolean;
 };
+/** What the first publication would keep in the list above: the form has separate fields for its post, day and time. */
+export type MainPublication = Pick<AdditionalCrossPromotionPublisherPost, "id" | "timeChosen" | "formatChosen">;
 
 export const emptyCrossPromotionPost = (): TelegramSystemBotPostDraft => ({
   title: "",
@@ -69,6 +73,7 @@ export type CrossPromotionModalDraft = {
   targets: CrossPromotionTargetInput[];
   post: TelegramSystemBotPostDraft;
   additionalPublisherPosts?: AdditionalCrossPromotionPublisherPost[];
+  mainPublication?: MainPublication;
   date: string;
   partnerDate?: string;
   time: string;

@@ -24,6 +24,7 @@ import { WorkspaceAuthorizationService } from '../../workspace/workspace-authori
 import { adSalesAuthorizationTestFallback } from './telegram-ad-sales-authorization-test-fallback';
 import { settleSale } from './domain/sale-settlement';
 import { ownAdSalesOnly } from './own-ad-sales-only';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 
 const SALE_LIST_SELECT = {
   id: true,
@@ -50,7 +51,10 @@ const SALE_LIST_SELECT = {
   settlementCurrency: true,
   reservedUntil: true,
   dealKind: true,
+  leadUnitPrice: true,
+  leadCount: true,
   financeSkipped: true,
+  expectedAccountId: true,
   sourceTaskId: true,
   sourceAdvertiserActivityId: true,
   createdByUserId: true,
@@ -139,6 +143,7 @@ const SALE_LIST_SELECT = {
       deleteAfterHoursSnapshot: true,
       isPermanentSnapshot: true,
       manualPriceReason: true,
+      postPlan: true,
       managedPostId: true,
       telegramPostId: true,
       publishedAt: true,
@@ -157,6 +162,7 @@ const SALE_LIST_SELECT = {
       telegramChannel: { select: { telegramChatId: true } },
       managedPost: {
         select: {
+          workspaceId: true,
           status: true,
           publishedAt: true,
           lastError: true,
@@ -167,6 +173,7 @@ const SALE_LIST_SELECT = {
       },
       telegramPost: {
         select: {
+          workspaceId: true,
           id: true,
           telegramMessageId: true,
           viewsCount: true,
@@ -231,7 +238,7 @@ export class TelegramAdSalesSaleReadService {
     );
     if (await ownAdSalesOnly(this.authorization, userId))
       where.assignedMemberId = access.memberId;
-    const [sales, totalItems] = await this.prisma.$transaction([
+    const [rows, totalItems] = await this.prisma.$transaction([
       this.prisma.telegramAdSale.findMany({
         where,
         select: SALE_LIST_SELECT,
@@ -241,6 +248,10 @@ export class TelegramAdSalesSaleReadService {
       }),
       this.prisma.telegramAdSale.count({ where }),
     ]);
+    const sales = rows.map((sale) => ({
+      ...sale,
+      placements: sale.placements.map(withOwnPosts),
+    }));
     const saleIds = sales.map((sale) => sale.id);
     const payments: PaymentRow[] = saleIds.length
       ? await this.prisma.telegramAdSalePayment.findMany({
@@ -387,7 +398,10 @@ export class TelegramAdSalesSaleReadService {
       settlementCurrency: sale.settlementCurrency,
       reservedUntil: sale.reservedUntil?.toISOString() ?? null,
       dealKind: sale.dealKind,
+      leadUnitPrice: sale.leadUnitPrice?.toString() ?? null,
+      leadCount: sale.leadCount ?? null,
       financeSkipped: sale.financeSkipped && activePayments.length === 0,
+      expectedAccountId: sale.expectedAccountId,
       sourceTaskId: sale.sourceTaskId,
       sourceAdvertiserActivityId: sale.sourceAdvertiserActivityId,
       createdByUserId: sale.createdByUserId,
@@ -518,6 +532,7 @@ export class TelegramAdSalesSaleReadService {
       deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
       isPermanentSnapshot: placement.isPermanentSnapshot,
       manualPriceReason: placement.manualPriceReason,
+      postPlan: placement.postPlan ?? null,
       managedPostId: placement.managedPostId,
       managedPost: placement.managedPost
         ? {
@@ -581,6 +596,7 @@ function load(
     where: { workspaceId, OR: keys },
     select: {
       id: true,
+      workspaceId: true,
       telegramChannelId: true,
       telegramMessageId: true,
       viewsCount: true,

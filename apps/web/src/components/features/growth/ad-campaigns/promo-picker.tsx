@@ -12,9 +12,12 @@ export type PromoChoice = Pick<Promo, "id" | "title"> &
   Partial<
     Pick<
       Promo,
-      "iconPresentation" | "archivedAt" | "status" | "text" | "isClient"
+      "iconPresentation" | "archivedAt" | "status" | "text" | "isClient" | "isLeads"
     >
   >;
+
+/** Client promos and «Заливы» creatives are separate libraries, not ours to reuse. */
+export const isOwnPromo = (promo: PromoChoice) => !promo.isClient && !promo.isLeads;
 
 const isArchived = (promo: PromoChoice) =>
   Boolean(promo.archivedAt || promo.status === "archived");
@@ -72,15 +75,14 @@ export function PromoPicker({
   ariaLabel?: string;
 } & PickerSelection) {
   const activeLabel = useOptionalI18n()?.t("ads.status_active") ?? "Active";
-  // Client creatives are a separate library. Keep previously selected client
-  // promos visible so editing an old campaign never silently drops its creative.
+  // Keep a previously selected promo of another library visible so editing an old campaign never silently drops its creative.
   const selectedIds = new Set(
     selection.multiple ? selection.value : [selection.value],
   );
   const options = [
     ...new Map(promos.map((promo) => [promo.id, promo])).values(),
   ]
-    .filter((promo) => !promo.isClient || selectedIds.has(promo.id))
+    .filter((promo) => isOwnPromo(promo) || selectedIds.has(promo.id))
     .sort((a, b) => Number(isArchived(a)) - Number(isArchived(b)))
     .map((promo) => ({
       value: promo.id,

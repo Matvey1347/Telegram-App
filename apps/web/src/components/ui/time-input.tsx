@@ -46,6 +46,7 @@ export function TimeInput(props: InputHTMLAttributes<HTMLInputElement> & { noIco
     <div className="relative">
       <input
         {...restProps}
+        data-field
         type="text"
         inputMode="numeric"
         maxLength={5}

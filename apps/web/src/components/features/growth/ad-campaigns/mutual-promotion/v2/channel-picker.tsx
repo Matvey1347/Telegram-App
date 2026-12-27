@@ -1,5 +1,6 @@
 "use client";
 
+import { channelName } from "@/lib/channel-name";
 import { Check, Copy as CopyIcon } from "lucide-react";
 import { useState } from "react";
 import type { TelegramChannelNetworkOption } from "@telegram-system/shared";
@@ -16,7 +17,7 @@ export function describeChannels(copy: Copy, ids: readonly string[], channels: r
   if (ids.length > 3 && same([...known])) return copy.say(`Все каналы: ${ids.length}`, `All channels: ${ids.length}`);
   const network = ids.length > 1 && networks.find((item) => same(item.channels.map(({ id }) => id).filter((id) => known.has(id))));
   if (network) return `${network.name}: ${channelsCount(copy, ids.length)}`;
-  const titles = ids.map((id) => channels.find((channel) => channel.id === id)?.title ?? "—");
+  const titles = ids.map((id) => channelName(channels.find((channel) => channel.id === id)?.title) || "—");
   return titles.length > 3
     ? `${titles.slice(0, 2).join(", ")} ${copy.say("и ещё", "and")} ${titles.length - 2}${copy.say("", " more")}`
     : titles.join(", ");
@@ -68,7 +69,7 @@ export function ChannelPicker({ channels, networks, value, onChange, same = [], 
       aria-label={copy.say("Найти канал", "Find a channel")} placeholder={copy.say("Найти канал", "Find a channel")} />}
     <div className={styles.group}>
       {shown.map((channel) => <PickRow key={channel.id} role="checkbox" aria-checked={value.includes(channel.id)}
-        left={<Avatar channel name={channel.title} photoUrl={channel.photoUrl} />} title={channel.title}
+        left={<Avatar channel name={channel.title} photoUrl={channel.photoUrl} />} title={channelName(channel.title)}
         caption={channel.currentSubscribersCount == null ? undefined : people(channel.currentSubscribersCount)}
         right={<span className={styles.box}>{value.includes(channel.id) && <Check size={16} />}</span>}
         onClick={() => onChange(value.includes(channel.id) ? value.filter((id) => id !== channel.id) : [...value, channel.id])} />)}

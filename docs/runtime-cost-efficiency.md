@@ -1,5 +1,15 @@
 # Runtime cost efficiency
 
+### Workspace job recovery during deployment (task 10044)
+
+Each API process with registered job kinds checks the queue once a minute for
+ten minutes after bootstrap, in addition to the ordinary event and due-time
+wakes. Ten minutes conservatively covers the stated 5–8 minute Railway rollout;
+the actual process overlap has not been measured. Each empty check performs two
+indexed reads and no write, regardless of workspace or channel count. The series
+then ends, and shutdown cancels it. Atomic claims and leases still prevent two
+processes from taking the same job; a busy admission also wakes the runner.
+
 ### Bot publisher rights pre-check (task 9163)
 
 `TelegramPublisherRightsPrecheckService` runs as its own maintenance task `telegram.managed_posts.rights_precheck` (never a publication lane, never sharing the overdue report's deadline: task 9551) and wakes only when a channel with bot publishers has a local `SCHEDULED` post within 60 minutes. Per bot–channel it calls `getChatMember` (plus `getMe` once per token per pass) at most once per 30 minutes; a fresh `lastCheckedAt` is reused, so idle channels, channels without bot publishers and 100 channels with no near post cost no Telegram call and no write. Due time comes from three bounded reads (local posts inside the horizon, capped at 1000 with a warning when reached; the next post beyond it; the bot rows of channels with a post inside it). A channel is looked at when a post entered the horizon since its last full evaluation or its rights went stale; a network error or an unstored warning retries after 5 minutes, a channel without a chat id after 30 minutes, both in a singleton in process memory, apart from the request-scoped service (a restart only repeats a deduplicated check). The task's extra cost is one `ScheduledTaskConfig` row and one run record per wake. The only write is the existing source-access upsert, plus one notification per post and outcome. Disabled by having no bot publisher rows.
@@ -7,6 +17,10 @@
 ### Autopilot history retention (task 368)
 
 Finished autopilot runs older than 90 days are deleted by the existing daily `operational_history.cleanup` task, not by the autopilot wake, so disabled channels are cleaned too. An idle pass is one indexed read; a full one deletes 500 runs per batch with their stages and notification deliveries (cascade). No new timer, task or publication-lane wait.
+
+### Lead agent plan (task 63)
+
+`AgentPlanItem` rows are written only together with a weekly report or an alarm (at most 7 lines from the model plus one per fallen channel) and by the owner's own clicks; there is no timer, task or extra AI call. The page reads the open lines and the decisions of the last 90 days by index: only the owner's clicks add rows there, and a weekly plan replaces unanswered ones. The agents overview adds one indexed read of channels with the autopilot on.
 
 ### Workspace notification linking
 
@@ -241,7 +255,6 @@ existing hard cap). Performance recomputation/backfill processes at most 500
 posts per run, in batched database reads and writes, with recent posts refreshed
 at most about once every 20 hours. No AI calls or frontend polling are used.
 
-
 At 100 enabled channels the bounded upper case is 100 Telegram sync calls per
 hour when all channels have due points, plus one settings read, one due-post
 read, one post-count query, one backfill-candidate read, at most 100 channel
@@ -415,7 +428,6 @@ group. No new timers, idle polls or per-channel workers are introduced. A
 channel preview does one scoped read, and a generic example needs no
 channel read. Both use the delivery message format.
 
-
 ### Daily publication check
 
 Once a day a workspace receives a report for its previous local day on the
@@ -504,7 +516,6 @@ bounded indexed snapshot lookups for direct links of overlapping ads within the
 existing batched read. With 100 channels the database request count is unchanged;
 work scales with the linked channels and overlapping placements, without any
 new idle Neon queries or Railway worker.
-
 
 ### AI spending by source
 
@@ -629,6 +640,17 @@ query. Only one pass per workspace runs at a time. Disabled by having no
 connected CRM-sync account (the CRM copy still works with the transport
 closed). At 1000 photo-less clients the backlog drains three per two minutes
 of actual use.
+
+### Client channel name from the invite page (task 9940)
+
+`TelegramInvitePageService` has no timer and uses no Telegram account. It runs
+once when a person adds an invite link that is not one of the workspace's own
+channels: one `GET https://t.me/+<code>` and, when the page has a real picture,
+one from Telegram's file hosts. Each takes at most five seconds and 256 KB,
+follows no redirect and is never retried. An answer, a failure too, is kept in
+process memory for ten minutes (200 invites), and a process sends at most twenty
+page requests a minute; above that the person types the name. The stored picture
+is a webp of at most 6 KB. Nothing is logged: the address is the invite.
 
 ### CRM conversation history deletion
 
@@ -773,7 +795,6 @@ confirmed after), at most 50 posts and 30 s per pass, 10 s per send. The
 100-channel estimate is bounded by posts per day, not by channels, and an
 unchanged state writes nothing. Retention: rows cascade with their post.
 
-
 ### Publication calendar VP views
 
 The calendar reuses stored post observations for the displayed VP placements.
@@ -798,3 +819,12 @@ production resource measurements are pending.
   CLI again for every request.
 - The CLI adds about 414 MB to the root image and runs outside the API heap.
 - Provider messages are classified and dropped: nothing from the CLI is logged.
+
+### Account valuation (10082)
+
+Only an explicit current account valuation with a missing or stale conversion
+path requests the EUR table. Cards and totals share one provider request per
+API process for three minutes, including failures and absent quotes. The fetch
+times out after 2.5 seconds. Only requested currencies are persisted, with
+overlapping writes shared by currency. No timer runs while idle.
+The shared table expires at UTC midnight. Quotes use the UTC day on which the provider request started.

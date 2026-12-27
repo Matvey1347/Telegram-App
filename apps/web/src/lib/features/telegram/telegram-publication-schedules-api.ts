@@ -102,6 +102,7 @@ export function createTelegramPublicationSchedulesApi(
         await api.post<TelegramPostUnderTop[]>(
           "/telegram-publication-schedules/posts-under-tops",
           { ads },
+          silentFeedbackConfig,
         )
       ).data,
     dashboardCalendar: async (channelIds: string[], range: { from: string; to: string }) =>

@@ -27,7 +27,7 @@ const freePort = () => new Promise((resolve) => {
 const FAKE_LAUNCHER = `
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { registerDevLauncher } from ${JSON.stringify(new URL("./dev-launcher-ownership.mjs", import.meta.url).href)};
 const ports = [Number(process.env.NEXELOQ_LOCAL_API_PORT), Number(process.env.NEXELOQ_LOCAL_WEB_PORT)];
 const cached = existsSync("apps/web/.next/old");
@@ -38,8 +38,9 @@ writeFileSync("../../../boot.json", JSON.stringify({ cached, syncHours: process.
 const server = createServer((_, response) => response.end("ok"));
 if (!existsSync("../../../api-first")) server.listen(ports[1]);
 // With a "with-api" file the real API supervisor runs too, as in the real launcher ("old" is one without build status).
+const apiLog = openSync("../../../api.log", "a");
 const api = existsSync("../../../with-api") && spawn(process.execPath, ["../../scripts/dev/dev-api-supervisor.mjs"], {
-  stdio: "ignore", detached: true,
+  stdio: ["ignore", apiLog, apiLog], detached: true,
   env: { ...process.env, PORT: String(ports[0]), TELEGRAM_DEV_MANAGED_LAUNCH: "1", API_DEV_STATUS_FILE: readFileSync("../../../with-api", "utf8") },
 });
 if (api) process.on("SIGTERM", () => { api.once("exit", () => process.exit(0)); api.kill("SIGTERM"); });
@@ -81,8 +82,10 @@ const build = () => {
     return console.log("webpack 5.0.0 compiled with \\x1b[31m1 error\\x1b[39m in 1 ms");
   }
   console.log("webpack 5.0.0 compiled \\x1b[32msuccessfully\\x1b[39m in 1 ms");
-  if (server) return;
-  server = createServer((_, response) => response.end(shared)).listen(Number(process.env.PORT), () => console.log("[api] Ready on http://localhost:" + process.env.PORT + "/api"));
+  // Nest starts the server anew after every good build, so every one of them ends with this line.
+  const ready = () => console.log("[api] Ready on http://localhost:" + process.env.PORT + "/api");
+  if (server) return ready();
+  server = createServer((_, response) => response.end(shared)).listen(Number(process.env.PORT), ready);
 };
 build();
 watch("src", build);
@@ -138,12 +141,18 @@ async function previewFixture() {
   const withApi = (statusFile = join(root, "home/api-build.json")) => put(root, "home/with-api", statusFile);
   const nestStarts = () => readFileSync(join(root, "home/nest.log"), "utf8").trim().split("\n");
   const api = async () => (await fetch(`http://127.0.0.1:${ports[0]}/api/health`)).text();
+  /** Waits for a phase of the API build; the limit only has to outlast a loaded machine. */
   const phase = async (wanted) => {
-    for (let tries = 0; tries < 100; tries += 1) {
-      if (existsSync(join(root, "home/api-build.json")) && JSON.parse(readFileSync(join(root, "home/api-build.json"), "utf8")).phase === wanted) return;
+    const file = join(root, "home/api-build.json"), log = join(root, "home/api.log");
+    const deadline = Date.now() + 60_000;
+    let last;
+    while (Date.now() < deadline) {
+      if (existsSync(file)) last = JSON.parse(readFileSync(file, "utf8")).phase;
+      if (last === wanted) return;
       await new Promise((done) => setTimeout(done, 100));
     }
-    assert.fail(`the API never became ${wanted}`);
+    const tail = existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(-30).join("\n") : "(no log)";
+    assert.fail(`the API never became ${wanted}, last phase: ${last ?? "none"}\n${tail}`);
   };
   return { root, worktree, ports, env, preview, push, state, pnpmLog, otherCopy, boot, withApi, nestStarts, api, phase };
 }
@@ -155,8 +164,7 @@ test("--status lists conflicting branches apart from the merged ones and exits 2
   assert.equal(preview("feat-ok").status, 0);
   assert.equal(preview("feat-bad").status, 0);
   assert.equal(preview("--status").status, 0);
-  // feat-bad is tracked but not on the stand, so a refresh may go on without it.
-  run(worktree, "reset", "--hard", "HEAD~1");
+  // The conflicting branch was already on the stand; main must replace it.
   push("main", "a.txt", "main\n");
   const refresh = preview("--refresh");
   assert.equal(refresh.status, 0, refresh.stderr);
@@ -166,23 +174,35 @@ test("--status lists conflicting branches apart from the merged ones and exits 2
   assert.equal(status.status, 2);
   assert.match(status.stdout, /влито: feat-ok;/u);
   assert.match(status.stdout, /!!! {3}feat-bad: с 20\S+, файлы: a\.txt/u);
+  assert.equal(readFileSync(join(worktree, "a.txt"), "utf8"), "main\n");
+  put(worktree, "untracked.txt", "owner\n");
+  put(worktree, "a.txt", "edited by owner\n");
+  const dirty = preview("--status");
+  assert.equal(dirty.status, 2);
+  assert.match(dirty.stdout, /!!! {3}feat-bad: с 20\S+, файлы: a\.txt/u);
+  assert.match(dirty.stdout, /незакоммиченные.*untracked\.txt/u);
+  assert.equal(readFileSync(join(worktree, "untracked.txt"), "utf8"), "owner\n");
+  assert.equal(readFileSync(join(worktree, "a.txt"), "utf8"), "edited by owner\n");
 });
 
-test("a kept preview is reported once by --refresh, always by --status, and cleared by --reset", { concurrency: true }, async () => {
+test("branch conflicts do not hold main and status clears after reconciliation", { concurrency: true }, async () => {
   const { worktree, preview, push, state } = await previewFixture();
-  push("feat-bad", "a.txt", "mine\n");
-  assert.equal(preview("feat-bad").status, 0);
-  const head = run(worktree, "rev-parse", "HEAD");
-  push("main", "a.txt", "main\n");
-  const kept = /!!! ПРЕВЬЮ ОСТАВЛЕНО ПРЕЖНИМ[^]*feat-bad: конфликт с origin\/main \(a\.txt\)/u;
-  assert.match(preview("--refresh").stdout, kept);
-  assert.doesNotMatch(preview("--refresh").stdout, /!!!/u);
-  assert.equal(run(worktree, "rev-parse", "HEAD"), head);
-  const status = preview("--status");
-  assert.equal(status.status, 2);
-  assert.match(status.stdout, kept);
-  assert.equal(preview("--reset").status, 0);
+  push("feat-old", "a.txt", "old\n");
+  push("feat-a", "a.txt", "old\n");
+  push("feat-b", "packages/shared/src/index.ts", "b\n");
+  for (const name of ["feat-old", "feat-a", "feat-b"]) assert.equal(preview(name).status, 0);
+  push("main", "a.txt", "old\n");
+  push("main", "a.txt", "later\n");
+  run(worktree, "push", "origin", "--delete", "feat-old");
+  push("feat-a", "packages/shared/src/index.ts", "a says\n");
+  push("feat-b", "packages/shared/src/index.ts", "b says\n");
+  assert.equal(preview("--refresh").status, 0);
+  assert.equal(readFileSync(join(worktree, "a.txt"), "utf8"), "later\n");
   assert.equal(state().held, undefined);
+  assert.equal(preview("--status").status, 2);
+  assert.match(preview("--status").stdout, /feat-b:.*packages\/shared\/src\/index\.ts/u);
+  push("feat-b", "packages/shared/src/index.ts", "a says\n");
+  assert.equal(preview("--refresh").status, 0);
   assert.equal(preview("--status").status, 0);
 });
 
@@ -253,6 +273,19 @@ test("a failed API build is named by the merge and by --status until a build suc
   run(worktree, "commit", "-am", "fixed");
   await phase("ready");
   assert.equal(preview("--status").status, 0);
+});
+
+test("the API is ready again after a second build on top of a running one", { concurrency: true, skip: noLsof }, async (t) => {
+  const { worktree, ports, preview, withApi, phase } = await previewFixture();
+  t.after(() => stopRegisteredDevLaunchers(ports, worktree));
+  withApi();
+  assert.equal(preview("--start").status, 0);
+  await phase("ready");
+  // One saved file may make two builds (Linux reports a write in two steps), and each must end as ready.
+  put(worktree, "apps/api/src/main.ts", "needs three\n");
+  await phase("failed");
+  put(worktree, "apps/api/src/main.ts", "needs one\n");
+  await phase("ready");
 });
 
 test("other preview commands work while a merge waits for the API build", { concurrency: true, skip: noLsof }, async (t) => {

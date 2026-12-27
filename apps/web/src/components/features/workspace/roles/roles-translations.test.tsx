@@ -46,11 +46,13 @@ describe("roles and investment rows in Russian", () => {
     inRussian(
       <>
         <FinanceTransactionRow readOnly transaction={{ id: "t1", type: "income", amount: 5, currency: "UAH", date: "2026-09-11T10:00:00.000Z",
-          description: "", category: "" } as never} />
+          description: "Investment from Анна", systemDescription: true, category: "Investment",
+          categoryRef: { id: "c1", name: "Investment", isSystem: true, type: "income" } } as never} />
         <DisplayMoneyAmount money={{ amount: "1", currency: "UAH", rateUnavailable: true }} />
       </>,
     );
-    expect(screen.getByText("Операция")).toBeInTheDocument();
+    expect(screen.getByText("Инвестиция: Анна")).toBeInTheDocument();
+    expect(screen.getByText("Инвестиция")).toBeInTheDocument();
     expect(screen.getByText("11.09.2026")).toBeInTheDocument();
     expect(screen.getByText("Курс недоступен")).toBeInTheDocument();
   });

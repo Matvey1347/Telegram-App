@@ -17,6 +17,7 @@ describe('CrossPromotionPlanReadService', () => {
         },
       ];
       const service = new CrossPromotionPlanReadService({
+        crossPromotionPendingPlacement: { findMany: jest.fn().mockResolvedValue([]) },
         workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
         telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
         promo: { findMany: jest.fn().mockResolvedValue([]) },
@@ -162,6 +163,7 @@ describe('CrossPromotionPlanReadService', () => {
     ['2026-09-28T10:00:00.000Z', 7_843],
   ])('counts each published placement once, including albums (%s)', async (scheduledAt, expectedViews) => {
     const service = new CrossPromotionPlanReadService({
+      crossPromotionPendingPlacement: { findMany: jest.fn().mockResolvedValue([]) },
       workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       promo: { findMany: jest.fn().mockResolvedValue([]) },
@@ -241,6 +243,7 @@ describe('CrossPromotionPlanReadService', () => {
 
   it('sums the 72-hour views of every placement, recovering one that has no message id yet', async () => {
     const service = new CrossPromotionPlanReadService({
+      crossPromotionPendingPlacement: { findMany: jest.fn().mockResolvedValue([]) },
       workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       promo: { findMany: jest.fn().mockResolvedValue([]) },
@@ -310,6 +313,7 @@ describe('CrossPromotionPlanReadService', () => {
       ]),
     };
     const service = new CrossPromotionPlanReadService({
+      crossPromotionPendingPlacement: { findMany: jest.fn().mockResolvedValue([]) },
       workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: {
         findMany: jest.fn().mockResolvedValue([
@@ -412,6 +416,7 @@ describe('CrossPromotionPlanReadService', () => {
 
   it('presents a past draft with captured attribution baselines as completed', async () => {
     const service = new CrossPromotionPlanReadService({
+      crossPromotionPendingPlacement: { findMany: jest.fn().mockResolvedValue([]) },
       workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       promo: { findMany: jest.fn().mockResolvedValue([]) },
@@ -482,6 +487,7 @@ describe('CrossPromotionPlanReadService', () => {
       ]),
     };
     const service = new CrossPromotionPlanReadService({
+      crossPromotionPendingPlacement: { findMany: jest.fn().mockResolvedValue([]) },
       workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: {
         findMany: jest.fn().mockResolvedValue([
@@ -603,6 +609,7 @@ describe('CrossPromotionPlanReadService', () => {
         ),
     );
     const service = new CrossPromotionPlanReadService({
+      crossPromotionPendingPlacement: { findMany: jest.fn().mockResolvedValue([]) },
       workspaceJob: { findMany: findJobs },
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       promo: { findMany: jest.fn().mockResolvedValue([]) },
@@ -661,6 +668,7 @@ describe('CrossPromotionPlanReadService', () => {
   it('still answers with the plan when the job table cannot be read', async () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const service = new CrossPromotionPlanReadService({
+      crossPromotionPendingPlacement: { findMany: jest.fn().mockResolvedValue([]) },
       workspaceJob: {
         findMany: jest.fn().mockRejectedValue(new Error('job table is gone')),
       },

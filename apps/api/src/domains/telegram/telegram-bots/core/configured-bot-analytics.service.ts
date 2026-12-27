@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import { WorkspaceService } from '../../../../common/workspace.service';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TelegramBotApiClient } from '../../../../telegram/shared/bot/telegram-bot-api.client';
+import { assertTelegramTransportEnabled } from '../../../../telegram/shared/core/telegram-transport-guard';
 
 type Environment = 'LOCAL' | 'PRODUCTION';
 
@@ -114,6 +115,8 @@ export class ConfiguredBotAnalyticsService {
     }
     if (!name && !hasDescription)
       throw new BadRequestException('A name or description is required');
+    // A local stand only shows the system bot, even when it holds a dev bot token.
+    assertTelegramTransportEnabled();
     if (name) await this.botApi.setMyName(runtime.token, name);
     if (hasDescription)
       await this.botApi.setMyDescription(runtime.token, description || '');
@@ -131,6 +134,7 @@ export class ConfiguredBotAnalyticsService {
       ReturnType<ConfiguredBotAnalyticsService['systemBotRuntime']>
     >,
   ) {
+    assertTelegramTransportEnabled();
     const bot = await this.botApi.getMe(runtime.token);
     const photos = await this.botApi.getUserProfilePhotos(
       runtime.token,

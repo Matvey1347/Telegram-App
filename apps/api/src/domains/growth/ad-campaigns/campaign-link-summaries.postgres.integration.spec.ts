@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { readChannelRequestPrices } from '../../operations/dashboard/dashboard-comparison-campaign-price';
 import { DashboardReadService } from '../../operations/dashboard/dashboard-read.service';
 import { DashboardService } from '../../operations/dashboard/dashboard.service';
 import { TelegramChannelFinancialReadService } from '../../telegram/telegram-channels/telegram-channel-financial-read.service';
@@ -82,6 +83,8 @@ integration('summaries of campaigns with link windows in PostgreSQL', () => {
     const detail = await hypotheses.getById('user', manual.id, 'UAH');
     const dashboard = await new DashboardService(access, conversion, new DashboardReadService(prisma, conversion))
       .summary('user', { dateFrom: '2026-11-01', dateTo: '2026-12-31' });
+    const comparison = await readChannelRequestPrices(prisma, workspaceId, [channelId],
+      { from: new Date('2026-11-01'), to: new Date('2026-12-31') });
     const campaigns = await db.adCampaign.findMany({ where: { workspaceId } });
     const metrics = await Promise.all(campaigns.map((row) => campaignDetailMetrics(prisma, row)));
     const own = metrics.reduce<number | null>((sum, { analytics }) =>
@@ -98,6 +101,7 @@ integration('summaries of campaigns with link windows in PostgreSQL', () => {
         ...list.items.map(({ summary }) => summary.avgCpaDisplay),
         detail.summary.avgCpaDisplay,
         dashboard.channelPerformance[0].cpa,
+        comparison.get(channelId),
       ],
       dashboard,
     };
@@ -117,6 +121,17 @@ integration('summaries of campaigns with link windows in PostgreSQL', () => {
     for (const cpa of result.cpas) expect(cpa).toBeCloseTo(9_000 / 900, 6);
     expect(result.dashboard.totalJoinedFromAds).toBe(5);
     expect(result.dashboard.averageCPA).toBeCloseTo(9_000 / 900, 6);
+  });
+
+  it('ranks a campaign to a closed channel that has only waiting requests', async () => {
+    const closed = await campaign('2026-11-12');
+    await link(closed.id, 'own', 0, 50);
+
+    const result = await shown();
+    expect(result.campaigns).toBe(50);
+    for (const cpa of result.cpas) expect(cpa).toBeCloseTo(180, 6);
+    for (const ranking of [result.dashboard.bestCampaigns, result.dashboard.worstCampaigns])
+      expect(ranking.map(({ id, cpa }) => [id, cpa])).toEqual([[closed.id, 180]]);
   });
 
   it('counts everything when only an automatic window of a never reused link is stored', async () => {

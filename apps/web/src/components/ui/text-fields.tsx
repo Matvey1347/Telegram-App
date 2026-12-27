@@ -16,6 +16,7 @@ export const Input = forwardRef<
       {...props}
       ref={ref}
       type={isPassword && passwordVisible ? "text" : type}
+      data-field
       className={`min-h-9 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white outline-none ring-blue-500 focus:ring ${isPassword ? "pr-11" : ""} ${className ?? ""}`}
     />
   );

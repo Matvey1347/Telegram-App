@@ -8,7 +8,8 @@ import {
 } from "@telegram-system/shared";
 import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
 import { Input, Select, Tooltip } from "@/components/ui/primitives";
-import { useDealText, type DealText } from "../../use-deal-text";
+import { postEditorCopy } from "@/components/features/telegram/telegram/telegram-post-editor-copy";
+import { useDealText } from "../../use-deal-text";
 import type { PublishedPostOption } from "../ad-sale-types";
 
 export type PlacementManagedPostDraft = {
@@ -19,24 +20,18 @@ export type PlacementManagedPostDraft = {
   imageUrls: string[];
   mediaItems?: TelegramPostMediaItem[];
   buttonRows: TelegramPostButtonRows;
+  /** The «Заливы» creative this post was copied from; never sent as part of the post. */
+  promoId?: string;
+  /** The buyer and link the creative was copied for; never sent. */
+  creativeFor?: string;
+  /** The address of that link: the post must lead there. Never sent. */
+  creativeLink?: string;
+  /**
+   * A new address was asked for `link` and is not in the post yet: typed but not accepted, or to be created for a channel.
+   * It is a part of the post, so only an answer or another post ends it. The v2 sale window sets it; it is never sent.
+   */
+  openLink?: { link: string; typed?: string; channelId?: string };
 };
-
-const postEditorCopy = (t: DealText) => ({
-  title: t("dealCard.post.titleField"),
-  text: t("dealCard.post.textField"),
-  media: {
-    label: t("dealCard.post.media"),
-    dropAreaLabel: t("dealCard.post.mediaArea"),
-    dropPrompt: t("dealCard.post.mediaDrop"),
-    browseLabel: t("dealCard.post.mediaBrowse"),
-    sizeHint: t("dealCard.post.mediaSize"),
-    removeLabel: t("dealCard.post.mediaRemove"),
-    uploadingLabel: t("dealCard.post.mediaUploading"),
-    urlPlaceholder: t("dealCard.post.mediaUrl"),
-    addLabel: t("dealCard.post.mediaAdd"),
-    limitHint: (count: number) => t("dealCard.post.mediaLimit", { count }),
-  },
-});
 
 export function PlacementPostComposer({
   channelTitle,

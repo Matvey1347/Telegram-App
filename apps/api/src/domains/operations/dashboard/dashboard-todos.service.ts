@@ -40,7 +40,10 @@ const filled = (value: unknown) => Array.isArray(value) && value.length > 0;
 const hasContent = (post: Content) =>
   Boolean(text(post.text)) || filled(post.imageUrls) || filled(post.mediaItems);
 
-/** "To do" of the Today screen: debts, ads and VPs without a post, bot posts without a channel. */
+/**
+ * "To do" of the Today screen: debts, VPs without a post, bot posts without a channel. A deal without
+ * a post is not here: that is a choice, its post goes out through another service.
+ */
 @Injectable()
 export class DashboardTodosService {
   constructor(
@@ -66,9 +69,8 @@ export class DashboardTodosService {
       '00:00',
       timezone,
     );
-    const [unpaid, ads, promotions, botPosts] = await Promise.all([
+    const [unpaid, promotions, botPosts] = await Promise.all([
       access.sales ? this.unpaid(workspaceId, now) : ([] as Unpaid[]),
-      access.sales ? this.adsWithoutPost(workspaceId, today) : none,
       access.traffic ? this.promotionsWithoutPost(workspaceId, today) : none,
       this.botPosts(workspaceId, userId, now),
     ]);
@@ -86,18 +88,18 @@ export class DashboardTodosService {
         at: sale.at?.toISOString() ?? null,
       }),
     );
-    const items = [...debts, ...ads.items, ...promotions.items, ...botPosts];
+    const items = [...debts, ...promotions.items, ...botPosts];
     return {
       items,
-      total:
-        (unpaid[0]?.total ?? 0) +
-        ads.total +
-        promotions.total +
-        botPosts.length,
+      total: (unpaid[0]?.total ?? 0) + promotions.total + botPosts.length,
     };
   }
 
-  /** The sale card's own sums; a deal agreed as free is not a debt. The nearest dates come first. */
+  /**
+   * The rule of the deal card: one recorded payment settles a deal, whatever the agreed price was.
+   * Only a deal paid per request is paid in parts. A free deal is not a debt. The nearest dates come first.
+   * LEADS checkout sets financeSkipped even when the deal is not free.
+   */
   private unpaid(workspaceId: string, now: Date) {
     return this.prisma.$queryRaw<Unpaid[]>`
       SELECT s.id, COALESCE(NULLIF(s.title, ''), s."advertiserName") AS title,
@@ -115,65 +117,12 @@ export class DashboardTodosService {
         FROM "TelegramAdSalePayment" m WHERE m."telegramAdSaleId" = s.id AND m.status = 'ACTIVE'
       ) pay
       WHERE s."workspaceId" = ${workspaceId} AND s.status NOT IN ('DRAFT', 'CANCELLED')
-        AND NOT s."financeSkipped" AND (place.at IS NOT NULL OR s."externalAgreedAmount" IS NOT NULL)
-        AND (pay.paid = 0 OR pay.paid < COALESCE(s."externalAgreedAmount", place.agreed, 0))
+        AND (NOT s."financeSkipped" OR s."dealKind" = 'LEADS')
+        AND (place.at IS NOT NULL OR s."externalAgreedAmount" IS NOT NULL)
+        AND (pay.paid = 0 OR (s."dealKind" = 'LEADS'
+          AND ROUND(pay.paid, 2) < ROUND(COALESCE(s."externalAgreedAmount", place.agreed, 0), 2)))
       ORDER BY ABS(EXTRACT(EPOCH FROM COALESCE(place.at, s."createdAt") - ${now.toISOString()}::timestamp)), s.id
       LIMIT ${LIMIT}`;
-  }
-
-  private async adsWithoutPost(
-    workspaceId: string,
-    today: Date,
-  ): Promise<Counted> {
-    const where = {
-      workspaceId,
-      scheduledAt: { gte: today },
-      status: { notIn: ['CANCELLED', 'DRAFT', 'MISSED'] },
-      sale: { status: { notIn: ['CANCELLED', 'DRAFT'] } },
-      managedPostId: null,
-      telegramPostId: null,
-      publishedAt: null,
-    } satisfies Prisma.TelegramAdSalePlacementWhereInput;
-    const rows = await this.prisma.telegramAdSalePlacement.findMany({
-      where,
-      orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
-      take: LIMIT,
-      select: {
-        telegramAdSaleId: true,
-        scheduledAt: true,
-        telegramChannel: { select: { title: true } },
-        sale: { select: { title: true, advertiserName: true } },
-      },
-    });
-    const sales = new Map<
-      string,
-      Extract<DashboardTodo, { kind: 'AD_WITHOUT_POST' }>
-    >();
-    for (const row of rows) {
-      const saleId = row.telegramAdSaleId;
-      const todo = sales.get(saleId) ?? {
-        kind: 'AD_WITHOUT_POST',
-        saleId,
-        title: row.sale.title || row.sale.advertiserName,
-        places: [],
-      };
-      todo.places.push({
-        channel: row.telegramChannel.title,
-        at: row.scheduledAt.toISOString(),
-      });
-      sales.set(saleId, todo);
-    }
-    // One item is one sale, so the places beyond the limit are counted by sale too.
-    const total =
-      rows.length < LIMIT
-        ? sales.size
-        : (
-            await this.prisma.telegramAdSalePlacement.groupBy({
-              by: ['telegramAdSaleId'],
-              where,
-            })
-          ).length;
-    return { items: [...sales.values()], total };
   }
 
   /** A promotion is scheduled with its post, so only saved drafts and empty folders can lack one. */

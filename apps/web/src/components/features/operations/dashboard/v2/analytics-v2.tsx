@@ -83,7 +83,8 @@ function Overview({ range, onDetails }: { range: DashboardPeriodState; onDetails
           onRetry={() => void summary.refetch()}
         />}
         {summary.data && <AnalyticsResult data={summary.data} comparison={comparison.data} />}
-        {mix && <AnalyticsSplits mix={mix} currency={summary.data?.primaryCurrency ?? "USD"} />}
+        {mix && <AnalyticsSplits mix={mix} />}
+        <AnalyticsTests evidence={comparison.data?.postcardTheory} period={range.period} onDetails={onDetails} />
       </div>
       <div className={styles.column}>
         {comparison.isLoading && <><Skeleton className="h-32 w-full" /><Skeleton className="h-64 w-full" /></>}
@@ -95,7 +96,6 @@ function Overview({ range, onDetails }: { range: DashboardPeriodState; onDetails
           <AnalyticsBotRequests data={comparison.data} />
           <AnalyticsChannelRanking data={comparison.data} />
         </>}
-        <AnalyticsTests evidence={comparison.data?.postcardTheory} period={range.period} onDetails={onDetails} />
       </div>
     </div>
   );

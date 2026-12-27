@@ -15,13 +15,15 @@ import {
   type ReadyPostCostRow,
 } from './telegram-ai-posting-ready-post-cost';
 import { TelegramChannelCatalogListService } from './telegram-channel-catalog-list.service';
-import { scheduledByBotSql } from './telegram-scheduled-post-transport';
+import { scheduledTransportSql } from './telegram-scheduled-post-transport';
 
 type PostsRow = {
   channelId: string;
   drafts: number;
   scheduledByBot: number;
   scheduledByBotUntil: Date | null;
+  scheduledInTelegram: number;
+  scheduledUnknown: number;
 };
 
 type CostRow = ReadyPostCostRow & { channelId: string };
@@ -52,11 +54,14 @@ export class TelegramPublicationSummaryService {
       this.prisma.$queryRaw<PostsRow[]>(Prisma.sql`
         SELECT p."telegramChannelId" AS "channelId",
           COUNT(*) FILTER (WHERE p.status = 'DRAFT')::int AS drafts,
-          COUNT(*) FILTER (WHERE p.status = 'SCHEDULED')::int AS "scheduledByBot",
-          MAX(p."scheduledAt") FILTER (WHERE p.status = 'SCHEDULED') AS "scheduledByBotUntil"
+          COUNT(*) FILTER (WHERE sender = 'BOT')::int AS "scheduledByBot",
+          MAX(p."scheduledAt") FILTER (WHERE sender = 'BOT') AS "scheduledByBotUntil",
+          COUNT(*) FILTER (WHERE sender = 'MTPROTO')::int AS "scheduledInTelegram",
+          COUNT(*) FILTER (WHERE sender = 'UNKNOWN')::int AS "scheduledUnknown"
         FROM "TelegramManagedPost" p
+        CROSS JOIN LATERAL (SELECT CASE WHEN p.status = 'SCHEDULED' THEN ${scheduledTransportSql} END AS sender) s
         WHERE p."workspaceId" = ${workspaceId} AND p."telegramChannelId" IN (${ids})
-          AND (p.status = 'DRAFT' OR (p.status = 'SCHEDULED' AND p."scheduledAt" > ${now} AND ${scheduledByBotSql}))
+          AND (p.status = 'DRAFT' OR (p.status = 'SCHEDULED' AND p."scheduledAt" > ${now}))
         GROUP BY 1`),
       withCost
         ? this.prisma.$queryRaw<CostRow[]>(Prisma.sql`
@@ -80,10 +85,13 @@ export class TelegramPublicationSummaryService {
           title: channel.title,
           photoUrl: channel.photoUrl ?? null,
           currentSubscribersCount: channel.currentSubscribersCount ?? null,
+          isTest: channel.isTest,
           canPostMessages: channel.canPostMessages,
           drafts: row?.drafts ?? 0,
           scheduledByBot: row?.scheduledByBot ?? 0,
           scheduledByBotUntil: row?.scheduledByBotUntil?.toISOString() ?? null,
+          scheduledInTelegram: row?.scheduledInTelegram ?? 0,
+          scheduledUnknown: row?.scheduledUnknown ?? 0,
           ...(withCost
             ? {
                 postCost: {

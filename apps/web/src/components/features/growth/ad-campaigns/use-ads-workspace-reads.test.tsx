@@ -56,9 +56,9 @@ it("renders a new server valuation when the currency changes inside the app shel
     pagination: { page: 1, pageSize: 5, totalItems: 1, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
   }));
   renderWithProviders(<AdsPage />);
-  expect(await screen.findByText("738.00 UAH")).toBeVisible();
+  expect(await screen.findByText("738грн")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Switch to USD" }));
-  expect(await screen.findByText("18.00 USD")).toBeVisible();
-  expect(screen.queryByText("738.00 UAH")).not.toBeInTheDocument();
+  expect(await screen.findByText("18 USD")).toBeVisible();
+  expect(screen.queryByText("738грн")).not.toBeInTheDocument();
   expect(adCampaignsApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({ displayCurrency: "USD" }));
 });

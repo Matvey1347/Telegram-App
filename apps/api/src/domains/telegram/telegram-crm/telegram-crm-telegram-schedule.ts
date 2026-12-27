@@ -1,3 +1,4 @@
+import { CRM_PRIORITY_STATUSES } from '@telegram-system/shared';
 import { Prisma } from '@prisma/client';
 import type { TelegramCrmScheduleUpdate } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 
@@ -45,7 +46,7 @@ export async function applyCrmTelegramScheduleUpdate(
         workspaceId: scope.workspaceId,
         OR: [
           { manualSalesStatus: null },
-          { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } },
+          { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', ...CRM_PRIORITY_STATUSES] } },
         ],
       },
       data: { manualSalesStatus: 'INTERESTED', salesStatusChangedAt: new Date() },

@@ -44,6 +44,7 @@ function InviteLinkCreatorAvatar({
 }) {
   return (
     <SharedInviteLinkCreatorAvatar
+      isSystemBot={inviteLink.creatorIsSystemBot}
       photoUrl={inviteLink.creatorPhotoUrl}
       memberAvatar={inviteLink.creatorMember?.avatarPresentation}
       label={inviteLinkCreatorFallback(inviteLink)}

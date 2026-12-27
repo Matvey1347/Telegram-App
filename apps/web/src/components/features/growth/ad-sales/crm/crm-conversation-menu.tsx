@@ -34,7 +34,8 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   initialSubmenu?: "tags" | "status";
   archived?: boolean;
   tags?: CrmInboxTag[];
-  onPreview: () => void;
+  /** Classic only: the new design has no preview. */
+  onPreview?: () => void;
   onDelete?: () => void;
   point: { x: number; y: number };
   onDismiss: () => void;
@@ -89,7 +90,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
       menuClassName="absolute left-0 top-0 z-[70] max-h-[70dvh] w-64 max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-900 p-1.5 shadow-xl">
       <div onClick={(event) => event.stopPropagation()}>
         <ActionMenuItem icon={<CheckCheck size={16} />} disabled={!canEdit || markRead.isPending} onClick={() => markRead.mutate()}>Отметить прочитанным</ActionMenuItem>
-        <ActionMenuItem icon={<Eye size={16} />} onClick={() => { onDismiss(); onPreview(); }}>Предпросмотр</ActionMenuItem>
+        {onPreview && <ActionMenuItem icon={<Eye size={16} />} onClick={() => { onDismiss(); onPreview(); }}>Предпросмотр</ActionMenuItem>}
         {canEdit && <ActionMenuItem icon={muted ? <BellOff size={16} /> : <Bell size={16} />} disabled={notifications.isPending}
           onClick={() => muted ? notifications.mutate(0) : setSection(section === "mute" ? null : "mute")}>
           {muted ? "Включить уведомления" : "Выключить уведомления"}

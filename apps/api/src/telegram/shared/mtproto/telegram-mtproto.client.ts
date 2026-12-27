@@ -1,3 +1,4 @@
+import type { TelegramDeletePublishedParams } from './telegram-mtproto-delete-published';
 import {
   readTelegramPostComments,
   type TelegramPostCommentsRequest,
@@ -130,7 +131,7 @@ export class TelegramMtprotoClient {
   }
 
   public async createClient(
-    { apiId, apiHash, session }: SessionParams,
+    { apiId, apiHash, session, localStandUse }: SessionParams,
     signal?: AbortSignal,
     singleRequestAttempt = false,
     handoff?: 'operator-withdrawal',
@@ -140,7 +141,7 @@ export class TelegramMtprotoClient {
       `Connecting MTProto client: apiId=${apiId} session=${session ? 'present' : 'empty'}`,
     );
     const client = await createTelegramMtprotoSession(
-      { apiId, apiHash, session },
+      { apiId, apiHash, session, localStandUse },
       signal,
       singleRequestAttempt,
       handoff,
@@ -427,6 +428,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     inviteHash?: string;
     accessOnly?: boolean;
+    sharedInviteRead?: boolean;
   }) {
     return this.channelResolution.getPublicChannelInfo(params);
   }
@@ -546,6 +548,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     onProgress?: InviteLinksProgressCallback;
     createdFrom?: Date | null;
+    sharedInviteRead?: boolean;
   }) {
     return this.inviteLinks.getAllChannelInviteLinks(params);
   }
@@ -647,14 +650,7 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.deleteScheduledPost(params);
   }
 
-  async deletePublishedMessages(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef?: string;
-    channel?: StoredTelegramChannelReference;
-    messageIds: string[];
-  }) {
+  deletePublishedMessages(params: TelegramDeletePublishedParams) {
     return this.publicationTransport.deletePublishedMessages(params);
   }
 
@@ -765,6 +761,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     scheduled?: boolean;
+    allowPartial?: boolean;
   }) {
     return this.channelHistory.downloadChannelMessagesMedia(params);
   }

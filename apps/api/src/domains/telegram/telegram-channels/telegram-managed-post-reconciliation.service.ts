@@ -1,6 +1,6 @@
 import { managedPostDeliveryEligibility } from './managed-post-delivery-eligibility';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
@@ -13,6 +13,7 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
 import { managedPostNotFound } from './telegram-posts.errors';
 import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
+import { recoverInterruptedReplacements } from './telegram-managed-post-replacement-recovery';
 import { releaseUnconfirmedScheduleAdmission } from './telegram-managed-post-schedule-admission-release';
 
 const IDENTITY_RECONCILIATION_TIMEOUT_MS = 45_000;
@@ -34,6 +35,10 @@ export class TelegramManagedPostReconciliationService {
     @Optional()
     private readonly scheduleIntents?: TelegramManagedPostScheduleIntentService,
   ) {}
+
+  private readonly logger = new Logger(
+    TelegramManagedPostReconciliationService.name,
+  );
 
   private readonly iconSelect = {
     id: true,
@@ -172,6 +177,7 @@ export class TelegramManagedPostReconciliationService {
             {
               workspaceId,
               managedPostIds,
+              dueAt: now,
             },
           );
         deleted += result.deleted;
@@ -218,6 +224,15 @@ export class TelegramManagedPostReconciliationService {
     });
     if (!this.dispatcher)
       throw new Error('Durable publication dispatcher unavailable');
+    // Not awaited: a slow Telegram read must never hold the publication lane.
+    void recoverInterruptedReplacements({
+      prisma: this.prisma,
+      mtproto: this.mtprotoClient,
+      access: this.telegramChannelAccessService,
+      logger: this.logger,
+    }).catch(() =>
+      this.logger.warn('Interrupted replacements could not be read'),
+    );
     const admitted = await Promise.all(
       duePosts.map((post) => this.dispatcher!.dispatch(post)),
     );

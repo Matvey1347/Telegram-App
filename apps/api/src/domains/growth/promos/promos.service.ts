@@ -16,6 +16,8 @@ import { CreatePromoDto, PromoQueryDto, UpdatePromoDto } from './dto';
 import { Prisma, PromoStatus } from '@prisma/client';
 import { assertImageUpload } from '../../../common/security/image-signature';
 import { adsChannelWhere } from '../ads-channel-scope';
+import { leadsFields, leadsWhere, listLeadTypes } from './promo-leads';
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
 const PROMO_PREVIEW_TEXT_MAX_LENGTH = 360;
 
@@ -56,8 +58,10 @@ function presentPromo<
   },
 >(row: T) {
   const { advertiser } = row;
+  const invite = (row as T & { defaultInviteLink?: { creatorTelegramUserId?: string | null } | null }).defaultInviteLink;
   return {
     ...row,
+    ...(invite && 'creatorTelegramUserId' in invite ? { defaultInviteLink: { ...invite, creatorIsSystemBot: isProductionBotInviteCreator(invite.creatorTelegramUserId) } } : {}),
     iconPresentation: iconToResolvedEmoji(row.icon),
     assignedMember: withWorkspaceMemberAvatar(row.assignedMember),
     advertiser: advertiser
@@ -90,6 +94,8 @@ const promoDetailSelect = {
   status: true,
   archivedAt: true,
   isClient: true,
+  isLeads: true,
+  leadTypes: true,
   assignedMemberId: true,
   createdByUserId: true,
   advertiserId: true,
@@ -202,9 +208,12 @@ export class PromosService {
       query.telegramChannelId,
       query.telegramChannelIds,
     );
+    const { AND: leadsAnd = [], ...category } = leadsWhere(query);
     const where: Prisma.PromoWhereInput = {
       workspaceId,
+      ...category,
       AND: [
+        ...[leadsAnd].flat(),
         promoChannelVisibleWhere(workspaceId),
         ...(channelScope
           ? [
@@ -269,6 +278,8 @@ export class PromosService {
           status: true,
           archivedAt: true,
           isClient: true,
+          isLeads: true,
+          leadTypes: true,
           assignedMemberId: true,
           advertiserId: true,
           advertiser: promoAdvertiserSelect,
@@ -294,6 +305,9 @@ export class PromosService {
       pagination,
     );
   }
+  async leadTypes(userId: string) {
+    return listLeadTypes(this.prisma, await this.workspace(userId));
+  }
   async findOne(userId: string, id: string) {
     const workspaceId = await this.workspace(userId);
     const row = await this.prisma.promo.findFirst({
@@ -318,10 +332,17 @@ export class PromosService {
       await this.validateChannel(workspaceId, dto.telegramChannelId);
     if (dto.advertiserId)
       await this.validateAdvertiser(workspaceId, dto.advertiserId);
+    const leads = await leadsFields(this.prisma, workspaceId, {
+      isLeads: dto.isLeads ?? false,
+      isClient: dto.isClient ?? false,
+      advertiserId: dto.advertiserId,
+      leadTypes: dto.leadTypes ?? [],
+    });
     const promo = await this.prisma.promo.create({
       data: {
         workspaceId,
         ...dto,
+        ...leads,
         mediaItems: dto.mediaItems,
         buttonRows: dto.buttonRows,
         iconId,
@@ -382,35 +403,65 @@ export class PromosService {
       await this.validateChannel(existing.workspaceId, telegramChannelId);
     if (dto.advertiserId && dto.advertiserId !== existing.advertiserId)
       await this.validateAdvertiser(existing.workspaceId, dto.advertiserId);
-    const promo = await this.prisma.promo.update({
-      where: { id },
-      data: {
-        ...dto,
-        mediaItems: dto.mediaItems,
-        buttonRows: dto.buttonRows,
-        imageData:
-          dto.imageData !== undefined
-            ? dto.imageData
-            : dto.mediaItems !== undefined || dto.imageUrls !== undefined
-              ? null
-              : undefined,
-        iconId,
-        assignedMemberId,
-        previewText: contentChanged ? promoPreviewText(content) : undefined,
-        previewImageUrl: mediaChanged
-          ? promoPreviewImageUrl({
-              mediaItems: dto.mediaItems ?? existing.mediaItems,
-              imageUrls: dto.imageUrls ?? existing.imageUrls,
-              imageData:
-                dto.imageData !== undefined
-                  ? dto.imageData
-                  : dto.mediaItems !== undefined || dto.imageUrls !== undefined
-                    ? null
-                    : existing.imageData,
-            })
-          : undefined,
-      },
-      select: promoDetailSelect,
+    const promo = await this.prisma.$transaction(async (tx) => {
+      // The leads rule spans fields that parallel edits change apart, so it is
+      // checked against the row while nobody else can change it.
+      await tx.$queryRaw`SELECT 1 FROM "Promo" WHERE "id" = ${id} FOR UPDATE`;
+      const stored = await tx.promo.findUniqueOrThrow({
+        where: { id },
+        select: {
+          isLeads: true,
+          isClient: true,
+          advertiserId: true,
+          leadTypes: true,
+        },
+      });
+      const leads = await leadsFields(tx, existing.workspaceId, {
+        isLeads: dto.isLeads ?? stored.isLeads,
+        isClient: dto.isClient ?? stored.isClient,
+        advertiserId:
+          dto.advertiserId === undefined
+            ? stored.advertiserId
+            : dto.advertiserId,
+        leadTypes: dto.leadTypes ?? stored.leadTypes,
+      });
+      return tx.promo.update({
+        where: { id },
+        data: {
+          ...dto,
+          // Only what the edit carries: a rename must not undo someone's types.
+          isLeads: dto.isLeads === undefined ? undefined : leads.isLeads,
+          leadTypes:
+            dto.leadTypes === undefined && dto.isLeads !== false
+              ? undefined
+              : leads.leadTypes,
+          mediaItems: dto.mediaItems,
+          buttonRows: dto.buttonRows,
+          imageData:
+            dto.imageData !== undefined
+              ? dto.imageData
+              : dto.mediaItems !== undefined || dto.imageUrls !== undefined
+                ? null
+                : undefined,
+          iconId,
+          assignedMemberId,
+          previewText: contentChanged ? promoPreviewText(content) : undefined,
+          previewImageUrl: mediaChanged
+            ? promoPreviewImageUrl({
+                mediaItems: dto.mediaItems ?? existing.mediaItems,
+                imageUrls: dto.imageUrls ?? existing.imageUrls,
+                imageData:
+                  dto.imageData !== undefined
+                    ? dto.imageData
+                    : dto.mediaItems !== undefined ||
+                        dto.imageUrls !== undefined
+                      ? null
+                      : existing.imageData,
+              })
+            : undefined,
+        },
+        select: promoDetailSelect,
+      });
     });
     return presentPromo(promo);
   }

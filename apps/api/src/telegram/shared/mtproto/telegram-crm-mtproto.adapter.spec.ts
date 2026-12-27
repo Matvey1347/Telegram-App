@@ -269,7 +269,12 @@ describe('TelegramCrmMtprotoAdapter', () => {
     await Promise.all([handle.close(), handle.close()]);
 
     expect(createTelegramMtprotoSession).toHaveBeenCalledWith(
-      { apiId: '1', apiHash: 'hash', session: 'session' },
+      {
+        apiId: '1',
+        apiHash: 'hash',
+        session: 'session',
+        localStandUse: 'crm-read',
+      },
       undefined,
     );
     expect(closeTelegramMtprotoSession).toHaveBeenCalledTimes(1);

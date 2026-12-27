@@ -2,6 +2,8 @@
 
 import { Bot } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
+import { Button as ButtonV2 } from "@/components/ui/v2/primitives";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
@@ -28,6 +30,9 @@ export function AdSalePlacementBotActions({
   onImported: (draft: PlacementManagedPostDraft) => void;
 }) {
   const { t } = useDealText();
+  const v2 = useIsV2();
+  const Action = v2 ? ButtonV2 : Button;
+  const actionClass = v2 ? "w-full" : "h-8 px-3 text-xs";
   const flow = useTelegramSystemBotPostFlow({
     mode: "single",
     recoveryKey: `ad-sale-placement:${placementKey}`,
@@ -51,7 +56,8 @@ export function AdSalePlacementBotActions({
         href={`https://t.me/${encodeURIComponent(username)}?start=connect`}
         target="_blank"
         rel="noreferrer"
-        className="inline-flex h-8 items-center rounded-lg border border-neutral-700 bg-neutral-900 px-3 text-xs font-medium text-neutral-100 hover:bg-neutral-800"
+        data-variant={v2 ? "secondary" : undefined}
+        className={v2 ? "nx-btn w-full" : "inline-flex h-8 items-center rounded-lg border border-neutral-700 bg-neutral-900 px-3 text-xs font-medium text-neutral-100 hover:bg-neutral-800"}
       >
         {t("dealCard.bot.connect")}
       </a>
@@ -60,10 +66,11 @@ export function AdSalePlacementBotActions({
 
   return (
     <>
-      <Button
+      <Action
         type="button"
         variant="secondary"
-        className="h-8 px-3 text-xs"
+        className={actionClass}
+        hidden={v2 && !hasPlacementPostContent(draft)}
         disabled={
           !hasPlacementPostContent(draft) || flow.sendStatus === "working"
         }
@@ -75,11 +82,11 @@ export function AdSalePlacementBotActions({
           : flow.sendStatus === "done"
             ? t("dealCard.bot.sent")
             : t("dealCard.bot.sendCurrent")}
-      </Button>
-      <Button
+      </Action>
+      <Action
         type="button"
         variant="secondary"
-        className="h-8 px-3 text-xs"
+        className={actionClass}
         disabled={
           flow.importStatus === "working" || flow.importStatus === "waiting"
         }
@@ -92,7 +99,11 @@ export function AdSalePlacementBotActions({
             : flow.importStatus === "done"
               ? t("dealCard.bot.added")
               : t("dealCard.bot.import")}
-      </Button>
+      </Action>
+      {v2 && flow.importStatus === "waiting" && systemBotUsername ? (
+        <a className="nx-btn w-full" data-variant="primary" target="_blank" rel="noreferrer"
+          href={`https://t.me/${encodeURIComponent(systemBotUsername.trim().replace(/^@+/, ""))}`}>{t("dealCard.bot.open")}</a>
+      ) : null}
       {flow.error ? (
         <p className="basis-full text-xs text-rose-300" role="alert">
           {flow.error}

@@ -12,7 +12,7 @@ import { ConversationList } from "@/components/chat/conversation-list";
 import { Forward, Inbox, Search } from "lucide-react";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmConversationTitle, toChatConversation } from "./crm-chat-adapter";
-import { crmStatusColumns } from "./crm-status-presentation";
+import { statusColumn, useCrmStatusColumns } from "./use-crm-status-columns";
 
 type RecipientProps = {
   workspaceId: string;
@@ -37,7 +37,8 @@ function Recipient({ item, disabled, onSelect, menu }: {
   menu?: boolean;
 }) {
   const title = crmConversationTitle(item);
-  const status = crmStatusColumns.find(({ key }) => key === item.clientStatus)?.label;
+  const columns = useCrmStatusColumns();
+  const status = item.clientStatus ? statusColumn(columns, item.clientStatus)?.label : undefined;
   return <button type="button" role={menu ? "menuitem" : undefined} disabled={disabled}
     onClick={() => onSelect(item.id)}
     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50">
@@ -70,6 +71,7 @@ export function CrmQuickForwardRecipients({ onBrowse, ...props }: RecipientProps
 }
 
 export function CrmForwardRecipients(props: RecipientProps) {
+  const columns = useCrmStatusColumns();
   const { accountId, sourceId, workspaceId, disabled, onSelect } = props;
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<CrmBoardStatus>();
@@ -81,8 +83,8 @@ export function CrmForwardRecipients(props: RecipientProps) {
   ), [accountId, query.data, sourceId, workspaceId]);
   const items = useMemo(() => eligible
     .filter((item) => inboxItemMatches(item, { ...crmAllInboxParams, clientStatus: status, search: search.trim() || undefined }))
-    .map((item) => ({ ...toChatConversation(item), tags: undefined, unreadCount: 0 })),
-  [eligible, search, status]);
+    .map((item) => ({ ...toChatConversation(item, columns), tags: undefined, unreadCount: 0 })),
+  [columns, eligible, search, status]);
   const selection = items.find((item) => item.id === selected);
   const retry = () => query.isFetchNextPageError
     ? void query.fetchNextPage({ cancelRefetch: false })
@@ -98,7 +100,7 @@ export function CrmForwardRecipients(props: RecipientProps) {
       <CustomSelect value={status ?? ""} onChange={(value) => setStatus((value || undefined) as CrmBoardStatus | undefined)}
         ariaLabel="Filter by status" searchable={false} fitMenuContent options={[
           { value: "", label: "All statuses", icon: <Inbox size={15} className="text-blue-300" aria-hidden /> },
-          ...crmStatusColumns.map(({ key, label, Icon, iconClass }) => ({ value: key, label, icon: <Icon size={15} className={iconClass} aria-hidden /> })),
+          ...columns.map(({ key, label, Icon, iconClass }) => ({ value: key, label, icon: <Icon size={15} className={iconClass} aria-hidden /> })),
         ]} />
     </div>
     <div className="flex h-[min(20rem,50dvh)] flex-col overflow-hidden rounded-lg border border-neutral-800">

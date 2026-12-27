@@ -130,6 +130,48 @@ jest.setTimeout(30_000);
     expect(bot.sendToWorkspace).not.toHaveBeenCalled();
   });
 
+  it('lists only channels where the autopilot is on, of this workspace', async () => {
+    const other = `${workspaceId}-other`;
+    await prisma.workspace.create({ data: { id: other, name: 'Other' } });
+    const channel = (title: string, workspace: string, enabled: boolean) =>
+      prisma.telegramChannel.create({
+        data: {
+          workspaceId: workspace,
+          title,
+          aiPostingSettings: {
+            create: {
+              workspaceId: workspace,
+              configuration: {},
+              autopilotEnabled: enabled,
+              autopilotLastStatus: 'FAILED',
+              autopilotLeaseExpiresAt: new Date(0),
+            },
+          },
+        },
+      });
+    try {
+      const { id: channelId } = await channel('Включён', workspaceId, true);
+      await channel('Выключен', workspaceId, false);
+      await channel('Чужой', other, true);
+      const { autopilots } = await control.overview(workspaceId, {
+        canManage: true,
+        isOwner: true,
+      });
+      expect(autopilots).toEqual([
+        {
+          channelId,
+          title: 'Включён',
+          running: false,
+          failed: true,
+          lastRunAt: null,
+          nextRunAt: null,
+        },
+      ]);
+    } finally {
+      await prisma.workspace.delete({ where: { id: other } });
+    }
+  });
+
   it('stops every agent: no schedule, no request, and a run in progress writes nothing', async () => {
     await control.setEnabled(workspaceId, key, true, 'owner');
     const write = jest.fn();

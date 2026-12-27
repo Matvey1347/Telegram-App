@@ -27,6 +27,7 @@ describe('scheduled task registry executors', () => {
     const fullSync = {
       syncWorkspace: jest.fn().mockResolvedValue({
         summary: 'Synced 3 channels: 2 successful, 1 failed.',
+        successful: 2, channelsWithErrors: 1, failures: [],
       }),
     };
     const retention = {
@@ -179,7 +180,10 @@ describe('scheduled task registry executors', () => {
     expect(coverage.processDueActions).toHaveBeenCalledTimes(3);
   });
 
-  it('runs canonical workspace full sync with a scheduled actor', async () => {
+  it.each([
+    ['SCHEDULE', true],
+    ['MANUAL', false],
+  ] as const)('runs canonical workspace full sync with a scheduled actor (%s)', async (trigger, nightly) => {
     const { executor, fullSync } = setup();
     const wakeKeys: string[] = [];
     const onWake = (key: string) => wakeKeys.push(key);
@@ -187,18 +191,45 @@ describe('scheduled task registry executors', () => {
     const result = await executor.executors['telegram.channels.full_sync']({
       taskKey: 'telegram.channels.full_sync',
       workspaceId: 'workspace-1',
-      trigger: 'SCHEDULE',
+      trigger,
     }).finally(() => scheduledTaskWakeNotifier.off('changed', onWake));
     // Refreshed channel access re-evaluates tasks armed by it once a day.
     expect(wakeKeys).toEqual(['workspace-auto-sync:workspace-1']);
     expect(fullSync.syncWorkspace).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
-      actor: { type: 'SCHEDULED_TASK' },
+      actor: { type: 'SCHEDULED_TASK', nightly },
     });
     expect(result).toMatchObject({
       summary: expect.stringContaining('2 successful') as unknown,
     });
   });
+
+  it.each([
+    { successful: 0, channelsWithErrors: 9, fails: true },
+    { successful: 1, channelsWithErrors: 8, fails: false },
+    // Every channel shows only what its administrator may see.
+    { successful: 0, channelsWithErrors: 0, fails: false },
+  ])(
+    'fails the nightly sync only when no channel completed ($successful ok, $channelsWithErrors with errors)',
+    async ({ successful, channelsWithErrors, fails }) => {
+      const { executor, fullSync } = setup();
+      fullSync.syncWorkspace.mockResolvedValue({
+        summary: `Synced ${successful}/9 channels.`,
+        successful,
+        channelsWithErrors,
+        failures: [{ channelId: 'channel-1', reason: 'invite_links: No connected Telegram account' }],
+      });
+      const run = executor.executors['telegram.channels.full_sync']({
+        taskKey: 'telegram.channels.full_sync',
+        workspaceId: 'workspace-1',
+        trigger: 'SCHEDULE',
+      });
+      const result = await run;
+      if (!result) throw new Error('Expected full sync result');
+      expect(Boolean(result.failureReason)).toBe(fails);
+      expect(result.summary).toContain('channel-1: invite_links: No connected Telegram account');
+    },
+  );
 
   it('runs the invite-link-only sync for the scheduled workspace', async () => {
     const { executor, inviteLinks, fullSync } = setup();

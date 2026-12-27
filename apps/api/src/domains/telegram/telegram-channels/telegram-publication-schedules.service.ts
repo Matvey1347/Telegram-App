@@ -29,6 +29,7 @@ import {
   publicationScheduleTimeForStorage,
 } from './telegram-publication-schedule-times';
 
+import { publicationSlotHolderWhere } from './telegram-managed-post-publication-slot';
 import { readTelegramPublicationCalendar } from './telegram-publication-calendar-read';
 import { ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES } from '../telegram-ad-sales/telegram-ad-sales-reservation';
 
@@ -373,7 +374,7 @@ export class TelegramPublicationSchedulesService {
           where: {
             workspaceId,
             telegramChannelId: channelId,
-            status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+            AND: [publicationSlotHolderWhere],
             OR: [
               { scheduledAt: { gte: from, lt: to } },
               { publishedAt: { gte: from, lt: to } },
@@ -555,7 +556,7 @@ export class TelegramPublicationSchedulesService {
             where: {
               workspaceId,
               telegramChannelId: { in: channelIds },
-              status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
+              AND: [publicationSlotHolderWhere],
               OR: [
                 { scheduledAt: { gte: from, lt: to } },
                 { publishedAt: { gte: from, lt: to } },
@@ -672,7 +673,7 @@ export class TelegramPublicationSchedulesService {
   async dashboardCalendar(
     userId: string,
     query: TelegramPublicationBatchOccurrenceQueryDto,
-    canReadSales: boolean,
+    access: { sales: boolean; promotions: boolean },
   ) {
     const { workspaceId, result } = await this.readOccurrences(
       userId,
@@ -684,7 +685,7 @@ export class TelegramPublicationSchedulesService {
       workspaceId,
       result,
       query,
-      canReadSales,
+      access,
     );
   }
 

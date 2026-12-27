@@ -1,6 +1,6 @@
 "use client";
 
-import { BriefcaseBusiness, Megaphone, Send } from "lucide-react";
+import { BriefcaseBusiness, Megaphone, Send, UserPlus } from "lucide-react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -33,8 +33,10 @@ const searchClients = (query: string) =>
   telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 });
 import { PromoLinkReplace } from "./promo-link-replace";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
+import { PromoLeadTypesField } from "./promo-lead-types-field";
 
 type FlowStatus = "idle" | "working" | "waiting" | "done";
+export type PromoCategory = "own" | "client" | "leads";
 
 export function PromoFormView(props: {
   open: boolean;
@@ -51,6 +53,9 @@ export function PromoFormView(props: {
   client: PromoClient | null;
   onClientPick: (client: PromoClient | null) => void;
   isClient: boolean;
+  isLeads: boolean;
+  leadTypes: string[];
+  onLeadTypesChange: (types: string[]) => void;
   post: ReusablePromoPost;
   renderedPost: ReusablePromoPost;
   selectedChannel?: TelegramChannel;
@@ -73,7 +78,7 @@ export function PromoFormView(props: {
   onTitleChange: (value: string) => void;
   onChannelChange: (value: string) => void;
   onMemberChange: (value: string | null) => void;
-  onClientChange: (value: boolean) => void;
+  onCategoryChange: (value: PromoCategory) => void;
   onToggleEditor: () => void;
   onImport: () => void;
   onPreviewTextChange: (text: string) => void;
@@ -87,6 +92,9 @@ export function PromoFormView(props: {
   const i18n = useOptionalI18n();
   const tr = (key: TranslationKey, fallback: string) =>
     (v2 ? i18n?.t(key) : undefined) ?? fallback;
+  const leads = v2 && !p.botAds && p.isLeads;
+  // A leads creative is for somebody: a type of audience or one client.
+  const unaddressed = leads && !p.client && !p.leadTypes.length;
   return (
     <DraftModalScaffold
       open={p.open}
@@ -132,8 +140,14 @@ export function PromoFormView(props: {
         {!p.botAds ? (
           <>
             <div className="grid gap-3">
-              {v2 && p.isClient ? (
-                <FormField label={tr("ads.promo_field_client", "Client")}>
+              {v2 && (p.isClient || p.isLeads) ? (
+                <FormField
+                  label={
+                    p.isLeads
+                      ? tr("ads.promo_pinned_client", "Only for one client")
+                      : tr("ads.promo_field_client", "Client")
+                  }
+                >
                   <CrmClientField
                     existingOnly={{
                       emptyLabel: tr("ads.promo_no_client", "No client"),
@@ -194,6 +208,13 @@ export function PromoFormView(props: {
                   />
                 </FormField>
               )}
+              {leads ? (
+                <PromoLeadTypesField
+                  value={p.leadTypes}
+                  onChange={p.onLeadTypesChange}
+                  pinned={Boolean(p.client)}
+                />
+              ) : null}
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               <FormField label={tr("ads.promo_field_member", "Member")}>
@@ -205,8 +226,10 @@ export function PromoFormView(props: {
               </FormField>
               <FormField label={tr("ads.promo_field_category", "Category")}>
                 <CustomSelect
-                  value={p.isClient ? "client" : "own"}
-                  onChange={(value) => p.onClientChange(value === "client")}
+                  value={leads ? "leads" : p.isClient ? "client" : "own"}
+                  onChange={(value) =>
+                    p.onCategoryChange(value as PromoCategory)
+                  }
                   options={[
                     {
                       value: "own",
@@ -232,6 +255,21 @@ export function PromoFormView(props: {
                         />
                       ),
                     },
+                    ...(v2
+                      ? [
+                          {
+                            value: "leads",
+                            label: tr("ads.promo_category_leads", "Leads"),
+                            icon: (
+                              <UserPlus
+                                size={16}
+                                aria-hidden
+                                className="shrink-0 text-amber-300"
+                              />
+                            ),
+                          },
+                        ]
+                      : []),
                   ]}
                 />
               </FormField>
@@ -303,7 +341,7 @@ export function PromoFormView(props: {
             <Button
               type="button"
               loading={Boolean(p.saving)}
-              disabled={!p.titleValue.trim()}
+              disabled={!p.titleValue.trim() || unaddressed}
               onClick={p.onSubmit}
             >
               {p.initial ? "Save promo" : "Create promo"}

@@ -61,9 +61,24 @@ export function Fold({ title, open, children }: { title: string; open?: boolean;
   </details>;
 }
 
-export function Warning({ title, children, action, onAction }: { title: string; children?: ReactNode; action?: string; onAction?: () => void }) {
+export function Warning({ title, children, action, onAction, keep, onKeep }: {
+  title: string; children?: ReactNode; action?: string; onAction?: () => void; keep?: string; onKeep?: () => void;
+}) {
   return <div role="alert" className={styles.warn}>
     <b>{title}</b>{children}
-    {action && <div><button type="button" onClick={onAction}>{action}</button></div>}
+    {action && <div><button type="button" onClick={onAction}>{action}</button>
+      {keep && <button type="button" className="ml-2" onClick={onKeep}>{keep}</button>}</div>}
   </div>;
+}
+
+/** Saved slots as chips inside a chip row: a taken one is shown but cannot be chosen. */
+export function SlotChips({ options, value, onPick }: {
+  options: readonly { time: string; taken: boolean; title: string }[]; value: string; onPick: (time: string) => void;
+}) {
+  const { say } = useCopy();
+  return <>{options.map(({ time, taken, title }) => {
+    const state = taken ? say("занят", "taken") : say("свободен", "free");
+    return <button key={time} type="button" aria-label={`${time}, ${state}`} aria-pressed={time === value} disabled={taken}
+      title={title || undefined} onClick={() => onPick(time)}>{time}<small>{state}</small></button>;
+  })}</>;
 }

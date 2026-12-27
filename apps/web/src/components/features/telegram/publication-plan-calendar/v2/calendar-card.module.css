@@ -1,0 +1,17 @@
+.line,.facts { display:flex; align-items:center; gap:2px 5px; min-width:0; }
+.name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.alert { flex:none; margin-left:auto; color:var(--color-rose-300); }
+.facts { flex-wrap:wrap; margin-top:3px; font-size:11px; color:var(--color-neutral-400); white-space:nowrap; }
+.facts b { font-weight:650; color:var(--color-neutral-200); }
+.facts small { font-weight:400; }
+.facts svg { display:inline; vertical-align:-2px; }
+.who,.places { display:inline-flex; align-items:center; flex:none; }
+.who>span { width:18px; height:18px; font-size:8px; }
+.places { gap:2px; margin-left:auto; font-size:10px; }
+.places>span { width:14px; height:14px; font-size:6px; }
+.places>img { width:16px; height:16px; }
+.slot { width:100%; min-height:24px; padding:2px 7px; overflow:hidden; text-align:left; text-overflow:ellipsis; white-space:nowrap;
+  font-size:12px; font-variant-numeric:tabular-nums; border-radius:8px; color:var(--color-neutral-400); }
+.slot:disabled { color:var(--color-neutral-500); cursor:default; }
+@media(pointer:coarse) { .slot:enabled { min-height:44px; } }
+@media(hover:hover) { .slot:enabled:hover { background:var(--color-neutral-900); } }

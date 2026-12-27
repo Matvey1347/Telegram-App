@@ -17,14 +17,20 @@ import {
 } from './telegram-ad-sales-availability-builder';
 import { TelegramAdSalesPricingReader } from './telegram-ad-sales-pricing-reader';
 import { materializeDefaultAdSalesProductsForChannels } from './telegram-ad-sales-default-products';
+import {
+  NOT_SUPERSEDED_AD_SALES_PRODUCT,
+  currentAdSalesProduct,
+} from './telegram-ad-sales-format-aliases';
 import { valueAdSalesAvailability } from './telegram-ad-sales-availability-display-money';
 import { settleSale } from './domain/sale-settlement';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 
 type HydratablePlacement = {
   telegramChannelId: string;
   managedPost?: { telegramMessageIds: string[] } | null;
   telegramPost?: {
     id: string;
+    workspaceId: string;
     telegramMessageId: string;
     viewsCount: number | null;
     forwardsCount: number | null;
@@ -88,6 +94,7 @@ export class TelegramAdSalesAvailabilityReader {
         where: {
           workspaceId,
           telegramChannelId: { in: channelIds },
+          ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
         },
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
       }),
@@ -107,10 +114,13 @@ export class TelegramAdSalesAvailabilityReader {
           ],
         },
         include: {
-          managedPost: { select: { telegramMessageIds: true } },
+          managedPost: {
+            select: { workspaceId: true, telegramMessageIds: true },
+          },
           telegramPost: {
             select: {
               id: true,
+              workspaceId: true,
               telegramMessageId: true,
               viewsCount: true,
               forwardsCount: true,
@@ -251,7 +261,7 @@ export class TelegramAdSalesAvailabilityReader {
       }),
     );
     const resolvedPlacements = placements.map((placement) => ({
-      ...placement,
+      ...withOwnPosts(placement),
       sale: salesById.get(placement.telegramAdSaleId) ?? null,
     }));
     let resolvedProducts = products;
@@ -265,15 +275,21 @@ export class TelegramAdSalesAvailabilityReader {
     );
     if (defaultsCreated) {
       resolvedProducts = await this.prisma.telegramAdProduct.findMany({
-        where: { workspaceId, telegramChannelId: { in: channelIds } },
+        where: {
+          workspaceId,
+          telegramChannelId: { in: channelIds },
+          ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
+        },
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
       });
     }
-    const activeProducts = resolvedProducts.filter(
-      (product) =>
-        product.isActive &&
-        (!dto.productIds?.length || dto.productIds.includes(product.id)),
-    );
+    const activeProducts = resolvedProducts
+      .map(currentAdSalesProduct)
+      .filter(
+        (product) =>
+          product.isActive &&
+          (!dto.productIds?.length || dto.productIds.includes(product.id)),
+      );
     await this.hydrateManagedTelegramPosts(workspaceId, [
       { placements: resolvedPlacements },
     ]);

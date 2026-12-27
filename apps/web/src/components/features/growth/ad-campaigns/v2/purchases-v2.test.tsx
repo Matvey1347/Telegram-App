@@ -20,8 +20,8 @@ describe("v2 purchases", () => {
     renderWithProviders(<PurchaseRows campaigns={[campaign]} rates={[]} {...actions} />);
     expect(screen.getByRole("link", { name: title })).toHaveAttribute("href", `/ad-campaigns/${run}`);
     // 50 USD over 20 joined + 5 pending
-    expect(screen.getByText("2.00 USD")).toBeInTheDocument();
-    expect(screen.getByText("50.00 USD")).toBeInTheDocument();
+    expect(screen.getByText("2 USD")).toBeInTheDocument();
+    expect(screen.getByText("50 USD")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: `Actions for ${title}` }));
     const items = within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent);
     expect(items).toEqual(["Open trend", "Edit campaign", "Refresh invite-link data", "Exclude from analytics", "Delete campaign"]);
@@ -33,7 +33,7 @@ describe("v2 purchases", () => {
     const empty = { ...campaign, resultMoney: { currency: "USD", rateUnavailable: true, spend: 50, cpa: null, peakCpa: null, kpi: null } };
     renderWithProviders(<PurchaseRows campaigns={[empty]} />);
     expect(screen.getByText("—")).toBeInTheDocument();
-    expect(screen.queryByText("0.00 USD")).not.toBeInTheDocument();
+    expect(screen.queryByText("0 USD")).not.toBeInTheDocument();
     expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
   });
 

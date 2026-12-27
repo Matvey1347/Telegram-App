@@ -12,7 +12,7 @@ import { handoffBlock } from "./coordinator-context.mjs";
 import { loadMainTasks } from "./progress.mjs";
 import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { checkPolicy, enabledProviderInstances, quotaObservationFresh } from "./limits-policy.mjs";
+import { checkPolicy, enabledProviderInstances, quotaObservationFresh, weeklyPace } from "./limits-policy.mjs";
 import { CODEX_READ_SOURCE, isProPlan } from "./codex-quota-read.mjs";
 import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
@@ -44,21 +44,10 @@ const CODEX = (effort, model = "gpt-6.1-terra") => ({
   option: `reasoningEffort=${effort}`,
 });
 
-// Candidate order per tier. Codex-first kinds are bulk mechanical work where
-// Codex is strong; everything else starts on Claude Opus.
-const CODEX_FIRST_KINDS = new Set([
-  "backend",
-  "tests",
-  "refactor",
-  "migration",
-  // Owner 2026-12-14: Terra with a precise brief is cheap and good enough for
-  // production verification; Claude stays the fallback when Codex is out.
-  "verify",
-]);
 const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
 const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
 
-export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, starts = [], now = new Date() }) {
+export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, pace, starts = [], now = new Date() }) {
   // Owner 2026-12-25: no Sonnet and no Fable; Claude work runs on Opus, the
   // quick tier on Haiku. docs/agents/MULTI_AGENT.md.
   let list;
@@ -80,15 +69,19 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
         ? [codexReviewer, claudeReviewer]
         : [claudeReviewer, codexReviewer];
   } else {
-    list = CODEX_FIRST_KINDS.has(kind)
-      ? [CODEX("medium"), opus("medium")]
-      : [opus("medium"), CODEX("medium")];
+    list = [CODEX("medium"), opus("medium")];
   }
-  if (prefer)
+  // Standard always starts with Terra, including dispatcher preference overrides.
+  if (prefer && tier !== "standard")
     list = [
       ...list.filter((c) => c.family === prefer),
       ...list.filter((c) => c.family !== prefer),
     ];
+  if (pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct)) {
+    const fallback = critical || tier === "critical" || tier === "review" || kind === "review";
+    list = fallback ? [...list.filter(c => c.family === "codex"), ...list.filter(c => c.family === "claude")]
+      : list.filter(c => c.family !== "claude");
+  }
   const age = now.getTime() - Date.parse(reading?.observedAt);
   const today = now.toISOString().slice(0, 10);
   if (trial?.enabled === true && trial.model === "gpt-6.3-astra" &&
@@ -107,6 +100,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
 
 export function plannedCandidates(opts) {
   if (!opts.plan) return routeCandidates(opts);
+  if (opts.pace && (opts.pace.usedPct > opts.pace.targetPct || opts.pace.usedPct > opts.pace.allowedPct + opts.pace.slackPct)) return [];
   return [CLAUDE("claude-haiku-5-5", "medium")];
 }
 
@@ -455,7 +449,11 @@ async function main() {
   const usage = await currentUsage(config, opts.usageBase);
   const trial = config.astraTrial;
   const trialState = readJson(TRIAL_STATE, {});
-  const routing = { ...opts, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
+  const pace = weeklyPace(config.accounts?.claude?.pace, usage.accounts?.find(a => a.id === "claude"));
+  const paceBlocked = pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct);
+  if (paceBlocked)
+    console.error(`  Claude: недельный темп ${pace.usedPct}% выше допустимых ${pace.allowedPct.toFixed(1)}% (цель ${pace.targetPct}%)`);
+  const routing = { ...opts, pace, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
   let rejected = null;
   for (const candidate of plannedCandidates(routing)) {
@@ -529,6 +527,10 @@ async function main() {
   if (rejected) {
     console.log(JSON.stringify(rejected, null, 2));
     process.exit(1);
+  }
+  if (paceBlocked && !opts.critical && opts.tier !== "critical" && opts.tier !== "review" && opts.kind !== "review") {
+    console.error("Claude закрыт по недельному темпу; Codex недоступен.");
+    process.exit(76);
   }
   console.error(
     "Every provider is out of usage. Run `delegate.mjs status` for when they come back.",

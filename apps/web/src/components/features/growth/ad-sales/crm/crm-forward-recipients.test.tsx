@@ -77,3 +77,16 @@ it("retries a failed next page without reloading the cached first page", async (
   expect(await screen.findByText("No matching conversations.")).toBeVisible();
   expect(list.mock.calls.map(([, cursor]) => cursor)).toEqual([null, "older", "older"]);
 });
+
+it("never names a client «Заливы» in the classic design", () => {
+  const client = new QueryClient();
+  const item = { id: "destination", workspaceId: "workspace", state: "ACTIVE", clientStatus: "LEADS",
+    contact: { displayName: "Sofia Test" }, account: { id: "account" }, peer: { id: "peer", username: "sofia" }, unreadCount: 0,
+  } as CrmInboxConversationItem;
+  client.setQueryData(telegramCrmKeys.inboxConversationsList({ filter: "ALL", limit: 100 }), { pages: [{ items: [item], hasMore: false }], pageParams: [null] });
+  const props = { sourceId: "source", workspaceId: "workspace", accountId: "account", onSelect: vi.fn() };
+  const { rerender } = render(<QueryClientProvider client={client}><CrmQuickForwardRecipients {...props} /></QueryClientProvider>);
+  expect(screen.getByRole("menuitem", { name: /Sofia Test/ })).not.toHaveTextContent("Заливы");
+  rerender(<QueryClientProvider client={client}><CrmForwardRecipients {...props} /></QueryClientProvider>);
+  expect(screen.getByRole("option", { name: /Sofia Test/ })).not.toHaveTextContent("Заливы");
+});

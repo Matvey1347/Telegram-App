@@ -106,6 +106,36 @@ describe('TelegramAdSalesPlacementOptionsService', () => {
     });
   });
 
+  it('labels a sold deal with its own hours, not the renamed format', async () => {
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([
+      {
+        ...placement,
+        product: { id: 'product-1', name: '1/48' },
+        topDurationMinutesSnapshot: 120,
+        feedDurationHoursSnapshot: 48,
+      },
+      {
+        ...placement,
+        product: { id: 'product-2', name: 'Weekend' },
+        topDurationMinutesSnapshot: 120,
+        feedDurationHoursSnapshot: 48,
+      },
+      {
+        ...placement,
+        product: null,
+        topDurationMinutesSnapshot: 60,
+        feedDurationHoursSnapshot: null,
+        isPermanentSnapshot: true,
+      },
+    ]);
+    const options = await service.list('user-1');
+    expect(options.map((option) => option.productLabel)).toEqual([
+      '2/48',
+      'Weekend',
+      'No auto-delete',
+    ]);
+  });
+
   it('revalidates the selected placement with the same workspace-safe predicate', async () => {
     await expect(
       service.resolve('user-1', ' placement-1 '),

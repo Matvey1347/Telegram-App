@@ -1,0 +1,313 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { TelegramAdvertiserChannel, TelegramAdvertiserLink } from "@telegram-system/shared";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CrmClientLinks } from "./crm-client-links";
+
+const api = vi.hoisted(() => ({
+  listAdvertiserLinks: vi.fn(),
+  createAdvertiserLink: vi.fn(),
+  updateAdvertiserLink: vi.fn(),
+  restoreAdvertiserLink: vi.fn(),
+  listAdvertiserChannels: vi.fn(),
+  createAdvertiserChannel: vi.fn(),
+  renameAdvertiserChannel: vi.fn(),
+  setAdvertiserChannelLeadPrice: vi.fn(),
+  archiveAdvertiserChannel: vi.fn(),
+  restoreAdvertiserChannel: vi.fn(),
+  deleteAdvertiserChannel: vi.fn(),
+  deleteAdvertiserLink: vi.fn(),
+  listAdvertiserChannelPages: vi.fn(),
+  getClientLeadPrice: vi.fn(),
+  setClientLeadPrice: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({ telegramAdSalesApi: api }));
+vi.mock("@/components/icons/icon-picker", () => ({
+  IconPicker: ({ buttonLabel, onEmojiChange }: { buttonLabel: string; onEmojiChange: (emoji: string) => void }) =>
+    <button type="button" aria-label={buttonLabel} onClick={() => onEmojiChange("🔥")} />,
+}));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2" } }) }));
+
+const link = (over: Partial<TelegramAdvertiserLink> = {}): TelegramAdvertiserLink => ({
+  id: "link-1", advertiserId: "client-1", channelName: "Cooking", channelId: "channel-1", name: "Morning",
+  addedOn: "2026-12-01", url: "t.me/+one", archivedAt: null, lastUsedAt: null, plannedAt: null, ...over,
+});
+const channel = (over: Partial<TelegramAdvertiserChannel> = {}): TelegramAdvertiserChannel => ({
+  id: "channel-1", advertiserId: "client-1", title: "🍳 Cooking", photoUrl: null, telegramChannelId: null,
+  archivedAt: null, lastUsedAt: null, plannedAt: null, links: [link()], ...over,
+});
+
+const show = (canEdit = true) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <CrmClientLinks advertiserId="client-1" canEdit={canEdit} />
+    </QueryClientProvider>,
+  );
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+describe("the client's channels", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    api.listAdvertiserLinks.mockResolvedValue([link()]);
+    api.listAdvertiserChannels.mockResolvedValue([channel()]);
+    api.listAdvertiserChannelPages.mockResolvedValue([]);
+    api.getClientLeadPrice.mockResolvedValue({ leadUnitPrice: null, leadCurrency: null });
+  });
+
+  it("sets the client's price before there is any channel", async () => {
+    api.listAdvertiserChannels.mockResolvedValue([]);
+    api.listAdvertiserLinks.mockResolvedValue([]);
+    api.getClientLeadPrice.mockResolvedValue({ leadUnitPrice: "10", leadCurrency: "UAH" });
+    api.setClientLeadPrice.mockResolvedValue({ leadUnitPrice: "12", leadCurrency: "UAH" });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit price per lead" }));
+    type("Price per lead", "12");
+    press("Save price");
+    await waitFor(() => expect(api.setClientLeadPrice).toHaveBeenCalledWith("client-1", "12", "UAH"));
+  });
+
+  it("shows the client's price on a channel without its own, and returns an own one to it", async () => {
+    api.getClientLeadPrice.mockResolvedValue({ leadUnitPrice: "10", leadCurrency: "UAH" });
+    api.listAdvertiserChannels.mockResolvedValue([channel(), channel({ id: "channel-2", title: "Own", links: [], leadUnitPrice: "20", leadCurrency: "UAH" })]);
+    api.setAdvertiserChannelLeadPrice.mockResolvedValue(channel());
+    show();
+    expect(await screen.findByText(/same as the client's/)).toBeInTheDocument();
+    press("Use the client's price");
+    await waitFor(() => expect(api.setAdvertiserChannelLeadPrice).toHaveBeenCalledWith("client-1", "channel-2", null, null));
+  });
+
+  it("switches between the active channels and the archive with two buttons", async () => {
+    show();
+    await screen.findByText("Cooking");
+    expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute("aria-pressed", "true");
+    api.listAdvertiserChannels.mockResolvedValue([]);
+    api.listAdvertiserLinks.mockResolvedValue([]);
+    press("Archive");
+    expect(await screen.findByText("The archive is empty.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Archive" })).toHaveAttribute("aria-pressed", "true");
+    press("Active");
+    expect(await screen.findByText("Cooking")).toBeInTheDocument();
+  });
+
+  it("shows the picture and the subscribers Telegram gives, and says so when it gives none", async () => {
+    api.listAdvertiserChannels.mockResolvedValue([channel(), channel({ id: "channel-2", title: "Travel", links: [] })]);
+    api.listAdvertiserChannelPages.mockResolvedValue([{ channelId: "channel-1", photoUrl: "data:image/webp;base64,AA==", subscribers: 23107 }]);
+    const { container } = show();
+    expect(await screen.findByText("Subscribers: 23,107")).toBeInTheDocument();
+    expect(container.querySelector('img[src="data:image/webp;base64,AA=="]')).not.toBeNull();
+    expect(screen.getAllByText("Telegram did not show the number of subscribers")).toHaveLength(1);
+  });
+
+  it("says nothing about subscribers when nobody could ask", async () => {
+    api.listAdvertiserChannelPages.mockRejectedValue({ response: { status: 404 } });
+    show();
+    await screen.findByText("Cooking");
+    await waitFor(() => expect(api.listAdvertiserChannelPages).toHaveBeenCalled());
+    expect(screen.queryByText(/Subscribers:|number of subscribers/)).toBeNull();
+  });
+
+  it("leaves the links in the flow of a window, not pinned to its bottom edge", async () => {
+    const { container } = show();
+    await screen.findByText("Cooking");
+    // The rule of `globals.css` for window footers.
+    expect(container.querySelectorAll('[class*="border-t"]:has(> button)')).toHaveLength(0);
+  });
+
+  it("deletes a channel after a question", async () => {
+    api.deleteAdvertiserChannel.mockResolvedValue({ id: "channel-1" });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Cooking" }));
+    expect(await screen.findByText(/all its links are deleted for good/)).toBeInTheDocument();
+    expect(api.deleteAdvertiserChannel).not.toHaveBeenCalled();
+    press("Delete");
+    await waitFor(() => expect(api.deleteAdvertiserChannel).toHaveBeenCalledWith("client-1", "channel-1"));
+  });
+
+  it("explains why a channel from a deal is not deleted", async () => {
+    api.deleteAdvertiserChannel.mockRejectedValue({ response: { status: 409, data: { message: "The link is used in deals" } } });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Cooking" }));
+    press("Delete");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Move it to the archive");
+  });
+
+  it("puts an emoji where the cursor is in the name of a link", async () => {
+    api.updateAdvertiserLink.mockResolvedValue(link());
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Morning" }));
+    const name = screen.getByLabelText<HTMLInputElement>("Link name (optional)");
+    name.setSelectionRange(0, 0);
+    press("Add an emoji");
+    expect(name).toHaveValue("🔥Morning");
+    press("Save");
+    await waitFor(() => expect(api.updateAdvertiserLink).toHaveBeenCalledWith("client-1", "link-1", { name: "🔥Morning" }));
+  });
+
+  it("edits the channel's price per lead with its currency", async () => {
+    api.listAdvertiserChannels.mockResolvedValue([channel({ leadUnitPrice: "10", leadCurrency: "UAH" })]);
+    api.setAdvertiserChannelLeadPrice.mockResolvedValue(channel({ leadUnitPrice: "12.50", leadCurrency: "UAH" }));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit price per lead" }));
+    type("Price per lead", "12.50");
+    press("Save price");
+    await waitFor(() => expect(api.setAdvertiserChannelLeadPrice).toHaveBeenCalledWith("client-1", "channel-1", "12.50", "UAH"));
+  });
+
+  it("offers other currencies without requiring finance access", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit price per lead" }));
+    fireEvent.click(screen.getByRole("button", { name: "Currency" }));
+    expect(await screen.findByRole("button", { name: /GBP/ })).toBeVisible();
+  });
+
+  it("shows a channel by its name without emoji, with its links once", async () => {
+    show();
+    expect(await screen.findByText("Cooking")).toBeInTheDocument();
+    expect(screen.queryByText(/🍳/)).toBeNull();
+    expect(screen.getAllByRole("link", { name: "t.me/+one" })).toHaveLength(1);
+    expect(screen.getByText("Morning")).toBeInTheDocument();
+    expect(screen.queryByText("Links without a channel")).toBeNull();
+  });
+
+  it("keeps links saved before channels in a list of their own", async () => {
+    api.listAdvertiserLinks.mockResolvedValue([link(), link({ id: "old", channelId: null, name: null, channelName: "Travel", url: "t.me/old" })]);
+    show();
+    expect(await screen.findByText("Links without a channel")).toBeInTheDocument();
+    expect(screen.getByText("Travel")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["links", "We have access", "Through @our_admin, the Nexeloq bot"],
+    ["none", "No access", "Links cannot be read"],
+    ["unknown", "Access not checked", "Not found among the channels we administer"],
+  ] as const)("tells whether we can get the links, and through whom: %s", async (state, status, hint) => {
+    const through = state === "links" ? [{ kind: "account" as const, name: "@our_admin" }, { kind: "systemBot" as const, name: null }] : [];
+    api.listAdvertiserChannels.mockResolvedValue([channel({ access: { state, through } })]);
+    show();
+    const line = (await screen.findByText(status)).parentElement;
+    expect(line).toHaveTextContent(`${status} · ${hint}`);
+    expect(line).not.toHaveTextContent("Our channel");
+  });
+
+  it.each([
+    ["own", "Our channel in Nexeloq"],
+    [null, "Access not checked"],
+  ])("claims no rights an earlier API did not send: %s", async (telegramChannelId, text) => {
+    api.listAdvertiserChannels.mockResolvedValue([channel({ telegramChannelId })]);
+    show();
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/We have access|No access/)).toBeNull();
+  });
+
+  it("adds a channel by its link alone", async () => {
+    api.createAdvertiserChannel.mockResolvedValue(channel());
+    show();
+    await screen.findByText("Cooking");
+    expect(screen.queryByLabelText("Channel name")).toBeNull();
+    type("Link to the channel", " t.me/+new ");
+    press("Add channel");
+    await waitFor(() => expect(api.createAdvertiserChannel).toHaveBeenCalledWith("client-1", { url: "t.me/+new" }));
+  });
+
+  it("asks for the name of a channel that is not ours", async () => {
+    api.createAdvertiserChannel
+      .mockRejectedValueOnce({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED" } } })
+      .mockResolvedValue(channel());
+    show();
+    await screen.findByText("Cooking");
+    type("Link to the channel", "t.me/+new");
+    press("Add channel");
+    expect(await screen.findByRole("status")).toHaveTextContent("Type the name");
+    type("Channel name", "Books");
+    press("Add channel");
+    await waitFor(() => expect(api.createAdvertiserChannel).toHaveBeenLastCalledWith("client-1", { url: "t.me/+new", title: "Books" }));
+  });
+
+  it("keeps the form closed while a slow answer is on its way, so the answer is not lost", async () => {
+    let refuse: (reason: unknown) => void = () => undefined;
+    api.createAdvertiserChannel.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    show();
+    await screen.findByText("Cooking");
+    type("Link to the channel", "t.me/+new");
+    press("Add channel");
+    await waitFor(() => expect(screen.getByLabelText("Link to the channel")).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Add channel" })).toBeDisabled();
+    refuse({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED" } } });
+    expect(await screen.findByLabelText("Channel name")).toBeEnabled();
+    expect(screen.getByLabelText("Link to the channel")).toHaveValue("t.me/+new");
+    expect(api.createAdvertiserChannel).toHaveBeenCalledOnce();
+  });
+
+  it("adds any number of named links to a channel", async () => {
+    api.createAdvertiserLink.mockResolvedValue(link());
+    show();
+    await screen.findByText("Cooking");
+    press("Add link");
+    type("Link name (optional)", "Evening");
+    type("Link", "t.me/+two");
+    press("Save");
+    await waitFor(() =>
+      expect(api.createAdvertiserLink).toHaveBeenCalledWith("client-1", { channelId: "channel-1", name: "Evening", url: "t.me/+two" }));
+  });
+
+  it("does not send the old channel name when only the address was changed", async () => {
+    // The channel is renamed elsewhere while this form stays open.
+    api.listAdvertiserLinks.mockResolvedValue([link({ channelId: null, name: null })]);
+    api.listAdvertiserChannels.mockResolvedValue([]);
+    api.updateAdvertiserLink.mockResolvedValue(link());
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Cooking" }));
+    type("Link", "t.me/+fixed");
+    press("Save");
+    await waitFor(() => expect(api.updateAdvertiserLink).toHaveBeenCalledWith("client-1", "link-1", { url: "t.me/+fixed" }));
+  });
+
+  it("offers no changes to a reader", async () => {
+    show(false);
+    await screen.findByText("Cooking");
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Active", "Archive"]);
+  });
+
+  it("shows a link archived on its own when its channel is archived too", async () => {
+    const archivedAt = "2026-12-20T00:00:00.000Z";
+    show();
+    await screen.findByText("Cooking");
+    // The channel answers only with the links that were live in it.
+    api.listAdvertiserChannels.mockResolvedValue([channel({ archivedAt })]);
+    api.listAdvertiserLinks.mockResolvedValue([link(), link({ id: "paused", url: "t.me/+paused", archivedAt })]);
+    api.restoreAdvertiserLink.mockResolvedValue(link());
+    press("Archive");
+    expect(await screen.findByRole("link", { name: "t.me/+paused" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "t.me/+one" })).toHaveLength(1);
+    fireEvent.click(screen.getAllByRole("button", { name: "Restore Cooking" }).at(-1)!);
+    await waitFor(() => expect(api.restoreAdvertiserLink).toHaveBeenCalledWith("client-1", "paused"));
+  });
+
+  it("shows archived channels and links apart, and brings a channel back", async () => {
+    show();
+    await screen.findByText("Cooking");
+    api.listAdvertiserChannels.mockResolvedValue([channel({ id: "gone", title: "Gone", archivedAt: "2026-12-20T00:00:00.000Z", links: [link({ id: "g", channelId: "gone" })] })]);
+    api.listAdvertiserLinks.mockResolvedValue([link({ id: "g", channelId: "gone" }), link({ id: "paused", url: "t.me/+paused", archivedAt: "2026-12-20T00:00:00.000Z" })]);
+    press("Archive");
+    expect(await screen.findByText("Gone")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "t.me/+one" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "t.me/+paused" })).toBeInTheDocument();
+    expect(screen.queryByText("Links without a channel")).toBeNull();
+    press("Restore Gone");
+    await waitFor(() => expect(api.restoreAdvertiserChannel).toHaveBeenCalledWith("client-1", "gone"));
+  });
+
+  it("keeps the typed name when another link is tried", async () => {
+    api.createAdvertiserChannel.mockRejectedValue({ response: { status: 422, data: { code: "CHANNEL_NAME_REQUIRED" } } });
+    show();
+    await screen.findByText("Cooking");
+    type("Link to the channel", "t.me/+first");
+    press("Add channel");
+    expect(await screen.findByLabelText("Channel name")).toHaveValue("");
+    type("Channel name", "Mine");
+    type("Link to the channel", "t.me/+second");
+    press("Add channel");
+    expect(await screen.findByLabelText("Channel name")).toHaveValue("Mine");
+  });
+});

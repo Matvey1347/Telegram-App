@@ -11,6 +11,7 @@ import type { TelegramChannel } from "@/lib/api";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { isValidZonedDateTimeInput, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { formatDateTime } from "@/lib/date-format";
+import { placementFormatId } from "./ad-format-choice";
 import { hasLinkedPlacementPost, placementFormatLabel, placementRunWindow, placementTimer } from "./ad-placement-lifecycle";
 import { PostMetrics } from "./ad-sale-post-metrics";
 import { AdSalePlacementValue } from "./ad-sale-placement-value";
@@ -41,14 +42,12 @@ export function DealChannelAvatar({ title, url }: { title: string; url?: string 
     : <TelegramEntityAvatar imageUrl={url} kind="channel" alt={title} size="sm" />;
 }
 
-export function DealPlacements({ sale, drafts, channels, productsByChannelId, onPlacement, ru = false }: {
+export function DealPlacements({ sale, drafts, channels, productsByChannelId, onPlacement }: {
   sale: TelegramAdSale;
   drafts: PlacementDraft[];
   channels: Map<string, TelegramChannel>;
   productsByChannelId: Record<string, TelegramAdProduct[]>;
   onPlacement: (placementId: string) => void;
-  /** Only the v2 card passes it: the classic one stays in English. */
-  ru?: boolean;
 }) {
   const { t, locale } = useDealText();
   return (
@@ -56,7 +55,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
       {sale.placements.map((placement) => {
         const draft = drafts.find((item) => item.id === placement.id);
         const linked = hasLinkedPlacementPost(placement);
-        const product = draft?.telegramAdProductId !== placement.telegramAdProductId
+        const product = draft?.telegramAdProductId !== placementFormatId(placement)
           ? productsByChannelId[placement.telegramChannelId]?.find((item) => item.id === draft?.telegramAdProductId)
           : undefined;
         const scheduledAt = draft && isValidZonedDateTimeInput(draft.date, draft.time)
@@ -96,7 +95,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
             </div>
             <IconButton
               type="button"
-              aria-label={`${ru ? "Изменить размещение" : "Edit placement"} ${channels.get(p.telegramChannelId)?.title ?? t("dealCard.channelFallback")}`}
+              aria-label={`Edit placement ${channels.get(p.telegramChannelId)?.title ?? t("dealCard.channelFallback")}`}
               onClick={(event) => {
                 event.stopPropagation();
                 onPlacement(p.id);
@@ -107,16 +106,16 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
             <span className="inline-flex items-center gap-1.5 text-neutral-500">
               <CalendarDays size={13} className="shrink-0" aria-hidden="true" />
               {placementRunWindow(p, locale) ??
-                `${ru ? "Выйдет" : "Scheduled"} ${formatDateTime(p.scheduledAt, locale, p.timezone)}`}
+                `Scheduled ${formatDateTime(p.scheduledAt, locale, p.timezone)}`}
             </span>
-            {format ? <span className="text-neutral-400">{ru ? "Формат" : "Format"} {format}</span> : null}
+            {format ? <span className="text-neutral-400">Format {format}</span> : null}
             {linked ? <PlacementCountdown placement={p} /> : null}
           </div>
           {linked ? <div className="mt-2 flex min-w-0 flex-wrap items-start justify-between gap-2 border-t border-neutral-800 pt-2 text-sm">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {phase !== "complete" && (p.publishedAt || p.telegramPostId) ? (
-                  <span className="text-emerald-400">{ru ? "Пост вышел" : "Post published"}</span>
+                  <span className="text-emerald-400">Post published</span>
                 ) : null}
                 {p.managedPostId ||
                 p.telegramPostUrl ||
@@ -132,7 +131,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
                         onClick={(event) => event.stopPropagation()}
                         className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline"
                       >
-                        {ru ? "Открыть в системе" : "Open in system"} <ExternalLink size={12} />
+                        Open in system <ExternalLink size={12} />
                       </a>
                     ) : null}
                     {phase !== "complete" &&
@@ -148,7 +147,7 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
                         onClick={(event) => event.stopPropagation()}
                         className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 hover:underline"
                       >
-                        {ru ? "Открыть в Telegram" : "Open in Telegram"} <ExternalLink size={12} />
+                        Open in Telegram <ExternalLink size={12} />
                       </a>
                     ) : null}
                   </div>

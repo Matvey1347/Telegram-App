@@ -20,6 +20,7 @@ const planRow = (id: string) => ({
 
 function setup() {
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     crossPromotionPlan: {
       update: jest.fn().mockResolvedValue({ id: 'plan-1' }),
       delete: jest.fn().mockResolvedValue(undefined),

@@ -6,6 +6,7 @@ import type { CrmInboxConversationItem, CrmInboxTag } from "@telegram-system/sha
 import { Archive, ArchiveRestore, ArrowRightLeft, Tag } from "lucide-react";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { useCrmStatusColumns } from "./use-crm-status-columns";
 import { applyToChats, bulkAddTag, bulkArchive, bulkStatus, crmBulkStatuses } from "./crm-bulk-apply";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { CrmTagIcon, crmTagDisplayName } from "./crm-tag-presentation";
@@ -25,6 +26,7 @@ export function CrmBulkEditActions({ chats, archived, tags, onApplied, onBusy }:
 }) {
   const t = useCrmSalesCopy();
   const client = useQueryClient();
+  const columns = useCrmStatusColumns();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(0);
   const apply = async (run: (chat: CrmInboxConversationItem) => Promise<unknown>) => {
@@ -41,7 +43,7 @@ export function CrmBulkEditActions({ chats, archived, tags, onApplied, onBusy }:
   return <>
     {!archived && <ActionMenu label={t("crmInbox.bulk.status")} triggerClassName={button} menuClassName={menu}
       trigger={<><ArrowRightLeft size={16} aria-hidden />{t("crmInbox.bulk.status")}</>}>
-      {crmBulkStatuses.map(({ key, manualStatus, Icon, iconClass }) => <ActionMenuItem key={key} icon={<Icon size={16} className={iconClass} />}
+      {crmBulkStatuses.filter(({ key }) => columns.some((column) => column.key === key)).map(({ key, manualStatus, Icon, iconClass }) => <ActionMenuItem key={key} icon={<Icon size={16} className={iconClass} />}
         disabled={disabled} onClick={() => void apply(bulkStatus(manualStatus))}>{t(`crmClients.status.${key}`)}</ActionMenuItem>)}
     </ActionMenu>}
     <ActionMenu label={t("crmInbox.bulk.tag")} triggerClassName={button} menuClassName={menu}

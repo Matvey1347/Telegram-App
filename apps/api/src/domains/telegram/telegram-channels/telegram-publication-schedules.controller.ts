@@ -55,7 +55,7 @@ export class TelegramPublicationSchedulesController {
     return this.service.dashboardCalendar(
       user.sub,
       query,
-      access.sales === true,
+      { sales: access.sales === true, promotions: access.traffic === true },
     );
   }
   @Get('calendar') calendar(

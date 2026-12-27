@@ -2,6 +2,9 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { withOwnPosts } from '../telegram-ad-sales/telegram-ad-sales-own-posts';
+import { soldAdSalesFormatName } from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
+
 import { TelegramCrmLegacyAuthorizationService } from './telegram-crm-legacy-authorization.service';
 import {
   workspaceExportConversationSelect,
@@ -44,6 +47,21 @@ const EXPORT_GUIDE = `# Экспорт CRM для анализа
 
 function line(type: string, record: object) {
   return JSON.stringify({ type, ...record }) + '\n';
+}
+
+function soldProduct(
+  placement: Parameters<typeof soldAdSalesFormatName>[0] & {
+    product: { workspaceId: string; name: string } | null;
+  },
+  workspaceId: string,
+) {
+  const product = inWorkspace(placement.product, workspaceId);
+  return (
+    product && {
+      ...product,
+      name: soldAdSalesFormatName(placement, product.name) ?? product.name,
+    }
+  );
 }
 
 function inWorkspace<T extends { workspaceId: string }>(
@@ -197,11 +215,10 @@ export class TelegramCrmWorkspaceExportService {
         yield line('deal', {
           ...deal,
           placements: deal.placements.map((placement) => ({
-            ...placement,
+            ...withOwnPosts({ ...placement, workspaceId }),
             network: inWorkspace(placement.network, workspaceId),
-            product: inWorkspace(placement.product, workspaceId),
-            managedPost: inWorkspace(placement.managedPost, workspaceId),
-            telegramPost: inWorkspace(placement.telegramPost, workspaceId),
+            product: soldProduct(placement, workspaceId),
+
             advertiserResult: inWorkspace(
               placement.advertiserResult,
               workspaceId,

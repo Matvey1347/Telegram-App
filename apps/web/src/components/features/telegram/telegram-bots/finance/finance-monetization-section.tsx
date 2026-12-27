@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Input, Select } from "@/components/ui/primitives";
+import { SegmentedControl } from "@/components/ui/v2/primitives";
 import { QueryContentState } from "@/components/ui/query-content-state";
 import {
   botBillingApi,
@@ -10,7 +11,10 @@ import {
 } from "@/lib/features/finance/bot-billing-api";
 import { botBillingKeys } from "@/lib/query-keys";
 import { formatBillingMoney } from "./finance-billing-format";
+import { useBotFinanceText } from "./use-bot-finance-text";
+
 export function FinanceMonetizationSection({ botId }: { botId: string }) {
+  const { say } = useBotFinanceText();
   const plans = useQuery({
     queryKey: botBillingKeys.plans(botId),
     queryFn: () => botBillingApi.plans(botId),
@@ -24,9 +28,9 @@ export function FinanceMonetizationSection({ botId }: { botId: string }) {
       isLoading={plans.isLoading || coupons.isLoading}
       isError={plans.isError || coupons.isError}
       isEmpty={!plans.data || !coupons.data}
-      loadingText="Loading monetization"
-      errorText="Could not load monetization settings."
-      emptyText="Monetization settings are unavailable"
+      loadingText={say("botFinance.loadingMoney")}
+      errorText={say("botFinance.moneyFailed")}
+      emptyText={say("botFinance.moneyEmpty")}
       onRetry={() => {
         void plans.refetch();
         void coupons.refetch();
@@ -47,29 +51,42 @@ function Monetization({
   plans: BotBillingPlanView[];
   coupons: BotBillingCouponView[];
 }) {
+  const { say, v2 } = useBotFinanceText();
   const [tab, setTab] = useState<"plans" | "coupons">("plans");
   const plus = plans.find((plan) => plan.code === "PRO");
   return (
     <div className="space-y-4">
+      {v2 ? (
+        <SegmentedControl
+          ariaLabel={say("botFinance.monetization")}
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "plans", label: say("botFinance.plans") },
+            { value: "coupons", label: say("botFinance.coupons") },
+          ]}
+        />
+      ) : (
       <div className="flex gap-2" aria-label="Monetization">
         <Button
           variant={tab === "plans" ? undefined : "secondary"}
           onClick={() => setTab("plans")}
         >
-          Plans
+          {say("botFinance.plans")}
         </Button>
         <Button
           variant={tab === "coupons" ? undefined : "secondary"}
           onClick={() => setTab("coupons")}
         >
-          Coupons
+          {say("botFinance.coupons")}
         </Button>
       </div>
+      )}
       {tab === "plans" ? (
         <Card>
           <h2 className="font-semibold">Groshly PLUS</h2>
           <p className="mt-1 text-sm text-neutral-400">
-            Plans sync automatically with connected Stripe accounts.
+            {say("botFinance.plansHint")}
           </p>
           <div className="mt-4 space-y-2">
             {plus?.prices
@@ -82,12 +99,12 @@ function Monetization({
                   <div>
                     <p className="font-medium">
                       {price.interval === "DAY"
-                        ? "7 days, then monthly"
+                        ? say("botFinance.trial")
                         : price.interval === "YEAR"
-                          ? "12 months"
+                          ? say("botFinance.year")
                           : price.intervalCount === 1
-                            ? "1 month"
-                            : "3 months"}
+                            ? say("botFinance.month")
+                            : say("botFinance.quarter")}
                     </p>
                     <p className="text-sm text-neutral-400">
                       {formatBillingMoney(price.amountMinor, price.currency)}
@@ -101,8 +118,8 @@ function Monetization({
                       >
                         {mode} ·{" "}
                         {price.stripeSynced?.includes(mode)
-                          ? "Synced"
-                          : "Not synced"}
+                          ? say("botFinance.synced")
+                          : say("botFinance.notSynced")}
                       </span>
                     ))}
                   </div>
@@ -110,7 +127,7 @@ function Monetization({
               ))}
             {!plus?.prices.some((price) => price.isPublic) && (
               <p className="text-sm text-neutral-400">
-                Preparing the plan catalog. Refresh to check again.
+                {say("botFinance.plansPreparing")}
               </p>
             )}
           </div>
@@ -130,10 +147,11 @@ function CouponSection({
   plans: BotBillingPlanView[];
   coupons: BotBillingCouponView[];
 }) {
+  const { say } = useBotFinanceText();
   return (
     <Card>
-      <h2 className="font-semibold">Coupons</h2>
-      <CouponList coupons={coupons} empty="No coupons yet." />
+      <h2 className="font-semibold">{say("botFinance.coupons")}</h2>
+      <CouponList coupons={coupons} empty={say("botFinance.noCoupons")} />
       <CreateCoupon botId={botId} plans={plans} />
     </Card>
   );
@@ -145,19 +163,20 @@ function CouponList({
   coupons: BotBillingCouponView[];
   empty: string;
 }) {
+  const { say } = useBotFinanceText();
   return coupons.length ? (
     <div className="mt-3 space-y-1 text-sm">
       {coupons.map((coupon) => (
         <p key={coupon.id}>
           {coupon.code} ·{" "}
           {coupon.percentOff
-            ? `${coupon.percentOff}% off`
+            ? say("botFinance.percentOff", { percent: coupon.percentOff })
             : formatBillingMoney(
                 coupon.amountOffMinor ?? 0,
                 coupon.currency,
               )}{" "}
-          · {coupon.redemptionCount} used ·{" "}
-          {coupon.isActive ? "active" : "inactive"}
+          · {say("botFinance.used", { count: coupon.redemptionCount })} ·{" "}
+          {say(coupon.isActive ? "botFinance.couponOn" : "botFinance.couponOff")}
         </p>
       ))}
     </div>
@@ -174,6 +193,7 @@ function CreateCoupon({
   plans: BotBillingPlanView[];
   fixedPlanId?: string;
 }) {
+  const { say } = useBotFinanceText();
   const qc = useQueryClient();
   const [code, setCode] = useState("");
   const [percent, setPercent] = useState("");
@@ -191,25 +211,25 @@ function CreateCoupon({
   return (
     <div className="mt-3 grid gap-2 md:grid-cols-4">
       <Input
-        aria-label="Coupon code"
-        placeholder="Code"
+        aria-label={say("botFinance.couponCode")}
+        placeholder={say("botFinance.code")}
         value={code}
         onChange={(e) => setCode(e.target.value.toUpperCase())}
       />
       <Input
-        aria-label="Coupon percent"
-        placeholder="Percent off"
+        aria-label={say("botFinance.couponPercent")}
+        placeholder={say("botFinance.percent")}
         inputMode="numeric"
         value={percent}
         onChange={(e) => setPercent(e.target.value)}
       />
       {fixedPlanId ? (
         <span className="self-center text-xs text-neutral-500">
-          Applied to this plan
+          {say("botFinance.appliedPlan")}
         </span>
       ) : (
         <Select value={planId} onChange={(e) => setPlanId(e.target.value)}>
-          <option value="">All plans</option>
+          <option value="">{say("botFinance.allPlans")}</option>
           {plans.map((plan) => (
             <option key={plan.id} value={plan.id}>
               {plan.name}
@@ -221,7 +241,7 @@ function CreateCoupon({
         disabled={!code || !percent || create.isPending}
         onClick={() => create.mutate()}
       >
-        Create coupon
+        {say("botFinance.createCoupon")}
       </Button>
     </div>
   );
