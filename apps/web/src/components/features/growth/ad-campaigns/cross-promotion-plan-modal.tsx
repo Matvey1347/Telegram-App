@@ -39,7 +39,7 @@ import { hasInlineButtons, postFingerprint, promotionScheduleChanged } from "./c
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type { StepProblem } from "@/components/ui/v2/step-window";
-import { canSaveCrossPromotionDraft } from "./cross-promotion-plan-actions";
+import { canSaveCrossPromotionDraft, isLegacyCrossPromotionDraft } from "./cross-promotion-plan-actions";
 import { importCrossPromotionPost } from "./cross-promotion-bot-flow-status";
 import type { PromotionKind } from "./cross-promotion-create-steps";
 import { promotionForm } from "./mutual-promotion/v2/promotion-form";
@@ -160,7 +160,9 @@ export function CrossPromotionPlanModal({
     draftValue,
     drafts,
   } = state;
-  const wizard = v2 && (!initial || mode === "edit" || canSaveCrossPromotionDraft(initial, mode));
+  const canSaveDraft = canSaveCrossPromotionDraft(initial, mode);
+  const legacyDraft = isLegacyCrossPromotionDraft(initial, canSaveDraft);
+  const wizard = v2 && !legacyDraft && (!initial || mode === "edit" || canSaveDraft);
   const wizardForm = promotionForm(state, kind);
   const [botFlowTarget, setBotFlowTarget] = useState("post");
   const [showValidationErrors, setShowValidationErrors] = useState(false);

@@ -244,6 +244,15 @@ it("keeps cached networks available without applying a stale default after a ref
   expect(screen.getByRole("checkbox", { name: "Channel b" })).toBeChecked();
 });
 
+it("opens an editable legacy draft with an empty post and keeps its partner", async () => {
+  const draft = { ...last, status: "DRAFT", placementPostIds: [], publisherResults: [], targetResults: [], publicationPost: {} } as unknown as CrossPromotionPlan;
+  open("DIRECT_MUTUAL", draft);
+  const partner = await screen.findByLabelText("Telegram username");
+  await waitFor(() => expect(partner).toHaveValue("@partner_one"));
+  expect(screen.getByRole("button", { name: "Write manually" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Review" })).not.toBeInTheDocument();
+});
+
 it("opens a saved server draft while the network options refresh", async () => {
   const publicationPost = {
     ...last.publicationPost,
