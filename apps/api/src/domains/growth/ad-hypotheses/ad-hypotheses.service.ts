@@ -125,7 +125,7 @@ export class AdHypothesesService {
 
   async getById(userId: string, hypothesisId: string, displayCurrency?: string) {
     const workspaceId = await this.workspace(userId);
-    const [hypothesis] = await countHypothesisCampaigns(this.prisma, workspaceId, [
+    const [hypothesis] = await countHypothesisCampaigns(this.prisma, this.systemHypothesesService.membership, workspaceId, [
       await this.findHypothesis(workspaceId, hypothesisId),
     ]);
     const valuation = await this.systemHypothesesService.valueCampaigns(

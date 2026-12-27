@@ -44,6 +44,7 @@ describe("v2 purchases", () => {
       onEdit={vi.fn()} onDelete={vi.fn()} onOpenCampaigns={vi.fn()} onOpenHistory={vi.fn()} onToggleExclude={vi.fn()} />);
     expect(screen.getByText(/20%/)).toBeVisible();
     expect(screen.getByText(/incomplete/i)).toBeVisible();
+    expect(screen.getByText(/2 of 10 recorded/i)).toBeVisible();
   });
 
   it("leaves unsubscribe percentage unavailable when no cohort is recorded", () => {
