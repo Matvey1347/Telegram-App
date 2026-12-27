@@ -14,15 +14,15 @@ describe("Money v2 account and category forms", () => {
   ] as const)("shows %s labels and submits both forms", async (locale, labels, editAccount, addInvestment, createCategory, type, expense, income, editCategory) => {
     const submit = vi.fn();
     const wrap = (child: React.ReactNode) => <I18nProvider initialLocale={locale}><QueryClientProvider client={new QueryClient()}>{child}</QueryClientProvider></I18nProvider>;
-    const { rerender } = render(wrap(<AccountModal v2 open currencies={["USD"]} onClose={vi.fn()} onSubmit={submit} />));
+    const { rerender } = render(wrap(<AccountModal open currencies={["USD"]} onClose={vi.fn()} onSubmit={submit} />));
     for (const label of labels) expect(screen.getByText(label)).toBeInTheDocument();
     fireEvent.change(document.querySelector('input[name="name"]')!, { target: { value: "Wallet" } });
     fireEvent.click(screen.getByRole("button", { name: labels[6] }));
     await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ name: "Wallet", currency: "USD" }), expect.anything()));
-    rerender(wrap(<AccountModal v2 open initial={account} currencies={["USD"]} onClose={vi.fn()} onSubmit={submit} />));
+    rerender(wrap(<AccountModal open initial={account} currencies={["USD"]} onClose={vi.fn()} onSubmit={submit} />));
     expect(screen.getByText(editAccount)).toBeInTheDocument();
     expect(screen.getByText(addInvestment)).toBeInTheDocument();
-    rerender(wrap(<CategoryModal v2 open initialType="expense" onClose={vi.fn()} onSubmit={submit} />));
+    rerender(wrap(<CategoryModal open initialType="expense" onClose={vi.fn()} onSubmit={submit} />));
     for (const label of [createCategory, labels[1], type, expense, labels[5], labels[6]]) expect(screen.getByText(label)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: expense }));
     expect(screen.getByText(income)).toBeInTheDocument();
@@ -30,20 +30,16 @@ describe("Money v2 account and category forms", () => {
     fireEvent.change(document.querySelector('input[name="name"]')!, { target: { value: "Travel" } });
     fireEvent.click(screen.getByRole("button", { name: labels[6] }));
     await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ name: "Travel", type: "expense" }), expect.anything()));
-    rerender(wrap(<CategoryModal v2 open initial={category} initialType="expense" onClose={vi.fn()} onSubmit={submit} />));
+    rerender(wrap(<CategoryModal open initial={category} initialType="expense" onClose={vi.fn()} onSubmit={submit} />));
     expect(screen.getByText(editCategory)).toBeInTheDocument();
   });
 
-  it("translates empty currency search in v2 and keeps classic labels in Russian", () => {
-    const wrap = (v2: boolean) => <I18nProvider initialLocale="ru"><QueryClientProvider client={new QueryClient()}>
-      <AccountModal v2={v2} open currencies={["USD", "EUR", "GBP", "PLN", "CHF", "JPY"]} onClose={vi.fn()} onSubmit={vi.fn()} />
-    </QueryClientProvider></I18nProvider>;
-    const { rerender } = render(wrap(true));
+  it("translates empty currency search", () => {
+    render(<I18nProvider initialLocale="ru"><QueryClientProvider client={new QueryClient()}>
+      <AccountModal open currencies={["USD", "EUR", "GBP", "PLN", "CHF", "JPY"]} onClose={vi.fn()} onSubmit={vi.fn()} />
+    </QueryClientProvider></I18nProvider>);
     fireEvent.click(screen.getByRole("button", { name: /USD/ }));
     fireEvent.change(screen.getByPlaceholderText("Поиск…"), { target: { value: "zzzzzz" } });
     expect(screen.getByText("Ничего не найдено")).toBeInTheDocument();
-    rerender(wrap(false));
-    expect(screen.getByText("Create account")).toBeInTheDocument();
-    expect(screen.getByText("Name")).toBeInTheDocument();
   });
 });

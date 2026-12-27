@@ -2,6 +2,8 @@
 
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Money } from "./v2/money";
+import { categoryName } from "./v2/names";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCreateRequest } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
@@ -24,6 +26,7 @@ import {
   transactionCategoriesApi,
   transactionsApi,
   transfersApi,
+  type TransactionCategory,
   type TransactionType,
 } from "@/lib/api";
 import {
@@ -69,10 +72,12 @@ import {
   useFinanceTransactionFilters,
   useResponsiveFinanceListPages,
 } from "./use-finance-transaction-filters";
+import { useUiText } from "@/i18n/ui-text";
 
 type PageState = FinancePageState;
 
 function useFinanceOverview(v2: boolean) {
+  const tx = useUiText();
   const qc = useQueryClient();
   const { workspace } = useAuth();
   const displayCurrency = useFinanceDisplay().currency ?? workspace?.primaryCurrency;
@@ -221,8 +226,8 @@ function useFinanceOverview(v2: boolean) {
     },
   });
   const accountGroups = useMemo(
-    () => groupAccountsByOwner(accounts.data?.items ?? []),
-    [accounts.data?.items],
+    () => groupAccountsByOwner(accounts.data?.items ?? [], tx("Unassigned")),
+    [accounts.data?.items, tx],
   );
 
   return {
@@ -241,6 +246,7 @@ export type SaleWindowProps = { saleId: string; onClose: () => void; fallback: R
 export type InternalFinanceOverviewProps = { saleWindow?: ComponentType<SaleWindowProps> };
 
 export function InternalFinanceOverview({ saleWindow }: InternalFinanceOverviewProps) {
+  const tx = useUiText();
   const v2 = useIsV2();
   const model = useFinanceOverview(v2);
   const { editor, timezone, saving, categoryType, settings, allAccounts, accounts, categories, transactionMembers,
@@ -268,7 +274,7 @@ export function InternalFinanceOverview({ saleWindow }: InternalFinanceOverviewP
         entityName={
           deleting?.item && "name" in deleting.item
             ? String(deleting.item.name)
-            : deleting?.kind || ""
+            : tx(deleting?.kind ?? "")
         }
         onClose={() => setDeleting(null)}
         onConfirm={() => (deleting ? remove.mutateAsync(deleting) : undefined)}
@@ -278,6 +284,9 @@ export function InternalFinanceOverview({ saleWindow }: InternalFinanceOverviewP
 }
 
 function ClassicOverview({ model }: { model: FinanceOverview }) {
+  const tx = useUiText();
+  const i18n = useOptionalI18n();
+  const categoryLabel = (category: TransactionCategory) => i18n ? categoryName(category, i18n.t) : category.name;
   const {
     accounts, accountScope, setAccountScope, accountPage, setAccountPage, accountGroups, archiveAccount, restoreAccount,
     transactions, transactionPage, setTransactionPage, transactionFilters, setAccountFilterFocused, allAccounts,
@@ -287,8 +296,8 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
   return (
     <>
       <PageHeader
-        title="Finance"
-        subtitle="Manage accounts, transactions, categories and transfers in one place"
+        title={tx("Finance")}
+        subtitle={tx("Manage accounts, transactions, categories and transfers in one place")}
       />
       <Card className="mb-5">
         <div className="max-w-md">
@@ -306,11 +315,11 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
       <div className="space-y-6">
         <Section
           id="accounts"
-          title="Accounts"
+          title={tx("Accounts")}
           hint={
             accountScope === "archived"
-              ? "Archived accounts keep their full financial history"
-              : "Account balances and their equivalents"
+              ? tx("Archived accounts keep their full financial history")
+              : tx("Account balances and their equivalents")
           }
           create={
             accountScope === "archived"
@@ -336,14 +345,14 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
             <div
               className="mb-3 flex w-full overflow-x-auto rounded-lg border border-neutral-800 bg-neutral-950 p-1 sm:w-fit"
               role="tablist"
-              aria-label="Account scope"
+              aria-label={tx("Account scope")}
             >
               {(
                 [
-                  ["mine", "My accounts"],
-                  ["system", "System"],
-                  ["all", "All accounts"],
-                  ["archived", "Archived"],
+                  ["mine", tx("My accounts")],
+                  ["system", tx("System")],
+                  ["all", tx("All accounts")],
+                  ["archived", tx("Archived")],
                 ] as Array<[AccountScope, string]>
               ).map(([scope, label]) => (
                 <button
@@ -396,7 +405,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                               else archiveAccount.mutate(account.id);
                             }}
                             destructiveActionLabel={
-                              archived ? "Restore" : "Archive"
+                              archived ? tx("Restore") : tx("Archive")
                             }
                             destructiveActionIcon={
                               archived ? ArchiveRestore : Archive
@@ -411,7 +420,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                           }} />
                         </div>
                         <div className="mt-1 text-xs text-neutral-500">
-                          {account.transactionStats?.count ?? 0} transactions
+                          {tx("{count} transactions", { count: account.transactionStats?.count ?? 0 })}
                         </div>
                       </Card>
                     );
@@ -421,13 +430,13 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
             ))}
           </div>
           {!accounts.data?.items.length && (
-            <EmptyState text="No accounts yet" />
+            <EmptyState text={tx("No accounts yet")} />
           )}
         </Section>
         <Section
           id="transactions"
-          title="Transactions"
-          hint="Filter and sort by cash movement date. Linked ad sales show advertising revenue dates separately."
+          title={tx("Transactions")}
+          hint={tx("Filter and sort by cash movement date. Linked ad sales show advertising revenue dates separately.")}
           create={() => setEditor({ kind: "transaction" })}
           query={transactions}
           skeleton={
@@ -461,13 +470,13 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
             ))}
           </div>
           {!transactions.data?.items.length && (
-            <EmptyState text="No transactions" />
+            <EmptyState text={tx("No transactions")} />
           )}
         </Section>
         <Section
           id="categories"
-          title="Categories"
-          hint="Create and edit here"
+          title={tx("Categories")}
+          hint={tx("Create and edit here")}
           create={() => setEditor({ kind: "category" })}
           query={currentCategories}
           skeleton={<CategoryCardsSkeleton count={categoryPage.pageSize} />}
@@ -483,7 +492,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                   }}
                   className={`rounded-full px-3 py-1.5 text-sm font-medium ${categoryType === type ? "bg-neutral-800 text-white" : "text-neutral-500"}`}
                 >
-                  {type === "expense" ? "Expenses" : "Income"}
+                  {type === "expense" ? tx("Expenses") : tx("Income")}
                 </button>
               ))}
             </div>
@@ -507,13 +516,13 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                 className="flex items-center justify-between rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2.5"
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <IconAvatar icon={c.iconPresentation} label={c.name} />
+                  <IconAvatar icon={c.iconPresentation} label={categoryLabel(c)} />
                   <span className="truncate text-sm font-medium text-white">
-                    {c.name}
+                    {categoryLabel(c)}
                   </span>
                 </div>
                 <FinanceActionMenu
-                  label={c.name}
+                  label={categoryLabel(c)}
                   onEdit={() => setEditor({ kind: "category", item: c })}
                   onDelete={
                     c.isSystem
@@ -527,8 +536,8 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
         </Section>
         <Section
           id="transfers"
-          title="Transfers"
-          hint="Browse all transfers page by page"
+          title={tx("Transfers")}
+          hint={tx("Browse all transfers page by page")}
           create={() => setEditor({ kind: "transfer" })}
           query={transfers}
           skeleton={
@@ -586,6 +595,7 @@ function Section({
   footer?: ReactNode;
   children: ReactNode;
 }) {
+  const tx = useUiText();
   const loading = query.isLoading || query.isPlaceholderData;
   return (
     <section id={id} aria-busy={loading} className="scroll-mt-6">
@@ -602,14 +612,14 @@ function Section({
               onClick={create}
               className="shrink-0 px-3 sm:px-4"
             >
-              <Plus size={16} /> <span className="hidden sm:inline">Create</span>
+              <Plus size={16} /> <span className="hidden sm:inline">{tx("Create")}</span>
             </Button>
           ) : null}
         </div>
       </div>
       {toolbar}
       {query.error ? (
-        <ErrorState text={`Failed to load ${title.toLowerCase()}`} />
+        <ErrorState text={tx("Failed to load {value}", { value: title.toLowerCase() })} />
       ) : loading ? (
         skeleton
       ) : (

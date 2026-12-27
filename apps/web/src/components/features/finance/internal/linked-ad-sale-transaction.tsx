@@ -13,6 +13,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { formatDate } from "@/lib/date-format";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 type LinkedPayment = NonNullable<Transaction["adSalePayment"]>;
 
@@ -86,6 +87,7 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
   onSubmit: (values: { description: string; expectedUpdatedAt: string }) => void;
   saving?: boolean;
 }) {
+  const tx = useUiText();
   const payment = transaction.adSalePayment;
   const editable = linkedAdSaleEditable(payment);
   const [description, setDescription] = useState(transaction.description ?? "");
@@ -95,13 +97,13 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
     <Modal
       open
       onClose={onClose}
-      title={editable ? "Edit transaction" : "Transaction details"}
+      title={editable ? tx("Edit transaction") : tx("Transaction details")}
       size="sm"
       loading={saving}
       footer={
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
-          {editable && <Button type="submit" form={formId} loading={saving}>Save</Button>}
+          <Button type="button" variant="secondary" onClick={onClose}>{tx("Close")}</Button>
+          {editable && <Button type="submit" form={formId} loading={saving}>{tx("Save")}</Button>}
         </div>
       }
     >
@@ -110,34 +112,34 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
         if (editable && !saving) onSubmit({ description, expectedUpdatedAt: payment.updatedAt });
       }}>
         <div className="space-y-1 rounded-xl border border-neutral-800 bg-neutral-950 p-3">
-          <p className="text-xs text-neutral-400">Linked advertising deal</p>
+          <p className="text-xs text-neutral-400">{tx("Linked advertising deal")}</p>
           <Link href={linkedAdSaleHref(payment)} className="block break-words font-medium text-sky-300 hover:underline">
             {payment.saleTitle}
           </Link>
           <p className="text-sm text-neutral-300">
-            {payment.kind === "reversal" ? "Payment reversal" : payment.status === "VOIDED" ? "Voided payment" : "Active payment"}
+            {payment.kind === "reversal" ? tx("Payment reversal") : payment.status === "VOIDED" ? tx("Voided payment") : tx("Active payment")}
           </p>
           <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
-            <dt className="text-neutral-400">Amount</dt>
+            <dt className="text-neutral-400">{tx("Amount")}</dt>
             <dd className="text-right tabular-nums">
               <DisplayMoneyAmount compact={false} money={transaction.displayAmount ?? { amount: String(transaction.amount), currency: transaction.currency }} />
             </dd>
-            <dt className="text-neutral-400">Account</dt>
+            <dt className="text-neutral-400">{tx("Account")}</dt>
             <dd className="break-words text-right">{transaction.account?.name ?? "—"}</dd>
-            <dt className="text-neutral-400">Payment date</dt>
+            <dt className="text-neutral-400">{tx("Payment date")}</dt>
             <dd className="text-right">{formatDate(payment.paidAt, undefined, timezone)}</dd>
             {paymentNeedsReview(payment, transaction.date) && <>
-              <dt className="text-amber-300">Ledger date · Requires review</dt>
+              <dt className="text-amber-300">{tx("Ledger date · Requires review")}</dt>
               <dd className="text-right text-amber-300">{formatDate(transaction.date, undefined, timezone)}</dd>
             </>}
             {payment.kind === "reversal" && <>
-              <dt className="text-neutral-400">Reversal date</dt>
+              <dt className="text-neutral-400">{tx("Reversal date")}</dt>
               <dd className="text-right">{formatDate(transaction.date, undefined, timezone)}</dd>
             </>}
           </dl>
         </div>
-        <section aria-label="Advertising revenue dates" className="space-y-2">
-          <h3 className="text-sm font-medium">Advertising revenue dates</h3>
+        <section aria-label={tx("Advertising revenue dates")} className="space-y-2">
+          <h3 className="text-sm font-medium">{tx("Advertising revenue dates")}</h3>
           {payment.allocations.length ? (
             <ul className="divide-y divide-neutral-800 rounded-xl border border-neutral-800">
               {payment.allocations.map((allocation) => (
@@ -146,7 +148,7 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
                     <p className="break-words font-medium">{allocation.channelTitle}</p>
                     <p className="text-xs text-neutral-400">
                       {formatDate(allocation.date, undefined, timezone)} · {
-                        !editable || !allocation.recognized ? "Not recognized" : allocation.confirmed ? "Published" : "Scheduled"
+                        !editable || !allocation.recognized ? tx("Not recognized") : allocation.confirmed ? tx("Published") : tx("Scheduled")
                       }
                     </p>
                   </div>
@@ -157,22 +159,22 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
               ))}
             </ul>
           ) : payment.externalCashDateRecognition && editable ? (
-            <p className="text-sm text-neutral-400">External advertising: recognized on the actual payment date, without channel allocations.</p>
-          ) : <p className="text-sm text-neutral-400">No allocated placements.</p>}
+            <p className="text-sm text-neutral-400">{tx("External advertising: recognized on the actual payment date, without channel allocations.")}</p>
+          ) : <p className="text-sm text-neutral-400">{tx("No allocated placements.")}</p>}
           {payment.unallocatedAmount > 0 && (
-            <p className="text-xs text-amber-300">Unrecognized cash: {" "}
+            <p className="text-xs text-amber-300">{tx("Unrecognized cash:")}{" "}
               <DisplayMoneyAmount compact={false} money={payment.displayUnallocatedAmount ?? { amount: String(payment.unallocatedAmount), currency: transaction.currency }} />
-              . Includes unallocated or excluded amounts; not recognized as advertising revenue.
+              {". "}{tx("Includes unallocated or excluded amounts; not recognized as advertising revenue.")}
             </p>
           )}
         </section>
-        <FormField label="Description">
-          <Input value={description} onChange={(event) => setDescription(event.target.value)} readOnly={!editable} aria-label="Description" />
+        <FormField label={tx("Description")}>
+          <Input value={description} onChange={(event) => setDescription(event.target.value)} readOnly={!editable} aria-label={tx("Description")} />
         </FormField>
         <p className="text-xs text-neutral-400">
           {editable
-            ? "Edit the description here. Change the amount, account, payment date, allocations, or remove this payment through the linked deal."
-            : "This transaction is read-only. Its payment history is available in the linked deal."}
+            ? tx("Edit the description here. Change the amount, account, payment date, allocations, or remove this payment through the linked deal.")
+            : tx("This transaction is read-only. Its payment history is available in the linked deal.")}
         </p>
       </form>
     </Modal>
