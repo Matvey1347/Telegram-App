@@ -8,8 +8,8 @@ import { useCampaignText } from "./use-campaign-text";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { inviteLinkCreatorFallback } from "@/lib/features/telegram/telegram-invite-link-creator";
 import { TelegramInviteLinkCreatorAvatar as SharedInviteLinkCreatorAvatar } from "@/components/features/telegram/telegram/telegram-invite-link-creator-avatar";
-import type { AdCampaign, AdCampaignInviteLinkRefreshProgress, Promo, TelegramChannel, TelegramInviteLink } from "@/lib/api";
-import { Table } from "@/components/ui/primitives";
+import type { AdCampaign, Promo, TelegramChannel, TelegramInviteLink } from "@/lib/api";
+import { CampaignChannelAvatar, CampaignListTable, campaignTableRowClass, isInteractiveClickTarget } from "./campaign-list-presentation";
 import { AdCampaignRowActions } from "./ad-campaign-row-actions";
 import { campaignRowNumbers } from "./campaign-row-numbers";
 import { KpiTooltip, PerformanceCell } from "./campaign-performance-cell";
@@ -53,13 +53,6 @@ function InviteLinkCreatorAvatar({
 }
 // Row clicks open the campaign editor, but never when the click lands on a
 // control inside the row (links, buttons, menus, checkboxes).
-const INTERACTIVE_SELECTOR =
-  "a,button,input,select,textarea,label,[role='button'],[role='menu'],[role='menuitem']";
-
-function isInteractiveClickTarget(target: EventTarget | null) {
-  return target instanceof Element && Boolean(target.closest(INTERACTIVE_SELECTOR));
-}
-
 function hypothesisStatusClass(status?: string) {
   if (status === "winner") return "border-emerald-700 text-emerald-200";
   if (status === "loser") return "border-rose-700 text-rose-200";
@@ -378,9 +371,6 @@ export function AdCampaignsTable({
   onDelete,
   onToggleExclude,
   onOpenPromo,
-  onRefreshInviteLinks,
-  refreshingInviteLinkCampaignId,
-  inviteLinkRefreshProgress,
   showActions = true,
   showHypotheses = true,
 }: {
@@ -394,14 +384,6 @@ export function AdCampaignsTable({
     excludeFromAnalytics: boolean,
   ) => void;
   onOpenPromo?: (promo: Promo) => void;
-  onRefreshInviteLinks?: (campaign: AdCampaign) => void;
-  refreshingInviteLinkCampaignId?: string | null;
-  inviteLinkRefreshProgress?: {
-    campaignId: string;
-    current: number;
-    total: number;
-    item: AdCampaignInviteLinkRefreshProgress;
-  } | null;
   showActions?: boolean;
   showHypotheses?: boolean;
 }) {
@@ -443,8 +425,7 @@ export function AdCampaignsTable({
 
   return (
     <>
-      <Table
-        className="mb-5 rounded-lg border border-neutral-800"
+      <CampaignListTable
         tableClassName="w-full min-w-[1120px] table-fixed text-left text-sm"
       >
           <colgroup>
@@ -470,31 +451,22 @@ export function AdCampaignsTable({
               <tr
                 key={row.campaign.id}
                 id={`campaign-${row.campaign.id}`}
-                onClick={
-                  showActions && onEdit
-                    ? (event) => {
-                        if (isInteractiveClickTarget(event.target)) return;
-                        onEdit(row.campaign);
-                      }
-                    : undefined
-                }
-                className={`align-top text-slate-200 transition-colors hover:bg-neutral-900 ${showActions && onEdit ? "cursor-pointer" : ""} ${index % 2 ? "bg-neutral-950" : "bg-black"}`}
+                onClick={(event) => {
+                  if (!isInteractiveClickTarget(event.target)) setHistoryCampaign(row.campaign);
+                }}
+                className={`${campaignTableRowClass(index)} cursor-pointer`}
               >
                 <td className="px-4 py-4">
                   <div className="min-w-0 space-y-3">
-                    <div className="truncate font-semibold text-white">
-                      {showActions && onEdit ? (
-                        // The row click is a mouse shortcut; this is its keyboard path.
-                        <button
-                          type="button"
-                          onClick={() => onEdit(row.campaign)}
-                          className="max-w-full truncate rounded text-left font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
-                        >
-                          {displayCampaignTitleWithDate(row.campaign)}
-                        </button>
-                      ) : (
-                        displayCampaignTitleWithDate(row.campaign)
-                      )}
+                    <div className="flex items-center gap-2 font-semibold text-white">
+                      <CampaignChannelAvatar campaign={row.campaign} size="sm" />
+                      <button
+                        type="button"
+                        onClick={() => setHistoryCampaign(row.campaign)}
+                        className="min-w-0 truncate rounded text-left font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                      >
+                        {displayCampaignTitleWithDate(row.campaign)}
+                      </button>
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                       <SourceChip
@@ -569,35 +541,11 @@ export function AdCampaignsTable({
                 {showActions ? (
                   <td className="px-4 py-4">
                     <div className="flex flex-col items-end gap-1">
-                      {inviteLinkRefreshProgress?.campaignId ===
-                      row.campaign.id ? (
-                        <span
-                          aria-live="polite"
-                          className={`max-w-32 text-right text-[11px] ${inviteLinkRefreshProgress.item.status === "failed" ? "text-amber-300" : "text-sky-300"}`}
-                        >
-                          {inviteLinkRefreshProgress.current}/
-                          {inviteLinkRefreshProgress.total}: {" "}
-                          {inviteLinkRefreshProgress.item.status === "failed"
-                            ? "failed"
-                            : "updated"}
-                        </span>
-                      ) : null}
                       <AdCampaignRowActions
                         campaign={row.campaign}
                         onEdit={onEdit}
                         onDelete={onDelete}
                         onToggleExclude={onToggleExclude}
-                        onOpenHistory={() => setHistoryCampaign(row.campaign)}
-                        onRefreshInviteLinks={onRefreshInviteLinks}
-                        refreshingInviteLinks={
-                          refreshingInviteLinkCampaignId === row.campaign.id
-                        }
-                        refreshInviteLinksProgress={
-                          inviteLinkRefreshProgress?.campaignId ===
-                          row.campaign.id
-                            ? inviteLinkRefreshProgress
-                            : null
-                        }
                       />
                     </div>
                   </td>
@@ -605,7 +553,7 @@ export function AdCampaignsTable({
               </tr>
             ))}
           </tbody>
-      </Table>
+      </CampaignListTable>
       {kpiTooltip ? (
         <KpiTooltip
           channel={kpiTooltip.channel}

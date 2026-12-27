@@ -99,31 +99,6 @@ describe("AdCampaignsTable admission view analytics", () => {
     expect(screen.queryByText(/total on links/)).not.toBeInTheDocument();
   });
 
-  it("shows the latest streamed invite-link refresh progress beside the campaign action", () => {
-    renderWithProviders(
-      <AdCampaignsTable
-        campaigns={[campaign()]}
-        moneySettings={{ currencyDisplayMode: "code" }}
-        rates={[]}
-        showHypotheses={false}
-        refreshingInviteLinkCampaignId="campaign-1"
-        inviteLinkRefreshProgress={{
-          campaignId: "campaign-1",
-          current: 2,
-          total: 3,
-          item: {
-            telegramChannelId: "channel-1",
-            url: "https://t.me/+one",
-            status: "refreshed",
-            message: "Invite link refreshed",
-          },
-        }}
-      />,
-    );
-
-    expect(screen.getByText("2/3: updated")).toBeInTheDocument();
-  });
-
 
   it("compares CPA with KPI in the channel currency and renders only that currency", () => {
     renderTable([
@@ -183,7 +158,7 @@ describe("AdCampaignsTable admission view analytics", () => {
     expect(screen.queryByText("Pending 0")).not.toBeInTheDocument();
   });
 
-  it("opens trend from a metric chip and from the row actions menu", async () => {
+  it("opens trend from a metric chip with no redundant menu", async () => {
     const user = userEvent.setup();
     const row = campaign({
       inviteLinks: [
@@ -230,11 +205,7 @@ describe("AdCampaignsTable admission view analytics", () => {
     firstRender.unmount();
 
     renderTable([row], true);
-    await user.click(
-      screen.getByRole("button", { name: "Actions for Campaign" }),
-    );
-    await user.click(screen.getByRole("menuitem", { name: "Open trend" }));
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Actions for Campaign" })).not.toBeInTheDocument();
   });
 
   it("renders exact batch uplift, estimated active and activation", async () => {
@@ -391,45 +362,23 @@ describe("AdCampaignsTable admission view analytics", () => {
   });
 });
 
-describe("AdCampaignsTable row editing", () => {
-  it("opens the campaign editor when the campaign row is clicked", async () => {
+describe("AdCampaignsTable campaign analytics", () => {
+  it.each(["row", "keyboard"] as const)("opens analytics from %s without editing", async (input) => {
     const onEdit = vi.fn();
-    const target = campaign({ id: "campaign-edit", title: "Spring launch" });
+    const target = campaign({ title: "Spring launch" });
     renderWithProviders(
-      <AdCampaignsTable
-        campaigns={[target]}
-        moneySettings={{ currencyDisplayMode: "code" }}
-        rates={[]}
-        showActions
-        showHypotheses={false}
-        onEdit={onEdit}
-      />,
+      <AdCampaignsTable campaigns={[target]} moneySettings={{}} rates={[]}
+        showHypotheses={false} onEdit={onEdit} />,
     );
 
-    await userEvent.click(screen.getByText(/Spring launch/));
+    if (input === "row") {
+      await userEvent.click(screen.getByRole("row", { name: /Spring launch/ }));
+    } else {
+      screen.getByRole("button", { name: "Spring launch" }).focus();
+      await userEvent.keyboard("{Enter}");
+    }
 
-    expect(onEdit).toHaveBeenCalledTimes(1);
-    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "campaign-edit" }));
-  });
-});
-
-describe("AdCampaignsTable keyboard access", () => {
-  it("opens the editor from a focusable campaign title", async () => {
-    const onEdit = vi.fn();
-    renderWithProviders(
-      <AdCampaignsTable
-        campaigns={[campaign({ title: "Spring push" })]}
-        moneySettings={{ currencyDisplayMode: "code" }}
-        rates={[]}
-        showActions
-        showHypotheses={false}
-        onEdit={onEdit}
-      />,
-    );
-
-    screen.getByRole("button", { name: /^Spring push/ }).focus();
-    await userEvent.keyboard("{Enter}");
-
-    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("dialog", { name: "Spring launch" })).toBeInTheDocument();
+    expect(onEdit).not.toHaveBeenCalled();
   });
 });

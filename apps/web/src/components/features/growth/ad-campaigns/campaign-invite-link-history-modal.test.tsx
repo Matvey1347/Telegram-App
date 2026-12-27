@@ -2,11 +2,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { AdCampaign } from "@/lib/api";
-import { renderWithI18n as render } from "@/test/render-with-i18n";
+import { render } from "@testing-library/react";
+import { I18nProvider } from "@/providers/i18n-provider";
+import english from "@/i18n/locales/en/ad-sales/common";
+import russian from "@/i18n/locales/ru/ad-sales/common";
 import { CampaignInviteLinkHistoryModal } from "./campaign-invite-link-history-modal";
 
 describe("CampaignInviteLinkHistoryModal", () => {
-  it("includes pending requests in the current and peak invite-link counts", () => {
+  it.each([
+    { locale: "en", catalog: english, heading: "Invite links breakdown", counts: /current 4\s*\/\s*peak 7/i },
+    { locale: "ru", catalog: russian, heading: "Данные по пригласительным ссылкам", counts: /сейчас 4\s*\/\s*пик 7/i },
+  ] as const)("shows localized invite-link history including pending requests in $locale", ({ locale, catalog, heading, counts }) => {
     const summary = {
       currentJoinedCount: 0,
       currentRequestedCount: 4,
@@ -44,12 +50,14 @@ describe("CampaignInviteLinkHistoryModal", () => {
     });
 
     render(
-      <QueryClientProvider client={queryClient}>
-        <CampaignInviteLinkHistoryModal campaign={campaign} onClose={() => {}} />
-      </QueryClientProvider>,
+      <I18nProvider initialLocale={locale} preloadedCatalogs={{ "ad-sales/common": catalog }}>
+        <QueryClientProvider client={queryClient}>
+          <CampaignInviteLinkHistoryModal campaign={campaign} onClose={() => {}} />
+        </QueryClientProvider>
+      </I18nProvider>,
     );
 
-    expect(screen.getByText(/current 4\s*\/\s*peak 7/i)).toBeInTheDocument();
-    expect(screen.queryByText(/current 0\s*\/\s*peak 0/i)).toBeNull();
+    expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
+    expect(screen.getByText(counts)).toBeInTheDocument();
   });
 });

@@ -39,7 +39,7 @@ export function TestI18nProvider({ children }: PropsWithChildren) {
 
 export function renderWithI18n(
   ui: ReactElement,
-  options?: Omit<RenderOptions, "wrapper">,
+  options?: RenderOptions,
 ) {
   return render(ui, { wrapper: TestI18nProvider, ...options });
 }

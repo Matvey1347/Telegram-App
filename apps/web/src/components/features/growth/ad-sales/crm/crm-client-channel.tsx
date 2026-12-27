@@ -25,7 +25,7 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
     change.mutate(
       () => telegramAdSalesApi.createAdvertiserChannel(advertiserId, {
         url: url.trim(),
-        ...(unknown ? { title: title.trim() } : {}),
+        ...(title.trim() ? { title: title.trim() } : {}),
       }),
       {
         onSuccess: () => { setUrl(""); setTitle(""); setUnknown(false); },
@@ -42,10 +42,8 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
             setUnknown(false);
             change.reset();
           }} />
-        {unknown ? (
-          <Input value={title} maxLength={160} disabled={change.isPending} aria-label={t("crmClients.channels.name")} placeholder={t("crmClients.channels.name")}
-            className="sm:col-start-1" onChange={(event) => setTitle(event.target.value)} />
-        ) : null}
+        <Input value={title} maxLength={160} disabled={change.isPending} aria-label={t("crmClients.channels.name")} placeholder={t("crmClients.channels.name")}
+          className="sm:col-start-1" onChange={(event) => setTitle(event.target.value)} />
         <Button type="submit" disabled={change.isPending || !url.trim() || (unknown && !title.trim())}>
           {t("crmClients.channels.add")}
         </Button>
