@@ -184,6 +184,7 @@ export function MutualPromotionInviteLinksModal({
             iconFallback: inviteLinkCreatorFallback(link),
             icon: (
               <TelegramInviteLinkCreatorAvatar
+                isSystemBot={link.creatorIsSystemBot}
                 photoUrl={link.creatorPhotoUrl}
                 memberAvatar={link.creatorMember?.avatarPresentation}
                 label={inviteLinkCreatorFallback(link)}

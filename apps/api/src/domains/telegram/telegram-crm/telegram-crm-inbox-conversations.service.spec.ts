@@ -103,6 +103,7 @@ function setup(rows: ReturnType<typeof row>[] = [], own = false) {
     .fn<Promise<ReturnType<typeof row>[]>, [InboxQuery]>()
     .mockResolvedValue(rows);
   const prisma = {
+    telegramAdvertiser: { fields: { lastOutboundAt: outboundField } },
     telegramCrmFolder: {
       findFirst: jest
         .fn()
@@ -164,7 +165,7 @@ describe('TelegramCrmInboxConversationsService', () => {
     expect(compact.items[0].account).toMatchObject({ id: 'account-current', label: 'Sales', photoUrl: null });
   });
 
-  it.each(['VIP', 'VP', 'LEADS'] as const)('keeps a priority status on an unread bot with scheduled messages', async (manualSalesStatus) => {
+  it.each(['VP', 'LEADS'] as const)('keeps a priority status on an unread bot with scheduled messages', async (manualSalesStatus) => {
     const bot = {
       ...row('bot', time, false),
       manualSalesStatus,
@@ -177,6 +178,32 @@ describe('TelegramCrmInboxConversationsService', () => {
     expect(result.items[0]).toMatchObject({ clientStatus: manualSalesStatus, unreadCount: 2, tags: [{ id: 'tag' }] });
     expect(findMany.mock.calls[0][0].where.AND).toContainEqual({
       OR: [{ contact: { manualSalesStatus } }, { contactId: null, manualSalesStatus }],
+    });
+  });
+
+  it('shows retired VIP chats in All whether or not they are linked to a client', async () => {
+    const linked = row('linked');
+    const bot = row('bot', time, false);
+    const retiredVipRows = [
+      { ...linked, contact: { ...linked.contact!, manualSalesStatus: 'VIP' as const } },
+      { ...bot, manualSalesStatus: 'VIP' as const },
+    ];
+    const { service, findMany } = setup(retiredVipRows);
+    const result = await service.list('user', { clientStatus: 'UNCLASSIFIED' });
+    expect(result.items.map((item) => item.clientStatus)).toEqual(['UNCLASSIFIED', 'UNCLASSIFIED']);
+    expect(findMany.mock.calls[0][0].where.AND).toContainEqual({
+      OR: expect.arrayContaining([
+        { contact: { manualSalesStatus: 'VIP' } },
+        { contactId: null, manualSalesStatus: 'VIP' },
+      ]),
+    });
+    await service.list('user', { filter: 'UNREAD' });
+    const ordinaryUnreadStatus = {
+      OR: [{ manualSalesStatus: null }, { manualSalesStatus: { notIn: ['VP', 'LEADS'] } }],
+    };
+    expect(findMany.mock.calls[1][0].where.AND).toContainEqual({
+      unreadCount: { gt: 0 }, ignoreInUnread: false,
+      AND: [{ OR: [{ contactId: null, ...ordinaryUnreadStatus }, { contact: ordinaryUnreadStatus }] }],
     });
   });
 

@@ -148,6 +148,23 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     ).resolves.toEqual(['Dima only', 'Free']);
   });
 
+  it('filters a paginated library by exact client or lead type', async () => {
+    await service.create(user, { title: 'Client Dima', isClient: true, advertiserId: dima });
+    await service.create(user, { title: 'Client Olya', isClient: true, advertiserId: olya });
+    await create('Leads sports', { leadTypes: ['Спорт', 'Юмор'] });
+    await create('Leads cooking', { leadTypes: ['Кулинария'] });
+    const exactClient = await service.findAll(user, {
+      isClient: 'true', advertiserId: dima, search: 'Client', pageSize: 1,
+    });
+    expect(exactClient.items.map((item) => item.title)).toEqual(['Client Dima']);
+    expect(exactClient.pagination.totalItems).toBe(1);
+    const exactType = await service.findAll(user, {
+      isLeads: 'true', leadType: 'Юмор', search: 'Leads', pageSize: 1,
+    });
+    expect(exactType.items.map((item) => item.title)).toEqual(['Leads sports']);
+    expect(exactType.pagination.totalItems).toBe(1);
+  });
+
   it("refuses another client's creative and anything that is not one", async () => {
     const free = await create('Free', { leadTypes: ['Спорт'] });
     const own = await create('Own', { advertiserId: dima });

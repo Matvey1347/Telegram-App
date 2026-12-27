@@ -114,7 +114,7 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
       <div className="min-w-0 text-[13px] text-neutral-500">
         <h3 className="text-[15px] font-[640] text-neutral-100 wrap-anywhere">{channelName}</h3>
         {stage !== "cancelled" && <p>{placementStateText(shown, now, locale === "ru")}</p>}
-        <StatusPill tone={stageTone[stage]} value={t(`dealCard.placements.${stage}`)} />
+        {stage !== "booked" && <StatusPill tone={stageTone[stage]} value={t(`dealCard.placements.${stage}`)} />}
       </div>
     </header>
     {part === "when" && <>

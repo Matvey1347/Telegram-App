@@ -9,7 +9,7 @@ import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import { CreativeStep } from "./creative-step";
-import type { WizardBot } from "./post-dialogs";
+import { WizardPostComposer, type WizardBot } from "./post-dialogs";
 import type { TargetSource } from "./target-source";
 import { PostStep } from "./post-step";
 import { WhoStep } from "./who-step";
@@ -130,4 +130,14 @@ it("previews an imported post without an editor until Edit is pressed", async ()
   expect(screen.queryByText("Choose files")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Add media" }));
   expect(screen.getByText("Choose files")).toBeVisible();
+});
+
+it("offers to edit existing media and focuses its controls", async () => {
+  const user = userEvent.setup();
+  show(<I18nProvider initialLocale="en"><ToastProvider>
+    <WizardPostComposer post={{ ...emptyCrossPromotionPost(), imageUrls: ["https://example.test/image.jpg"] }} onChange={vi.fn()} />
+  </ToastProvider></I18nProvider>);
+  await user.click(screen.getByRole("button", { name: "Edit media" }));
+  expect(screen.getByText("Choose files")).toBeVisible();
+  expect(screen.getByRole("region", { name: /media/i })).toHaveFocus();
 });

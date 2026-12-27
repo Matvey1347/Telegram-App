@@ -1,11 +1,12 @@
 import type { TelegramAdSale } from "@telegram-system/shared";
+import { DIRECT_SALE_NAME } from "./ad-sale-client-name";
 import { adSaleClientLabel } from "./ad-sales-sales-tab";
 
 /** The name the deal shows for its client. A sale without a client is stored as "Direct sale"; that is not one to show. */
 export function storedClientName(sale: TelegramAdSale) {
   // A sale is a list item with richer relations; the label reads only the shared fields.
   const name = adSaleClientLabel(sale as unknown as Parameters<typeof adSaleClientLabel>[0]);
-  return !sale.advertiserId && name === "Direct sale" ? "" : name;
+  return !sale.advertiserId && name === DIRECT_SALE_NAME ? "" : name;
 }
 
 /**

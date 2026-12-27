@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { normalizeTelegramPostMediaItems, type TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { Button, Modal } from "@/components/ui/v2/primitives";
 import { telegramPreviewPlainText } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
@@ -44,10 +44,15 @@ export function WizardPostComposer({ post, channel, underPreview, onChange, stac
 }) {
   const { say } = useCopy();
   const [media, setMedia] = useState(false);
-  return <PromotionPostEntry mode="edit" draft={post} stacked={stacked} parts={{ text: true, media }}
-    afterText={!media && <Button variant="secondary" onClick={() => setMedia(true)}>{say("Добавить медиа", "Add media")}</Button>} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} channelId={channel?.id}
+  const editor = useRef<HTMLDivElement>(null);
+  const hasMedia = normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls).length > 0;
+  useEffect(() => {
+    if (media) editor.current?.querySelector<HTMLElement>('[data-editor-part="media"] [role="region"]')?.focus();
+  }, [media]);
+  return <div ref={editor}><PromotionPostEntry mode="edit" draft={post} stacked={stacked} parts={{ text: true, media }}
+    afterText={!media && <Button variant="secondary" onClick={() => setMedia(true)}>{hasMedia ? say("Редактировать медиа", "Edit media") : say("Добавить медиа", "Add media")}</Button>} channelTitle={channel?.title ?? ""} channelPhotoUrl={channel?.photoUrl} channelId={channel?.id}
     previewFooter={underPreview && <div className="mt-3 grid">{underPreview}</div>}
-    onChange={(next) => onChange({ ...next, title: telegramPreviewPlainText(next.text).trim().split("\n").find(Boolean)?.slice(0, 90) ?? "" })} />;
+    onChange={(next) => onChange({ ...next, title: telegramPreviewPlainText(next.text).trim().split("\n").find(Boolean)?.slice(0, 90) ?? "" })} /></div>;
 }
 
 export function PostEditorDialog({ title, post, channel, bot, target, onChange, onClose, onDone = onClose, showBot = true }: {

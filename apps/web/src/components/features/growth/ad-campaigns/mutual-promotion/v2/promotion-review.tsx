@@ -88,10 +88,12 @@ export function promotionReview({ copy, form, modeOf, channels, networks, produc
     : sources[id]?.promos?.find((promo) => promo.id === targets.find((target) => target.telegramChannelId === id)?.promoId)?.title ?? "";
   const postText = (id: string) => !direct && id !== targets[0]?.telegramChannelId ? "" : post(id) || say("решим позже", "decide later");
   const postWithIcon = (id: string) => {
+    const text = postText(id);
+    if (!text) return "";
     const promo = form.usesOwnPost ? undefined : sources[id]?.promo;
     return promo?.iconPresentation
-      ? <SummaryValue icon={<SummaryEmoji icon={promo.iconPresentation} name={promo.title} />}>{postText(id)}</SummaryValue>
-      : postText(id);
+      ? <SummaryValue icon={<SummaryEmoji icon={promo.iconPresentation} name={promo.title} />}>{text}</SummaryValue>
+      : text;
   };
   const linkOf = (id: string) => sources[id]?.link;
   const shortLink = (url: string) => url.length > 12 ? `…${url.slice(-8)}` : url;

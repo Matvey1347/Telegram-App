@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { MessagesSquare } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { useTelegramChannelsWorkspaceReads } from "@/components/features/telegram/telegram/use-telegram-channels-workspace-reads";
+import { useUiText } from "@/i18n/ui-text";
 
 
 const TemplatesModal = dynamic(() =>
@@ -25,11 +26,12 @@ function SavedMessagesModal({ onClose }: { onClose: () => void }) {
   return <TemplatesModal channels={channels ?? []} networks={networks} onClose={onClose} />;
 }
 
-export function CrmSavedMessages() {
+export function CrmSavedMessages({ className = "!size-8 !min-h-0 !p-0" }: { className?: string }) {
+  const tx = useUiText();
   const [open, setOpen] = useState(false);
 
   return <>
-    <Button variant="primary" className="!size-8 !min-h-0 !p-0" aria-label="Сохранённые сообщения" title="Сохранённые сообщения" onClick={() => setOpen(true)}>
+    <Button variant="primary" className={className} aria-label={tx("Saved messages")} title={tx("Saved messages")} onClick={() => setOpen(true)}>
       <MessagesSquare size={16} aria-hidden />
     </Button>
     {open && <Suspense fallback={null}><SavedMessagesModal onClose={() => setOpen(false)} /></Suspense>}

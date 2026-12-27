@@ -90,7 +90,7 @@ export function FinanceBillingAccess({
         <small>{t("Поточний доступ", "Current access")}</small>
         <strong className="billing-brand">
           {catalog.tier === "PLUS" && <Crown size={20} aria-hidden />}
-          {catalog.tier === "PLUS" ? "Plus" : "Free"}
+          {catalog.displayTier ?? (catalog.tier === "PLUS" ? "Plus" : "Free")}
         </strong>
       </div>
       {returnedFromCheckout && catalog.tier === "FREE" && (

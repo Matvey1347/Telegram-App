@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import test from "node:test";
 import { syncStateDirectory } from "./dev-ai-posting-config.mjs";
+import { conflictLines } from "./dev-ai-posting-preview-steps.mjs";
 import {
   classifyChanges,
   ensureClean,
@@ -230,35 +231,24 @@ function heldFixture() {
 }
 const reflog = (cwd) => run(cwd, "reflog", "--format=%H", "HEAD").split("\n").length;
 
-test("a rebuild that would lose a branch from the stand keeps the whole previous preview, says so once and recovers by itself", () => {
-  const { agent, preview, state, head } = heldFixture();
-  const moves = reflog(preview);
-  const first = refreshPreview(preview, state, { now: new Date("2026-12-25T11:44:00Z") });
-  assert.equal(run(preview, "rev-parse", "HEAD"), head);
-  assert.equal(reflog(preview), moves, "HEAD never left the working preview");
-  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "from a\n");
-  assert.equal(readFileSync(join(preview, "b.txt"), "utf8"), "from b\n");
-  assert.deepEqual([first.files, first.state.refs], [[], state.refs]);
-  assert.deepEqual(first.state.held, { since: "2026-12-25T11:44:00.000Z", blocked: [{ label: "feat-a", with: ["origin/main"], files: ["a.txt"] }] });
-  assert.match(first.notes.join("\n"), /feat-a: конфликт с origin\/main \(a\.txt\)/u);
-  assert.doesNotMatch(first.notes.join("\n"), /пересобрано/u);
-  // The next cycles stay silent, also when main moves on, and survive the state file.
-  const file = join(mkdtempSync(join(tmpdir(), "preview-state-")), "state.json");
-  writeState(file, first.state);
-  pushMain(agent, "c.txt", "more main\n");
-  const second = refreshPreview(preview, readState(file), { now: new Date("2026-12-25T11:49:00Z") });
-  assert.deepEqual([second.notes, second.files, second.state], [[], [], first.state]);
-  assert.equal(run(preview, "rev-parse", "HEAD"), head);
-  // The owner of the branch merges main into it.
+test("main wins over a conflicting branch, which returns after reconciliation; other branches remain", () => {
+  const { agent, preview, state } = heldFixture();
+  const held = { since: "2026-12-25T10:00:00Z", blocked: [{ label: "feat-a", with: ["origin/main"], files: ["a.txt"] }] };
+  const first = refreshPreview(preview, { ...state, held }, { now: new Date("2026-12-25T11:44:00Z") });
+  assert.deepEqual(["a.txt", "b.txt"].map((name) => readFileSync(join(preview, name), "utf8")), ["from main\n", "from b\n"]);
+  assert.equal(first.state.held, undefined);
+  assert.deepEqual(first.state.refs[0].conflict.files, ["a.txt"]);
+  assert.equal(first.state.refs[0].conflict.onStand, undefined);
+  assert.match(conflictLines(first.state).join("\n"), /feat-a.*a\.txt/u);
+  const second = refreshPreview(preview, first.state);
+  assert.equal(second.state.refs[0].conflict.since, first.state.refs[0].conflict.since);
   run(agent, "checkout", "feat-a"); run(agent, "merge", "-X", "ours", "--no-edit", "origin/main"); run(agent, "push", "origin", "feat-a");
   const third = refreshPreview(preview, second.state);
   assert.deepEqual(third.state, state);
-  assert.match(third.notes.join("\n"), /снова обновляется/u);
-  assert.deepEqual(["a.txt", "b.txt", "c.txt"].map((name) => readFileSync(join(preview, name), "utf8")), ["from a\n", "from b\n", "more main\n"]);
-  assert.equal(run(preview, "status", "--porcelain"), "");
+  assert.deepEqual(["a.txt", "b.txt"].map((name) => readFileSync(join(preview, name), "utf8")), ["from a\n", "from b\n"]);
 });
 
-test("a branch that cannot be fetched during a rebuild is not lost from the stand either", () => {
+test("main advances on fetch failure while the cached branch is retried and preserved", () => {
   const { preview, state, head } = heldFixture();
   // Only origin/main answers from now on: feat-a would conflict, feat-b is unreachable.
   const hook = join(mkdtempSync(join(tmpdir(), "preview-bin-")), "git");
@@ -266,13 +256,21 @@ test("a branch that cannot be fetched during a rebuild is not lost from the stan
   writeFileSync(hook, `#!/bin/sh\ncase "$*" in *refs/heads/feat-b*) exit 128;; esac\nexec ${realGit} "$@"\n`, { mode: 0o755 });
   const path = process.env.PATH;
   process.env.PATH = `${dirname(hook)}${delimiter}${path}`;
-  let result;
-  try { result = refreshPreview(preview, state); } finally { process.env.PATH = path; }
-  assert.equal(run(preview, "rev-parse", "HEAD"), head);
-  assert.deepEqual(result.state.held.blocked.map((entry) => entry.label), ["feat-a", "feat-b"]);
+  let result, repeated;
+  try {
+    result = refreshPreview(preview, state);
+    repeated = refreshPreview(preview, result.state);
+  } finally { process.env.PATH = path; }
+  assert.equal(repeated.state.refs[1].conflict.unavailable, true);
+  assert.notEqual(run(preview, "rev-parse", "HEAD"), head);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "from main\n");
+  assert.equal(readFileSync(join(preview, "b.txt"), "utf8"), "from b\n");
+  assert.equal(result.state.refs[1].conflict.unavailable, true);
+  const recovered = refreshPreview(preview, result.state);
+  assert.equal(recovered.state.refs[1].conflict, undefined);
 });
 
-test("a rewritten branch whose new version conflicts with main keeps the previous preview", () => {
+test("a rewritten branch whose new version conflicts with main is removed", () => {
   const { agent, preview, branch } = fixture();
   branch("feat-a", "a.txt", "v1\n");
   const target = { kind: "branch", name: "feat-a" };
@@ -283,11 +281,12 @@ test("a rewritten branch whose new version conflicts with main keeps the previou
   run(agent, "checkout", "feat-a"); writeFileSync(join(agent, "a.txt"), "v2\n"); writeFileSync(join(agent, "b.txt"), "v2\n");
   run(agent, "commit", "-a", "--amend", "-m", "v2"); run(agent, "push", "-f", "origin", "feat-a");
   const result = refreshPreview(preview, { refs: [target] });
-  assert.equal(run(preview, "rev-parse", "HEAD"), head);
-  assert.deepEqual(result.state.held.blocked, [{ label: "feat-a", with: ["origin/main"], files: ["b.txt"] }]);
+  assert.notEqual(run(preview, "rev-parse", "HEAD"), head);
+  assert.equal(readFileSync(join(preview, "b.txt"), "utf8"), "from main\n");
+  assert.deepEqual(result.state.refs[0].conflict.files, ["b.txt"]);
 });
 
-test("two branches of the stand that only conflict with each other after a rebuild name each other", () => {
+test("branches conflicting with each other do not hold main and recover after reconciliation", () => {
   const { agent, preview, branch } = fixture();
   branch("feat-a", "a.txt", "from a\n");
   branch("feat-b", "b.txt", "from b\n");
@@ -300,8 +299,14 @@ test("two branches of the stand that only conflict with each other after a rebui
   run(agent, "push", "origin", "--delete", "feat-old");
   branch("feat-a", "b.txt", "a says\n"); branch("feat-b", "b.txt", "b says\n");
   const result = refreshPreview(preview, { refs });
-  assert.equal(run(preview, "rev-parse", "HEAD"), head);
-  assert.deepEqual(result.state.held.blocked, [{ label: "feat-b", with: ["feat-a"], files: ["b.txt"] }]);
+  assert.notEqual(run(preview, "rev-parse", "HEAD"), head);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "later\n");
+  assert.deepEqual(result.state.refs[1].conflict.files, ["b.txt"]);
+  const repeated = refreshPreview(preview, result.state);
+  assert.deepEqual(repeated.state.refs[1].conflict.files, ["b.txt"]);
+  branch("feat-b", "b.txt", "a says\n");
+  const recovered = refreshPreview(preview, repeated.state);
+  assert.equal(recovered.state.refs[1].conflict, undefined);
   assert.deepEqual(result.state.refs.map((target) => target.name), ["feat-a", "feat-b"], "a branch that is gone is not a loss");
 });
 
@@ -320,7 +325,7 @@ test("uncommitted edits in the preview worktree survive a refresh", () => {
   assert.equal(readFileSync(join(preview, "b.txt"), "utf8"), "edited by hand\n");
 });
 
-test("a branch that reached the stand only through a branch built on it is not lost by a rebuild", () => {
+test("a branch previously included through a stack is removed when it conflicts with main", () => {
   for (const amended of [false, true]) {
     const { agent, preview, branch } = fixture();
     branch("feat", "a.txt", "from feat\n");
@@ -334,12 +339,13 @@ test("a branch that reached the stand only through a branch built on it is not l
     run(agent, "commit", "-a", "-m", "v2", ...(amended ? ["--amend"] : [])); run(agent, "push", "-f", "origin", "feat");
     pushMain(agent, "a.txt", "from main\n");
     const result = refreshPreview(preview, { refs });
-    assert.equal(run(preview, "rev-parse", "HEAD"), head);
-    assert.deepEqual(result.state.held.blocked.map((entry) => entry.label), ["feat"]);
+    assert.notEqual(run(preview, "rev-parse", "HEAD"), head);
+    assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "from main\n");
+    assert.deepEqual(result.state.refs[0].conflict.files, ["a.txt"]);
   }
 });
 
-test("a rewritten branch that conflicted in an earlier refresh is still known to be on the stand", () => {
+test("a previously conflicting rewritten branch is removed when main changes", () => {
   const { agent, preview, branch } = fixture();
   branch("feat", "a.txt", "v1\n");
   run(agent, "checkout", "-b", "stack"); writeFileSync(join(agent, "b.txt"), "stack\n");
@@ -353,9 +359,9 @@ test("a rewritten branch that conflicted in an earlier refresh is still known to
   assert.deepEqual(marked.state.refs.map((target) => [target.name, target.conflict?.files]), [["feat", ["a.txt"]]]);
   pushMain(agent, "a.txt", "from main\n");
   const kept = refreshPreview(preview, marked.state);
-  assert.equal(run(preview, "rev-parse", "HEAD"), head);
-  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "v1\n");
-  assert.deepEqual(kept.state.held.blocked.map((entry) => entry.label), ["feat"]);
+  assert.notEqual(run(preview, "rev-parse", "HEAD"), head);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "from main\n");
+  assert.deepEqual(kept.state.refs[0].conflict.files, ["a.txt"]);
 });
 
 test("a fetch that fails for an existing branch does not mean the branch is gone", () => {
@@ -363,8 +369,10 @@ test("a fetch that fails for an existing branch does not mean the branch is gone
   run(agent, "checkout", "feat-b"); writeFileSync(join(agent, "b.txt"), "b v2\n"); run(agent, "commit", "-am", "v2"); run(agent, "push", "origin", "feat-b");
   writeFileSync(join(preview, ".git/refs/remotes/origin/feat-b.lock"), "");
   const result = refreshPreview(preview, state);
-  assert.equal(run(preview, "rev-parse", "HEAD"), head);
-  assert.deepEqual(result.state.refs, state.refs);
+  assert.notEqual(run(preview, "rev-parse", "HEAD"), head);
+  assert.deepEqual(result.state.refs.map((ref) => ref.name), ["feat-a", "feat-b"]);
+  assert.equal(result.state.refs[1].conflict.unavailable, true);
+  assert.equal(readFileSync(join(preview, "b.txt"), "utf8"), "from b\n");
   assert.match(result.notes.join("\n"), /feat-b: .*оставлена в списке/u);
 });
 

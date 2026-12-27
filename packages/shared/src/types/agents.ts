@@ -59,10 +59,21 @@ export type AgentView = {
   runs: AgentRunView[];
   changes: AgentChangeView[];
 };
+/** A channel that publishes by itself. */
+export type AutopilotView = {
+  channelId: string;
+  title: string;
+  running: boolean;
+  /** The last run did not work out. */
+  failed: boolean;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+};
 export type AgentsOverview = {
   canManage: boolean;
   stopped: boolean;
   agents: AgentView[];
+  autopilots: AutopilotView[];
 };
 /** What the lead agent offers to do. Nothing happens until the owner presses the button. */
 export type AgentProposal = {
@@ -79,6 +90,37 @@ export type AgentMessageView = {
   text: string;
   /** Numbers the answer rests on. */
   facts: string[];
-  proposal: AgentProposal | null;
+  proposal: AgentProposal | AgentPlanProposal | null;
   createdAt: string;
 };
+/** One line of the lead agent's plan. The owner agrees or declines. */
+export type AgentPlanItemView = {
+  id: string;
+  kind: "DECISION" | "THEORY";
+  title: string;
+  reason: string;
+  /** Numbers the suggestion rests on. */
+  evidence: string[];
+  /** Starts when the owner agrees; null when a person does the work. */
+  command:
+    | (AgentProposal & {
+        type: "RUN";
+        /** Keys of the troubles it answers: declining it declines only these. */
+        signals?: string[];
+      })
+    | null;
+  status: "PROPOSED" | "ACCEPTED" | "REJECTED" | "DONE";
+  createdAt: string;
+  decidedAt: string | null;
+};
+export type AgentPlanDecision = "ACCEPT" | "REJECT" | "DONE";
+/** What the lead agent offers to do with the plan while talking about it. */
+export type AgentPlanProposal =
+  | { type: "PLAN_ADD"; title: string; reason: string }
+  | {
+      type: "PLAN_ACCEPT" | "PLAN_REJECT" | "PLAN_DONE";
+      itemId: string;
+      title: string;
+      /** Agreeing with this line also starts an agent. */
+      starts: boolean;
+    };
