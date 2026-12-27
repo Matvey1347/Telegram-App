@@ -534,7 +534,7 @@ it.each([["classic", false], ["v2", true]] as const)(
       publisherChannelIds: ["own-1"],
       publicationPost: { ...post, formDraft: { ...formDraft, publisherIds: ["own-1"] } },
     } as never, updateDetails);
-    fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+    fireEvent.click(await screen.findByRole("button", { name: v2 ? "Save changes" : "Update" }));
     expect(await screen.findByText(/channel formats are still loading/i)).toBeVisible();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(updateDetails).not.toHaveBeenCalled();
@@ -559,7 +559,7 @@ it.each([["classic", false], ["v2", true]] as const)(
     await act(async () => {});
     view.rerender(tree("own-2"));
     await act(async () => {});
-    fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+    fireEvent.click(await screen.findByRole("button", { name: v2 ? "Save changes" : "Update" }));
     expect(await screen.findByText(/channel formats are still loading/i)).toBeVisible();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(onUpdateDetails).not.toHaveBeenCalled();
