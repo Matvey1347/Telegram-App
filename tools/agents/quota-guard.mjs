@@ -149,7 +149,7 @@ function stopReason({ instances, accountId, reading, config, misses, now }) {
       return "reserve is near";
     if (!liveQuota(reading, now)) {
       misses[accountId] = (misses[accountId] ?? 0) + 1;
-      return misses[accountId] >= MAX_MISSES ? "no live reading" : null;
+      return misses[accountId] >= MAX_MISSES ? `no live reading (${reading?.error ?? "incomplete or old"})` : null;
     }
     misses[accountId] = 0;
     return null;
@@ -222,6 +222,8 @@ async function watch({ once = false } = {}) {
       publishReadings(dir, report.readings);
       for (const s of report.stopped) console.log(`${new Date().toISOString()} interrupted ${s.threadId} (${s.accountId}): ${s.reason}`);
       for (const e of report.errors) console.error(`quota guard: ${e}`);
+      for (const [id, r] of Object.entries(report.readings))
+        if (!r || r.error) console.error(`quota guard: ${id} not read: ${r?.error ?? "failed"}`);
     } catch (error) {
       console.error(`quota guard pass failed: ${error.message}`);
     }

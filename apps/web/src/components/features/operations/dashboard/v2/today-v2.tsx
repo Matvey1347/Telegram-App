@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useState } from "react";
-import { ChartNoAxesCombined, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import { CardActionsMenu, CardMenuLink } from "@/components/ui/card-actions-menu";
 import { ErrorState, Skeleton } from "@/components/ui/primitives";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
@@ -16,7 +16,7 @@ import { useDayCalendar } from "./use-day-calendar";
 const SaleEditor = dynamic(() =>
   import("@/components/features/telegram/publication-plan-calendar/publication-calendar-event-editor").then((module) => module.PublicationCalendarEventEditor));
 
-/** Home screen of the v2 design. The classic dashboard's other blocks live in Analytics. */
+/** Home screen of the v2 design. */
 export function TodayV2() {
   const ru = useOptionalI18n()?.locale === "ru";
   const displayCurrency = useFinanceValuationCurrency();
@@ -29,7 +29,6 @@ export function TodayV2() {
       <div className={styles.head}>
         <h1><small suppressHydrationWarning>{date.format(now)}</small>{ru ? "Сегодня" : "Today"}</h1>
         <CardActionsMenu label={ru ? "Ещё" : "More"} triggerClassName="nx-more">
-          <CardMenuLink href="/analytics" label={ru ? "Аналитика" : "Analytics"} icon={<ChartNoAxesCombined size={16} />} />
           <CardMenuLink href="/settings" label={ru ? "Настройки" : "Settings"} icon={<Settings size={16} />} />
         </CardActionsMenu>
       </div>
