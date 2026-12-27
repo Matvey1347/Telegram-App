@@ -182,6 +182,12 @@ const ru: Record<string, string> = {
   "New own-channel promo": "Новое продвижение своего канала",
   "Delete current post & schedule again": "Удалить текущий пост и запланировать заново",
   "VP": "ВП",
+  "Counting settings are saved, but Telegram returned no data for some links. Refresh the links later.": "Настройки подсчёта сохранены, но Telegram не вернул данные по некоторым ссылкам. Обновите ссылки позже.",
+  "Campaign analytics recalculated.": "Аналитика кампании пересчитана.",
+  "Updated {refreshedLinks} of {totalLinks} invite links. {failed} failed: {message}": "Обновлено пригласительных ссылок: {refreshedLinks} из {totalLinks}. С ошибкой {failed}: {message}",
+  "Updated {refreshedLinks} of {totalLinks} invite links.": "Обновлено пригласительных ссылок: {refreshedLinks} из {totalLinks}.",
+  "Failed to refresh invite-link data.": "Не удалось обновить данные пригласительных ссылок.",
+  "Telegram data unavailable. Last confirmed window metrics are retained": "Данные Telegram недоступны. Оставлены последние подтверждённые метрики окна",
 };
 
 export default ru;
