@@ -51,8 +51,8 @@ const LazyCrossPromotionPlansPage = dynamic(
 export default function AdsPage() {
   const section: AdsSection = useAdsSection();
   const [filtersOpen, toggleFilters] = useAdsFilterVisibility();
-  const filterPresentation = useFilterPresentation();
   const v2 = useIsV2();
+  const filterPresentation = useFilterPresentation(v2 && (section === "promo" || section === "hypotheses") ? "v2" : undefined);
   // The v2 campaigns header keeps filters under "⋯".
   const showFilterToggle = (v2 ? ["hypotheses", "promo"] : ["campaigns", "hypotheses", "promo"]).includes(section);
   const sectionTabs = (
