@@ -129,7 +129,8 @@ it("keeps the existing promotion open when updating its details fails", async ()
   onUpdateDetails.mockRejectedValue(new Error("Update failed"));
   await act(async () => {});
   await userEvent.click(await screen.findByRole("button",{name:"Save changes"}));
-  expect((await screen.findAllByRole("alert")).some(alert=>alert.textContent?.includes("Update failed"))).toBe(true);
+  await waitFor(()=>expect(onUpdateDetails).toHaveBeenCalledOnce());
+  await waitFor(()=>expect(screen.getAllByRole("alert").some(alert=>alert.textContent?.includes("Update failed"))).toBe(true));
   expect(onClose).not.toHaveBeenCalled();
 });
 
@@ -456,8 +457,8 @@ it("keeps a hosted V2 promotion open after partial save and retries the same ent
   await next(user, "Schedule");
   await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
   expect(screen.getByRole("dialog")).toBeVisible();
-  expect(screen.getByText("@new_partner")).toBeVisible();
-  expect(screen.getByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
+  expect(await screen.findByText("@new_partner")).toBeVisible();
+  expect(await screen.findByText(/Telegram did not confirm 1 of 2 channel changes/)).toBeVisible();
   const firstPayload = onSubmit.mock.calls[0][0];
   await next(user, "Schedule");
   await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));

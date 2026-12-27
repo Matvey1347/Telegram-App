@@ -671,7 +671,7 @@ export function CrossPromotionPlanModal({
         drafts={drafts}
         meaningful={state.meaningful}
         timezone={timezone}
-        loading={loading || saving || submittingSchedule || state.waitingForDefaultNetwork || (!initial && !drafts.currentDraft)}
+        loading={loading || state.waitingForDefaultNetwork || (!initial && !drafts.currentDraft)}
         channels={ownChannels}
         networks={ownNetworks}
         products={productsByChannelId}
