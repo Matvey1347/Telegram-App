@@ -1,3 +1,5 @@
+import { assignLeadsInternalTag } from './telegram-crm-leads-internal-tag';
+import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
 import {
   BadRequestException,
   ConflictException,
@@ -130,6 +132,7 @@ export class TelegramCrmSalesWorkflowService {
   ) {
     const { workspaceId, ownerMemberId } = await crmConversationWriteScope(this.authorization, userId);
     const changed = await this.prisma.$transaction(async (tx) => {
+      if (input.manualStatus === 'LEADS') await lockCrmTagSettings(tx, workspaceId);
       const conversation = await tx.telegramCrmConversation.findFirst({
         where: { id: conversationId, workspaceId: workspaceId },
         select: { contactId: true, state: true },
@@ -150,6 +153,7 @@ export class TelegramCrmSalesWorkflowService {
             FOR UPDATE`;
         if (!current) throw new ConflictException('CRM conversation was linked to a contact');
         if (current.manualSalesStatus === input.manualStatus) return null;
+        if (input.manualStatus === 'LEADS') await assignLeadsInternalTag(tx, workspaceId, { conversationId });
         const salesStatusChangedAt = new Date();
         await tx.telegramCrmConversation.update({
           where: { id: conversationId, workspaceId, contactId: null },
@@ -176,6 +180,7 @@ export class TelegramCrmSalesWorkflowService {
       });
       if (!contact) throw new NotFoundException('CRM client not found');
       if (contact.manualSalesStatus === input.manualStatus) return null;
+      if (input.manualStatus === 'LEADS') await assignLeadsInternalTag(tx, workspaceId, { contactId: contact.id });
       const updated = await tx.telegramAdvertiser.update({
         where: { id: contact.id, workspaceId: workspaceId },
         data: { manualSalesStatus: input.manualStatus, salesStatusChangedAt: new Date() },

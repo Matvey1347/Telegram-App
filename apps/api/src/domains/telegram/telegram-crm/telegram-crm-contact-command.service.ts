@@ -1,3 +1,4 @@
+import { assignLeadsInternalTag } from './telegram-crm-leads-internal-tag';
 import {
   BadRequestException,
   ForbiddenException,
@@ -193,10 +194,13 @@ export class TelegramCrmContactCommandService {
       dto.ownerMemberId !== undefined &&
       dto.ownerMemberId !== existing.ownerMemberId;
     let invalidatedMemberIds: string[] = [];
-    const row = ownerChanged
+    const row = ownerChanged || dto.manualSalesStatus === 'LEADS'
       ? await this.prisma.$transaction(async (tx) => {
+          if (dto.manualSalesStatus === 'LEADS') {
+            await assignLeadsInternalTag(tx, existing.workspaceId, { contactId: existing.id });
+          }
           const updated = await update(tx);
-          invalidatedMemberIds =
+          if (ownerChanged) invalidatedMemberIds =
             await this.notifications.contactVisibilityChanged(
               tx,
               existing.workspaceId,

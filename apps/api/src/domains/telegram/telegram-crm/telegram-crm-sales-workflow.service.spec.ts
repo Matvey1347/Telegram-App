@@ -61,6 +61,10 @@ function setup(manualStatus: CrmManualSalesStatus | null = null, own = false) {
         ),
     },
     telegramAdvertiserActivity: { create: jest.fn().mockResolvedValue({}) },
+    telegramAdvertiserTag: { findFirst: jest.fn().mockResolvedValue({ id: 'internal-tag' }), findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'internal-tag' }), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    telegramAdvertiserTagAssignment: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    telegramCrmConversationTagAssignment: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
   };
@@ -233,6 +237,37 @@ describe('TelegramCrmSalesWorkflowService', () => {
     await expect(service.setStatus('user-current', row.id, { manualStatus: 'INTERESTED' }))
       .rejects.toThrow('Restore the conversation before changing its status');
     expect(prisma.telegramAdvertiser.update).not.toHaveBeenCalled();
+  });
+
+  it('assigns the internal tag when a linked conversation enters leads', async () => {
+    const { service, prisma } = setup();
+    await service.setStatus('user-current', 'conversation-current', { manualStatus: 'LEADS' });
+    expect(prisma.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith({
+      data: [{ workspaceId: 'workspace-current', advertiserId: 'contact-current', tagId: 'internal-tag' }], skipDuplicates: true,
+    });
+  });
+
+  it('creates the missing internal tag and leaves other tag assignments alone', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramAdvertiserTag.findFirst.mockResolvedValue(null);
+    await service.setStatus('user-current', 'conversation-current', { manualStatus: 'LEADS' });
+    expect(prisma.telegramAdvertiserTag.createMany).toHaveBeenCalledWith({ data: [{ workspaceId: 'workspace-current', name: 'внут', audienceKey: 'внут', color: '#a78bfa', position: 41 }], skipDuplicates: true });
+    expect(prisma.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('assigns the internal tag to an unlinked conversation entering leads', async () => {
+    const { service, prisma, row } = setup();
+    prisma.telegramCrmConversation.findFirst.mockResolvedValue({ ...row, contactId: null, contact: null });
+    prisma.$queryRaw.mockResolvedValue([{ manualSalesStatus: null }]);
+    prisma.telegramCrmConversation.update.mockImplementation(async ({ data }) => {
+      const unlinked = { ...row, contactId: null, contact: null, ...data };
+      prisma.telegramCrmConversation.findFirst.mockResolvedValue(unlinked);
+      return unlinked;
+    });
+    await service.setStatus('user-current', row.id, { manualStatus: 'LEADS' });
+    expect(prisma.telegramCrmConversationTagAssignment.createMany).toHaveBeenCalledWith({
+      data: [{ workspaceId: 'workspace-current', conversationId: row.id, tagId: 'internal-tag' }], skipDuplicates: true,
+    });
   });
 
   it('writes one meaningful manual decision and event with exact workspace ownership', async () => {
