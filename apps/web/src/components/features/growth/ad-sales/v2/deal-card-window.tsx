@@ -138,7 +138,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   // A new leads deal can receive its first payment even before its total is known.
   const hasReceipt = figures.received > 0 || figures.foreign.length > 0;
   const canRecord = Boolean(overview.onCreatePayment) && sale.status !== "CANCELLED" && !overview.freeDeal &&
-    (!hasReceipt || figures.leads && !sale.financeSkipped && figures.total > 0 && (figures.outstanding === null || figures.outstanding > 0));
+    (!hasReceipt || figures.leads && !sale.financeSkipped && figures.total > figures.received);
   const pay = figures.owed && (payLeads || canRecord) && <Button className="w-full" onClick={payLeads ? () => exit("pay-leads") : newPayment}>
     {t(payLeads ? "dealCard.pay.leads" : "dealCard.pay.record")}
   </Button>;
