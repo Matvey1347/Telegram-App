@@ -269,7 +269,7 @@ export class TelegramCrmSalesWorkflowService {
       });
       if ('movedConversations' in changed) {
         for (const conversation of changed.movedConversations) {
-          this.events.emit({ type: 'conversation.metadataChanged', workspaceId, conversationId: conversation.id, ownerMemberId: changed.ownerMemberId, occurredAt: new Date().toISOString() });
+          this.events.emit({ type: 'conversation.metadataChanged', workspaceId, conversationId: conversation.id, ownerMemberId: changed.ownerMemberId, occurredAt: new Date().toISOString(), contactReassigned: true });
         }
         this.events.emit({ type: 'folders.updated', workspaceId, ownerMemberId: null, occurredAt: new Date().toISOString() });
       }
