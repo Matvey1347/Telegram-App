@@ -255,6 +255,8 @@ it("opens a saved server draft while the network options refresh", async () => {
   open("DIRECT_MUTUAL", draft, false, [
     { id: "n", name: "Cached network", isDefaultForVp: true, channels: [{ id: "b" }] },
   ], undefined, "refreshing");
+  expect(await screen.findByRole("heading",{name:"Review"})).toBeVisible();
+  await userEvent.click(screen.getByRole("button",{name:"Edit Mutual promotion"}));
   await waitFor(() => expect(screen.getByLabelText("Partner")).toHaveValue("@saved_partner"));
 });
 

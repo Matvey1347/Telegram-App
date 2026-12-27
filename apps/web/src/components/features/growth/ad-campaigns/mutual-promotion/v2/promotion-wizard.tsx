@@ -197,7 +197,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     {targets.map((target) => <TargetSourceLoader key={target.telegramChannelId} target={target} onDefault={onDefault} onSource={onSource} />)}
     <StepWindow open title={plan ? say("Изменить", "Edit") : direct ? say("Взаимопиар", "Mutual promotion") : say("Свои каналы", "My channels")}
       steps={loading ? [] : editingPlan ? ordered.map(step=>({...step,validate:undefined})) : ordered} drafts={plan ? null : drafts} dirty={touched && (meaningful || Boolean(plan))} onClose={onClose}
-      startAt={editingPlan ? null : undefined}
+      startAt={plan ? null : undefined}
       notice={notice && <p role="alert" className="mb-2 text-sm text-rose-300">{notice}</p>}
       readOnlyReason={notice ? say("Не удалось подтвердить замену. Закройте окно и откройте ВП снова, чтобы проверить состояние.", "The replacement could not be confirmed. Close and reopen the promotion to check its state.")
         : plan?.additionInterrupted ? say("Публикация могла быть отправлена в Telegram; дождитесь проверки.", "A publication may have been sent to Telegram; wait for reconciliation.")
