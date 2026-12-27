@@ -25,7 +25,7 @@ export type Channel = { id: string; title: string; photoUrl?: string | null };
 
 /** The API can hide ad or VP rows. Only infer from a complete, unrestricted owner view. */
 export function canEstimateSchedule(access: EffectiveWorkspaceAccess | null | undefined) {
-  if (!access?.isOwner) return false;
+  if (!access?.isOwner || !Array.isArray(access.featureIds) || !Array.isArray(access.permissionKeys)) return false;
   return ["adSales.sales","advertising","channels"].every(feature => {
     if (!access.featureIds.includes(feature)) return false;
     const keys = access.permissionKeys;
