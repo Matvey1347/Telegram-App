@@ -10,6 +10,7 @@ import { formatViewsInThousands } from "../publication-calendar-metrics";
 import { Avatar } from "./calendar-avatar";
 import { calendarCopy, counted } from "./calendar-copy";
 import { isOpenSlot, type Channel, type Event, type Slot } from "./calendar-data";
+import { isAhead } from "./calendar-spans";
 import s from "./calendar-card.module.css";
 
 const compact = new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: 1 });
@@ -24,29 +25,32 @@ function price(group: Event[]) {
 }
 
 /** Where it goes out, small: the network's own picture when the set is exactly that network. */
-function Places({ channels, networks }: { channels: Channel[]; networks: TelegramChannelNetworkOption[] }) {
+function Places({ channels, networks, vp }: { channels: Channel[]; networks: TelegramChannelNetworkOption[]; vp: boolean }) {
   const network = channels.length > 1 && networks.find(n => n.channels.length === channels.length
     && n.channels.every(({ id }) => channels.some(c => c.id === id)));
   const extra = channels.length > 4 ? channels.length - 3 : 0;
-  return <span className={s.places} title={network ? network.name : channels.map(c => channelName(c.title)).join(", ")}>
-    {network ? <IconAvatar icon={network.iconPresentation} label={network.name} size="xs" plain bordered={false}/> : <>
+  return <span className={s.places} data-vp-network={Boolean(vp && network)} title={network ? network.name : channels.map(c => channelName(c.title)).join(", ")}>
+    {network ? <IconAvatar icon={network.iconPresentation} label={network.name} size={vp ? "sm" : "xs"} plain bordered={false}/> : <>
       {channels.slice(0, extra ? 3 : 4).map(c => <Avatar key={c.id} channel={c}/>)}{extra > 0 && "+" + extra}</>}
   </span>;
 }
 
 /** What the old calendar showed on a tile: time and name, whose it is, then the money or the VP's result. */
-export function CardContent({ group, channels, networks, ru }: {
-  group: Event[]; channels: Channel[]; networks: TelegramChannelNetworkOption[]; ru: boolean;
+export function CardContent({ group, channels, networks, ru, now, results = true }: {
+  group: Event[]; channels: Channel[]; networks: TelegramChannelNetworkOption[]; ru: boolean; now: number; results?: boolean;
 }) {
   const copy = calendarCopy(ru), first = group[0], { kind, crossPromotionDay: span } = first;
-  const alert = group.some(e => e.conflict) ? copy.overlap : group.some(e => e.placement?.violation) ? copy.broken : "";
+  // What is already out cannot be fixed, so only a release ahead is flagged.
+  const ahead = group.filter(e => isAhead(e, now));
+  const alert = ahead.some(e => e.conflict) ? copy.overlap : ahead.some(e => e.placement?.violation) ? copy.broken : "";
   const count = channels.length, sum = kind === "AD" ? price(group) : undefined;
-  const { observedViews, observedRequests, observedSubscribers } = first;
+  const { observedViews, observedRequests, observedSubscribers }: Partial<Event> = results ? first : {};
+  const end = group.at(-1)?.crossPromotionDay?.index;
   return <>
     <span className={s.line}><b>{[...new Set(group.map(e => e.time))].join(" · ")}</b>
       <span className={s.name}>{first.title || copy.untitled}</span>
       {alert && <span role="img" aria-label={alert} title={alert} className={s.alert}><TriangleAlert size={13}/></span>}</span>
-    <span className={s.facts}>
+    <span className={s.facts} data-kind={kind}>
       {kind !== "CONTENT" && (!first.avatarUrl && first.avatarPresentation
         ? <span className={s.who}><IconAvatar icon={first.avatarPresentation} size="xs" plain bordered={false} decorative/></span>
         : <span className={s.who}><Avatar kind="person" channel={{ id: first.id, title: first.title, photoUrl: first.avatarUrl }}/></span>)}
@@ -57,13 +61,13 @@ export function CardContent({ group, channels, networks, ru }: {
         {(first.payment === "UNPAID" || first.payment === "LEADS" || first.payment === "PARTIALLY_PAID") &&
           <span className="sr-only">{copy.due}</span>}
       </>}
-      {kind === "VP" && <>
-        <span>{copy.vp}{span && span.count > 1 && " " + span.index + "/" + span.count}</span>
+      {kind === "VP" && <span className={s.metrics}>
+        <span>{copy.vp}{span && span.count > 1 && " " + span.index + (end !== span.index ? "–" + end : "") + "/" + span.count}</span>
         {observedViews != null && <span title={copy.views}><Eye size={12} aria-label={copy.views}/> {views(observedViews, ru)}</span>}
         {observedRequests != null && <b>{counted(observedRequests, copy.requests, ru)}</b>}
         {observedSubscribers != null && <span title={copy.subscribers}>{observedSubscribers.toLocaleString(ru ? "ru" : "en-GB")} {copy.joined}</span>}
-      </>}
-      <Places channels={channels} networks={networks}/>
+      </span>}
+      <Places channels={channels} networks={networks} vp={kind === "VP"}/>
     </span>
   </>;
 }
