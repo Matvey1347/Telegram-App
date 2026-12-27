@@ -114,13 +114,14 @@ export function placementFormatLabel(placement: LifecyclePlacement, t: DealText 
 export function placementProductLabel(
   placement: LifecyclePlacement & { telegramAdProductId?: string | null },
   product: { id: string; name: string },
+  permanentLabel = "No auto-delete",
 ) {
   if (
     product.id !== placement.telegramAdProductId ||
     !["1/48", "1/72"].includes(product.name.trim())
   )
     return product.name;
-  if (placement.isPermanentSnapshot) return "No auto-delete";
+  if (placement.isPermanentSnapshot) return permanentLabel;
   const sold =
     placement.topDurationMinutesSnapshot != null &&
     placement.feedDurationHoursSnapshot != null;

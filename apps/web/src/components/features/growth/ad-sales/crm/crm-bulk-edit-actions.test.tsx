@@ -31,8 +31,8 @@ describe("bulk status, tag and archive", () => {
     vi.mocked(addCrmConversationTags).mockResolvedValue([]);
   });
 
-  it.each([["ru", "Статус", "ВП", "Тег", "В архив"], ["en", "Status", "Mutual promotion", "Tag", "Archive"]] as const)(
-    "moves every chosen chat to a status, tags it and archives it (%s)", async (locale, status, vp, tag, archive) => {
+  it.each([["ru", "Статус", "ВП", "Тег", "В архив", "Внешний"], ["en", "Status", "Mutual promotion", "Tag", "Archive", "External"]] as const)(
+    "moves every chosen chat to a status, tags it and archives it (%s)", async (locale, status, vp, tag, archive, external) => {
       const setStatus = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockResolvedValue({} as never);
       const onApplied = mount({}, locale);
       fireEvent.click(screen.getByRole("button", { name: status }));
@@ -42,7 +42,7 @@ describe("bulk status, tag and archive", () => {
       expect(onBusy.mock.calls).toEqual([[true], [false]]);
       expect(setStatus.mock.calls).toEqual([["a", { manualStatus: "VP" }], ["b", { manualStatus: "VP" }]]);
       fireEvent.click(screen.getByRole("button", { name: tag }));
-      fireEvent.click(screen.getByRole("menuitem", { name: "Внешний" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: external }));
       await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(2));
       expect(vi.mocked(addCrmConversationTags).mock.calls).toEqual([["a", ["tag-one"]], ["b", ["tag-one"]]]);
       fireEvent.click(screen.getByRole("button", { name: archive }));

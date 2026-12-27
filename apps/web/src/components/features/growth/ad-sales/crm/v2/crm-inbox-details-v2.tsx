@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiText } from "@/i18n/ui-text";
 import { useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { deriveCrmBoardStatus, type CrmContactDetail, type CrmConversationListItem, type CrmInboxConversationItem } from "@telegram-system/shared";
@@ -12,6 +13,7 @@ import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmBulkStatuses } from "../crm-bulk-apply";
 import { clientChannelsKey, failureOf } from "../crm-client-link-text";
+import { ClientLeadPrice } from "../crm-client-channel-price";
 import { CrmClientLinks } from "../crm-client-links";
 import { CrmContactTagsEditor } from "../crm-contact-tags-editor";
 import { CrmInboxPurchases } from "../crm-inbox-purchases";
@@ -60,6 +62,7 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
       {contact.data ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
         {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} />}
         <TagsRow conversationId={conversation.id} contact={contact.data} canEdit={canEdit} />
+        <div className="py-2 empty:hidden"><ClientLeadPrice advertiserId={contactId} canEdit={canEdit} /></div>
         <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} />
       </div> : !contact.isError && <p role="status" className="text-xs text-neutral-400">{t("crmDetails.loading")}</p>}
       {canViewSales && <CrmInboxPurchases contactId={contactId} conversationId={conversation.id} workspaceId={conversation.workspaceId} />}
@@ -113,10 +116,11 @@ function StatusRow({ conversationId, contact, item, canEdit }: { conversationId:
 
 function TagsRow({ conversationId, contact, canEdit }: { conversationId: string; contact: CrmContactDetail; canEdit: boolean }) {
   const t = useCrmSalesCopy();
+  const tx = useUiText();
   const [open, setOpen] = useState(false);
   const tags = contact.tags.filter(isCrmLocalTag);
   return <Row label={t("crmDetails.tags")} open={open} onToggle={canEdit ? () => setOpen(!open) : undefined}
-    value={tags.length ? <ul className="flex flex-wrap gap-x-3 gap-y-1">{tags.map((tag) => <li key={tag.id} className="flex min-w-0 items-center gap-1.5"><CrmTagIcon tag={tag} />{crmTagDisplayName(tag)}</li>)}</ul>
+    value={tags.length ? <ul className="flex flex-wrap gap-x-3 gap-y-1">{tags.map((tag) => <li key={tag.id} className="flex min-w-0 items-center gap-1.5"><CrmTagIcon tag={tag} />{crmTagDisplayName(tag, tx)}</li>)}</ul>
       : <span className="text-neutral-500">{t("crmDetails.noTags")}</span>}>
     <CrmContactTagsEditor contact={contact} canEdit inline hideLabel inboxConversationId={conversationId} />
   </Row>;

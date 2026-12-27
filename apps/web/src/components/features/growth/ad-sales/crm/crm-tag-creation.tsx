@@ -11,12 +11,13 @@ import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { useOptionalAppToast } from "@/providers/toast-provider";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmTagDisplayName } from "./crm-tag-presentation";
+import { useUiText } from "@/i18n/ui-text";
 
 const colors = [
-  ["Голубой", "#38bdf8"], ["Синий", "#3b82f6"], ["Фиолетовый", "#a78bfa"],
-  ["Розовый", "#ec4899"], ["Красный", "#ef4444"], ["Оранжевый", "#f97316"],
-  ["Жёлтый", "#f59e0b"], ["Зелёный", "#22c55e"], ["Бирюзовый", "#14b8a6"],
-  ["Серый", "#737373"],
+  ["Sky blue", "#38bdf8"], ["Blue", "#3b82f6"], ["Purple", "#a78bfa"],
+  ["Pink", "#ec4899"], ["Red", "#ef4444"], ["Orange", "#f97316"],
+  ["Yellow", "#f59e0b"], ["Green", "#22c55e"], ["Teal", "#14b8a6"],
+  ["Gray", "#737373"],
 ] as const;
 
 type EditableTag = Pick<CrmTagSummary, "id" | "name" | "color"> & {
@@ -46,6 +47,7 @@ export function CrmTagCreationProvider({ children }: { children: ReactNode }) {
 }
 
 function CrmTagDeletion({ tag, onDeleted, onClose }: { tag: EditableTag; onDeleted?: () => void; onClose: () => void }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const deletion = useMutation({
     mutationFn: () => telegramCrmApi.deleteTag(tag.id),
@@ -60,20 +62,21 @@ function CrmTagDeletion({ tag, onDeleted, onClose }: { tag: EditableTag; onDelet
       onDeleted?.();
     },
   });
-  return <ConfirmDeleteModal open entityName={crmTagDisplayName(tag)}
+  return <ConfirmDeleteModal open entityName={crmTagDisplayName(tag, tx)}
     onConfirm={() => deletion.mutateAsync()} onClose={onClose} />;
 }
 
 function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () => void }) {
+  const tx = useUiText();
   const existing = request.edit;
-  const initialName = existing ? crmTagDisplayName(existing) : request.name ?? "";
+  const initialName = existing ? crmTagDisplayName(existing, tx) : request.name ?? "";
   const [name, setName] = useState(initialName);
   const [color, setColor] = useState<string | null>(existing ? existing.color : colors[0][1]);
   const [emoji, setEmoji] = useState<string | null>(
     existing?.emojiPresentation?.type === "unicode" ? existing.emojiPresentation.value : null,
   );
   const palette = existing?.color && !colors.some(([, value]) => value === existing.color)
-    ? [...colors, ["Текущий цвет", existing.color] as const]
+    ? [...colors, [tx("Current color"), existing.color] as const]
     : colors;
   const client = useQueryClient();
   const pushToast = useOptionalAppToast()?.pushToast ?? (() => undefined);
@@ -97,32 +100,32 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
         await request.onCreated?.(tag);
       }
     },
-    onSuccess: () => { pushToast(existing ? "Тег сохранён" : "Тег создан", "success"); onClose(); },
+    onSuccess: () => { pushToast(existing ? tx("Tag saved") : tx("Tag created"), "success"); onClose(); },
   });
   const nameConflict = isAxiosError<{ message?: string }>(create.error)
     && create.error.response?.status === 409
     && create.error.response.data?.message === "A tag with this name already exists";
-  return <Modal open title={existing ? "Редактировать тег" : "Создать тег"} size="sm" loading={create.isPending} onClose={onClose}
-    footer={<div className="flex justify-end"><Button type="submit" form="crm-tag-form" loading={create.isPending} disabled={!name.trim() || create.isPending}>{existing ? "Сохранить тег" : "Создать тег"}</Button></div>}>
+  return <Modal open title={existing ? tx("Edit tag") : tx("Create tag")} size="sm" loading={create.isPending} onClose={onClose}
+    footer={<div className="flex justify-end"><Button type="submit" form="crm-tag-form" loading={create.isPending} disabled={!name.trim() || create.isPending}>{existing ? tx("Save tag") : tx("Create tag")}</Button></div>}>
     <form id="crm-tag-form" className="space-y-4" onSubmit={(event) => {
       event.preventDefault();
       if (name.trim() && !create.isPending) create.mutate();
     }}>
-      <label className="block text-sm">Название<Input value={name} onChange={(event) => setName(event.target.value)} maxLength={48} disabled={create.isPending} /></label>
+      <label className="block text-sm">{tx("Name")}<Input value={name} onChange={(event) => setName(event.target.value)} maxLength={48} disabled={create.isPending} /></label>
       <fieldset disabled={create.isPending}>
-        <legend className="mb-2 text-sm">Цвет</legend>
+        <legend className="mb-2 text-sm">{tx("Color")}</legend>
         <div className="flex flex-wrap gap-2">
-          {palette.map(([label, value]) => <button type="button" key={value} aria-label={label} title={label}
+          {palette.map(([label, value]) => <button type="button" key={value} aria-label={tx(label)} title={tx(label)}
             aria-pressed={color === value} onClick={() => setColor(value)}
             className="size-7 rounded-full ring-offset-2 ring-offset-neutral-950 focus-visible:ring-2 aria-pressed:ring-2"
             style={{ backgroundColor: value }} />)}
         </div>
       </fieldset>
-      <IconPicker buttonLabel="Выбрать эмодзи" allowImages={false} disabled={create.isPending}
+      <IconPicker buttonLabel={tx("Choose emoji")} allowImages={false} disabled={create.isPending}
         icon={emoji ? { type: "unicode", value: emoji } : null} onEmojiChange={setEmoji} onChange={() => undefined} />
       {create.isError && <p role="alert" className="text-sm text-rose-300">{nameConflict
-        ? "Тег с таким названием уже есть в этом рабочем пространстве."
-        : "Не удалось сохранить тег. Попробуйте ещё раз."}</p>}
+        ? tx("A tag with this name already exists in this workspace.")
+        : tx("Could not save the tag. Try again.")}</p>}
     </form>
   </Modal>;
 }
