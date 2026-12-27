@@ -309,7 +309,7 @@ export function FinancialOverview({
   );
 }
 
-function KpiTargetsInline({ settings }: { settings: SettingsState }) {
+export function KpiTargetsInline({ settings }: { settings: SettingsState }) {
   const tx = useUiText();
   const goodTo = settings.targetCpa;
   const stopFrom = settings.stopCpaFrom;
@@ -319,7 +319,7 @@ function KpiTargetsInline({ settings }: { settings: SettingsState }) {
         tone="good"
         label={tx("Target CPA")}
         display={
-          goodTo ? `to ${moneyLabel(Number(goodTo), settings.kpiCurrency)}` : "-"
+          goodTo ? tx("to {value}", { value: moneyLabel(Number(goodTo), settings.kpiCurrency) }) : "-"
         }
         compact
       />
@@ -338,7 +338,7 @@ function KpiTargetsInline({ settings }: { settings: SettingsState }) {
         label={tx("Stop CPA")}
         display={
           stopFrom
-            ? `from ${moneyLabel(Number(stopFrom), settings.kpiCurrency)}`
+            ? tx("from {value}", { value: moneyLabel(Number(stopFrom), settings.kpiCurrency) })
             : "-"
         }
         compact

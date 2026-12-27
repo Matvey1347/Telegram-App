@@ -302,6 +302,8 @@ const ru: Record<string, string> = {
   "Private · Join requests": "Приватный · по заявкам",
   "Private": "Приватный",
   "Unknown": "Неизвестно",
+  "to {value}": "до {value}",
+  "from {value}": "от {value}",
 };
 
 export default ru;
