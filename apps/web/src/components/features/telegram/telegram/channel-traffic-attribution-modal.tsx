@@ -149,7 +149,7 @@ export function TrafficAttributionModal({
     import("@telegram-system/shared").TelegramChannelTrafficAttributionDetail
   >;
   targetCpa?: unknown;
-  /** The new design says in its own words what the API explains in English. */
+  /** Says in the interface language what the API explains only in English. */
   noteKey?: WindowTextKey;
   onClose: () => void;
 }) {
@@ -158,7 +158,7 @@ export function TrafficAttributionModal({
   const { say, locale, v2 } = text;
   const number = (value: unknown) => formatNumber(value, 0, locale);
   const money = (value: number | null, currency: string) => formatMoney(value, currency, locale);
-  const labelOf = (source: { kind: TelegramChannelTrafficSourceKind; label: string }) => (v2 ? say(sourceLabels[source.kind]) : source.label);
+  const labelOf = (source: { kind: TelegramChannelTrafficSourceKind }) => say(sourceLabels[source.kind]);
   const query = useQuery({
     queryKey,
     queryFn,
@@ -504,7 +504,7 @@ export function TrafficAttributionModal({
             </p>
           )}
           <p className="text-xs text-neutral-500">
-            {v2 ? say(noteKey) : query.data.dataQualityNote}
+            {say(noteKey)}
             {query.data.historyTruncated
               ? say("channelWindows.chartLimited")
               : ""}
