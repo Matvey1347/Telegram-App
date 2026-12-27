@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { utcDateKey } from '../../telegram/telegram-ad-sales/domain/timezone';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
 import { campaignBotRequestShares } from './bot-request-share';
 
@@ -8,17 +9,17 @@ const startOf = (alias: Prisma.Sql) =>
 
 /** The link served an earlier campaign than `c`, so `c` must not be credited with what that one brought. */
 function linkReusedSql(linkId: Prisma.Sql) {
-  return Prisma.sql`EXISTS (
-    SELECT 1 FROM "AdCampaign" earlier
-    WHERE earlier."workspaceId" = c."workspaceId" AND earlier.id <> c.id
-      AND ${startOf(Prisma.sql`earlier`)} < ${startOf(Prisma.sql`c`)}
-      AND (
-        earlier."telegramInviteLinkId" = ${linkId}
-        OR EXISTS (SELECT 1 FROM "TelegramInviteLinkSnapshot" seen
-          WHERE seen."inviteLinkId" = ${linkId} AND seen."adCampaignId" = earlier.id)
-        OR EXISTS (SELECT 1 FROM "AdCampaignInviteLinkWindow" held
-          WHERE held."inviteLinkId" = ${linkId} AND held."adCampaignId" = earlier.id)
-      )
+  const earlier = Prisma.sql`earlier."workspaceId" = c."workspaceId" AND earlier.id <> c.id
+    AND ${startOf(Prisma.sql`earlier`)} < ${startOf(Prisma.sql`c`)}`;
+  return Prisma.sql`(
+    EXISTS (SELECT 1 FROM "AdCampaign" earlier
+      WHERE earlier."telegramInviteLinkId" = ${linkId} AND ${earlier})
+    OR EXISTS (SELECT 1 FROM "TelegramInviteLinkSnapshot" seen
+      JOIN "AdCampaign" earlier ON earlier.id = seen."adCampaignId"
+      WHERE seen."inviteLinkId" = ${linkId} AND seen."adCampaignId" <> c.id AND ${earlier})
+    OR EXISTS (SELECT 1 FROM "AdCampaignInviteLinkWindow" held
+      JOIN "AdCampaign" earlier ON earlier.id = held."adCampaignId"
+      WHERE held."inviteLinkId" = ${linkId} AND held."adCampaignId" <> c.id AND ${earlier})
   )`;
 }
 
@@ -65,6 +66,47 @@ export type CountedCampaign = {
   countsUnavailable?: boolean;
 };
 
+type EffectiveWindow = {
+  adCampaignId: string; inviteLinkId: string; fromDate: string | null; currentRequests: boolean;
+  timezone: string; joinedCount: number | null; pendingCount: number | null;
+};
+
+async function loadEffectiveWindows(prisma: PrismaService, filter: Prisma.Sql): Promise<EffectiveWindow[]> {
+  return prisma.$queryRaw<EffectiveWindow[]>`
+    SELECT w."adCampaignId", w."inviteLinkId", w."fromDate", w."currentRequests", w.timezone,
+      w."joinedCount", w."pendingCount"
+    FROM "AdCampaignInviteLinkWindow" w JOIN "AdCampaign" c ON c.id = w."adCampaignId"
+    WHERE ${filter} AND ${effectiveWindowSql}
+  `;
+}
+
+/** Use the same placement/start/creation precedence as the dashboard's campaign period. */
+export function loadEffectiveWindowsForPeriod(prisma: PrismaService, workspaceId: string, from: Date, to: Date) {
+  return loadEffectiveWindows(prisma, Prisma.sql`c."workspaceId" = ${workspaceId}
+    AND COALESCE(c."placementDate", c."startedAt", c."createdAt") BETWEEN ${from} AND ${to}`);
+}
+
+/** Load the dashboard's two campaign inputs together, including bots without windows. */
+export async function loadDashboardCampaignInputs(prisma: PrismaService, workspaceId: string, from: Date, to: Date) {
+  const period = Prisma.sql`c."workspaceId" = ${workspaceId}
+    AND COALESCE(c."placementDate", c."startedAt", c."createdAt") BETWEEN ${from} AND ${to}`;
+  type InputRow = (EffectiveWindow & { botLinkId: null }) | { botLinkId: string };
+  const rows = await prisma.$queryRaw<InputRow[]>`
+    SELECT w."adCampaignId", w."inviteLinkId", w."fromDate", w."currentRequests", w.timezone,
+      w."joinedCount", w."pendingCount", NULL::text AS "botLinkId"
+    FROM "AdCampaignInviteLinkWindow" w JOIN "AdCampaign" c ON c.id = w."adCampaignId"
+    WHERE ${period} AND ${effectiveWindowSql}
+    UNION ALL
+    SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, b."inviteLinkId"
+    FROM "AdCampaignBotInviteLink" b JOIN "AdCampaign" c ON c.id = b."adCampaignId"
+    WHERE ${period}
+  `;
+  return {
+    windows: rows.filter((row): row is EffectiveWindow & { botLinkId: null } => row.botLinkId == null),
+    botLinkIds: [...new Set(rows.flatMap((row) => row.botLinkId == null ? [] : [row.botLinkId]))],
+  };
+}
+
 /**
  * Campaigns whose link counters are what the campaign list shows: windows,
  * member limits and unknown counters applied, and the stored campaign totals
@@ -76,27 +118,36 @@ export async function countCampaignLinks<C extends CampaignWithLinks>(
   prisma: PrismaService,
   workspaceId: string,
   campaigns: C[],
+  preloadedWindows?: EffectiveWindow[],
+  preloadedBotLinkIds?: string[],
 ): Promise<Array<C & CountedCampaign>> {
   const linked = campaigns.filter((campaign) => campaign.inviteLinks?.length);
-  const [effective, botShares] = await Promise.all([
-    loadEffectiveWindowIds(prisma, [...new Set(linked.map(({ id }) => id))]),
-    campaignBotRequestShares(prisma, workspaceId, [...new Set(campaigns.map(({ id }) => id))]),
+  const ids = [...new Set(linked.map(({ id }) => id))];
+  const [windows, botShares] = await Promise.all([
+    preloadedWindows ? Promise.resolve(preloadedWindows) : ids.length
+      ? loadEffectiveWindows(prisma, Prisma.sql`c.id IN (${Prisma.join(ids)})`)
+      : Promise.resolve([]),
+    campaignBotRequestShares(prisma, workspaceId, [...new Set(campaigns.map(({ id }) => id))], { linkIds: preloadedBotLinkIds }),
   ]);
-  const windows = effective.size ? await prisma.adCampaignInviteLinkWindow.findMany({
-    where: { id: { in: [...effective] } },
-    select: {
-      adCampaignId: true, inviteLinkId: true, fromDate: true, currentRequests: true, timezone: true,
-      joinedCount: true, pendingCount: true,
-    },
-  }) : [];
   const byLink = new Map(windows.map((window) => [`${window.adCampaignId}:${window.inviteLinkId}`, window]));
+  const dateKeys = new Map<string, string>();
   return campaigns.map((campaign) => {
     const botRequests = botShares.get(campaign.id) ?? 0;
     if (!campaign.inviteLinks?.length) return { ...campaign, botRequests };
     const counted = campaign.inviteLinks.map((link) => {
       const window = byLink.get(`${campaign.id}:${link.id}`);
+      const start = campaign.startedAt ?? campaign.placementDate;
+      let dateKey: string | undefined;
+      if (window?.fromDate && window.timezone && start) {
+        const key = `${start.getTime()}:${window.timezone}`;
+        dateKey = dateKeys.get(key);
+        if (dateKey === undefined) {
+          dateKey = utcDateKey(start, window.timezone);
+          dateKeys.set(key, dateKey);
+        }
+      }
       const { joined, pending } = campaignInviteWindowMetrics(
-        [link], window ? [window] : [], campaign.startedAt ?? campaign.placementDate,
+        [link], window ? [window] : [], start, dateKey,
       );
       return { link: { ...link, joinedCount: joined ?? 0, requestedCount: pending ?? 0 }, window, known: joined != null && pending != null };
     });

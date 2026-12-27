@@ -3,7 +3,7 @@ import type { DashboardRequestPrice } from '@telegram-system/shared';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma, TransactionType } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
-import { COUNTED_LINK_SELECT, countCampaignLinks } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
+import { COUNTED_LINK_SELECT, countCampaignLinks, loadDashboardCampaignInputs } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import {
@@ -229,7 +229,8 @@ export class DashboardReadService {
           })
         : Promise.resolve([]),
       access.advertising
-        ? this.prisma.adCampaign.findMany({
+        // These independent dashboard reads can briefly disagree if campaigns or windows change concurrently.
+        ? Promise.all([this.prisma.adCampaign.findMany({
             where: campaignPeriodWhere(workspaceId, period.gte, period.lte),
             include: {
               inviteLinks: {
@@ -252,7 +253,8 @@ export class DashboardReadService {
               },
               promo: { select: { title: true } },
             },
-          }).then((rows) => countCampaignLinks(this.prisma, workspaceId, rows))
+          }), loadDashboardCampaignInputs(this.prisma, workspaceId, period.gte, period.lte)])
+          .then(([rows, inputs]) => countCampaignLinks(this.prisma, workspaceId, rows, inputs.windows, inputs.botLinkIds))
         : Promise.resolve([]),
       access.advertising
         ? this.prisma.adCampaign.groupBy({

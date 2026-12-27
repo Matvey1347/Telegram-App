@@ -2,7 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
-import { loadEffectiveWindowIds } from './ad-campaign-effective-windows';
+import { loadEffectiveWindowIds, loadEffectiveWindowsForPeriod, loadDashboardCampaignInputs } from './ad-campaign-effective-windows';
 import { ensureDefaultCampaignInviteWindows, loadDueCampaignInviteWindows } from './ad-campaign-invite-window-sync';
 import { replaceCampaignInviteLinks } from './ad-campaign-link-selection';
 import { buildAdCampaignPageIdQuery } from './ad-campaign-list-query';
@@ -37,11 +37,11 @@ integration('campaign invite windows in PostgreSQL', () => {
         placementDate: new Date(`${date}T00:00:00Z`),
       },
     });
-  const link = (adCampaignId: string, requestedCount: number, joinedCount = 0) =>
+  const link = (adCampaignId: string, requestedCount: number, joinedCount = 0, suffix = '') =>
     db.telegramInviteLink.create({
       data: {
         workspaceId, telegramChannelId: channelId, adCampaignId, name: 'L',
-        url: `https://t.me/+${adCampaignId}`, joinedCount, requestedCount,
+        url: `https://t.me/+${adCampaignId}${suffix}`, joinedCount, requestedCount,
         lastSyncedAt: new Date(),
       },
     });
@@ -85,6 +85,57 @@ integration('campaign invite windows in PostgreSQL', () => {
     await db.adCampaignInviteLinkWindow.delete({ where: { id: automatic.id } });
     expect((await loadDueCampaignInviteWindows(prisma(), workspaceId, [channelId], new Date())).size).toBe(0);
     expect(await db.adCampaignInviteLinkWindow.count({ where: { adCampaignId: only.id } })).toBe(0);
+  });
+
+  it('recognizes earlier owners from primary links, snapshots and windows, but not equal or later dates', async () => {
+    const earlier = await campaign('earlier', '2026-11-01');
+    const current = await campaign('current', '2026-12-07');
+    const same = await campaign('same date', '2026-12-07');
+    const later = await campaign('later', '2026-12-08');
+    const primary = await link(current.id, 1);
+    const snapshot = await link(current.id, 1, 0, 'snapshot');
+    const held = await link(current.id, 1, 0, 'held');
+    const notEarlier = await link(current.id, 1, 0, 'later');
+    await db.adCampaign.update({ where: { id: earlier.id }, data: { telegramInviteLinkId: primary.id } });
+    await db.adCampaign.update({ where: { id: same.id }, data: { telegramInviteLinkId: notEarlier.id } });
+    await db.telegramInviteLinkSnapshot.create({ data: {
+      workspaceId, telegramChannelId: channelId, inviteLinkId: snapshot.id,
+      adCampaignId: earlier.id, syncedAt: new Date('2026-11-02T00:00:00Z'),
+    } });
+    await window(earlier.id, held.id, 1);
+    await window(later.id, notEarlier.id, 1);
+    const expected = await Promise.all([primary, snapshot, held, notEarlier].map((item) => window(current.id, item.id, 1)));
+
+    expect(await loadEffectiveWindowIds(prisma(), [current.id])).toEqual(new Set(expected.slice(0, 3).map(({ id }) => id)));
+  });
+
+  it('preloads windows using placement date before start date for the selected period', async () => {
+    const included = await campaign('included', '2026-12-07');
+    const outside = await campaign('outside', '2026-11-07');
+    await db.adCampaign.update({ where: { id: outside.id }, data: { startedAt: new Date('2026-12-07T00:00:00Z') } });
+    const first = await link(included.id, 1);
+    const second = await link(outside.id, 1);
+    await window(included.id, first.id, 1, 'manual');
+    await window(outside.id, second.id, 1, 'manual');
+
+    const rows = await loadEffectiveWindowsForPeriod(prisma(), workspaceId,
+      new Date('2026-12-01T00:00:00Z'), new Date('2026-12-31T23:59:59Z'));
+    expect(rows.map(({ adCampaignId }) => adCampaignId)).toEqual([included.id]);
+  });
+
+  it('preloads bot links for campaigns in the dashboard period even without invite windows', async () => {
+    const included = await campaign('included bot', '2026-12-07');
+    const outside = await campaign('outside bot', '2026-11-07');
+    const bot = await link(included.id, 0, 0, 'bot');
+    const other = await link(outside.id, 0, 0, 'other');
+    await db.adCampaignBotInviteLink.createMany({ data: [
+      { adCampaignId: included.id, inviteLinkId: bot.id },
+      { adCampaignId: outside.id, inviteLinkId: other.id },
+    ] });
+    const inputs = await loadDashboardCampaignInputs(prisma(), workspaceId,
+      new Date('2026-12-01T00:00:00Z'), new Date('2026-12-31T23:59:59Z'));
+    expect(inputs.windows).toEqual([]);
+    expect(inputs.botLinkIds).toEqual([bot.id]);
   });
 
   it('does not count an earlier campaign twice when its link moves on before any sync', async () => {
