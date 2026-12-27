@@ -26,6 +26,7 @@ import {
   reconcileAdPlacement,
 } from './telegram-ad-single-placement-publication';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
+import { withOwnPostIds } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { dispatchConfirmation } from '../telegram-system-bot/scheduled-confirmation-claim';
 
@@ -152,7 +153,9 @@ export async function schedulePlacement(
     });
   }
   dispatchConfirmation(() => operations.botConfirmation.sendScheduledOnce(userId, saleId));
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
 
 export async function recreateScheduledPostsViaBot(
@@ -283,7 +286,9 @@ export async function publishPlacement(
   operations.notifyAdDeletionDueWorkChanged();
   dispatchConfirmation(() => operations.botConfirmation.sendScheduledOnce(userId, saleId));
   dispatchConfirmation(() => operations.botConfirmation.sendPublishedOnce(saleId));
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
 
 export async function reconcilePublishedPlacement(
@@ -345,7 +350,9 @@ export async function cancelPlacement(
     data: { status: TelegramAdPlacementStatus.CANCELLED },
     include: { paymentAllocations: { include: { payment: true } } },
   });
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
 
 export async function cancelSalePublications(
@@ -497,7 +504,9 @@ export async function completePermanentPlacement(
     },
     include: { paymentAllocations: { include: { payment: true } } },
   });
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  return operations.mapPlacement(
+    operations.appendPlacementFinancials(await withOwnPostIds(operations.prisma, updated)),
+  );
 }
 
 export async function reconcilePlacementMetrics(
@@ -533,10 +542,16 @@ export async function reconcileSale(
   let dueWorkChanged = false;
   await runBounded(refreshed.placements, 4, async (placement) => {
     const metrics = await operations.reconcilePlacementMetrics(workspaceId, placement.id);
-    const managedPost = await operations.prisma.telegramManagedPost.findFirst({
-      where: { id: placement.managedPostId ?? undefined, workspaceId },
-    });
-    const updateData: Prisma.TelegramAdSalePlacementUpdateInput = {
+    const managedPost = placement.managedPostId
+      ? await operations.prisma.telegramManagedPost.findFirst({
+          where: {
+            id: placement.managedPostId,
+            workspaceId,
+            telegramChannelId: placement.telegramChannelId,
+          },
+        })
+      : null;
+    const updateData: Prisma.TelegramAdSalePlacementUncheckedUpdateManyInput = {
       actualViews24h: metrics.actualViews24h,
       actualViews48h: metrics.actualViews48h,
       actualViewsFinal: metrics.actualViewsFinal,
@@ -557,10 +572,9 @@ export async function reconcileSale(
         deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
         isPermanentSnapshot: placement.isPermanentSnapshot,
       });
-      dueWorkChanged = true;
     }
     if (managedPost && !managedIdentityVerified && placement.telegramPostId != null) {
-      updateData.telegramPost = { disconnect: true };
+      updateData.telegramPostId = null;
     }
     if (
       managedIdentityVerified &&
@@ -576,13 +590,19 @@ export async function reconcileSale(
         orderBy: { postDate: 'desc' },
       });
       if (telegramPost) {
-        updateData.telegramPost = { connect: { id: telegramPost.id } };
+        updateData.telegramPostId = telegramPost.id;
       }
     }
-    await operations.prisma.telegramAdSalePlacement.update({
-      where: { id: placement.id },
+    // What was read from the post is written only while the post is still linked.
+    const { count } = await operations.prisma.telegramAdSalePlacement.updateMany({
+      where: {
+        id: placement.id,
+        workspaceId,
+        ...(managedPost ? { managedPostId: managedPost.id } : {}),
+      },
       data: updateData,
     });
+    if (count && managedIdentityVerified) dueWorkChanged = true;
   });
   if (dueWorkChanged) operations.notifyAdDeletionDueWorkChanged();
   if (dueWorkChanged) {

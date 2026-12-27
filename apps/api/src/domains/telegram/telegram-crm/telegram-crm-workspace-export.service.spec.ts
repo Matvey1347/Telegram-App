@@ -142,6 +142,7 @@ describe('TelegramCrmWorkspaceExportService', () => {
         placements: [
           {
             id: 'ad-placement',
+            telegramChannel: { id: 'channel-a' },
             product: { workspaceId, name: '1/48' },
             topDurationMinutesSnapshot: 120,
             feedDurationHoursSnapshot: 48,
