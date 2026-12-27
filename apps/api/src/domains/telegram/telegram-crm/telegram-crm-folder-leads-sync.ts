@@ -3,302 +3,342 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { planLeadsFolderStatus } from './telegram-crm-folder-leads-policy';
 
-type Membership = { conversationId: string; folderId: string };
+const rowSelect = {
+  id: true,
+  contactId: true,
+  manualSalesStatus: true,
+  salesStatusChangedAt: true,
+  leadsFolderProcessed: true,
+  peer: { select: { contactId: true } },
+  contact: { select: { manualSalesStatus: true, salesStatusChangedAt: true } },
+} satisfies Prisma.TelegramCrmConversationSelect;
+type Conversation = Prisma.TelegramCrmConversationGetPayload<{
+  select: typeof rowSelect;
+}>;
+type Scope = { workspaceId: string; mtprotoAccountId: string };
+type Decision = {
+  row: Conversation;
+  member: boolean;
+  processed: boolean;
+  assignUnlinked: boolean;
+};
+
+async function folderMembership(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  ids: string[],
+) {
+  const folders = (
+    await tx.telegramCrmFolder.findMany({
+      where: { ...scope, isActive: true },
+      select: { id: true, name: true },
+    })
+  ).filter((folder) => folder.name.trim() === 'Заливы');
+  const memberships =
+    folders.length && ids.length
+      ? await tx.telegramCrmConversationFolder.findMany({
+          where: {
+            ...scope,
+            conversationId: { in: ids },
+            folderId: { in: folders.map((folder) => folder.id) },
+          },
+          select: { conversationId: true },
+        })
+      : [];
+  return {
+    hasFolder: folders.length > 0,
+    members: new Set(memberships.map((row) => row.conversationId)),
+  };
+}
 
 async function peerCounts(
   tx: Prisma.TransactionClient,
   workspaceId: string,
-  contactIds: string[],
+  ids: string[],
 ) {
-  if (!contactIds.length) return new Map<string, Set<string>>();
+  if (!ids.length) return new Map<string, Set<string>>();
   const peers = await tx.telegramCrmPeer.findMany({
     where: {
       workspaceId,
       OR: [
-        { contactId: { in: contactIds } },
-        { conversations: { some: { contactId: { in: contactIds } } } },
+        { contactId: { in: ids } },
+        { conversations: { some: { contactId: { in: ids } } } },
       ],
     },
     select: {
       id: true,
       contactId: true,
       conversations: {
-        where: { contactId: { in: contactIds } },
+        where: { contactId: { in: ids } },
         select: { contactId: true },
       },
     },
   });
   const result = new Map<string, Set<string>>();
   for (const peer of peers) {
-    const linked = new Set([
+    for (const contactId of new Set([
       peer.contactId,
       ...peer.conversations.map((row) => row.contactId),
-    ]);
-    for (const contactId of linked)
-      if (contactId && contactIds.includes(contactId)) {
-        const ids = result.get(contactId) ?? new Set<string>();
-        ids.add(peer.id);
-        result.set(contactId, ids);
-      }
+    ])) {
+      if (!contactId || !ids.includes(contactId)) continue;
+      const peersForContact = result.get(contactId) ?? new Set<string>();
+      peersForContact.add(peer.id);
+      result.set(contactId, peersForContact);
+    }
   }
   return result;
 }
 
-/** Called under the folder reconciliation lock in a fresh transaction. */
-export async function syncLeadsFolderStatus(
-  tx: Prisma.TransactionClient,
-  scope: { workspaceId: string; mtprotoAccountId: string },
-  conversationIds: string[],
-  leadsFolderIds: string[],
-  desired: Membership[],
-) {
-  if (!conversationIds.length) return false;
-  const leadIds = new Set(leadsFolderIds);
-  const members = new Set(
-    desired
-      .filter((row) => leadIds.has(row.folderId))
-      .map((row) => row.conversationId),
+function needsReconcile(row: Conversation, member: boolean) {
+  const contactUnset =
+    row.contact &&
+    row.contact.manualSalesStatus === null &&
+    row.contact.salesStatusChangedAt === null;
+  const conversationDecision =
+    row.manualSalesStatus !== null || row.salesStatusChangedAt !== null;
+  return (
+    (member && row.leadsFolderProcessed !== true) ||
+    (!member && row.leadsFolderProcessed === true) ||
+    Boolean(
+      contactUnset &&
+      conversationDecision &&
+      (member || row.leadsFolderProcessed !== null),
+    )
   );
-  let candidates = await tx.telegramCrmConversation.findMany({
-    where: {
-      ...scope,
-      id: { in: conversationIds },
-      OR: [
-        {
-          id: { in: [...members] },
-          OR: [{ leadsFolderProcessed: null }, { leadsFolderProcessed: false }],
-        },
-        {
-          id: { in: [...members] },
-          leadsFolderProcessed: true,
-          manualSalesStatus: 'LEADS',
-          contact: {
-            is: { manualSalesStatus: null, salesStatusChangedAt: null },
-          },
-        },
-        {
-          id: { in: [...members] },
-          leadsFolderProcessed: true,
-          contactId: null,
-          peer: { is: { contactId: { not: null } } },
-        },
-        { id: { notIn: [...members] }, leadsFolderProcessed: true },
-      ],
-    },
-    select: {
-      id: true,
-      contactId: true,
-      leadsFolderProcessed: true,
-      peer: { select: { contactId: true } },
-    },
+}
+
+/** Contact updates never hold a conversation lock: live messages use the reverse order. */
+async function planAndUpdateContacts(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  ids: string[],
+  isCurrent?: () => boolean,
+) {
+  await acquirePostgresTransactionLock(
+    tx,
+    `crm-folders:${scope.workspaceId}:${scope.mtprotoAccountId}`,
+  );
+  if (isCurrent && !isCurrent())
+    return { decisions: [] as Decision[], changed: false };
+  const { members } = await folderMembership(tx, scope, ids);
+  let rows = await tx.telegramCrmConversation.findMany({
+    where: { ...scope, id: { in: ids } },
+    select: rowSelect,
   });
+  rows = rows.filter((row) => needsReconcile(row, members.has(row.id)));
   const initialContacts = [
     ...new Set(
-      candidates.flatMap((row) =>
+      rows.flatMap((row) =>
         [row.contactId, row.peer.contactId].filter(
           (id): id is string => id !== null,
         ),
       ),
     ),
   ];
-  const initialPeers = await peerCounts(tx, scope.workspaceId, initialContacts);
-  candidates = candidates.filter(
+  const preflight = await peerCounts(tx, scope.workspaceId, initialContacts);
+  rows = rows.filter(
     (row) =>
       !(
         members.has(row.id) &&
         row.leadsFolderProcessed !== true &&
         [row.contactId, row.peer.contactId].some(
-          (id) => id !== null && (initialPeers.get(id)?.size ?? 0) > 1,
+          (id) => id !== null && (preflight.get(id)?.size ?? 0) > 1,
         )
       ),
   );
-  const candidateIds = candidates.map((row) => row.id);
-  if (!candidateIds.length) return false;
-  const originalContacts = new Map(
-    candidates.map((row) => [
+  if (!rows.length) return { decisions: [] as Decision[], changed: false };
+  const initialLinks = new Map(
+    rows.map((row) => [
       row.id,
       { conversation: row.contactId, peer: row.peer.contactId },
     ]),
   );
   const contactIds = [
     ...new Set(
-      candidates.flatMap((row) =>
+      rows.flatMap((row) =>
         [row.contactId, row.peer.contactId].filter(
           (id): id is string => id !== null,
         ),
       ),
     ),
   ];
-  // Match the manual status flow: contact, peers, then conversations.
-  if (contactIds.length) {
+  if (contactIds.length)
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramAdvertiser"
-      WHERE "workspaceId" = ${scope.workspaceId} AND id IN (${Prisma.join(contactIds)}) ORDER BY id FOR UPDATE`);
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramCrmPeer"
-      WHERE "workspaceId" = ${scope.workspaceId} AND "contactId" IN (${Prisma.join(contactIds)}) ORDER BY id FOR UPDATE`);
-  }
-  await tx.$queryRaw(Prisma.sql`SELECT id FROM "TelegramCrmConversation"
-    WHERE "workspaceId" = ${scope.workspaceId} AND "mtprotoAccountId" = ${scope.mtprotoAccountId}
-      AND id IN (${Prisma.join(candidateIds)}) ORDER BY id FOR UPDATE`);
-  const select = {
-    id: true,
-    contactId: true,
-    manualSalesStatus: true,
-    salesStatusChangedAt: true,
-    leadsFolderProcessed: true,
-    peer: { select: { contactId: true } },
-    contact: {
-      select: { manualSalesStatus: true, salesStatusChangedAt: true },
-    },
-  } satisfies Prisma.TelegramCrmConversationSelect;
-  const rows = await tx.telegramCrmConversation.findMany({
-    where: { ...scope, id: { in: candidateIds } },
-    select,
+    WHERE "workspaceId" = ${scope.workspaceId} AND id IN (${Prisma.join(contactIds)}) ORDER BY id FOR UPDATE`);
+  rows = await tx.telegramCrmConversation.findMany({
+    where: { ...scope, id: { in: rows.map((row) => row.id) } },
+    select: rowSelect,
   });
-  if (
-    rows.length !== candidates.length ||
-    rows.some(
-      (row) =>
-        row.contactId !== originalContacts.get(row.id)?.conversation ||
-        row.peer.contactId !== originalContacts.get(row.id)?.peer,
-    )
-  )
-    throw new Error('CRM_FOLDER_CONTACT_CHANGED');
-  // Recheck after locking: an identity may have been attached since preflight.
-  const peersByContact = await peerCounts(tx, scope.workspaceId, contactIds);
-  const mark: string[] = [],
-    reset: string[] = [],
-    unmark: string[] = [],
-    conversations: string[] = [],
-    contacts: string[] = [];
+  const peers = await peerCounts(tx, scope.workspaceId, contactIds);
+  if (isCurrent && !isCurrent())
+    return { decisions: [] as Decision[], changed: false };
+  const decisions: Decision[] = [];
+  let changed = false;
+  // Preserve the newest unlinked manual decision before considering automatic assignment.
+  rows.sort(
+    (a, b) =>
+      (b.salesStatusChangedAt?.getTime() ?? 0) -
+      (a.salesStatusChangedAt?.getTime() ?? 0),
+  );
+  const updatedContacts = new Map<
+    string,
+    {
+      manualSalesStatus: Conversation['manualSalesStatus'];
+      salesStatusChangedAt: Date | null;
+    }
+  >();
   for (const row of rows) {
-    const contact = row.contact;
-    if (row.peer.contactId !== row.contactId) {
-      if (!members.has(row.id) && row.leadsFolderProcessed === true)
-        reset.push(row.id);
-      else if (
-        row.leadsFolderProcessed === true &&
-        row.peer.contactId &&
-        (peersByContact.get(row.peer.contactId)?.size ?? 0) > 1
-      )
-        unmark.push(row.id);
+    const prior = initialLinks.get(row.id);
+    if (
+      !prior ||
+      row.contactId !== prior.conversation ||
+      row.peer.contactId !== prior.peer ||
+      row.peer.contactId !== row.contactId
+    )
       continue;
+    if (row.contactId && (peers.get(row.contactId)?.size ?? 0) > 1) continue;
+    const member = members.has(row.id);
+    let contact = row.contactId
+      ? (updatedContacts.get(row.contactId) ?? row.contact)
+      : null;
+    if (
+      row.contactId &&
+      contact &&
+      contact.manualSalesStatus === null &&
+      contact.salesStatusChangedAt === null &&
+      (row.manualSalesStatus !== null || row.salesStatusChangedAt !== null) &&
+      (member || row.leadsFolderProcessed !== null)
+    ) {
+      const data = {
+        manualSalesStatus: row.manualSalesStatus,
+        salesStatusChangedAt: row.salesStatusChangedAt,
+      };
+      const result = await tx.telegramAdvertiser.updateMany({
+        where: {
+          workspaceId: scope.workspaceId,
+          id: row.contactId,
+          manualSalesStatus: null,
+          salesStatusChangedAt: null,
+        },
+        data,
+      });
+      if (result.count) {
+        contact = data;
+        updatedContacts.set(row.contactId, data);
+        changed = true;
+      }
     }
     const plan = planLeadsFolderStatus({
-      inFolder: members.has(row.id),
+      inFolder: member,
       processed: row.leadsFolderProcessed,
       status: contact ? contact.manualSalesStatus : row.manualSalesStatus,
       changedAt: contact
         ? contact.salesStatusChangedAt
         : row.salesStatusChangedAt,
-      merged:
-        !!row.contactId && (peersByContact.get(row.contactId)?.size ?? 0) > 1,
+      merged: false,
     });
-    const merged =
-      !!row.contactId && (peersByContact.get(row.contactId)?.size ?? 0) > 1;
-    const transfer =
-      members.has(row.id) &&
-      row.leadsFolderProcessed === true &&
-      row.manualSalesStatus === 'LEADS' &&
-      contact?.manualSalesStatus === null &&
-      contact.salesStatusChangedAt === null;
-    if (transfer && merged) {
-      unmark.push(row.id);
-      continue;
+    if (plan.assign && row.contactId) {
+      const data = {
+        manualSalesStatus: 'LEADS' as const,
+        salesStatusChangedAt: new Date(),
+      };
+      const result = await tx.telegramAdvertiser.updateMany({
+        where: {
+          workspaceId: scope.workspaceId,
+          id: row.contactId,
+          manualSalesStatus: null,
+          ...(row.leadsFolderProcessed === false
+            ? {}
+            : { salesStatusChangedAt: null }),
+        },
+        data,
+      });
+      if (result.count) {
+        updatedContacts.set(row.contactId, data);
+        changed = true;
+      }
     }
-    if (transfer && row.contactId) contacts.push(row.contactId);
-    if (plan.processed !== row.leadsFolderProcessed)
-      (plan.processed ? mark : reset).push(row.id);
-    if (plan.assign)
-      (row.contactId ? contacts : conversations).push(row.contactId ?? row.id);
+    if (plan.processed !== null)
+      decisions.push({
+        row,
+        member,
+        processed: plan.processed,
+        assignUnlinked: plan.assign && !row.contactId,
+      });
   }
-  const timestamp = new Date();
-  if (contacts.length)
-    await tx.telegramAdvertiser.updateMany({
-      where: {
-        workspaceId: scope.workspaceId,
-        id: { in: contacts },
-        manualSalesStatus: null,
-      },
-      data: { manualSalesStatus: 'LEADS', salesStatusChangedAt: timestamp },
-    });
-  if (conversations.length)
-    await tx.telegramCrmConversation.updateMany({
-      where: {
-        ...scope,
-        id: { in: conversations },
-        contactId: null,
-        manualSalesStatus: null,
-      },
-      data: { manualSalesStatus: 'LEADS', salesStatusChangedAt: timestamp },
-    });
-  if (mark.length)
-    await tx.telegramCrmConversation.updateMany({
-      where: { ...scope, id: { in: mark } },
-      data: { leadsFolderProcessed: true },
-    });
-  if (reset.length)
-    await tx.telegramCrmConversation.updateMany({
-      where: { ...scope, id: { in: reset } },
-      data: { leadsFolderProcessed: false },
-    });
-  if (unmark.length)
-    await tx.telegramCrmConversation.updateMany({
-      where: { ...scope, id: { in: unmark } },
-      data: { leadsFolderProcessed: null },
-    });
-  return contacts.length > 0 || conversations.length > 0;
+  return { decisions, changed };
 }
 
-/** Re-read persisted membership after the importing transaction releases its locks. */
+/** Persist markers separately so no transaction holds both contact and conversation locks. */
+async function applyConversationDecisions(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  decisions: Decision[],
+  refreshDefinitions: boolean,
+) {
+  await acquirePostgresTransactionLock(
+    tx,
+    `crm-folders:${scope.workspaceId}:${scope.mtprotoAccountId}`,
+  );
+  const { hasFolder, members } = await folderMembership(
+    tx,
+    scope,
+    decisions.map(({ row }) => row.id),
+  );
+  const current = decisions.filter(
+    ({ row, member }) => members.has(row.id) === member,
+  );
+  if (current.length) {
+    await tx.$executeRaw(Prisma.sql`UPDATE "TelegramCrmConversation" AS conversation
+      SET "leadsFolderProcessed" = incoming.processed,
+          "manualSalesStatus" = CASE WHEN incoming.assign THEN 'LEADS'::"TelegramCrmManualSalesStatus" ELSE conversation."manualSalesStatus" END,
+          "salesStatusChangedAt" = CASE WHEN incoming.assign THEN NOW() ELSE conversation."salesStatusChangedAt" END
+      FROM (VALUES ${Prisma.join(current.map(({ row, processed, assignUnlinked }) => Prisma.sql`(${row.id}::text, ${row.contactId}::text, ${row.leadsFolderProcessed}::boolean, ${processed}::boolean, ${assignUnlinked}::boolean, ${row.manualSalesStatus}::text, ${row.salesStatusChangedAt}::timestamp)`))})
+        AS incoming(id, contact, previous, processed, assign, status, changed)
+      WHERE conversation.id = incoming.id AND conversation."workspaceId" = ${scope.workspaceId} AND conversation."mtprotoAccountId" = ${scope.mtprotoAccountId}
+        AND conversation."contactId" IS NOT DISTINCT FROM incoming.contact
+        AND conversation."leadsFolderProcessed" IS NOT DISTINCT FROM incoming.previous
+        AND EXISTS (SELECT 1 FROM "TelegramCrmPeer" peer WHERE peer.id = conversation."telegramCrmPeerId" AND peer."workspaceId" = conversation."workspaceId" AND peer."contactId" IS NOT DISTINCT FROM incoming.contact)
+        AND (NOT incoming.assign OR (conversation."manualSalesStatus"::text IS NOT DISTINCT FROM incoming.status AND conversation."salesStatusChangedAt" IS NOT DISTINCT FROM incoming.changed))`);
+  }
+  if (!hasFolder && refreshDefinitions) {
+    const needsReset = await tx.telegramCrmConversation.findFirst({
+      where: { ...scope, leadsFolderProcessed: true },
+      select: { id: true },
+    });
+    if (needsReset)
+      await tx.telegramCrmConversation.updateMany({
+        where: { ...scope, leadsFolderProcessed: true },
+        data: { leadsFolderProcessed: false },
+      });
+  }
+}
+
 export async function reconcileLeadsFolderStatus(
   prisma: PrismaService,
-  scope: { workspaceId: string; mtprotoAccountId: string },
+  scope: Scope,
   conversationIds: string[],
   refreshDefinitions: boolean,
   isCurrent?: () => boolean,
 ) {
-  return prisma.$transaction(async (tx) => {
-    await acquirePostgresTransactionLock(
-      tx,
-      `crm-folders:${scope.workspaceId}:${scope.mtprotoAccountId}`,
-    );
-    if (isCurrent && !isCurrent()) return false;
-    const folders = (
-      await tx.telegramCrmFolder.findMany({
-        where: { ...scope, isActive: true },
-        select: { id: true, name: true },
-      })
-    ).filter((folder) => folder.name.trim() === 'Заливы');
-    if (!folders.length) {
-      const needsReset =
-        refreshDefinitions &&
-        (await tx.telegramCrmConversation.findFirst({
-          where: { ...scope, leadsFolderProcessed: true },
-          select: { id: true },
-        }));
-      if (needsReset)
-        await tx.telegramCrmConversation.updateMany({
-          where: { ...scope, leadsFolderProcessed: true },
-          data: { leadsFolderProcessed: false },
-        });
-      return false;
-    }
-    if (!conversationIds.length) return false;
-    const desired = await tx.telegramCrmConversationFolder.findMany({
-      where: {
-        ...scope,
-        conversationId: { in: conversationIds },
-        folderId: { in: folders.map((folder) => folder.id) },
-      },
-      select: { conversationId: true, folderId: true },
-    });
-    if (isCurrent && !isCurrent()) return false;
-    return syncLeadsFolderStatus(
+  const planned = await prisma.$transaction((tx) =>
+    planAndUpdateContacts(tx, scope, conversationIds, isCurrent),
+  );
+  if (
+    (!planned.decisions.length && !refreshDefinitions) ||
+    (isCurrent && !isCurrent())
+  )
+    return planned.changed;
+  await prisma.$transaction((tx) =>
+    applyConversationDecisions(
       tx,
       scope,
-      conversationIds,
-      folders.map((folder) => folder.id),
-      desired,
-    );
-  });
+      planned.decisions,
+      refreshDefinitions,
+    ),
+  );
+  return (
+    planned.changed ||
+    planned.decisions.some((decision) => decision.assignUnlinked)
+  );
 }

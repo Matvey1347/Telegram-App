@@ -1,6 +1,6 @@
 import { syncCrmDialogFolders } from './telegram-crm-folder-sync';
 import { reconcileLeadsFolderStatus } from './telegram-crm-folder-leads-sync';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma, TelegramCrmReadState } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -14,6 +14,7 @@ import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writ
 
 @Injectable()
 export class TelegramCrmDialogBatchWriter {
+  private readonly logger = new Logger(TelegramCrmDialogBatchWriter.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly messages: TelegramCrmMessageBatchWriter,
@@ -487,15 +488,12 @@ export class TelegramCrmDialogBatchWriter {
           stored,
           invalidatedNotificationMemberIds,
           conversationIds: conversations.map((conversation) => conversation.id),
+          linksChanged: changedConversations.some(
+            (conversation) => conversation.updateContact,
+          ),
         };
       },
       { timeout: 30_000 },
-    );
-    await reconcileLeadsFolderStatus(
-      this.prisma,
-      { workspaceId: context.workspaceId, mtprotoAccountId: context.accountId },
-      result.conversationIds,
-      context.folders !== undefined,
     );
     this.messages.emitAfterCommit(
       context.workspaceId,
@@ -507,6 +505,44 @@ export class TelegramCrmDialogBatchWriter {
       context.workspaceId,
       result.invalidatedNotificationMemberIds,
     );
+    const hasFolderData =
+      context.folders !== undefined ||
+      context.dialogs.some((dialog) =>
+        Array.isArray(dialog.folderMembershipIds ?? dialog.folderIds),
+      );
+    if (hasFolderData || result.linksChanged) {
+      try {
+        await reconcileLeadsFolderStatus(
+          this.prisma,
+          {
+            workspaceId: context.workspaceId,
+            mtprotoAccountId: context.accountId,
+          },
+          result.conversationIds,
+          context.folders !== undefined,
+        );
+      } catch {
+        this.logger.warn(
+          'CRM folder status reconciliation failed; scheduling retry',
+        );
+        try {
+          await this.prisma.telegramCrmAccountSyncState.upsert({
+            where: {
+              mtprotoAccountId: context.accountId,
+              workspaceId: context.workspaceId,
+            },
+            create: {
+              mtprotoAccountId: context.accountId,
+              workspaceId: context.workspaceId,
+              folderRefreshVersion: 1,
+            },
+            update: { folderRefreshVersion: { increment: 1 } },
+          });
+        } catch {
+          this.logger.error('CRM folder status retry could not be recorded');
+        }
+      }
+    }
     return {
       importedPeers: result.importedPeers,
       importedConversations: result.importedConversations,

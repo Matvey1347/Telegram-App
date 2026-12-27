@@ -143,7 +143,7 @@ export class TelegramCrmInboxCommandService {
             telegramCrmPeerId: peer.id,
             contactId: contact.id,
             userId,
-            newContact: !existing,
+            transferStatus: !existing || (contact.manualSalesStatus === null && contact.salesStatusChangedAt === null),
           })
         : undefined;
       return { contact: promoted ?? contact, linkedConversationCount: linked.count };
@@ -173,12 +173,12 @@ export class TelegramCrmInboxCommandService {
 
   private async transferConversationOrganization(
     tx: Prisma.TransactionClient,
-    { workspaceId, telegramCrmPeerId, contactId, userId, newContact }: {
+    { workspaceId, telegramCrmPeerId, contactId, userId, transferStatus }: {
       workspaceId: string;
       telegramCrmPeerId: string;
       contactId: string;
       userId: string;
-      newContact: boolean;
+      transferStatus: boolean;
     },
   ) {
     const conversations = { workspaceId, telegramCrmPeerId, contactId };
@@ -210,7 +210,7 @@ export class TelegramCrmInboxCommandService {
       where: withDecision,
       data: { manualSalesStatus: null, salesStatusChangedAt: null },
     });
-    if (newContact) {
+    if (transferStatus) {
       return tx.telegramAdvertiser.update({
         where: { id: contactId, workspaceId },
         data: decision,
