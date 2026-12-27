@@ -51,7 +51,6 @@ const ru: Record<string, string> = {
   "Actual views": "Фактические просмотры",
   "Allocated placement views": "Доля просмотров размещения",
   "Promo: {title}. Click to open its preview.": "Промо: {title}. Нажмите, чтобы открыть предпросмотр.",
-  "Unnamed client": "Клиент без имени",
   "Select a promo and invite link, then try sending it to the bot again.": "Выберите промо и пригласительную ссылку, затем отправьте в бота ещё раз.",
   "Could not load the forwarded post from the bot.": "Не удалось загрузить пересланный пост из бота.",
   "Update posts requiring replacement one at a time.": "Посты, которые нужно заменить, обновляйте по одному.",
@@ -182,6 +181,7 @@ const ru: Record<string, string> = {
   "New Direct VP": "Новое ВП",
   "New own-channel promo": "Новое продвижение своего канала",
   "Delete current post & schedule again": "Удалить текущий пост и запланировать заново",
+  "VP": "ВП",
 };
 
 export default ru;

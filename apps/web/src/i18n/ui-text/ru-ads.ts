@@ -226,7 +226,6 @@ const ru: Record<string, string> = {
   "views_uplift_exceeds_new_subscribers": "Прирост просмотров больше числа новых подписчиков.",
   "subscriber_base_polluted": "В базе подписчиков много неактивных.",
   "missing_required_data": "Не хватает нужных данных.",
-  "KPI ({currency}):": "KPI ({currency}):",
   "GOOD": "Хорошее",
   "PARTIAL": "Частичное",
   "INSUFFICIENT": "Недостаточное",
@@ -238,6 +237,7 @@ const ru: Record<string, string> = {
   "Only recorded joins and leaves are counted; older activity may be missing.": "Учтены только записанные вступления и отписки; более ранние события могут отсутствовать.",
   "{left} of {joined} recorded": "{left} из {joined} записанных",
   "Incomplete data": "Неполные данные",
+  "KPI ({unit}):": "KPI ({unit}):",
 };
 
 export default ru;
