@@ -4,7 +4,7 @@ import { I18nProvider } from "@/providers/i18n-provider";
 import ru from "@/i18n/locales/ru/ad-sales/common";
 import { renderWithProviders } from "@/test/render-with-providers";
 import { AdCampaignsTable } from "./campaigns-table";
-import { AttributionPreview } from "./ad-campaign-detail-panels";
+import { AdmissionViewAnalyticsPanel, AttributionPreview } from "./ad-campaign-detail-panels";
 import { HypothesisFormModal } from "./hypothesis-form-modal";
 import { AdCampaignFunnelInsights } from "./ad-campaign-funnel-insights";
 import { CreativeVerdictBadge } from "./creative-verdict-badge";
@@ -29,14 +29,15 @@ describe("advertising Russian copy", () => {
       expect(screen.getAllByText(text, { exact: false }).length).toBeGreaterThan(0);
   });
 
-  it.each([["ru", "Креатив: хороший", "Подписчиков: 12", "Воронка по ссылкам"], ["en", "Creative: good", "12 subscribers", "Funnel by invite link"]] as const)(
-    "follows the interface language in the campaign card (%s)", (locale, verdict, subscribers, funnel) => {
-      const campaign = { id: "c1", analytics: { linkFunnels: [{ inviteLinkId: "l1", name: "link", requests: 4, subscribers: 2, retention7d: null, bottleneck: { status: "ok", bottleneck: null } }] } } as never;
+  it.each([["ru", "Креатив: хороший", "Подписчиков: 12", "Воронка по ссылкам", "Хорошее"], ["en", "Creative: good", "12 subscribers", "Funnel by invite link", "GOOD"]] as const)(
+    "follows the interface language in the campaign card (%s)", (locale, ...texts) => {
+      const campaign = { id: "c1", admissionViewAnalytics: { latestBatch: { detectionMode: "EXACT_DELTA", dataQuality: "GOOD" } }, analytics: { linkFunnels: [{ inviteLinkId: "l1", name: "link", requests: 4, subscribers: 2, retention7d: null, bottleneck: { status: "ok", bottleneck: null } }] } } as never;
       renderWithProviders(<I18nProvider initialLocale={locale}>
         <CreativeVerdictBadge verdict="good" />
         <AttributionPreview item={{ title: "Channel", subscribersCount: 12 }} kind="channel" fallback="-" />
         <AdCampaignFunnelInsights campaign={campaign} />
+        <AdmissionViewAnalyticsPanel campaign={campaign} />
       </I18nProvider>);
-      for (const text of [verdict, subscribers, funnel]) expect(screen.getByText(text)).toBeInTheDocument();
+      for (const text of texts) expect(screen.getByText(text)).toBeInTheDocument();
     });
 });

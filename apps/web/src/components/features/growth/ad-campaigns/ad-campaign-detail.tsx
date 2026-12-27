@@ -75,13 +75,13 @@ function AdCampaignDetailContent({ id }: { id: string }) {
                   <span
                     className={`rounded border px-2 py-0.5 text-xs ${statusClass(campaign.overallStatus)}`}
                   >
-                    {campaign.overallStatus || "unknown"}
+                    {tx(campaign.overallStatus || "unknown")}
                   </span>
                   {campaign.adDataQuality ? (
                     <span
                       className={`rounded border px-2 py-0.5 text-xs ${dataQualityClass(campaign.adDataQuality)}`}
                     >
-                      {campaign.adDataQuality}
+                      {tx(campaign.adDataQuality)}
                     </span>
                   ) : null}
                   {campaign.excludeFromAnalytics ? (

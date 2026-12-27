@@ -99,7 +99,7 @@ const ru: Record<string, string> = {
   "Reconstructed from existing invite-link snapshots": "Восстановлено по прежним замерам ссылок",
   "Reconstructed from existing data": "Восстановлено по имеющимся данным",
   "Detected from invite-link joined-count deltas": "Определено по росту вступивших по ссылкам",
-  "Released": "Опубликовано",
+  "Released": "Принято подписчиков",
   "Observed avg views": "Замеренные средние просмотры",
   "Avg views": "Средние просмотры",
   "Observed view growth": "Замеренный рост просмотров",
@@ -232,6 +232,10 @@ const ru: Record<string, string> = {
   "PARTIAL": "Частичное",
   "INSUFFICIENT": "Недостаточное",
   "SUSPICIOUS": "Подозрительное",
+  "good": "хорошо",
+  "acceptable": "приемлемо",
+  "bad": "плохо",
+  "unknown": "неизвестно",
 };
 
 export default ru;

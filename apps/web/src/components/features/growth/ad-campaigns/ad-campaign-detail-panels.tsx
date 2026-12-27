@@ -208,7 +208,7 @@ export function AdmissionViewAnalyticsPanel({
         <span
           className={`rounded border px-2 py-0.5 text-xs ${batch.dataQuality === "GOOD" ? "border-emerald-700 text-emerald-200" : "border-amber-700 text-amber-200"}`}
         >
-          {batch.dataQuality}
+          {tx(batch.dataQuality)}
         </span>
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
