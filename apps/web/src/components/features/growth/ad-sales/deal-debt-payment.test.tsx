@@ -315,6 +315,14 @@ describe("the receipt form of each window", () => {
     expect(amount()).toBeInTheDocument();
   });
 
+  it("offers no further payment when the total becomes zero after a foreign-currency receipt", () => {
+    open("v2", { leadCount: 0, totalAgreedAmount: "0", outstandingAmount: "0",
+      placements: [{ ...owing.placements[0], agreedPrice: "0" }],
+      payments: [{ ...owing.payments![0], currency: "EUR" }] } as Partial<TelegramAdSale>);
+    click("Edit: Payment");
+    expect(screen.queryByRole("button", { name: "One more payment" })).not.toBeInTheDocument();
+  });
+
   it("empties the v2 form, which stays open, when the reloaded deal lists the unanswered receipt", async () => {
     const { onCreatePayment, refresh } = open("v2", {}, failing(new Error("Response lost")));
     add();
