@@ -89,6 +89,7 @@ export class TelegramUserAccountLoginFinalizer {
           sessionEncrypted: encryptedSession.encrypted,
           sessionIv: encryptedSession.iv,
           sessionAuthTag: encryptedSession.authTag,
+          inviteProbeToken: null,
           telegramUserId: authorized.profile.id,
           username: authorized.profile.username,
           firstName: authorized.profile.firstName,

@@ -47,6 +47,7 @@ import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram
 import { TelegramInvitePreviewAdapter } from '@api/telegram/shared/mtproto/telegram-invite-preview.adapter';
 import { TelegramCrmAccountSessionService } from '../telegram-crm/telegram-crm-account-session.service';
 import { TelegramAdvertiserInvitePreviewService } from './telegram-advertiser-invite-preview.service';
+import { TelegramInviteProbeGuard } from './telegram-invite-probe-guard';
 import { TelegramAdvertiserChannelChoiceService } from './telegram-advertiser-channel-choice.service';
 import {
   TelegramAdvertiserChannelsController,
@@ -115,6 +116,7 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramInvitePreviewAdapter,
     TelegramCrmAccountSessionService,
     TelegramAdvertiserInvitePreviewService,
+    TelegramInviteProbeGuard,
   ],
   exports: [
     TelegramAdSalesService,

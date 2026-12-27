@@ -1,7 +1,7 @@
 import { TelegramAdvertiserInvitePreviewService } from './telegram-advertiser-invite-preview.service';
 
 describe('client channel invite preview', () => {
-  it('fills missing private-invite details when a public page is incomplete', async () => {
+  it('fills missing private-invite details using a reserved account', async () => {
     const page = {
       read: jest
         .fn()
@@ -14,79 +14,46 @@ describe('client channel invite preview', () => {
     const accounts = {
       findFirst: jest.fn().mockResolvedValue({ id: 'reader' }),
     };
-    const sessions = {
-      credentials: jest.fn().mockReturnValue({ session: 'test' }),
+    const guard = {
+      reserve: jest
+        .fn()
+        .mockResolvedValue({ id: 'reader', token: 'reservation' }),
+      release: jest.fn().mockResolvedValue(undefined),
     };
     const telegram = {
       read: jest
         .fn()
-        .mockResolvedValue({
-          title: 'Private',
-          photoUrl: 'photo',
-          subscribers: 123,
+        .mockImplementation(async (_credentials, _hash, closed) => {
+          await closed();
+          return { title: 'Private', photoUrl: 'photo', subscribers: 123 };
         }),
     };
     const service = new TelegramAdvertiserInvitePreviewService(
       { telegramUserAccountIntegration: accounts } as never,
       page as never,
-      sessions as never,
+      { credentials: () => ({ session: 'test' }) } as never,
       telegram as never,
+      guard as never,
     );
     await expect(service.read('workspace', '+SyntheticHash1')).resolves.toEqual(
       { title: 'Public', photoUrl: 'photo', subscribers: 123 },
     );
-  });
-  it('uses a non-publishing account when the public page has no data', async () => {
-    const page = { read: jest.fn().mockResolvedValue(null) };
-    const accounts = {
-      findFirst: jest.fn().mockResolvedValue({ id: 'reader' }),
-    };
-    const sessions = {
-      credentials: jest.fn().mockReturnValue({ session: 'test' }),
-    };
-    const telegram = {
-      read: jest.fn().mockResolvedValue({
-        title: 'News',
-        photoUrl: 'data:image/webp;base64,abc',
-        subscribers: 123,
-      }),
-    };
-    const service = new TelegramAdvertiserInvitePreviewService(
-      { telegramUserAccountIntegration: accounts } as never,
-      page as never,
-      sessions as never,
-      telegram as never,
+    expect(guard.reserve).toHaveBeenCalledWith('workspace');
+    expect(guard.release).toHaveBeenCalledWith(
+      'workspace',
+      'reader',
+      'reservation',
     );
-    await expect(service.read('workspace', '+SyntheticHash1')).resolves.toEqual(
-      {
-        title: 'News',
-        photoUrl: 'data:image/webp;base64,abc',
-        subscribers: 123,
-      },
-    );
-    expect(accounts.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          workspaceId: 'workspace',
-          mtprotoPublishingEnabled: false,
-          isActive: true,
-        }),
-      }),
-    );
-    expect(telegram.read).toHaveBeenCalledTimes(1);
   });
 
-  it('does not contact Telegram when no suitable account exists', async () => {
+  it('does not contact Telegram when no suitable account can be reserved', async () => {
     const telegram = { read: jest.fn() };
     const service = new TelegramAdvertiserInvitePreviewService(
-      {
-        telegramUserAccountIntegration: {
-          findFirst: jest.fn().mockResolvedValue(null),
-        },
-      } as never,
+      {} as never,
       { read: jest.fn().mockResolvedValue(null) } as never,
       {} as never,
       telegram as never,
+      { reserve: jest.fn().mockResolvedValue(null) } as never,
     );
     await expect(
       service.read('workspace', '+SyntheticHash1'),

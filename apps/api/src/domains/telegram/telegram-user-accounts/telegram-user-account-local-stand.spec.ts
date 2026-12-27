@@ -81,6 +81,10 @@ describe('signing a Telegram account in on a local stand', () => {
   });
 
   it('shows the reason in the account, and adds nothing on a server', () => {
+    expect(
+      safeTelegramUserAccount({ ...account, inviteProbeToken: 'internal' })
+        .inviteProbeToken,
+    ).toBeUndefined();
     environment(server);
     expect(safeTelegramUserAccount({ ...account })).not.toHaveProperty(
       'loginClosedReason',

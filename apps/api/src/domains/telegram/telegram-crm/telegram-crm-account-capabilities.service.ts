@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -91,6 +92,33 @@ export class TelegramCrmAccountCapabilitiesService {
       }
     }
     const where = { id: accountId, workspaceId: access.workspaceId };
+    const enablePublishing = data.mtprotoPublishingEnabled === true;
+    if (preferred === undefined && enablePublishing) {
+      const changed =
+        await this.prisma.telegramUserAccountIntegration.updateMany({
+          where: { ...where, inviteProbeToken: null },
+          data,
+        });
+      if (!changed.count)
+        throw new ConflictException(
+          'An invite preview is active. Reconnect this account if the preview does not finish.',
+        );
+      const updated =
+        await this.prisma.telegramUserAccountIntegration.findUniqueOrThrow({
+          where,
+          select: crmAccountSelect,
+        });
+      this.runtimeNotifier.wake({
+        workspaceId: access.workspaceId,
+        accountId,
+        reason: 'capability',
+      });
+      if ('crmSyncEnabled' in data)
+        notifyScheduledTaskDueWorkChanged(
+          `workspace-auto-sync:${access.workspaceId}`,
+        );
+      return this.map(updated);
+    }
     const updated =
       preferred === undefined
         ? await this.prisma.telegramUserAccountIntegration.update({
@@ -109,6 +137,17 @@ export class TelegramCrmAccountCapabilitiesService {
             });
             if (!current)
               throw new NotFoundException('Telegram user account not found');
+            if (enablePublishing) {
+              const changed =
+                await tx.telegramUserAccountIntegration.updateMany({
+                  where: { ...where, inviteProbeToken: null },
+                  data,
+                });
+              if (!changed.count)
+                throw new ConflictException(
+                  'An invite preview is active. Reconnect this account if the preview does not finish.',
+                );
+            }
             if (
               preferred &&
               (!current.isActive ||

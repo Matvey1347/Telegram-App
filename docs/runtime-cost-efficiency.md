@@ -652,11 +652,16 @@ process memory for ten minutes (200 invites); a later user action can retry a fa
 page requests a minute; above that the person types the name. The stored picture
 is a webp of at most 6 KB. Nothing is logged: the address is the invite.
 If the public page has no details, a private invite may be checked once using a
-connected non-publishing, non-priority account from the same workspace. The
-check never joins the channel and has a five-second response deadline; at most
-two checks per process remain in flight until the SDK actually settles. With no
-eligible account, or on failure, the user can enter the name. The optional
-photo is downloaded only when Telegram returns one.
+connected non-publishing, non-priority account from the same workspace with no
+stored channel posting, editing or deletion rights and no post history. A
+persistent reservation prevents enabling publication while the account is in
+use. It is cleared only after transport shutdown is confirmed; if shutdown
+cannot be confirmed, reconnecting with a new session clears it. The check never
+joins the channel, has a five-second response deadline and is limited to 20
+starts per minute and two simultaneous operations per process. A channel role
+update racing an already started check is accepted by the coordinator. With no
+eligible account, or on failure, the user can enter the name. The optional photo
+is downloaded only when Telegram returns one.
 
 ### CRM conversation history deletion
 

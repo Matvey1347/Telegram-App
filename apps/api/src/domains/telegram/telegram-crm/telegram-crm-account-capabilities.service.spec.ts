@@ -1,6 +1,27 @@
 import { TelegramCrmAccountCapabilitiesService } from './telegram-crm-account-capabilities.service';
 
 describe('TelegramCrmAccountCapabilitiesService', () => {
+  it('refuses to enable publishing while an invite preview owns the session', async () => {
+    const accounts = { updateMany: jest.fn().mockResolvedValue({ count: 0 }) };
+    const service = new TelegramCrmAccountCapabilitiesService(
+      { telegramUserAccountIntegration: accounts } as never,
+      {
+        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+        requireOwnOrAny: jest.fn().mockResolvedValue({}),
+      } as never,
+      {
+        find: jest
+          .fn()
+          .mockResolvedValue({
+            id: 'account-1',
+            mtprotoPublishingEnabled: false,
+          }),
+      } as never,
+    );
+    await expect(
+      service.update('user-1', 'account-1', { mtprotoPublishingEnabled: true }),
+    ).rejects.toThrow('preview');
+  });
   it('refuses account capability changes without MTProto management permission', async () => {
     const update = jest.fn();
     const service = new TelegramCrmAccountCapabilitiesService(

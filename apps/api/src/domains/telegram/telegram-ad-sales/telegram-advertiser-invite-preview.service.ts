@@ -7,6 +7,7 @@ import {
 } from '../telegram-crm/telegram-crm-account-session.service';
 import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
 import { TelegramInvitePreviewAdapter } from '@api/telegram/shared/mtproto/telegram-invite-preview.adapter';
+import { TelegramInviteProbeGuard } from './telegram-invite-probe-guard';
 
 @Injectable()
 export class TelegramAdvertiserInvitePreviewService {
@@ -15,6 +16,7 @@ export class TelegramAdvertiserInvitePreviewService {
     private readonly pages: TelegramInvitePageService,
     private readonly sessions: TelegramCrmAccountSessionService,
     private readonly telegram: TelegramInvitePreviewAdapter,
+    private readonly guard: TelegramInviteProbeGuard,
   ) {}
 
   async read(workspaceId: string, lead: string) {
@@ -24,25 +26,32 @@ export class TelegramAdvertiserInvitePreviewService {
       (page?.photoUrl && page.subscribers !== null)
     )
       return page;
-    const account = await this.prisma.telegramUserAccountIntegration.findFirst({
-      where: {
-        workspaceId,
-        isActive: true,
-        status: TelegramUserAccountStatus.connected,
-        mtprotoPublishingEnabled: false,
-        isPriorityPublisher: false,
-        sessionEncrypted: { not: null },
-        sessionIv: { not: null },
-        sessionAuthTag: { not: null },
-      },
-      orderBy: { id: 'asc' },
-      select: crmRuntimeAccountSelect,
-    });
-    if (!account) return page;
+    const reservation = await this.guard.reserve(workspaceId).catch(() => null);
+    if (!reservation) return page;
+    const release = () =>
+      this.guard.release(workspaceId, reservation.id, reservation.token);
+    let submitted = false;
     try {
+      const account =
+        await this.prisma.telegramUserAccountIntegration.findFirst({
+          where: {
+            workspaceId,
+            id: reservation.id,
+            inviteProbeToken: reservation.token,
+          isActive: true,
+          status: TelegramUserAccountStatus.connected,
+            mtprotoPublishingEnabled: false,
+            isPriorityPublisher: false,
+          },
+          select: crmRuntimeAccountSelect,
+        });
+      if (!account) return page;
+      const credentials = this.sessions.credentials(account);
+      submitted = true;
       const preview = await this.telegram.read(
-        this.sessions.credentials(account),
+        credentials,
         lead.slice(1),
+        release,
       );
       if (!page) return preview;
       return {
@@ -52,6 +61,8 @@ export class TelegramAdvertiserInvitePreviewService {
       };
     } catch {
       return page;
+    } finally {
+      if (!submitted) await release();
     }
   }
 }
