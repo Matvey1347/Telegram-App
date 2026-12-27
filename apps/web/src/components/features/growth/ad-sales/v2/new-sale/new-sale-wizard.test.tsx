@@ -126,6 +126,10 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   const clientRow = screen.getByRole("textbox", { name: /Client/ }).closest(".grid");
   expect(clientRow).toContainElement(button("What was sold"));
   expect(clientRow).not.toContainElement(button("Sold by"));
+  expect(clientRow).toHaveClass("grid-cols-2");
+  const originRow = button("Origin").closest(".grid");
+  expect(originRow).toHaveClass("grid-cols-2");
+  expect(originRow).toContainElement(button("Sold by"));
   // The number of past deals is in the list, not said twice.
   expect(screen.queryByText(/Bought before/)).toBeNull();
   await next();
@@ -751,6 +755,9 @@ it("asks only for this sale: no mutual promotion and no paid join requests, whic
   fireEvent.click(screen.getByText("Leads", { selector: "button" }));
   expect(screen.queryByRole("button", { name: /^Leads paid/ })).toBeNull();
   expect(button("Sold by")).toBeVisible();
+  const clientRow = screen.getByRole("textbox", { name: /Client/ }).closest(".grid");
+  expect(clientRow).toHaveClass("grid-cols-2");
+  expect(clientRow).toContainElement(button("Sold by"));
   expect(screen.queryByRole("button", { name: "Origin" })).toBeNull();
 });
 
