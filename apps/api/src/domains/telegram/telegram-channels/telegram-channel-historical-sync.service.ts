@@ -11,8 +11,8 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramInviteLinksResult } from '@api/telegram/shared/mtproto/telegram-invite-links.types';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
-import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
-import { addLinksOfOtherAdmins } from './telegram-invite-read-union';
+import { inviteReadStop, inviteReadStopWarning } from '@api/telegram/shared/mtproto/telegram-invite-read-stop';
+import { addLinksOfOtherAdmins, inviteReadStopped } from './telegram-invite-read-union';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { HistoricalSyncDto } from './dto';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -272,9 +272,10 @@ export class TelegramChannelHistoricalSyncService {
       // Another administrator may still read the links this account could not.
       if (!dto.syncInviteLinks) throw error;
       inviteReadError = error instanceof Error ? error : new Error('Invite links could not be read');
+      const stopped = inviteReadStop(error);
       return {
         channel: undefined, inviteLinks: [], inviteLinksDetailed: liveInviteLinkSync?.loaded ?? [], inviteLinksUnavailable: false,
-        inviteLinkWarnings: [getTelegramFloodWaitSeconds(error) ? 'FLOOD_WAIT' : 'INVITE_READ_TIMEOUT'],
+        inviteLinkWarnings: [stopped ? inviteReadStopWarning(stopped) : 'Invite links could not be read'],
         inviteLinksScope: 'PARTIAL_ADMINS' as const, inviteLinksExpectedTotal: null,
         pendingJoinRequestsCount: null, dailyStats: [],
       };
@@ -312,6 +313,7 @@ export class TelegramChannelHistoricalSyncService {
         : null;
     const ownRead = new Map(remote?.links.map((link) => [link.url, link]));
     const stoppedAccountIds = new Set<string>();
+    if (remote && inviteReadStopped(remote.warnings)) stoppedAccountIds.add(account.id);
     if (dto.syncInviteLinks && remote) {
       const { answered } = await addLinksOfOtherAdmins(
         { sources: this.sourceAccessService, access: this.telegramChannelAccessService, telegram: this.mtprotoClient },

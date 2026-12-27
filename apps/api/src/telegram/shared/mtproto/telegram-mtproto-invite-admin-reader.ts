@@ -5,6 +5,7 @@ import { normalizeTelegramUsername } from '@api/telegram/shared/imports/telegram
 import { type ImportableTelegramEntity } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
 import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
+import { InviteReadPass, inviteReadStop, inviteReadStopWarning } from './telegram-invite-read-stop';
 
 type Dependencies = {
   entityAccessHashValue: TelegramMtprotoClient['entityAccessHashValue'];
@@ -106,7 +107,7 @@ export class TelegramMtprotoInviteAdminReader {
     // downloadable profile photo. Do not persist a guessed public URL: Telegram
     // commonly returns a 404 for those profiles and the UI must render the
     // creator name fallback instead.
-    return this.context.profilePhotoDataUrl(client, user);
+    return this.context.profilePhotoDataUrl(client, user, true, true);
   }
 
   inviteAdminUserId(row: unknown) {
@@ -176,6 +177,8 @@ export class TelegramMtprotoInviteAdminReader {
         }
         offset += participants.length;
       } catch (error) {
+        const stopped = inviteReadStop(error);
+        if (stopped) throw stopped;
         warnings.push(
           `Telegram admin directory lookup failed: ${this.context.getTelegramErrorCode(error)}`,
         );
@@ -258,6 +261,8 @@ export class TelegramMtprotoInviteAdminReader {
           return resolved;
         }
       } catch (error) {
+        const stopped = inviteReadStop(error);
+        if (stopped) throw stopped;
         attemptErrors.push({
           strategy,
           errorCode: this.context.getTelegramErrorCode(error),
@@ -312,10 +317,12 @@ export class TelegramMtprotoInviteAdminReader {
     expectedCount?: number;
     createdFrom?: Date | null;
     warnings: string[];
+    readPass?: InviteReadPass;
     onInviteLinkLoaded?: (
       link: TelegramInviteLinksResult['links'][number],
     ) => void | Promise<void>;
   }) {
+    const readPass = params.readPass ?? new InviteReadPass();
     const links: TelegramInviteLinksResult['links'] = [];
     const seenUrls = new Set<string>();
     let offsetDate = 0;
@@ -330,6 +337,7 @@ export class TelegramMtprotoInviteAdminReader {
     let complete = false;
     let invalidInvite = false;
     for (let page = 0; page < this.context.maxInviteLinkPages; page += 1) {
+      if (readPass.stopped) break;
       const response = await this.fetchInviteLinksPage({
         client: params.client,
         peer: params.peer,
@@ -338,6 +346,7 @@ export class TelegramMtprotoInviteAdminReader {
         offsetDate,
         offsetLink,
       }).catch((error: unknown) => {
+        readPass.record(error);
         if (!pagesLoaded) throw error;
         const floodSeconds = getTelegramFloodWaitSeconds(error);
         params.warnings.push(
@@ -418,11 +427,14 @@ export class TelegramMtprotoInviteAdminReader {
         seenUrls.add(url);
         // Download the creator photo only for links kept after the cutoff.
         const creator = params.knownUsers.get(creatorId);
-        if (creator && !photoUrlCache.has(creatorId)) {
-          photoUrlCache.set(
-            creatorId,
-            await this.getInviteAdminPhotoUrl(params.client, creator),
-          );
+        if (creator && !readPass.stopped && !photoUrlCache.has(creatorId)) {
+          try {
+            photoUrlCache.set(creatorId, await this.getInviteAdminPhotoUrl(params.client, creator));
+          } catch (error) {
+            const stopped = readPass.record(error);
+            if (!stopped) throw error;
+            params.warnings.push(inviteReadStopWarning(stopped));
+          }
         }
         links.push({
           url,
@@ -505,7 +517,9 @@ export class TelegramMtprotoInviteAdminReader {
             user instanceof Api.User && String(user.id) === String(fallback.id),
         ) ?? fallback
       );
-    } catch {
+    } catch (error) {
+      const stopped = inviteReadStop(error);
+      if (stopped) throw stopped;
       return fallback;
     }
   }

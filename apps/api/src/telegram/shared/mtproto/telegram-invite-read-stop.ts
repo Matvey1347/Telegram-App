@@ -1,0 +1,49 @@
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
+
+/** A limited or timed-out reader must not issue another request in this pass. */
+export class InviteReadStopError extends Error {
+  constructor(
+    readonly kind: 'timeout' | 'flood',
+    message: string,
+    readonly seconds: number | null,
+  ) {
+    super(message);
+    this.name = 'InviteReadStopError';
+  }
+}
+
+export function inviteReadStop(error: unknown): InviteReadStopError | null {
+  if (error instanceof InviteReadStopError) return error;
+  const seconds = getTelegramFloodWaitSeconds(error);
+  if (seconds)
+    return new InviteReadStopError('flood', `FLOOD_WAIT_${seconds}`, seconds);
+  const message = error instanceof Error ? error.message : String(error);
+  if (/FLOOD_WAIT/i.test(message))
+    return new InviteReadStopError('flood', message, null);
+  if (
+    /timed out|INVITE_READ_TIMEOUT|temporarily unavailable after timeout/i.test(
+      message,
+    )
+  )
+    return new InviteReadStopError('timeout', message, null);
+  return null;
+}
+
+export function inviteReadStopWarning(stop: InviteReadStopError) {
+  return stop.kind === 'timeout'
+    ? 'INVITE_READ_TIMEOUT'
+    : stop.seconds
+      ? `FLOOD_WAIT_${stop.seconds}`
+      : 'FLOOD_WAIT';
+}
+
+/** Shared by parallel reads in one account's invite discovery. */
+export class InviteReadPass {
+  stopped: InviteReadStopError | null = null;
+
+  record(error: unknown) {
+    const stop = inviteReadStop(error);
+    if (stop && !this.stopped) this.stopped = stop;
+    return stop;
+  }
+}

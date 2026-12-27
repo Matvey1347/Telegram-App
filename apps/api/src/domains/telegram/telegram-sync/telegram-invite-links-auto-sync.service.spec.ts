@@ -769,4 +769,12 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     );
     expect(result.details).toMatchObject({ complete: 1, failed: 0 });
   });
+
+  it('does not reuse an account in this pass after membership read times out', async () => {
+    const { mtproto, service } = setup([channel('channel-a'), channel('channel-b')], []);
+    mtproto.getChannelInviteMembershipEvents.mockRejectedValue(new Error('Telegram admin log read timed out'));
+    await service.syncWorkspace('workspace-1');
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+    expect(mtproto.getChannelInviteMembershipEvents).toHaveBeenCalledTimes(1);
+  });
 });

@@ -5,6 +5,7 @@ import {
   type TelegramHistoryCutoff,
 } from './telegram-history-cutoff';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
+import { inviteReadStop, inviteReadStopWarning } from './telegram-invite-read-stop';
 import { SHARED_INVITE_READ_WAIT_MS, withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import { BadRequestException } from '@nestjs/common';
 import { Api, TelegramClient } from 'telegram';
@@ -161,8 +162,10 @@ export class TelegramMtprotoChannelHistory {
                 .catch((error: unknown) => {
                   // Standalone invite stages must fail. A combined read can still save posts.
                   if (params.syncPosts === false) throw error;
-                  inviteFailure =
-                    this.context
+                  const stopped = inviteReadStop(error);
+                  inviteFailure = stopped
+                    ? inviteReadStopWarning(stopped)
+                    : this.context
                       .getTelegramErrorCode(error)
                       .match(/^[A-Z][A-Z0-9_]{1,79}$/u)?.[0] ?? 'UNAVAILABLE';
                   return null;

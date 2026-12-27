@@ -26,6 +26,9 @@ function setup(
   const saved: Array<Record<string, unknown>> = [];
   const snapshots = jest.fn(async (_: { links: unknown[] }) => undefined);
   const dailyStats = jest.fn(async () => undefined);
+  const finalize = jest.fn(async (p: Record<string, unknown>) => ({
+    imported: p.importedCount, updated: p.updatedCount, scope: 'PARTIAL_ADMINS', warnings: [],
+  }));
   const service = new TelegramChannelHistoricalSyncService(
     { telegramChannelDailyStats: { upsert: dailyStats } } as never,
     {
@@ -79,12 +82,7 @@ function setup(
             row.requestedObserved === false ? null : row.requested,
         };
       },
-      finalizeInviteLinkSync: async (p: Record<string, unknown>) => ({
-        imported: p.importedCount,
-        updated: p.updatedCount,
-        scope: 'PARTIAL_ADMINS',
-        warnings: [],
-      }),
+      finalizeInviteLinkSync: finalize,
     } as never,
     {} as never,
     { persistInviteLinkSnapshots: snapshots } as never,
@@ -99,10 +97,16 @@ function setup(
       syncInviteLinks: true,
       syncPosts,
     } as never);
-  return { run, saved, snapshots, dailyStats };
+  return { run, saved, snapshots, dailyStats, finalize };
 }
 
 describe('historical sync through several administrators', () => {
+  it('passes the stopped initial account to later steps of a combined sync', async () => {
+    const h = setup(async () => { throw new Error('Telegram invite-link read timed out'); }, [link('b')]);
+    await expect(h.run(false)).resolves.toBeDefined();
+    expect(h.finalize).toHaveBeenCalled();
+    expect(h.finalize.mock.calls[0][0].stoppedAccountIds).toEqual(new Set(['first']));
+  });
   it('saves counters a second administrator adds to an already written link', async () => {
     const own = link('a', { requestedObserved: false });
     const h = setup(

@@ -2,6 +2,11 @@ import { Api, TelegramClient } from 'telegram';
 import { normalizeTelegramUsername } from '@api/telegram/shared/imports/telegram-import.helpers';
 import { livePending } from './telegram-pending-join-requests';
 import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
+import {
+  InviteReadPass,
+  inviteReadStop,
+  inviteReadStopWarning,
+} from './telegram-invite-read-stop';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 import type {
   ImportableTelegramEntity,
@@ -34,10 +39,12 @@ export async function readOwnInviteLinks(
     createdFrom?: Date | null;
     onProgress?: InviteLinksProgressCallback;
     onInviteLinkLoaded?: InviteLinkLoadedCallback;
+    readPass?: InviteReadPass;
   },
 ): Promise<TelegramInviteLinksResult> {
   const { client, entity, selfUser } = params;
   const warnings: string[] = [];
+  const readPass = params.readPass ?? new InviteReadPass();
   let loadedCount = 0;
   const branches = await Promise.allSettled(
     [false, true].map((revoked) =>
@@ -50,6 +57,7 @@ export async function readOwnInviteLinks(
         revoked,
         createdFrom: params.createdFrom,
         warnings,
+        readPass,
         onInviteLinkLoaded: async (link) => {
           loadedCount += 1;
           await params.onProgress?.({
@@ -88,12 +96,12 @@ export async function readOwnInviteLinks(
   const links = branches.flatMap((branch) =>
     branch.status === 'fulfilled' ? branch.value.links : [],
   );
-  return {
-    pendingJoinRequestsCount: await livePending(
-      client,
-      entity,
-      null,
-      (request) =>
+  const stopped =
+    failures.some((failure) => inviteReadStop(failure)) ||
+    warnings.some((warning) => inviteReadStop(warning));
+  const pendingJoinRequestsCount = stopped
+    ? null
+    : await livePending(client, entity, null, (request) =>
         context
           .withTimeout(
             request,
@@ -114,7 +122,21 @@ export async function readOwnInviteLinks(
             }
             throw error;
           }),
-    ),
+      );
+  const stoppedAfterPending =
+    stopped || warnings.some((warning) => inviteReadStop(warning));
+  let photoUrl: string | null = null;
+  if (!stoppedAfterPending) {
+    try {
+      photoUrl = await context.getInviteAdminPhotoUrl(client, selfUser);
+    } catch (error) {
+      const photoStop = readPass.record(error);
+      if (!photoStop) throw error;
+      warnings.push(inviteReadStopWarning(photoStop));
+    }
+  }
+  return {
+    pendingJoinRequestsCount,
     scope: 'PARTIAL_ADMINS',
     expectedTotalLinks: null,
     admins: [
@@ -123,7 +145,7 @@ export async function readOwnInviteLinks(
         username: normalizeTelegramUsername(selfUser.username),
         firstName: selfUser.firstName || null,
         lastName: selfUser.lastName || null,
-        photoUrl: await context.getInviteAdminPhotoUrl(client, selfUser),
+        photoUrl,
         activeLinksCount: links.filter((link) => !link.revoked).length,
         revokedLinksCount: links.filter((link) => link.revoked).length,
       },

@@ -5,6 +5,7 @@ import type {
   TelegramMtprotoClient,
 } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
+import { inviteReadStop } from '@api/telegram/shared/mtproto/telegram-invite-read-stop';
 
 type InviteLink = TelegramInviteLinksResult['links'][number];
 type ConnectedAccount = Awaited<
@@ -13,7 +14,7 @@ type ConnectedAccount = Awaited<
 
 /** The account must not be asked again in this pass: it is limited or stalled. */
 export const inviteReadStopped = (warnings: string[]) =>
-  warnings.some((text) => /FLOOD_WAIT|INVITE_READ_TIMEOUT|timed out|temporarily unavailable after timeout/i.test(text));
+  warnings.some((text) => Boolean(inviteReadStop(text)));
 
 /**
  * Fills what one read left unverified from another read of the same link.
