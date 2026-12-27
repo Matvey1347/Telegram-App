@@ -124,6 +124,14 @@ const ru: Record<string, string> = {
   "Prepare Offer": "Подготовить предложение",
   "MISSED": "Не вышло",
   "Channels: {count}": "Каналов: {count}",
+  "{count} placement": "Размещений: {count}",
+  "{count} placements": "Размещений: {count}",
+  "+{count} more deal": "Ещё сделок: {count}",
+  "+{count} more deals": "Ещё сделок: {count}",
+  "{count} channel": "Каналов: {count}",
+  "{count} channels": "Каналов: {count}",
+  "{count} client has an overdue next task on this page.": "Клиентов с просроченными задачами на этой странице: {count}.",
+  "{count} clients have overdue next tasks on this page.": "Клиентов с просроченными задачами на этой странице: {count}.",
 };
 
 export default ru;

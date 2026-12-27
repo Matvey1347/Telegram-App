@@ -522,7 +522,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                       <h3 className="text-sm font-semibold text-white">{tx("Placements")}</h3>
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className="rounded-full border border-neutral-800 bg-neutral-950 px-3 py-1 text-xs text-neutral-400">
-                          {placements.length}{" "}{tx("placement")}{placements.length === 1 ? "" : "s"}
+                          {tx(placements.length === 1 ? "{count} placement" : "{count} placements", { count: placements.length })}
                         </span>
                         {placements.length ? (
                           <button

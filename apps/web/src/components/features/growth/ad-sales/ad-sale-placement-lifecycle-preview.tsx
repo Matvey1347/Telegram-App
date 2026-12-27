@@ -222,7 +222,7 @@ export function AdSalePlacementLifecyclePreview({
             </p>
             {sameChannel ? (
               <p className="mt-0.5 text-xs text-neutral-500">
-                {group.length}{" "}{tx("placements")}
+                {tx("{count} placements", { count: group.length })}
               </p>
             ) : null}
             {statusPlacement ? (

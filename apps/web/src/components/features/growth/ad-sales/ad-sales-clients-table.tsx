@@ -50,7 +50,7 @@ export function AdSalesClientsTable({
     <div className="space-y-4">
       {overdueTaskCount ? (
         <div className="rounded-lg border border-amber-900/50 bg-amber-950/30 px-4 py-3 text-sm text-amber-200">
-          {overdueTaskCount}{" "}{tx("client")}{overdueTaskCount === 1 ? "" : "s"}{" "}{tx("have overdue next tasks on this page.")}
+          {tx(overdueTaskCount === 1 ? "{count} client has an overdue next task on this page." : "{count} clients have overdue next tasks on this page.", { count: overdueTaskCount })}
         </div>
       ) : null}
       <MasonryGrid>
@@ -224,8 +224,7 @@ function ClientCard({
                   ))}
                 </span>
                 <span>
-                  {purchasedChannels.length}{" "}{tx("channel")}
-                  {purchasedChannels.length === 1 ? "" : "s"}
+                  {tx(purchasedChannels.length === 1 ? "{count} channel" : "{count} channels", { count: purchasedChannels.length })}
                 </span>
               </button>
             ) : null}

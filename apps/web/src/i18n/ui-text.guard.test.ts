@@ -77,7 +77,8 @@ function scan() {
       if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
         const text = node.text;
         const parent = node.parent;
-        const isText = (english.test(text) || cyrillic.test(text)) && !notAText.test(text);
+        // An English plural ending glued to a translated word: «2 размещениеs».
+        const isText = text === "s" || (english.test(text) || cyrillic.test(text)) && !notAText.test(text);
         if (translated(node)) {
           if (!ru[text]) untranslated.push(at(node, text));
         } else if (isText && rendered(node) && !chosenByLanguage(node)) {

@@ -454,8 +454,7 @@ export function CalendarTab(props: {
                             }
                             className="w-full rounded-md border border-neutral-800 bg-neutral-950/70 px-2 py-1 text-left text-[10px] font-medium text-neutral-300 transition hover:border-neutral-600"
                           >
-                            +{soldDeals.length - 3}{" "}{tx("more deal")}
-                            {soldDeals.length - 3 === 1 ? "" : "s"}
+                            {tx(soldDeals.length === 4 ? "+{count} more deal" : "+{count} more deals", { count: soldDeals.length - 3 })}
                           </button>
                         ) : null}
                         {props.loadingChannelIds.length ? (
