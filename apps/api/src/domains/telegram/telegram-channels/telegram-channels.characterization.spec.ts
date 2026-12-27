@@ -627,14 +627,7 @@ describe('TelegramChannelsService characterization seams', () => {
     expect(service['moveManagedPostInternal'].mock.calls).toEqual([
       ['workspace', 'first', 'target', true, 'user'],
       ['workspace', 'second', 'target', true, 'user'],
-      [
-        'workspace',
-        'first',
-        'source',
-        true,
-        'user',
-        { telegramChannelId: 'target', groupId: 'group' },
-      ],
+      ['workspace', 'first', 'source', true, 'user'],
     ]);
   });
 });

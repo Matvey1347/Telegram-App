@@ -328,6 +328,47 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
     ]);
   });
 
+  it('keeps the local schedule of a group post sold while it was being cancelled', async () => {
+    const at = new Date('2026-12-28T10:00:00Z');
+    const { cancelScheduledManagedPost, placement, ...rest } = await world(
+      { status: 'SCHEDULED', managedPostId: null },
+      { status: 'SCHEDULED', scheduledAt: at, scheduleMode: 'LOCAL' },
+    );
+    const { moveGroup, posts, publishManagedPost, soldPost, source } = rest;
+    const claim = 'native-cancel-acked:synthetic';
+    cancelScheduledManagedPost.mockImplementation(async () => {
+      await db.telegramManagedPost.update({
+        where: { id: soldPost.id },
+        data: { deliveryClaimOwner: claim },
+      });
+      await db.telegramAdSalePlacement.update({
+        where: { id: placement.id },
+        data: { managedPostId: soldPost.id },
+      });
+      return claim;
+    });
+    // The post is known to have stayed: a refusal, not an unverified state.
+    await expect(moveGroup()).rejects.toThrow(ConflictException);
+    expect((await posts()).map((post) => post.telegramChannelId)).toEqual([
+      source.id,
+      source.id,
+    ]);
+    expect(publishManagedPost.mock.calls).toEqual([
+      [
+        rest.workspaceId,
+        source.id,
+        soldPost.id,
+        at,
+        'IMAGES_THEN_TEXT',
+        userId,
+        false,
+        undefined,
+        undefined,
+        true,
+      ],
+    ]);
+  });
+
   it('leaves a post where somebody else has moved it when the group goes back', async () => {
     const { moveGroup, moveTo, placement, plain, soldPost, target } =
       await world({ status: 'RESERVED', managedPostId: null });

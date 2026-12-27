@@ -191,9 +191,9 @@ export class TelegramManagedPostMoveService {
           ),
           ...(!refusal &&
             expected?.restore && {
-            scheduleMode: expected.restore.scheduleMode,
-            botOnlySchedule: expected.restore.botOnlySchedule,
-          }),
+              scheduleMode: expected.restore.scheduleMode,
+              botOnlySchedule: expected.restore.botOnlySchedule,
+            }),
           telegramScheduledMessageIds: [],
         },
       });
