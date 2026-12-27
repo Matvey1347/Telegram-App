@@ -36,6 +36,8 @@ export function CrossPromotionPlanCard({
   const workspaceTimezone = useWorkspaceTimezone();
   const i18n = useOptionalI18n();
   const ownPromotion = plan.kind === "OWN_CHANNELS";
+  // The title and status share the first row; a partner card has room for everything in it from `sm` up.
+  const secondRow = ownPromotion ? "order-2" : "order-2 sm:order-none";
   const publishingChannels = plan.publisherResults.map((channel) => ({
     id: channel.telegramChannelId,
     title: channel.title,
@@ -89,41 +91,31 @@ export function CrossPromotionPlanCard({
         />
       ) : null}
       <div className="pointer-events-none relative px-3 pt-3">
-        <div className={ownPromotion
-          ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]"
-          : "flex flex-wrap items-center gap-x-2 sm:flex-nowrap sm:items-start sm:justify-between sm:gap-3"
-        }>
-          <div className={ownPromotion ? "contents" : "contents sm:flex sm:min-w-0 sm:items-center sm:gap-x-2"}>
-            <div className={ownPromotion ? "flex w-full min-w-0 items-center gap-2 sm:w-auto" : "contents min-w-0 items-center gap-2 sm:flex sm:flex-wrap"}>
-              {showPartnerAvatar ? (
-                <TelegramEntityAvatar
-                  imageUrl={partnerPhotoUrl}
-                  kind="person"
-                  alt=""
-                  size="xs"
-                  fallback={<span className="text-[10px] font-semibold uppercase leading-none">{Array.from(partnerNick.replace(/^@+/, ""))[0] ?? "?"}</span>}
-                />
-              ) : (
-                <IconAvatar icon={plan.iconPresentation} label={plan.title} size="xs" className="shrink-0 rounded-full" />
-              )}
-              <h2 className={`${ownPromotion ? "min-w-0" : "min-w-16 flex-1 sm:min-w-[7rem]"} truncate font-semibold text-white`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
-              {ownPromotion ? <PromotionTypeBadge kind={plan.kind} /> : <span className="order-2 flex shrink-0 sm:order-none"><PromotionTypeBadge kind={plan.kind} /></span>}
-              {!ownPromotion && channelList && <div className="pointer-events-auto order-2 shrink-0 whitespace-nowrap sm:order-none">{channelList}</div>}
-            </div>
+        <div className={`flex flex-wrap items-center gap-x-2 ${ownPromotion ? "" : "sm:flex-nowrap sm:items-start sm:justify-between sm:gap-3"}`}>
+          <div className={ownPromotion ? "contents" : "contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-2"}>
+            {showPartnerAvatar ? (
+              <TelegramEntityAvatar
+                imageUrl={partnerPhotoUrl}
+                kind="person"
+                alt=""
+                size="xs"
+                fallback={<span className="text-[10px] font-semibold uppercase leading-none">{Array.from(partnerNick.replace(/^@+/, ""))[0] ?? "?"}</span>}
+              />
+            ) : (
+              <IconAvatar icon={plan.iconPresentation} label={plan.title} size="xs" className="shrink-0 rounded-full" />
+            )}
+            <h2 className={`min-w-16 flex-1 truncate font-semibold text-white ${ownPromotion ? "" : "sm:min-w-[7rem]"}`} title={displayTitle ?? plan.title}>{displayTitle ?? plan.title}</h2>
+            <span className={`flex shrink-0 ${secondRow}`}><PromotionTypeBadge kind={plan.kind} /></span>
             {displayTitle ? null : <time
               dateTime={cardScheduledAt}
-              className={`flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-neutral-400 ${ownPromotion ? "col-start-1 row-start-2 lg:col-start-2 lg:row-start-1" : ""}`}
+              className={`flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-neutral-400 ${secondRow}`}
             >
               <CalendarClock size={13} aria-hidden="true" />
               {formatDateTime(cardScheduledAt, undefined, workspaceTimezone)}
             </time>}
+            {channelList ? <div className={`pointer-events-auto shrink-0 whitespace-nowrap ${secondRow}`}>{channelList}</div> : null}
           </div>
-          {ownPromotion && channelList ? (
-            <div className="col-start-2 row-start-2 justify-self-end lg:col-start-3 lg:row-start-1">
-              {channelList}
-            </div>
-          ) : null}
-          <div className={`flex shrink-0 items-center gap-1 ${ownPromotion ? "col-start-2 row-start-1 justify-self-end lg:col-start-4" : "order-1 sm:order-none"}`}>
+          <div className={`order-1 flex shrink-0 items-center gap-1 ${ownPromotion ? "" : "sm:order-none"}`}>
             {!plan.additionInterrupted && <MutualPromotionFolderStatusBadge status={plan.status} />}
             <div className="pointer-events-auto">
               <CardActionsMenu
@@ -150,6 +142,7 @@ export function CrossPromotionPlanCard({
             </CardActionsMenu>
             </div>
           </div>
+          <span aria-hidden="true" className={`order-1 basis-full ${ownPromotion ? "" : "sm:hidden"}`} />
         </div>
         {postsKept ? (
           <p className="mt-1 text-[11px] text-neutral-400">

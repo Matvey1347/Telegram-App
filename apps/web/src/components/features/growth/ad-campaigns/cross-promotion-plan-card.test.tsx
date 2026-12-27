@@ -130,13 +130,13 @@ describe("CrossPromotionPlanCard", () => {
   });
 
   it.each(["DIRECT_MUTUAL", "OWN_CHANNELS"] as const)(
-    "keeps the date beside the title and the channel, metrics and promo in one row for %s",
+    "keeps the date in the card heading and the channel, metrics and promo in one row for %s",
     (kind) => {
       render(<CrossPromotionPlanCard plan={{ ...plan, kind }} onEdit={vi.fn()} onDelete={vi.fn()} />);
       if (kind === "OWN_CHANNELS") {
         const heading = screen.getByRole("heading", { name: plan.title });
         const date = screen.getByText(formatDateTime(plan.scheduledAt, undefined, "Europe/Kyiv"));
-        expect(heading.parentElement?.nextElementSibling).toBe(date);
+        expect(heading.parentElement).toContainElement(date);
         expect(date).toHaveAttribute("datetime", plan.scheduledAt);
       } else {
         expect(screen.getByRole("heading", { name: "15/9//partner" })).toBeInTheDocument();
@@ -532,9 +532,13 @@ describe("CrossPromotionPlanCard", () => {
       expect(heading.previousElementSibling).not.toHaveTextContent("USER");
     });
 
-    it("keeps the icon, title and badge of an own-channel promotion on one line in v2", () => {
-      render(<CrossPromotionPlanCard plan={{ ...auto, kind: "OWN_CHANNELS" }} onEdit={vi.fn()} onDelete={vi.fn()} v2 />);
-      expect(screen.getByRole("heading", { name: "Partner · 15/9" }).parentElement).not.toHaveClass("flex-wrap");
+    it.each([false, true])("gives an own-channel title the first row and puts the badge, date and channels below it (v2: %s)", (v2) => {
+      render(<CrossPromotionPlanCard plan={{ ...auto, kind: "OWN_CHANNELS" }} onEdit={vi.fn()} onDelete={vi.fn()} v2={v2} />);
+      const heading = screen.getByRole("heading", { name: "Partner · 15/9" });
+      expect(heading).toHaveClass("flex-1", "min-w-16");
+      const below = [...heading.parentElement!.children].filter((element) => element.classList.contains("order-2"));
+      expect(below).toHaveLength(3);
+      expect(below[2]).toContainElement(screen.getByRole("button", { name: v2 ? "Channels: 1" : "My channels: 1" }));
     });
 
     it("keeps the stored title and the date for own-channel promotions", () => {
