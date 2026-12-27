@@ -1,5 +1,7 @@
 import type { TelegramChannelAccessMode } from "@telegram-system/shared";
+import { useUiText } from "@/i18n/ui-text";
 
+/** English; the caller translates it with `tx()`. */
 export function telegramChannelAccessLabel(
   accessMode?: TelegramChannelAccessMode | null,
 ) {
@@ -39,11 +41,12 @@ export function ChannelAccessBadge({
   accessMode?: TelegramChannelAccessMode | null;
   className?: string;
 }) {
+  const tx = useUiText();
   return (
     <span
       className={`inline-flex rounded border px-2 py-0.5 text-xs ${telegramChannelAccessBadgeClass(accessMode)} ${className}`.trim()}
     >
-      {telegramChannelAccessLabel(accessMode)}
+      {tx(telegramChannelAccessLabel(accessMode))}
     </span>
   );
 }

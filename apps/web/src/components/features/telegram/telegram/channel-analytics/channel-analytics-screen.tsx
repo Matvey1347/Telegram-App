@@ -78,7 +78,7 @@ function TelegramChannelAnalyticsContent({ id }: { id: string }) {
         subtitle={
           isInitialPageLoading
             ? undefined
-            : `${activeChannel?.archivedAt ? `${tx("Archived")} · ` : ""}${channelSubtitle(activeChannel)}`
+            : `${activeChannel?.archivedAt ? `${tx("Archived")} · ` : ""}${channelSubtitle(activeChannel, tx)}`
         }
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
