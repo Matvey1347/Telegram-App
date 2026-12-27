@@ -1,5 +1,6 @@
 "use client";
 
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { formatDateTime } from "@/lib/date-format";
 
 import {
@@ -65,20 +66,23 @@ function hasVisibleInviteLinkHistory(
 }
 
 export function InviteLinkHistoryPanel({
-  title = "Invite link history",
+  title,
+  flat = false,
   subtitle,
   points,
   summary,
 }: {
   title?: string;
+  flat?: boolean;
   subtitle?: string;
   points: InviteLinkHistoryPoint[];
   summary: InviteLinkHistorySummary | null;
 }) {
+  const i18n = useOptionalI18n();
   if (!points.length || !summary) {
     return (
-      <div className="rounded-lg border border-slate-800 bg-slate-900/20 p-4 text-sm text-slate-400">
-        No invite-link history yet. Run at least one sync after this feature is enabled.
+      <div className={`text-sm text-slate-400 ${flat ? "" : "rounded-lg border border-slate-800 bg-slate-900/20 p-4"}`}>
+        {i18n?.t("ads.history_empty") ?? "No invite-link history yet. Run at least one sync after this feature is enabled."}
       </div>
     );
   }
@@ -94,11 +98,11 @@ export function InviteLinkHistoryPanel({
   const showDrop = summary.drawdownFromPeak > 0;
 
   return (
-    <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/20 p-4">
+    <div className={`space-y-4 ${flat ? "" : "rounded-lg border border-slate-800 bg-slate-900/20 p-4"}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-300">
-            {title}
+            {title ?? i18n?.t("ads.link_history") ?? "Invite link history"}
           </h3>
           {subtitle ? (
             <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
@@ -107,34 +111,34 @@ export function InviteLinkHistoryPanel({
         <span
           className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${drawdownClass(summary)}`}
         >
-          Drop from peak {formatPercent(summary.drawdownPercent)}
+          {i18n?.t("ads.drop_from_peak") ?? "Drop from peak"} {formatPercent(summary.drawdownPercent)}
         </span>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-4">
         <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-          <p className="text-xs text-slate-500">Current joined</p>
+          <p className="text-xs text-slate-500">{i18n?.t("ads.current_joined") ?? "Current joined"}</p>
           <p className="mt-1 text-lg font-semibold text-white">
             {formatNumber(summary.currentJoinedCount)}
           </p>
         </div>
         {showAttributedPeak ? (
           <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-            <p className="text-xs text-slate-500">Peak attributed</p>
+            <p className="text-xs text-slate-500">{i18n?.t("ads.peak_attributed") ?? "Peak attributed"}</p>
             <p className="mt-1 text-lg font-semibold text-white">
               {formatNumber(summary.peakTotalAttributed)}
             </p>
           </div>
         ) : null}
         <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-          <p className="text-xs text-slate-500">Current attributed</p>
+          <p className="text-xs text-slate-500">{i18n?.t("ads.current_attributed") ?? "Current attributed"}</p>
           <p className="mt-1 text-lg font-semibold text-white">
             {formatNumber(summary.currentTotalAttributed)}
           </p>
         </div>
         {showPending ? (
           <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-            <p className="text-xs text-slate-500">Current pending</p>
+            <p className="text-xs text-slate-500">{i18n?.t("ads.current_pending") ?? "Current pending"}</p>
             <p className="mt-1 text-lg font-semibold text-amber-200">
               {formatNumber(summary.currentRequestedCount)}
             </p>
@@ -142,7 +146,7 @@ export function InviteLinkHistoryPanel({
         ) : null}
         {showDrop ? (
           <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-            <p className="text-xs text-slate-500">Drop from peak</p>
+            <p className="text-xs text-slate-500">{i18n?.t("ads.drop_from_peak") ?? "Drop from peak"}</p>
             <p className="mt-1 text-lg font-semibold text-white">
               {formatNumber(summary.drawdownFromPeak)}
             </p>
@@ -175,7 +179,7 @@ export function InviteLinkHistoryPanel({
             <Line
               type="monotone"
               dataKey="joinedCount"
-              name="Joined"
+              name={i18n?.t("ads.joined") ?? "Joined"}
               stroke="var(--nx-chart-blue, #60a5fa)"
               strokeWidth={2.5}
               dot={points.length <= 2}
@@ -184,7 +188,7 @@ export function InviteLinkHistoryPanel({
             <Line
               type="monotone"
               dataKey="requestedCount"
-              name="Pending"
+              name={i18n?.t("ads.pending") ?? "Pending"}
               stroke="var(--nx-chart-amber, #f59e0b)"
               strokeWidth={2}
               dot={points.length <= 2}

@@ -1,17 +1,20 @@
 import { NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
 
-type LinkedPost = { workspaceId: string } | null;
+type LinkedPost = { workspaceId: string; telegramChannelId: string } | null;
 
 /**
- * The placement with only the posts of its own workspace. Post links are plain
- * foreign keys, so a wrong one could point at a post of another workspace: such
- * a post must not be shown, counted or changed, and its id must not leave either.
- * Select `workspaceId` of the posts.
+ * The placement with only the posts of its own workspace and channel. Post links
+ * are plain foreign keys, so a wrong one could point at a post of another
+ * workspace, or at a post that was moved to another channel: such a post must not
+ * be shown, counted or changed, and its id must not leave either. Message ids of
+ * another channel would delete unrelated messages here.
+ * Select `workspaceId` and `telegramChannelId` of the posts.
  */
 export function withOwnPosts<
   T extends {
     workspaceId: string;
+    telegramChannelId: string;
     managedPostId?: string | null;
     telegramPostId?: string | null;
     managedPost?: LinkedPost;
@@ -19,7 +22,9 @@ export function withOwnPosts<
   },
 >(placement: T): T {
   const foreign = (post?: LinkedPost) =>
-    !!post && post.workspaceId !== placement.workspaceId;
+    !!post &&
+    (post.workspaceId !== placement.workspaceId ||
+      post.telegramChannelId !== placement.telegramChannelId);
   return {
     ...placement,
     ...(foreign(placement.managedPost)
@@ -38,6 +43,7 @@ export function withOwnPosts<
 export async function withOwnPostIds<
   T extends {
     workspaceId: string;
+    telegramChannelId: string;
     managedPostId: string | null;
     telegramPostId: string | null;
   },
@@ -45,7 +51,7 @@ export async function withOwnPostIds<
   prisma: Pick<PrismaService, 'telegramManagedPost' | 'telegramPost'>,
   placement: T,
 ): Promise<T> {
-  const owner = { select: { workspaceId: true } };
+  const owner = { select: { workspaceId: true, telegramChannelId: true } };
   const { managedPostId, telegramPostId } = placement;
   const [managedPost, telegramPost] = await Promise.all([
     managedPostId

@@ -65,7 +65,11 @@ export type CrmSalesWorkflow = {
   commercialOutreachAllowed: boolean;
   outreachBlockedReason: 'DO_NOT_CONTACT' | 'CLOSED' | 'INACTIVE' | 'UNLINKED' | null;
 };
-export type CrmSalesStatusInput = { manualStatus: CrmManualSalesStatus | null };
+export type CrmSalesStatusInput = {
+  manualStatus: CrmManualSalesStatus | null;
+  sharedChoice?: 'ALL' | 'PERSON';
+  peerVersion?: string;
+};
 export type CrmScheduleFollowUpInput = { at: string; title?: string };
 export type CrmFollowUpActionInput = { action: 'RESCHEDULE' | 'SNOOZE' | 'CANCEL' | 'COMPLETE'; at?: string };
 

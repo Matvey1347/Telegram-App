@@ -109,8 +109,8 @@ async function readBytes(
 /**
  * What the public page of a channel (`username`) or an invite (`+hash`) shows to
  * anyone. No Telegram account takes part, so nothing is joined and nobody learns
- * our rights there. A page is read once and remembered for ten minutes, a failure
- * too; nothing is logged, because the address is the invite.
+ * our rights there. Successful pages are remembered for ten minutes; nothing
+ * is logged, because the address is the invite.
  */
 @Injectable()
 export class TelegramInvitePageService {
@@ -131,7 +131,13 @@ export class TelegramInvitePageService {
     )
       return Promise.resolve(null);
     this.started.push(now);
-    const page = this.load(lead).catch(() => null);
+    const page = this.load(lead)
+      .catch(() => null)
+      .then((result) => {
+        if (!result && this.pages.get(lead)?.page === page)
+          this.pages.delete(lead);
+        return result;
+      });
     this.pages.delete(lead);
     this.pages.set(lead, { until: now + REMEMBER_MS, page });
     if (this.pages.size > MEMORY_LIMIT)

@@ -128,6 +128,10 @@ function setup(
       ),
     },
     telegramChannel: { findFirst: jest.fn().mockResolvedValue({ id: 'new' }) },
+    telegramAdSalePlacement: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     telegramManagedPostScheduleAdmission: {
       findFirst: jest
         .fn()

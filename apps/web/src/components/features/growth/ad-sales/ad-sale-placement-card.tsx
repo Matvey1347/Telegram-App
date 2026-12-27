@@ -29,6 +29,7 @@ import type { PlacementManagedPostDraft } from "./placement-post/placement-post-
 import { renderAdSaleInviteLink } from "./ad-sale-invite-template";
 import { AdSalePlacementBotActions } from "./ad-sale-placement-bot-actions";
 import { AdSalePostLinkReplacer } from "./ad-sale-post-link-replacer";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AdSalePlacementCard({
   placement,
@@ -73,6 +74,7 @@ export function AdSalePlacementCard({
   ) => Promise<PublishedPostOption | null>;
   onManualPriceEdit: () => void;
 }) {
+  const tx = useUiText();
   const [menuOpen, setMenuOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [postOpenOverride, setPostOpenOverride] = useState<boolean | null>(
@@ -133,7 +135,7 @@ export function AdSalePlacementCard({
               {channel?.title ?? placement.channelId}
             </p>
             <p className="truncate text-xs text-neutral-400">
-              {placement.date} · {placement.time} · {product?.name ?? "Default"}
+              {placement.date} · {placement.time} · {product?.name ?? tx("Default")}
               {showPricing && placement.agreedPrice.trim() ? ` · ${moneyLabel(placement.agreedPrice, currency)}` : ""}
             </p>
           </div>
@@ -141,7 +143,7 @@ export function AdSalePlacementCard({
         <div className="relative shrink-0">
           <button
             type="button"
-            aria-label={`Actions for ${channel?.title ?? placement.channelId}`}
+            aria-label={tx("Actions for {name}", { name: channel?.title ?? placement.channelId })}
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((current) => !current)}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-800 hover:text-white"
@@ -157,8 +159,8 @@ export function AdSalePlacementCard({
                 }
               >
                 {detailsOpen
-                  ? "Hide channel settings"
-                  : "Edit channel settings"}
+                  ? tx("Hide channel settings")
+                  : tx("Edit channel settings")}
               </MenuButton>
               {postEnabled && !isPastPlacement ? (
                 <MenuButton
@@ -168,10 +170,10 @@ export function AdSalePlacementCard({
                   }
                 >
                   {postOpen
-                    ? "Hide post"
+                    ? tx("Hide post")
                     : sharedPostActive
-                      ? "Edit channel post"
-                      : "Configurate post"}
+                      ? tx("Edit channel post")
+                      : tx("Configurate post")}
                 </MenuButton>
               ) : null}
             </div>
@@ -187,7 +189,7 @@ export function AdSalePlacementCard({
             onClick={() => setPostOpen((value) => !value)}
             className="inline-flex h-8 items-center rounded-lg border border-neutral-700 bg-neutral-900 px-3 text-xs font-medium text-neutral-100 hover:bg-neutral-800"
           >
-            {postOpen ? "Hide post editor" : "Edit post"}
+            {postOpen ? tx("Hide post editor") : tx("Edit post")}
           </button>
           <AdSalePlacementBotActions
             placementKey={placement.key}
@@ -211,7 +213,7 @@ export function AdSalePlacementCard({
 
       {detailsOpen ? (
         <div className="mt-3 grid gap-3 border-t border-neutral-800 pt-3 sm:grid-cols-2 xl:grid-cols-4">
-          <FormField label="Date">
+          <FormField label={tx("Date")}>
             <DateInput
               value={placement.date}
               onChange={(event) =>
@@ -224,7 +226,7 @@ export function AdSalePlacementCard({
               }
             />
           </FormField>
-          <FormField label="Time">
+          <FormField label={tx("Time")}>
             <TimeInput
               value={placement.time}
               onChange={(event) =>
@@ -232,7 +234,7 @@ export function AdSalePlacementCard({
               }
             />
           </FormField>
-          <FormField label="Format">
+          <FormField label={tx("Format")}>
             <Select
               value={placement.productId}
               onChange={(event) => {
@@ -242,7 +244,7 @@ export function AdSalePlacementCard({
                 update((item) => applyProductToPlacement(item, nextProduct));
               }}
             >
-              <option value="">Default</option>
+              <option value="">{tx("Default")}</option>
               {products.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
@@ -251,7 +253,7 @@ export function AdSalePlacementCard({
             </Select>
           </FormField>
           {showPricing ? (
-            <FormField label="Price">
+            <FormField label={tx("Price")}>
               <div className="space-y-1">
                 <CurrencyAmountInput
                   currency={currency}
@@ -274,11 +276,11 @@ export function AdSalePlacementCard({
                     id={`${placement.key}-price-mode`}
                     className="text-xs text-neutral-500"
                   >
-                    Editing this placement updates the sale total.
+                    {tx("Editing this placement updates the sale total.")}
                   </p>
                 ) : null}
                 <p className="text-xs text-emerald-300">
-                  Recommended: {moneyLabel(placement.recommendedPrice, currency)}
+                  {tx("Recommended:")}{" "}{moneyLabel(placement.recommendedPrice, currency)}
                 </p>
               </div>
             </FormField>
@@ -289,7 +291,7 @@ export function AdSalePlacementCard({
       {postEnabled && showPostComposer ? (
         <div className="mt-3 border-t border-neutral-800 pt-3">
           <PlacementPostComposer
-            channelTitle={channel?.title ?? "Channel"}
+            channelTitle={channel?.title ?? tx("Channel")}
             channelPhotoUrl={channel?.photoUrl}
             draft={placementPostPreview}
             existingPostId={placement.telegramPostId}
@@ -305,7 +307,7 @@ export function AdSalePlacementCard({
               individualPostMode && placement.managedPostDraft ? (
                 <AdSalePostLinkReplacer
                   draft={placementPostPreview ?? placement.managedPostDraft}
-                  label="Replace links for this channel"
+                  label={tx("Replace links for this channel")}
                   onReplace={(nextDraft) =>
                     update((item) => ({
                       ...item,

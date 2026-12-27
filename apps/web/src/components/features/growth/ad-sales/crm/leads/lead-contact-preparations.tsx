@@ -13,7 +13,9 @@ import {
 } from "@/lib/features/growth/lead-discovery-query";
 import { LeadCandidateDetails } from "./lead-candidate-details";
 import { useQualificationText } from "./qualification-copy";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadContactPreparations({ contactId }: { contactId: string }) {
+  const tx = useUiText();
   const t = useQualificationText();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -44,12 +46,12 @@ export function LeadContactPreparations({ contactId }: { contactId: string }) {
       {open ? (
         <>
           {query.isLoading ? (
-            <p role="status">{t("Loading qualification…")}</p>
+            <p role="status">{t(tx("Loading qualification…"))}</p>
           ) : null}
           {query.isError ? (
             <p role="alert" className="text-sm text-amber-200">
               {t(
-                "Linked evidence unavailable. Check current CRM and Lead permissions.",
+                tx("Linked evidence unavailable. Check current CRM and Lead permissions."),
               )}{" "}
               <button
                 onClick={() => void query.refetch()}
@@ -84,7 +86,7 @@ export function LeadContactPreparations({ contactId }: { contactId: string }) {
           {query.data?.hasMore ? (
             <p className="text-xs text-neutral-400">
               {t(
-                "More acquisition records exist. Use the review queue for the remaining candidates.",
+                tx("More acquisition records exist. Use the review queue for the remaining candidates."),
               )}
             </p>
           ) : null}

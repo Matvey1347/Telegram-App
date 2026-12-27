@@ -7,6 +7,7 @@ import {
   crmContactStages,
 } from "./crm-contact-stage";
 import { CustomSelect } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 const CRM_CONTACT_STAGE_STORAGE_PREFIX = "telegram-crm:contact-stage";
 const CRM_CONTACT_STAGE_CHANGED_EVENT = "telegram-crm:contact-stage-changed";
@@ -20,6 +21,7 @@ export function CrmContactStageFilters({
   value: CrmContactStage | "ALL";
   onChange: (value: CrmContactStage | "ALL") => void;
 }) {
+  const tx = useUiText();
   const options: Array<CrmContactStage | "ALL"> = ["ALL", ...crmContactStages];
   const selectedPresentation =
     value === "ALL" ? null : crmContactStagePresentation(value);
@@ -30,14 +32,14 @@ export function CrmContactStageFilters({
       <CustomSelect
         value={value}
         onChange={(next) => onChange(next as CrmContactStage | "ALL")}
-        ariaLabel="Filter contacts by status"
+        ariaLabel={tx("Filter contacts by status")}
         searchable={false}
         options={options.map((option) => {
           const presentation =
             option === "ALL" ? null : crmContactStagePresentation(option);
           return {
             value: option,
-            label: presentation?.label ?? "All contacts",
+            label: presentation?.label ?? tx("All contacts"),
             tone: presentation?.tone,
           };
         })}
