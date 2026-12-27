@@ -45,10 +45,12 @@ export function KindTabs({ kind, onKind }: { kind: PromotionKind; onKind?: (kind
   ]} /> : null;
 }
 
-export function PromotionWizard({ form, plan, drafts, meaningful, timezone, loading, channels, networks, products, productsReady, bot, onKind, onClose, onSchedule, onSaveDraft }: {
+export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meaningful, timezone, loading, channels, networks, products, productsReady, bot, onKind, onClose, onSchedule, onSaveDraft }: {
   form: PromotionForm;
   /** A saved draft being continued. */
   plan: CrossPromotionPlan | null;
+  lockedDraft?: boolean;
+  notice?: string;
   drafts: ReturnType<typeof useCrossPromotionDraftState>["drafts"];
   meaningful: boolean;
   timezone: string;
@@ -60,10 +62,11 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   bot: WizardBot;
   onKind?: (kind: PromotionKind) => void;
   onClose: () => void;
-  onSchedule: (sources: Readonly<Record<string, TargetSource>>) => Promise<StepProblem | undefined>;
+  onSchedule: (sources: Readonly<Record<string, TargetSource>>) => Promise<StepProblem | false | undefined>;
   onSaveDraft: () => Promise<StepProblem | undefined>;
 }) {
   const copy = useCopy(), { say, locale } = copy;
+  const editingPlan = Boolean(plan && (plan.status !== "DRAFT" || lockedDraft));
   const { direct, exits, setExits, targets } = form;
   const [touched, setTouched] = useState(false);
   const [modes, setModes] = useState<Readonly<Record<string, PostMode>>>({});
@@ -80,9 +83,11 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
 
   const { setTargets } = form;
   const onSource = useCallback((id: string, source: TargetSource) => setSources((current) => ({ ...current, [id]: source })), []);
-  const onDefault = useCallback((id: string, patch: Partial<(typeof targets)[number]>) =>
-    setTargets((current) => current.map((target) => target.telegramChannelId === id ? { ...target, ...patch } : target)), [setTargets]);
-  const complete = direct && productsReady ? withMissingFormats(exits, products, USUAL_FORMAT) : exits;
+  const onDefault = useCallback((id: string, patch: Partial<(typeof targets)[number]>) => {
+    if (editingPlan && plan?.targets.some(target=>target.telegramChannelId === id)) return;
+    setTargets((current) => current.map((target) => target.telegramChannelId === id ? { ...target, ...patch } : target));
+  }, [editingPlan, plan, setTargets]);
+  const complete = direct && productsReady && !editingPlan ? withMissingFormats(exits, products, USUAL_FORMAT) : exits;
   useEffect(() => { if (complete !== exits) form.fillDefaults(complete); });
 
   /** Everything the user answers goes through here: only then closing asks about the draft. */
@@ -128,7 +133,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
     id: "who", question: say("С кем ВП?", "Who is the partner?"), review: review.kind,
     content: (nav) => <>{tabs}<WhoStep contact={form.contact} advertiserId={form.advertiserId} plans={plans} channels={channels} onType={act(form.typePartner)}
       onPick={act((partner) => { setPicked(partner); form.pickPartner(partner); nav.advance(); })}
-      onRepeat={act((last) => { form.repeat(last, channels); nav.goTo(whenId); })} /></>,
+      onRepeat={editingPlan ? undefined : act((last) => { form.repeat(last, channels); nav.goTo(whenId); })} /></>,
     validate: () => !form.contact.trim() ? say("Укажи партнёра.", "Name the partner.")
       : form.advertiserId || canonicalTelegramUsername(form.contact) ? null
         : say("Выбери партнёра из списка или укажи его @username.", "Pick the partner from the list or enter an @username."),
@@ -178,6 +183,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   const ordered = direct ? [who, promos, mine] : [their, where, when, creative];
 
   async function save() {
+    if (editingPlan) return onSchedule(sources);
     if (missing.length) return onSaveDraft();
     const used = targetIds.map((id) => sources[id]);
     if (used.some((source) => !source || source.loading)) return { message: say("Посты и ссылки ещё загружаются. Нажми ещё раз через пару секунд.", "Posts and links are still loading. Try again in a few seconds.") };
@@ -190,8 +196,13 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
   return <>
     {targets.map((target) => <TargetSourceLoader key={target.telegramChannelId} target={target} onDefault={onDefault} onSource={onSource} />)}
     <StepWindow open title={plan ? say("Изменить", "Edit") : direct ? say("Взаимопиар", "Mutual promotion") : say("Свои каналы", "My channels")}
-      steps={loading ? [] : ordered} drafts={plan ? null : drafts} dirty={touched && (meaningful || Boolean(plan))} onClose={onClose}
-      submitLabel={missing.length ? say("Сохранить черновиком", "Save as a draft") : say("Поставить в расписание", "Schedule")}
+      steps={loading ? [] : editingPlan ? ordered.map(step=>({...step,validate:undefined})) : ordered} drafts={plan ? null : drafts} dirty={touched && (meaningful || Boolean(plan))} onClose={onClose}
+      startAt={plan ? null : undefined}
+      notice={notice && <p role="alert" className="mb-2 text-sm text-rose-300">{notice}</p>}
+      readOnlyReason={notice ? say("Не удалось подтвердить замену. Закройте окно и откройте ВП снова, чтобы проверить состояние.", "The replacement could not be confirmed. Close and reopen the promotion to check its state.")
+        : plan?.additionInterrupted ? say("Публикация могла быть отправлена в Telegram; дождитесь проверки.", "A publication may have been sent to Telegram; wait for reconciliation.")
+        : lockedDraft ? say("Черновик нельзя редактировать, пока публикация обрабатывается.", "This draft cannot be edited while its publication is being processed.") : undefined}
+      submitLabel={editingPlan ? say("Сохранить изменения", "Save changes") : missing.length ? say("Сохранить черновиком", "Save as a draft") : say("Поставить в расписание", "Schedule")}
       reviewNote={(nav) => <>
         {taken.length > 0 && <Warning title={say("Место уже занято", "The slot is taken")} action={say("Сменить время", "Change the time")} onAction={() => nav.goTo(whenId)}>
           {taken.slice(0, 3).map((slot) => <div key={slot.channelId + slot.date + slot.time}>
@@ -199,7 +210,7 @@ export function PromotionWizard({ form, plan, drafts, meaningful, timezone, load
         </Warning>}
         {planned.some((slot) => isPastSlot(slot, timezone)) &&
           <Warning title={say("Одно из времён уже прошло", "One of the times has passed")} action={say("Сменить время", "Change the time")} onAction={() => nav.goTo(whenId)} />}
-        {missing.length > 0 && <p className={styles.hint}>{say("Сохраним черновиком, в расписание не встанет. Не хватает", "It will be saved as a draft, not scheduled. Missing")}: {missing.join(", ")}.</p>}
+        {!editingPlan && missing.length > 0 && <p className={styles.hint}>{say("Сохраним черновиком, в расписание не встанет. Не хватает", "It will be saved as a draft, not scheduled. Missing")}: {missing.join(", ")}.</p>}
       </>}
       reviewEnd={direct && <section aria-label={say("Прогноз просмотров", "Views forecast")} className="nx-review">
         <header><b>{say("Прогноз просмотров", "Views forecast")}</b></header>

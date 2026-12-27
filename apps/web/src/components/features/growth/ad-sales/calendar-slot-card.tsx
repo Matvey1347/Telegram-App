@@ -6,6 +6,7 @@ import type { TelegramAdSaleComputedPaymentStatus } from "@telegram-system/share
 import { CheckCircle2, CircleDashed, Clock3 } from "lucide-react";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { channelLocalTime, type TelegramAdCalendarSlot } from "@/lib/features/growth/telegram-ad-sales";
+import { useUiText } from "@/i18n/ui-text";
 
 const toneStyles: Record<TelegramAdCalendarSlot["tone"], string> = {
   AVAILABLE: "border-emerald-700/60 bg-emerald-950/20 text-emerald-100",
@@ -55,7 +56,8 @@ export function CalendarSlotCard({
   agreedCurrency?: string | null;
   onClick?: () => void;
 }) {
-  const leadsLabel = useOptionalI18n()?.t("adSale.leads") ?? "Leads";
+  const tx = useUiText();
+  const leadsLabel = useOptionalI18n()?.t("adSale.leads") ?? tx("Leads");
   const interactive = Boolean(onClick);
   const displayPrice = slot.existingPlacement?.displayAgreedPrice;
   return (
@@ -69,35 +71,35 @@ export function CalendarSlotCard({
     >
       <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide">
         <OpportunityIcon tone={slot.tone} />
-        <span>{opportunityTitle(slot)}</span>
+        <span>{tx(opportunityTitle(slot))}</span>
       </div>
 
       {slot.existingPlacement ? (
         <div className="mt-3 space-y-1 text-sm">
-          <p className="font-medium">{advertiserName || "Advertiser"}</p>
-          <p className="text-xs opacity-80">{saleTitle || "Advertising sale"}</p>
+          <p className="font-medium">{advertiserName || tx("Advertiser")}</p>
+          <p className="text-xs opacity-80">{saleTitle || tx("Advertising sale")}</p>
           <div className="mt-2 flex flex-wrap gap-2 text-[11px] uppercase tracking-wide">
             <span className="rounded-full border border-current/20 px-2 py-1">
-              {slot.existingPlacement.status.replaceAll("_", " ")}
+              {tx(slot.existingPlacement.status.replaceAll("_", " "))}
             </span>
             {financeSkipped ? (
               <span className="rounded-full border border-emerald-400/40 bg-emerald-950/50 px-2 py-1 text-emerald-200">
-                {slot.existingPlacement.dealKind === "LEADS" ? leadsLabel : "Free"}
+                {slot.existingPlacement.dealKind === "LEADS" ? leadsLabel : tx("Free")}
               </span>
             ) : paymentStatus ? (
               <span className="rounded-full border border-current/20 px-2 py-1">
-                {paymentToneLabel[paymentStatus]}
+                {tx(paymentToneLabel[paymentStatus])}
               </span>
             ) : null}
           </div>
           {(displayPrice || agreedPrice) && !financeSkipped ? (
             <p className="pt-1 text-xs opacity-90">
-              Agreed {displayPrice ? <DisplayMoneyAmount money={displayPrice} /> : moneyLabel(agreedPrice, agreedCurrency || slot.currency)}
+              {tx("Agreed")}{" "}{displayPrice ? <DisplayMoneyAmount money={displayPrice} /> : moneyLabel(agreedPrice, agreedCurrency || slot.currency)}
             </p>
           ) : null}
           {slot.existingPlacement.status !== "RESERVED" ? (
             <p className="text-xs opacity-70">
-              Assigned time: {channelLocalTime(slot.scheduledAt, slot.timezone)}
+              {tx("Assigned time:")}{" "}{channelLocalTime(slot.scheduledAt, slot.timezone)}
             </p>
           ) : null}
         </div>

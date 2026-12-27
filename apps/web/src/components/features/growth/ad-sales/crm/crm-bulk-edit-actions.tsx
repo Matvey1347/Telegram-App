@@ -8,6 +8,7 @@ import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { useCrmStatusColumns } from "./use-crm-status-columns";
 import { applyToChats, bulkAddTag, bulkArchive, bulkStatus, crmBulkStatuses } from "./crm-bulk-apply";
+import { useUiText } from "@/i18n/ui-text";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { CrmTagIcon, crmTagDisplayName } from "./crm-tag-presentation";
 
@@ -25,6 +26,7 @@ export function CrmBulkEditActions({ chats, archived, tags, onApplied, onBusy }:
   onBusy: (busy: boolean) => void;
 }) {
   const t = useCrmSalesCopy();
+  const tx = useUiText();
   const client = useQueryClient();
   const columns = useCrmStatusColumns();
   const [busy, setBusy] = useState(false);
@@ -49,7 +51,7 @@ export function CrmBulkEditActions({ chats, archived, tags, onApplied, onBusy }:
     <ActionMenu label={t("crmInbox.bulk.tag")} triggerClassName={button} menuClassName={menu}
       trigger={<><Tag size={16} aria-hidden />{t("crmInbox.bulk.tag")}</>}>
       {tags.length ? tags.map((tag) => <ActionMenuItem key={tag.id} icon={<CrmTagIcon tag={tag} />}
-        disabled={disabled} onClick={() => void apply(bulkAddTag(tag.id))}>{crmTagDisplayName(tag)}</ActionMenuItem>)
+        disabled={disabled} onClick={() => void apply(bulkAddTag(tag.id))}>{crmTagDisplayName(tag, tx)}</ActionMenuItem>)
         : <p className="px-2.5 py-2 text-sm text-neutral-400">{t("crmClients.tags.empty")}</p>}
     </ActionMenu>
     <button type="button" className={button} disabled={disabled} onClick={() => void apply(bulkArchive(!archived))}>

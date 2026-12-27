@@ -95,6 +95,10 @@ export function useCrmInboxRealtime(workspaceId: string | undefined, active: boo
         return;
       }
       if (event.type === "conversation.metadataChanged") {
+        if (event.contactReassigned) {
+          void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations(), refetchType: "active" });
+          void client.invalidateQueries({ queryKey: telegramCrmKeys.contactLists(), refetchType: "active" });
+        }
         if (event.historyDeleted && event.state) {
           refreshController.current?.abort();
           void reconcileDeletedConversation(client, event.conversationId, event.state);

@@ -49,8 +49,8 @@ counts it as production; only a receipt still linked to a LOCAL runtime shows
 as local. A receipt keeps the status the product stored: a failed provider call
 appears under FAILED with no price, not under UNKNOWN.
 
-Run `pnpm ai:sync:finance` to compare the configured local and production
-databases, and `pnpm ai:sync:finance --execute` to synchronize their receipts.
+The legacy Finance synchronization commands can compare and synchronize the
+configured local and production databases; they are not part of a release.
 The command requires the same Finance bot and workspace identity in both
 databases. It sends only verified local-runtime receipts to production, then
 copies production receipts missing from the local database. Each receipt
@@ -59,21 +59,19 @@ New aggregate copies omit user, profile and runtime links so they cannot
 consume a user's Finance entitlement. Conflicting IDs stop the command.
 The two databases agree through the most recent successful synchronization.
 
-## AI expense synchronization and release gate
+## AI expense synchronization and snapshot guard
 
-Railway cannot read the developer machine's database. Run this **locally** before
-releasing changes or replacing the Docker database:
+New AI expenses are recorded in production. Releases require `pnpm release:check`,
+but no local AI expense synchronization or AI pre-push check. The legacy local
+synchronization commands remain available for separately authorized recovery:
 
 ```sh
 pnpm ai:sync                 # dry-run; no writes
 pnpm ai:sync --execute       # transfer real LOCAL_UNSYNCED receipts
 pnpm ai:sync:check           # fails if any unsynced receipt remains
-pnpm release:check          # AI check, then existing changed-file checks
-pnpm hooks:install          # install on each checkout
+pnpm release:check          # existing changed-file checks
 ```
 
-The installed pre-push hook blocks pushes to main/master/production when the AI
-check fails. It is installed in this checkout; Git hooks are not copied by clone.
 Server deployment does not perform local synchronization. Credentials stay in
 ignored `.env`: DATABASE_URL remains local; DATABASE_URL_PRODUCTION is used only
 by the one-shot sync client. Neither API host nor background workers are started.
