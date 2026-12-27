@@ -266,6 +266,13 @@ test("only the owner's stand passes the read-only MTProto accounts on, and the t
   assert.equal(open.TELEGRAM_BOT_RUNTIME_ENVIRONMENT, "LOCAL");
 });
 
+test("the separate manual CRM send flag is passed only to the owner's preview", () => {
+  const file = { TELEGRAM_MTPROTO_LOCAL_READONLY_ACCOUNT_IDS: '7700000001', TELEGRAM_LOCAL_CRM_MANUAL_SEND: 'true' };
+  assert.equal(localReadonlyMtprotoEnvironment(file, { NEXELOQ_LOCAL_PREVIEW: '1' }).TELEGRAM_LOCAL_CRM_MANUAL_SEND, 'true');
+  assert.equal(localReadonlyMtprotoEnvironment({ ...file, TELEGRAM_LOCAL_CRM_MANUAL_SEND: '' }, { NEXELOQ_LOCAL_PREVIEW: '1' }).TELEGRAM_LOCAL_CRM_MANUAL_SEND, undefined);
+  assert.deepEqual(localReadonlyMtprotoEnvironment(file, { NEXELOQ_LOCAL_PREVIEW: '1', NODE_ENV: 'production' }), {});
+});
+
 test("only the owner's stand shows the production system bot, and never gets its token", () => {
   const file = {
     TELEGRAM_SYSTEM_BOT_DASHBOARD_WORKSPACE_ID: " workspace-1 ",

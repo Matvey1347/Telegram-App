@@ -67,6 +67,14 @@ it("speaks of a broken format as it is: ahead for a planned ad, past for one alr
   expect(screen.getByText("в топе 10 мин вместо 1 ч")).toBeVisible();
 });
 
+it("warns about an overlap only before the publication", () => {
+  const ahead = open([{ ...ad("a",true,"5"), conflict:true }]);
+  expect(screen.getByText("Топ пересекается")).toBeVisible();
+  ahead.unmount();
+  open([{ ...ad("a",true,"5"), conflict:true, scheduledAt:"1969-12-31T18:00:00Z" }]);
+  expect(screen.queryByText("Топ пересекается")).toBeNull();
+});
+
 it("writes half an hour on top like the calendar tile does", () => {
   const short = ad("a",true,"5");
   open([{ ...short, placement:{ ...short.placement!, topMinutes:30 } }]);
