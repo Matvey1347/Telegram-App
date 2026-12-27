@@ -13,7 +13,19 @@ describe('workspace lead type catalog', () => {
       promoLeadType: {
         findMany: jest
           .fn()
-          .mockResolvedValue([{ name: 'спорт', iconId: 'icon-1' }]),
+          .mockResolvedValue([
+            {
+              name: 'спорт',
+              iconId: 'icon-1',
+              icon: {
+                id: 'icon-1',
+                type: 'emoji',
+                name: 'rocket',
+                emoji: '🚀',
+                imageUrl: null,
+              },
+            },
+          ]),
         create: jest.fn().mockResolvedValue({ id: 'type-1' }),
       },
     };
@@ -23,8 +35,12 @@ describe('workspace lead type catalog', () => {
   it('combines persistent and legacy types within the workspace', async () => {
     const db = setup();
     await expect(listLeadCatalog(db as never, 'workspace-a')).resolves.toEqual([
-      { name: 'спорт', iconId: 'icon-1' },
-      { name: 'Старый', iconId: null },
+      {
+        name: 'спорт',
+        iconId: 'icon-1',
+        iconPresentation: { type: 'unicode', value: '🚀', name: 'rocket' },
+      },
+      { name: 'Старый', iconId: null, iconPresentation: null },
     ]);
     expect(db.promoLeadType.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { workspaceId: 'workspace-a' } }),

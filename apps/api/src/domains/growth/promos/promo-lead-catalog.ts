@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { listLegacyLeadTypes } from './promo-leads';
+import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 
 type CatalogDb = Pick<PrismaClient, 'promo' | 'promoLeadType'>;
 const typeKey = (name: string) => name.trim().toLocaleLowerCase('ru');
@@ -10,14 +11,35 @@ export async function listLeadCatalog(db: CatalogDb, workspaceId: string) {
   const [stored, legacy] = await Promise.all([
     db.promoLeadType.findMany({
       where: { workspaceId },
-      select: { name: true, iconId: true },
+      select: {
+        name: true,
+        iconId: true,
+        icon: {
+          select: {
+            id: true,
+            type: true,
+            name: true,
+            emoji: true,
+            imageUrl: true,
+          },
+        },
+      },
     }),
     listLegacyLeadTypes(db, workspaceId),
   ]);
-  const byKey = new Map(stored.map((item) => [typeKey(item.name), item]));
+  const byKey = new Map(
+    stored.map((item) => [
+      typeKey(item.name),
+      {
+        name: item.name,
+        iconId: item.iconId,
+        iconPresentation: iconToResolvedEmoji(item.icon),
+      },
+    ]),
+  );
   for (const name of legacy) {
     if (!byKey.has(typeKey(name)))
-      byKey.set(typeKey(name), { name, iconId: null });
+      byKey.set(typeKey(name), { name, iconId: null, iconPresentation: null });
   }
   return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 }

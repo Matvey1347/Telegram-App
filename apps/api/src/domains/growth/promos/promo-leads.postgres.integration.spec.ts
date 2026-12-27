@@ -77,6 +77,9 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     await db.promoLeadType.deleteMany({
       where: { workspaceId: { in: [workspaceId, otherWorkspaceId] } },
     });
+    await db.icon.deleteMany({
+      where: { workspaceId: { in: [workspaceId, otherWorkspaceId] } },
+    });
   });
 
   it('needs a type or a client', async () => {
@@ -97,11 +100,35 @@ const url = process.env.PROMO_TEST_DATABASE_URL;
     expect(await service.leadTypes(user)).toContain('Каталог без креатива');
     expect(await service.leadTypes(user)).not.toContain('Чужой тип');
     expect(await listLeadCatalog(db, otherWorkspaceId)).toEqual([
-      { name: 'Чужой тип', iconId: null },
+      { name: 'Чужой тип', iconId: null, iconPresentation: null },
     ]);
     await expect(
       service.createLeadType(user, { name: 'КАТАЛОГ БЕЗ КРЕАТИВА' }),
     ).rejects.toThrow('Type already exists');
+  });
+
+  it('rejects icons belonging to another workspace and duplicate concurrent creates', async () => {
+    const icon = await db.icon.create({
+      data: {
+        workspaceId: otherWorkspaceId,
+        type: 'emoji',
+        name: 'foreign',
+        emoji: '🚀',
+      },
+    });
+    await expect(
+      service.createLeadType(user, { name: 'Чужой значок', iconId: icon.id }),
+    ).rejects.toThrow('Icon not found');
+    const results = await Promise.allSettled([
+      service.createLeadType(user, { name: 'Параллельный' }),
+      service.createLeadType(user, { name: 'ПАРАЛЛЕЛЬНЫЙ' }),
+    ]);
+    expect(results.filter((item) => item.status === 'fulfilled')).toHaveLength(
+      1,
+    );
+    expect(results.filter((item) => item.status === 'rejected')).toHaveLength(
+      1,
+    );
   });
 
   it('is never also a client promo', async () => {
