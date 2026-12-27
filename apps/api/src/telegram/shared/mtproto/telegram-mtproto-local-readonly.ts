@@ -5,7 +5,10 @@ import {
   telegramTransportDisabled,
   type DeploymentEnvironment,
 } from '../../../config/deployment-config';
-import { localReadonlyMtproto } from '../../../config/local-readonly-mtproto';
+import {
+  localCrmManualSendEnabled,
+  localReadonlyMtproto,
+} from '../../../config/local-readonly-mtproto';
 import {
   assertTelegramTransportEnabled,
   TELEGRAM_TRANSPORT_DISABLED_CODE,
@@ -73,16 +76,24 @@ type Gate = {
   identified: boolean;
   checkingSelf?: boolean;
   ending?: boolean;
+  manualRequest?: Api.messages.SendMessage;
 };
 /** Clients of a stand. A sender of any other client may send nothing once the queue below is limited. */
 const gates = new WeakMap<object, Gate>();
+// Pool leases proxy property reads to the physical client; sender queues use the WeakMap.
+const localStandGate = Symbol('local-stand-gate');
 
-function permits(gate: Gate | undefined, request: unknown) {
+function unwrapped(request: unknown) {
   let current = request as
     | { className?: unknown; classType?: unknown; query?: unknown }
     | undefined;
   while (current && WRAPPERS.has(String(current.className)))
     current = current.query as typeof current;
+  return current;
+}
+
+function permits(gate: Gate | undefined, request: unknown) {
+  const current = unwrapped(request);
   // Acknowledgements and other protocol messages are not requests and do nothing by themselves.
   if (current?.classType === 'constructor') return true;
   const name = String(current?.className);
@@ -91,6 +102,9 @@ function permits(gate: Gate | undefined, request: unknown) {
     SERVICE_REQUESTS.has(name) ||
     (gate.use === 'login' && LOGIN_REQUESTS.has(name)) ||
     (gate.identified && READ_REQUESTS.has(name)) ||
+    (gate.identified &&
+      Boolean(gate.manualRequest) &&
+      gate.manualRequest === current) ||
     Boolean(gate.checkingSelf && name === 'users.GetUsers') ||
     Boolean(gate.ending && name === 'auth.LogOut')
   );
@@ -117,9 +131,44 @@ function limitSenderQueue() {
   sender._enqueue = function (this: SenderQueue, state, atStart) {
     const gate = this._client ? gates.get(this._client) : undefined;
     if (!permits(gate, state.request)) return state.reject(refused());
+    if (
+      gate &&
+      gate.manualRequest &&
+      gate.manualRequest === unwrapped(state.request)
+    )
+      gate.manualRequest = undefined;
     enqueue.call(this, state, atStart);
   };
   queueLimited = true;
+}
+
+/** Admit one explicit CRM text through the sender gate; no other write gains access. */
+export async function withLocalCrmManualSend<T>(
+  client: TelegramClient,
+  request: Api.messages.SendMessage,
+  send: () => Promise<T>,
+  environment?: DeploymentEnvironment,
+): Promise<T> {
+  if (!telegramTransportDisabled(environment)) return send();
+  const gate = (client as TelegramClient & { [localStandGate]?: Gate })[
+    localStandGate
+  ];
+  if (
+    !localCrmManualSendEnabled(environment) ||
+    !gate?.identified ||
+    gate.use !== 'crm-read' ||
+    gate.manualRequest ||
+    !(request instanceof Api.messages.SendMessage) ||
+    !(request.peer instanceof Api.InputPeerUser) ||
+    request.scheduleDate != null
+  )
+    throw refused();
+  gate.manualRequest = request;
+  try {
+    return await send();
+  } finally {
+    if (gate.manualRequest === request) gate.manualRequest = undefined;
+  }
 }
 
 /**
@@ -159,6 +208,7 @@ export function restrictTelegramMtprotoToLocalStand(
   limitSenderQueue();
   const gate: Gate = { use: access.use, identified: false };
   gates.set(client, gate);
+  Object.defineProperty(client, localStandGate, { value: gate });
   const send = client.invoke.bind(client) as (
     request: unknown,
     dcId?: number,

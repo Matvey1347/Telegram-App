@@ -1,7 +1,9 @@
 import { TelegramChannelReadModelsService } from './telegram-channel-read-models.service';
 
 describe('TelegramChannelReadModelsService', () => {
+  afterEach(() => jest.restoreAllMocks());
   it('hydrates invite-link creator avatars in the paginated read model', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: '42:dummy' });
     const statsForLinks = jest.fn().mockResolvedValue(
       new Map([['link-1', { joined: 4, left: 1, unsubscribePercent: 25 }]]),
     );
@@ -65,6 +67,7 @@ describe('TelegramChannelReadModelsService', () => {
     expect(result.items[0]).toEqual(
       expect.objectContaining({
         creatorPhotoUrl: 'https://cdn.test/owner.jpg',
+        creatorIsSystemBot: true,
         isPublicForChannel: true,
         isDefaultForChannel: true,
         isDefaultForBot: true,
@@ -78,6 +81,7 @@ describe('TelegramChannelReadModelsService', () => {
   });
 
   it('loads only the selected/default option without hydrating histories', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: '99:dummy' });
     const attachInviteLinkHistories = jest.fn();
     const findLinks = jest.fn().mockResolvedValue([
       {
@@ -140,6 +144,7 @@ describe('TelegramChannelReadModelsService', () => {
       expect.objectContaining({
         id: 'default-link',
         creatorPhotoUrl: 'https://cdn.test/owner.jpg',
+        creatorIsSystemBot: false,
         isPublicForChannel: true,
         isDefaultForChannel: true,
       }),

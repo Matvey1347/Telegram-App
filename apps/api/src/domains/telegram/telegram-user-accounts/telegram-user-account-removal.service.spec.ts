@@ -74,6 +74,10 @@ it('detaches Discovery sources atomically before account deletion while preservi
     telegramChannelAdminLink: { deleteMany: jest.fn() },
     telegramChannelSourceAccess: { deleteMany: jest.fn() },
     telegramChannelDataSource: { deleteMany: jest.fn() },
+    $executeRaw: jest.fn(),
+    telegramPlacementChannelAccess: {
+      deleteMany: jest.fn().mockRejectedValue(new Error('busy')),
+    },
   };
   const prisma = {
     telegramUserAccountIntegration: {
@@ -106,6 +110,13 @@ it('detaches Discovery sources atomically before account deletion while preservi
     scheduledTaskWakeNotifier.off('changed', onWake);
   }
   // Losing the account can disarm tasks such as invite-link discovery.
+  expect(tx.telegramPlacementChannelAccess.deleteMany).toHaveBeenCalledWith({
+    where: {
+      workspaceId: 'selected-workspace',
+      sourceId: 'account-reviewed',
+      sourceType: 'MTPROTO',
+    },
+  });
   expect(wakeKeys).toContain('workspace-auto-sync:selected-workspace');
   expect(updateMany).toHaveBeenCalledWith({
     where: { workspaceId: 'selected-workspace', accountId: 'account-reviewed' },

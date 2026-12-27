@@ -32,6 +32,7 @@ jobs:
         run: |
           git diff --name-only -z --diff-filter=AM HEAD^1 HEAD -- 'apps/api/prisma/migrations/*/migration.sql' | xargs -0 -r node scripts/migrations/check-indexes.mjs
       - run: node --test scripts/migrations/check-indexes.test.mjs
+      - run: node --test scripts/security/dependency-audit.test.mjs
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -117,6 +118,8 @@ jobs:
       - name: API lint (legacy debt report)
         continue-on-error: true
         run: pnpm --filter api lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm --filter api build
       - run: pnpm test:deployment
       - run: node scripts/deployment/check-railway-build.mjs api

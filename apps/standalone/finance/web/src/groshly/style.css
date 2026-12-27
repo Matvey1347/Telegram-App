@@ -46,6 +46,11 @@
 .ai-screen{display:flex;flex-direction:column;min-height:100%;gap:14px}
 .ai-chat-head{display:flex;align-items:center;gap:11px;padding:10px 0 13px;border-bottom:1px solid var(--line)}
 .ai-chat-avatar{width:45px;height:45px;display:grid;place-items:center;flex:none;border-radius:15px;background:var(--deep);color:var(--lime)}
+.groshly-ai-upgrade{display:flex;gap:14px;padding:18px;border:1px solid var(--line);border-radius:20px;background:var(--paper);color:var(--ink)}
+.groshly-ai-upgrade-icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:13px;background:var(--lime2);color:var(--ink)}
+.groshly-ai-upgrade>div{min-width:0;flex:1}.groshly-ai-upgrade-badge{display:inline-block;padding:3px 8px;border-radius:12px;background:var(--lime2);color:var(--ink);font-size:10px;font-weight:800;letter-spacing:.08em}
+.groshly-ai-upgrade h3{margin:8px 0 4px;font-size:16px;font-weight:750}.groshly-ai-upgrade p{margin:0;color:var(--sub);font-size:13px;line-height:1.45}
+.groshly-ai-upgrade button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:14px;padding:12px;border:0;border-radius:12px;background:var(--deep);color:#fff;font-weight:700}
 .ai-chat-head b{font-size:17px;display:flex;align-items:center;gap:8px}
 .ai-chat-head b small{font-size:9px;letter-spacing:1px;padding:3px 8px;border-radius:20px;background:var(--lime2);color:var(--ink)}
 .ai-chat-head p{font-size:11px;color:var(--sub);margin:4px 0 0;line-height:1.35}

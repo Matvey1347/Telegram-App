@@ -141,10 +141,10 @@ recommended option and report it.
 Development runs in T3 Code with Claude and Codex threads side by side. Full
 rules: `docs/agents/MULTI_AGENT.md`.
 
-- Default model is Claude Sonnet 5.5. Use Claude Opus 5.5 only for planning,
-  architecture, hard bugs, and review of publication/finance changes; Claude
-  Haiku 5.5 for search, summaries and text. Codex goes first for bulk backend,
-  test, refactor and migration work.
+- Standard tasks use Terra medium first and Opus medium as fallback for every
+  kind. Complex tasks use Terra high then Opus high; quick tasks use Luna then
+  Haiku. Reviews prefer a different provider from the author. Sonnet and Fable
+  are prohibited; see `docs/agents/MULTI_AGENT.md` for the full routing policy.
 - Hand work to another agent with `node tools/agents/delegate.mjs run`, not by
   doing it all in one thread. It picks the model, starts a T3 thread in its own
   worktree from `origin/main`, and falls back to the other provider when one is
@@ -446,19 +446,15 @@ Rules:
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
 - A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
 
-## Local AI expense release gate
+## Release checks and AI expenses
 
-- Before pushing a production release, run `pnpm ai:sync` (dry-run),
-  `pnpm ai:sync --execute`, then `pnpm release:check`.
-- Install the tracked pre-push guard on each checkout with `pnpm hooks:install`.
-  A failed synchronization/check blocks main/master/production pushes.
-- Never run a local API host against production for expense synchronization.
-  The one-shot command reads DATABASE_URL locally and writes only bounded AI
-  receipts/aggregates to DATABASE_URL_PRODUCTION. Railway cannot access local data.
+- Run `pnpm release:check` before a production release.
+- New AI expenses are recorded in production. Local AI expense synchronization
+  is not a release prerequisite.
 - Do not bypass the AI guard in `db:snapshot:refresh`. Restart old local API
   processes so they use the snapshot admission lock before refreshing.
 - UNKNOWN usage stays an unresolved reserve until normal provider reconciliation;
-  do not invent an actual cost to make a sync or release check pass.
+  do not invent an actual cost.
 - See `docs/local-development-database.md` for workspace mapping and recovery.
 
 

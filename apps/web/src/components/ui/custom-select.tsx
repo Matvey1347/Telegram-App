@@ -17,6 +17,10 @@ type SelectOption = {
   label: string;
   labelContent?: React.ReactNode;
   meta?: string;
+  /** Other words the option is found by; not shown. */
+  keywords?: string;
+  disabled?: boolean;
+  disabledReason?: string;
   iconUrl?: string;
   iconEmoji?: string;
   iconPremium?: boolean;
@@ -98,7 +102,7 @@ export function CustomSelect({
       Boolean(onCreateOption));
   const filteredOptions = showSearch
     ? options.filter((option) =>
-        `${option.label} ${option.meta ?? ""} ${option.value}`
+        `${option.label} ${option.meta ?? ""} ${option.value} ${option.keywords ?? ""}`
           .toLocaleLowerCase()
           .includes(search.trim().toLocaleLowerCase()),
       )
@@ -121,7 +125,7 @@ export function CustomSelect({
     void Promise.resolve(onCreateOption(typedValue)).catch(() => undefined);
   };
   const pickFirstFilteredOption = () => {
-    const candidate = normalizedSearch ? filteredOptions[0] : options[0];
+    const candidate = (normalizedSearch ? filteredOptions : options).find((option) => !option.disabled);
     if (!candidate) {
       createTypedOption();
       return;
@@ -272,12 +276,14 @@ export function CustomSelect({
                       <button
                         key={opt.value}
                         type="button"
+                        disabled={opt.disabled}
+                        title={opt.disabledReason}
                         onClick={() => {
                           onChange(opt.value);
                           setOpen(false);
                           resetSearch();
                         }}
-                        className="flex w-full min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm hover:bg-neutral-800"
+                        className="flex w-full min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-2">
                           <OptionIcon

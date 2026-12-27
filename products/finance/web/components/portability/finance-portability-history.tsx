@@ -10,6 +10,7 @@ import { Button } from "@consumer-finance/web/components/ui";
 import { FinanceConfirmModal } from "@consumer-finance/web/components/shared/finance-confirm-modal";
 import { financeIntlLocale, type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeSettingsCopy } from "@consumer-finance/web/components/i18n/settings";
+import { FINANCE_REPLACEMENT_PAUSED } from "@consumer-finance/web/components/portability/finance-replacement-pause";
 
 function OperationIcon({
   operation,
@@ -69,6 +70,9 @@ export function FinancePortabilityHistory({
         </div>
       </div>
 
+      {FINANCE_REPLACEMENT_PAUSED ? (
+        <p className="mt-4 text-sm text-amber-300">{t.replacementPaused}</p>
+      ) : null}
       {restored ? (
         <p className="mt-4 text-sm text-emerald-300" role="status">
           {t.portabilityRollbackSuccess}
@@ -122,6 +126,7 @@ export function FinancePortabilityHistory({
                   <Button
                     variant="secondary"
                     className="shrink-0"
+                    disabled={FINANCE_REPLACEMENT_PAUSED}
                     onClick={() => {
                       setRestored(false);
                       setSelected(item);

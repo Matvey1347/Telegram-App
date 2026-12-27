@@ -1,5 +1,9 @@
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { syncCrmDialogFolders } from './telegram-crm-folder-sync';
+import { reconcileLeadsFolderStatus } from './telegram-crm-folder-leads-sync';
+jest.mock('./telegram-crm-folder-leads-sync', () => ({
+  reconcileLeadsFolderStatus: jest.fn().mockResolvedValue(false),
+}));
 jest.mock('./telegram-crm-folder-sync', () => ({
   syncCrmDialogFolders: jest.fn().mockResolvedValue(undefined),
 }));
@@ -24,6 +28,7 @@ function fixture() {
     $transaction: jest.fn().mockImplementation((fn) => fn('tx')),
   };
   const events = { emit: jest.fn() };
+  const cache = { clearWorkspacePath: jest.fn() };
   const handle = {
     listPrivatePeerDialogs: jest
       .fn()
@@ -43,10 +48,12 @@ function fixture() {
   const service = new TelegramCrmFolderRefreshService(
     prisma as never,
     events as never,
+    cache as never,
   );
   return {
     prisma,
     events,
+    cache,
     handle,
     service,
     account,
@@ -56,6 +63,15 @@ function fixture() {
 }
 describe('event driven CRM folder refresh', () => {
   beforeEach(() => jest.clearAllMocks());
+  it('invalidates cached contacts when folder status changes', async () => {
+    jest.mocked(reconcileLeadsFolderStatus).mockResolvedValueOnce(true);
+    const f = fixture();
+    await f.run();
+    expect(f.cache.clearWorkspacePath).toHaveBeenCalledWith(
+      'w',
+      '/telegram-crm/contacts',
+    );
+  });
   it('reconciles existing conversations only and emits generic invalidation after commit', async () => {
     const f = fixture();
     await f.run();

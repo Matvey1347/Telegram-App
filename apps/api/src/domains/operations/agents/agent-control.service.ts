@@ -3,12 +3,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AgentRun } from '@prisma/client';
+import type { AgentRun, Prisma } from '@prisma/client';
 import type {
   AgentChangeView,
   AgentReport,
   AgentRunView,
   AgentsOverview,
+  AutopilotView,
 } from '@telegram-system/shared';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -40,9 +41,10 @@ export class AgentControlService {
   ): Promise<AgentsOverview> {
     const now = new Date();
     const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth()));
-    const states = await this.prisma.agentState.findMany({
-      where: { workspaceId },
-    });
+    const [states, autopilots] = await Promise.all([
+      this.prisma.agentState.findMany({ where: { workspaceId } }),
+      this.autopilots(workspaceId, now),
+    ]);
     const agents = await Promise.all(
       this.registry
         .all()
@@ -111,7 +113,42 @@ export class AgentControlService {
           };
         }),
     );
-    return { canManage: viewer.canManage, stopped: isStopped(states), agents };
+    return {
+      canManage: viewer.canManage,
+      stopped: isStopped(states),
+      agents,
+      autopilots,
+    };
+  }
+
+  private async autopilots(
+    workspaceId: string,
+    now: Date,
+  ): Promise<AutopilotView[]> {
+    const rows = await this.prisma.telegramAiPostingSettings.findMany({
+      where: {
+        workspaceId,
+        autopilotEnabled: true,
+        telegramChannel: { isActive: true },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        telegramChannelId: true,
+        autopilotLeaseExpiresAt: true,
+        autopilotLastStatus: true,
+        autopilotLastRunAt: true,
+        autopilotNextRunAt: true,
+        telegramChannel: { select: { title: true } },
+      },
+    });
+    return rows.map((row) => ({
+      channelId: row.telegramChannelId,
+      title: row.telegramChannel.title,
+      running: (row.autopilotLeaseExpiresAt ?? now) > now,
+      failed: row.autopilotLastStatus === 'FAILED',
+      lastRunAt: row.autopilotLastRunAt?.toISOString() ?? null,
+      nextRunAt: row.autopilotNextRunAt?.toISOString() ?? null,
+    }));
   }
 
   async setEnabled(
@@ -159,11 +196,8 @@ export class AgentControlService {
   async requestRun(
     workspaceId: string,
     agentKey: string,
-    input: {
-      subjectKey?: string;
-      dryRun?: boolean;
-      trigger?: 'MANUAL' | 'ALARM';
-    },
+    input: { subjectKey?: string; dryRun?: boolean },
+    alongside?: (tx: Prisma.TransactionClient, queued: number) => Promise<void>,
   ) {
     const definition = this.definition(agentKey);
     const dryRun = input.dryRun ?? false;
@@ -178,17 +212,20 @@ export class AgentControlService {
       this.prisma,
       scope,
       subjects.map(({ key }) => key),
-      { trigger: input.trigger ?? 'MANUAL', dryRun },
+      { trigger: 'MANUAL', dryRun },
+      async (tx, count) => {
+        await alongside?.(tx, count);
+        await tx.agentState.update({
+          where: { workspaceId_agentKey: scope },
+          data: { nextRunAt: new Date() },
+        });
+      },
     ).catch((error: unknown) => {
       if (error instanceof AgentStoppedError)
         throw new ConflictException(
           error.scope === 'ALL' ? 'AGENTS_STOPPED' : 'AGENT_DISABLED',
         );
       throw error;
-    });
-    await this.prisma.agentState.update({
-      where: { workspaceId_agentKey: scope },
-      data: { nextRunAt: new Date() },
     });
     notifyScheduledTaskDueWorkChanged(AGENT_TASK_KEY);
     return { queued };
