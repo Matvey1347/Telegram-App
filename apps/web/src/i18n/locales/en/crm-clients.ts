@@ -155,7 +155,7 @@ const crmClients = {
   "crmClients.channels.noLinkRight": "no links",
   "crmClients.channels.optionsFailed": "Could not load the channels. Close this and try again.",
   "crmClients.channels.taken": "The client already has this channel, perhaps in the archive.",
-  "crmClients.channels.typeName": "Telegram shows no channel by this link: it may have stopped working. Type the name and add the channel.",
+  "crmClients.channels.typeName": "Could not load channel details. Type the name or connect a separate account that does not publish and try again.",
   "crmClients.links.active": "Active",
   "crmClients.links.archiveTab": "Archive",
   "crmClients.links.emoji": "Add an emoji",

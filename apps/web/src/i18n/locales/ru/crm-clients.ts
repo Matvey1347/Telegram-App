@@ -155,7 +155,7 @@ const crmClients = {
   "crmClients.channels.noLinkRight": "без ссылок",
   "crmClients.channels.optionsFailed": "Не удалось загрузить каналы. Закройте и попробуйте ещё раз.",
   "crmClients.channels.taken": "Этот канал уже есть у клиента, возможно в архиве.",
-  "crmClients.channels.typeName": "Telegram не показал канал по этой ссылке: возможно, она уже не работает. Впишите название и добавьте канал.",
+  "crmClients.channels.typeName": "Не удалось получить данные канала. Впишите название или подключите отдельный аккаунт без публикаций и повторите попытку.",
   "crmClients.links.active": "Активные",
   "crmClients.links.archiveTab": "Архив",
   "crmClients.links.emoji": "Добавить эмодзи",

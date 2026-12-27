@@ -495,7 +495,7 @@ function browserAnswer(error: unknown): unknown {
     const saved = await channels.create('user', dima, {
       url: `t.me/joinchat/${hash}`,
     });
-    expect(pages.read).toHaveBeenLastCalledWith(`+${hash}`);
+    expect(pages.read).toHaveBeenLastCalledWith(workspaceId, `+${hash}`);
     expect(saved).toMatchObject({ title: 'On the page', photoUrl: 'pic' });
     // One entry: the link the channel was added by is its first link.
     expect(saved.links).toHaveLength(1);
@@ -507,7 +507,7 @@ function browserAnswer(error: unknown): unknown {
       title: 'Typed',
       photoUrl: 'pic',
     });
-    expect(pages.read).toHaveBeenLastCalledWith('books_public');
+    expect(pages.read).toHaveBeenLastCalledWith(workspaceId, 'books_public');
   });
 
   it('asks for the name when Telegram shows no channel', async () => {
@@ -536,13 +536,16 @@ function browserAnswer(error: unknown): unknown {
     await channels.setArchived('user', dima, paused.id, true);
     const page = { title: 'x', photoUrl: 'pic', subscribers: 7 };
     pages.read.mockClear();
-    pages.read.mockImplementation((lead: string) =>
+    pages.read.mockImplementation((_workspace: string, lead: string) =>
       Promise.resolve(lead === '+Works' ? page : null),
     );
     expect(await channels.pages('user', dima)).toEqual([
       { channelId: shown.id, photoUrl: 'pic', subscribers: 7 },
     ]);
-    expect(pages.read.mock.calls).toEqual([['+Dead'], ['+Works']]);
+    expect(pages.read.mock.calls).toEqual([
+      [workspaceId, '+Dead'],
+      [workspaceId, '+Works'],
+    ]);
     pages.read.mockReset().mockResolvedValue(null);
   });
 
