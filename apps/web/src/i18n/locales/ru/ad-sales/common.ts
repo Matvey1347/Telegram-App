@@ -557,6 +557,7 @@ const messages = {
   "ads.promo_field_channel": "Канал",
   "ads.promo_no_channel": "Без канала",
   "ads.promo_field_member": "Участник",
+  "ads.promo_member_unassigned": "Не назначен",
   "ads.promo_field_category": "Категория",
   "ads.promo_category_own": "Своё промо",
   "ads.promo_category_client": "Клиентское",

@@ -9,7 +9,7 @@ vi.mock("@/providers/appearance-provider", () => ({
   useAppearance: () => ({ appearance: { design: look.design, theme: "light" } }),
 }));
 
-vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => null }));
+vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: ({ unassignedLabel = "Unassigned" }: { unassignedLabel?: string }) => <button type="button">{unassignedLabel}</button> }));
 vi.mock("./promo-picker", () => ({ PromoPicker: () => null, usePromoChoices: () => ({ data: [] }) }));
 vi.mock("./campaign-invite-links-select", () => ({ CampaignInviteLinksSelect: () => null }));
 vi.mock("./campaign-creative-select", () => ({ CampaignCreativeSelect: () => null }));
@@ -89,6 +89,7 @@ it("shows campaign fields and actions in Russian in v2", async () => {
     </QueryClientProvider>
   </I18nProvider>);
   expect(screen.getByText("Свой Telegram-канал")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Не назначен" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeTruthy();
   expect(screen.getByRole("button", { name: /Необязательно\. Используйте/ }).className).toContain("max-sm:-my-3");
   expect(document.querySelector('textarea[name="notes"]')?.className).toContain("min-h-[46px]");

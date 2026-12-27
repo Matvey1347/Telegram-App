@@ -222,6 +222,7 @@ export function PromoFormView(props: {
             <div className="grid gap-3 md:grid-cols-2">
               <FormField label={tr("ads.promo_field_member", "Member")}>
                 <MemberSelect
+                  unassignedLabel={tr("ads.promo_member_unassigned", "Unassigned")}
                   value={p.assignedMemberId}
                   onChange={p.onMemberChange}
                   defaultToCurrent={!p.initial}

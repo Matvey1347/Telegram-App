@@ -385,6 +385,7 @@ export function CampaignModal({
           <div className="grid min-w-0 gap-3 sm:grid-cols-3">
             <FormField label={tr("ads.promo_field_member", "Member")}>
               <MemberSelect
+                unassignedLabel={tr("ads.promo_member_unassigned", "Unassigned")}
                 value={watch("assignedMemberId") ?? null}
                 onChange={(value) =>
                   setValue("assignedMemberId", value || null, {

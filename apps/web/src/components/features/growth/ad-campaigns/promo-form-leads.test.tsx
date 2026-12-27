@@ -24,7 +24,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 vi.mock("@/components/features/workspace/member-select", () => ({
-  MemberSelect: () => <button type="button">Select member</button>,
+  MemberSelect: ({ unassignedLabel = "Unassigned" }: { unassignedLabel?: string }) => <button type="button">{unassignedLabel}</button>,
 }));
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
@@ -77,6 +77,7 @@ describe("a leads creative", () => {
     expect(screen.getByPlaceholderText("Название промо")).toBeVisible();
     expect(screen.getByText("Эмодзи")).toBeVisible();
     expect(screen.getByRole("button", { name: "Добавить эмодзи" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Не назначен" })).toBeVisible();
   });
   it("does not mark types as required when no client is selected", () => {
     form({ defaultIsLeads: true });
