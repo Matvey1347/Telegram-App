@@ -83,11 +83,14 @@ export class TelegramChannelsService {
   updateManagedPost: TelegramManagedPostHistoryService['updateManagedPost'];
   replaceScheduledPost: TelegramManagedPostPublicationService['replaceScheduledPost'];
   returnManagedPostToDraft: TelegramManagedPostPublicationService['returnManagedPostToDraft'];
+  returnManagedPostToDraftForUser: TelegramManagedPostPublicationService['returnManagedPostToDraftForUser'];
   publishManagedPostNow: TelegramManagedPostPublicationService['publishManagedPostNow'];
   scheduleManagedPost: TelegramManagedPostPublicationService['scheduleManagedPost'];
+  scheduleManagedPostForUser: TelegramManagedPostPublicationService['scheduleManagedPostForUser'];
   moveManagedPost: TelegramManagedPostMoveService['moveManagedPost'];
   movePostGroup: TelegramManagedPostMoveService['movePostGroup'];
   deleteManagedPost: TelegramManagedPostMoveService['deleteManagedPost'];
+  deleteManagedPostForUser: TelegramManagedPostMoveService['deleteManagedPostForUser'];
   adAnalyses: TelegramChannelInsightsService['adAnalyses'];
   createAdAnalysis: TelegramChannelInsightsService['createAdAnalysis'];
   updateAdAnalysis: TelegramChannelInsightsService['updateAdAnalysis'];
@@ -221,13 +224,18 @@ export class TelegramChannelsService {
       publication.replaceScheduledPost.bind(publication);
     this.returnManagedPostToDraft =
       publication.returnManagedPostToDraft.bind(publication);
+    this.returnManagedPostToDraftForUser =
+      publication.returnManagedPostToDraftForUser.bind(publication);
     this.publishManagedPostNow =
       publication.publishManagedPostNow.bind(publication);
     this.scheduleManagedPost =
       publication.scheduleManagedPost.bind(publication);
+    this.scheduleManagedPostForUser =
+      publication.scheduleManagedPostForUser.bind(publication);
     this.moveManagedPost = moves.moveManagedPost.bind(moves);
     this.movePostGroup = moves.movePostGroup.bind(moves);
     this.deleteManagedPost = moves.deleteManagedPost.bind(moves);
+    this.deleteManagedPostForUser = moves.deleteManagedPostForUser.bind(moves);
     this.adAnalyses = insights.adAnalyses.bind(insights);
     this.createAdAnalysis = insights.createAdAnalysis.bind(insights);
     this.updateAdAnalysis = insights.updateAdAnalysis.bind(insights);

@@ -64,7 +64,7 @@ describe("chat side panel in the new design", () => {
     vi.spyOn(crmSalesWorkflowApi, "setStatus").mockRejectedValue(new Error("no"));
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Изменить: Статус" }));
-    fireEvent.click(await screen.findByRole("button", { name: "VIP" }));
+    fireEvent.click(await screen.findByRole("button", { name: "В работе" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось изменить статус.");
     expect(await row("Статус")).toHaveTextContent("ВП");
   });

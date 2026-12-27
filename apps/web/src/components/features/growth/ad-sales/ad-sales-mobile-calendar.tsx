@@ -2,6 +2,7 @@
 
 import { formatDateWithWeekday } from "@/lib/date-format";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import { useUiText } from "@/i18n/ui-text";
 
 export type MobileCalendarDay = {
   date: Date;
@@ -24,6 +25,7 @@ export function AdSalesMobileCalendar({
   days: MobileCalendarDay[];
   onOpenSale: (saleId: string) => void;
 }) {
+  const tx = useUiText();
   const relevantDays = days.filter((day) => day.sales.length || day.isToday);
 
   return (
@@ -44,7 +46,7 @@ export function AdSalesMobileCalendar({
               </h3>
               {day.isToday ? (
                 <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">
-                  Today
+                  {tx("Today")}
                 </span>
               ) : null}
             </div>
@@ -72,7 +74,7 @@ export function AdSalesMobileCalendar({
                   <span className="min-w-0 flex-1 truncate font-medium">
                     {sale.label}
                     {sale.placementCount > 1
-                      ? ` · ${sale.placementCount} placements`
+                      ? tx(" · placements: {count}", { count: sale.placementCount })
                       : ""}
                   </span>
                   <span className="shrink-0 text-xs font-semibold text-emerald-300">
@@ -82,7 +84,7 @@ export function AdSalesMobileCalendar({
               ))}
             </div>
           ) : (
-            <p className="mt-2 text-xs text-neutral-500">No booked placements.</p>
+            <p className="mt-2 text-xs text-neutral-500">{tx("No booked placements.")}</p>
           )}
         </section>
       ))}

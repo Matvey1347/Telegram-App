@@ -255,6 +255,7 @@ const dealCard = {
   "dealCard.post.empty": "Add text, a photo or a video to the post.",
   "dealCard.bot.open": "Open the bot",
   "dealCard.bot.addShared": "One post for all: from the bot",
+  "dealCard.bot.addPost": "Add post from the bot",
   "dealCard.bot.sharedTitle": "Post from the bot",
   "dealCard.bot.sharedHint": "Forward the post to the bot. It goes to these placements: {channels}.",
   "dealCard.bot.sharedSave": "Set in placements: {count}",

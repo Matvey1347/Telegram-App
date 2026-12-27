@@ -8,8 +8,10 @@ import { useModalAction } from "@/hooks/use-modal-action";
 import { chatRequestFailure } from "@/lib/features/growth/crm-chat-actions-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmUnansweredFollowUp({ workspaceId }: { workspaceId: string }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -34,14 +36,14 @@ export function CrmUnansweredFollowUp({ workspaceId }: { workspaceId: string }) 
             unresolved += 1;
             const failure = chatRequestFailure(error);
             if (/429|FLOOD_WAIT|RATE_LIMIT|WORKSPACE_CHANGED/i.test(failure.errorCode)) {
-              throw new Error("Рассылка остановлена. Проверьте доступ к workspace или ограничение Telegram.");
+              throw new Error(tx("Mailing stopped. Check workspace access or the Telegram limit."));
             }
           }
         }
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
       return { sent, unresolved };
-    }, { successMessage: (value) => `Отправлено ${value.sent}. Требуют проверки ${value.unresolved}.` });
+    }, { successMessage: (value) => tx("Sent: {sent}. Need checking: {unresolved}.", { sent: value.sent, unresolved: value.unresolved }) });
     void client.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() });
     if (outcome.status !== "success") return;
     if (outcome.value.unresolved === 0) { setText(""); setResult(null); setOpen(false); }
@@ -50,21 +52,21 @@ export function CrmUnansweredFollowUp({ workspaceId }: { workspaceId: string }) 
   return (
     <>
       <Button type="button" variant="secondary" className="mb-2 w-full" onClick={() => { action.reset(); setResult(null); setOpen(true); }}>
-        <Send size={15} aria-hidden="true" /> Отправить сообщение
+        <Send size={15} aria-hidden="true" />{" "}{tx("Send message")}
       </Button>
-      <Modal open={open} loading={action.pending} onClose={() => setOpen(false)} title="Тем, кто не ответил" size="sm"
+      <Modal open={open} loading={action.pending} onClose={() => setOpen(false)} title={tx("To those who did not reply")} size="sm"
         footer={<Button type="submit" form="crm-unanswered-form" loading={action.pending} disabled={action.pending || !text.trim()}>
-          <Send size={16} aria-hidden="true" /> Подтвердить отправку
+          <Send size={16} aria-hidden="true" />{" "}{tx("Confirm sending")}
         </Button>}>
         <form id="crm-unanswered-form" className="space-y-3" onSubmit={(event) => {
           event.preventDefault();
           if (!action.pending && text.trim()) void send(text.trim());
         }}>
-          <p className="text-sm text-neutral-400">Сообщение получат доступные вам клиенты из колонки «Не ответил» во всех страницах списка.</p>
-          <FormField label="Сообщение Telegram">
-            <Textarea aria-label="Сообщение Telegram" value={text} onChange={(event) => setText(event.target.value)} maxLength={4096} />
+          <p className="text-sm text-neutral-400">{tx("The message goes to the clients you can access in the “No reply” column across all list pages.")}</p>
+          <FormField label={tx("Telegram message")}>
+            <Textarea aria-label={tx("Telegram message")} value={text} onChange={(event) => setText(event.target.value)} maxLength={4096} />
           </FormField>
-          {result ? <p role="status" className="text-sm tabular-nums">Отправлено {result.sent}. Требуют проверки {result.unresolved}.</p> : null}
+          {result ? <p role="status" className="text-sm tabular-nums">{tx("Sent")}{" "}{result.sent}{tx(". Need checking")}{" "}{result.unresolved}.</p> : null}
         </form>
       </Modal>
     </>

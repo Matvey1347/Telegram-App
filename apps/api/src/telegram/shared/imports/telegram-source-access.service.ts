@@ -1,3 +1,4 @@
+import { invalidateSystemBotAccess } from '../invites/telegram-system-bot-access-generation';
 import { Injectable } from '@nestjs/common';
 import { analyticsSourcesReadModel } from './telegram-analytics-sources.read-model';
 import {
@@ -80,7 +81,7 @@ export class TelegramSourceAccessService {
     tx: Pick<PrismaService, 'telegramChannelSourceAccess'> = this.prisma,
     checkedAt = new Date(),
   ) {
-    return tx.telegramChannelSourceAccess.upsert({
+    const saved = await tx.telegramChannelSourceAccess.upsert({
       where: {
         channelId_sourceId_sourceType: {
           channelId: input.channelId,
@@ -105,6 +106,8 @@ export class TelegramSourceAccessService {
         lastCheckedAt: checkedAt,
       },
     });
+    if (input.sourceId === TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID) invalidateSystemBotAccess();
+    return saved;
   }
 
   async upsertAccessIfChanged(input: AccessInput, checkedAt = new Date()) {

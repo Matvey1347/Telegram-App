@@ -141,10 +141,10 @@ recommended option and report it.
 Development runs in T3 Code with Claude and Codex threads side by side. Full
 rules: `docs/agents/MULTI_AGENT.md`.
 
-- Default model is Claude Sonnet 5.5. Use Claude Opus 5.5 only for planning,
-  architecture, hard bugs, and review of publication/finance changes; Claude
-  Haiku 5.5 for search, summaries and text. Codex goes first for bulk backend,
-  test, refactor and migration work.
+- Standard tasks use Terra medium first and Opus medium as fallback for every
+  kind. Complex tasks use Terra high then Opus high; quick tasks use Luna then
+  Haiku. Reviews prefer a different provider from the author. Sonnet and Fable
+  are prohibited; see `docs/agents/MULTI_AGENT.md` for the full routing policy.
 - Hand work to another agent with `node tools/agents/delegate.mjs run`, not by
   doing it all in one thread. It picks the model, starts a T3 thread in its own
   worktree from `origin/main`, and falls back to the other provider when one is

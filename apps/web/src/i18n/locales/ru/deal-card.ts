@@ -256,6 +256,7 @@ const dealCard = {
   "dealCard.post.empty": "Добавьте в пост текст, фото или видео.",
   "dealCard.bot.open": "Открыть бота",
   "dealCard.bot.addShared": "Один пост на всех: из бота",
+  "dealCard.bot.addPost": "Добавить пост из бота",
   "dealCard.bot.sharedTitle": "Пост из бота",
   "dealCard.bot.sharedHint": "Перешлите пост боту. Он встанет в эти размещения: {channels}.",
   "dealCard.bot.sharedSave": "Поставить в размещения: {count}",

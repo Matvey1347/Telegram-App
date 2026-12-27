@@ -201,7 +201,7 @@ function CrossPromotionPlansContent({
     setOpen(false);
     setEditingPlan(null);
   };
-  const { channelsQuery, networksQuery, runPlanAction, saveMutation, saveDraftMutation } =
+  const { channelsQuery, networksQuery, networksLoading, runPlanAction, saveMutation, saveDraftMutation } =
     usePromotionPlanWindow({ open, modalKind, alsoChannels: Boolean(previewPromoId), onSaved: closePlan });
   const updateDetailsMutation = useMutation({
     mutationFn: (details: UpdateCrossPromotionPlanDetails) => {
@@ -397,6 +397,7 @@ function CrossPromotionPlansContent({
       />
       {sectionTabs}
       <CrossPromotionPlanStatusTabs
+        v2={v2}
         plans={plans}
         folderCounts={folderPages[0]?.statusCounts}
         value={planTab}
@@ -442,6 +443,7 @@ function CrossPromotionPlansContent({
               return (
                 <div key={plan.id} className="mb-3 break-inside-avoid">
                   <CrossPromotionPlanCard
+                    v2={v2}
                     plan={plan}
                     onEdit={(source) => {
                       setEditingPlan(source);
@@ -497,7 +499,8 @@ function CrossPromotionPlansContent({
         mode={editingPlan ? "edit" : "create"}
         channels={channelsQuery.data ?? []}
         networks={networksQuery.data ?? []}
-        loading={channelsQuery.isLoading || networksQuery.isLoading}
+        networkOptionsState={networksLoading ? "refreshing" : networksQuery.isError ? "unavailable" : undefined}
+        loading={channelsQuery.isLoading}
         saving={
           saveMutation.isPending ||
           updateDetailsMutation.isPending ||

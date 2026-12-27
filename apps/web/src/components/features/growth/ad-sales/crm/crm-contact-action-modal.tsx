@@ -40,6 +40,7 @@ import { CrmClientLinks } from "./crm-client-links";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmContactTasks } from "./crm-contact-tasks";
 import { crmPermissions } from "./crm-permissions";
+import { useUiText } from "@/i18n/ui-text";
 
 export type CrmContactAction =
   | "conversations"
@@ -102,9 +103,10 @@ function CrmContactDetailActionModal({
   initialContact,
 }: Props & { action: Exclude<CrmContactAction, "conversations"> }) {
   const t = useContactInfoText();
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const v2 = useIsV2();
-  const actionLabel = action === "info" ? (i18n?.t("crmClients.card.info") ?? "Contact info") : crmContactActionLabels[action];
+  const actionLabel = action === "info" ? (i18n?.t("crmClients.card.info") ?? tx("Contact info")) : tx(crmContactActionLabels[action]);
   const queryClient = useQueryClient();
   const detail = useQuery({
     queryKey: telegramCrmKeys.contactDetail(contactId),
@@ -257,6 +259,7 @@ function ContactActionContent({
   onSyncTelegram: (reference: string) => void;
 }) {
   const t = useContactInfoText();
+  const tx = useUiText();
   const [ownerMemberId, setOwnerMemberId] = useState(
     () => contact.ownerMemberId ?? "",
   );
@@ -265,7 +268,7 @@ function ContactActionContent({
     return canViewSales ? (
       <CrmContactDeals contact={contact} />
     ) : (
-      <EmptyState text="You do not have access to Deals." />
+      <EmptyState text={tx("You do not have access to Deals.")} />
     );
   if (action === "tags")
     return <CrmContactTagsEditor contact={contact} canEdit={canEdit} />;
