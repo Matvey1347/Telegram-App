@@ -1,12 +1,13 @@
 import { telegramVideoMimeType } from "@telegram-system/shared";
 import { type CrmForwardSource, type CrmInboxConversationItem, type CrmMessageListItem, type ResolvedEmoji } from "@telegram-system/shared";
 import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
-import { renderChatEntities } from "./crm-chat-entities";
+import { renderChatEntities, withDetectedChatLinks } from "./crm-chat-entities";
+import { CrmCopyMessageLinks, renderLinkifiedMessage } from "./crm-copy-message-links";
 import type { CrmChatCapabilities } from "@telegram-system/shared";
 import { statusColumn, type useCrmStatusColumns } from "./use-crm-status-columns";
 import { CrmTagIcon, crmTagDisplayName } from "./crm-tag-presentation";
 import type { ChatCapabilities, ChatConversation, ChatMessage } from "@/components/chat/types";
-import { renderTelegramPreviewInlineMarkup, telegramPreviewPlainText } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
+import { telegramPreviewPlainText } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
 import type { UiText } from "@/i18n/ui-text";
 
 export function crmChatCapabilities(canSend: boolean, server?: CrmChatCapabilities): ChatCapabilities {
@@ -108,5 +109,5 @@ export function toChatMessage(message: CrmMessageListItem, history: CrmMessageLi
       load: (signal) => crmChatActionsApi.download(message.conversationId, message.id, signal),
       openVideo: mediaKind === "video" ? (signal) => crmChatActionsApi.openVideo(message.conversationId, message.id, signal) : undefined,
     }] : undefined,
-    content: deleted ? undefined : Array.isArray(entities) ? renderChatEntities(text, entities, assets) : message.origin === "MANUAL" && !meta?.telegramText ? <span dangerouslySetInnerHTML={{ __html: renderTelegramPreviewInlineMarkup(text) }} /> : undefined };
+    content: deleted ? undefined : Array.isArray(entities) ? <CrmCopyMessageLinks>{renderChatEntities(text, withDetectedChatLinks(text, entities), assets)}</CrmCopyMessageLinks> : message.origin === "MANUAL" && !meta?.telegramText ? <CrmCopyMessageLinks><span dangerouslySetInnerHTML={{ __html: renderLinkifiedMessage(text, true) }} /></CrmCopyMessageLinks> : /https?:\/\//i.test(text) ? <CrmCopyMessageLinks><span dangerouslySetInnerHTML={{ __html: renderLinkifiedMessage(text, false) }} /></CrmCopyMessageLinks> : undefined };
 }

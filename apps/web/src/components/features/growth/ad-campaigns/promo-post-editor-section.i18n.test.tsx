@@ -15,7 +15,7 @@ describe("promo post language", () => {
         onImport={vi.fn()} onSend={vi.fn()} onToggleEditor={vi.fn()}>{null}</PromoPostEditorSection>
     </I18nProvider>);
     expect(await screen.findByRole("heading", { name: "Пост промо" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Из бота" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Импортировать из бота" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Редактировать вручную" })).toBeVisible();
     expect(screen.getByText(/Подключите системного бота/)).toBeVisible();
   });

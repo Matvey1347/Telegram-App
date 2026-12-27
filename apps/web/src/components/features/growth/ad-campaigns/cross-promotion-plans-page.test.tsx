@@ -3,7 +3,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
-import { telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
+import { promosApi, telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
+import * as sectionTabs from "@/components/layout/v2/section-tabs";
+import * as i18nProvider from "@/providers/i18n-provider";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { mutualPromotionFoldersApi } from "@/lib/features/growth/mutual-promotion-folders-api";
 import { CrossPromotionPlansPage } from "./cross-promotion-plans-page";
@@ -87,21 +89,23 @@ vi.mock("./mutual-promotion/mutual-promotion-folder-modals", () => ({
   ),
 }));
 vi.mock("./promo-form-modal", () => ({
-  PromoFormModal: () => null,
+  PromoFormModal: ({ open, title }: { open: boolean; title: string }) => open ? <div role="dialog" aria-label={title} /> : null,
 }));
 vi.mock("./cross-promotion-plan-card", () => ({
-  CrossPromotionPlanCard: ({ plan, onSendToBot, onEdit, onResume, onDelete }: {
+  CrossPromotionPlanCard: ({ plan, onSendToBot, onEdit, onResume, onDelete, onOpenPromo }: {
     plan: CrossPromotionPlan;
     onSendToBot: (plan: CrossPromotionPlan) => void;
     onEdit: (plan: CrossPromotionPlan) => void;
     onResume?: (plan: CrossPromotionPlan) => void;
     onDelete?: () => void;
+    onOpenPromo: (id: string) => void;
   }) => (
     <>
       <button onClick={() => onSendToBot(plan)} aria-label="Send confirmation to bot">{plan.title}</button>
       <button onClick={() => onEdit(plan)}>Edit {plan.id}</button>
       <button onClick={() => onResume?.(plan)}>Continue {plan.id}</button>
       <button onClick={() => onDelete?.()}>Delete {plan.id}</button>
+      <button onClick={() => onOpenPromo("promo-1")}>Open promo</button>
     </>
   ),
 }));
@@ -126,6 +130,25 @@ describe("CrossPromotionPlansPage query loading", () => {
     vi.spyOn(crossPromotionPlansApi, "listAll").mockResolvedValue([]);
     vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
     vi.spyOn(telegramChannelNetworksApi, "listOptions").mockResolvedValue([]);
+  });
+
+  it.each([
+    [true, "ru", "Редактировать промо"],
+    [true, "en", "Edit promo"],
+    [false, "ru", "Edit Promo"],
+  ] as const)("shows the promo window title for v2=%s and locale=%s", async (v2, locale, title) => {
+    vi.spyOn(sectionTabs, "useIsV2").mockReturnValue(v2);
+    vi.spyOn(i18nProvider, "useOptionalI18n").mockReturnValue({
+      locale,
+      t: (key: string) => key === "ads.edit_promo_modal" ? (locale === "ru" ? "Редактировать промо" : "Edit promo") : key,
+      setLocale: async () => {}, ensureNamespaces: async () => {}, hasNamespaces: () => true,
+    } as ReturnType<typeof i18nProvider.useOptionalI18n>);
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([{ id: "plan-1", kind: "DIRECT_MUTUAL", status: "ACTIVE" } as CrossPromotionPlan]);
+    vi.spyOn(promosApi, "get").mockResolvedValue({ id: "promo-1" } as Awaited<ReturnType<typeof promosApi.get>>);
+    render(<QueryClientProvider client={new QueryClient()}><CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} /></QueryClientProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Open promo" }));
+    expect(await screen.findByRole("dialog", { name: title })).toBeVisible();
+    vi.restoreAllMocks();
   });
 
   it("opens the own-channels window straight from the \"+\" menu, with Back to the types", async () => {

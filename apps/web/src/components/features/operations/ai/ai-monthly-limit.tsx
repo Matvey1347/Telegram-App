@@ -1,9 +1,10 @@
 "use client";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AiWorkspaceConfigurationPatch } from "@telegram-system/shared";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { Button, Card, FormField } from "@/components/ui/primitives";
+import { StepField } from "@/components/ui/v2/step-parts";
 import { aiApi } from "@/lib/features/operations/ai-api";
 import { aiKeys, aiQueryPolicy } from "@/lib/features/operations/ai-query-keys";
 import { useAiText } from "./ai-copy";
@@ -15,9 +16,11 @@ const AMOUNT = /^(0|[1-9]\d{0,6})(\.\d{1,12})?$/;
 export function AiMonthlyLimit({
   workspaceId,
   reached = false,
+  inModal = false,
 }: {
   workspaceId: string;
   reached?: boolean;
+  inModal?: boolean;
 }) {
   const t = useAiText();
   const client = useQueryClient();
@@ -39,18 +42,19 @@ export function AiMonthlyLimit({
       });
     },
   });
+  const Container = inModal ? Fragment : Card;
   if (query.isError)
     return (
-      <Card>
+      <Container>
         <p role="alert">
           {t("The limit could not be loaded.")}{" "}
           <Button variant="secondary" onClick={() => void query.refetch()}>
             {t("Retry")}
           </Button>
         </p>
-      </Card>
+      </Container>
     );
-  if (!query.data) return null;
+  if (!query.data) return inModal ? <p role="status">{t("Loading…")}</p> : null;
   const { settings, canConfigure } = query.data;
   const saved =
     settings.monthlyBudget === null
@@ -60,8 +64,9 @@ export function AiMonthlyLimit({
   const amount = value.trim().replace(",", ".");
   const valid = AMOUNT.test(amount);
   const off = canConfigure && !settings.enabled;
+  const Field = inModal ? StepField : FormField;
   return (
-    <Card>
+    <Container>
       {canConfigure ? (
         <form
           className="flex flex-wrap items-end gap-3"
@@ -75,7 +80,7 @@ export function AiMonthlyLimit({
           }}
         >
           <div className="min-w-0 flex-1 sm:max-w-60">
-            <FormField label={t("Monthly limit")}>
+            <Field label={t("Monthly limit")}>
               <CurrencyAmountInput
                 currency="$"
                 aria-label={t("Monthly limit")}
@@ -87,10 +92,11 @@ export function AiMonthlyLimit({
                   setDraft(event.target.value);
                 }}
               />
-            </FormField>
+            </Field>
           </div>
           <Button
             type="submit"
+            className={inModal ? "mb-2" : undefined}
             disabled={save.isPending || !valid || (amount === saved && !off)}
           >
             {t(save.isPending ? "Saving…" : "Save")}
@@ -133,6 +139,6 @@ export function AiMonthlyLimit({
           )}
         </p>
       </div>
-    </Card>
+    </Container>
   );
 }

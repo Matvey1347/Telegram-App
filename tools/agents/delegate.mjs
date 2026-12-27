@@ -12,9 +12,10 @@ import { handoffBlock } from "./coordinator-context.mjs";
 import { loadMainTasks } from "./progress.mjs";
 import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { checkPolicy, enabledProviderInstances, quotaObservationFresh, weeklyPace } from "./limits-policy.mjs";
+import { checkPolicy, enabledProviderInstances, isProtected, quotaObservationFresh, weeklyPace } from "./limits-policy.mjs";
+import { activeRuns, claimAccountSlot, readHeartbeat } from "./quota-guard.mjs";
 import { CODEX_READ_SOURCE, isProPlan } from "./codex-quota-read.mjs";
-import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
+import { collectWithQuotaReads, readConfig, readInstanceQuota, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
 const T3_BIN = process.env.T3CODE_CLI_PATH ?? "t3";
@@ -47,7 +48,7 @@ const CODEX = (effort, model = "gpt-6.1-terra") => ({
 const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
 const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
 
-export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, pace, starts = [], now = new Date() }) {
+export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, pace, starts = [], now = new Date(), claudeReview = false }) {
   // Owner 2026-12-25: no Sonnet and no Fable; Claude work runs on Opus, the
   // quick tier on Haiku. docs/agents/MULTI_AGENT.md.
   let list;
@@ -71,6 +72,10 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
   } else {
     list = [CODEX("medium"), opus("medium")];
   }
+  // Owner 2026-12-27 (config.claudeReviewOnly): a fresh Claude thread reviews,
+  // also work written by Claude.
+  const reviewOnClaude = claudeReview && (tier === "review" || kind === "review");
+  if (reviewOnClaude) list = [opus(critical ? "high" : "medium")];
   // Standard always starts with Terra, including dispatcher preference overrides.
   if (prefer && tier !== "standard")
     list = [
@@ -95,7 +100,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
       reading.weeklyPct <= 100 - trial.minFreeWeeklyPct &&
       (!reading.weeklyResetsAt || Date.parse(reading.weeklyResetsAt) > now.getTime()))
     list.unshift({ ...CODEX(trial.effort, trial.model), trialInstance: instance });
-  return list;
+  return reviewOnClaude ? list.filter((c) => c.family === "claude") : list;
 }
 
 export function plannedCandidates(opts) {
@@ -241,11 +246,18 @@ const withWorkflow = (message, planned = false) => `${message}
 ---
 ${planned ? WORKFLOW.replace("1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md", "1. Используй приложенный план и указанный в нём узкий список файлов. Сверь его с AGENTS.md") : WORKFLOW}`;
 
+// Every executor settles its own thread, also one started by the dispatcher, which
+// has no coordinator thread to report to (Issue 150).
+const SETTLE_OWN = `Последнее действие, когда работа закончена или остановлена блокером, после отчёта: пометь свой тред
+завершённым, чтобы он не висел в списке владельца: вызови инструмент t3_thread_organize с action "settle" без threadId
+(settle применяется в конце хода). Блокер сначала запиши комментарием в Issue или PR, иначе его никто не увидит. Пока ждёшь CI, ревью или мержа и продолжишь в этом треде, не вызывай.
+Если инструмента нет, пропусти этот шаг.`;
+
 // When the router runs inside a T3 thread, the executor is told to report
 // back to that thread, so the coordinator wakes up and hands out the next task.
 function withReportBack(message, opts) {
   const coordinator = process.env.T3CODE_THREAD_ID;
-  if (!coordinator || opts.noReport) return message;
+  if (!coordinator || opts.noReport) return `${message}\n\n---\n${SETTLE_OWN}`;
   const label = opts.title ?? "задача";
   return `${message}
 
@@ -254,9 +266,7 @@ function withReportBack(message, opts) {
 сообщи координатору одной командой:
 "\${T3CODE_CLI_PATH:-t3}" thread send ${coordinator} "${label}: <готово, ссылка на PR | блокер и что нужно>"
 
-После отправки отчёта пометь свой тред завершённым, чтобы он не висел в списке
-владельца: вызови инструмент t3_thread_organize с action "settle" без threadId
-(settle применяется в конце хода). Если инструмента нет, пропусти этот шаг.`;
+${SETTLE_OWN}`;
 }
 
 // A launch changes what is "in progress": refresh the owner's progress site in
@@ -355,6 +365,35 @@ export function parseArgs(argv) {
 // With `base` (one spend read per dispatcher pass) only the limits are read
 // again; the dispatcher prints the budget warnings itself.
 async function currentUsage(config, base) {
+  return { ...(await collectedUsage(config, base)), quotaGuard: readHeartbeat(dirname(STATE_FILE)) };
+}
+
+// May this instance take the work now? A protected account takes one run at a time:
+// its slot is held from a fresh live check until T3 knows the thread. The reading
+// collected with the spend is too old for it by the time the logs are read.
+async function admit(instance, candidate, config, usage) {
+  const accountId = config.codexInstanceAccounts?.[instance];
+  if (candidate.family !== "codex" || !isProtected(instance, accountId, config)) {
+    const blocked = checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage });
+    return blocked ? { blocked } : { release: () => {} };
+  }
+  const release = claimAccountSlot(dirname(STATE_FILE), accountId ?? instance);
+  if (!release) return { blocked: "аккаунт сейчас занимает другой запуск" };
+  const refuse = (blocked) => { release(); return { blocked }; };
+  try {
+    const instances = Object.entries(config.codexInstanceAccounts ?? {}).filter(([, a]) => a === accountId).map(([i]) => i);
+    if (activeRuns(T3_HOME).some((run) => run.instance === instance || instances.includes(run.instance)))
+      return refuse("на аккаунте уже идёт прогон");
+  } catch {
+    return refuse("список идущих прогонов не читается");
+  }
+  const reading = await readInstanceQuota(instance, { config, t3Home: T3_HOME });
+  const blocked = checkPolicy({ instance, family: "codex", model: candidate.model, config,
+    usage: { ...usage, codexQuotaReads: { [instance]: reading }, quotaGuard: readHeartbeat(dirname(STATE_FILE)) } });
+  return blocked ? refuse(blocked) : { release };
+}
+
+async function collectedUsage(config, base) {
   let tasks = [];
   try {
     if (!base) tasks = loadMainTasks();
@@ -453,22 +492,23 @@ async function main() {
   const paceBlocked = pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct);
   if (paceBlocked)
     console.error(`  Claude: недельный темп ${pace.usedPct}% выше допустимых ${pace.allowedPct.toFixed(1)}% (цель ${pace.targetPct}%)`);
-  const routing = { ...opts, pace, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
+  const routing = { ...opts, pace, trial, claudeReview: config.claudeReviewOnly === true, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
   let rejected = null;
   for (const candidate of plannedCandidates(routing)) {
     for (const instance of instances[candidate.family]) {
       if (candidate.trialInstance && candidate.trialInstance !== instance) continue;
       if (isExhausted(state, instance)) continue;
-      const blocked = checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage });
-      if (blocked) {
-        console.error(`  ${instance} not used: ${blocked}`);
+      const slot = await admit(instance, candidate, config, usage);
+      if (slot.blocked) {
+        console.error(`  ${instance} not used: ${slot.blocked}`);
         continue;
       }
       const account = usage.accounts?.find((a) => a.id === (candidate.family === "claude" ? "claude" : config.codexInstanceAccounts?.[instance]));
       if (!quotaObservationFresh(account, "weekly")) console.error(`  ${instance}: weekly quota unknown; provider will check availability`);
       const label = `${instance} ${candidate.model} (${candidate.option})`;
       if (opts.dryRun) {
+        slot.release();
         console.log(`would start: ${label}`);
         return;
       }
@@ -477,8 +517,9 @@ async function main() {
       // A failed attempt may already have claimed the branch name, so every
       // later attempt gets its own suffix instead of failing on a duplicate.
       if (!providerInstances(config)[candidate.family].includes(instance) ||
-          checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
-            usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config, opts.usageBase) : usage })) continue;
+          (!isProtected(instance, config.codexInstanceAccounts?.[instance], config) &&
+            checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
+              usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config, opts.usageBase) : usage }))) continue;
       if (candidate.trialInstance) {
         const live = await currentUsage(config, opts.usageBase);
         const lock = `${TRIAL_STATE}.lock`;
@@ -500,7 +541,12 @@ async function main() {
         opts.branch && attempts > 1
           ? `${opts.branch}-${attempts}`
           : opts.branch;
-      const result = attempt(candidate, instance, { ...opts, branch }, config);
+      let result;
+      try {
+        result = attempt(candidate, instance, { ...opts, branch }, config);
+      } finally {
+        slot.release();
+      }
       if (result.error && LIMIT_PATTERN.test(result.error)) {
         state.exhausted[instance] = Date.now() + COOLDOWN_MS[candidate.family];
         saveState(state);
