@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { CrossPromotionTargetInput, TelegramAdProduct } from "@telegram-system/shared";
-import type { TelegramChannel } from "@/lib/api";
+import type { Promo, TelegramChannel } from "@/lib/api";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import type { Exits } from "./exits";
 import type { PromotionForm } from "./promotion-form";
@@ -75,6 +75,15 @@ it("shows the links that are sent, not the shared one they replace", () => {
   // Three or more channels are listed compactly, the shared address included.
   rerender(<>{linkRow(["x", "y"], 3)?.[1]}</>);
   expect(container).toHaveTextContent("Link a …/t.me/+a");
+});
+
+it("does not show an unrelated promo icon for later target channels", () => {
+  const iconPromo = { id: "p", title: "Promo", iconPresentation: { type: "unicode", value: "🎯" } } as unknown as Promo;
+  const targets = ["a", "b", "a"].map((id) => ({ telegramChannelId: id, promoId: "p", inviteLinkId: `l-${id}` }));
+  const sources = Object.fromEntries(["a", "b"].map((id) => [id, { ...link(id), promo: iconPromo, promos: [iconPromo] }]));
+  const { creative } = review(false, { publisherIds: ["x"] }, targets, sources);
+  render(<>{creative[0].rows[1][1]}</>);
+  expect(screen.queryByText("🎯")).not.toBeInTheDocument();
 });
 
 const promo = { id: "p", title: "Promo", text: "Read {{invite_link}}", imageUrls: [], buttonRows: [] } as unknown as NonNullable<TargetSource["promo"]>;
