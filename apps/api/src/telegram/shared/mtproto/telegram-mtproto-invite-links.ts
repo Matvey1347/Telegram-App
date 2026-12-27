@@ -4,6 +4,7 @@ import type { TelegramMtprotoAccounts } from './telegram-mtproto-account';
 import type { TelegramMtprotoChannelResolution } from './telegram-mtproto-channel-resolution';
 import { BadRequestException } from '@nestjs/common';
 import { readOwnInviteLinks } from './telegram-mtproto-own-invite-links';
+import { countInviteLinkJoinsInPeriod } from './telegram-invite-period-count';
 import { partialInviteRead, readChannelInviteMembership, runInviteRead } from './telegram-invite-read-helpers';
 import { Api, TelegramClient } from 'telegram';
 import { InviteReadPass, inviteReadStop, inviteReadStopWarning } from './telegram-invite-read-stop';
@@ -623,7 +624,7 @@ export class TelegramMtprotoInviteLinks {
           const read = (requested: boolean) => timedInviteRead(() =>
             readInviteImporterCount(client, peer, requested, run, parsed.inviteLink, stopOnCounterFailure));
           const period = (requested: boolean) => params.joinedFrom
-            ? this.countInviteLinkJoinsInPeriod({
+            ? countInviteLinkJoinsInPeriod(this.context, {
                 client, peer, inviteLink: parsed.inviteLink,
                 from: params.joinedFrom, until: params.joinedUntil ?? new Date(), requested, readPass,
               })
@@ -677,7 +678,7 @@ export class TelegramMtprotoInviteLinks {
         ? await this.context.getInviteCreatorWithDetails(client, creator)
         : undefined;
       const joinedWithinPeriod = params.joinedFrom
-        ? await this.countInviteLinkJoinsInPeriod({
+        ? await countInviteLinkJoinsInPeriod(this.context, {
             client,
             peer: resolved.peer,
             inviteLink: parsed.inviteLink,
@@ -689,7 +690,7 @@ export class TelegramMtprotoInviteLinks {
 
       const pendingWithinPeriod =
         params.joinedFrom && params.includePendingSince
-          ? await this.countInviteLinkJoinsInPeriod({
+          ? await countInviteLinkJoinsInPeriod(this.context, {
               client,
               peer: resolved.peer,
               inviteLink: parsed.inviteLink,
@@ -751,96 +752,5 @@ export class TelegramMtprotoInviteLinks {
     return runInviteRead(this.context, params, {
       timeoutMs: 30_000, label: 'Telegram invite-link read', run,
     });
-  }
-  private async countInviteLinkJoinsInPeriod(params: {
-    client: TelegramClient;
-    peer: Api.TypeInputPeer;
-    inviteLink: string;
-    from: Date;
-    until: Date;
-    requested?: boolean;
-    readPass?: InviteReadPass;
-  }): Promise<number | null> {
-    const limit = 100;
-    let offsetDate = 0;
-    let offsetUser: Api.TypeInputUser = new Api.InputUserEmpty();
-    let count = 0;
-    const seen = new Set<string>();
-    let previousCursor = '';
-
-    try {
-      for (let page = 0; page < this.context.maxInviteLinkPages; page += 1) {
-        if (params.readPass?.stopped) throw params.readPass.stopped;
-        const response = (await this.context.withTimeout(
-          params.client.invoke(
-            new Api.messages.GetChatInviteImporters({
-              peer: params.peer,
-              link: params.inviteLink,
-              requested: params.requested === true,
-              offsetDate,
-              offsetUser,
-              limit,
-            }),
-          ),
-          this.context.telegramResolveTimeoutMs,
-          'Telegram invite-link importers lookup',
-        )) as {
-          count?: number;
-          importers?: Array<{ date?: unknown; userId?: unknown }>;
-          users?: unknown[];
-        };
-        const { importers, count: total } = response;
-        if (
-          !Array.isArray(importers) ||
-          typeof total !== 'number' ||
-          !Number.isSafeInteger(total) ||
-          total < 0
-        )
-          return null;
-        let previousDate = offsetDate || Number.POSITIVE_INFINITY;
-        let reachedBeforePeriod = false;
-        for (const importer of importers) {
-          const joinedAt = this.context.toTelegramDate(importer.date);
-          const userId = this.context.toBigInt(importer.userId)?.toString();
-          if (
-            !joinedAt ||
-            !userId ||
-            seen.has(userId) ||
-            joinedAt.getTime() / 1000 > previousDate
-          )
-            return null;
-          seen.add(userId);
-          previousDate = joinedAt.getTime() / 1000;
-          if (joinedAt < params.from) reachedBeforePeriod = true;
-          else if (joinedAt < params.until) count += 1;
-        }
-        if (seen.size > total) return null;
-        if (reachedBeforePeriod || seen.size === total) return count;
-        if (!importers.length) return null;
-
-        const last = importers[importers.length - 1];
-        const lastUserId = this.context.toBigInt(last.userId)?.toString();
-        const lastUser = (response.users ?? []).find(
-          (user): user is Api.User =>
-            user instanceof Api.User && String(user.id) === lastUserId,
-        );
-        const nextOffsetDate = this.context.toFiniteNumber(last.date) ?? 0;
-        const nextCursor = `${nextOffsetDate}:${lastUserId ?? ''}`;
-        if (!lastUser || nextCursor === previousCursor) return null;
-        offsetDate = nextOffsetDate;
-        if (params.readPass?.stopped) throw params.readPass.stopped;
-        offsetUser = await this.context.resolveInviteAdminInputUser({
-          client: params.client,
-          user: lastUser,
-          selfUserId: null,
-        });
-        previousCursor = nextCursor;
-      }
-      return null;
-    } catch (error) {
-      const stopped = params.readPass?.record(error) ?? inviteReadStop(error);
-      if (stopped) throw stopped;
-      return null;
-    }
   }
 }
