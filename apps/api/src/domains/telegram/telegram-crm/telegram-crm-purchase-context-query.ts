@@ -16,6 +16,7 @@ export type PurchaseAmountRow = CrmCurrencyAmount & {
   saleId: string | null;
   kind: 'received' | 'agreed';
   asOf?: Date | null;
+  nativeAmount?: string;
 };
 type PurchaseDisplay = { currency: string; conversion: CurrencyConversionService };
 const PAGE_AMOUNT_ROWS = 5000;
@@ -96,7 +97,7 @@ export async function purchaseAmounts(
     display.currency,
     dated,
   );
-  return rows.map((row, index) => ({ ...row, ...amounts.get(String(index)) }));
+  return rows.map((row, index) => ({ ...row, ...amounts.get(String(index)), nativeAmount: row.amount }));
 }
 
 export function amountsFor(

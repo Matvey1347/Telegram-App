@@ -19,7 +19,7 @@ const placement = (index: number) => ({
   currency: index % 2 ? 'USD' : 'UAH',
   telegramChannel: { id: `channel-${index}`, title: `Channel ${index}` },
   product: { name: 'Recorded product', workspaceId: 'workspace-a' },
-  network: { name: 'Recorded network', workspaceId: 'workspace-a' },
+  network: { id: 'network-a', name: 'Recorded network', workspaceId: 'workspace-a', icon: { id: 'icon-a', type: 'emoji', emoji: '🌊', name: null, imageUrl: null, workspaceId: 'workspace-a' } },
 });
 const sale = (id: string) => ({
   id,
@@ -28,6 +28,8 @@ const sale = (id: string) => ({
   crmDealStage: 'COMPLETED',
   createdAt: stamp,
   settlementCurrency: 'EUR',
+  dealKind: 'LEADS',
+  externalAgreedAmount: null,
   placements: [placement(1), placement(2)],
 });
 function setup(rows = [sale('sale-c')]) {
@@ -100,6 +102,65 @@ function setup(rows = [sale('sale-c')]) {
 }
 
 describe('CRM compact purchase context', () => {
+  it('includes the deal type, payment state and compact network presentation', async () => {
+    const { service } = setup();
+    const result = await service.list('user-a', 'contact-a', {});
+    expect(result.items[0]).toMatchObject({
+      dealKind: 'LEADS',
+      paymentStatus: 'OVERPAID',
+    });
+    expect(result.items[0].placements[0]).toMatchObject({
+      network: {
+        id: 'network-a',
+        name: 'Recorded network',
+        iconPresentation: { type: 'unicode', value: '🌊' },
+      },
+    });
+  });
+
+  it.each([
+    ['0', 'UNPAID'],
+    ['50', 'PARTIALLY_PAID'],
+    ['200.20', 'PAID'],
+  ] as const)('reports leads payment %s as %s', async (paid, expected) => {
+    const { service, tx } = setup();
+    tx.$queryRaw.mockImplementation((query: Prisma.Sql): Promise<unknown[]> => {
+      if (query.sql.includes('AS "dealCount"'))
+        return Promise.resolve([
+          { dealCount: 1, purchaseCount: 0, lastPurchaseAt: null },
+        ]);
+      const saleId = query.sql.includes('SELECT sale."id"') ? 'sale-c' : null;
+      return Promise.resolve([
+        { saleId, kind: 'received', currency: 'UAH', amount: paid },
+        { saleId, kind: 'agreed', currency: 'UAH', amount: '200.20' },
+      ]);
+    });
+    expect(
+      (await service.list('user-a', 'contact-a', {})).items[0].paymentStatus,
+    ).toBe(expected);
+  });
+
+  it('does not expose an icon belonging to a different workspace', async () => {
+    const row = sale('sale-c');
+    row.placements[0].network.icon.workspaceId = 'other-workspace';
+    const { service } = setup([row]);
+    expect(
+      (await service.list('user-a', 'contact-a', {})).items[0].placements[0]
+        .network?.iconPresentation,
+    ).toBeNull();
+  });
+
+  it('keeps the payment state independent of display currency conversion', async () => {
+    const { service, tx } = setup();
+    tx.$queryRaw.mockImplementation((query: Prisma.Sql): Promise<unknown[]> => {
+      if (query.sql.includes('FROM "ExchangeRate"')) return Promise.resolve([{ asOf: stamp, baseCurrency: 'USD', targetCurrency: 'UAH', rate: new Prisma.Decimal(40), date: stamp }]);
+      if (query.sql.includes('AS "dealCount"')) return Promise.resolve([{ dealCount: 1, purchaseCount: 1, lastPurchaseAt: stamp }]);
+      const saleId = query.sql.includes('SELECT sale."id"') ? 'sale-c' : null;
+      return Promise.resolve([{ saleId, kind: 'received', currency: 'USD', amount: '50', asOf: stamp }, { saleId, kind: 'agreed', currency: 'USD', amount: '100' }]);
+    });
+    expect((await service.list('user-a', 'contact-a', { displayCurrency: 'UAH' })).items[0].paymentStatus).toBe('PARTIALLY_PAID');
+  });
+
   it('provides five qualifying Copilot purchase receipts without lifetime totals or placement joins', async () => {
     const { service, tx, prisma } = setup();
     expect(await service.forCopilot('user-a', 'contact-a')).toMatchObject([

@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import type { CrmPurchasesPage } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { soldAdSalesFormatName } from '../telegram-ad-sales/telegram-ad-sales-format-aliases';
+import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
+import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramCrmLegacyAuthorizationService } from './telegram-crm-legacy-authorization.service';
@@ -22,6 +24,8 @@ const purchaseSelect = {
   title: true,
   status: true,
   crmDealStage: true,
+  dealKind: true,
+  externalAgreedAmount: true,
   createdAt: true,
   settlementCurrency: true,
   placements: {
@@ -38,7 +42,23 @@ const purchaseSelect = {
       topDurationMinutesSnapshot: true,
       feedDurationHoursSnapshot: true,
       isPermanentSnapshot: true,
-      network: { select: { name: true, workspaceId: true } },
+      network: {
+        select: {
+          id: true,
+          name: true,
+          workspaceId: true,
+          icon: {
+            select: {
+              id: true,
+              type: true,
+              emoji: true,
+              name: true,
+              imageUrl: true,
+              workspaceId: true,
+            },
+          },
+        },
+      },
     },
   },
 } satisfies Prisma.TelegramAdSaleSelect;
@@ -49,7 +69,9 @@ export class TelegramCrmPurchaseContextService {
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
     private readonly crmAuthorization: TelegramCrmLegacyAuthorizationService,
-    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(prisma),
+    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(
+      prisma,
+    ),
   ) {}
 
   /** Five compact receipts, without lifetime aggregation or placement fan-out. */
@@ -125,7 +147,10 @@ export class TelegramCrmPurchaseContextService {
     const limit = salesContextLimit(query.limit);
     const cursor = decodeSalesContextCursor(query.cursor, 'purchases');
     const display = query.displayCurrency
-      ? { currency: query.displayCurrency, conversion: this.currencyConversionService }
+      ? {
+          currency: query.displayCurrency,
+          conversion: this.currencyConversionService,
+        }
       : undefined;
     return this.prisma.$transaction(
       async (tx) => {
@@ -169,42 +194,72 @@ export class TelegramCrmPurchaseContextService {
         const last = page.at(-1);
         return {
           summary,
-          items: page.map((row) => ({
-            id: row.id,
-            title: row.title,
-            status: row.status,
-            dealStage: row.crmDealStage,
-            createdAt: row.createdAt.toISOString(),
-            settlementCurrency: row.settlementCurrency,
-            agreedByCurrency: amountsFor(amounts, 'agreed', row.id),
-            receivedByCurrency: amountsFor(amounts, 'received', row.id),
-            placements: row.placements.slice(0, 100).map((placement) => ({
-              id: placement.id,
-              channel: placement.telegramChannel,
-              productName: soldAdSalesFormatName(
-                placement,
-                placement.product?.workspaceId === workspaceId
-                  ? placement.product.name
-                  : null,
-              ),
-              networkName:
-                placement.network?.workspaceId === workspaceId
-                  ? placement.network.name
-                  : null,
-              status: placement.status,
-              agreedPrice: placement.agreedPrice.toFixed(),
-              currency: placement.currency,
-              scheduledAt: placement.scheduledAt.toISOString(),
-            })),
-            hasMorePlacements: row.placements.length > 100,
-            historicalDataIncomplete:
-              !row.placements.length ||
-              row.placements.some(
-                (placement) =>
-                  placement.product?.workspaceId !== workspaceId ||
-                  placement.network?.workspaceId !== workspaceId,
-              ),
-          })),
+          items: page.map((row) => {
+            const total = (kind: 'received' | 'agreed') =>
+              amounts
+                .filter(
+                  (amount) => amount.saleId === row.id && amount.kind === kind,
+                )
+                .reduce(
+                  (sum, amount) => sum.add(amount.nativeAmount ?? amount.amount),
+                  new Prisma.Decimal(0),
+                );
+            const paymentStatus = settleSale({
+              dealKind: row.dealKind,
+              paid: total('received'),
+              agreed: row.externalAgreedAmount ?? total('agreed'),
+            }).status;
+            return {
+              id: row.id,
+              title: row.title,
+              status: row.status,
+              dealStage: row.crmDealStage,
+              dealKind: row.dealKind,
+              paymentStatus,
+              createdAt: row.createdAt.toISOString(),
+              settlementCurrency: row.settlementCurrency,
+              agreedByCurrency: amountsFor(amounts, 'agreed', row.id),
+              receivedByCurrency: amountsFor(amounts, 'received', row.id),
+              placements: row.placements.slice(0, 100).map((placement) => ({
+                id: placement.id,
+                channel: placement.telegramChannel,
+                productName: soldAdSalesFormatName(
+                  placement,
+                  placement.product?.workspaceId === workspaceId
+                    ? placement.product.name
+                    : null,
+                ),
+                networkName:
+                  placement.network?.workspaceId === workspaceId
+                    ? placement.network.name
+                    : null,
+                network:
+                  placement.network?.workspaceId === workspaceId
+                    ? {
+                        id: placement.network.id,
+                        name: placement.network.name,
+                        iconPresentation:
+                          !placement.network.icon?.workspaceId ||
+                          placement.network.icon.workspaceId === workspaceId
+                            ? iconToResolvedEmoji(placement.network.icon)
+                            : null,
+                      }
+                    : null,
+                status: placement.status,
+                agreedPrice: placement.agreedPrice.toFixed(),
+                currency: placement.currency,
+                scheduledAt: placement.scheduledAt.toISOString(),
+              })),
+              hasMorePlacements: row.placements.length > 100,
+              historicalDataIncomplete:
+                !row.placements.length ||
+                row.placements.some(
+                  (placement) =>
+                    placement.product?.workspaceId !== workspaceId ||
+                    placement.network?.workspaceId !== workspaceId,
+                ),
+            };
+          }),
           hasMore: rows.length > limit,
           nextCursor:
             rows.length > limit && last
