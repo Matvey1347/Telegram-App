@@ -272,7 +272,9 @@ describe('AdHypothesesService', () => {
       telegramChannelId?: string;
       systemScope?: { kind: string };
     }>;
-    expect(rows.some((row) => row.id === 'system:all-channels')).toBe(true);
+    expect(rows.find((row) => row.id === 'system:all-channels')).toEqual(
+      expect.objectContaining({ iconPresentation: expect.objectContaining({ id: 'telegram-system-all-network', type: 'image' }) }),
+    );
     expect(
       rows.some(
         (row) =>

@@ -10,6 +10,7 @@ import {
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
 import { parseAdsChannelIds } from '../ads-channel-scope';
+import { TELEGRAM_IMPORTED_SYSTEM_GROUP_ICON_IMAGE_URL } from '../../telegram/telegram-channels/telegram-channels.internal';
 import { loadCampaignListHistorySummaries } from '../ad-campaigns/ad-campaign-list-history-summary';
 import { countCampaignLinks, type CountedCampaign } from '../ad-campaigns/ad-campaign-effective-windows';
 import { valueCampaignResults, type CampaignMoneyInput } from '../ad-campaigns/ad-campaign-result-money';
@@ -306,7 +307,7 @@ export function buildSystemHypothesisRows(
       createdAt: now,
       updatedAt: now,
       ...row,
-      iconPresentation: iconToResolvedEmoji(row.icon),
+      iconPresentation: row.iconPresentation ?? iconToResolvedEmoji(row.icon),
       telegramChannelId: channel?.id ?? null,
       telegramChannel: channel,
       assignedMember: withWorkspaceMemberAvatar(row.assignedMember),
@@ -328,6 +329,7 @@ export function buildSystemHypothesisRows(
         id: 'system:all-channels',
         name: 'All channels',
         systemScope: { kind: 'all_channels' },
+        iconPresentation: { type: 'image', id: 'telegram-system-all-network', name: 'Telegram', url: TELEGRAM_IMPORTED_SYSTEM_GROUP_ICON_IMAGE_URL },
         summaries: campaignSummaries,
       }),
     );
