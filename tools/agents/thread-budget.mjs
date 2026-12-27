@@ -9,11 +9,14 @@ const ACTIVE = ["running", "starting", "waiting"];
 const EXECUTOR = /^(?:R|V)\d+\b/;
 
 // T3 lists only the id of the latest run, so its start is the pass that first saw
-// it (`seen` lives in the dispatcher state); a first run started with the thread.
-export function runStart(thread, seen, now = Date.now()) {
+// it (`state` is the dispatcher state); a first run started with the thread. A new
+// run may be stopped again, so the old stop mark goes with the old run.
+export function runStart(thread, state, now = Date.now()) {
+  const seen = (state.runs ??= {});
   const run = thread.latestRunId ?? null;
   const row = seen[thread.threadId];
   if (row && row.run === run) return row.at;
+  if (row) delete state[`stop:${thread.threadId}`];
   const first = !run || /ordinal:1$/.test(run);
   return (seen[thread.threadId] = { run, at: first ? Date.parse(thread.createdAt) : now }).at;
 }

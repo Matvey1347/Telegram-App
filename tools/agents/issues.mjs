@@ -191,8 +191,9 @@ export async function unstick(gh, issues, pulls, threads, now = Date.now()) {
       const comments = await gh.all(`/issues/${issue.number}/comments`);
       if (!mergeFinished({ issue, open: openPrs, merged, comments, led, now })) continue;
       const code = prCode(merged);
-      await commentOnce(gh, issue.number, `auto-merged:${code}`, `Все PR влиты (${code}), открытых нет, задачу никто не ведёт: статус «влито». Дальше прод и проверка.`);
+      // The status goes first: the mark means "moved once", so a failed move must leave none.
       await setStatus(gh, issue, "merged");
+      await commentOnce(gh, issue.number, `auto-merged:${code}`, `Все PR влиты (${code}), открытых нет, задачу никто не ведёт: статус «влито». Дальше прод и проверка.`);
       issue.labels = withLabel(issue, "status", "merged").map((name) => ({ name }));
     } catch (e) { console.error(`issue ${issue.number}: ${e.message}`); }
   }

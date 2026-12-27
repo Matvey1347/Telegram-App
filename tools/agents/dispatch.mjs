@@ -257,9 +257,8 @@ async function openPullRequests(get) {
 // threads past maxAge cost GitHub calls; a stop is a message the agent gets as
 // its next turn, and it counts as an attempt for the task's backoff.
 async function enforceBudget(get, raw, state, dryRun) {
-  const seen = (state.runs ??= {});
   const executors = raw.filter((t) => !t.settledAt && LIVE.includes(t.status) && /^(?:R|V)\d+\b/.test(t.title));
-  const startedAt = new Map(executors.map((t) => [t.threadId, runStart(t, seen)]));
+  const startedAt = new Map(executors.map((t) => [t.threadId, runStart(t, state)]));
   const old = executors.filter((t) => Date.now() - startedAt.get(t.threadId) > BUDGET.maxAgeMs && !state[`stop:${t.threadId}`]);
   const repo = (await get("")).full_name.toLowerCase();
   const own = (t) => (t.pullRequests ?? []).filter((p) => String(p.repository ?? "").toLowerCase() === repo).map((p) => p.number);

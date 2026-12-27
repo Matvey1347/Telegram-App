@@ -31,10 +31,13 @@ test("waiting for CI is progress; young, finished and coordinator threads are le
 
 test("a resumed thread is timed from its latest run, not from its creation", () => {
   const seen = {};
+  seen["stop:t"] = 1;
   const raw = { threadId: "t", createdAt: ago(600), latestRunId: "run:x:ordinal:4" };
   assert.equal(runStart(raw, seen, now), now, "unknown later run starts now");
   assert.equal(runStart(raw, seen, now + 60_000), now, "the same run keeps its start");
   assert.equal(staleThreads({ threads: [th({ createdAt: raw.createdAt, startedAt: now })], prs: new Map(), now }).length, 0);
+  assert.equal(seen["stop:t"], 1);
   assert.equal(runStart({ ...raw, latestRunId: "run:x:ordinal:5" }, seen, now + 120_000), now + 120_000);
+  assert.equal(seen["stop:t"], undefined, "a new run can be stopped again");
   assert.equal(runStart({ threadId: "u", createdAt: ago(120), latestRunId: "run:y:ordinal:1" }, {}, now), Date.parse(ago(120)));
 });

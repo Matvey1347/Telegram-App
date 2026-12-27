@@ -71,8 +71,8 @@ test("sync drops an abandoned manual, moves finished work once and moves the car
   await unstick(gh, issues, pulls, null, now);
   assert.equal(writes.length, 0, "unknown threads move nothing");
   await unstick(gh, issues, pulls, [], now);
-  assert.deepEqual(writes.map((w) => w[0]), ["DELETE", "POST", "PUT"]);
-  assert.deepEqual(writes[2][2].labels, ["queue", "status:merged"]);
+  assert.deepEqual(writes.map((w) => w[0]), ["DELETE", "PUT", "POST"]);
+  assert.deepEqual(writes[1][2].labels, ["queue", "status:merged"]);
   await syncBoard(gh, issues);
   assert.deepEqual(writes.at(-1), ["board", "IS_review"]);
 });
