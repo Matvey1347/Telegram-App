@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   archive: vi.fn(),
   restore: vi.fn(),
+  remove: vi.fn(),
 }));
 
 const design = vi.hoisted(() => ({ value: "v2" }));
@@ -25,6 +26,7 @@ vi.mock("@/lib/api", () => ({
     updateAdvertiserLink: mocks.update,
     archiveAdvertiserLink: mocks.archive,
     restoreAdvertiserLink: mocks.restore,
+    deleteAdvertiserLink: mocks.remove,
   },
 }));
 
@@ -136,10 +138,21 @@ describe("CrmClientLinks", () => {
     show();
     await screen.findByRole("link", { name: "t.me/cooking" });
     mocks.list.mockResolvedValue([link({ archivedAt: "2026-12-20T00:00:00.000Z" })]);
-    fireEvent.click(screen.getByRole("button", { name: "Show archive" }));
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
     fireEvent.click(await screen.findByRole("button", { name: "Restore Cooking" }));
     await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith("client-1", "link-1"));
     expect(mocks.list).toHaveBeenCalledWith("client-1", true);
+  });
+
+  it("deletes a link only after a question", async () => {
+    mocks.remove.mockResolvedValue({ id: "link-1" });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Cooking" }));
+    expect(await screen.findByText("The link is deleted for good. It can be added again.")).toBeInTheDocument();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith("client-1", "link-1"));
+    await waitFor(() => expect(screen.queryByText(/deleted for good/)).toBeNull());
   });
 
   it("offers no changes to someone who may only read", async () => {

@@ -22,11 +22,13 @@ function Lead({ start, load }: { start: AdSaleLeadPricing; load?: () => Promise<
 const type = (name: string, value: string) => fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
 const problem = () => screen.getByTestId("problem").textContent;
 
-function ChannelLead({ sale, channelPrices, selectedClientChannelId, visible = true, enabled = true, load }: {
+function ChannelLead({ sale, channelPrices, selectedClientChannelId, clientPrice = null, visible = true, enabled = true, load }: {
   sale: NewSale; channelPrices?: ClientChannelPrice[]; selectedClientChannelId?: string; visible?: boolean; enabled?: boolean;
+  clientPrice?: { leadUnitPrice: string | null; leadCurrency: string | null } | null;
   load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
 }) {
-  useChannelLeadPrice({ sale, channelPrices, selectedClientChannelId, enabled, load });
+  const chosenChannelIds = selectedClientChannelId ? [selectedClientChannelId] : [];
+  useChannelLeadPrice({ sale, channelPrices, clientPrice, chosenChannelIds, enabled, load });
   return visible ? <LeadStep sale={sale} channelPrices={channelPrices ?? []} /> : null;
 }
 
@@ -284,4 +286,24 @@ it("reads hryvnias in the Russian review as «грн», for a regular sale and f
   const values = screen.getAllByTestId("value").map(row => row.textContent?.replace(/\s/g, " "));
   expect(values).toEqual(expect.arrayContaining(["1 050грн", "12,50грн", "250грн"]));
   expect(values.join()).not.toContain("UAH");
+});
+
+const client = { leadUnitPrice: "7", leadCurrency: "UAH" };
+it.each([
+  ["the channel's own price", "a", "UAH", "10"],
+  ["the client's price for a channel without one", "b", "UAH", "7"],
+  ["the client's price for a link outside the channels", "other", "UAH", "7"],
+  ["nothing in another currency", "b", "EUR", ""],
+])("fills %s", async (_name, chosen, paymentCurrency, price) => {
+  const load = vi.fn(async () => ({ unitPrice: "50" }));
+  function Form() {
+    const [leadPricing, setLeadPricing] = useState<AdSaleLeadPricing>({ price: "", count: "" });
+    const sale = { leadPricing, setLeadPricing, paymentCurrency, selectedAdvertiserId: "client", advertiserContact: "" } as unknown as NewSale;
+    return <ChannelLead sale={sale} selectedClientChannelId={chosen} clientPrice={client} load={load} channelPrices={[
+      { id: "a", leadUnitPrice: "10", leadCurrency: "UAH" }, { id: "b", leadUnitPrice: null, leadCurrency: null },
+    ]} />;
+  }
+  renderWithI18n(<Form />);
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue(price));
+  expect(load).not.toHaveBeenCalled();
 });
