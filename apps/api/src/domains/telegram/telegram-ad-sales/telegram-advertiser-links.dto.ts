@@ -25,7 +25,7 @@ export class UpdateTelegramAdvertiserLinkDto {
 }
 
 export class CreateTelegramAdvertiserChannelDto {
-  /** Needed unless the link leads to a channel of the workspace. */
+  /** Needed only when Telegram's public page does not name the channel. */
   @IsOptional() @IsString() @MaxLength(160) title?: string;
   /** The link the channel is added by becomes its first one. */
   @IsString() @MaxLength(512) url!: string;

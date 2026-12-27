@@ -78,3 +78,15 @@ it("shows no dialog or loading toast when deleting fails", async () => {
   expect(screen.queryByText("Удалено.")).toBeNull();
   expect(screen.queryByText("Deleted.")).toBeNull();
 });
+
+it("opens v2 campaigns in table view without the encyclopedia", async () => {
+  const tabs = await import("@/components/layout/v2/section-tabs");
+  const v2 = vi.spyOn(tabs, "useIsV2").mockReturnValue(true);
+  try {
+    renderWithProviders(<AdsPage />);
+    expect(await screen.findByRole("table")).toHaveTextContent("Per subscriber");
+    expect(screen.queryByRole("button", { name: "Creative encyclopedia" })).toBeNull();
+  } finally {
+    v2.mockRestore();
+  }
+});

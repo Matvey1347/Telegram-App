@@ -77,13 +77,24 @@ export class TelegramCrmInboxCommandService {
         (peer.username
           ? `@${peer.username}`
           : `Telegram ${peer.telegramUserId}`);
-      const existing = await findCanonicalAdvertiser(tx.telegramAdvertiser, {
+      const identity = {
         workspaceId: access.workspaceId,
         username: peer.username?.replace(/^@+/, '').toLowerCase() ?? null,
         phone: null,
         email: null,
-        displayName,
-      });
+        // A Telegram display name is not an identity: different peers may share it.
+        displayName: null,
+        requireNoPeers: true,
+      };
+      const candidate = await findCanonicalAdvertiser(tx.telegramAdvertiser, identity);
+      // The unlinked peer is unique by Telegram user ID in this workspace.
+      // A card already linked to a different peer cannot be identified by a
+      // reusable username alone.
+      const locked = candidate ? await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "TelegramAdvertiser" WHERE "id" = ${candidate.id} AND "workspaceId" = ${access.workspaceId} FOR UPDATE` : [];
+      const verified = candidate && locked.length ? await findCanonicalAdvertiser(tx.telegramAdvertiser, { ...identity, advertiserId: candidate.id }) : null;
+      const existing = verified && !(await tx.telegramCrmPeer.count({
+        where: { workspaceId: access.workspaceId, contactId: verified.id },
+      })) ? verified : null;
       const contact = existing
         ? await tx.telegramAdvertiser.findUniqueOrThrow({
             where: { id: existing.id },
@@ -133,7 +144,7 @@ export class TelegramCrmInboxCommandService {
             telegramCrmPeerId: peer.id,
             contactId: contact.id,
             userId,
-            newContact: !existing,
+            transferStatus: !existing || (contact.manualSalesStatus === null && contact.salesStatusChangedAt === null),
           })
         : undefined;
       return { contact: promoted ?? contact, linkedConversationCount: linked.count };
@@ -163,12 +174,12 @@ export class TelegramCrmInboxCommandService {
 
   private async transferConversationOrganization(
     tx: Prisma.TransactionClient,
-    { workspaceId, telegramCrmPeerId, contactId, userId, newContact }: {
+    { workspaceId, telegramCrmPeerId, contactId, userId, transferStatus }: {
       workspaceId: string;
       telegramCrmPeerId: string;
       contactId: string;
       userId: string;
-      newContact: boolean;
+      transferStatus: boolean;
     },
   ) {
     const conversations = { workspaceId, telegramCrmPeerId, contactId };
@@ -200,7 +211,7 @@ export class TelegramCrmInboxCommandService {
       where: withDecision,
       data: { manualSalesStatus: null, salesStatusChangedAt: null },
     });
-    if (newContact) {
+    if (transferStatus) {
       return tx.telegramAdvertiser.update({
         where: { id: contactId, workspaceId },
         data: decision,
