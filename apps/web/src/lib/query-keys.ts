@@ -39,8 +39,8 @@ export const accountKeys = {
   balanceTotals: () => ["accounts", "balance-totals"] as const,
   accountPage: (filters: object, displayCurrency?: string) =>
     [...accountKeys.accounts(), "overview", filters, displayCurrency] as const,
-  balanceTotal: (scope: string, displayCurrency?: string) =>
-    [...accountKeys.balanceTotals(), scope, displayCurrency] as const,
+  balanceTotal: (scope: string, displayCurrency?: string, ratePolicy?: "refresh") =>
+    [...accountKeys.balanceTotals(), scope, displayCurrency, ...(ratePolicy ? [ratePolicy] : [])] as const,
   investments: () => ["investments"] as const,
   transactions: () => ["transactions"] as const,
   transactionPage: (filters: object, displayCurrency?: string) =>
@@ -66,7 +66,7 @@ export const dashboardKeys = {
   theoryEvidence: (dateFrom: string, dateTo: string, workspaceId = "", timezone = "") =>
     ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v2", workspaceId, timezone] as const,
   theories: () => ["dashboard-theories"] as const,
-  intakeTest: () => ["dashboard-theories", "intake-test", "v1"] as const,
+  intakeTest: (since: string) => ["dashboard-theories", "intake-test", "v1", since] as const,
   summary: (
     rangeMode?: string,
     dateFrom?: string | null,

@@ -31,6 +31,7 @@ vi.mock("@/lib/api", () => {
   const categories = ["income", "expense"].map(type => ({ id: type, type, name: type, isSystem: false }));
   const operations = categories.map(({ type }) => ({
     id: type, accountId: archived.id, account: archived, type, categoryId: type, category: type,
+    categoryRef: { name: type, iconPresentation: { type: "unicode", value: "🏁" } },
     description: "Manual " + type, amount: 27, currency: "USD", date: "2026-01-03",
   }));
   return {
@@ -94,6 +95,7 @@ it.each([
 
 it("points income up to the right, expenses down to the left and says it in words", async () => {
   openMoney("transactions");
+  expect(await screen.findAllByText("🏁")).toHaveLength(2);
   const arrow = async (name: RegExp) => within(await screen.findByRole("button", { name })).getByRole("img").firstElementChild;
   expect(await arrow(/^Income.*Manual income/)).toHaveClass("lucide-arrow-up-right");
   expect(await arrow(/^Expense.*Manual expense/)).toHaveClass("lucide-arrow-down-left");
@@ -131,7 +133,7 @@ it("opens account operations, marks payments of deals and offers all three recor
   expect(screen.getByRole("button", { name: /Refund/ })).toHaveTextContent("Payment reversal");
   expect(screen.getByRole("button", { name: /Mismatch/ })).toHaveTextContent("Requires review");
   expect(screen.getAllByText(/Requires review/)).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: "Record money" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
   for (const name of ["Income", "Expense", "Transfer between accounts"]) {
     expect(within(screen.getByRole("dialog")).getByRole("button", { name })).toBeVisible();
   }
@@ -140,7 +142,7 @@ it("opens account operations, marks payments of deals and offers all three recor
 it("opens the deal of an advertising payment and returns to the same list and filters", async () => {
   openMoney("transactions");
   await screen.findByText("Manual income");
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Income" }));
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   fireEvent.click(await screen.findByRole("button", { name: /Sale invoice/ }));
@@ -206,7 +208,7 @@ it("tells apart the categories that read the same after translation", async () =
     category("3", "Salary", "expense", true), category("4", ruCommon["money.categorySalary"], "expense", false),
   ] as never);
   openMoney("transactions", "ru");
-  fireEvent.click(await screen.findByRole("button", { name: ruCommon["money.more"] }));
+  fireEvent.click(await screen.findByRole("button", { name: ruCommon["common.filters"] }));
   const name = ruCommon["money.categoryAdvertising"];
   for (const key of ["money.expenseCategory", "money.incomeCategory"] as const)
     expect(await screen.findByRole("button", { name: ruCommon[key].replace("{name}", name) })).toBeVisible();
@@ -222,14 +224,14 @@ it("edits both sides of a matching transfer and deletes it from the transfers li
   const open = async () => fireEvent.click(await screen.findByRole("button", { name: /Archived → Bank/ }));
   await open();
   fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
-  const amount = await screen.findByRole("spinbutton", { name: "Amount" });
-  expect(screen.getAllByRole("button", { name: /^Archived$/ })).toHaveLength(2);
+  const amount = await screen.findByRole("textbox", { name: "Amount" });
+  expect(screen.getByRole("button", { name: "From account" })).toHaveTextContent("Archived");
   fireEvent.change(amount, { target: { value: "150" } });
-  expect(screen.getByRole("spinbutton", { name: "Received" })).toHaveValue(150);
+  expect(screen.getByRole("textbox", { name: "Received" })).toHaveValue("150");
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(transfersApi.update).toHaveBeenCalledWith("transfer",
     expect.objectContaining({ fromAmount: 150, toAmount: 150, fromAccountId: "old", toAccountId: "bank" })));
-  await waitFor(() => expect(screen.queryByRole("spinbutton")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Amount" })).toBeNull());
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Delete transfer" }));
   await waitFor(() => expect(transfersApi.remove).toHaveBeenCalledWith("transfer"));
@@ -240,8 +242,8 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
   const open = async () => fireEvent.click(await screen.findByText("Manual " + type));
   await open();
   fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
-  const amount = await screen.findByRole("spinbutton", { name: "Amount" });
-  expect(screen.getByRole("button", { name: "Archived" })).toHaveAttribute("aria-pressed", "true");
+  const amount = await screen.findByRole("textbox", { name: "Amount" });
+  expect(screen.getByRole("button", { name: type === "income" ? "To account" : "From account" })).toHaveTextContent("Archived");
   fireEvent.change(amount, { target: { value: "30" } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(transactionsApi.update).toHaveBeenCalledWith(type,
@@ -254,8 +256,11 @@ it.each(["income", "expense"])("edits and deletes manual %s from the operation d
 
 it("opens the calendar from any point of the period control", async () => {
   openMoney("transactions");
-  expect((await screen.findByText(/^Received/)).textContent).toMatch(/^Received \S+ \$, spent \S+ \$$/);
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  await screen.findByText("Manual income");
+  expect(screen.queryByText(/^Received/)).toBeNull();
+  const add = screen.getByRole("button", { name: "Add" });
+  expect(add.compareDocumentPosition(screen.getByRole("button", { name: "Filters" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   const button = within(screen.getByRole("dialog", { name: "Operations" })).getByRole("button", { name: "Select From" });
   // The styles are not loaded here, so the size comes from the rule of the class the button really has.
   expect(styles.dateButton).toBeTruthy();
@@ -276,7 +281,7 @@ it("speaks the language of the interface in the empty period and after saving", 
   fireEvent.click(within(screen.getByRole("dialog", { name: "Операция" })).getByRole("button", { name: /^Изменить/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Сохранить изменения" }));
   await waitFor(() => expect(pushToast).toHaveBeenCalledWith("Сохранено", "success"));
-  fireEvent.click(screen.getByRole("button", { name: "Ещё" }));
+  fireEvent.click(screen.getByRole("button", { name: "Фильтры" }));
   // Neither end of the period asks for the other one.
   expect(within(screen.getByRole("dialog", { name: "Операции" })).getAllByText("Любая дата")).toHaveLength(2);
 });
@@ -284,7 +289,7 @@ it("speaks the language of the interface in the empty period and after saving", 
 it("filters operations from the window and clears each choice by its own chip", async () => {
   openMoney("transactions");
   await screen.findByText("Manual income");
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   const window = screen.getByRole("dialog", { name: "Operations" });
   fireEvent.click(within(window).getByRole("button", { name: "Expenses" }));
   fireEvent.click(await within(window).findByRole("button", { name: "Bank" }));
@@ -303,7 +308,7 @@ it("filters operations from the window and clears each choice by its own chip", 
 it("opens all operations for an account after another category was selected", async () => {
   openMoney("transactions");
   await screen.findByText("Manual income");
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
   const filters = screen.getByRole("dialog", { name: "Operations" });
   fireEvent.click(await within(filters).findByRole("button", { name: "expense" }));
   await waitFor(() => expect(transactionsApi.listPage).toHaveBeenLastCalledWith(expect.objectContaining({ categoryId: "expense" })));
@@ -319,10 +324,13 @@ it("opens all operations for an account after another category was selected", as
   expect(screen.queryByRole("button", { name: "Remove filter: expense" })).toBeNull();
 });
 
-it("opens the other lists over the current tab and returns to it", async () => {
-  openMoney("categories");
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Money" })).getByRole("button", { name: "All transfers" }));
+it.each(["accounts", "categories"])("omits the Money menu on %s", tab => {
+  openMoney(tab);
+  expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+});
+
+it("returns from a bookmarked transfers list to the underlying tab", async () => {
+  openMoney("categories/transfers");
   const list = await screen.findByRole("dialog", { name: "Transfers between accounts" });
   expect(window.location.hash).toBe("#categories/transfers");
   fireEvent.click(within(list).getByRole("button", { name: "Close" }));
@@ -330,16 +338,18 @@ it("opens the other lists over the current tab and returns to it", async () => {
   expect(window.location.hash).toBe("#categories");
 });
 
-it.each([["income", "Income", "+ Income category"], ["expense", "Expenses", "+ Expense category"]])(
-  "adds, edits and deletes a category of %s on its tab", async (type, title, add) => {
+it.each([["income", "Income"], ["expense", "Expenses"]])(
+  "adds, edits and deletes a category of %s on its tab", async (type, title) => {
     openMoney("categories");
+    fireEvent.click(screen.getByRole("button", { name: title }));
+    expect(screen.getAllByRole("region")).toHaveLength(1);
     const list = within(screen.getByRole("region", { name: title }));
     const name = async (value: string) => {
       const field = await waitFor(() => document.querySelector<HTMLInputElement>('[role="dialog"] input[name="name"]') ?? Promise.reject(new Error("no form")));
       fireEvent.change(field, { target: { value } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
     };
-    fireEvent.click(list.getByRole("button", { name: add }));
+    fireEvent.click(list.getByRole("button", { name: "Add" }));
     await name("New one");
     await waitFor(() => expect(transactionCategoriesApi.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: "New one", type })));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -366,14 +376,14 @@ it("closes an editor when its underlying window is dismissed or navigated away",
   await screen.findByRole("heading", { name: "How much to transfer?" });
   act(() => { window.location.hash = "transactions"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
   await waitFor(() => expect(screen.queryByRole("heading", { name: "How much to transfer?" })).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Record money" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
   expect(screen.getByRole("dialog", { name: "Record money" })).toBeInTheDocument();
 });
 
 it("shows the category loading state once while both groups load", async () => {
   vi.mocked(transactionCategoriesApi.listAll).mockReturnValueOnce(new Promise(() => {}));
   openMoney("categories");
-  await screen.findByRole("region", { name: "Income" });
+  await screen.findByRole("region", { name: "Expenses" });
   expect(screen.getAllByText("…", { selector: "[role=status]" })).toHaveLength(1);
 });
 
@@ -383,7 +393,7 @@ it("keeps a transfer editor and its entered amount when navigation is attempted 
   openMoney("transfers");
   fireEvent.click(await screen.findByRole("button", { name: /Archived → Bank/ }));
   fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
-  const amount = await screen.findByRole("spinbutton", { name: "Amount" });
+  const amount = await screen.findByRole("textbox", { name: "Amount" });
   fireEvent.change(amount, { target: { value: "150" } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(transfersApi.update).toHaveBeenCalled());
@@ -391,8 +401,17 @@ it("keeps a transfer editor and its entered amount when navigation is attempted 
   fireEvent(list, new Event("cancel", { bubbles: false, cancelable: true }));
   act(() => { window.location.hash = "transactions"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
   await act(async () => { fail(new Error("save failed")); });
-  expect(screen.getByRole("spinbutton", { name: "Amount" })).toHaveValue(150);
+  expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("150");
   expect(screen.getByRole("dialog", { name: "Transfers between accounts" })).toBeInTheDocument();
+});
+
+it("creates an account above the balance without a record-money shortcut", async () => {
+  openMoney("accounts");
+  expect(screen.queryByRole("button", { name: "Record money" })).toBeNull();
+  const add = screen.getByRole("button", { name: "New account" });
+  expect(add.compareDocumentPosition(screen.getByText("On all accounts")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(add);
+  expect(await screen.findByRole("dialog", { name: "Create account" })).toBeVisible();
 });
 
 it("archives an account, restores it and opens its operations", async () => {
@@ -439,4 +458,22 @@ it("explains the result with the same month figures as Overview", async () => {
   const how = await screen.findByRole("dialog", { name: "How the result is counted" });
   await waitFor(() => expect(how).toHaveTextContent("Result−50 $"));
   expect(how).toHaveTextContent("All expenses−150 $");
+});
+
+it("keeps all transfers reachable from operation filters", async () => {
+  openMoney("transactions");
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  fireEvent.click(screen.getByRole("button", { name: "All transfers" }));
+  expect(await screen.findByRole("dialog", { name: "Transfers between accounts" })).toBeVisible();
+});
+
+it("follows the category type chosen in the creation form", async () => {
+  openMoney("categories");
+  fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+  const dialog = await screen.findByRole("dialog", { name: "Create category" });
+  fireEvent.change(dialog.querySelector('input[name="name"]')!, { target: { value: "Bonus" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Expense" }));  fireEvent.click(await screen.findByRole("option", { name: "Income" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(transactionCategoriesApi.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Bonus", type: "income" })));
+  expect(await screen.findByRole("region", { name: "Income" })).toBeVisible();
 });

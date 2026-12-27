@@ -1,7 +1,7 @@
 "use client";
 
 import type { CreateSlot } from "@/hooks/use-create-request";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type {
   CrossPromotionPlacementPost,
@@ -10,6 +10,7 @@ import type {
   CrossPromotionTargetInput,
   ResolvedEmoji,
   TelegramSystemBotPostDraft,
+  TelegramChannelNetworkOption,
 } from "@telegram-system/shared";
 import { authApi, type TelegramChannel } from "@/lib/api";
 import {
@@ -49,11 +50,18 @@ export function useCrossPromotionDraftState({
   kind,
   initialDraftId,
   slot,
+  publisherDefaults,
 }: {
   open: boolean;
   initial: CrossPromotionPlan | null;
   kind: CrossPromotionPlanKind;
   initialDraftId?: string | null;
+  publisherDefaults?: {
+    loading: boolean;
+    networkOptionsState?: "refreshing" | "unavailable";
+    networks: readonly TelegramChannelNetworkOption[];
+    channels: readonly TelegramChannel[];
+  };
   /** The channel and time, or only the day, a new promotion starts with. */
   slot?: CreateSlot | null;
 }) {
@@ -65,6 +73,12 @@ export function useCrossPromotionDraftState({
     useState<TelegramChannelScopeMode>("channels");
   const [publisherNetworkId, setPublisherNetworkId] = useState("");
   const [publisherIds, setPublisherIds] = useState<string[]>([]);
+  const pendingNetworkDefault = useRef(false);
+  const [startedFromDraftPicker, setStartedFromDraftPicker] = useState(false);
+  const choosePublishers = useCallback((ids: string[]) => {
+    if (ids !== publisherIds) pendingNetworkDefault.current = false;
+    setPublisherIds(ids);
+  }, [publisherIds]);
   const [partnerIds, setPartnerIds] = useState<string[]>([]);
   const [partnerAdvertiserId, setPartnerAdvertiserId] = useState<string | null>(
     null,
@@ -317,15 +331,28 @@ export function useCrossPromotionDraftState({
     };
     setters[field](after);
   };
+  const canSeedDefaultNetwork = kind === "DIRECT_MUTUAL" && !initial && !initialDraftId && !slot?.channelId;
+  const refreshingDefault = canSeedDefaultNetwork && publisherDefaults?.networkOptionsState === "refreshing";
+  const background = useOptionalBackgroundModal();
+  const workspaceId = background?.workspaceId || selectedWorkspaceDraftScope();
+  const namespace = promotionDraftNamespace(kind);
+  const waitingForDefaultNetwork = refreshingDefault && (initialDraftId !== undefined || !startedFromDraftPicker);
   const emptyDraft = useCallback((): CrossPromotionModalDraft => {
     const instant = slot?.channelId ? new Date(slot.at) : new Date(Date.now() + 86_400_000);
     const day = slot?.channelId === null ? slot.day : channelLocalDateKey(instant, timezone);
+    const network = canSeedDefaultNetwork && !publisherDefaults?.networkOptionsState
+      ? publisherDefaults?.networks.find((option) => option.isDefaultForVp)
+      : undefined;
+    const available = network && new Set(publisherDefaults?.channels
+      .filter((channel) => channel.adminLinks?.length && channel.isActive !== false && !channel.archivedAt)
+      .map(({ id }) => id));
+    const defaultPublisherIds = network?.channels.filter(({ id }) => available?.has(id)).map(({ id }) => id) ?? [];
     const empty: CrossPromotionModalDraft = {
       iconId: null,
       title: "",
       publisherMode: "channels",
       publisherNetworkId: "",
-      publisherIds: slot?.channelId ? [slot.channelId] : [],
+      publisherIds: slot?.channelId ? [slot.channelId] : defaultPublisherIds,
       partnerIds: [],
       partnerAdvertiserId: null,
       partnerContact: "",
@@ -342,25 +369,59 @@ export function useCrossPromotionDraftState({
       outboundPost: emptyPost(),
       importedChannels: [],
     };
-    return slot ? { ...empty, openedWith: empty } : empty;
-  }, [slot, timezone]);
-  const background = useOptionalBackgroundModal();
-  const drafts = useWorkspaceModalDrafts<CrossPromotionModalDraft>({
-    namespace: promotionDraftNamespace(kind),
-    workspaceId: background?.workspaceId || selectedWorkspaceDraftScope(),
+    return slot || refreshingDefault || defaultPublisherIds.length ? { ...empty, openedWith: empty } : empty;
+  }, [slot, timezone, canSeedDefaultNetwork, refreshingDefault, publisherDefaults]);
+  const localDrafts = useWorkspaceModalDrafts<CrossPromotionModalDraft>({
+    namespace,
+    workspaceId,
     schemaVersion: 1,
     initialDraftId,
-    open: open && !meQuery.isLoading,
+    // The automatic draft picker opens above the loading step while networks refresh.
+    open: open && !meQuery.isLoading && !publisherDefaults?.loading && (!refreshingDefault || initialDraftId === undefined),
     enabled: !initial,
     value: storedValue,
     preview: { title: title || "Untitled placement", icon: iconPresentation },
     createInitialValue: emptyDraft,
     normalize: normalizeCrossPromotionModalDraft,
-    onRestore: restoreDraft,
+    onRestore: (draft, stored) => {
+      pendingNetworkDefault.current = refreshingDefault && !stored;
+      setStartedFromDraftPicker(Boolean(stored));
+      restoreDraft(draft, stored);
+    },
     isMeaningful: hasMeaningfulCrossPromotionDraft,
   });
 
+  const drafts = {
+    ...localDrafts,
+    createNewDraft: () => {
+      localDrafts.createNewDraft();
+      setStartedFromDraftPicker(true);
+    },
+  };
+
+  useEffect(() => {
+    if (!open || !canSeedDefaultNetwork) {
+      pendingNetworkDefault.current = false;
+      return;
+    }
+    if (refreshingDefault || !pendingNetworkDefault.current) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled || !pendingNetworkDefault.current) return;
+      pendingNetworkDefault.current = false;
+      const { publisherIds: ids } = emptyDraft();
+      if (!ids.length) return;
+      setPublisherIds(ids);
+      setOpened((current) => ({
+        ...current,
+        openedWith: current.openedWith && { ...current.openedWith, publisherIds: ids },
+      }));
+    });
+    return () => { cancelled = true; };
+  }, [open, canSeedDefaultNetwork, refreshingDefault, emptyDraft]);
+
   return {
+    waitingForDefaultNetwork,
     iconId,
     setIconId,
     iconPresentation,
@@ -371,7 +432,7 @@ export function useCrossPromotionDraftState({
     publisherNetworkId,
     setPublisherNetworkId,
     publisherIds,
-    setPublisherIds,
+    setPublisherIds: choosePublishers,
     partnerIds,
     setPartnerIds,
     partnerAdvertiserId,

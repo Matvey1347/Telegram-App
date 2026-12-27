@@ -346,6 +346,9 @@ export class TelegramChannelLifecycleService {
         await tx.promo.deleteMany({
           where: { workspaceId, telegramChannelId: id },
         });
+        await tx.telegramInviteLinkMember.deleteMany({
+          where: { workspaceId, telegramChannelId: id },
+        });
         await tx.telegramInviteLink.deleteMany({
           where: { workspaceId, telegramChannelId: id },
         });

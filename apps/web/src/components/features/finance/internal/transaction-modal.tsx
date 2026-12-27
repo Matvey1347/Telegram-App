@@ -142,6 +142,7 @@ function transactionDefaults(
         description: initial.description ?? "",
         date: formatLocalDate(new Date(initial.date)),
         iconId: initial.iconId ?? null,
+        ...draft,
       }
     : {
         accountId: "",
@@ -181,7 +182,7 @@ export function useTransactionForm({ open, initial, initialType, draft, accounts
     reset,
     watch,
     setValue,
-    getValues,
+    getValues, control,
     formState: { errors },
   } = useForm<InternalTransactionValues>({
     defaultValues: transactionDefaults(initial, categories, initialType, draft),
@@ -276,7 +277,7 @@ export function useTransactionForm({ open, initial, initialType, draft, accounts
   }, [availableCategories, categories, getValues, setValue]);
 
   return {
-    formId, register, handleSubmit, watch, setValue, getValues, errors, type, accountId, categoryId, memberId,
+    formId, register, handleSubmit, watch, setValue, getValues, control, errors, type, accountId, categoryId, memberId,
     telegramChannelId, availableCategories, isInvestment, requiresMember, ownChannels,
     isChannelAdvertisingRevenue, requiresTelegramChannel, showsTelegramChannel,
   };

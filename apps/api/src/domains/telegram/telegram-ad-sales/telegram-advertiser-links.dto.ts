@@ -1,4 +1,10 @@
-import { IsDateString, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsDateString,
+  IsOptional,
+  IsString,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 
 export class CreateTelegramAdvertiserLinkDto {
   /** Needed only without `channelId`: a saved channel has its own name. */
@@ -19,7 +25,7 @@ export class UpdateTelegramAdvertiserLinkDto {
 }
 
 export class CreateTelegramAdvertiserChannelDto {
-  /** Needed unless the link leads to a channel of the workspace. */
+  /** Needed only when Telegram's public page does not name the channel. */
   @IsOptional() @IsString() @MaxLength(160) title?: string;
   /** The link the channel is added by becomes its first one. */
   @IsString() @MaxLength(512) url!: string;
@@ -27,6 +33,28 @@ export class CreateTelegramAdvertiserChannelDto {
   @IsOptional() @IsDateString() addedOn?: string;
 }
 
+export class ChooseTelegramAdvertiserChannelDto {
+  /** `null` takes the choice back; leaving it out is a mistake. */
+  @ValidateIf(
+    (dto: ChooseTelegramAdvertiserChannelDto) =>
+      dto.placementChannelId !== null,
+  )
+  @IsString()
+  @MaxLength(64)
+  placementChannelId!: string | null;
+}
+
 export class UpdateTelegramAdvertiserChannelDto {
   @IsString() @MaxLength(160) title!: string;
+}
+
+export class UpdateChannelLeadPriceDto {
+  @ValidateIf((dto: UpdateChannelLeadPriceDto) => dto.price !== null)
+  @IsString()
+  @MaxLength(25)
+  price!: string | null;
+  @ValidateIf((dto: UpdateChannelLeadPriceDto) => dto.currency !== null)
+  @IsString()
+  @MaxLength(3)
+  currency!: string | null;
 }

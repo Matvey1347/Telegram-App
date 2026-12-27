@@ -65,6 +65,7 @@ export class TelegramManagedPostPublicationService {
       message?: string,
     ) => void,
     manualSchedule?: ManualScheduleCommit,
+    preserveLocalSchedule = false,
   ) {
     await requireNonBatchManagedPosts(this.prisma, {
       workspaceId,
@@ -81,6 +82,7 @@ export class TelegramManagedPostPublicationService {
       requireTelegramNativeSchedule,
       onRescheduleProgress,
       manualSchedule,
+      preserveLocalSchedule,
     );
   }
 
@@ -112,11 +114,10 @@ export class TelegramManagedPostPublicationService {
       message?: string,
     ) => void,
     manualSchedule?: ManualScheduleCommit,
+    preserveLocalSchedule = false,
   ) {
-    const manual: [autopilot?: undefined, commit?: ManualScheduleCommit] =
-      manualSchedule ? [undefined, manualSchedule] : [];
     try {
-      return await this.telegramManagedPostPublisherService.publishManagedPost(
+      const args = [
         workspaceId,
         channelId,
         postId,
@@ -125,8 +126,23 @@ export class TelegramManagedPostPublicationService {
         actorUserId,
         requireTelegramNativeSchedule,
         onRescheduleProgress,
-        ...manual,
-      );
+      ] as const;
+      return preserveLocalSchedule
+        ? await this.telegramManagedPostPublisherService.publishManagedPost(
+            ...args,
+            undefined,
+            manualSchedule,
+            true,
+          )
+        : manualSchedule
+          ? await this.telegramManagedPostPublisherService.publishManagedPost(
+              ...args,
+              undefined,
+              manualSchedule,
+            )
+          : await this.telegramManagedPostPublisherService.publishManagedPost(
+              ...args,
+            );
     } catch (error) {
       if (error instanceof ScheduleRefusedError) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
@@ -254,6 +270,28 @@ export class TelegramManagedPostPublicationService {
     );
   }
 
+  scheduleManagedPostForUser(
+    userId: string,
+    channelId: string,
+    postId: string,
+    dto: ScheduleTelegramManagedPostDto,
+    onProgress?: (
+      item: { stage: string; message?: string },
+      current: number,
+      total: number,
+    ) => void,
+    autopilotScheduleViaBot = false,
+  ) {
+    return this.scheduling.scheduleManagedPostForUser(
+      userId,
+      channelId,
+      postId,
+      dto,
+      onProgress,
+      autopilotScheduleViaBot,
+    );
+  }
+
   /**
    * Read-only reconciliation of a native schedule whose instant has passed.
    * Never sends, schedules or deletes anything: it only reports whether the
@@ -330,6 +368,22 @@ export class TelegramManagedPostPublicationService {
     expectedScheduledAt?: Date,
   ) {
     return this.cancellation.returnManagedPostToDraft(
+      userId,
+      channelId,
+      postId,
+      onlyIfMissing,
+      expectedScheduledAt,
+    );
+  }
+
+  returnManagedPostToDraftForUser(
+    userId: string,
+    channelId: string,
+    postId: string,
+    onlyIfMissing = false,
+    expectedScheduledAt?: Date,
+  ) {
+    return this.cancellation.returnManagedPostToDraftForUser(
       userId,
       channelId,
       postId,

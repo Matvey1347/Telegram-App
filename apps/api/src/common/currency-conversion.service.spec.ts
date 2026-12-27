@@ -41,6 +41,20 @@ describe('CurrencyConversionService', () => {
     ).resolves.toEqual(expect.objectContaining({ available: true, rate: 40 }));
   });
 
+  it('keeps fresh quotes and marks missing ones when a batch refresh fails', async () => {
+    const db = { $queryRaw: jest.fn().mockResolvedValue([
+      { baseCurrency: 'EUR', targetCurrency: 'UAH', rate: 48, date: now },
+    ]) };
+    const external = { ensureCurrentRates: jest.fn().mockRejectedValue(new Error('offline')) };
+    const rates = new CurrencyConversionService(db as never, external as never);
+    const source = await rates.prepareRateSource('workspace', undefined, {
+      currentBatch: { from: ['EUR', 'PLN'], to: 'UAH' },
+    });
+    await expect(source.getRate('EUR', 'UAH')).resolves.toBe(48);
+    await expect(source.getRate('PLN', 'UAH')).resolves.toBeNull();
+    expect(external.ensureCurrentRates).toHaveBeenCalledTimes(1);
+  });
+
   it('refreshes a stale current pair once and retries the shared rate graph', async () => {
     const old = new Date(Date.now() - 72 * 60 * 60 * 1000);
     const fresh = new Date();

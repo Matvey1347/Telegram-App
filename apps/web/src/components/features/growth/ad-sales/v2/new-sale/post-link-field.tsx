@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Select } from "@/components/ui/v2/primitives";
 import { StepField } from "@/components/ui/v2/step-parts";
-import { telegramChannelsApi, type TelegramChannel } from "@/lib/api";
+import { type TelegramChannel } from "@/lib/api";
+import { TelegramInviteLinkCreateInline } from "@/components/features/telegram/telegram/telegram-invite-link-create-inline";
 import { channelName } from "@/lib/channel-name";
 import { useI18n } from "@/providers/i18n-provider";
 import { PROMO_INVITE_LINK_TOKEN } from "../../../ad-campaigns/promo-invite-template";
@@ -19,8 +20,12 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
   const { t } = useI18n();
   const links = postLinks(draft);
   const [chosen, setChosen] = useState(""), [created, setCreated] = useState<Record<string, string>>({});
-  const [request, setRequest] = useState<{ channelId: string } | null>(null);
-  const latest = useRef<{ draft: PlacementManagedPostDraft | null; request: object | null }>({ draft, request: null });
+  const [creating, setCreating] = useState(false);
+  const [request, setRequest] = useState<{ channelId: string } | null>(() => {
+    const channelId = openPostLink(draft)?.channelId;
+    return channelId ? { channelId } : null;
+  });
+  const latest = useRef<{ draft: PlacementManagedPostDraft | null; request: object | null }>({ draft, request });
   useEffect(() => {
     const now = latest.current;
     now.draft = draft;
@@ -30,7 +35,7 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
   // Only the user knows which of several links is the client's.
   const current = links.length > 1 ? links.find(link => sameLink(link, open?.link ?? chosen)) : links[0];
   const shown = !current || current === PROMO_INVITE_LINK_TOKEN ? "" : current;
-  const working = Boolean(request && open?.channelId === request.channelId), failed = Boolean(open?.channelId) && !working;
+  const working = Boolean(request && open?.channelId === request.channelId);
   const channelId = working ? open?.channelId : channels.find(channel => !open && shown && created[channel.id] === shown)?.id ?? "";
   const put = (post: PlacementManagedPostDraft, link: string, value: string) => {
     const next = /^https?:/i.test(value) ? value : `https://${value}`;
@@ -44,7 +49,7 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
     if (value === undefined || !current) return;
     if (value === shown) keep(); else if (isPostLink(value)) put(draft, current, value);
   };
-  const choose = async (id: string) => {
+  const choose = (id: string) => {
     if (!id || !current) return;
     onEdit();
     if (created[id]) return put(draft, current, created[id]);
@@ -52,14 +57,6 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
     latest.current.request = mine;
     setRequest(mine);
     onChange({ ...draft, openLink: { link: current, channelId: id } });
-    try {
-      const { url } = await telegramChannelsApi.createInviteLink(id, { title: linkName.slice(0, 32), requestNeeded: true });
-      setCreated(known => ({ ...known, [id]: url }));
-      // The answer belongs to the post that waits for it, also after an edit; for another post it is only remembered.
-      const { draft: now, request: last } = latest.current, asked = now && openPostLink(now);
-      if (last === mine && now && asked?.channelId === id) put(now, asked.link, url);
-    } catch { /* The post still waits for the link, and the field says so. */ }
-    setRequest(active => active === mine ? null : active);
   };
   const field = useRef<HTMLInputElement>(null), typing = typed !== undefined;
   useEffect(() => {
@@ -78,19 +75,27 @@ export function PostLinkField({ draft, channels, linkName, onEdit, onChange }: {
         {links.map(link => <option key={link} value={link}>{link}</option>)}
       </Select>
     </StepField>}
-    {current && channels.length > 0 && <StepField label={t("newSale.leadChannel")} plain hint={working ? t("newSale.linkCreating") : t("newSale.leadChannelHint")}>
+    {working && request && <TelegramInviteLinkCreateInline channelId={request.channelId} open initialTitle={linkName.slice(0, 32)}
+      onPendingChange={setCreating}
+      onCancel={() => { setRequest(null); onChange({ ...draft, openLink: undefined }); }}
+      onCreated={({ url }) => {
+        const id = request.channelId;
+        setCreated(known => ({ ...known, [id]: url }));
+        const { draft: now, request: last } = latest.current, asked = now && openPostLink(now);
+        if (last === request && now && asked?.channelId === id) put(now, asked.link, url);
+        setRequest(active => active === request ? null : active);
+      }} />}
+    {current && channels.length > 0 && <StepField label={t("newSale.leadChannel")} plain hint={working && creating ? t("newSale.linkCreating") : t("newSale.leadChannelHint")}>
       <Select aria-label={t("newSale.leadChannel")} value={channelId} disabled={working} onChange={event => void choose(event.target.value)}>
         <option value="">{t("newSale.leadChannelOther")}</option>
         {channels.map(channel => <option key={channel.id} value={channel.id} data-icon-url={channel.photoUrl ?? undefined} data-icon-fallback={channel.title}>{channelName(channel.title)}</option>)}
       </Select>
     </StepField>}
-    {failed && <p role="alert" className="mb-2.5 text-sm text-rose-300">{t("newSale.linkFailed")}</p>}
     {current && <StepField label={t("newSale.postLink")} hint={wrong && <span role="alert" className="text-rose-300">{t("newSale.linkWrong")}</span>}>
       <input ref={field} type="url" inputMode="url" placeholder="https://t.me/+…" value={typed ?? shown} disabled={working}
         onChange={event => { onEdit(); onChange({ ...draft, openLink: { link: current, typed: event.target.value } }); }} onBlur={leave} />
     </StepField>}
-    {(failed || wrong) && <div className="flex flex-wrap gap-2">
-      {failed && <Button variant="secondary" onClick={() => void choose(open!.channelId!)}>{t("newSale.linkRetry")}</Button>}
+    {wrong && <div className="flex flex-wrap gap-2">
       {shown && <Button variant="secondary" onClick={keep}>{t("newSale.linkKeep")}</Button>}
     </div>}
   </div>;

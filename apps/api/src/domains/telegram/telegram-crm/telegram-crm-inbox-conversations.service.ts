@@ -34,8 +34,12 @@ const ordinaryStatus = {
   OR: [{ manualSalesStatus: null }, { manualSalesStatus: { notIn: [...CRM_PRIORITY_STATUSES] } }],
 } satisfies Prisma.TelegramCrmConversationWhereInput;
 
+const unreadStatus = {
+  OR: [{ manualSalesStatus: null }, { manualSalesStatus: { notIn: CRM_PRIORITY_STATUSES.filter((status) => status !== 'VIP') } }],
+} satisfies Prisma.TelegramCrmConversationWhereInput;
+
 const ordinaryDialog = {
-  OR: [{ contactId: null, ...ordinaryStatus }, { contact: ordinaryStatus }],
+  OR: [{ contactId: null, ...unreadStatus }, { contact: unreadStatus }],
 } satisfies Prisma.TelegramCrmConversationWhereInput;
 
 const inboxSelect = {
@@ -340,6 +344,10 @@ export class TelegramCrmInboxConversationsService {
       }],
     } } satisfies Prisma.TelegramCrmConversationWhereInput;
     return { OR: [
+      ...(status === 'UNCLASSIFIED' ? [
+        { contact: { manualSalesStatus: 'VIP' as const } },
+        { contactId: null, manualSalesStatus: 'VIP' as const },
+      ] : []),
       classifiedContact,
       {
         contactId: null,

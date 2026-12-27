@@ -17,6 +17,7 @@ import { Prisma, PromoStatus } from '@prisma/client';
 import { assertImageUpload } from '../../../common/security/image-signature';
 import { adsChannelWhere } from '../ads-channel-scope';
 import { leadsFields, leadsWhere, listLeadTypes } from './promo-leads';
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
 const PROMO_PREVIEW_TEXT_MAX_LENGTH = 360;
 
@@ -57,8 +58,10 @@ function presentPromo<
   },
 >(row: T) {
   const { advertiser } = row;
+  const invite = (row as T & { defaultInviteLink?: { creatorTelegramUserId?: string | null } | null }).defaultInviteLink;
   return {
     ...row,
+    ...(invite && 'creatorTelegramUserId' in invite ? { defaultInviteLink: { ...invite, creatorIsSystemBot: isProductionBotInviteCreator(invite.creatorTelegramUserId) } } : {}),
     iconPresentation: iconToResolvedEmoji(row.icon),
     assignedMember: withWorkspaceMemberAvatar(row.assignedMember),
     advertiser: advertiser

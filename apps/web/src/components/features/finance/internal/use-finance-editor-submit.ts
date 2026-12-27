@@ -56,7 +56,7 @@ export function useFinanceEditorSubmit({
     });
     if (result.status === "success") {
       setEditor(null);
-      return;
+      return true;
     }
     if (
       result.status === "error" &&
@@ -69,6 +69,7 @@ export function useFinanceEditorSubmit({
       const fresh = refreshedTransaction(client, id);
       if (fresh) setEditor({ kind: "transaction", item: fresh });
     }
+    return false;
   };
   return { submit, pending: action.pending };
 }

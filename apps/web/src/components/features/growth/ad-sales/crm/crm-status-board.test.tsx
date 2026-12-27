@@ -10,7 +10,7 @@ describe("CrmStatusBoard in the classic design", () => {
     render(<QueryClientProvider client={new QueryClient()}>
       <CrmStatusBoard contacts={[contact]} canSend={false} canMove={() => false} renderCard={() => <p>Дима</p>} />
     </QueryClientProvider>);
-    expect(screen.getAllByRole("region")).toHaveLength(8);
+    expect(screen.getAllByRole("region")).toHaveLength(7);
     const none = screen.getByRole("region", { name: /No status|Без статуса/ });
     expect(within(none).getByText("Дима")).toBeInTheDocument();
   });

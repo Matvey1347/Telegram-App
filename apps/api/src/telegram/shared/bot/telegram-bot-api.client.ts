@@ -92,6 +92,14 @@ export class TelegramBotApiClient {
     });
   }
 
+  async createChatInviteLink(token: string, payload: Record<string, unknown>) {
+    return this.call<{ invite_link: string }>(
+      token,
+      'createChatInviteLink',
+      payload,
+    );
+  }
+
   async setWebhook(
     token: string,
     url: string,

@@ -351,10 +351,10 @@ function isStaleWorkspaceDenied(error: unknown): error is AxiosError & {
 } {
   if (typeof window === "undefined" || !axios.isAxiosError(error)) return false;
   const config = error.config as
-    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean; selectedWorkspace?: boolean })
+    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean; selectedWorkspace?: boolean; retryWorkspace?: boolean })
     | undefined;
   // A request made for one workspace must not be answered from another one.
-  if (!config?.selectedWorkspace || config.__workspaceRetried) return false;
+  if (!config?.selectedWorkspace || config.__workspaceRetried || config.retryWorkspace === false) return false;
   if (error.response?.status !== 403) return false;
   const message = (error.response.data as { message?: unknown } | undefined)?.message;
   if (typeof message !== "string" || !message.includes("Access denied for this workspace")) {

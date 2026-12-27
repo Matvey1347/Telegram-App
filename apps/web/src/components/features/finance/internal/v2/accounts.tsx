@@ -20,7 +20,7 @@ export { Amount };
 
 export function BalanceHero({ scope }: { scope: AccountScope }) {
   const ru = useOptionalI18n()?.locale === "ru";
-  const { amounts, total, unavailable } = useAccountTotal(scope);
+  const { amounts, total, unavailable } = useAccountTotal(scope, "refresh");
   const names = ru
     ? { all: "На всех счетах", mine: "На моих счетах", system: "На системных счетах", archived: "В архиве" }
     : { all: "On all accounts", mine: "On my accounts", system: "On system accounts", archived: "Archived" };

@@ -6,7 +6,7 @@ import {
 } from './__fixtures__/telegram-channels.test-harness';
 
 describe('TelegramChannelsService importManagedPosts', () => {
-  const setup = (options?: { groupFound?: boolean }) => {
+  const setup = (options?: { groupFound?: boolean; realScheduling?: boolean }) => {
     const posts: Array<Record<string, unknown>> = [
       {
         id: 'existing',
@@ -27,6 +27,10 @@ describe('TelegramChannelsService importManagedPosts', () => {
     const create = jest.fn().mockImplementation(async ({ data }) => {
       const post = {
         id: `post-${nextPostId++}`,
+        status: 'DRAFT',
+        telegramScheduledMessageIds: [],
+        telegramMessageIds: [],
+        telegramMessageUrls: [],
         ...data,
         createdAt: new Date(`2026-08-01T10:00:0${nextPostId}Z`),
         updatedAt: new Date(`2026-08-01T10:00:0${nextPostId}Z`),
@@ -35,6 +39,7 @@ describe('TelegramChannelsService importManagedPosts', () => {
       return post;
     });
     const findMany = jest.fn().mockImplementation(async (args) => {
+      if (options?.realScheduling && args?.where?.id?.not) return [];
       let result = posts;
       if (args?.where?.id?.in) {
         result = result.filter((post) => args.where.id.in.includes(post.id));
@@ -70,6 +75,7 @@ describe('TelegramChannelsService importManagedPosts', () => {
           status: post.status,
         }));
       }
+      if (args?.select?.title) return result;
       if (args?.select?.id) {
         return result.map((post) => ({ id: post.id }));
       }
@@ -115,8 +121,12 @@ describe('TelegramChannelsService importManagedPosts', () => {
         create,
         count,
         findMany,
+        findFirst: jest.fn().mockImplementation(({ where }) => Promise.resolve(posts.find((post) => post.id === where.id) ?? null)),
+        findUnique: jest.fn().mockImplementation(({ where }) => Promise.resolve(posts.find((post) => post.id === where.id) ?? null)),
         update,
       },
+      telegramChannel: { findFirst: jest.fn().mockResolvedValue({ id: 'channel' }) },
+      telegramManagedPostScheduleAdmission: { create: jest.fn(), deleteMany: jest.fn() },
       postGroup: {
         findFirst: jest
           .fn()
@@ -153,7 +163,7 @@ describe('TelegramChannelsService importManagedPosts', () => {
       { clearByPrefix: jest.fn() } as never,
       {} as never,
       {} as never,
-      {} as never,
+      { sourcesForChannel: jest.fn().mockResolvedValue([{ sourceId: 'bot', sourceType: 'BOT', permissions: { canPostMessages: true, canDeleteMessages: true } }]) } as never,
       {} as never,
     );
     service['findOne'] = jest.fn().mockResolvedValue({
@@ -162,6 +172,10 @@ describe('TelegramChannelsService importManagedPosts', () => {
     });
     const createRevision = jest.fn().mockResolvedValue(undefined);
     service['createManagedPostRevision'] = createRevision;
+    if (options?.realScheduling) {
+      service['isProductionDeliveryRuntime'] = () => true;
+      service['botTokenForSource'] = () => Promise.resolve('test-token');
+    }
     return { service, prisma, create, createRevision, posts };
   };
 
@@ -449,6 +463,21 @@ describe('TelegramChannelsService importManagedPosts', () => {
     );
     expect(create).toHaveBeenCalledTimes(1);
     expect(publish).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports an unresolved scheduled row and imports the next row', async () => {
+    const { service, posts } = setup({ realScheduling: true });
+    posts.push({ id: 'target', title: 'Target draft', status: 'DRAFT', workspaceId: 'workspace', telegramChannelId: 'channel' });
+    const result = await service.importManagedPosts('user', 'channel', {
+      rows: [
+        { title: 'Linked', text: '[target](tg-post:target)', scheduledAt: '2099-08-22T09:55:00.000Z' },
+        { title: 'Next', text: 'Ready draft', scheduledAt: '2099-08-22T10:55:00.000Z' },
+      ],
+    });
+    expect(result.rows[0]).toMatchObject({ status: 'scheduleFailed', error: expect.stringContaining('Target draft') });
+    expect(result.rows[1]).toMatchObject({ status: 'scheduled' });
+    expect(posts.find((post) => post.title === 'Linked')?.status).toBe('DRAFT');
+    expect(posts.find((post) => post.title === 'Next')).toMatchObject({ status: 'SCHEDULED', scheduleMode: 'LOCAL' });
   });
 
   it('stops before the next row when the import stream is aborted', async () => {
