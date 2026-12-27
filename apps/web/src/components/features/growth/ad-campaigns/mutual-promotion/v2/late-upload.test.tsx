@@ -59,6 +59,33 @@ async function openPost(user: UserEvent, row: number) {
 const days = () => within(screen.getByRole("button", { name: "Today" }).parentElement!).getAllByRole("button");
 const written = (text: string) => ({ title: "", text, imageUrls: [], buttonRows: [] }) as unknown as TelegramSystemBotPostDraft;
 
+it.each([true,false])("handles replacement confirmation when it fails: %s", async (fails) => {
+  const at = "2030-01-11T11:00:00.000Z", post = written("Old post");
+  const placement = {telegramChannelId:"a",scheduledAt:at,telegramAdProductId:null};
+  const plan = {...last,status:"ACTIVE",scheduledAt:at,advertiserId:"crm",partnerTelegramUsername:"@partner_one",partnerChannelIds:[],targets:[],
+    placementPostIds:[{telegramChannelId:"a",managedPostId:"m",publicationId:"pub-1",isPublishedInTelegram:true}],
+    baselineTargetCounters:[],baselinePublisherSubscribers:[],targetResults:[],publisherResults:[],partnerResults:[],
+    publicationPost:{...post,publisherPlacements:[placement],publisherPublications:[{id:"pub-1",post,placements:[placement]}]}} as unknown as CrossPromotionPlan;
+  const replace = vi.fn(), close = vi.fn();
+  if (fails) replace.mockRejectedValue(new Error("Telegram refused replacement")); else replace.mockResolvedValue({});
+  renderWithI18n(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>
+    <CrossPromotionPlanModal open kind="DIRECT_MUTUAL" initial={plan} mode="edit" channels={channels} networks={[]} loading={false} saving={false}
+      onSubmit={vi.fn()} onSaveDraft={vi.fn()} onClose={close} onUpdateDetails={vi.fn()} onReplacePublicationAndPublishNow={replace}/>
+  </QueryClientProvider>);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button",{name:"Edit Publication 1"}));
+  await openPost(user,1);
+  act(()=>editor.changes.at(-1)!({...post,buttonRows:[[{text:"Link",url:"https://example.com"}]]} as TelegramSystemBotPostDraft));
+  await user.click(screen.getByRole("button",{name:"Done"}));
+  await user.click(screen.getByRole("button",{name:"Save changes"}));
+  await user.click(await screen.findByRole("button",{name:"Delete and publish now"}));
+  if (fails) {
+    expect(await screen.findByText("Telegram refused replacement")).toBeVisible();
+    expect(screen.getByRole("button",{name:"Save changes"})).toBeDisabled();
+    expect(close).not.toHaveBeenCalled();
+  } else await vi.waitFor(()=>expect(close).toHaveBeenCalledOnce());
+});
+
 it("keeps the days chosen while a picture was still uploading", async () => {
   const user = userEvent.setup();
   await writeHere(user);
