@@ -13,7 +13,7 @@ import { profileFingerprint } from "./codex-quota-read.mjs";
 const ROUTER = fileURLToPath(new URL("./delegate.mjs", import.meta.url));
 const CATALOG = ["gpt-6-luna", "claude-haiku-5-5", "gpt-6.1-terra"];
 
-function route({ catalog = CATALOG, base, parallel = false, config = { codexPlusOpen: true }, providers = { codex_x: { driver: "codex", enabled: true }, claudeAgent: { driver: "claudeAgent", enabled: true } }, prepare } = {}) {
+function route({ env = {}, catalog = CATALOG, base, parallel = false, config = { codexPlusOpen: true }, providers = { codex_x: { driver: "codex", enabled: true }, claudeAgent: { driver: "claudeAgent", enabled: true } }, prepare } = {}) {
   const home = mkdtempSync(join(tmpdir(), "delegate-launch-"));
   const state = join(home, "state");
   const calls = join(home, "calls");
@@ -32,11 +32,12 @@ const a = process.argv.slice(2);
 if (a[0] === "--version") process.exit(0);
 if (a[1] === "show") { console.log(JSON.stringify({ thread: { status: "completed" } })); process.exit(0); }
 const model = a[a.indexOf("--model") + 1];
+require("fs").writeFileSync(${JSON.stringify(join(home, "message"))}, require("fs").readFileSync(0));
 require("fs").appendFileSync(${JSON.stringify(calls)}, model + "\\n");
 if (!${JSON.stringify(catalog)}.includes(model)) { console.error("Model " + model + " is not advertised by provider " + a[a.indexOf("--provider") + 1] + ". Advertised models: x"); process.exit(1); }
 console.log(JSON.stringify({ threadId: "mcp:test" }));
 `, { mode: 0o755 });
-  const args = [ROUTER, "run", "--tier", "quick", "--kind", "backend", "--title", "R1", "--no-report"];
+  const args = [ROUTER, "run", "--tier", "quick", "--kind", "backend", "--title", "R1", ...(env.T3CODE_THREAD_ID ? [] : ["--no-report"])];
   if (base) { writeFileSync(join(home, "base.json"), JSON.stringify(base)); args.push("--usage-base", join(home, "base.json")); }
   const command = [...args, "text"];
   const launcher = `const {spawn} = require("node:child_process"); const args = JSON.parse(process.argv[1]);
@@ -45,9 +46,9 @@ p.stdout.on("data", chunk => out += chunk); p.on("close", status => resolve({sta
 .then(results => console.log(JSON.stringify(results)));`;
   const res = spawnSync(process.execPath, parallel ? ["-e", launcher, JSON.stringify(command)] : command, {
     encoding: "utf8",
-    env: { PATH: extra ? `${extra.path}:${process.env.PATH}` : process.env.PATH, HOME: home, T3CODE_CLI_PATH: t3, T3CODE_HOME: join(home, ".t3"), NEXELOQ_AGENT_LIMITS: join(state, "limits.json"), NEXELOQ_AGENT_STATE: state, NEXELOQ_NO_SITE_REFRESH: "1" },
+    env: { PATH: extra ? `${extra.path}:${process.env.PATH}` : process.env.PATH, HOME: home, T3CODE_CLI_PATH: t3, T3CODE_HOME: join(home, ".t3"), NEXELOQ_AGENT_LIMITS: join(state, "limits.json"), NEXELOQ_AGENT_STATE: state, NEXELOQ_NO_SITE_REFRESH: "1", ...env },
   });
-  return { ...res, models: readFileSync(calls, "utf8").trim().split("\n") };
+  return { ...res, message: readFileSync(join(home, "message"), "utf8"), models: readFileSync(calls, "utf8").trim().split("\n") };
 }
 
 const base = { at: new Date().toISOString(), perTask: {}, codexAccounts: {} };
@@ -133,4 +134,12 @@ test("a protected account is not started near the reserve, while busy or without
     assert.equal(JSON.parse(res.stdout).provider, "claudeAgent", res.stderr);
     assert.match(res.stderr, reason);
   }
+});
+
+test("every executor is told to settle its thread, with or without a coordinator (Issue 150)", () => {
+  const alone = route({ base });
+  assert.match(alone.message, /t3_thread_organize с action "settle"/);
+  assert.doesNotMatch(alone.message, /thread send/);
+  const reporting = route({ base, env: { T3CODE_THREAD_ID: "mcp:boss" } });
+  assert.match(reporting.message, /thread send mcp:boss[\s\S]*t3_thread_organize с action "settle"/);
 });
