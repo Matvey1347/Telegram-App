@@ -33,6 +33,7 @@ import { displayCampaignTitle } from "./campaign-display-title";
 import { useCampaignDetail } from "./use-campaign-detail";
 import { CampaignDetailV2 } from "./v2/campaign-detail-v2";
 import { useUiText } from "@/i18n/ui-text";
+import { useCampaignText } from "./use-campaign-text";
 
 export function AdCampaignDetail({ id }: { id: string }) {
   const v2 = useIsV2();
@@ -41,6 +42,7 @@ export function AdCampaignDetail({ id }: { id: string }) {
 
 function AdCampaignDetailContent({ id }: { id: string }) {
   const tx = useUiText();
+  const t = useCampaignText();
   const { campaign, displayCurrency, isLoading, error, retention, retentionLoading, recalcMutation } = useCampaignDetail(id);
 
   return (
@@ -180,7 +182,7 @@ function AdCampaignDetailContent({ id }: { id: string }) {
                   />
                   <InfoRow
                     label={tx("Attribution")}
-                    value={campaign.isMixedAttribution ? tx("Mixed attribution") : tx("Clean attribution")}
+                    value={campaign.isMixedAttribution ? t("Mixed") : t("Clean")}
                   />
                 </div>
               </div>

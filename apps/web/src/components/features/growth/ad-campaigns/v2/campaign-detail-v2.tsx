@@ -60,7 +60,7 @@ export function CampaignDetailV2({ id }: { id: string }) {
         {money?.rateUnavailable ? <p className="text-[13px] text-neutral-500">{t("Exchange rate unavailable")}</p> : null}
         <div className="mt-2 flex flex-wrap gap-2">
           <StatusPill value={t(pill.label)} tone={pill.tone} />
-          {campaign.overallStatus ? <StatusPill value={campaign.overallStatus} /> : null}
+          {campaign.overallStatus ? <StatusPill value={tx(campaign.overallStatus)} /> : null}
           {campaign.excludeFromAnalytics ? <StatusPill value={t("Excluded")} /> : null}
         </div>
         <p className="mt-2 text-sm text-neutral-300">{tx(campaign.decisionText || "Not enough data yet.")}</p>
@@ -83,7 +83,7 @@ export function CampaignDetailV2({ id }: { id: string }) {
         </div>
         <Row title={tx("Promos")} amount={promos || "-"} />
         <Row title={tx("Invite links")} amount={links || "-"} />
-        <Row title={tx("Attribution")} amount={campaign.isMixedAttribution ? tx("Mixed attribution") : tx("Clean attribution")} />
+        <Row title={tx("Attribution")} amount={campaign.isMixedAttribution ? t("Mixed") : t("Clean")} />
       </Card>
 
       <Card>

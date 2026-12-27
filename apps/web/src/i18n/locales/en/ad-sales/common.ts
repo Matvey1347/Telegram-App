@@ -44,6 +44,7 @@ const messages = {
   "ads.attributed": "Attributed",
   "ads.joined": "Joined",
   "ads.pending": "Pending",
+  "ads.attribution_mixed": "Mixed",
   "ads.peak": "Peak",
   "ads.exchangeRateUnavailable": "Exchange rate unavailable",
   "ads.drop_from_peak": "Drop from peak",
