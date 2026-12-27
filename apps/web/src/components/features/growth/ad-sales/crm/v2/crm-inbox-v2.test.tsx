@@ -10,7 +10,7 @@ import { CrmInbox } from "../crm-inbox";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/new/ad-sales/inbox",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
 vi.mock("@/lib/api", () => ({
@@ -35,11 +35,13 @@ const chat = (id: string, title: string) => ({
 
 const requested = () => vi.mocked(listCrmInboxConversations).mock.calls.at(-1)![0];
 
-function mount() {
+function mount(conversationId: string | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<I18nProvider initialLocale="ru"><QueryClientProvider client={client}>
-    <CrmInbox canManage canSendManual conversationId={null} peerId={null} />
-  </QueryClientProvider></I18nProvider>);
+  const tree = (id: string | null) => <I18nProvider initialLocale="ru"><QueryClientProvider client={client}>
+    <CrmInbox canManage canSendManual conversationId={id} peerId={null} />
+  </QueryClientProvider></I18nProvider>;
+  const view = render(tree(conversationId));
+  return { ...view, select: (id: string | null) => view.rerender(tree(id)) };
 }
 
 describe("CrmInbox in the v2 design", () => {
@@ -49,10 +51,34 @@ describe("CrmInbox in the v2 design", () => {
   });
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState(null, "", "/new/ad-sales/inbox");
     vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([]);
     vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 534, archived: 9, unread: 21,
       statuses: { UNCLASSIFIED: 178, INTERESTED: 2, CLOSED: 1, HUMAN_REVIEW: 0, NO_REPLY: 319, SCHEDULED: 7, VIP: 0, VP: 12, LEADS: 0 }, tags: [] });
     vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [chat("a", "Anna")], nextCursor: "next", hasMore: true });
+  });
+
+  it("opens client details with a selected conversation on desktop", () => {
+    vi.stubGlobal("innerWidth", 1440);
+    mount("a");
+    expect(screen.getByRole("button", { name: "Закрыть панель" })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps client details closed on mobile until requested", () => {
+    vi.stubGlobal("innerWidth", 390);
+    mount("a");
+    expect(screen.queryByRole("button", { name: "Закрыть панель" })).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("lets the user close the automatically opened desktop panel", () => {
+    vi.stubGlobal("innerWidth", 1440);
+    const view = mount("a");
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть панель" }));
+    view.select("a");
+    expect(screen.queryByRole("button", { name: "Закрыть панель" })).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it("opens on All: only chats without a status, counted and paged by the server", async () => {

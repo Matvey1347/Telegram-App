@@ -6,7 +6,7 @@ import type {
   CrmConversationListItem,
   CrmInboxConversationItem,
 } from "@telegram-system/shared";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramUserAccountsApi } from "@/lib/api";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { getCrmInboxFacets, getCrmChatNotifications, getCrmChatPresence, listCrmInboxConversations, listCrmInboxFolders, setCrmChatNotifications, setCrmConversationTags } from "@/lib/features/growth/crm-inbox-api";
@@ -145,6 +145,7 @@ function renderInbox(
 }
 
 describe("CrmInbox", () => {
+  afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
@@ -575,7 +576,7 @@ describe("CrmInbox", () => {
       expect(
         await screen.findByText("Exact thread conversation-exact"),
       ).toBeInTheDocument();
-      expect(telegramCrmApi.getContact).not.toHaveBeenCalled();
+      await waitFor(() => expect(telegramCrmApi.getContact).toHaveBeenCalled());
     },
   );
 
@@ -660,7 +661,8 @@ describe("CrmInbox", () => {
     view.unmount();
   });
 
-  it("loads real client data only after details opens and closes through browser back", async () => {
+  it("loads real client data only after details opens on mobile and closes through browser back", async () => {
+    vi.stubGlobal("innerWidth", 390);
     vi.mocked(telegramCrmApi.getConversation).mockResolvedValue({
       ...conversation,
       contactId: "client-one",

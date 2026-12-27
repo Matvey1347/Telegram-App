@@ -7,6 +7,7 @@ import { Archive, ChevronRight, ChevronLeft, Inbox, Mail, Search } from "lucide-
 import type { CrmBoardStatus, CrmInboxConversationItem } from "@telegram-system/shared";
 import { ChatShell } from "@/components/chat/chat-shell";
 import { ChatDetailsPanel } from "@/components/chat/chat-details-panel";
+import { useChatDetailsMobile } from "@/components/chat/use-chat-details-mobile";
 import { ConversationList } from "@/components/chat/conversation-list";
 import { CustomSelect, ErrorState, Input, Tooltip } from "@/components/ui/primitives";
 import Link from "@/components/navigation/link";
@@ -98,7 +99,9 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   // Only entries created here use history.back; deep links return directly to the list.
   const navigated = useRef(false);
   const detailNavigated = useRef(false);
-  const detailsOpen = Boolean(conversationId && searchParams.get("details") === "1");
+  const mobileDetails = useChatDetailsMobile();
+  const detailsParam = searchParams.get("details");
+  const detailsOpen = Boolean(conversationId && (detailsParam === "1" || (!mobileDetails && detailsParam !== "0")));
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250);
     return () => clearTimeout(timer);
@@ -153,7 +156,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   };
   const closeDetails = () => {
     if (detailNavigated.current) { detailNavigated.current = false; window.history.back(); }
-    else window.history.replaceState(null, "", keepDesign(`/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId!)}`));
+    else window.history.replaceState(null, "", keepDesign(`/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId!)}${mobileDetails ? "" : "&details=0"}`));
   };
   const openDetails = () => {
     if (!conversationId) return;
