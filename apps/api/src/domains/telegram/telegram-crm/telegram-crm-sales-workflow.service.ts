@@ -253,7 +253,7 @@ export class TelegramCrmSalesWorkflowService {
         ownerMemberId: null,
         occurredAt: new Date().toISOString(),
         manualSalesStatus: changed.manualSalesStatus,
-        salesStatusChangedAt: changed.salesStatusChangedAt.toISOString(),
+        salesStatusChangedAt: changed.salesStatusChangedAt?.toISOString(),
       });
     } else if (changed) {
       this.events.emit({
