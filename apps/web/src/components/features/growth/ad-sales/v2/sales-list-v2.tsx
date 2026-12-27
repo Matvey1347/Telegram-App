@@ -88,7 +88,7 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
           <h3 className="mb-2 text-[15px] font-[640] text-neutral-500">{headings[group]}</h3>
           <Card className="!py-0">
             {sales.map((sale) => {
-              const name = adSaleClientLabel(sale);
+              const name = adSaleClientLabel(sale, tx);
               const avatar = sale.advertiserSummary?.avatarPresentation;
               return (
                 <div key={sale.id} data-unpaid-leads={isUnpaidLeadsDeal(sale) || undefined}
@@ -121,7 +121,7 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
       <ConfirmDeleteModal
         open={Boolean(deleteSale)}
         onClose={() => setDeleteSale(null)}
-        entityName={deleteSale ? adSaleClientLabel(deleteSale) : "deal"}
+        entityName={deleteSale ? adSaleClientLabel(deleteSale, tx) : "deal"}
         description={ru
           ? "Сделка, её размещения, операции в «Деньгах» и связанные посты удалятся из системы. Вышедшие посты удалятся и из Telegram."
           : "The deal, its placements, finance transactions, and linked posts will be deleted from the system. Published posts will also be deleted from Telegram."}

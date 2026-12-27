@@ -34,7 +34,7 @@ import {
 } from "./ad-sale-modal-session";
 import { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { isValidTelegramUsernameInput } from "./ad-sale-client-field";
-import { isAdSaleClientName } from "./ad-sale-client-name";
+import { DIRECT_SALE_NAME, isAdSaleClientName } from "./ad-sale-client-name";
 import { useAdSalePlacementLoaders } from "./use-ad-sale-placement-loaders";
 import { renderAdSaleInviteLink } from "./ad-sale-invite-template";
 import { resolvePaymentTime } from "./payment-time";
@@ -389,7 +389,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         normalizedContact || selectedAdvertiserId,
       );
       const derivedAdvertiserName =
-        selectedAdvertiser?.displayName || normalizedContact || tx("Direct sale");
+        selectedAdvertiser?.displayName || normalizedContact || DIRECT_SALE_NAME;
       const payload: Parameters<AdSaleModalProps["onSubmit"]>[0] = {
         ...(rejectReplay ? { rejectReplay: true } : {}),
         ...(externalSale ? { externalChannelOwner: externalChannelOwner.trim() } : {}),

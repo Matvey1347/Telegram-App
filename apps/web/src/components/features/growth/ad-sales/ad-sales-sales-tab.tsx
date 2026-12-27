@@ -30,11 +30,13 @@ import { AdSalePlacementLifecyclePreview } from "./ad-sale-placement-lifecycle-p
 import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
 import { isUnpaidLeadsDeal } from "./pay-leads-model";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
-import { useUiText } from "@/i18n/ui-text";
+import { useUiText, type UiText } from "@/i18n/ui-text";
+import { DIRECT_SALE_NAME } from "./ad-sale-client-name";
 
 const panelClass = "rounded-[18px] border border-neutral-800 bg-[#111111]";
 
-export function adSaleClientLabel(sale: TelegramAdSaleListItem) {
+/** `tx` names a sale without a client in the interface language; without it the stored name is returned. */
+export function adSaleClientLabel(sale: TelegramAdSaleListItem, tx: UiText = (text) => text) {
   const label =
     sale.advertiserSummary?.displayName ||
     sale.advertiserSummary?.telegramUsername ||
@@ -44,6 +46,7 @@ export function adSaleClientLabel(sale: TelegramAdSaleListItem) {
     sale.advertiserName ||
     sale.advertiserContact ||
     "Client";
+  if (!sale.advertiserId && (label === DIRECT_SALE_NAME || label === "Client")) return tx(label);
   return label.trim().replace(/^@+/, "");
 }
 
@@ -206,20 +209,20 @@ export function SalesTab(props: {
                           {sale.advertiserSummary?.avatarPresentation ? (
                             <IconAvatar
                               icon={sale.advertiserSummary.avatarPresentation}
-                              label={adSaleClientLabel(sale)}
+                              label={adSaleClientLabel(sale, tx)}
                               size="sm"
                             />
                           ) : (
                             <TelegramEntityAvatar
                               imageUrl={advertiserAvatarUrl(sale)}
                               kind="person"
-                              alt={adSaleClientLabel(sale)}
+                              alt={adSaleClientLabel(sale, tx)}
                               size="sm"
                             />
                           )}
                           <div className="min-w-0">
                             <p className="truncate font-medium text-white">
-                              {adSaleClientLabel(sale)}
+                              {adSaleClientLabel(sale, tx)}
                             </p>
                             {sale.externalChannelOwner && (
                               <p className="mt-1 text-xs text-neutral-400">{tx("External channels ·")}{" "}{sale.externalChannelOwner}</p>
@@ -319,7 +322,7 @@ export function SalesTab(props: {
                         >
                           <button
                             type="button"
-                            aria-label={tx("Actions for {name}", { name: adSaleClientLabel(sale) })}
+                            aria-label={tx("Actions for {name}", { name: adSaleClientLabel(sale, tx) })}
                             className="rounded-md p-2 text-neutral-400 hover:bg-neutral-800 hover:text-white"
                             onClick={() =>
                               setMenuSaleId((current) =>
@@ -402,7 +405,7 @@ export function SalesTab(props: {
       <ConfirmDeleteModal
         open={Boolean(deleteSale)}
         onClose={() => setDeleteSale(null)}
-        entityName={deleteSale ? adSaleClientLabel(deleteSale) : "deal"}
+        entityName={deleteSale ? adSaleClientLabel(deleteSale, tx) : "deal"}
         description={tx("The deal, its placements, finance transactions, and linked posts will be deleted from the system. Published posts will also be deleted from Telegram.")}
         onConfirm={async () => {
           if (!deleteSale) return;

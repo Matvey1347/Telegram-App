@@ -34,6 +34,9 @@ export type PlacementManagedPostDraft = {
   openLink?: { link: string; typed?: string; channelId?: string };
 };
 
+/** Saved with the post, so it does not follow the interface language. */
+const DEFAULT_POST_TITLE = "Advertising post";
+
 export function PlacementPostComposer({
   channelTitle,
   channelPhotoUrl,
@@ -103,7 +106,7 @@ export function PlacementPostComposer({
   };
   const updateDraft = (patch: Partial<PlacementManagedPostDraft>) => {
     const current = draft ?? {
-      title: tx("Advertising post"),
+      title: DEFAULT_POST_TITLE,
       text: "",
       imageUrls: [],
       buttonRows: [],
@@ -120,14 +123,14 @@ export function PlacementPostComposer({
     autoCreatedForFutureRef.current = true;
     onChange({
       draft: {
-        title: tx("Advertising post"),
+        title: DEFAULT_POST_TITLE,
         text: "",
         imageUrls: [],
         buttonRows: [],
       },
       telegramPostId: null,
     });
-  }, [autoCreate, draft, onChange, tx]);
+  }, [autoCreate, draft, onChange]);
 
   return (
     <div className="space-y-3 rounded-none border-0 bg-transparent p-0 sm:rounded-lg sm:border sm:border-neutral-800 sm:bg-neutral-950/40 sm:p-3">

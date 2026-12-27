@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { flushSync } from "react-dom";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
+import { useUiText } from "@/i18n/ui-text";
 import { useI18n } from "@/providers/i18n-provider";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { localDateKey, localTimeKey, resolvePaidAt } from "./pay-leads-model";
@@ -43,6 +44,7 @@ function normalize(value: unknown): Form {
 /** «Оплатили заявки» of the new design: one client, their leads deals, one payment. */
 export function usePayClientLeads(onClose: () => void) {
   const { t } = useI18n();
+  const tx = useUiText();
   const { active, sales, failed, loading, refresh } = usePayableLeads();
   const { record, pending } = useRecordPayLeads();
   const [form, setForm] = useState<Form>(empty);
@@ -64,7 +66,7 @@ export function usePayClientLeads(onClose: () => void) {
     previewFor: value => ({ title: t("adSale.unfinished"), subtitle: value.clientName || undefined }),
   });
 
-  const clients = payingClients(sales), client = clients.find(item => item.key === form.clientKey);
+  const clients = payingClients(sales, tx), client = clients.find(item => item.key === form.clientKey);
   // Deals in different currencies are never on the screen together, so they cannot be paid together.
   const all = sales.filter(sale => clientKeyOf(sale) === form.clientKey)
     .sort((a, b) => Number(paidBefore(a)) - Number(paidBefore(b)));

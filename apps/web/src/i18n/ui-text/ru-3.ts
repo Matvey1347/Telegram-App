@@ -123,6 +123,7 @@ const ru: Record<string, string> = {
   "Offer Free Slot": "Предложить свободный слот",
   "Prepare Offer": "Подготовить предложение",
   "MISSED": "Не вышло",
+  "Channels: {count}": "Каналов: {count}",
 };
 
 export default ru;

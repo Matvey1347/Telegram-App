@@ -367,7 +367,7 @@ export function useAdSaleModalSession(
     mergeStored: (form, stored) => !form.checkoutKey && stored.checkoutKey ? { ...form, checkoutKey: stored.checkoutKey } : form,
     previewFor: (draft) => ({
       title: draft.advertiserContact || tx("Unfinished Ad Sale draft"),
-      subtitle: draft.externalSale ? draft.externalChannelOwner || tx("External channels") : `${draft.selectedChannelIds.length || draft.placements.length} channels`,
+      subtitle: draft.externalSale ? draft.externalChannelOwner || tx("External channels") : tx("Channels: {count}", { count: draft.selectedChannelIds.length || draft.placements.length }),
       avatars: channels
         .filter((channel) =>
           (draft.selectedChannelIds.length

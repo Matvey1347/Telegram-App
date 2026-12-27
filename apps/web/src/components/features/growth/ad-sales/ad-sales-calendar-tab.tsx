@@ -19,6 +19,7 @@ import { formatDisplayMoney } from "@/lib/features/finance/money";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
+import { DIRECT_SALE_NAME } from "./ad-sale-client-name";
 
 const adSalesPanelClass =
   "rounded-[22px] border border-neutral-800 bg-[#171717]";
@@ -397,13 +398,13 @@ export function CalendarTab(props: {
                             details.placement?.financeSkipped,
                           );
                           const dealRevenue = isFree
-                            ? details.placement?.dealKind === "LEADS" ? i18n?.t("adSale.leads") ?? "Leads" : "Free"
+                            ? details.placement?.dealKind === "LEADS" ? i18n?.t("adSale.leads") ?? tx("Leads") : tx("Free")
                             : saleDetails(deal.entries.map(({ slot }) => slot))
                             .filter(({ currency }) => currency).map(amountLabel).join(" · ");
                           const dealLabel =
-                            details.placement?.advertiserName ||
+                            (details.placement?.advertiserName === DIRECT_SALE_NAME ? "" : details.placement?.advertiserName) ||
                             details.placement?.title ||
-                            tx("Direct sale");
+                            tx(DIRECT_SALE_NAME);
                           return (
                             <button
                               key={deal.saleId}
