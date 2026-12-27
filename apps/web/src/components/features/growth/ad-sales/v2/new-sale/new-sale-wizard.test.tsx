@@ -2254,6 +2254,32 @@ it("does not record a suggested slot sold in the meantime, and offers the next o
 });
 
 it.each([
+  ["the same day", "2026-06-15T18:10", "Today"],
+  ["the next day", "2026-06-16T18:10", expect.stringMatching(/16/)],
+])("never shows a sold suggestion with the warning when the next slot is on %s", async (_, nextSlot, day) => {
+  schedule.occurrencesByChannels.mockResolvedValue(today("14:00", "18:10"));
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  await toReview();
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("14:00"), ad(nextSlot)] });
+  const states: string[][] = [];
+  const observer = new MutationObserver(() => {
+    if (screen.queryByRole("alert")?.textContent?.includes("The suggested time has passed or was taken")) states.push(chosen());
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+  try {
+    await next("Record the sale");
+    await question("When and for how long?");
+    expect(screen.getByRole("alert")).toHaveTextContent("The suggested time has passed or was taken");
+    await waitFor(() => expect(chosen()).toEqual([day, "18:10", "1/24"]));
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.every(state => state[1] !== "14:00")).toBe(true);
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  } finally {
+    observer.disconnect();
+  }
+});
+
+it.each([
   ["stays while it is free, also when an earlier one appears", ["12:00", "14:00"], "2026-06-15T10:00:00.000Z", "14:00"],
   ["is replaced when it was taken", ["18:10"], "2026-06-15T10:00:00.000Z", "18:10"],
   ["is replaced when it has passed", ["14:00", "18:10"], "2026-06-15T15:00:00.000Z", "18:10"],
