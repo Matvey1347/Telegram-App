@@ -249,7 +249,7 @@ if (database) {
       },
     );
 
-    it('does not mark or change a shared card when import links a folder member to it', async () => {
+    it('assigns the folder status to a separate card without changing the existing shared card', async () => {
       const userId = randomUUID(),
         telegramUserId = 'ZZ-20185-import-shared';
       userIds.push(userId);
@@ -306,8 +306,14 @@ if (database) {
       const after = await db.telegramCrmConversation.findUniqueOrThrow({
         where: { id: conversation.id },
       });
-      expect(after.contactId).toBe(contacts.merged);
-      expect(after.leadsFolderProcessed).toBeNull();
+      expect(after.contactId).toBeTruthy();
+      expect(after.contactId).not.toBe(contacts.merged);
+      expect(after.leadsFolderProcessed).toBe(true);
+      expect(
+        (await db.telegramAdvertiser.findUniqueOrThrow({
+          where: { id: after.contactId! },
+        })).manualSalesStatus,
+      ).toBe('LEADS');
       expect(
         (
           await db.telegramAdvertiser.findUniqueOrThrow({
