@@ -16,6 +16,8 @@ import { TelegramInviteLinkOptionLabel } from "@/components/features/telegram/te
 import { TelegramInviteLinkCreatorAvatar } from "@/components/features/telegram/telegram/telegram-invite-link-creator-avatar";
 import { CampaignMultiValueSelect } from "./campaign-multi-value-select";
 import { CustomSelect, DateInput } from "@/components/ui/primitives";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import type { TranslationKey } from "@/i18n/catalog";
 
 export function CampaignInviteLinksSelect({
   channelId,
@@ -42,6 +44,11 @@ export function CampaignInviteLinksSelect({
   loadingLabel?: string;
   placeholder?: string;
 }) {
+  const i18n = useOptionalI18n();
+  const tr = (key: TranslationKey, fallback: string) => {
+    const translated = i18n?.t(key);
+    return translated && translated !== key ? translated : fallback;
+  };
   const [registeredLinks, setRegisteredLinks] = useState<TelegramInviteLinkOption[]>([]);
   const [openWindows, setOpenWindows] = useState<string[]>([]);
   const selectedIdsRef = useRef(value);
@@ -83,7 +90,7 @@ export function CampaignInviteLinksSelect({
   const availableIds = value.filter((id) => !activeWindows.includes(id));
   const windowOption = (id: string) => {
     const link = optionsById.get(id);
-    const label = link ? telegramInviteLinkOptionLabel(link) : "Пригласительная ссылка";
+    const label = link ? telegramInviteLinkOptionLabel(link) : tr("ads.invite_fallback", "Пригласительная ссылка");
     return {
       value: id,
       label,
@@ -130,30 +137,30 @@ export function CampaignInviteLinksSelect({
       const rule = windows[id] ?? {};
       const observation = observations.find((item) => item.inviteLinkId === id);
       return <div key={id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
-        <CustomSelect ariaLabel={`Ссылка для ограничения: ${windowOption(id).label}`} value={id} searchable={false} options={[id, ...availableIds].map(windowOption)} onChange={(next) => {
+        <CustomSelect ariaLabel={`${tr("ads.invite_restriction_link", "Ссылка для ограничения")}: ${windowOption(id).label}`} value={id} searchable={false} options={[id, ...availableIds].map(windowOption)} onChange={(next) => {
           if (!next || next === id) return;
           onWindowChange(id, {});
           onWindowChange(next, rule);
           setOpenWindows((current) => [...new Set([...current.filter((item) => item !== id), next])]);
         }} />
-        <DateInput className="col-span-2 sm:col-span-1" aria-label={`Считать с даты: ${windowOption(id).label}`} value={rule.fromDate || ""} onChange={(event) => onWindowChange(id, { ...rule, fromDate: event.target.value })} />
+        <DateInput className="col-span-2 sm:col-span-1" aria-label={`${tr("ads.invite_count_from", "Считать с даты")}: ${windowOption(id).label}`} value={rule.fromDate || ""} onChange={(event) => onWindowChange(id, { ...rule, fromDate: event.target.value })} />
         <CustomSelect
-          ariaLabel={`Подсчёт заявок: ${windowOption(id).label}`}
+          ariaLabel={`${tr("ads.invite_request_count", "Подсчёт заявок")}: ${windowOption(id).label}`}
           value={rule.currentRequests ? "current" : "period"}
           searchable={false}
-          options={[{ value: "period", label: "Заявки с даты" }, { value: "current", label: "Текущие заявки" }]}
+          options={[{ value: "period", label: tr("ads.invite_requests_from", "Заявки с даты") }, { value: "current", label: tr("ads.invite_current_requests", "Текущие заявки") }]}
           onChange={(mode) => onWindowChange(id, { ...rule, currentRequests: mode === "current" })}
         />
-        <button type="button" aria-label={`Убрать ограничение: ${windowOption(id).label}`} title="Убрать ограничение" className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-600 text-red-400 hover:bg-red-950/50 hover:text-red-300" onClick={() => { onWindowChange(id, {}); setOpenWindows((current) => current.filter((item) => item !== id)); }}><Trash2 size={16} /></button>
+        <button type="button" aria-label={`${tr("ads.invite_remove_restriction", "Убрать ограничение")}: ${windowOption(id).label}`} title={tr("ads.invite_remove_restriction", "Убрать ограничение")} className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-600 text-red-400 hover:bg-red-950/50 hover:text-red-300" onClick={() => { onWindowChange(id, {}); setOpenWindows((current) => current.filter((item) => item !== id)); }}><Trash2 size={16} /></button>
         {observation?.pendingCount != null && (
           <p className="col-span-full text-xs text-neutral-400">
-            В очереди {observation.pendingCount.toLocaleString()}
-            {observation.peakPendingCount != null ? ` · Пик ${observation.peakPendingCount.toLocaleString()}` : ""}
+            {tr("ads.invite_queued", "В очереди")} {observation.pendingCount.toLocaleString()}
+            {observation.peakPendingCount != null ? ` · ${tr("ads.invite_peak", "Пик")} ${observation.peakPendingCount.toLocaleString()}` : ""}
           </p>
         )}
       </div>;
     })}
-    {availableIds.length > 0 && <CustomSelect ariaLabel="Ограничить ссылку по дате" value="" placeholder="Настроить подсчёт для ссылки…" searchable={false} options={availableIds.map(windowOption)} onChange={(id) => { if (id) setOpenWindows((current) => [...new Set([...current, id])]); }} />}
+    {availableIds.length > 0 && <CustomSelect ariaLabel={tr("ads.invite_restrict_by_date", "Ограничить ссылку по дате")} value="" placeholder={tr("ads.invite_configure_count", "Настроить подсчёт для ссылки…")} searchable={false} options={availableIds.map(windowOption)} onChange={(id) => { if (id) setOpenWindows((current) => [...new Set([...current, id])]); }} />}
     </div>
   );
 }

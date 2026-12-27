@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Bot, ChevronUp, PencilLine, Send } from "lucide-react";
 import { Button, FormError } from "@/components/ui/primitives";
 import { useAppearance } from "@/providers/appearance-provider";
@@ -36,7 +36,12 @@ export function PromoPostEditorSection({
 }) {
   const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
-  const tr = (key: TranslationKey, fallback: string) => (v2 ? i18n?.t(key) : undefined) ?? fallback;
+  const ensureNamespaces = i18n?.ensureNamespaces;
+  useEffect(() => { if (v2 && ensureNamespaces) void ensureNamespaces(["ad-sales/common"]); }, [v2, ensureNamespaces]);
+  const tr = (key: TranslationKey, fallback: string) => {
+    const translated = v2 ? i18n?.t(key) : undefined;
+    return translated && translated !== key ? translated : fallback;
+  };
   return (
     <section
       aria-label={tr("ads.post_title", "Promo post")}

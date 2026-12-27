@@ -86,4 +86,10 @@ it("does not accept an address that only contains a bracketed client link", () =
   expect(problem(copied(`Go ${creativeLink}.`, { creativeLink }))).toBeNull();
   expect(problem(copied(`Go **${creativeLink}**`, { creativeLink }))).toBeNull();
   expect(problem(copied(`Go ${creativeLink}.evil`, { creativeLink }))).toBe("newSale.creativeLinkOpen");
+  expect(problem(copied(`Go https://evil.example/?next=${creativeLink}`, { creativeLink }))).not.toBeNull();
+  expect(problem(copied("", { creativeLink, formattedHtml: `<a href="https://evil.example/?next=${creativeLink}">Go</a>` }))).not.toBeNull();
+  expect(problem(copied("", { creativeLink, formattedHtml: `<a href="${creativeLink}">Go</a>` }))).toBeNull();
+  for (const marker of ["__", "++", "`", "~~"]) {
+    expect(problem(copied(`Go ${marker}${creativeLink}${marker}`, { creativeLink }))).toBeNull();
+  }
 });

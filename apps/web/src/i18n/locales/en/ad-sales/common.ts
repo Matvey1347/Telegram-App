@@ -1,6 +1,17 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
+  "ads.invite_restriction_link": "Link to restrict",
+  "ads.invite_count_from": "Count from date",
+  "ads.invite_request_count": "Request count",
+  "ads.invite_requests_from": "Requests from date",
+  "ads.invite_current_requests": "Current requests",
+  "ads.invite_remove_restriction": "Remove restriction",
+  "ads.invite_queued": "Pending",
+  "ads.invite_peak": "Peak",
+  "ads.invite_restrict_by_date": "Restrict link by date",
+  "ads.invite_configure_count": "Configure link counting…",
+  "ads.invite_fallback": "Invite link",
   "adTracking.title": "Campaign tracking",
   "adTracking.back": "Back to deal",
   "adTracking.views": "Views",

@@ -1,6 +1,17 @@
 import type en from "@/i18n/locales/en/ad-sales/common";
 
 const messages = {
+  "ads.invite_restriction_link": "Ссылка для ограничения",
+  "ads.invite_count_from": "Считать с даты",
+  "ads.invite_request_count": "Подсчёт заявок",
+  "ads.invite_requests_from": "Заявки с даты",
+  "ads.invite_current_requests": "Текущие заявки",
+  "ads.invite_remove_restriction": "Убрать ограничение",
+  "ads.invite_queued": "В очереди",
+  "ads.invite_peak": "Пик",
+  "ads.invite_restrict_by_date": "Ограничить ссылку по дате",
+  "ads.invite_configure_count": "Настроить подсчёт для ссылки…",
+  "ads.invite_fallback": "Пригласительная ссылка",
   "adTracking.title": "Отслеживание кампании",
   "adTracking.back": "Назад к сделке",
   "adTracking.views": "Просмотры",

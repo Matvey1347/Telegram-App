@@ -74,10 +74,15 @@ function containsWholeAddress(value: string | undefined, url: string) {
   if (!value || !url) return false;
   for (let from = 0, index = value.indexOf(url); index !== -1; index = value.indexOf(url, from)) {
     from = index + 1;
-    const before = value[index - 1];
-    const after = value.slice(index + url.length);
-    if ((!before || /[\s([{="'<>*~|]/u.test(before)) &&
-      /^(?:$|[\s<>"'`]|[.,!?;:)\]}*~|]+(?=$|[\s<>"'`]))/u.test(after)) return true;
+    let start = index;
+    let end = index + url.length;
+    const marker = ["**", "__", "++", "~~", "`"].find(item =>
+      value.slice(start - item.length, start) === item && value.startsWith(item, end));
+    if (marker) { start -= marker.length; end += marker.length; }
+    const before = value[start - 1];
+    const after = value.slice(end);
+    if ((!before || /[\s([{"'<>]/u.test(before)) &&
+      /^(?:$|[\s<>"'`]|[.,!?;:)\]}]+(?=$|[\s<>"'`]))/u.test(after)) return true;
   }
   return false;
 }
