@@ -125,6 +125,24 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
     expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
   });
 
+  it('does not repeat an ambiguous conversion with another premium account', async () => {
+    const { service, mtprotoClient } = setup();
+    mtprotoClient.editPostText.mockRejectedValue(new Error('connection lost'));
+    await expect(
+      service.restoreCustomEmojiAfterBotDelivery({
+        ...params,
+        replacementPhotoUrl: 'https://example.test/photo.jpg',
+        sources: ['one', 'two'].map((sourceId) => ({
+          sourceId,
+          sourceType: TelegramSourceType.MTPROTO,
+          isPremium: true,
+          permissions: { canEditMessages: true },
+        })),
+      }),
+    ).rejects.toThrow('connection lost');
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+  });
+
   it('repairs custom emoji on the bot-owned message through a premium editor', async () => {
     const { service, mtprotoClient, access } = setup();
 

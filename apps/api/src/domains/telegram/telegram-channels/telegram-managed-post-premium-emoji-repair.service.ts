@@ -340,9 +340,9 @@ export class TelegramManagedPostPremiumEmojiRepairService {
         }
       } catch (error) {
         lastError = error;
-        // An accepted conversion may have raced a later edit. Never send the
-        // publication snapshot again through another account.
-        if (params.replacementPhotoUrl && acceptedEdits > 0) break;
+        // A sent conversion may have raced a later edit even if its answer was
+        // lost. Never send the publication snapshot through another account.
+        if (params.replacementPhotoUrl && editSent) break;
       }
     }
     Logger.warn(
