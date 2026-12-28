@@ -23,7 +23,7 @@ export const CurrencyAmountInput = forwardRef<HTMLInputElement, CurrencyAmountIn
       {onCurrencyChange ? (
         <div className="nx-amount-currency absolute inset-y-0 right-0 flex w-26 items-center [&_bdi]:hidden [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-2">
           <CurrencySelect compact value={currency ?? ""} onChange={onCurrencyChange} currencies={currencies}
-            ariaLabel={chooseLabel} disabled={props.disabled} />
+            ariaLabel={[chooseLabel, currencyLabel(currency)].filter(Boolean).join(": ")} disabled={props.disabled} />
         </div>
       ) : currency ? (
         <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-slate-400">

@@ -24,7 +24,7 @@ it("puts the label of every form field in the line of its border, only in the ne
   if (!chrome) throw new Error("Chrome is required for the field layout test; set QA_CHROMIUM_EXECUTABLE");
   const { chromium } = createRequire(resolve(process.cwd(), "../../package.json"))("playwright-core");
   const css = readFileSync(resolve(process.cwd(), "src/app/(internal)/nexeloq-v2/components.css"), "utf8");
-  const html = Object.entries({ ...fields, chips: <div><button type="button">One</button></div> }).map(([id, control]) =>
+  const html = Object.entries({ ...fields, chips: <div><button type="button">One</button></div>, chipsAndField: <div><p><button type="button">One</button></p><Input /></div> }).map(([id, control]) =>
     `<section id="${id}">${renderToStaticMarkup(<FormField label="Name" required error="Wrong">{control}</FormField>)}</section>`).join("");
   const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ["--no-sandbox"] });
   try {
@@ -41,6 +41,13 @@ it("puts the label of every form field in the line of its border, only in the ne
     for (const id of Object.keys(fields)) expect(Math.abs(framed[id]), id).toBeLessThanOrEqual(1);
     // A group of buttons has no border of its own: its label stays above it.
     expect(framed.chips).toBeGreaterThan(4);
+    expect(framed.chipsAndField).toBeGreaterThan(4);
+    // The hint in a label is clickable, the text of the label lets the click through to the field.
+    await page.setContent(`<html data-design="v2"><style>${css}</style><body>${renderToStaticMarkup(<FormField label={<>Name <button type="button">?</button></>}><Input /></FormField>)}</body></html>`);
+    expect(await page.evaluate(() => {
+      const box = document.querySelector(".nx-form-label button")!.getBoundingClientRect();
+      return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.textContent;
+    })).toBe("?");
     for (const [id, gap] of Object.entries(await measure(""))) expect(gap, id).toBeGreaterThan(4);
   } finally {
     await browser.close();

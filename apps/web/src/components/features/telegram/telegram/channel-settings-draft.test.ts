@@ -11,9 +11,17 @@ describe("channel settings currency", () => {
     const empty = { adBaseCurrency: "USD", kpiCurrency: "USD", adBaseCpm: null } as never;
     expect(createChannelSettingsDraft(empty, "UAH").adBaseCurrency).toBe("UAH");
     expect(createChannelSettingsDraft(empty).adBaseCurrency).toBe("USD");
+    expect(createChannelSettingsDraft({ ...(empty as object), adBaseCurrency: "EUR" } as never, "UAH").adBaseCurrency).toBe("EUR");
     const priced = { adBaseCurrency: "USD", kpiCurrency: "USD", stopCpaFrom: 2 } as never;
     expect(createChannelSettingsDraft(priced, "UAH").adBaseCurrency).toBe("USD");
   });
+});
+
+it("saves the suggested currency only with a figure or after a choice", () => {
+  const draft = createChannelSettingsDraft({ adBaseCurrency: "USD" } as never, "UAH");
+  expect(buildChannelSettingsPayload({ ...draft, description: "New" })).not.toHaveProperty("adBaseCurrency");
+  expect(buildChannelSettingsPayload({ ...draft, targetCpa: "5" })).toMatchObject({ adBaseCurrency: "UAH", kpiCurrency: "UAH" });
+  expect(buildChannelSettingsPayload({ ...draft, adBaseCurrencyChosen: true })).toMatchObject({ adBaseCurrency: "UAH" });
 });
 
 describe("channel settings description", () => {

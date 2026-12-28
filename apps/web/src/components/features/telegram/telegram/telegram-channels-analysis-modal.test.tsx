@@ -33,7 +33,7 @@ function open(price?: number) {
 describe("AdAnalysisModal price", () => {
   it("starts a new price in the display currency, in one field", async () => {
     const { onSubmit, save, type } = open();
-    expect(screen.getByRole("button", { name: "Currency" })).toHaveTextContent("грн");
+    expect(screen.getByRole("button", { name: "Currency: грн" })).toHaveTextContent("грн");
     expect(screen.queryByText("Currency")).toBeNull();
     type("1500");
     save();

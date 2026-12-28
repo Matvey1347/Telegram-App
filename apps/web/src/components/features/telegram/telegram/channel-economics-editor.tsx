@@ -133,7 +133,7 @@ export function ChannelEconomicsEditor({
       : setLocalInternalCpm(value);
   const setCurrency = (value: string) =>
     onDraftChange
-      ? onDraftChange({ adBaseCurrency: value })
+      ? onDraftChange({ adBaseCurrency: value, adBaseCurrencyChosen: true })
       : setLocalCurrency(value);
   const setTargetCpa = (value: string) =>
     onDraftChange

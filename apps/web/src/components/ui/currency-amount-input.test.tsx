@@ -7,7 +7,7 @@ it("chooses the currency inside the money field", async () => {
   const onCurrencyChange = vi.fn();
   render(<CurrencyAmountInput aria-label="Price" currency="UAH" currencies={["UAH", "USD"]} currencyLabel="Currency" onCurrencyChange={onCurrencyChange} />);
 
-  const currency = screen.getByRole("button", { name: "Currency" });
+  const currency = screen.getByRole("button", { name: "Currency: грн" });
   expect(currency).toHaveTextContent("грн");
   expect(screen.getByLabelText("Price").parentElement).toContainElement(currency);
   await userEvent.click(currency);

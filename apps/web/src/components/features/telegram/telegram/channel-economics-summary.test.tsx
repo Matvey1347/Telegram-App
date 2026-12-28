@@ -532,7 +532,7 @@ describe("ChannelEconomicsSummary", () => {
     );
 
     expect(screen.queryByText("Currency")).toBeNull();
-    const currency = screen.getByRole("button", { name: "Currency" });
+    const currency = screen.getByRole("button", { name: "Currency: USD" });
     expect(screen.getByText("External CPM").parentElement).toContainElement(currency);
     await userEvent.click(currency);
     await userEvent.click(screen.getByRole("button", { name: /грн/ }));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import {
@@ -68,13 +68,16 @@ export function AdAnalysisModal({
     formState: { errors },
   } = useForm<AdAnalysisFormValues>();
   const displayCurrency = useFinanceValuationCurrency();
+  // An open form keeps what was typed when the display currency changes in another tab.
+  const startCurrency = useEffectEvent(() =>
+    (analysis?.price == null ? displayCurrency : undefined) || analysis?.currency || "");
   useEffect(() => {
     if (!open) return;
     const existingStatus =
       analysis?.status === "REJECTED" ? "REJECTED" : "APPROVED";
     reset({
       price: analysis?.price == null ? undefined : Number(analysis.price),
-      currency: (analysis?.price == null ? displayCurrency : undefined) || analysis?.currency || "",
+      currency: startCurrency(),
       analyzedAt: analysis?.analyzedAt
         ? formatLocalDate(analysis.analyzedAt)
         : formatLocalDate(new Date()),
@@ -82,7 +85,7 @@ export function AdAnalysisModal({
       notes: analysis?.notes || "",
       assignedMemberId: analysis?.assignedMemberId,
     });
-  }, [analysis, displayCurrency, open, reset]);
+  }, [analysis, open, reset]);
   const currencyOptions = Array.from(
     new Set([displayCurrency, analysis?.currency, ...currencies].filter(Boolean) as string[]),
   ).sort();

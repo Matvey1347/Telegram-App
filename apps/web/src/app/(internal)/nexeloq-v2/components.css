@@ -84,10 +84,12 @@ html[data-design="v2"] .nx-box-control :is(input, button) { width: 100%; min-hei
 html[data-design="v2"] .nx-box-control .relative > input:has(+ span) { padding-right: 48px; }
 /* The shared form field: the same look, with the label over the border of its only control. The label hides the line with the
    colour of the surface, because the control keeps its own border. A group of controls keeps the label above it. */
-html[data-design="v2"] .nx-form-field:has(> .nx-form-label + :is([data-field], textarea), > .nx-form-label + * > [data-field], > .nx-form-label + * > :first-child > [data-field]) { position: relative; padding-top: 8px; }
-html[data-design="v2"] .nx-form-field:has(> .nx-form-label + :is([data-field], textarea), > .nx-form-label + * > [data-field], > .nx-form-label + * > :first-child > [data-field]) > .nx-form-label { position: absolute; z-index: 1; top: 0; left: 10px; max-width: calc(100% - 20px); margin: 0; padding: 0 4px; height: 16px; font-size: 12.5px; font-weight: 450; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; color: var(--text-muted); background: linear-gradient(var(--surface), var(--surface)) center / 100% 4px no-repeat; }
-html[data-design="v2"] .nx-form-label + :is([data-field], textarea), html[data-design="v2"] .nx-form-label + * > [data-field], html[data-design="v2"] .nx-form-label + * > :first-child > [data-field] { padding-left: 14px; border-radius: 12px; font-size: 16px; }
+html[data-design="v2"] .nx-form-field:has(> .nx-form-label + :is([data-field], textarea), > .nx-form-label + * > [data-field]:first-child, > .nx-form-label + * > :first-child > [data-field]:first-child) { position: relative; padding-top: 8px; }
+html[data-design="v2"] .nx-form-field:has(> .nx-form-label + :is([data-field], textarea), > .nx-form-label + * > [data-field]:first-child, > .nx-form-label + * > :first-child > [data-field]:first-child) > .nx-form-label { position: absolute; z-index: 1; top: 0; left: 10px; max-width: calc(100% - 20px); margin: 0; padding: 0 4px; height: 16px; font-size: 12.5px; font-weight: 450; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; color: var(--text-muted); background: linear-gradient(var(--surface), var(--surface)) center / 100% 4px no-repeat; }
+html[data-design="v2"] .nx-form-label + :is([data-field], textarea), html[data-design="v2"] .nx-form-label + * > [data-field]:first-child, html[data-design="v2"] .nx-form-label + * > :first-child > [data-field]:first-child { padding-left: 14px; border-radius: 12px; font-size: 16px; }
 html[data-design="v2"] .nx-form-label + textarea { padding-top: 12px; }
+/* A hint button or a label inside the label still answers the pointer. */
+html[data-design="v2"] .nx-form-label :is(a, button, label) { pointer-events: auto; }
 html[data-design="v2"] .nx-form-field:focus-within > .nx-form-label { color: var(--color-blue-300); }
 /* The whole box opens its select or calendar, not only the line of the value. */
 html[data-design="v2"] .nx-box-control button::after { content: ""; position: absolute; inset: 0; }
