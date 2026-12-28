@@ -370,6 +370,94 @@ describe('TelegramMtprotoClient import resolution', () => {
     })).resolves.toMatchObject({ usage: 11, requested: 83, usageObserved: true, requestedObserved: true });
   });
 
+  it('does not request importers after the exact-link read times out', async () => {
+    const entity = new Api.Channel({
+      id: returnBigInt('123456'), title: 'Channel', accessHash: returnBigInt('7'), broadcast: true,
+    } as any);
+    fakeClient.getEntity.mockResolvedValue(entity);
+    fakeClient.invoke.mockImplementation((request: unknown) => {
+      if (request instanceof Api.messages.GetExportedChatInvite)
+        throw new Error('Telegram invite-link lookup timed out');
+      if (request instanceof Api.messages.GetChatInviteImporters) return { count: 10 };
+      throw new Error('Unexpected invoke');
+    });
+    await expect(client.getChannelInviteLink({
+      apiId: '1', apiHash: 'hash', session: 'session',
+      channel: { telegramChatId: '123456', telegramAccessHash: '7' },
+      inviteLink: 'https://t.me/+legacy',
+      knownInvite: {
+        url: 'https://t.me/+legacy', title: 'Legacy', telegramCreatorUserId: '42',
+        creatorFirstName: null, creatorLastName: null, creatorUsername: null, creatorPhotoUrl: null,
+        createdAt: null, startDate: null, expireDate: null, usageLimit: null,
+        requestNeeded: true, permanent: false, revoked: false,
+      },
+    })).rejects.toThrow();
+    const calls = fakeClient.invoke.mock.calls;
+    const timeoutAt = calls.findIndex(([request]) => request instanceof Api.messages.GetExportedChatInvite);
+    expect(timeoutAt).toBeGreaterThanOrEqual(0);
+    expect(calls.slice(timeoutAt + 1).filter(([request]) => request instanceof Api.messages.GetChatInviteImporters)).toHaveLength(0);
+  });
+
+  it('does not read the next counter after an importer timeout', async () => {
+    const peer = new Api.InputPeerChannel({ channelId: returnBigInt('123456'), accessHash: returnBigInt('7') });
+    const creator = new Api.User({ id: returnBigInt('42'), firstName: 'Owner' });
+    jest.spyOn(client as never, 'resolveStoredChannel' as never)
+      .mockResolvedValue({ peer, entity: {}, channel: {} } as never);
+    fakeClient.invoke.mockImplementation((request: unknown) => {
+      if (request instanceof Api.messages.GetExportedChatInvite)
+        return { invite: { link: 'https://t.me/+legacy', adminId: returnBigInt('42'), requestNeeded: true }, users: [creator] };
+      if (request instanceof Api.messages.GetChatInviteImporters)
+        throw new Error('Telegram invite-link counter lookup timed out');
+      return { users: [creator] };
+    });
+    await expect(client.getChannelInviteLink({
+      apiId: '1', apiHash: 'hash', session: 'session',
+      channel: { telegramChatId: '123456', telegramAccessHash: '7' },
+      inviteLink: 'https://t.me/+legacy', preferLivePending: true,
+    })).rejects.toThrow('timed out');
+    expect(fakeClient.invoke.mock.calls.filter(([request]) => request instanceof Api.messages.GetChatInviteImporters)).toHaveLength(1);
+  });
+
+  it('does not read counters after the creator lookup times out', async () => {
+    const peer = new Api.InputPeerChannel({ channelId: returnBigInt('123456'), accessHash: returnBigInt('7') });
+    const creator = new Api.User({ id: returnBigInt('42'), accessHash: returnBigInt('43'), firstName: 'Owner' });
+    jest.spyOn(client as never, 'resolveStoredChannel' as never)
+      .mockResolvedValue({ peer, entity: {}, channel: {} } as never);
+    fakeClient.invoke.mockImplementation((request: unknown) => {
+      if (request instanceof Api.messages.GetExportedChatInvite)
+        return { invite: { link: 'https://t.me/+legacy', adminId: returnBigInt('42'), requestNeeded: true }, users: [creator] };
+      if (request instanceof Api.users.GetFullUser) throw new Error('Telegram invite creator profile lookup timed out');
+      if (request instanceof Api.messages.GetChatInviteImporters) return { count: 10 };
+      throw new Error('Unexpected invoke');
+    });
+    await expect(client.getChannelInviteLink({
+      apiId: '1', apiHash: 'hash', session: 'session',
+      channel: { telegramChatId: '123456', telegramAccessHash: '7' },
+      inviteLink: 'https://t.me/+legacy', preferLivePending: true,
+    })).rejects.toThrow('timed out');
+    expect(fakeClient.invoke.mock.calls.filter(([request]) => request instanceof Api.messages.GetChatInviteImporters)).toHaveLength(0);
+  });
+
+  it('does not try another admin identity after resolution times out', async () => {
+    const peer = new Api.InputPeerChannel({ channelId: returnBigInt('123456'), accessHash: returnBigInt('7') });
+    const creator = new Api.User({ id: returnBigInt('42'), username: 'owner', firstName: 'Owner' });
+    jest.spyOn(client as never, 'resolveStoredChannel' as never)
+      .mockResolvedValue({ peer, entity: {}, channel: {} } as never);
+    fakeClient.getInputEntity.mockRejectedValue(new Error('Telegram admin entity resolution timed out'));
+    fakeClient.invoke.mockImplementation((request: unknown) => {
+      if (request instanceof Api.messages.GetExportedChatInvite)
+        return { invite: { link: 'https://t.me/+legacy', adminId: returnBigInt('42'), requestNeeded: true }, users: [creator] };
+      if (request instanceof Api.messages.GetChatInviteImporters) return { count: 10 };
+      throw new Error('Unexpected invoke');
+    });
+    await expect(client.getChannelInviteLink({
+      apiId: '1', apiHash: 'hash', session: 'session',
+      channel: { telegramChatId: '123456', telegramAccessHash: '7' }, inviteLink: 'https://t.me/+legacy',
+    })).rejects.toThrow('timed out');
+    expect(fakeClient.getInputEntity).toHaveBeenCalledTimes(1);
+    expect(fakeClient.invoke.mock.calls.filter(([request]) => request instanceof Api.messages.GetChatInviteImporters)).toHaveLength(0);
+  });
+
   it('dates the known zero pending count when an exported direct link is hidden', async () => {
     const entity = new Api.Channel({ id: returnBigInt('123456'), title: 'Channel', accessHash: returnBigInt('7'), broadcast: true } as any);
     fakeClient.getEntity.mockResolvedValue(entity);
@@ -841,6 +929,22 @@ describe('TelegramMtprotoClient import resolution', () => {
     expect(result.channel?.username).toBeNull();
     expect(result.channel?.telegramChatId).toBe('9901');
     expect(result.channel?.resolvedBy).toBe('stored-peer');
+  });
+
+  it('reports an invite timeout while preserving posts in a combined history read', async () => {
+    const entity = new Api.Channel({ id: returnBigInt('123456'), title: 'Channel', photo: new Api.ChatPhotoEmpty(), date: 0 });
+    jest.spyOn(client as never, 'resolveStoredChannel' as never)
+      .mockResolvedValue({ entity, channel: { isCreator: true } } as never);
+    jest.spyOn(client as never, 'getAllChannelInviteLinksInternal' as never)
+      .mockRejectedValue(new Error('Telegram invite-link page timed out') as never);
+    fakeClient.getMessages.mockResolvedValue([{ date: 1700000000, views: 7 }]);
+    const result = await client.getChannelHistorical({
+      apiId: '1', apiHash: 'hash', session: 'combined-timeout',
+      channel: { telegramChatId: '123456' }, syncPosts: true, syncInviteLinks: true,
+    });
+    expect(result.inviteLinksUnavailable).toBe(true);
+    expect(result.inviteLinkWarnings).toContain('INVITE_READ_TIMEOUT');
+    expect(result.dailyStats).toEqual([expect.objectContaining({ viewsCount: 7 })]);
   });
 
   it('does not submit an invite request when a private invite is unresolved', async () => {

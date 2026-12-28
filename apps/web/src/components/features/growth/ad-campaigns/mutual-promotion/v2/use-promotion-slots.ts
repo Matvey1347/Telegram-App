@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import type { TelegramPublicationSlotOccurrencesByChannel } from "@telegram-system/shared";
 import { commonAdSlotOptions } from "../../../common-ad-slot-options";
+import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draft-state";
 
 const DAY = 86_400_000;
 type Slot = { channelId: string; date: string; time: string };
@@ -35,6 +36,18 @@ export function useNearestVpSlot(channelIds: readonly string[], timezone: string
     staleTime: 60_000,
   });
   return { slot: enabled && query.data ? nearestVpSlot(query.data, timezone, new Date(today + DAYS_AHEAD * DAY).toISOString().slice(0, 10)) : undefined, loading: query.isLoading };
+}
+
+/** The classic window: a new mutual promotion stands on the nearest free slot kept for it until a person chooses the day or time. */
+export function useSuggestedVpSlot(state: ReturnType<typeof useCrossPromotionDraftState>, enabled: boolean) {
+  const { date, time, setDate, setPartnerDate, setTime } = state;
+  const { slot } = useNearestVpSlot(state.publisherIds, state.timezone, enabled && state.timeOpen && state.dayOpen);
+  useEffect(() => {
+    if (!slot || (slot.date === date && slot.time === time)) return;
+    setDate(slot.date);
+    setPartnerDate(slot.date);
+    setTime(slot.time);
+  });
 }
 
 /** Advertising slots of the chosen channels, shown in the workspace time zone the promotion is saved in. */

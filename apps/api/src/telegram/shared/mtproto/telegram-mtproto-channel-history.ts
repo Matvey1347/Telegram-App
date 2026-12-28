@@ -4,6 +4,7 @@ import {
   readTelegramHistoryFromCutoff,
   type TelegramHistoryCutoff,
 } from './telegram-history-cutoff';
+import { inviteReadStop, inviteReadStopWarning } from './telegram-invite-read-stop';
 import {
   waitTelegramOperationWithTimeout,
   withTelegramReadDeadline,
@@ -167,8 +168,10 @@ export class TelegramMtprotoChannelHistory {
                 .catch((error: unknown) => {
                   // Standalone invite stages must fail. A combined read can still save posts.
                   if (params.syncPosts === false) throw error;
-                  inviteFailure =
-                    this.context
+                  const stopped = inviteReadStop(error);
+                  inviteFailure = stopped
+                    ? inviteReadStopWarning(stopped)
+                    : this.context
                       .getTelegramErrorCode(error)
                       .match(/^[A-Z][A-Z0-9_]{1,79}$/u)?.[0] ?? 'UNAVAILABLE';
                   return null;

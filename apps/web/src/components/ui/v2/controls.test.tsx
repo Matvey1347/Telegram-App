@@ -143,7 +143,7 @@ it("gives text, date, time and select fields one height in v2, ours and the shar
   expect(shared).toMatch(/:is\(\.nx-field, \[data-field\]\):not\(textarea, \.nx-box \*\) \{ box-sizing: border-box; min-height: 46px; \}/);
   // A boxed field of a step window is as high: its control has the height, the box adds nothing.
   expect(shared).toContain(".nx-box { position: relative; padding: 0 14px; }");
-  expect(shared).toMatch(/\.nx-box-control \{[^}]*min-height: 46px; \}/);
+  expect(shared).toMatch(/\.nx-box-control \{[^}]*min-height: var\(--nx-field-control-height, 46px\); \}/);
   // 24 px of text, 10 px above and below and the border: the same 46 px for a select button and an input.
   expect(shared).toMatch(/\.nx-field \{ width: 100%; padding: 10px 12px; font-size: 16px; line-height: 24px;/);
 });
