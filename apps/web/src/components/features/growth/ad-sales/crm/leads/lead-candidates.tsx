@@ -6,6 +6,8 @@ import { useAppPathname } from "@/hooks/use-app-pathname";
 import { Brain, Search, Sparkles, Tag } from "lucide-react";
 import type { LeadPreparationQueueInput } from "@telegram-system/shared";
 import { Button, Card, FormField, Input, Select } from "@/components/ui/primitives";
+import { SortControl, type SortDirection } from "@/components/ui/v2/sort-control";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { Pagination } from "@/components/ui/pagination";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { leadPreparationApi } from "@/lib/features/growth/lead-preparation-api";
@@ -20,6 +22,7 @@ import { useUiText } from "@/i18n/ui-text";
 
 export function LeadCandidates({ workspace, canReview, compact = false, externalSearch }: { workspace: string; canReview: boolean; compact?: boolean; externalSearch?: string }) {
   const tx = useUiText();
+  const v2 = useIsV2();
   const t = useQualificationText();
   const ru = useOptionalI18n()?.locale !== "en";
   const router = useRouter();
@@ -54,6 +57,10 @@ export function LeadCandidates({ workspace, canReview, compact = false, external
     queryFn: ({ signal }) => leadDiscoveryApi.candidate(selectedCandidate!, signal),
     enabled: !!selectedCandidate, ...leadQueryPolicy, staleTime: 0,
   });
+  const setOrder = (sortDirection: SortDirection) => {
+    setPageIndex(0);
+    setFilter({ ...filter, cursor: undefined, sortDirection });
+  };
   const selectCandidate = (id: string | null) => {
     setDetails(id);
     if (!compact) {
@@ -75,7 +82,9 @@ export function LeadCandidates({ workspace, canReview, compact = false, external
     }}>
       <div className="min-w-64 flex-1"><FormField label={t(tx("Search candidates"))}><Input name="search" maxLength={100} aria-label={t(tx("Search candidates"))} placeholder={ru ? "Название проекта или контакт" : tx("Project or contact")} /></FormField></div>
       <div className="min-w-52 flex-1"><FormField label={ru ? "Канал" : tx("Channel")}><LeadSourceFilter workspace={workspace} value={filter.sourceId ?? ""} onChange={(sourceId) => { setPageIndex(0); setFilter({ ...filter, cursor: undefined, sourceId: sourceId || undefined }); }} /></FormField></div>
-      <div className="min-w-48"><FormField label={ru ? "Порядок" : tx("Order")}><Select aria-label={ru ? "Порядок публикаций" : tx("Publication order")} value={filter.sortDirection ?? "desc"} onChange={(event) => { setPageIndex(0); setFilter({ ...filter, cursor: undefined, sortDirection: event.target.value as "asc" | "desc" }); }}><option value="desc">{ru ? "Сначала новые" : tx("Newest first")}</option><option value="asc">{ru ? "Сначала старые" : tx("Oldest first")}</option></Select></FormField></div>
+      {v2 ? <SortControl field="date" direction={filter.sortDirection ?? "desc"} options={[{ value: "date", label: tx("Publication date") }]}
+        onSort={(_, sortDirection) => { if (sortDirection) setOrder(sortDirection); }} />
+        : <div className="min-w-48"><FormField label={ru ? "Порядок" : tx("Order")}><Select aria-label={ru ? "Порядок публикаций" : tx("Publication order")} value={filter.sortDirection ?? "desc"} onChange={(event) => setOrder(event.target.value as SortDirection)}><option value="desc">{ru ? "Сначала новые" : tx("Newest first")}</option><option value="asc">{ru ? "Сначала старые" : tx("Oldest first")}</option></Select></FormField></div>}
       <Button type="submit"><Search size={16} aria-hidden="true" />{ru ? "Найти" : tx("Search")}</Button>
     </form> : null}
     <div className={compact ? "grid min-w-0 gap-4" : "grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(20rem,1fr)_minmax(0,1.5fr)]"}>

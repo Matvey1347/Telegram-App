@@ -3,6 +3,7 @@ import workspaceRoles from "./workspace-roles";
 import type { TranslationCatalog } from "@/i18n/types";
 import moneyForms from "./money-forms";
 import crmClients from "./crm-clients";
+import listSorting from "./list-sorting";
 import messageTemplates from "./message-templates";
 import publicationSchedules from "./publication-schedules";
 import actions from "./common-actions";
@@ -220,6 +221,7 @@ const common = {
   "aiSection.agents": "Agents",
   ...moneyForms,
   ...crmClients,
+  ...listSorting,
   ...messageTemplates,
   ...publicationSchedules,
   "crmSales.status.needsReply": "Needs reply",

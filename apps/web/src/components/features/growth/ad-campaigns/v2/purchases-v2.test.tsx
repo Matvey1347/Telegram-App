@@ -161,12 +161,11 @@ describe("v2 purchases", () => {
     expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
   });
 
-  it("puts table, filters, hypotheses and promo under ⋯ and keeps an active filter visible", async () => {
-    const onFilters = vi.fn();
+  it("puts hypotheses and promo under ⋯ and keeps an active filter visible", async () => {
     const clear = vi.fn();
     const onCreate = vi.fn();
     renderWithProviders(<PurchasesHeader title="Ad campaigns" createLabel="Create campaign" onCreate={onCreate}
-      onFilters={onFilters} activeFilter={{ label: "autumn", clear }} />);
+      activeFilter={{ label: "autumn", clear }} />);
     await userEvent.click(screen.getByRole("button", { name: "Create campaign" }));
     expect(onCreate).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "autumn" }));
@@ -175,7 +174,6 @@ describe("v2 purchases", () => {
     expect(screen.getByRole("menuitem", { name: "Hypotheses" })).toHaveAttribute("href", "/ad-campaigns?section=hypotheses");
     expect(screen.getByRole("menuitem", { name: "Promo" })).toHaveAttribute("href", "/ad-campaigns?section=promo");
     expect(screen.queryByRole("menuitem", { name: /table view|row view/i })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("menuitem", { name: "Filters" }));
-    expect(onFilters).toHaveBeenCalled();
+    expect(screen.queryByRole("menuitem", { name: "Filters" })).toBeNull();
   });
 });

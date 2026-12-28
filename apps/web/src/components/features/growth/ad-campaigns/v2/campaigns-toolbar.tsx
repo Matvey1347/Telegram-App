@@ -1,0 +1,35 @@
+"use client";
+
+import { SlidersHorizontal, X } from "lucide-react";
+import { Button } from "@/components/ui/v2/primitives";
+import { SortControl, SquareButton, useSortText } from "@/components/ui/v2/sort-control";
+import { useI18n } from "@/providers/i18n-provider";
+import { type AdCampaignSort, joinSort, splitSort, useCampaignSortOptions } from "../ad-campaign-sort-menu";
+
+const USUAL: AdCampaignSort = "date_desc";
+
+/** Sorting and filters of the campaigns list in one row above it. */
+export function CampaignsToolbar({ sort, onSort, filtersOpen, onFilters }: {
+  sort: AdCampaignSort;
+  onSort: (sort: AdCampaignSort) => void;
+  filtersOpen: boolean;
+  onFilters: () => void;
+}) {
+  const { t } = useI18n();
+  const { sortedBy } = useSortText();
+  const options = useCampaignSortOptions();
+  const { field, direction } = splitSort(sort);
+  const label = options.find((option) => option.value === field)?.label ?? field;
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+      {sort !== USUAL && (
+        <Button variant="secondary" className="mr-auto" onClick={() => onSort(USUAL)}>{sortedBy(label, direction)}<X size={16} /></Button>
+      )}
+      <SortControl field={field} direction={direction} options={options}
+        onSort={(nextField, nextDirection = direction) => onSort(joinSort(nextField, nextDirection))} />
+      <SquareButton label={t("common.filters")} aria-expanded={filtersOpen} onClick={onFilters}>
+        <SlidersHorizontal size={18} aria-hidden />
+      </SquareButton>
+    </div>
+  );
+}
