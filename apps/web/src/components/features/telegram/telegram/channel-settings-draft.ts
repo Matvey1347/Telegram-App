@@ -25,8 +25,16 @@ export type ChannelSettingsDraft = {
   postSyncLimit: number;
 };
 
+/** The database gives a channel a currency nobody chose: it counts once a figure is saved in it. */
+export function channelMoneyCurrency(channel: TelegramChannel, displayCurrency?: string) {
+  const saved = channel.adBaseCurrency || channel.kpiCurrency;
+  const hasFigure = [channel.adBaseCpm, channel.internalCpm, channel.targetCpa, channel.stopCpaFrom].some((value) => value != null);
+  return (hasFigure ? saved || displayCurrency : displayCurrency || saved) || "USD";
+}
+
 export function createChannelSettingsDraft(
   channel: TelegramChannel,
+  displayCurrency?: string,
 ): ChannelSettingsDraft {
   return {
     presentationIconId: channel.presentationIconId || "",
@@ -42,7 +50,7 @@ export function createChannelSettingsDraft(
     mutualPromotionInviteLinkIds: channel.mutualPromotionInviteLinkIds ?? [],
     adBaseCpm: channel.adBaseCpm == null ? "" : String(channel.adBaseCpm),
     internalCpm: channel.internalCpm == null ? "" : String(channel.internalCpm),
-    adBaseCurrency: channel.adBaseCurrency || channel.kpiCurrency || "USD",
+    adBaseCurrency: channelMoneyCurrency(channel, displayCurrency),
     targetCpa: channel.targetCpa == null ? "" : String(channel.targetCpa),
     stopCpaFrom: channel.stopCpaFrom == null ? "" : String(channel.stopCpaFrom),
     autoSyncEnabled: channel.autoSyncEnabled ?? true,

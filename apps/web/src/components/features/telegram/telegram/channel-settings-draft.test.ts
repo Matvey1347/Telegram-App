@@ -5,6 +5,17 @@ import {
   createChannelSettingsDraft,
 } from "./channel-settings-draft";
 
+describe("channel settings currency", () => {
+  it("starts in the display currency until the channel has a saved figure", () => {
+    // The database gives every new channel USD: nobody chose it.
+    const empty = { adBaseCurrency: "USD", kpiCurrency: "USD", adBaseCpm: null } as never;
+    expect(createChannelSettingsDraft(empty, "UAH").adBaseCurrency).toBe("UAH");
+    expect(createChannelSettingsDraft(empty).adBaseCurrency).toBe("USD");
+    const priced = { adBaseCurrency: "USD", kpiCurrency: "USD", stopCpaFrom: 2 } as never;
+    expect(createChannelSettingsDraft(priced, "UAH").adBaseCurrency).toBe("USD");
+  });
+});
+
 describe("channel settings description", () => {
   it("loads, trims and saves the short description", () => {
     const draft = createChannelSettingsDraft({
