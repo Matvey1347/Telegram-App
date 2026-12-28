@@ -78,7 +78,7 @@ export function PurchaseRows({ campaigns, rates, onEdit, onDelete, onToggleExclu
           </td>
           <td className={tone} title={t(KPI_PILL[status ?? "unknown"].label)}>{amount(price)}</td>
           <td>{amount(!incomplete && joined ? spend / joined : null)}</td>
-          <td>{churn}{unsubscribes && <div className="text-xs text-neutral-500">{unsubscribes.left} / {unsubscribes.subscribed}{numbers.narrowed && <div>{t("total on links")}</div>}</div>}</td>
+          <td>{churn}{unsubscribes && <div className="text-xs text-neutral-500">{unsubscribes.left} / {unsubscribes.subscribed}{Boolean(campaign.inviteLinkWindows?.length) && <div>{t("total on links")}</div>}</div>}</td>
           <td>{actions}</td>
         </tr>
       );

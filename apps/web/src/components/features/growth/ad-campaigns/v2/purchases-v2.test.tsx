@@ -137,9 +137,12 @@ describe("v2 purchases", () => {
   });
 
   it("keeps the unsubscribe share when the period counts are unavailable", () => {
-    const row = { ...campaign, periodCountsUnavailable: true, unsubscribes: { subscribed: 40, left: 10, percent: 25 } } as unknown as AdCampaign;
+    const row = { ...campaign, periodCountsUnavailable: true, inviteLinkWindows: [{ inviteLinkId: "link" }],
+      unsubscribes: { subscribed: 40, left: 10, percent: 25 } } as unknown as AdCampaign;
     renderWithProviders(<PurchaseRows campaigns={[row]} />);
-    expect(within(screen.getByRole("table")).getByText("25%")).toBeVisible();
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText("25%")).toBeVisible();
+    expect(table.getByText("total on links")).toBeVisible();
   });
 
   it("does not report zero unsubscribes when nobody is known to have subscribed", () => {
