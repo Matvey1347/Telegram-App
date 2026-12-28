@@ -3,10 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
 
-vi.mock("@/providers/appearance-provider", () => ({
-  useAppearance: () => ({ appearance: { design: "v2", theme: "light" } }),
-}));
-
 describe("promo post language", () => {
   it("loads Russian labels even when the page did not preload the promo catalog", async () => {
     render(<I18nProvider initialLocale="ru">

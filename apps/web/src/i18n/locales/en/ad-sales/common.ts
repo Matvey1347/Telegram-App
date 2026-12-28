@@ -608,7 +608,6 @@ const messages = {
   "ads.promo_edit_title": "Edit Promo",
   "ads.promo_created_by": "Created by",
   "ads.post_title": "Promo post",
-  "ads.edit_promo_modal": "Edit promo",
   "ads.save_promo": "Save promo",
   "ads.unfinished_promo": "Unfinished promo",
   "ads.unfinished_campaign": "Unfinished ad campaign",

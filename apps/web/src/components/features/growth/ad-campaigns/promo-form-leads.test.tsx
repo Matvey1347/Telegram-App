@@ -67,7 +67,8 @@ beforeEach(() => {
 });
 
 describe("a leads creative", () => {
-  it("localizes the promo title fields in Russian v2", () => {
+  it.each(["v2", "classic"])("localizes the promo title fields in Russian (%s)", (design) => {
+    look.design = design;
     renderRaw(<I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": ru }}>
       <QueryClientProvider client={new QueryClient()}>
         <PromoFormModal open title="Промо" channels={[]} onClose={vi.fn()} onSubmit={vi.fn()} defaultIsLeads />

@@ -7,8 +7,6 @@ import ru from "./ui-text/ru";
 
 /** Owner: «в CRM есть моменты без переводов». Every CRM and chat text goes through a dictionary. */
 const roots = ["components/features/growth/ad-sales", "components/features/growth/ad-campaigns", "components/chat", "components/features/telegram/telegram", "components/features/telegram/telegram-bots", "components/features/finance/internal", "components/features/operations/scheduled-tasks", "components/features/operations/trash", "components/features/telegram/publication-plan-calendar", "components/features/operations/notifications", "components/features/telegram/ai-posting"].map((dir) => path.join(__dirname, "..", dir));
-// Advertising screens still without a dictionary. Translate a file, then drop it from here; never add one.
-const notTranslatedYet = /ad-campaigns\/(promo-(form|lead-types|post-editor)-|ads-workspace\.|campaign-(form|invite-links|creative|multi-value)-)/;
 const visibleAttribute = /^(aria-label|title|placeholder|alt|label|subtitle|description|text|emptyText|errorText|message|confirmLabel|cancelLabel|submitLabel|retryLabel|helperText|hint|loadingLabel|loadingText|actionLabel|buttonLabel|heading|ariaLabel|tip|fieldLabel|allSelectedLabel|editLabel|textPlaceholder|content|channelTitle|value)$/;
 const labelProperty = /^(label|compactLabel|title|description|detail|text|message|emptyText)$/;
 const english = /[A-Za-z]{2,}/;
@@ -26,7 +24,6 @@ function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const file = path.join(dir, entry.name);
     if (entry.isDirectory()) return sources(file);
-    if (notTranslatedYet.test(file)) return [];
     return /\.tsx?$/.test(entry.name) && !/\.(test|spec)\.|test-support|-copy\.ts$/.test(entry.name) ? [file] : [];
   });
 }

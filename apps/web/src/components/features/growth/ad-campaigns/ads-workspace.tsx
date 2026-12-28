@@ -562,7 +562,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
 
       <CampaignModal
         open={createOpen}
-        title={isV2 ? t("ads.create_campaign") : "Create Campaign"}
+        title={t("ads.create_campaign")}
         channels={channels ?? []}
         submitting={campaignAction.pending}
         onClose={() => setCreateOpen(false)}
@@ -577,7 +577,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       />
       <CampaignModal
         open={!!editing}
-        title={isV2 ? t("ads.edit_campaign") : "Edit Campaign"}
+        title={t("ads.edit_campaign")}
         loading={editingCampaignLoading}
         submitting={campaignAction.pending}
         channels={channels ?? []}
