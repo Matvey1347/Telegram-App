@@ -1052,6 +1052,7 @@ model Workspace {
   botRequestDays                DashboardBotRequestDay[]
   avatarIconId                    String?
   defaultVpNetworkId             String?
+  defaultLeadsNetworkId          String?
   systemNetworkExcludedChannelIds String[]            @default([])
   publicationNotificationsEnabled          Boolean  @default(false)
   publicationNotificationExcludedChannelIds String[] @default([])
