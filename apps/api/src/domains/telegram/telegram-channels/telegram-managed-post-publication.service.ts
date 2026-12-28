@@ -24,6 +24,7 @@ import {
   type NativeCancellationBotConversion,
   type NativeCancellationPost,
 } from './telegram-managed-post-native-cancellation';
+import { settleNativeCancellation } from './telegram-managed-post-cancellation-outcome';
 import type { TelegramManagedPost } from '@prisma/client';
 import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import type { ManualScheduleCommit } from './telegram-managed-post-schedule-admission';
@@ -357,6 +358,24 @@ export class TelegramManagedPostPublicationService {
       eligibility,
       conversion,
       replacement,
+    );
+  }
+
+  /** What a cancellation that ended in an error really did; see the function. */
+  settleNativeCancellation(
+    workspaceId: string,
+    postId: string,
+    ownClaim?: string,
+  ) {
+    return settleNativeCancellation(
+      {
+        prisma: this.prisma,
+        mtprotoClient: this.mtprotoClient,
+        access: this.telegramChannelAccessService,
+      },
+      workspaceId,
+      postId,
+      ownClaim,
     );
   }
 
