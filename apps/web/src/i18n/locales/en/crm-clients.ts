@@ -29,6 +29,7 @@ const crmClients = {
   "crmClients.export.failed": "Could not export clients. Please try again.",
   "crmClients.list.label": "Contacts",
   "crmClients.list.empty": "No contacts match this view.",
+  "crmClients.list.loadingMore": "Loading more clients…",
   "crmClients.list.failed": "Contacts could not be loaded.",
   "crmClients.list.loading": "Loading contacts",
   "crmClients.list.loadingCard": "Loading contact card",
