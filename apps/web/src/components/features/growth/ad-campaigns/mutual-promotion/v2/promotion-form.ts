@@ -1,9 +1,11 @@
-import type { CrossPromotionPlan, CrossPromotionPlanKind, CrossPromotionTargetInput, TelegramSystemBotPostDraft } from "@telegram-system/shared";
+import type { CrossPromotionPlan, CrossPromotionPlanKind, CrossPromotionTargetInput } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { canonicalTelegramUsername } from "../../../crm/crm-client-field";
 import type { useCrossPromotionDraftState } from "../../use-cross-promotion-draft-state";
-import { changePublication, publications, withPublishers, type Exits } from "./exits";
+import type { PostValue } from "@/components/features/telegram/post-choice/post-value";
+import { withPublishers, type Exits } from "./exits";
+import { answeredPost, postValue } from "./post-answer";
 import { promotionPartner, type Partner } from "./partners";
 
 type State = ReturnType<typeof useCrossPromotionDraftState>;
@@ -31,7 +33,12 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
     state.setOutboundMode("CUSTOM");
     eachTarget((target) => ({ ...target, promoId: null }));
   };
-  const setOwnPost = direct ? state.setOutboundPost : state.setPost;
+  const ownPost = direct ? state.outboundPost : state.post;
+  const setOwn = (value: PostValue) => {
+    const { post, answer } = answeredPost(value);
+    (direct ? state.setOutboundPost : state.setPost)(post);
+    state.setOwnPostAnswer(answer);
+  };
   const setPartner = (contact: string, username: string, advertiserId: string | null) => {
     state.setPartnerContact(contact);
     state.setPartnerTelegram(username);
@@ -59,11 +66,11 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
     targets: state.targets,
     setTargets: state.setTargets,
     usesOwnPost: state.outboundMode === "CUSTOM",
-    ownPost: direct ? state.outboundPost : state.post,
-    /** Where the system bot puts the own post, see `takeImported`. */
-    ownBotTarget: direct ? "outbound" : "post",
+    ownPost,
+    /** The own post with where it comes from. */
+    own: postValue({ post: ownPost, answer: state.ownPostAnswer }),
     chooseOwnPost,
-    setOwnPost,
+    setOwn,
     typePartner: (contact: string) => setPartner(contact, canonicalTelegramUsername(contact), null),
     pickPartner,
     setTargetIds: (ids: readonly string[]) => state.setTargets((current) => ids.map((telegramChannelId) =>
@@ -78,12 +85,6 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
       const wasOwn = state.outboundMode === "CUSTOM";
       state.setOutboundMode("PROMO");
       eachTarget((target) => target.telegramChannelId === channelId ? { ...target, promoId } : wasOwn ? { ...target, promoId: "" } : target);
-    },
-    takeImported: (target: string, post: TelegramSystemBotPostDraft) => {
-      if (target.startsWith("publisher:")) return setExits(changePublication(exits, target.slice("publisher:".length), { post }));
-      if (direct && target === "post") return setExits(changePublication(exits, publications(exits)[0].id, { post }));
-      chooseOwnPost();
-      setOwnPost(post);
     },
     /** Copies who, where, format and time; the day, the post and fresh links are chosen again. */
     repeat: (plan: CrossPromotionPlan, channels: readonly TelegramChannel[]) => {

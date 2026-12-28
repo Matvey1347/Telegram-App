@@ -126,3 +126,16 @@ it("edits a linked post in place and cannot leave its placement without one", as
   await save();
   expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ text: "New text" }));
 });
+
+it("shows the saved answer again once the wait for the bot has run out", async () => {
+  api.startPostImport.mockResolvedValue({ workflowId: "i" });
+  api.readPostImport.mockResolvedValue({ status: "EXPIRED", ready: false, drafts: [] });
+  const { unmount } = show({ postPlan: "NONE" });
+  pick(/^From the bot/);
+  press("Get the post from the bot");
+  expect(await screen.findByRole("alert", {}, { timeout: 3_000 })).toBeVisible();
+  unmount();
+  show({ postPlan: "NONE" });
+  await act(async () => {});
+  expect(screen.getByRole("radio", { name: /^No post/ })).toBeChecked();
+}, 10_000);

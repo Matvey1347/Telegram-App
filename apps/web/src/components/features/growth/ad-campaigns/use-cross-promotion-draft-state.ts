@@ -24,6 +24,7 @@ import {
 } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
+import { withSavedAnswers } from "./mutual-promotion/v2/post-answer";
 import { promotionDraftNamespace } from "./promotion-draft-namespace";
 import {
   emptyCrossPromotionPost as emptyPost,
@@ -34,6 +35,7 @@ import {
   type CrossPromotionModalDraft,
   type AdditionalCrossPromotionPublisherPost,
   type MainPublication,
+  type PostAnswer,
 } from "./cross-promotion-plan-draft";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
 import { useUiText } from "@/i18n/ui-text";
@@ -105,6 +107,7 @@ export function useCrossPromotionDraftState({
   const [outboundMode, setOutboundMode] = useState<"PROMO" | "CUSTOM">("PROMO");
   const [outboundPost, setOutboundPost] =
     useState<TelegramSystemBotPostDraft>(emptyPost);
+  const [ownPostAnswer, setOwnPostAnswer] = useState<PostAnswer>();
   const [importedChannels, setImportedChannels] = useState<TelegramChannel[]>(
     [],
   );
@@ -150,6 +153,7 @@ export function useCrossPromotionDraftState({
       setPartnerSettings(draft.partnerSettings ?? emptySettings());
       setOutboundMode(draft.outboundMode ?? "PROMO");
       setOutboundPost(draft.outboundPost ?? emptyPost());
+      setOwnPostAnswer(draft.ownPostAnswer);
       setImportedChannels(draft.importedChannels);
       setOpened(({ filled }) => ({ openedWith: draft.openedWith, filled }));
       setError("");
@@ -171,7 +175,7 @@ export function useCrossPromotionDraftState({
       )?.formDraft;
       const savedDraft = normalizeCrossPromotionModalDraft(persistedDraft);
       if (savedDraft) {
-        restoreDraft(savedDraft);
+        restoreDraft(withSavedAnswers(savedDraft));
         return;
       }
       const publisherPlacements = initialPost?.publisherPlacements ?? [];
@@ -254,6 +258,7 @@ export function useCrossPromotionDraftState({
       setPartnerSettings(partnerStored);
       setOutboundMode(initialPost?.partnerPostSource ?? "PROMO");
       setOutboundPost(initialPost?.partnerPublicationPost ?? emptyPost());
+      setOwnPostAnswer(undefined);
       setImportedChannels([]);
       setError("");
     });
@@ -284,6 +289,7 @@ export function useCrossPromotionDraftState({
       partnerSettings,
       outboundMode,
       outboundPost,
+      ownPostAnswer,
       importedChannels,
     }),
     [
@@ -293,6 +299,7 @@ export function useCrossPromotionDraftState({
       mainPublication,
       outboundMode,
       outboundPost,
+      ownPostAnswer,
       partnerAdvertiserId,
       partnerContact,
       partnerDate,
@@ -472,6 +479,8 @@ export function useCrossPromotionDraftState({
     setOutboundMode,
     outboundPost,
     setOutboundPost,
+    ownPostAnswer,
+    setOwnPostAnswer,
     importedChannels,
     setImportedChannels,
     error,
