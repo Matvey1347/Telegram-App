@@ -9,6 +9,11 @@ const ordinaryClaim =
   /^native-cancel:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 /** The deletion call ends within a minute, so an older claim has nobody behind it. */
 const abandonedAfterMs = 3 * 60_000;
+/**
+ * Read this close to its time or later, an absent message may be going out: it has left the queue
+ * and is not in the history yet. The same margin as in the replacement recovery.
+ */
+const queueMarginMs = 15_000;
 
 export type NativeCancellationOutcome =
   /** The local post is gone. */
@@ -22,7 +27,7 @@ export type NativeCancellationOutcome =
 /**
  * Finds out what a cancellation that ended in an error did, and lifts its fence only on evidence
  * read through the original sender: the exact messages are still queued, or neither the queue nor
- * the complete channel history has them.
+ * the complete channel history has them, and the queue was read well before their time.
  */
 export async function settleNativeCancellation(
   deps: {
@@ -79,6 +84,11 @@ export async function settleNativeCancellation(
     });
     if (exactNativeScheduleMatches(post, queue))
       return (await settle(null)) ? 'STANDS' : 'UNKNOWN';
+    if (
+      !post.scheduledAt ||
+      Date.now() > post.scheduledAt.getTime() - queueMarginMs
+    )
+      return 'UNKNOWN';
     await assertAbsentFromTelegram(post, access, mtprotoClient);
   } catch {
     return 'UNKNOWN';

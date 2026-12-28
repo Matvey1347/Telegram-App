@@ -111,6 +111,20 @@ describe('settleNativeCancellation', () => {
   });
 
   it.each([
+    ['is about to go out', 2_000],
+    ['has just come', -1_000],
+    ['passed five minutes ago', -5 * 60_000],
+  ])(
+    'does not take an absent message for removed when its time %s',
+    async (_name, leftMs) => {
+      // Telegram may be sending it: gone from the queue, not in the history yet.
+      const f = setup({ post: { scheduledAt: new Date(Date.now() + leftMs) } });
+      await expect(f.settle(own)).resolves.toBe('UNKNOWN');
+      expect(f.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
     ['a claim that may still be running', {}],
     [
       'an operator claim',
