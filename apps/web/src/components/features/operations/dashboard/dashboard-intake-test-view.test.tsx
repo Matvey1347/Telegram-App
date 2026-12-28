@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -98,5 +98,25 @@ describe("IntakeTest", () => {
     });
     expect((await screen.findAllByRole("table")).length).toBe(3);
     expect(screen.getAllByText("данные неполные").length).toBeGreaterThan(0);
+  });
+
+  it("shows only the main figures until the details are opened", async () => {
+    show({ ...base, sample: 100, startedAt: null, missing: [], channels: [
+      { ...ch("a", "Прийом дня", win(900, 10, 5)), week: { ...win(1500, 20, 8), complete: false } },
+      { ...ch("b", "Фрейдзона", win(50, 1, 30)), dataComplete: false },
+    ] });
+    expect(await screen.findByText("Осталось 92 из 100")).toBeVisible();
+    expect(screen.getByText("вышло 8 · просмотры 1 500", { normalizer: (text) => text.replace(/\s/g, " ") })).toBeVisible();
+    expect(screen.queryByText(/Осталось 70/)).toBeNull();
+    for (const table of screen.getAllByRole("table")) expect(table).not.toBeVisible();
+    expect(screen.getByText(/Методика/)).not.toBeVisible();
+
+    fireEvent.click(screen.getByText("Подробно: 24, 48 и 72 часа"));
+    for (const table of screen.getAllByRole("table")) expect(table).toBeVisible();
+  });
+
+  it("says that a finished week is a result of 7 days", async () => {
+    show({ ...base, sample: 100, startedAt: null, missing: [], channels: [ch("a", "Прийом дня", win(9, 1, 5))] });
+    expect(await screen.findByText("вышло 5 · просмотры 9 · итог за 7 дней")).toBeVisible();
   });
 });

@@ -10,11 +10,7 @@ import { useOptionalBackgroundModal } from "@/providers/background-modal-provide
 import { useQuery } from "@tanstack/react-query";
 import type {
   CreateCrossPromotionPlanPayload,
-  UpdateCrossPromotionPlanDetails,
-  CrossPromotionPlan,
   CrossPromotionSaveReport,
-  CrossPromotionPlanKind,
-  TelegramChannelNetworkOption,
   TelegramAdProduct,
 } from "@telegram-system/shared";
 import {
@@ -24,12 +20,10 @@ import {
   type TelegramChannel,
 } from "@/lib/api";
 import { renderSelectedPromoDraft } from "./promo-invite-template";
-import type { CreateSlot } from "@/hooks/use-create-request";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
 import { ensureCrossPromotionPartnerClient } from "./cross-promotion-partner-client";
-import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { placementAutoTitle, placementLinkName } from "./placement-link-name";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
@@ -40,12 +34,12 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type { StepProblem } from "@/components/ui/v2/step-window";
 import { canSaveCrossPromotionDraft, isLegacyCrossPromotionDraft } from "./cross-promotion-plan-actions";
 import { importCrossPromotionPost } from "./cross-promotion-bot-flow-status";
-import type { PromotionKind } from "./cross-promotion-create-steps";
 import { promotionForm } from "./mutual-promotion/v2/promotion-form";
 import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
 import { editSourceMessage, editSourceProblem, type EditSource } from "./mutual-promotion/v2/edit-source-validation";
 import { formatInvalidCrossPromotionFields, hasCrossPromotionPostContent, invalidCrossPromotionFields } from "./cross-promotion-submit-validation";
 import { useUiText } from "@/i18n/ui-text";
+import type { CrossPromotionPlanModalProps } from "./cross-promotion-plan-modal-props";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
 const searchAdvertisers = (query: string) =>
@@ -74,51 +68,7 @@ export function CrossPromotionPlanModal({
   onSaveDraft,
   onUpdateDetails,
   onApplyPublicationEdits,
-}: {
-  open: boolean;
-  kind: CrossPromotionPlanKind;
-  onBack?: () => void;
-  /** The v2 window switches the type with its tabs instead of a separate question. */
-  onKind?: (kind: PromotionKind) => void;
-  initialDraftId?: string | null;
-  slot?: CreateSlot | null;
-  initial: CrossPromotionPlan | null;
-  mode?: CrossPromotionModalMode;
-  channels: TelegramChannel[];
-  networks: TelegramChannelNetworkOption[];
-  networkOptionsState?: "refreshing" | "unavailable";
-  loading: boolean;
-  saving: boolean;
-  onClose: () => void;
-  onSubmit: (payload: CreateCrossPromotionPlanPayload, workspaceId?: string) => Promise<unknown>;
-  onReplaceAndPublishNow?: (
-    payload: CreateCrossPromotionPlanPayload,
-  ) => Promise<unknown>;
-  onUpdatePublicationInTelegram?: (
-    publicationId: string,
-    payload: CreateCrossPromotionPlanPayload,
-  ) => Promise<unknown>;
-  onReplacePublicationAndPublishNow?: (
-    publicationId: string,
-    payload: CreateCrossPromotionPlanPayload,
-  ) => Promise<unknown>;
-  onUpdatePublicationChannelSchedule?: (
-    publicationId: string,
-    channelId: string,
-    payload: CreateCrossPromotionPlanPayload,
-  ) => Promise<unknown>;
-  onReplacePublicationChannelSchedule?: (
-    publicationId: string,
-    channelId: string,
-    payload: CreateCrossPromotionPlanPayload,
-  ) => Promise<unknown>;
-  onSaveDraft: (
-    draft: Record<string, unknown>,
-    id?: string,
-  ) => Promise<unknown>;
-  onApplyPublicationEdits?: (ids: string[], payload: CreateCrossPromotionPlanPayload) => Promise<unknown>;
-  onUpdateDetails?: (details: UpdateCrossPromotionPlanDetails) => Promise<unknown>;
-}) {
+}: CrossPromotionPlanModalProps) {
   const tx = useUiText();
   const backgroundSession = useOptionalBackgroundModal();
   const background = initial && initial.status !== "DRAFT" ? null : backgroundSession;

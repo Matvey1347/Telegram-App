@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Bot, ChevronUp, PencilLine } from "lucide-react";
 import { Button, FormError } from "@/components/ui/primitives";
 
@@ -38,6 +38,8 @@ export function PromoPostEditorSection({
 }) {
   const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
+  const ensureNamespaces = i18n?.ensureNamespaces;
+  useEffect(() => { if (v2 && ensureNamespaces) void ensureNamespaces(["ad-sales/common"]); }, [v2, ensureNamespaces]);
   const tr = (key: TranslationKey, fallback: string) => {
     const message = v2 ? i18n?.t(key) : undefined;
     return message && message !== key ? message : fallback;

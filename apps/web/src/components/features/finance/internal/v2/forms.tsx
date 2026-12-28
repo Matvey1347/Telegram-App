@@ -65,15 +65,15 @@ function Sheet({ retryAccounts, kind, title, question, form, action, saving, onC
   </Modal>;
 }
 
-function MoneyInput({ currency, label, big = true, placeholder, value, onChange, ...input }:
+function MoneyInput({ currency, label, placeholder, value, onChange, ...input }:
   Omit<ComponentProps<"input">, "value" | "onChange"> & {
-    currency?: string; label: string; big?: boolean; value?: number; onChange: (value: number) => void;
+    currency?: string; label: string; value?: number; onChange: (value: number) => void;
   }) {
   const { locale } = useI18n();
   const [typed, setTyped] = useState("");
   // Keep the trailing separator and zeros while typing. Automatic receipts use the same locale.
   const text = typed && Object.is(Number(typed), value) ? typed : Number.isFinite(value) ? String(value) : "";
-  return <StepField label={label} big={big}>
+  return <StepField label={label}>
     <CurrencyAmountInput currency={currency} type="text" inputMode="decimal" pattern="([0-9]+([.,][0-9]{0,2})?|[.,][0-9]{1,2})"
       value={locale === "ru" ? text.replace(".", ",") : text} onChange={event => {
         const next = event.target.value.replace(",", ".");
@@ -165,6 +165,7 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
   }, [edited, update, type, values, transaction, transactionChosen]);
   const nameOf = categoryNames(f.availableCategories, t);
   const income = type === "income";
+  const categoryLabel = income ? t("moneyForm.forWhat") : t("moneyForm.spentOn");
   const title = income ? t("moneyForm.income") : t("moneyForm.expense");
   const question = income ? t("moneyForm.howMuchIn") : t("moneyForm.howMuchOut");
   const action = income ? t("moneyForm.recordIncome") : t("moneyForm.recordExpense");
@@ -208,12 +209,17 @@ export function RecordTransaction({ tab, ...props }: Omit<TransactionModalProps,
       <Accounts accounts={choices} value={f.accountId} choose={id => { setTransactionChosen(true); change("accountId", id); }}
         label={income ? t("moneyForm.toAccount") : t("moneyForm.fromAccount")} />
       {missingAccount && <p role="alert">{t("moneyForm.chooseAccount")}</p>}
-      <fieldset><legend>{income ? t("moneyForm.forWhat") : t("moneyForm.spentOn")}</legend>
-        <input type="hidden" {...register("categoryId", { required: true, validate: id => !restored || f.availableCategories.some(c => c.id === id) })} />
-        <SegmentedControl value={f.categoryId} onChange={id => change("categoryId", id)}
-          options={f.availableCategories.map(c => ({ value: c.id, label: nameOf(c) }))} />
-        {restored && categories && !f.categoryId && <p role="alert">{t("moneyForm.chooseCategory")}</p>}
-      </fieldset>
+      <input type="hidden" {...register("categoryId", { required: true, validate: id => !restored || f.availableCategories.some(c => c.id === id) })} />
+      <StepField label={categoryLabel} plain>
+        <Select aria-label={categoryLabel} value={categories ? f.categoryId : ""} disabled={!categories} onChange={event => change("categoryId", event.target.value)}>
+          {f.availableCategories.map(category => {
+            const name = nameOf(category);
+            return <option key={category.id} value={category.id} data-icon={category.iconPresentation}
+              data-icon-fallback={name}>{name}</option>;
+          })}
+        </Select>
+      </StepField>
+      {restored && categories && !f.categoryId && <p role="alert">{t("moneyForm.chooseCategory")}</p>}
       {f.requiresMember && <StepField plain label={f.isInvestment ? t("moneyForm.investor") : t("moneyForm.member")}>
         <input type="hidden" {...register("memberId", { required: true })} />
         <Select aria-label={f.isInvestment ? t("moneyForm.investor") : t("moneyForm.member")} value={f.memberId} onChange={e => change("memberId", e.target.value)}>
@@ -308,7 +314,7 @@ export function RecordTransfer({ initial, accounts, onClose, onSubmit, saving, t
       {missingTo && <p role="alert">{t("moneyForm.chooseAccount")}</p>}
       <div>
         <Controller control={control} name="toAmount" rules={{ min: 0.01, validate: value => !different || Number.isFinite(value) }}
-          render={({ field }) => <MoneyInput big={false} label={t("moneyForm.received")} currency={toCurrency}
+          render={({ field }) => <MoneyInput label={t("moneyForm.received")} currency={toCurrency}
             placeholder={different ? undefined : t("moneyForm.sameAmount")} {...field}
             onChange={value => { setManualReceipt(true); field.onChange(value); }} />} />
         <small className={styles.hint}>{t("moneyForm.receivedNote")}</small>

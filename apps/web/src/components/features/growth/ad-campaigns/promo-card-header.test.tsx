@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ruAdSales from "@/i18n/locales/ru/ad-sales/common";
 import { I18nProvider } from "@/providers/i18n-provider";
@@ -48,13 +48,17 @@ const ru = (node: React.ReactNode) =>
 
 describe("promo card header", () => {
   it("shows the channel avatar, the promo emoji and the promo title, with the menu beside them in the preview zone", () => {
-    renderWithI18n(<PromoCard promo={promo} onEdit={vi.fn()} />);
+    const onEdit = vi.fn();
+    renderWithI18n(<PromoCard promo={promo} onEdit={onEdit} />);
     const title = screen.getByText("Крео 1");
     expect(zone()).toContainElement(title);
     expect(zone()).toContainElement(screen.getByText("✨"));
-    expect(zone()).toContainElement(
-      screen.getByRole("button", { name: "Actions for Крео 1" }),
-    );
+    const trigger = screen.getByRole("button", { name: "Actions for Крео 1" });
+    expect(title.closest(".telegram-preview-header")).toContainElement(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect(onEdit).toHaveBeenCalledOnce();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
     const avatar = screen.getByRole("img", { name: "Новости Варшавы" });
     expect(avatar).toHaveAttribute("src", "https://cdn.test/channel.jpg");
     expect(avatar.closest("[title]")).toHaveAttribute(

@@ -79,6 +79,7 @@ export class TelegramPublicationSchedulesService {
           position: slot.position,
           isActive: slot.isActive,
           isOptional: slot.kind === 'CONTENT' && Boolean(slot.isOptional),
+          isForVp: slot.kind === 'AD' && Boolean(slot.isForVp),
           iconPresentation: iconToResolvedEmoji(slot.icon),
         })),
       createdAt: row.createdAt.toISOString(),
@@ -122,6 +123,7 @@ export class TelegramPublicationSchedulesService {
       position: slot.position ?? index,
       isActive: slot.isActive ?? true,
       isOptional: slot.kind === 'CONTENT' && (slot.isOptional ?? false),
+      isForVp: slot.kind === 'AD' ? slot.isForVp : false,
       iconId: slot.iconId ?? null,
     }));
   }
@@ -162,6 +164,7 @@ export class TelegramPublicationSchedulesService {
               position: s.position,
               isActive: s.isActive,
               isOptional: s.isOptional,
+              isForVp: s.isForVp,
               iconId: s.iconId,
             })),
           },
@@ -217,6 +220,7 @@ export class TelegramPublicationSchedulesService {
           position: slot.position,
           isActive: slot.isActive,
           isOptional: slot.isOptional,
+          isForVp: slot.isForVp,
           iconId: slot.iconId,
         };
         if (slot.id)
@@ -503,6 +507,7 @@ export class TelegramPublicationSchedulesService {
                   time: true,
                   isActive: true,
                   isOptional: true,
+                  isForVp: true,
                 },
               },
             },
@@ -648,6 +653,7 @@ export class TelegramPublicationSchedulesService {
             title: slot.title,
             kind: slot.kind,
             isOptional: slot.kind === 'CONTENT' && Boolean(slot.isOptional),
+            ...(slot.kind === 'AD' && slot.isForVp ? { forVp: true } : {}),
             time: publicationScheduleTimeForDisplay(slot.time),
             timezone,
             state:

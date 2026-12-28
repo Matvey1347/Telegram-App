@@ -21,6 +21,7 @@ const publicationSchedules = {
   "publicationSchedules.deleteFailed": "Не удалось удалить расписание",
   "publicationSchedules.kind.CONTENT": "📝 Обычная публикация",
   "publicationSchedules.kind.AD": "📣 Реклама / ВП",
+  "publicationSchedules.kind.AD_VP": "🤝 Реклама, слот для ВП",
   "publicationSchedules.emoji": "Эмодзи",
   "publicationSchedules.addEmoji": "Добавить эмодзи",
   "publicationSchedules.name": "Название расписания",

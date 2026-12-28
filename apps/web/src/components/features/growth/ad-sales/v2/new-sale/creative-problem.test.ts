@@ -78,3 +78,18 @@ it("holds the post to a client's link that is not of Telegram too", () => {
     expect(problem(copied("Go", { creativeLink }))).toBe("newSale.creativeLinkAbsent");
   }
 });
+
+it("does not accept an address that only contains a bracketed client link", () => {
+  const creativeLink = "https://shop.example/join_(new)";
+  expect(problem(copied(`Go ${creativeLink}evil`, { creativeLink }))).toBe("newSale.creativeLinkOpen");
+  expect(problem(copied(`Go prefix${creativeLink}`, { creativeLink }))).toBe("newSale.creativeLinkAbsent");
+  expect(problem(copied(`Go ${creativeLink}.`, { creativeLink }))).toBeNull();
+  expect(problem(copied(`Go **${creativeLink}**`, { creativeLink }))).toBeNull();
+  expect(problem(copied(`Go ${creativeLink}.evil`, { creativeLink }))).toBe("newSale.creativeLinkOpen");
+  expect(problem(copied(`Go https://evil.example/?next=${creativeLink}`, { creativeLink }))).not.toBeNull();
+  expect(problem(copied("", { creativeLink, formattedHtml: `<a href="https://evil.example/?next=${creativeLink}">Go</a>` }))).not.toBeNull();
+  expect(problem(copied("", { creativeLink, formattedHtml: `<a href="${creativeLink}">Go</a>` }))).toBeNull();
+  for (const marker of ["__", "++", "`", "~~"]) {
+    expect(problem(copied(`Go ${marker}${creativeLink}${marker}`, { creativeLink }))).toBeNull();
+  }
+});
