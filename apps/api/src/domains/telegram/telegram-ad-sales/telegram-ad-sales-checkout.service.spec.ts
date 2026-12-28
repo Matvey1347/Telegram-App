@@ -51,6 +51,13 @@ const product48 = {
 
 function setup(overrides?: { account?: unknown }) {
   const tx = {
+    telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+    telegramPost: {
+      findFirst: jest.fn().mockResolvedValue({
+        telegramChannelId: 'channel-1',
+        telegramMessageId: '1',
+      }),
+    },
     account: { findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }) },
     telegramAdSale: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -59,6 +66,7 @@ function setup(overrides?: { account?: unknown }) {
         .mockResolvedValue({ id: 'sale-1', advertiserName: 'Advertiser' }),
     },
     telegramAdSalePlacement: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       create: jest.fn().mockResolvedValue({
         id: 'placement-1',
         telegramChannelId: 'channel-1',
@@ -849,6 +857,10 @@ describe('TelegramAdSalesCheckoutService', () => {
         minimumPrice: new Prisma.Decimal(100),
       },
     ]);
+    tx.telegramAdSalePlacement.create.mockImplementation(
+      ({ data }: { data: object }) =>
+        Promise.resolve({ id: 'placement-1', deletedAt: null, ...data }),
+    );
     const dto = checkoutDto();
 
     await service.create('user-1', {
@@ -878,6 +890,10 @@ describe('TelegramAdSalesCheckoutService', () => {
         data: { status: 'PUBLISHED' },
       }),
     );
+    // The managed post of this publication takes the sold removal time.
+    const [sql, ...values] = tx.$executeRaw.mock.calls.at(-1)!;
+    expect(sql.join('?')).toContain('UPDATE "TelegramManagedPost"');
+    expect(values).toContain(24);
   });
 
   it('splits one total price by channel audience with an exact payment balance', async () => {

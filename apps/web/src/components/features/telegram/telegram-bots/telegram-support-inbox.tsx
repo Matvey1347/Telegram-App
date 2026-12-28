@@ -25,6 +25,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import { SupportParticipantAvatar } from "./support-participant-avatar";
 import { SupportThread } from "./telegram-support-thread";
 import { supportNames, supportProductIcon, useSupportPresentation } from "./support-presentation";
+import { useUiText } from "@/i18n/ui-text";
 
 export { supportNames };
 
@@ -88,10 +89,11 @@ export function useTelegramSupport() {
 }
 
 export function BotSupportPanel({ bot }: { bot?: SupportBotView }) {
+  const tx = useUiText();
   if (!bot) return null;
   return (
     <p className="mt-3 text-xs text-neutral-400">
-      {bot.open} open · {bot.needsReply} awaiting reply
+      {tx("{open} open · {waiting} awaiting reply", { open: bot.open, waiting: bot.needsReply })}
     </p>
   );
 }

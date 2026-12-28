@@ -19,6 +19,8 @@ import {
 } from "recharts";
 import { Modal } from "@/components/ui/modal";
 import { adCampaignsApi, type AdCampaign } from "@/lib/api";
+import { useUiText } from "@/i18n/ui-text";
+import { admissionDataQualityMessage } from "./campaign-performance-metrics";
 
 function formatNumber(value: unknown, decimals = 0) {
   if (value == null || !Number.isFinite(Number(value))) return "-";
@@ -47,6 +49,7 @@ export function CampaignAdmissionViewAnalyticsModal({
   campaign: AdCampaign | null;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const { data, isLoading } = useQuery({
     queryKey: ["ad-campaign-admission-view-analytics", campaign?.id],
     queryFn: () => adCampaignsApi.admissionViewAnalytics(campaign!.id),
@@ -106,78 +109,78 @@ export function CampaignAdmissionViewAnalyticsModal({
   if (!campaign) return null;
 
   return (
-    <Modal open onClose={onClose} title="View uplift" size="xl">
+    <Modal open onClose={onClose} title={tx("View uplift")} size="xl">
       <div className="text-slate-100">
         <p className="mb-4 text-sm text-slate-400">{campaign.title}</p>
 
         {isLoading ? (
-          <p className="text-sm text-slate-400">Loading...</p>
+          <p className="text-sm text-slate-400">{tx("Loading...")}</p>
         ) : !batches.length ? (
-          <p className="text-sm text-slate-400">No admission analytics yet.</p>
+          <p className="text-sm text-slate-400">{tx("No admission analytics yet.")}</p>
         ) : (
           <div className="space-y-4">
             {summary ? (
               <>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   <Info
-                    label="Joined"
+                    label={tx("Joined")}
                     value={`+${formatNumber(summary.releasedSubscribersCount)}`}
                   />
                   <Info
-                    label="First observed"
+                    label={tx("First observed")}
                     value={formatDate(summary.firstObservedAt)}
                   />
                   <Info
-                    label="Last collected"
+                    label={tx("Last collected")}
                     value={formatDate(summary.lastCollectedAt)}
                   />
                   <Info
-                    label="Baseline method"
+                    label={tx("Baseline method")}
                     value={summary.baselineMethod}
                   />
                   <Info
-                    label="Baseline avg views"
+                    label={tx("Baseline avg views")}
                     value={formatNumber(summary.baselineAvgViews)}
                   />
                   <Info
-                    label="Current avg views"
+                    label={tx("Current avg views")}
                     value={formatNumber(summary.currentAvgViews)}
                   />
                   <Info
-                    label="View uplift"
+                    label={tx("View uplift")}
                     value={formatNumber(summary.cumulativeAvgViewsUplift)}
                   />
                   <Info
-                    label="Last sync uplift"
+                    label={tx("Last sync uplift")}
                     value={formatNumber(summary.incrementalAvgViewsUplift)}
                   />
                   <Info
-                    label="Estimated active"
+                    label={tx("Estimated active")}
                     value={`${formatNumber(summary.estimatedActiveSubscribers)} / ${formatNumber(summary.releasedSubscribersCount)}`}
                   />
                   <Info
-                    label="Activation"
+                    label={tx("Activation")}
                     value={
                       summary.activationRate == null
                         ? "-"
                         : `${formatNumber(summary.activationRate, 1)}%`
                     }
                   />
-                  <Info label="Quality" value={summary.dataQuality} />
+                  <Info label={tx("Quality")} value={tx(summary.dataQuality)} />
                   <Info
-                    label="Tracked posts"
+                    label={tx("Tracked posts")}
                     value={`${formatNumber(summary.trackedPostsCount)} / ${formatNumber(summary.originalTrackedPostsCount)}`}
                   />
                 </div>
 
                 {summary.baselineMethod === "EARLIEST_OBSERVED" ? (
                   <p className="rounded border border-amber-800 bg-amber-950/20 px-3 py-2 text-sm text-amber-100">
-                    Observed growth from the earliest available post snapshot
+                    {tx("Observed growth from the earliest available post snapshot")}
                   </p>
                 ) : null}
-                {admissionDataQualityMessage(summary.dataQualityReason) ? (
+                {admissionDataQualityMessage(summary.dataQualityReason, tx) ? (
                   <p className="rounded border border-slate-800 bg-black/20 px-3 py-2 text-sm text-slate-300">
-                    {admissionDataQualityMessage(summary.dataQualityReason)}
+                    {admissionDataQualityMessage(summary.dataQualityReason, tx)}
                   </p>
                 ) : null}
 
@@ -221,11 +224,11 @@ export function CampaignAdmissionViewAnalyticsModal({
 
             <div className="rounded border border-slate-800 bg-black/20">
               <div className="grid grid-cols-[1fr_80px_100px_100px_90px] gap-2 border-b border-slate-800 px-3 py-2 text-[10px] uppercase text-slate-500">
-                <span>Batch</span>
-                <span className="text-right">Joined</span>
-                <span className="text-right">Avg views</span>
-                <span className="text-right">Uplift</span>
-                <span className="text-right">Active</span>
+                <span>{tx("Batch")}</span>
+                <span className="text-right">{tx("Joined")}</span>
+                <span className="text-right">{tx("Avg views")}</span>
+                <span className="text-right">{tx("Uplift")}</span>
+                <span className="text-right">{tx("Active")}</span>
               </div>
               <div className="divide-y divide-slate-800">
                 {batches.map((batch) => (
@@ -235,7 +238,7 @@ export function CampaignAdmissionViewAnalyticsModal({
                   >
                     <div className="min-w-0">
                       <div className="truncate text-slate-100">
-                        {modeLabel(batch.detectionMode)}
+                        {tx(modeLabel(batch.detectionMode))}
                       </div>
                       <div className="truncate text-xs text-slate-500">
                         {formatDate(batch.firstObservedAt)}
@@ -261,25 +264,6 @@ export function CampaignAdmissionViewAnalyticsModal({
         )}
       </div>
     </Modal>
-  );
-}
-
-function admissionDataQualityMessage(reason?: string | null) {
-  if (!reason) return null;
-  const messages: Record<string, string> = {
-    bootstrapped_from_first_snapshot:
-      "Result is reconstructed from the first available invite-link measurement.",
-    using_earliest_observed_metrics:
-      "Uses the earliest available post measurements.",
-    missing_pre_admission_post_metrics:
-      "Not enough historical post measurements.",
-  };
-  return (
-    reason
-      .split("; ")
-      .map((item) => messages[item] ?? null)
-      .filter(Boolean)
-      .join(" ") || null
   );
 }
 

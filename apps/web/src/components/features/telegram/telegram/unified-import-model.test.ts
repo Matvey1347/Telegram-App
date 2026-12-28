@@ -1,6 +1,13 @@
+import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { TELEGRAM_UNIFIED_IMPORT_INSTRUCTION } from "@telegram-system/shared";
-import { parseUnifiedImportManifest } from "./unified-import-model";
+import { interpolateTranslation } from "@/i18n/types";
+import { useUiText, type UiText } from "@/i18n/ui-text";
+import { RussianI18nProvider } from "@/test/render-with-i18n";
+import { parseUnifiedImportManifest as parseManifest } from "./unified-import-model";
+
+const tx: UiText = (source, values) => interpolateTranslation(source, values);
+const parseUnifiedImportManifest = (raw: string) => parseManifest(raw, tx);
 
 describe("parseUnifiedImportManifest", () => {
   it("accepts all unified import sections", () => {
@@ -65,8 +72,16 @@ describe("parseUnifiedImportManifest", () => {
 
   it("reports the malformed item when an imported post array contains a scalar", () => {
     expect(() => parseUnifiedImportManifest('[{"title":"Post"}, 42]')).toThrow(
-      "Публикация 2",
+      "Post 2 must be a JSON object.",
     );
+  });
+
+  it("explains a malformed file in the interface language", () => {
+    const { result } = renderHook(() => useUiText(), { wrapper: RussianI18nProvider });
+    const parse = (raw: string) => () => parseManifest(raw, result.current);
+    expect(parse('[{"title":"Post"}, 42]')).toThrow("Публикация 2 должна быть JSON-объектом.");
+    expect(parse("{")).toThrow("Файл должен содержать корректный JSON.");
+    expect(parse('{"version":1,"posts":{}}')).toThrow("Раздел posts должен быть массивом.");
   });
 
   it("documents the editorial import with scheduling and deletion", () => {

@@ -520,6 +520,9 @@ export class TelegramCrmMtprotoAdapter {
     const client = await createTelegramMtprotoSession(
       { ...credentials, localStandUse: 'crm-read' },
       signal,
+      false,
+      undefined,
+      true,
     );
     return new GramJsTelegramCrmHandle(client, credentials.accountId);
   }

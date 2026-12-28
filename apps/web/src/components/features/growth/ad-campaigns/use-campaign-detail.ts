@@ -5,6 +5,7 @@ import { adCampaignsApi } from "@/lib/api";
 import { adCampaignKeys } from "@/lib/query-keys";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useAppToast } from "@/providers/toast-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 function errorMessage(error: unknown, fallback: string) {
   const message = (
@@ -16,6 +17,7 @@ function errorMessage(error: unknown, fallback: string) {
 
 /** Data and actions of one campaign page, shared by both designs. */
 export function useCampaignDetail(id: string) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const displayCurrency = useFinanceValuationCurrency();
@@ -36,10 +38,10 @@ export function useCampaignDetail(id: string) {
     mutationFn: () => adCampaignsApi.recalculateAnalytics(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: adCampaignKeys.root });
-      pushToast("Campaign analytics recalculated.", "success");
+      pushToast(tx("Campaign analytics recalculated."), "success");
     },
     onError: (err) =>
-      pushToast(errorMessage(err, "Failed to recalculate campaign."), "error"),
+      pushToast(errorMessage(err, tx("Failed to recalculate campaign.")), "error"),
   });
 
   return { campaign, displayCurrency, isLoading, error, retention, retentionLoading, recalcMutation };

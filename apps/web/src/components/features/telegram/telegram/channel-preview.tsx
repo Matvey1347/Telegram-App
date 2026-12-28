@@ -2,6 +2,7 @@ import { Eye, Smile, UserPlus, Users } from "lucide-react";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { ChannelBookingSchedule } from "./channel-booking-indicator";
+import { useUiText } from "@/i18n/ui-text";
 
 type ChannelPreviewProps = {
   channel: {
@@ -37,6 +38,7 @@ export function ChannelPreview({
   badges,
   compact = false,
 }: ChannelPreviewProps) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const title = String(channel?.title || "-");
   const subscribers =
@@ -87,7 +89,7 @@ export function ChannelPreview({
                   <Users
                     size={compact ? 12 : 14}
                     className="shrink-0 text-violet-300"
-                    aria-label="Subscribers"
+                    aria-label={tx("Subscribers")}
                   />
                 </span>
               ) : (
@@ -114,7 +116,7 @@ export function ChannelPreview({
                   <Smile
                     size={compact ? 12 : 14}
                     className="text-amber-300"
-                    aria-label="Reaction rate"
+                    aria-label={tx("Reaction rate")}
                   />
                   {reactionRate.toLocaleString(undefined, {
                     maximumFractionDigits: 1,
@@ -131,13 +133,13 @@ export function ChannelPreview({
                 <span className="inline-flex items-center gap-1.5">
                   <strong className="font-semibold text-white">
                     {pendingJoinRequests == null
-                      ? i18n?.t("common.noData") ?? "No data"
+                      ? i18n?.t("common.noData") ?? tx("No data")
                       : pendingJoinRequests.toLocaleString("en-US").replace(/,/g, " ")}
                   </strong>
                   <UserPlus
                   size={compact ? 12 : 14}
                     className="text-amber-300"
-                    aria-label="Pending join requests"
+                    aria-label={tx("Pending join requests")}
                   />
                 </span>
               ) : null}

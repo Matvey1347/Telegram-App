@@ -38,11 +38,10 @@ export function refreshCheckout(root, { ref = "origin/main" } = {}) {
   } catch (e) { return { ok: false, reason: `update: ${firstLine(e)}` }; }
 }
 
-// One watcher tick. The ref poll is the only work when nothing moved: no collection, no deploy.
-// New SHAs coalesce (publish always uses the latest); pending (failed/capped) is retried.
-export function watchTick({ sha, handledSha, pending, publish }) {
+// Queue changes can occur without a main commit. publish applies its own rate limit.
+export function watchTick({ sha, handledSha, pending, queueEnabled = false, publish }) {
   if (!sha) return "offline";
-  if (sha === handledSha && !pending) return "idle";
+  if (sha === handledSha && !pending && !queueEnabled) return "idle";
   return publish();
 }
 

@@ -1,6 +1,7 @@
 /* Sub-page tabs of the v2 design. Spec: docs/design-system/nexeloq-v2/SPEC.md, section 4. */
 .wrap { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 10px; min-width: 0; margin-bottom: 20px; }
-.row { position: relative; display: flex; flex: 1 1 auto; gap: 22px; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; box-shadow: inset 0 -1px var(--nx-line); }
+.row { position: relative; flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.track { display: flex; width: max-content; gap: 22px; box-shadow: inset 0 -1px var(--nx-line); }
 .row::-webkit-scrollbar { display: none; }
 .tab { position: relative; display: inline-flex; align-items: center; gap: 7px; flex: none; min-height: 44px; color: var(--color-neutral-400); font-size: 15px; font-weight: 550; white-space: nowrap; cursor: pointer; transition: color 150ms; }
 .tab[aria-current="page"] { color: var(--nx-ink); font-weight: 660; }

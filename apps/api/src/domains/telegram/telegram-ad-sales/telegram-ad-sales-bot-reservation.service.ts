@@ -51,7 +51,10 @@ export class TelegramAdSalesBotReservationService {
                 idempotencyKey,
               },
             },
-            !input.command.finance.paidAt,
+            {
+              generatedPaymentTimestamp: !input.command.finance.paidAt,
+              managedPostId: input.command.existingManagedPostId,
+            },
           )
         : await this.reserveWithoutPaymentOrResume(
             input.userId,
@@ -61,6 +64,7 @@ export class TelegramAdSalesBotReservationService {
               idempotencyKey,
               financeSkipped: true,
             },
+            { managedPostId: input.command.existingManagedPostId },
           );
     sale = await this.confirm(input.userId, sale);
     return { sale, idempotencyKey };
@@ -88,12 +92,14 @@ export class TelegramAdSalesBotReservationService {
     userId: string,
     workspaceId: string,
     dto: Parameters<TelegramAdSalesCheckoutService['create']>[1],
-    generatedPaymentTimestamp: boolean,
+    options: Parameters<TelegramAdSalesCheckoutService['create']>[2],
   ) {
     try {
-      return (await this.checkout.create(userId, dto, {
-        generatedPaymentTimestamp,
-      })) as TelegramAdSalesBotSale;
+      return (await this.checkout.create(
+        userId,
+        dto,
+        options,
+      )) as TelegramAdSalesBotSale;
     } catch (error) {
       if (!this.isUniqueViolation(error) || !dto.payment.idempotencyKey)
         throw error;
@@ -113,11 +119,15 @@ export class TelegramAdSalesBotReservationService {
     userId: string,
     workspaceId: string,
     dto: Parameters<TelegramAdSalesCheckoutService['reserveWithoutPayment']>[1],
+    options: Parameters<
+      TelegramAdSalesCheckoutService['reserveWithoutPayment']
+    >[2],
   ) {
     try {
       return (await this.checkout.reserveWithoutPayment(
         userId,
         dto,
+        options,
       )) as TelegramAdSalesBotSale;
     } catch (error) {
       if (!this.isUniqueViolation(error)) throw error;

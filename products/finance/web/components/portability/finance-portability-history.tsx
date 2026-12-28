@@ -32,6 +32,7 @@ export function FinancePortabilityHistory({
   const [selected, setSelected] =
     useState<ConsumerFinancePortabilityHistoryItem | null>(null);
   const [restored, setRestored] = useState(false);
+  const [categoryConflict, setCategoryConflict] = useState(false);
   const history = useQuery({
     queryKey: consumerFinanceKeys.portabilityHistory(botId),
     queryFn: () => consumerFinanceApi.portabilityHistory(botId),
@@ -46,6 +47,13 @@ export function FinancePortabilityHistory({
       await client.invalidateQueries({
         queryKey: consumerFinanceKeys.root(botId),
       });
+    },
+    onError: (error) => {
+      const response = error as { response?: { data?: { code?: string } } };
+      if (response?.response?.data?.code === "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED") {
+        setCategoryConflict(true);
+        setSelected(null);
+      }
     },
   });
 
@@ -78,6 +86,7 @@ export function FinancePortabilityHistory({
           {t.portabilityRollbackSuccess}
         </p>
       ) : null}
+      {categoryConflict ? <p className="mt-4 text-sm text-rose-300" role="alert">{t.importCategoryPreferencesError}</p> : null}
       {history.isPending ? (
         <p className="mt-4 text-sm text-neutral-400" role="status">
           {t.portabilityHistoryLoading}
@@ -129,6 +138,7 @@ export function FinancePortabilityHistory({
                     disabled={FINANCE_REPLACEMENT_PAUSED}
                     onClick={() => {
                       setRestored(false);
+                      setCategoryConflict(false);
                       setSelected(item);
                     }}
                   >

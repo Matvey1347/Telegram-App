@@ -37,7 +37,8 @@ input preserves focus, keyboard interaction, disabled state and form behavior.
 
 ### `SortControl`
 
-- Import: `@/components/ui/sort-control`.
+- Import: `@/components/ui/sort-control`; in the v2 design `@/components/ui/v2/sort-control`
+  (order icon + "Sorting" button, the same on every list; `SquareButton` beside it for filters).
 - Use for internal paginated lists that let the user choose both a sort field
   and ascending/descending direction. Keep the field selector and adjacent
   direction button as two independent controls.

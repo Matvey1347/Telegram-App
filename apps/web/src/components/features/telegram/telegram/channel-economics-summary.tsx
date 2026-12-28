@@ -18,6 +18,7 @@ import { audienceUnitCosts } from "./audience-unit-costs";
 import { ChannelAudienceTrendButton } from "./channel-audience-trend";
 import { getChannelContentHorizonIndicator } from "./channel-booking-indicator";
 import { ChannelPaybackStatus } from "./channel-payback-status";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 function number(value: unknown, digits = 0) {
   const parsed = Number(value);
@@ -101,6 +102,8 @@ export function ChannelEconomicsSummary({
   currencySettings?: CurrencySettings | null;
   compact?: boolean;
 }) {
+  const tx = useUiText();
+  const locale = useUiLocale();
   const hasEconomics = hasMeaningfulChannelEconomics(channel);
   const financialSummary = channel.preview?.financialSummary;
   const economics = channel.preview?.displayAssetEconomics ?? financialSummary?.assetEconomics;
@@ -121,36 +124,38 @@ export function ChannelEconomicsSummary({
   });
   const booking = getChannelContentHorizonIndicator(
     channel.preview?.bookingSchedule,
+    undefined,
+    { tx, locale },
   );
   const draftTotal = channel.preview?.bookingSchedule?.draftTotal ?? 0;
   const aiPosting = channel.preview?.bookingSchedule?.aiPosting;
   const autopilotStatus = aiPosting?.autopilot === "ON"
-    ? i18n?.t("channelResources.autopilotOn") ?? "Autopilot on"
+    ? i18n?.t("channelResources.autopilotOn") ?? tx("Autopilot on")
     : aiPosting?.autopilot === "REVIEW"
-      ? i18n?.t("channelResources.autopilotReview") ?? "Autopilot review mode"
-      : i18n?.t("channelResources.autopilotOff") ?? "Autopilot off";
+      ? i18n?.t("channelResources.autopilotReview") ?? tx("Autopilot review mode")
+      : i18n?.t("channelResources.autopilotOff") ?? tx("Autopilot off");
   const transports = aiPosting?.scheduledTransports;
   const transport = [
     transports?.BOT ? "Bot API" : null,
     transports?.MTPROTO ? "MTProto" : null,
-    transports?.UNKNOWN ? i18n?.t("channelResources.unknownTransport") ?? "unknown" : null,
+    transports?.UNKNOWN ? i18n?.t("channelResources.unknownTransport") ?? tx("unknown") : null,
   ].filter(Boolean).join(" + ");
   const queueStatus = transport
-    ? i18n?.t("channelResources.scheduledVia", { transport }) ?? `Content scheduled via ${transport}`
-    : i18n?.t("channelResources.emptyQueue") ?? "No content scheduled";
+    ? i18n?.t("channelResources.scheduledVia", { transport }) ?? tx("Content scheduled via {transport}", { transport })
+    : i18n?.t("channelResources.emptyQueue") ?? tx("No content scheduled");
 
 
   const operationalStatus = (
     <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-neutral-400">
       <span
         className={`inline-flex items-center gap-1.5 ${booking.tone}`}
-        title="Content planned through"
+        title={tx("Content planned through")}
       >
-        <CalendarCheck2 size={14} aria-label="Content planned through" />
+        <CalendarCheck2 size={14} aria-label={tx("Content planned through")} />
         {booking.compactLabel}
       </span>
-      <span className="inline-flex items-center gap-1.5" title="Drafts">
-        <FilePenLine size={14} className="text-sky-300" aria-label="Drafts" />
+      <span className="inline-flex items-center gap-1.5" title={tx("Drafts")}>
+        <FilePenLine size={14} className="text-sky-300" aria-label={tx("Drafts")} />
         <strong className="font-semibold text-white">{draftTotal}</strong>
       </span>
       {aiPosting ? (
@@ -163,8 +168,8 @@ export function ChannelEconomicsSummary({
           {aiPosting.autopilot === "ON" ? (
             <span>
               {aiPosting.newAutopilotPostsRequireBot
-                ? i18n?.t("channelResources.botNewPosts") ?? "Bot API for new Autopilot posts"
-                : i18n?.t("channelResources.mtprotoNewPosts") ?? "MTProto preferred for new Autopilot posts"}
+                ? i18n?.t("channelResources.botNewPosts") ?? tx("Bot API for new Autopilot posts")
+                : i18n?.t("channelResources.mtprotoNewPosts") ?? tx("MTProto preferred for new Autopilot posts")}
             </span>
           ) : null}
         </>
@@ -192,8 +197,7 @@ export function ChannelEconomicsSummary({
       ) : economics?.conversionUnavailable ? (
         <>
           <p className={`rounded-md border border-amber-900/70 bg-amber-950/20 text-xs text-amber-200 ${compact ? "mt-1.5 px-2 py-1.5" : "mt-3 px-2.5 py-2"}`}>
-            Some revenue cannot be converted to {currencyLabel(currency)}; add the missing
-            exchange rate.
+            {tx("Some revenue cannot be converted to {unit}; add the missing exchange rate.", { unit: currencyLabel(currency) })}
           </p>
           <div className={`${compact ? "mt-1" : "mt-2"} flex justify-end text-xs`}>
             {operationalStatus}
@@ -221,19 +225,19 @@ export function ChannelEconomicsSummary({
               compact={compact}
             />
             <SubscriberCost
-              label="Sub"
+              label={tx("Sub")}
               value={moneyOrDash(regularCpa, currency, 1)}
               icon={<UserRound size={14} className="text-violet-300" />}
               compact={compact}
             />
             <SubscriberCost
-              label="Active"
+              label={tx("Active")}
               value={moneyOrDash(activeCpa, currency, 1)}
               icon={<UserCheck size={14} className="text-emerald-300" />}
               compact={compact}
             />
             <Metric
-              label="Earned"
+              label={tx("Earned")}
               value={economics?.revenue == null ? "—" : compactMoney(economics.revenue, currency)}
               tone="text-emerald-300"
               compact={compact}
@@ -242,7 +246,7 @@ export function ChannelEconomicsSummary({
           <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs ${compact ? "mt-1.5" : "mt-3"}`}>
             {channel.adBaseCpm != null ? (
               <span className="text-neutral-500">
-                CPM{" "}
+                {tx("CPM")}{" "}
                 {displayBaseCpm ? <DisplayMoneyAmount compact={false} money={displayBaseCpm} /> : money(
                   channel.adBaseCpm,
                   channel.adBaseCurrency || currency,
@@ -266,14 +270,14 @@ export function ChannelEconomicsSummary({
               currency={formatPricing?.currency || currency}
             />
             <FormatPrice
-              label="No delete"
+              label={tx("No delete")}
               pricing={formatPricing?.permanent}
               currency={formatPricing?.currency || currency}
             />
           </div>
           {economics?.rateNote || formatPricing?.rateNote ? (
             <p className="mt-1 text-xs text-amber-300">
-              {i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable"}
+              {i18n?.t("ads.exchangeRateUnavailable") ?? tx("Exchange rate unavailable")}
             </p>
           ) : null}
           {channel.preview?.audienceTrend ? (
@@ -349,6 +353,7 @@ function SpendMetric({
   currency: string;
   compact?: boolean;
 }) {
+  const tx = useUiText();
   const purchaseAmount = positiveAmount(purchasePrice);
   const adSpendAmount = positiveAmount(adSpend);
   const total = channelSpend(purchasePrice, adSpend);
@@ -369,7 +374,7 @@ function SpendMetric({
             <span className="grid min-w-44 gap-1.5">
               {purchaseAmount > 0 ? (
                 <span className="flex items-center justify-between gap-4">
-                  <span className="text-neutral-400">Bought for</span>
+                  <span className="text-neutral-400">{tx("Bought for")}</span>
                   <span className="font-medium">
                     {money(purchaseAmount, currency)}
                   </span>
@@ -377,7 +382,7 @@ function SpendMetric({
               ) : null}
               {adSpendAmount > 0 ? (
                 <span className="flex items-center justify-between gap-4">
-                  <span className="text-neutral-400">Ad spend</span>
+                  <span className="text-neutral-400">{tx("Ad spend")}</span>
                   <span className="font-medium">
                     {money(adSpendAmount, currency)}
                   </span>
@@ -389,7 +394,7 @@ function SpendMetric({
           <button
             type="button"
             className={`flex h-full min-w-0 items-center truncate text-left font-semibold leading-none text-rose-300 ${compact ? "text-xs tabular-nums" : "text-sm"}`}
-            aria-label="Show spend breakdown"
+            aria-label={tx("Show spend breakdown")}
             title={money(total, currency)}
           >
             {compactMoney(total, currency)}
@@ -401,9 +406,10 @@ function SpendMetric({
 }
 
 function ExpenseLabel({ compact = false }: { compact?: boolean }) {
+  const tx = useUiText();
   return (
     <span className={`flex items-center text-neutral-500 ${compact ? "h-4 text-[10px]" : "h-5 text-xs"}`}>
-      Spend
+      {tx("Spend")}
     </span>
   );
 }
@@ -421,12 +427,13 @@ export function FormatPrice({
   };
   currency: string;
 }) {
+  const tx = useUiText();
   const requiredPosts = 3;
   const collectedPosts = Math.min(
     requiredPosts,
     Math.max(0, pricing?.postsSampleCount ?? 0),
   );
-  const dataHint = `${collectedPosts}/${requiredPosts} mature posts with metrics for this placement window`;
+  const dataHint = tx("{collectedPosts}/{requiredPosts} mature posts with metrics for this placement window", { collectedPosts, requiredPosts });
   return (
     <div className="rounded-md border border-neutral-800/80 bg-neutral-950/55 px-2.5 py-2">
       <div className="space-y-1">
@@ -441,8 +448,8 @@ export function FormatPrice({
       >
         <Eye size={13} className="text-sky-300" aria-hidden="true" />
         {pricing?.expectedViews != null
-          ? `${number(pricing.expectedViews)} views`
-          : `${collectedPosts}/${requiredPosts} mature posts`}
+          ? tx("{expectedViews} views", { expectedViews: number(pricing.expectedViews) })
+          : tx("{collectedPosts}/{requiredPosts} mature posts", { collectedPosts, requiredPosts })}
       </p>
     </div>
   );

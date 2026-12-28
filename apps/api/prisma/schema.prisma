@@ -1178,6 +1178,7 @@ model Workspace {
   telegramPostBatchPosts                 TelegramPostBatchPost[]
   telegramPostBatchDeliveries            TelegramPostBatchDelivery[]
   promos                                 Promo[]
+  promoLeadTypes                         PromoLeadType[]
   advertisingSources                     AdvertisingSource[]
   adCampaigns                            AdCampaign[]
   mutualPromotionFolders                 MutualPromotionFolder[]
@@ -2350,6 +2351,8 @@ model TelegramPublicationScheduleSlot {
   position     Int                                              @default(0)
   isActive     Boolean                                          @default(true)
   isOptional   Boolean                                          @default(false)
+  /// An advertising slot kept for mutual promotion: a new VP takes the nearest free one.
+  isForVp      Boolean                                          @default(false)
   iconId       String?
   schedule     TelegramPublicationSchedule                      @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
   icon         Icon?                                            @relation("TelegramPublicationScheduleSlotIcon", fields: [iconId], references: [id], onDelete: SetNull)
@@ -3716,6 +3719,20 @@ model TelegramChannelMessageTemplate {
   @@index([workspaceId, updatedAt])
   @@index([iconId])
   @@index([networkId])
+}
+
+model PromoLeadType {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  nameKey     String
+  iconId      String?
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  icon        Icon?     @relation(fields: [iconId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, nameKey])
+  @@index([iconId])
 }
 
 model Promo {
@@ -7168,6 +7185,7 @@ model Icon {
   transactions                     Transaction[]
   transactionCategories            TransactionCategory[]
   promos                           Promo[]
+  promoLeadTypes                   PromoLeadType[]
   adHypotheses                     AdHypothesis[]
   telegramChannelTimePosts         TelegramChannelTimePost[]
   telegramChannelNetworks          TelegramChannelNetwork[]

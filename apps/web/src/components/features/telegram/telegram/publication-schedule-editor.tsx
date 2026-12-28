@@ -15,7 +15,11 @@ import {
 } from "@/components/ui/primitives";
 import { usePublicationScheduleText } from "./use-publication-schedule-text";
 
-const PUBLICATION_SLOT_KINDS = ["CONTENT", "AD"] as const;
+const PUBLICATION_SLOT_KINDS = ["CONTENT", "AD", "AD_VP"] as const;
+
+/** What a slot is for: an advertising slot may be kept for mutual promotion. */
+export const publicationSlotPurpose = (slot: { kind: TelegramPublicationSlotKind; isForVp?: boolean }) =>
+  slot.kind === "AD" && slot.isForVp ? "AD_VP" as const : slot.kind;
 
 export function sortPublicationSlots<T extends { time: string }>(
   slots: readonly T[],
@@ -111,10 +115,11 @@ export function PublicationScheduleEditor({
             />
             <Select
               aria-label={say("publicationSchedules.slotType", { number: index + 1 })}
-              value={slot.kind}
+              value={publicationSlotPurpose(slot)}
               onChange={(event) =>
                 patchSlot(index, {
-                  kind: event.target.value as TelegramPublicationSlotKind,
+                  kind: event.target.value === "CONTENT" ? "CONTENT" : "AD",
+                  isForVp: event.target.value === "AD_VP",
                   isOptional:
                     event.target.value === "CONTENT" ? slot.isOptional : false,
                 })

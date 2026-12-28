@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
+import { useUiText } from "@/i18n/ui-text";
 
 export type AdsSection =
   | "campaigns"
@@ -95,6 +96,7 @@ export function useAdsSection(): AdsSection {
 }
 
 export function AdsSectionTabs({ value, trailing }: { value: AdsSection; trailing?: ReactNode }) {
+  const tx = useUiText();
   const { t } = useI18n();
   const v2 = useIsV2();
   const activeTabRef = useRef<HTMLAnchorElement>(null);
@@ -121,7 +123,7 @@ export function AdsSectionTabs({ value, trailing }: { value: AdsSection; trailin
       >
       <div
         role="tablist"
-        aria-label="Ads sections"
+        aria-label={tx("Ads sections")}
         className="inline-flex min-w-max rounded-lg border border-neutral-700 bg-neutral-900 p-1"
       >
         {ADS_SECTIONS.map((section) => {

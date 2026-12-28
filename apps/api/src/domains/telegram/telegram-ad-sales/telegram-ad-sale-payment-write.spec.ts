@@ -1,8 +1,9 @@
-import { BadRequestException } from '@nestjs/common';
-import { TelegramAdSalePaymentStatus } from '@prisma/client';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { Prisma, TelegramAdSalePaymentStatus } from '@prisma/client';
 import { decimal } from './domain/decimal';
 import {
   fullyAllocatedChannel,
+  rethrowPaymentWriteConflict,
   validatePaymentAllocations,
 } from './telegram-ad-sale-payment-write';
 
@@ -108,5 +109,25 @@ describe('multi-channel deal payment writes', () => {
         placements,
       ),
     ).toBe('channel-1');
+  });
+});
+
+describe('ad sale write conflicts', () => {
+  it('reports a PostgreSQL serialization conflict from a raw write as a conflict', () => {
+    const error = new Prisma.PrismaClientKnownRequestError('write conflict', {
+      code: 'P2010',
+      clientVersion: 'test',
+      meta: { code: '40001' },
+    });
+    expect(() => rethrowPaymentWriteConflict(error)).toThrow(ConflictException);
+  });
+
+  it('preserves unrelated raw database errors', () => {
+    const error = new Prisma.PrismaClientKnownRequestError('other error', {
+      code: 'P2010',
+      clientVersion: 'test',
+      meta: { code: '23505' },
+    });
+    expect(() => rethrowPaymentWriteConflict(error)).toThrow(error);
   });
 });
