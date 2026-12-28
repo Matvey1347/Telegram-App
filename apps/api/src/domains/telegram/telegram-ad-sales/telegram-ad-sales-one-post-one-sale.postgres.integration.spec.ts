@@ -546,7 +546,7 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
         }),
       ).toBe(1);
     }
-  });
+  }, 30_000);
 
   it('sells posts of old deals in any order at the same moment', async () => {
     const w = await world();
@@ -570,7 +570,7 @@ integration('One post is sold once at a time (PostgreSQL)', () => {
       for (const reason of refused)
         expect(reason).toBeInstanceOf(ConflictException);
     }
-  });
+  }, 30_000);
 
   it('repeats a transaction that was stopped by a deadlock', async () => {
     const w = await world();

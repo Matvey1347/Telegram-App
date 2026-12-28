@@ -62,5 +62,5 @@ const ru: typeof en = {
   },
 };
 
-/** The bell window is shared by both designs; the classic one stays in English and never passes `russian`. */
+/** The bell window is shared by both designs and follows the interface language. */
 export const notificationCopy = (russian = false) => russian ? ru : en;

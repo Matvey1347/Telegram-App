@@ -1,3 +1,4 @@
+import type { UiText } from "@/i18n/ui-text";
 import {
   TELEGRAM_UNIFIED_IMPORT_VERSION,
   type TelegramUnifiedImportEditorial,
@@ -26,6 +27,7 @@ function stringList(value: unknown) {
 function parseEditorial(
   value: unknown,
   index: number,
+  tx: UiText,
 ): TelegramUnifiedImportEditorial | undefined {
   if (value === undefined) return undefined;
   const row = value as Partial<TelegramUnifiedImportEditorial> | null;
@@ -39,7 +41,9 @@ function parseEditorial(
     !row.rubric.trim()
   ) {
     throw new Error(
-      `У публикации ${index + 1} укажите сферу и рубрику в editorial.`,
+      tx("Post {number}: set the sphere and rubric in editorial.", {
+        number: index + 1,
+      }),
     );
   }
   return { ...row, sphere: row.sphere, rubric: row.rubric };
@@ -52,24 +56,25 @@ function parseEditorial(
  */
 function manifestFromPostArray(
   value: unknown[],
+  tx: UiText,
 ): TelegramUnifiedImportManifest {
   const refs = new Set<string>();
   const posts = value.map((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
-      throw new Error(`Публикация ${index + 1} должна быть JSON-объектом.`);
+      throw new Error(tx("Post {number} must be a JSON object.", { number: index + 1 }));
     }
     const source = item as JsonRecord;
     const title = stringValue(source.title);
     if (!title) {
-      throw new Error(`У публикации ${index + 1} отсутствует title.`);
+      throw new Error(tx("Post {number} has no title.", { number: index + 1 }));
     }
     const ref = stringValue(source.ref) || `post-import-${index + 1}`;
     if (refs.has(ref)) {
-      throw new Error(`Повторяющийся ref публикации: ${ref}.`);
+      throw new Error(tx("Duplicate post ref: {ref}.", { ref }));
     }
     refs.add(ref);
     const action = stringValue(source.action);
-    const editorial = parseEditorial(source.editorial, index);
+    const editorial = parseEditorial(source.editorial, index, tx);
     const normalizedAction: "CREATE" | "UPDATE" | "DELETE" =
       action === "UPDATE" || action === "DELETE" ? action : "CREATE";
     return {
@@ -99,28 +104,31 @@ function manifestFromPostArray(
 
 export function parseUnifiedImportManifest(
   raw: string,
+  tx: UiText,
 ): TelegramUnifiedImportManifest {
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
-    throw new Error("Файл должен содержать корректный JSON.");
+    throw new Error(tx("The file must contain valid JSON."));
   }
   if (Array.isArray(value)) {
-    return manifestFromPostArray(value);
+    return manifestFromPostArray(value, tx);
   }
   if (!value || typeof value !== "object") {
-    throw new Error("Корнем файла должен быть JSON-объект.");
+    throw new Error(tx("The root of the file must be a JSON object."));
   }
   const manifest = value as Partial<TelegramUnifiedImportManifest>;
   if (manifest.version !== TELEGRAM_UNIFIED_IMPORT_VERSION) {
     throw new Error(
-      `Поддерживается только версия ${TELEGRAM_UNIFIED_IMPORT_VERSION}.`,
+      tx("Only version {version} is supported.", {
+        version: TELEGRAM_UNIFIED_IMPORT_VERSION,
+      }),
     );
   }
   for (const section of UNIFIED_IMPORT_SECTIONS) {
     if (manifest[section] !== undefined && !Array.isArray(manifest[section])) {
-      throw new Error(`Раздел ${section} должен быть массивом.`);
+      throw new Error(tx("Section {section} must be an array.", { section }));
     }
   }
   if (manifest.delete !== undefined) {
@@ -129,19 +137,21 @@ export function parseUnifiedImportManifest(
       typeof manifest.delete !== "object" ||
       Array.isArray(manifest.delete)
     ) {
-      throw new Error("Раздел delete должен быть объектом.");
+      throw new Error(tx("Section delete must be an object."));
     }
     for (const section of ["groups", "hypotheses", "posts"] as const) {
       if (
         manifest.delete[section] !== undefined &&
         !Array.isArray(manifest.delete[section])
       ) {
-        throw new Error(`Раздел delete.${section} должен быть массивом.`);
+        throw new Error(tx("Section {section} must be an array.", {
+            section: `delete.${section}`,
+          }));
       }
     }
   }
   manifest.posts?.forEach((post, index) =>
-    parseEditorial(post?.editorial, index),
+    parseEditorial(post?.editorial, index, tx),
   );
   return manifest as TelegramUnifiedImportManifest;
 }
