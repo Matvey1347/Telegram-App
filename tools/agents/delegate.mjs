@@ -365,8 +365,7 @@ async function currentUsage(config, base) {
   return { ...(await collectedUsage(config, base)), quotaGuard: readHeartbeat(dirname(STATE_FILE)) };
 }
 
-// May this instance take the work now? A protected account takes one run at a time:
-// its slot is held from a fresh live check until T3 knows the thread. The reading
+// Hold the account slot from a fresh live check until T3 knows the thread. The reading
 // collected with the spend is too old for it by the time the logs are read.
 async function admit(instance, candidate, config, usage) {
   const accountId = config.codexInstanceAccounts?.[instance];
@@ -380,7 +379,9 @@ async function admit(instance, candidate, config, usage) {
   const refuse = (blocked) => { release(); return { blocked }; };
   try {
     const instances = Object.entries(config.codexInstanceAccounts ?? {}).filter(([, a]) => a === accountId).map(([i]) => i);
-    if (activeRuns(T3_HOME).some((run) => run.instance === instance || instances.includes(run.instance)))
+    const configuredMax = config.accounts?.[accountId]?.maxRuns;
+    const maxRuns = !isProtected(instance, accountId, config) && Number.isSafeInteger(configuredMax) && configuredMax > 0 ? configuredMax : 1;
+    if (activeRuns(T3_HOME).filter((run) => instances.includes(run.instance)).length >= maxRuns)
       return refuse("на аккаунте уже идёт прогон");
   } catch {
     return refuse("список идущих прогонов не читается");
