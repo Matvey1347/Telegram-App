@@ -4,8 +4,8 @@
 // Import `openTestAgent()` to get a signed-in browser for an acceptance scenario.
 // Credentials come from .env.users inside this process; only our own fixed
 // messages are printed, never API bodies, tokens, cookies or the login.
-import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -111,6 +111,19 @@ function readEnv() {
   return parseTestEnv(readFileSync(file, "utf8"));
 }
 
+/** A short-lived upload for the verifier's own browser; never log its contents. */
+export function createPreviewLoginFile({ env = readEnv(), dir = tmpdir() } = {}) {
+  const folder = mkdtempSync(join(dir, "nexeloq-preview-login-"));
+  const file = join(folder, "login.json");
+  try {
+    writeFileSync(file, JSON.stringify({ email: env.email, password: env.password }), { flag: "wx", mode: 0o600 });
+  } catch (e) {
+    rmSync(folder, { recursive: true, force: true });
+    throw e;
+  }
+  return { file, cleanup: () => rmSync(folder, { recursive: true, force: true }) };
+}
+
 /** Signed-in `{ browser, context, page, reused }`; the caller closes `browser`. */
 export async function openTestAgent({
   headless = true,
@@ -147,6 +160,15 @@ export async function openTestAgent({
 }
 
 async function main() {
+  if (process.argv[2] === "--preview-file") {
+    const prepared = createPreviewLoginFile();
+    console.log(`Temporary login file (expires in 2 minutes): ${prepared.file}`);
+    const cleanup = () => { prepared.cleanup(); process.exit(0); };
+    process.once("SIGINT", cleanup);
+    process.once("SIGTERM", cleanup);
+    setTimeout(cleanup, 120_000);
+    return;
+  }
   const { browser, reused } = await openTestAgent();
   await browser.close();
   console.log(
