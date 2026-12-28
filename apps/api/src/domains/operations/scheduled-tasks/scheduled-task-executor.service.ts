@@ -142,13 +142,11 @@ export class ScheduledTaskExecutorService {
         // The daily sync refreshes channel access; re-evaluate the tasks
         // armed by it (such as invite-link discovery) once a day.
         notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
-        // Fails open: a dead link in a post ending is only a warning.
-        const endingLinks = await this.moduleRef.resolve(
-          TelegramEndingLinkCheckService,
-          undefined,
-          { strict: false },
-        );
-        await endingLinks.checkWorkspace(workspaceId);
+        // Only a warning: whatever happens to it, the finished sync stands.
+        await this.moduleRef
+          .resolve(TelegramEndingLinkCheckService, undefined, { strict: false })
+          .then((links) => links.checkWorkspace(workspaceId))
+          .catch(() => undefined);
         const failures = result.failures.map((failure) => ({
           ...failure,
           reason: sanitizeStoredFailureReason(failure.reason),

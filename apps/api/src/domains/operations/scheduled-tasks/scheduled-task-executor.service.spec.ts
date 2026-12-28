@@ -238,6 +238,20 @@ describe('scheduled task registry executors', () => {
     },
   );
 
+  it('keeps a finished full sync when the ending link check breaks', async () => {
+    const { executor, endingLinks } = setup();
+    endingLinks.checkWorkspace.mockRejectedValue(new Error('boom'));
+    await expect(
+      executor.executors['telegram.channels.full_sync']({
+        taskKey: 'telegram.channels.full_sync',
+        workspaceId: 'workspace-1',
+        trigger: 'SCHEDULE',
+      }),
+    ).resolves.toMatchObject({
+      summary: expect.stringContaining('2 successful') as unknown,
+    });
+  });
+
   it('runs the invite-link-only sync for the scheduled workspace', async () => {
     const { executor, inviteLinks, fullSync } = setup();
     const result = await executor.executors['telegram.invite_links.sync']({
