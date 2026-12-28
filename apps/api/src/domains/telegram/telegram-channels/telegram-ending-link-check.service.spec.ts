@@ -28,21 +28,27 @@ function setup(
   );
   const publish = jest.fn().mockResolvedValue(undefined);
   const findPosts = jest.fn().mockResolvedValue(posts);
+  const findMembers = jest
+    .fn()
+    .mockResolvedValue([{ id: 'm' }, { id: 'no-rights' }]);
   const service = new TelegramEndingLinkCheckService(
     {
       telegramChannel: { findMany: jest.fn().mockResolvedValue(channels) },
       telegramManagedPost: { findMany: findPosts },
-      workspaceMember: { findMany: jest.fn().mockResolvedValue([{ id: 'm' }]) },
+      workspaceMember: { findMany: findMembers },
     } as never,
     { insertMany } as never,
     { publish } as never,
-    { canReceive: () => true, has: () => true } as never,
+    {
+      canReceive: () => true,
+      has: ({ id }: { id: string }) => id === 'm',
+    } as never,
   );
   const warnings = () =>
     insertMany.mock.calls.flatMap(
       ([, rows]) => rows as Array<Record<string, any>>,
     );
-  return { service, warnings, publish, findPosts };
+  return { service, warnings, publish, findPosts, findMembers };
 }
 
 describe('links in channel endings (R240)', () => {
@@ -80,6 +86,7 @@ describe('links in channel endings (R240)', () => {
       status: 'SCHEDULED',
       adSalePlacements: { none: {} },
       mutualPromotionDelivery: { is: null },
+      botAdLink: { is: null },
     });
   });
 
@@ -105,8 +112,10 @@ describe('links in channel endings (R240)', () => {
   });
 
   it('stays silent when Telegram gives no clear or no repeated answer', async () => {
-    read.mockResolvedValueOnce('UNKNOWN');
-    read.mockResolvedValueOnce('DEAD').mockResolvedValueOnce('ALIVE');
+    const answers = { FirstHash1: ['UNKNOWN'], SecondHash: ['DEAD', 'ALIVE'] };
+    read.mockImplementation((hash) =>
+      Promise.resolve(answers[hash as keyof typeof answers].shift() as never),
+    );
     const { service, warnings } = setup([
       channel('a', 'FirstHash1'),
       channel('b', 'SecondHash'),
@@ -116,6 +125,53 @@ describe('links in channel endings (R240)', () => {
       dead: 0,
     });
     expect(warnings()).toEqual([]);
+  });
+
+  it('reads the owners once however many links are dead', async () => {
+    read.mockImplementation((hash) =>
+      Promise.resolve(hash === 'AliveHash1' ? 'ALIVE' : 'DEAD'),
+    );
+    const { service, warnings, findMembers } = setup([
+      channel('a', 'DeadHash01'),
+      channel('b', 'DeadHash02'),
+      channel('c', 'AliveHash1'),
+    ]);
+    await service.checkWorkspace('w', NOW);
+    expect(warnings()).toHaveLength(2);
+    expect(findMembers).toHaveBeenCalledTimes(1);
+    expect(findMembers.mock.calls[0][0].where).toEqual({
+      workspaceId: 'w',
+      isHidden: false,
+      role: 'owner',
+    });
+  });
+
+  it('distrusts a pass in which every link looks dead', async () => {
+    read.mockResolvedValue('DEAD');
+    const { service, warnings } = setup(
+      ['a', 'b', 'c'].map((id) => channel(id, `DeadHash0${id}`)),
+    );
+    await service.checkWorkspace('w', NOW);
+    expect(warnings()).toEqual([]);
+  });
+
+  it('stops reading when its minute is over', async () => {
+    const clock = jest.spyOn(Date, 'now');
+    let time = +NOW;
+    clock.mockImplementation(() => time);
+    read.mockImplementation(() => {
+      time += 61_000;
+      return Promise.resolve('ALIVE');
+    });
+    const { service } = setup([
+      channel('a', 'FirstHash1'),
+      channel('b', 'SecondHash'),
+    ]);
+    await expect(service.checkWorkspace('w', NOW)).resolves.toEqual({
+      checked: 1,
+      dead: 0,
+    });
+    clock.mockRestore();
   });
 
   it('warns once a week and never fails the sync that runs it', async () => {

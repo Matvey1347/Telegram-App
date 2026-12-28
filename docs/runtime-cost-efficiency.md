@@ -12,7 +12,7 @@ processes from taking the same job; a busy admission also wakes the runner.
 
 ### Links in channel endings (task 240)
 
-`TelegramEndingLinkCheckService` runs inside the daily `telegram.channels.full_sync` task after the sync, with no timer of its own. It opens the public t.me page of each distinct invite link in the channel endings and in the closing lines of ordinary posts scheduled for the next three days (at most 1000 posts), one at a time, and stops after 60 seconds. No Telegram account or bot is used. Two bounded reads per workspace; the only write is one notification per dead link, channel, owner and week. An unclear answer warns nobody, and an error never fails the sync.
+`TelegramEndingLinkCheckService` runs at the end of every `telegram.channels.full_sync` task run, daily or manual, with no timer of its own. It opens the public t.me page of each distinct invite link in the channel endings and in the closing lines of ordinary posts scheduled for the next three days, one at a time, and reads the dead-looking ones once more. No new page is opened after 60 seconds; the last one may take 5 more. No Telegram account or bot is used. A pass costs two bounded reads (500 channels, 1000 posts). Only when a link is dead does it add one read of the workspace owners and one insert, which stores at most one notification per link, channel, owner and calendar week. An unclear answer, or a pass in which three or more links all look dead, warns nobody, and an error never fails the sync. Endings with a public `t.me/username` are not checked.
 
 ### Bot publisher rights pre-check (task 9163)
 
