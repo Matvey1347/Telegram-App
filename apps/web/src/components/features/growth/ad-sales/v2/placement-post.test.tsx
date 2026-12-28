@@ -90,6 +90,32 @@ it("takes the post from the bot, but not after another answer", async () => {
   expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ text: "In time" }));
 }, 10_000);
 
+it.each(["LATER", "NONE"])("gives a placement saved with %s the post asked for before the window was closed", async (postPlan) => {
+  api.startPostImport.mockResolvedValue({ workflowId: "i" });
+  api.readPostImport.mockResolvedValue({ status: "ACTIVE", ready: false, drafts: [] });
+  const { unmount } = show({ postPlan });
+  pick(/^From the bot/);
+  press("Get the post from the bot");
+  await waitFor(() => expect(api.readPostImport).toHaveBeenCalled(), { timeout: 3_000 });
+  unmount();
+  let come!: () => void;
+  api.readPostImport.mockReset().mockImplementation(() => new Promise(resolve => { come = () => resolve({ status: "COMPLETED", ready: true, drafts: [{ title: "x", text: "Asked for", imageUrls: [], buttonRows: [] }] }); }));
+  show({ postPlan });
+  await waitFor(() => expect(screen.getByRole("radio", { name: /^From the bot/ })).toBeChecked());
+  await waitFor(() => expect(api.readPostImport).toHaveBeenCalled(), { timeout: 3_000 });
+  await act(async () => come());
+  await save();
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: "Asked for" }));
+}, 10_000);
+
+it("keeps the name given to a linked post by hand", async () => {
+  show({ managedPostId: "m", managedPost: { ...managedPost, title: "For Ann" } });
+  press("Edit");
+  write("New text");
+  await save();
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "For Ann", text: "New text" }));
+});
+
 it("edits a linked post in place and cannot leave its placement without one", async () => {
   show({ managedPostId: "m", managedPost });
   expect(screen.queryByRole("radio", { name: /^(Add later|No post)/ })).toBeNull();

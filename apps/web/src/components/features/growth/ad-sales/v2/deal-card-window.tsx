@@ -144,9 +144,12 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     {t(payLeads ? "dealCard.pay.leads" : "dealCard.pay.record")}
   </Button>;
   const save = <Button className="w-full" loading={saving} onClick={() => void overview.onSave()}>{t("dealCard.save")}</Button>;
-  const missingPosts = access.edit ? placementsWithoutPost(sale, now).length : 0;
-  const addPost = missingPosts > 0 && <Button className="w-full" variant="secondary" onClick={() => { setBotFrom("card"); onView("bot-post"); }}>
-    {t(missingPosts > 1 ? "dealCard.bot.addShared" : "dealCard.bot.addPost")}
+  const missingPosts = access.edit ? placementsWithoutPost(sale, now) : [];
+  const addPost = missingPosts.length > 0 && <Button className="w-full" variant="secondary" onClick={() => {
+    if (missingPosts.length === 1) { onView("post"); overview.onPlacement(missingPosts[0].id); return; }
+    setBotFrom("card"); onView("bot-post");
+  }}>
+    {t(missingPosts.length > 1 ? "dealCard.bot.addShared" : "dealCard.bot.addPost")}
   </Button>;
   return (
     <Modal open stableHeight loading={saving} onClose={root ? close : back}

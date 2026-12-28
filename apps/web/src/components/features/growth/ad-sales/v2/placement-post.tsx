@@ -4,7 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { PostChoice } from "@/components/features/telegram/post-choice/post-choice";
 import { SendPostButton } from "@/components/features/telegram/post-choice/send-post-button";
-import type { PostSource } from "@/components/features/telegram/post-choice/post-value";
+import { titledPost, type PostSource } from "@/components/features/telegram/post-choice/post-value";
 import { StepFold, StepGroup } from "@/components/ui/v2/step-parts";
 import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
 import { useDealText } from "../../use-deal-text";
@@ -30,6 +30,8 @@ export function PlacementPost({ onPending, ...props }: PlacementEditorProps & { 
       mediaItems: managedPost.mediaItems, buttonRows: managedPost.buttonRows ?? [] } : null, placement.postPlan) });
   const [published, setPublished] = useState<PublishedPost>({});
   const [error, setError] = useState("");
+  // A name given to the post by hand does not follow its text.
+  const ownTitle = managedPost && titledPost({ title: "", text: managedPost.text ?? "", imageUrls: [], buttonRows: [] }).title !== managedPost.title ? managedPost.title : undefined;
   const linked = Boolean(placement.managedPostId || draft.telegramPostId);
   const chosen = published.telegramPostId || published.telegramPostUrl?.trim();
   usePending(post.touched || Boolean(chosen), onPending);
@@ -41,7 +43,7 @@ export function PlacementPost({ onPending, ...props }: PlacementEditorProps & { 
     if (source !== "published" && (answer.empty || linked && answer.plan)) return setError(t("dealCard.post.empty"));
     const done = source === "published"
       ? await props.onSave(undefined, published.telegramPostId ? { telegramPostId: published.telegramPostId } : { telegramPostUrl: published.telegramPostUrl!.trim() })
-      : await (answer.plan ? props.onSave(undefined, undefined, answer.plan) : answer.draft ? props.onSave(answer.draft) : props.onSave());
+      : await (answer.plan ? props.onSave(undefined, undefined, answer.plan) : answer.draft ? props.onSave(ownTitle ? { ...answer.draft, title: ownTitle } : answer.draft) : props.onSave());
     // A refused save keeps the answer, so that the next try sends it again.
     if (done === false) return;
     post.saved();

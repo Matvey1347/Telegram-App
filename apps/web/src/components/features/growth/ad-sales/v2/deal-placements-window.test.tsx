@@ -121,9 +121,10 @@ describe("placements of the v2 deal card", () => {
     expect(screen.getByRole("heading", { name: /post/i })).toBeVisible();
   });
 
-  it("offers the bot for one future placement without a post", () => {
+  it("opens the post of the only placement without one", () => {
     open(deal([placement("news")]));
     fireEvent.click(button("Add post"));
+    expect(screen.getByRole("radio", { name: /^Published post/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /post/i })).toBeInTheDocument();
     fireEvent.click(button("Back"));
     expect(button("Edit: Where")).toBeVisible();
