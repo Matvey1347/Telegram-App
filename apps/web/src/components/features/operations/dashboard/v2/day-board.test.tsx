@@ -788,7 +788,7 @@ describe("a deal hint on the board", () => {
   const deal = channels.map(({ channelId }) => ad({
     id: channelId, channelId, violation: null, reason: "UNSYNCED", actualTopMinutes: 120,
     partner: { name: "@Dimaa0022", username: "dimaa0022", photoUrl: null },
-    leads: { count: null, unitPrice: "7", currency: "UAH" },
+    leads: { count: null, unitPrice: "7", currency: "UAH", channel: "Mirror" },
   }));
 
   it("names the network, says requests, counts the time on top and shows one name once", () => {
@@ -797,6 +797,7 @@ describe("a deal hint on the board", () => {
     fireEvent.mouseEnter(cell.parentElement!);
     const tip = screen.getByText("Network").parentElement!.parentElement!;
     expect(tip).toHaveTextContent("NetworkЗалив");
+    expect(tip).toHaveTextContent("AdvertisesMirror");
     expect(tip).toHaveTextContent(/Requests.*7.*each/);
     expect(tip).toHaveTextContent("Topon top 2 h");
     expect(tip).not.toHaveTextContent("Payment");

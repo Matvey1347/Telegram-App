@@ -36,6 +36,7 @@ import {
 } from './telegram-ad-sales-sold-post';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
+import { readAdvertisedChannels } from './telegram-advertised-channel';
 
 const checkoutAdvertiserResolver = new TelegramAdvertiserCheckoutResolverService();
 
@@ -71,7 +72,19 @@ export async function getSaleForDisplay(
       where: { id: workspaceId },
       select: { primaryCurrency: true },
     })).primaryCurrency;
-  return { ...sale, ...(await valueSaleDetailMoney(conversion, workspaceId, target, row)) };
+  const advertised = await readAdvertisedChannels(
+    operations.prisma,
+    workspaceId,
+    row.dealKind === 'LEADS' ? row.placements.map((placement) => placement.id) : [],
+  );
+  return {
+    ...sale,
+    placements: sale.placements.map((placement) => ({
+      ...placement,
+      advertisedChannel: advertised.get(placement.id) ?? null,
+    })),
+    ...(await valueSaleDetailMoney(conversion, workspaceId, target, row)),
+  };
 }
 
 export async function createSale(
