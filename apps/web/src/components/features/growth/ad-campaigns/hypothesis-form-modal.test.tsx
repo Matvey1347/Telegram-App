@@ -62,6 +62,15 @@ describe("HypothesisFormModal save feedback", () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ iconId: "new-icon" })));
   });
 
+  it("associates the missing-name error with the name field in v2", async () => {
+    renderModal({ v2: true });
+    const name = await screen.findByDisplayValue("Kept hypothesis");
+    fireEvent.change(name, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("Name is required.");
+  });
+
   it("blocks the window with a body loader and disables the footer while saving", async () => {
     renderModal({ isSubmitting: true });
 

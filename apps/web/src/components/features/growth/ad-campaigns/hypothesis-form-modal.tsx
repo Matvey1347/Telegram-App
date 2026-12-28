@@ -99,6 +99,7 @@ export function HypothesisFormModal({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [campaignSearch, setCampaignSearch] = useState("");
   const [error, setError] = useState("");
+  const [nameError, setNameError] = useState(false);
   const campaignPagination = usePagination({ initialPageSize: 50 });
   const { setPage: setCampaignPage } = campaignPagination;
   const deferredCampaignSearch = useDeferredValue(campaignSearch.trim());
@@ -124,6 +125,7 @@ export function HypothesisFormModal({
       setCampaignSearch("");
       setCampaignPage(1);
       setError("");
+      setNameError(false);
     });
     return () => {
       cancelled = true;
@@ -220,7 +222,8 @@ export function HypothesisFormModal({
   const submit = async () => {
     if (iconPending || isSubmitting) return;
     const trimmedName = name.trim();
-    if (!trimmedName) return setError(tx("Name is required."));
+    if (!trimmedName) { setNameError(true); return setError(tx("Name is required.")); }
+    setNameError(false);
     if (!telegramChannelId) return setError(tx("Telegram channel is required."));
     if (!selectedIds.length)
       return setError(tx("Hypothesis must contain at least 1 campaign."));
@@ -309,8 +312,9 @@ export function HypothesisFormModal({
           </FormField>
           {v2 ? <IconNameField
             label={tx("Name")}
-            picker={{ iconId, icon: draftIconPresentation, onChange: (value, presentation) => { setIconId(value); setDraftIconPresentation(presentation ?? null); }, onPendingChange: setIconPending, disabled: iconPending, ariaLabel: tx("Add emoji") }}
-            input={{ value: name, required: true, onChange: (event) => setName(event.target.value) }}
+            error={nameError ? error : undefined}
+            picker={{ iconId, icon: draftIconPresentation, onChange: (value, presentation) => { setIconId(value); setDraftIconPresentation(presentation ?? null); }, onPendingChange: setIconPending, disabled: iconPending, buttonLabel: tx("Add emoji") }}
+            input={{ value: name, required: true, onChange: (event) => { setName(event.target.value); if (nameError) { setNameError(false); setError(""); } } }}
           /> : <FormField label={tx("Name")} required>
             <Input
               value={name}
@@ -324,7 +328,7 @@ export function HypothesisFormModal({
             />
           </FormField>
           <div>
-            <div className="mb-2 flex items-center justify-between gap-3">
+            <div className={`mb-2 flex items-center ${v2 ? "justify-end" : "justify-between"} gap-3`}>
               {!v2 && <p className="text-sm font-medium text-slate-200">{tx("Campaigns")}</p>}
               <span className="text-xs text-slate-400">
                 {tx("Selected: {count}", { count: selectedIds.length })}
@@ -363,8 +367,8 @@ export function HypothesisFormModal({
                 loading={campaignsQuery.isLoading}
               />
             ) : null}
-            {error ? (
-              <p className="mt-2 text-sm text-rose-300">{error}</p>
+            {error && (!v2 || !nameError) ? (
+              <p role="alert" className="mt-2 text-sm text-rose-300">{error}</p>
             ) : null}
           </div>
           <div className="flex justify-end gap-2">
