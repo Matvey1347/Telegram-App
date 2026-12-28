@@ -5,6 +5,7 @@ import {
 import { formatDate } from "@/lib/date-format";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { formatFinanceDisplayAmount, formatRate } from "@/lib/features/finance/money";
+import { TestFold } from "./dashboard-test-fold";
 
 type Report = DashboardPostcardEvidence["periodReport"];
 
@@ -102,12 +103,14 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
   const items = [
     {
       label: ru ? "Просмотры" : "Views",
+      main: true,
       value: report?.views == null ? null : number(report.views),
       reason: report?.viewsReason,
       detail: [partial, approximation].filter(Boolean).join(" · ") || null,
     },
     {
       label: ru ? "Заявки" : "Leads",
+      main: true,
       value: report?.leads == null ? null : number(report.leads),
       reason: report?.leadsReason,
     },
@@ -118,6 +121,7 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
     },
     {
       label: ru ? "Отписались с ВП" : "Unsubscribed from cross-promotion",
+      main: true,
       value: report?.left == null ? null : number(report.left),
       reason: report?.leftReason,
     },
@@ -137,7 +141,23 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
       reason: partial ? "partial_views" : "ratio",
     },
   ];
-  return items.map(({ label, value, reason, detail }) => ({ label, value: value ?? missing(reason), detail }));
+  return items.map(({ label, value, reason, detail, main }) => ({ label, main: Boolean(main), value: value ?? missing(reason), detail }));
+}
+
+function Figures({ items }: { items: ReturnType<typeof useTheoryReportItems> }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {items.map(({ label, value, detail }) => (
+        <div key={label} className="min-w-0 space-y-1">
+          <p className="text-xs text-neutral-400">{label}</p>
+          <p className="break-words text-sm tabular-nums text-neutral-100">
+            {value}
+          </p>
+          {detail && <p className="text-xs text-neutral-400">{detail}</p>}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function TheoryPeriodReport({
@@ -163,17 +183,12 @@ export function TheoryPeriodReport({
           ? `с ${date(from)} по ${endedOn ? date(endedOn) : "сегодня"}`
           : `from ${date(from)} to ${endedOn ? date(endedOn) : "today"}`}
       </p>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {items.map(({ label, value, detail }) => (
-          <div key={label} className="min-w-0 space-y-1">
-            <p className="text-xs text-neutral-400">{label}</p>
-            <p className="break-words text-sm tabular-nums text-neutral-100">
-              {value}
-            </p>
-            {detail && <p className="text-xs text-neutral-400">{detail}</p>}
-          </div>
-        ))}
-      </div>
+      <Figures items={items.filter((item) => item.main)} />
+      {items.some((item) => !item.main) && (
+        <TestFold title={ru ? "Расходы и цены" : "Spending and prices"}>
+          <Figures items={items.filter((item) => !item.main)} />
+        </TestFold>
+      )}
     </section>
   );
 }

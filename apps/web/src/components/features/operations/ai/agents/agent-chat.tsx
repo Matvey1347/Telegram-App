@@ -7,7 +7,7 @@ import type {
   AgentPlanProposal,
   AgentProposal,
 } from "@telegram-system/shared";
-import { Button } from "@/components/ui/primitives";
+import { Button, FormField } from "@/components/ui/primitives";
 import { Textarea } from "@/components/ui/text-fields";
 import { formatDateTime } from "@/lib/date-format";
 import {
@@ -192,8 +192,7 @@ export function AgentChat({
           submit();
         }}
       >
-        <label className="block flex-1 text-sm">
-          <span className="mb-1 block text-neutral-300">{t("chatLabel")}</span>
+        <FormField as="label" className="flex-1" label={t("chatLabel")}>
           <Textarea
             rows={2}
             maxLength={2000}
@@ -212,7 +211,7 @@ export function AgentChat({
               }
             }}
           />
-        </label>
+        </FormField>
         <Button type="submit" loading={send.isPending} disabled={!text.trim()}>
           <Send aria-hidden="true" />
           {t("send")}

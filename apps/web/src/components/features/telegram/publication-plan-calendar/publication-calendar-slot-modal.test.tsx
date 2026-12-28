@@ -1,7 +1,11 @@
+import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { EventMarker } from "./publication-calendar-slot-modal";
+
+const russian = { wrapper: ({ children }: { children: ReactNode }) => <I18nProvider initialLocale="ru">{children}</I18nProvider> };
 
 const baseEvent: TelegramPublicationPlanCalendarEvent = {
   id: "placement-1",
@@ -29,12 +33,12 @@ describe("EventMarker test-channel flag", () => {
 
   it.each([[1200, "1,2 тыс."], [7000, "7 тыс."], [24000, "24 тыс."], [0, "0 тыс."], [1, "<0,1 тыс."]])(
     "shows observed VP views %i", (views, label) => {
-      render(<EventMarker event={{ ...baseEvent, kind: "VP", observedViews: views }} />);
-      expect(screen.getByLabelText("Latest synced views")).toHaveTextContent(label);
+      render(<EventMarker event={{ ...baseEvent, kind: "VP", observedViews: views }} />, russian);
+      expect(screen.getByLabelText("Просмотры на момент последней синхронизации")).toHaveTextContent(label);
     },
   );
   it("shows requests and subscribers only once observed", () => {
-    const { rerender } = render(<EventMarker event={{ ...baseEvent, kind: "VP" }} />);
+    const { rerender } = render(<EventMarker event={{ ...baseEvent, kind: "VP" }} />, russian);
     expect(screen.queryByText(/заявок/)).toBeNull();
     expect(screen.queryByText(/подп\./)).toBeNull();
     rerender(<EventMarker event={{ ...baseEvent, kind: "VP", observedRequests: 12, observedSubscribers: 9 }} />);

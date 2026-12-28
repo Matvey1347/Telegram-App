@@ -1,7 +1,7 @@
 "use client";
 
 import { LoaderCircle } from "lucide-react";
-import { useId, useLayoutEffect, useRef, type ComponentProps } from "react";
+import { useId, useLayoutEffect, useRef, type ComponentProps, type PointerEvent } from "react";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useModalViewportHeight } from "../use-modal-viewport-height";
@@ -13,6 +13,7 @@ type Props = Omit<ComponentProps<typeof import("../modal").Modal>, "size" | "all
 export function Modal({ open, onClose, title, closeLabel, headerAction, leadingHeaderAction, titleIcon,
   children, footer, loading, allowCloseWhileLoading, readOnlyReason, stableHeight, anchor }: Props) {
   const ref = useRef<HTMLDialogElement>(null), id = useId();
+  const drag = useRef<{ id: number; start: number } | null>(null);
   const backdropPress = useRef(false);
   const locked = loading || !!readOnlyReason;
   const i18n = useOptionalI18n();
@@ -46,6 +47,14 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
       if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     };
   }, [open, anchor]);
+  const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (drag.current?.id !== event.pointerId) return;
+    const distance = event.clientY - drag.current.start;
+    drag.current = null;
+    event.currentTarget.removeAttribute("data-dragging");
+    event.currentTarget.parentElement?.style.removeProperty("translate");
+    if (event.type === "pointerup" && distance > 85) close();
+  };
   if (!open) return null;
   return <dialog ref={ref} className="nx-layer" aria-labelledby={id} data-menu={anchor ? true : undefined}
     onCancel={e => {
@@ -77,6 +86,19 @@ export function Modal({ open, onClose, title, closeLabel, headerAction, leadingH
       backdropPress.current = false;
     }}>
     <section className="nx-sheet outline-none" tabIndex={-1} data-tall={stableHeight} aria-busy={loading}>
+      {anchor && <div className="nx-menu-grab" aria-hidden="true"
+        onPointerDown={event => {
+          if (!event.isPrimary || event.button !== 0) return;
+          drag.current = { id: event.pointerId, start: event.clientY };
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.currentTarget.setAttribute("data-dragging", "");
+        }}
+        onPointerMove={event => {
+          if (drag.current?.id !== event.pointerId) return;
+          const distance = Math.max(0, event.clientY - drag.current.start);
+          event.currentTarget.parentElement?.style.setProperty("translate", `0 ${distance}px`);
+        }}
+        onPointerUp={finishDrag} onPointerCancel={finishDrag} onLostPointerCapture={finishDrag} />}
       <header className="nx-head">
         {leadingHeaderAction && <fieldset className="contents" disabled={locked}>{leadingHeaderAction}</fieldset>}
         <button type="button" disabled={loading && !allowCloseWhileLoading} onClick={close}>

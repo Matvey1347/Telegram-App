@@ -45,6 +45,12 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
     staleTime: 60_000,
   });
   const create = useCreateCrmClient(conversation);
+  // What was asked for before the chat had a client: it opens as soon as the card is there.
+  const [asked, setAsked] = useState<{ client: string; what: "price" | "channels" } | null>(null);
+  const opening = asked && asked.client === contactId ? asked.what : null;
+  const createFor = (what: "price" | "channels") => {
+    if (!create.isPending) create.mutate(undefined, { onSuccess: ({ contact: { id } }) => setAsked({ client: id, what }) });
+  };
   const canEdit = canManage || Boolean(canEditOwn && currentMemberId && contact.data?.ownerMemberId === currentMemberId);
   const username = peer.username?.replace(/^@/, "");
   const name = contact.data?.displayName || item?.contact?.displayName || [peer.firstName, peer.lastName].filter(Boolean).join(" ") || username || "Telegram";
@@ -56,6 +62,10 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
     </div>
     {!contactId ? <div className="space-y-3">
       <p className="text-xs text-neutral-400">{t("crmDetails.noClient")}</p>
+      {canManage && <div className="divide-y divide-neutral-800 border-y border-neutral-800">
+        <Row label={t("crmDetails.leadPrice")} value={<span className="text-neutral-500">—</span>} onToggle={() => createFor("price")} />
+        <Row label={t("crmDetails.channels")} value={<span className="text-neutral-500">{t("crmDetails.noChannels")}</span>} onToggle={() => createFor("channels")} />
+      </div>}
       {canManage && <Button disabled={create.isPending} onClick={() => create.mutate()}>{t("crmDetails.createClient")}</Button>}
       {create.isError && <p role="alert" className="text-xs text-rose-300">{t("crmDetails.createFailed")}</p>}
     </div> : <>
@@ -63,8 +73,8 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
       {contact.data ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
         {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} peerName={[peer.firstName, peer.lastName].filter(Boolean).join(" ") || peer.username || "Telegram"} />}
         <TagsRow conversationId={conversation.id} contact={contact.data} canEdit={canEdit} />
-        <div className="py-2 empty:hidden"><ClientLeadPrice advertiserId={contactId} canEdit={canEdit} /></div>
-        <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} />
+        <div className="py-2 empty:hidden"><ClientLeadPrice advertiserId={contactId} canEdit={canEdit} compact startEditing={opening === "price"} /></div>
+        <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} startOpen={opening === "channels"} />
       </div> : !contact.isError && <p role="status" className="text-xs text-neutral-400">{t("crmDetails.loading")}</p>}
       {canViewSales && <CrmInboxPurchases contactId={contactId} conversationId={conversation.id} workspaceId={conversation.workspaceId} />}
     </>}
@@ -128,9 +138,9 @@ function TagsRow({ conversationId, contact, canEdit }: { conversationId: string;
   </Row>;
 }
 
-function ChannelsRow({ contactId, name, canEdit }: { contactId: string; name: string; canEdit: boolean }) {
+function ChannelsRow({ contactId, name, canEdit, startOpen }: { contactId: string; name: string; canEdit: boolean; startOpen: boolean }) {
   const t = useCrmSalesCopy();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   // The live list of the window below, so an added channel shows here at once.
   const channels = useQuery({
     queryKey: [...clientChannelsKey(contactId), false],
@@ -147,7 +157,7 @@ function ChannelsRow({ contactId, name, canEdit }: { contactId: string; name: st
         : channels.isError ? <Failure text={t("crmDetails.channelsFailed")} onRetry={() => void channels.refetch()} />
         : <span className="text-neutral-500">{t(channels.isPending ? "crmDetails.loading" : "crmDetails.noChannels")}</span>} />
     {open && <Modal open size="sm" title={`${label} · ${name}`} onClose={() => setOpen(false)}>
-      <div className="[&>section]:border-0 [&>section]:pt-0"><CrmClientLinks advertiserId={contactId} canEdit={canEdit} /></div>
+      <div className="[&>section]:border-0 [&>section]:pt-0"><CrmClientLinks advertiserId={contactId} canEdit={canEdit} compact /></div>
     </Modal>}
   </>;
 }

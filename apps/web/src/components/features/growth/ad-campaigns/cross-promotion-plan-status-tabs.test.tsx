@@ -41,4 +41,9 @@ describe("CrossPromotionPlanStatusTabs", () => {
     expect(screen.getByRole("tab", { selected: true })).toHaveStyle({ background: "var(--action)", color: "#fff" });
     expect(screen.getByRole("tab", { selected: true }).querySelector("span")).toHaveStyle({ color: "#fff" });
   });
+
+  it.each(["DRAFT", "ACTIVE", "SCHEDULED", "COMPLETED"] as const)("shows the selected %s status in green with white text in the classic interface", (value) => {
+    render(<CrossPromotionPlanStatusTabs plans={[]} value={value} onChange={vi.fn()} />);
+    expect(screen.getByRole("tab", { selected: true })).toHaveClass("bg-emerald-600", "text-white");
+  });
 });

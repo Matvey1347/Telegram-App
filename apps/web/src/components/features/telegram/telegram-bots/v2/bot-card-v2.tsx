@@ -110,7 +110,7 @@ export function ManagedBotCard({ bot, support, onSupport, checking, ...actions }
             <p className="text-[13px] text-neutral-500">{say("botsV2.notConnected")}</p>
           ) : (
             <div className="relative z-10">
-              <RuntimeSetupState environment={environment} onConfigure={() => actions.onConfigureRuntime(bot, environment)} ru={ru} />
+              <RuntimeSetupState environment={environment} onConfigure={() => actions.onConfigureRuntime(bot, environment)} />
             </div>
           )}
           {!runtime ? null : finance ? (

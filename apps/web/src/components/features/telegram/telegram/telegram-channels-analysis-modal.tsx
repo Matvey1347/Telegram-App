@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import {
@@ -10,7 +10,6 @@ import {
 } from "@/lib/api";
 import {
   Button,
-  CurrencySelect,
   DateInput,
   FormField,
   Input,
@@ -18,9 +17,11 @@ import {
   Select,
   Textarea,
 } from "@/components/ui/primitives";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { formatLocalDate } from "./telegram-channels-workspace-utils";
+import { useUiText } from "@/i18n/ui-text";
 
 /** "" → no price, anything that is not a non-negative amount → NaN (blocks submit). */
 function parsePrice(raw: unknown) {
@@ -55,6 +56,7 @@ export function AdAnalysisModal({
   onClose: () => void;
   onSubmit: (payload: TelegramChannelAdAnalysisPayload) => void;
 }) {
+  const tx = useUiText();
   const ru = useOptionalI18n()?.locale === "ru";
   const {
     register,
@@ -65,13 +67,17 @@ export function AdAnalysisModal({
     watch,
     formState: { errors },
   } = useForm<AdAnalysisFormValues>();
+  const displayCurrency = useFinanceValuationCurrency();
+  // An open form keeps what was typed when the display currency changes in another tab.
+  const startCurrency = useEffectEvent(() =>
+    (analysis?.price == null ? displayCurrency : undefined) || analysis?.currency || "");
   useEffect(() => {
     if (!open) return;
     const existingStatus =
       analysis?.status === "REJECTED" ? "REJECTED" : "APPROVED";
     reset({
       price: analysis?.price == null ? undefined : Number(analysis.price),
-      currency: analysis?.currency || "",
+      currency: startCurrency(),
       analyzedAt: analysis?.analyzedAt
         ? formatLocalDate(analysis.analyzedAt)
         : formatLocalDate(new Date()),
@@ -81,14 +87,16 @@ export function AdAnalysisModal({
     });
   }, [analysis, open, reset]);
   const currencyOptions = Array.from(
-    new Set([analysis?.currency, ...currencies].filter(Boolean) as string[]),
+    new Set([displayCurrency, analysis?.currency, ...currencies].filter(Boolean) as string[]),
   ).sort();
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={`${analysis ? "Edit analysis" : "Analyze"} ${channel?.title || "channel"}`}
+      title={analysis
+        ? tx("Edit analysis {title}", { title: channel?.title || tx("channel") })
+        : tx("Analyze {title}", { title: channel?.title || tx("channel") })}
       allowOverflow
       loading={isSubmitting}
     >
@@ -102,9 +110,9 @@ export function AdAnalysisModal({
           }),
         )}
       >
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <FormField
-            label="Price"
+            label={tx("Price")}
             error={
               errors.price
                 ? ru
@@ -115,6 +123,11 @@ export function AdAnalysisModal({
           >
             <CurrencyAmountInput
               currency={watch("currency")?.toUpperCase()}
+              currencies={currencyOptions}
+              currencyLabel={tx("Currency")}
+              onCurrencyChange={(value) =>
+                setValue("currency", value, { shouldDirty: true })
+              }
               inputMode="decimal"
               {...register("price", {
                 setValueAs: parsePrice,
@@ -122,31 +135,22 @@ export function AdAnalysisModal({
               })}
             />
           </FormField>
-          <FormField label="Currency">
-            <CurrencySelect
-              value={watch("currency") || ""}
-              currencies={currencyOptions}
-              onChange={(value) =>
-                setValue("currency", value, { shouldDirty: true })
-              }
-            />
-          </FormField>
-          <FormField label="Status">
+          <FormField label={tx("Status")}>
             <Select {...register("status")}>
               <option value="APPROVED" className="text-emerald-300">
-                Approved
+                {tx("Approved")}
               </option>
               <option value="REJECTED" className="text-rose-300">
-                Rejected
+                {tx("Rejected")}
               </option>
             </Select>
           </FormField>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField
-            label="Date"
+            label={tx("Date")}
             required
-            error={errors.analyzedAt ? "Date is required" : undefined}
+            error={errors.analyzedAt ? tx("Date is required") : undefined}
           >
             <Controller
               name="analyzedAt"
@@ -158,12 +162,12 @@ export function AdAnalysisModal({
                   value={field.value}
                   onBlur={field.onBlur}
                   onChange={field.onChange}
-                  placeholder="Select date"
+                  placeholder={tx("Select date")}
                 />
               )}
             />
           </FormField>
-          <FormField label="Member">
+          <FormField label={tx("Member")}>
             <MemberSelect
               value={watch("assignedMemberId")}
               onChange={(assignedMemberId) =>
@@ -173,19 +177,18 @@ export function AdAnalysisModal({
             />
           </FormField>
         </div>
-        <FormField label="Notes">
+        <FormField label={tx("Notes")}>
           <Textarea rows={3} {...register("notes")} />
         </FormField>
         <p className="text-xs text-slate-500">
-          Average views, reactions, forwards and CPM are calculated from the
-          latest 20 Telegram posts.
+          {tx("Average views, reactions, forwards and CPM are calculated from the latest 20 Telegram posts.")}
         </p>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button type="submit" loading={isSubmitting}>
-            Save analysis
+            {tx("Save analysis")}
           </Button>
         </div>
       </form>

@@ -64,6 +64,7 @@ import { ChannelListV2 } from "./v2/channel-list-v2";
 import { NetworkListV2 } from "./v2/network-list-v2";
 import { ChannelsHeadV2 } from "./v2/channels-head-v2";
 import v2Styles from "./v2/channels-v2.module.css";
+import { useUiText } from "@/i18n/ui-text";
 
 const MtprotoAccountsPanel = dynamic(
   () =>
@@ -85,6 +86,7 @@ export function TelegramChannelsWorkspace() {
 }
 
 function TelegramChannelsContent() {
+  const tx = useUiText();
   const v2 = useIsV2();
   const [sort, setSort] = useState<ChannelSort>("subscribers");
   // Each field remembers its own direction for as long as the field itself is remembered.
@@ -196,15 +198,14 @@ function TelegramChannelsContent() {
   const hasLoadedChannels = Boolean(channels?.[0]);
   const channelsInitialLoading = channelsLoading && !hasLoadedChannels;
   const channelsInitialError = Boolean(channelsError) && !hasLoadedChannels;
-  const emptyText =
-    "No channels";
+  const emptyText = tx("No channels");
   const handleExport = async (selection: TelegramChannelExportSelection) => {
     const { channelIds, sections } = selection;
     const selectedChannels = (channels || []).filter((channel) =>
       channelIds.includes(channel.id),
     );
     if (!selectedChannels.length) {
-      pushToast("Select at least one channel.", "error");
+      pushToast(tx("Select at least one channel."), "error");
       return;
     }
     setExporting(true);
@@ -222,12 +223,12 @@ function TelegramChannelsContent() {
       setExportOpen(false);
       pushToast(
         selectedChannels.length === 1
-          ? "Export downloaded."
-          : `Downloaded ${selectedChannels.length} export files.`,
+          ? tx("Export downloaded.")
+          : tx("Downloaded {count} export files.", { count: selectedChannels.length }),
         "success",
       );
     } catch (requestError) {
-      pushToast(requestErrorMessage(requestError, "Export failed."), "error");
+      pushToast(requestErrorMessage(requestError, tx("Export failed.")), "error");
     } finally {
       setExporting(false);
     }
@@ -285,8 +286,8 @@ function TelegramChannelsContent() {
         />
       ) : <>
       <PageHeader
-        title="Telegram"
-        subtitle="Channels, networks and Telegram accounts"
+        title={tx("Telegram")}
+        subtitle={tx("Channels, networks and Telegram accounts")}
         action={
           <TelegramChannelsHeaderActions
             tab={tab}
@@ -325,7 +326,7 @@ function TelegramChannelsContent() {
         />
       ) : tab === "channels" ? (
         <>
-          <div className="mb-3 flex gap-1 border-b border-neutral-800" aria-label="Channel status">
+          <div className="mb-3 flex gap-1 border-b border-neutral-800" aria-label={tx("Channel status")}>
             {TELEGRAM_CHANNEL_LIFECYCLE_TABS.map(({ status, label, countKey }) => {
               const count = channelCounts?.[countKey];
               return (
@@ -343,7 +344,7 @@ function TelegramChannelsContent() {
           </div>
           {channelsInitialLoading ? <LoadingState /> : null}
           {channelsInitialError ? (
-            <ErrorState text="Failed to load channels" />
+            <ErrorState text={tx("Failed to load channels")} />
           ) : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filteredChannels.map((channel: TelegramChannel) => (
@@ -373,6 +374,7 @@ function TelegramChannelsContent() {
           onDelete={setDeletingNetwork}
           onSave={(network, payload) => updateNetworkMutation.mutate({ network, payload })}
           saving={updateNetworkMutation.isPending}
+          pendingDefault={updateNetworkMutation.isPending ? (updateNetworkMutation.variables?.payload.isDefaultForVp !== undefined ? "isDefaultForVp" : updateNetworkMutation.variables?.payload.isDefaultForLeads !== undefined ? "isDefaultForLeads" : undefined) : undefined}
         />
       ) : tab === "networks" ? (
         <TelegramNetworksSection
@@ -413,14 +415,14 @@ function TelegramChannelsContent() {
       <ChannelSyncScopeModal
         open={!!syncTargetChannel}
         title={
-          syncTargetChannel ? `Sync ${syncTargetChannel.title}` : "Sync channel"
+          syncTargetChannel ? tx("Sync {title}", { title: syncTargetChannel.title }) : tx("Sync channel")
         }
-        description="Choose what to sync for this channel."
-        helperText="This selection applies only to this sync. Saved channel settings remain unchanged."
+        description={tx("Choose what to sync for this channel.")}
+        helperText={tx("This selection applies only to this sync. Saved channel settings remain unchanged.")}
         selection={syncSelection}
         postLimit={syncPostLimit}
         isSyncing={syncNowMutation.isPending}
-        submitLabel="Sync selected"
+        submitLabel={tx("Sync selected")}
         onClose={() => setSyncTargetChannel(null)}
         onSelectionChange={setSyncSelection}
         onPostLimitChange={setSyncPostLimit}
@@ -451,17 +453,22 @@ function TelegramChannelsContent() {
       <ConfirmDeleteModal
         open={!!deleting}
         entityName={deleting?.title ?? ""}
-        description="This deletes the channel and related campaigns, promos, invite links, and stats."
+        description={tx("This deletes the channel and related campaigns, promos, invite links, and stats.")}
         onClose={() => setDeleting(null)}
         onConfirm={() =>
           deleting ? deleteMutation.mutateAsync(deleting.id) : undefined
         }
-        label="Delete"
+        label={tx("Delete")}
       />
       <NetworkFormModal
         open={networkFormOpen}
-        network={editingNetwork}
+        network={networks.find((network) => network.id === editingNetwork?.id) ?? editingNetwork}
         channels={ownChannels}
+        pendingDefault={updateNetworkMutation.isPending ? (updateNetworkMutation.variables?.payload.isDefaultForVp !== undefined ? "isDefaultForVp" : updateNetworkMutation.variables?.payload.isDefaultForLeads !== undefined ? "isDefaultForLeads" : undefined) : undefined}
+        onDefaultChange={(field, value) => {
+          const network = networks.find((item) => item.id === editingNetwork?.id);
+          if (network) updateNetworkMutation.mutate({ network, payload: { [field]: value } });
+        }}
         isSubmitting={
           createNetworkMutation.isPending || updateNetworkMutation.isPending
         }
@@ -485,14 +492,14 @@ function TelegramChannelsContent() {
       <ConfirmDeleteModal
         open={!!deletingNetwork}
         entityName={deletingNetwork?.name ?? ""}
-        description="This deletes only the network. Telegram channels remain untouched."
+        description={tx("This deletes only the network. Telegram channels remain untouched.")}
         onClose={() => setDeletingNetwork(null)}
         onConfirm={() =>
           deletingNetwork
             ? deleteNetworkMutation.mutateAsync(deletingNetwork.id)
             : undefined
         }
-        label="Delete"
+        label={tx("Delete")}
       />
       <AdAnalysisModal
         open={!!analysisEditor}
@@ -513,7 +520,7 @@ function TelegramChannelsContent() {
       <ConfirmDeleteModal
         open={!!deletingAnalysis}
         entityName={deletingAnalysis?.channel.title ?? ""}
-        description="This deletes only this ad analysis. The Telegram channel and its data remain untouched."
+        description={tx("This deletes only this ad analysis. The Telegram channel and its data remain untouched.")}
         onClose={() => setDeletingAnalysis(null)}
         onConfirm={() => {
           if (!deletingAnalysis) return;
@@ -522,7 +529,7 @@ function TelegramChannelsContent() {
             analysisId: deletingAnalysis.analysis.id,
           });
         }}
-        label="Delete analysis"
+        label={tx("Delete analysis")}
       />
     </>
   );

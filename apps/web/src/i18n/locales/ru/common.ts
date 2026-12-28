@@ -7,6 +7,7 @@ import botPanel from "./bot-panel";
 import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
+import listSorting from "./list-sorting";
 import messageTemplates from "./message-templates";
 import publicationSchedules from "./publication-schedules";
 import en from "@/i18n/locales/en/common";
@@ -211,6 +212,7 @@ const common = {
   "aiSection.agents": "Агенты",
   ...moneyForms,
   ...crmClients,
+  ...listSorting,
   ...messageTemplates,
   ...publicationSchedules,
   "crmSales.status.needsReply": "Требует ответа",
@@ -280,7 +282,8 @@ const common = {
   "crmDetails.sharedStatusChanged": "Не удалось применить выбор. Состав карточки мог измениться; проверьте его и выберите снова.",
   "crmDetails.sharedBoardBlocked": "У этого клиента несколько людей, измените статус в чате или в карточке.",
   "crmDetails.retry": "Повторить",
-  "crmDetails.noClient": "Свяжите переписку с клиентом, чтобы менять статус, теги и каналы.",
+  "crmDetails.noClient": "Свяжите переписку с клиентом, чтобы менять статус и теги.",
+  "crmDetails.leadPrice": "Цена за заявку",
   "crmDetails.createClient": "Создать клиента",
   "crmDetails.createFailed": "Не удалось создать клиента. Попробуйте ещё раз.",
   "crmInbox.folders.label": "Статусы чатов",
@@ -345,6 +348,12 @@ const common = {
   "crmSales.scheduled": "Запланировано",
   "crmSales.manualHint": "Ручное решение сохраняется до изменения. Непрочитанные сообщения и необходимость ответа — разные признаки.",
   "crmSales.dnc": "Действует «Не связываться». Ручная отправка заблокирована до снятия статуса менеджером.",
+  "crmSales.send.noAccount": "Telegram-аккаунт этого чата тебе недоступен. Отправка невозможна.",
+  "crmSales.send.disconnected": "Telegram-аккаунт отключён. Войди в него заново в настройках Telegram.",
+  "crmSales.send.inactive": "Telegram-аккаунт выключен. Включи его в настройках Telegram.",
+  "crmSales.send.off": "Отправка из CRM для этого аккаунта выключена. Её включают в настройках Telegram-аккаунта.",
+  "crmSales.send.localhost": "Аккаунт подключён, но отправка для него на этом сервере недоступна.",
+  "crmSales.send.transportClosed": "Этот сервер не может подключить Telegram-аккаунт или отправлять с него сообщения.",
   "crmSales.inactive": "Действия продаж недоступны для неактивного диалога или завершённых переговоров.",
   "crmSales.loading": "Загрузка статуса продаж…",
   "crmSales.loadError": "Не удалось загрузить статус продаж.",
@@ -630,6 +639,8 @@ const common = {
     "Время публикации должно быть в будущем.",
   "telegramPosts.errors.scheduleDuplicate":
     "Такой же пост уже запланирован в этот канал на это время. Измените время или текст поста.",
+  "telegramPosts.errors.sendUnconfirmed":
+    "Telegram ещё не подтвердил, вышел ли текущий пост. Он сохранён. Дождитесь автоматической сверки и замените его после неё.",
   "telegramPosts.errors.scheduleInProgress":
     "Этот пост уже планируется, подождите минуту и проверьте результат.",
   "telegramPosts.errors.changedDuringScheduling":

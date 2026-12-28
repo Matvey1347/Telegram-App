@@ -46,7 +46,7 @@ export function LeadPreparationScore({
             <div>
               <dt className="text-neutral-400">{t(tx("Risk level"))}</dt>
               <dd className="mt-1 break-words text-amber-200">
-                {score.riskLevel}
+                {t(score.riskLevel)}
               </dd>
             </div>
           </dl>
@@ -105,7 +105,7 @@ export function LeadPreparationScore({
               {value.output.riskSignals.map((v, i) => (
                 <div key={i} className="text-xs">
                   <p>
-                    {v.level} · {v.code}
+                    {t(v.level)} · {v.code}
                   </p>
                   <p>{v.reason}</p>
                   <blockquote className="mt-1 text-neutral-400">

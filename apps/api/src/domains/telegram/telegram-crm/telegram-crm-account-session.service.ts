@@ -7,6 +7,10 @@ import { Prisma, TelegramUserAccountStatus } from '@prisma/client';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { decryptTelegramMtprotoCredentials } from '@api/telegram/shared/mtproto/telegram-mtproto-credentials';
+import {
+  localCrmManualSendEnabled,
+  localReadonlyMtproto,
+} from '../../../config/local-readonly-mtproto';
 
 export const crmRuntimeAccountSelect = {
   id: true,
@@ -79,6 +83,16 @@ export class TelegramCrmAccountSessionService {
       throw new BadRequestException('CRM send is disabled for this account');
     }
     return { row, credentials: this.credentials(row) };
+  }
+
+  async requireForLocalManual(workspaceId: string, accountId: string) {
+    const resolved = await this.requireForSync(workspaceId, accountId);
+    if (
+      !localCrmManualSendEnabled() ||
+      !localReadonlyMtproto()?.allows(resolved.row.telegramUserId)
+    )
+      throw new BadRequestException('LOCAL_CRM_SEND_DISABLED');
+    return resolved;
   }
 
   isLiveEligible(row: CrmRuntimeAccount) {

@@ -22,6 +22,7 @@ const publicationSchedules = {
   "publicationSchedules.deleteFailed": "Could not delete schedule",
   "publicationSchedules.kind.CONTENT": "📝 Regular publication",
   "publicationSchedules.kind.AD": "📣 Advertising / mutual promotion",
+  "publicationSchedules.kind.AD_VP": "🤝 Advertising slot for mutual promotion",
   "publicationSchedules.emoji": "Emoji",
   "publicationSchedules.addEmoji": "Add emoji",
   "publicationSchedules.name": "Schedule name",

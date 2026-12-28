@@ -1,4 +1,7 @@
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
+jest.mock('./telegram-crm-folder-leads-sync', () => ({
+  reconcileLeadsFolderStatus: jest.fn().mockResolvedValue(false),
+}));
 
 // The block list is proven on PostgreSQL in telegram-crm-conversation-deletion.postgres.spec.ts.
 jest.mock('./telegram-crm-blocked-chats', () => ({
@@ -60,6 +63,9 @@ describe('TelegramCrmDialogBatchWriter', () => {
         findMany: jest
           .fn()
           .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            { ...peerMetadata, username: null, isBot: false },
+          ])
           .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peer]),
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -136,9 +142,11 @@ describe('TelegramCrmDialogBatchWriter', () => {
         findMany: jest
           .fn()
           .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([{ ...peerMetadata, isBot: true }])
           .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peer])
-          .mockResolvedValueOnce([peerMetadata])
+          .mockResolvedValueOnce([{ ...peerMetadata, isBot: true }])
+          .mockResolvedValueOnce([{ ...peerMetadata, isBot: true }])
           .mockResolvedValueOnce([peer])
           .mockResolvedValueOnce([peer]),
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -197,6 +205,7 @@ describe('TelegramCrmDialogBatchWriter', () => {
           expect.objectContaining({
             workspaceId: 'workspace-1',
             telegramUserId: '42',
+            isBot: true,
           }),
         ],
       }),

@@ -1,3 +1,4 @@
+import { HttpStatus } from '@nestjs/common';
 import type {
   TelegramPostsErrorCode,
   TranslationParams,
@@ -5,6 +6,7 @@ import type {
 import {
   badRequest,
   StructuredBadRequestException,
+  StructuredHttpException,
   notFound,
 } from '../../../common/http/structured-http-error';
 
@@ -34,7 +36,16 @@ export function telegramPostsNotFound(
   return notFound(code, message, params);
 }
 
-export function telegramPostPublishErrorCode(message: string): TelegramPostsErrorCode {
+export function telegramPostsConflict(
+  code: TelegramPostsErrorCode,
+  message: string,
+) {
+  return new StructuredHttpException(HttpStatus.CONFLICT, { code, message });
+}
+
+export function telegramPostPublishErrorCode(
+  message: string,
+): TelegramPostsErrorCode {
   return /Could not download image \d+/.test(message)
     ? 'TELEGRAM_POST_IMAGE_UNAVAILABLE'
     : 'TELEGRAM_POST_PUBLISH_FAILED';

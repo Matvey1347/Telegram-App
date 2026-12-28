@@ -17,7 +17,12 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
-import { CreatePromoDto, PromoQueryDto, UpdatePromoDto } from './dto';
+import {
+  CreatePromoDto,
+  CreatePromoLeadTypeDto,
+  PromoQueryDto,
+  UpdatePromoDto,
+} from './dto';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { PromosService } from './promos.service';
 
@@ -64,6 +69,16 @@ export class PromosController {
   }
   @Get('lead-types') leadTypes(@CurrentUser() user: JwtUser) {
     return this.service.leadTypes(user.sub);
+  }
+  @Get('lead-type-catalog') leadTypeCatalog(@CurrentUser() user: JwtUser) {
+    return this.service.leadTypeCatalog(user.sub);
+  }
+  @Post('lead-types') async createLeadType(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: CreatePromoLeadTypeDto,
+  ) {
+    await this.authorization.require(user.sub, 'advertising.create');
+    return this.service.createLeadType(user.sub, dto);
   }
   @Get(':id') findOne(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.service.findOne(user.sub, id);

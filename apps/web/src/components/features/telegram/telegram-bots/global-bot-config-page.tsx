@@ -20,12 +20,14 @@ import { botBillingKeys } from "@/lib/query-keys";
 import { StripeWebhookSigningSecretLabel } from "./finance/stripe-webhook-events-tooltip";
 
 import { FinanceAiSettings } from "./finance/finance-ai-settings";
+import { useUiText } from "@/i18n/ui-text";
 
 type ProviderRow = Awaited<
   ReturnType<typeof botBillingApi.workspaceProviders>
 >[number];
 
 export function GlobalBotConfigPage() {
+  const tx = useUiText();
   const providers = useQuery({
     queryKey: botBillingKeys.workspaceProviders(),
     queryFn: botBillingApi.workspaceProviders,
@@ -33,14 +35,14 @@ export function GlobalBotConfigPage() {
   return (
     <AppShell>
       <PageHeader
-        title="Global bot configuration"
-        subtitle="Workspace defaults inherited by every bot unless you add a bot-specific override."
+        title={tx("Global bot configuration")}
+        subtitle={tx("Workspace defaults inherited by every bot unless you add a bot-specific override.")}
       />
       {providers.isLoading ? (
-        <LoadingState text="Loading integrations" />
+        <LoadingState text={tx("Loading integrations")} />
       ) : null}
       {providers.isError ? (
-        <ErrorState text="Could not load workspace defaults." onRetry={() => void providers.refetch()} />
+        <ErrorState text={tx("Could not load workspace defaults.")} onRetry={() => void providers.refetch()} />
       ) : null}
       {providers.data ? (
         <div className="space-y-4">
@@ -86,17 +88,18 @@ function StatusBadge({
 }: {
   status?: "NOT_CONFIGURED" | "CONNECTED" | "INVALID";
 }) {
+  const tx = useUiText();
   if (status === "CONNECTED")
     return (
       <span className="inline-flex items-center gap-1 rounded-full border border-emerald-800 bg-emerald-950/60 px-2 py-1 text-xs font-medium text-emerald-300">
         <Check size={12} />
-        Connected
+        {tx("Connected")}
       </span>
     );
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-rose-900 bg-rose-950/60 px-2 py-1 text-xs font-medium text-rose-300">
       <CircleAlert size={12} />
-      {status === "INVALID" ? "Needs attention" : "Not configured"}
+      {status === "INVALID" ? tx("Needs attention") : tx("Not configured")}
     </span>
   );
 }
@@ -112,6 +115,7 @@ function patchProvider(
 }
 
 function StripeSection({ rows }: { rows: ProviderRow[] }) {
+  const tx = useUiText();
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -121,8 +125,8 @@ function StripeSection({ rows }: { rows: ProviderRow[] }) {
               S
             </span>
           }
-          title="Stripe"
-          description="Card payments and recurring subscriptions"
+          title={tx("Stripe")}
+          description={tx("Card payments and recurring subscriptions")}
         />
         <div className="flex gap-2">
           <StatusBadge
@@ -153,6 +157,7 @@ function StripeMode({
   mode: "TEST" | "LIVE";
   row?: ProviderRow;
 }) {
+  const tx = useUiText();
   const qc = useQueryClient();
   const [publicKey, setPublicKey] = useState("");
   const [secretKey, setSecretKey] = useState("");
@@ -179,42 +184,42 @@ function StripeMode({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="font-medium text-white">
-            {mode === "TEST" ? "Test mode" : "Live mode"}
+            {mode === "TEST" ? tx("Test mode") : tx("Live mode")}
           </h3>
           <p className="mt-0.5 text-xs text-neutral-500">
             {mode === "TEST"
-              ? "Use sandbox keys while testing checkout."
-              : "Processes real customer payments."}
+              ? tx("Use sandbox keys while testing checkout.")
+              : tx("Processes real customer payments.")}
           </p>
         </div>
         <StatusBadge status={row?.status} />
       </div>
       <div className="mt-4 space-y-3">
-        <FormField label="Publishable key">
+        <FormField label={tx("Publishable key")}>
           <Input
             type="password"
             value={publicKey}
             onChange={(event) => setPublicKey(event.target.value)}
             placeholder={
               row?.publicKeyConfigured
-                ? row.publicKeyMasked || "Configured — leave blank to keep"
+                ? row.publicKeyMasked || tx("Configured — leave blank to keep")
                 : mode === "TEST"
-                  ? "pk_test_…"
-                  : "pk_live_…"
+                  ? tx("pk_test_…")
+                  : tx("pk_live_…")
             }
           />
         </FormField>
-        <FormField label="Secret or restricted key">
+        <FormField label={tx("Secret or restricted key")}>
           <Input
             type="password"
             value={secretKey}
             onChange={(event) => setSecretKey(event.target.value)}
             placeholder={
               row?.secretKeyConfigured
-                ? "Configured — leave blank to keep"
+                ? tx("Configured — leave blank to keep")
                 : mode === "TEST"
-                  ? "sk_test_…"
-                  : "sk_live_…"
+                  ? tx("sk_test_…")
+                  : tx("sk_live_…")
             }
           />
         </FormField>
@@ -231,8 +236,8 @@ function StripeMode({
             onChange={(event) => setWebhookSecret(event.target.value)}
             placeholder={
               row?.webhookSecretConfigured
-                ? "Configured — leave blank to keep"
-                : "whsec_…"
+                ? tx("Configured — leave blank to keep")
+                : tx("whsec_…")
             }
           />
         </FormField>
@@ -242,8 +247,7 @@ function StripeMode({
       ) : null}
       {save.isError ? (
         <p className="mt-3 text-xs text-rose-300">
-          Could not save these Stripe credentials. Check the key types and try
-          again.
+          {tx("Could not save these Stripe credentials. Check the key types and try again.")}
         </p>
       ) : null}
       <Button
@@ -251,13 +255,14 @@ function StripeMode({
         disabled={save.isPending}
         onClick={() => save.mutate()}
       >
-        {save.isPending ? "Validating…" : "Save and validate"}
+        {save.isPending ? tx("Validating…") : tx("Save and validate")}
       </Button>
     </section>
   );
 }
 
 function StarsSection({ row }: { row?: ProviderRow }) {
+  const tx = useUiText();
   const qc = useQueryClient();
   const enabled = row?.status === "CONNECTED";
   const toggle = useMutation({
@@ -276,8 +281,8 @@ function StarsSection({ row }: { row?: ProviderRow }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <IntegrationTitle
           icon={<Star className="fill-amber-300 text-amber-300" size={22} />}
-          title="Telegram Stars"
-          description="Telegram-native payments for digital products and subscriptions"
+          title={tx("Telegram Stars")}
+          description={tx("Telegram-native payments for digital products and subscriptions")}
         />
         <StatusBadge status={row?.status} />
       </div>
@@ -287,12 +292,12 @@ function StarsSection({ row }: { row?: ProviderRow }) {
         disabled={toggle.isPending}
         onChange={(next) => toggle.mutate(next)}
         activeTone="blue"
-        label="Accept Telegram Stars"
-        description="No additional API keys are required; payments use the connected Telegram bot."
+        label={tx("Accept Telegram Stars")}
+        description={tx("No additional API keys are required; payments use the connected Telegram bot.")}
       />
       {toggle.isError ? (
         <p className="mt-2 text-xs text-rose-300">
-          Could not update Telegram Stars. Please try again.
+          {tx("Could not update Telegram Stars. Please try again.")}
         </p>
       ) : null}
     </Card>

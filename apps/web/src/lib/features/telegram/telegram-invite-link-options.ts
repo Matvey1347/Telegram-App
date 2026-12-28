@@ -1,5 +1,6 @@
 import { normalizeTelegramInviteLink } from "@telegram-system/shared/telegram-invite-link";
 import type { TelegramInviteLink } from "@/lib/api-types";
+import { currentUiCopy } from "@/lib/ui-i18n";
 
 export function telegramInviteLinkOptionLabel(
   link: Pick<
@@ -14,14 +15,15 @@ export function telegramInviteLinkOptionLabel(
     | "isDefaultForMutualPromotion"
   >,
 ) {
+  const labels = currentUiCopy().inviteLinkUses;
   const uses = [
-    link.isDefaultForChannel ? "Default" : null,
-    link.isPublicForChannel ? "Public" : null,
-    link.isDefaultForBot ? "Bot" : null,
-    link.isDefaultForBroadcast ? "Broadcast" : null,
-    link.isDefaultForAudienceTransfer ? "Audience transfer" : null,
-    link.isDefaultForFolders ? "Folders" : null,
-    link.isDefaultForMutualPromotion ? "VP" : null,
+    link.isDefaultForChannel ? labels.channel : null,
+    link.isPublicForChannel ? labels.public : null,
+    link.isDefaultForBot ? labels.bot : null,
+    link.isDefaultForBroadcast ? labels.broadcast : null,
+    link.isDefaultForAudienceTransfer ? labels.audienceTransfer : null,
+    link.isDefaultForFolders ? labels.folders : null,
+    link.isDefaultForMutualPromotion ? labels.mutualPromotion : null,
   ].filter(Boolean);
   return uses.length ? `${link.name} · ${uses.join(" · ")}` : link.name;
 }

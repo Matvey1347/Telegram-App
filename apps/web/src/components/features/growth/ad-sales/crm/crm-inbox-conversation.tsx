@@ -12,6 +12,7 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { telegramAccountKeys } from "@/lib/query-keys";
 import { useCrmSalesWorkflow } from "@/lib/features/growth/use-crm-sales-workflow";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { crmSendBlockedKey } from "./crm-send-blocked";
 import { useCrmConversationActivity } from "./use-crm-conversation-activity";
 import { CrmMessageThread } from "./crm-message-thread";
 import { useUiText } from "@/i18n/ui-text";
@@ -47,10 +48,10 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
       : undefined,
   [account, peerTelegramUserId]);
   const doNotContact = workflow.data?.outreachBlockedReason === "DO_NOT_CONTACT";
-  const canSend = Boolean(!doNotContact && !workflow.isLoading && !workflow.error && canSendManual && account?.status === "connected" && account.isActive && account.crmSendEnabled);
+  const canSend = Boolean(!doNotContact && !workflow.isLoading && !workflow.error && canSendManual && account?.status === "connected" && account.isActive && (account.crmSendEnabled || account.localCrmManualSend));
   const disabledReason = doNotContact ? t("crmSales.dnc") : workflow.isLoading ? t("crmSales.loading") : workflow.error ? t("crmSales.loadError") : !canSendManual ? tx("You do not have permission to send manual CRM messages.")
     : accounts.error ? tx("Telegram account status could not be loaded. Sending is unavailable.")
-    : accounts.isLoading ? tx("Loading Telegram account…") : tx("The Telegram account is disconnected, inactive or CRM Send is off.");
+    : accounts.isLoading ? tx("Loading Telegram account…") : t(crmSendBlockedKey(account));
   const name = displayName || (selected ? [selected.peer.firstName, selected.peer.lastName].filter(Boolean).join(" ") ||
     (selected.peer.username ? `@${selected.peer.username}` : tx("Telegram contact")) : "Conversation");
   const back = <button type="button" aria-label={tx("Back to inbox")} onClick={onBack}
@@ -68,7 +69,7 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
   const avatar = (!cachedPhoto && selected.peer.avatarPresentation) || (selectedPhoto ? {
     type: "image" as const, id: selected.peer.id, url: selectedPhoto, name,
   } : null);
-  return <CrmMessageThread conversation={selected} canSendManual={canSend} sendDisabledReason={disabledReason} detailsOpen={detailsOpen}
+  return <CrmMessageThread conversation={selected} canSendManual={canSend} localManualSend={Boolean(account?.localCrmManualSend)} sendDisabledReason={disabledReason} detailsOpen={detailsOpen}
     accountAvatar={accountAvatar}
     header={<div className="flex min-w-0 items-center gap-2">
       {back}

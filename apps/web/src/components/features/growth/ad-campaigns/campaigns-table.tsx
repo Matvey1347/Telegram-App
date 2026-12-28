@@ -13,6 +13,7 @@ import { CampaignChannelAvatar, CampaignListTable, campaignTableRowClass, isInte
 import { AdCampaignRowActions } from "./ad-campaign-row-actions";
 import { campaignRowNumbers } from "./campaign-row-numbers";
 import { KpiTooltip, PerformanceCell } from "./campaign-performance-cell";
+import { useUiText } from "@/i18n/ui-text";
 
 // Модалки с графиками тянут recharts: грузим только при открытии.
 const CampaignAdmissionViewAnalyticsModal = dynamic(
@@ -133,7 +134,8 @@ function MemberChip({
 }: {
   member: NonNullable<AdCampaign["assignedMember"]>;
 }) {
-  const label = member.user?.name || "Member";
+  const tx = useUiText();
+  const label = member.user?.name || tx("Member");
   const avatarImageUrl =
     member.avatarPresentation?.type === "image"
       ? member.avatarPresentation.url
@@ -145,7 +147,7 @@ function MemberChip({
   return (
     <a
       href="/workspace-members"
-      title={`Assigned member: ${label}\nClick to open workspace members.\nCtrl/Cmd + click opens it in a new tab.`}
+      title={tx("Assigned member: {label}\nClick to open workspace members.\nCtrl/Cmd + click opens it in a new tab.", { label })}
       className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/70 px-2 py-1 text-xs text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
     >
       {avatarImageUrl ? (
@@ -178,6 +180,7 @@ function PromoList({
   inline?: boolean;
   onOpenPromo?: (promo: Promo) => void;
 }) {
+  const tx = useUiText();
   const [expanded, setExpanded] = useState(false);
   const [previewPromo, setPreviewPromo] = useState<Promo | null>(null);
   if (!promos.length) return null;
@@ -204,7 +207,7 @@ function PromoList({
             }
             onOpenPromo(promo);
           }}
-          title={`Promo: ${promo.title}\nClick to open its preview modal.\nCtrl/Cmd + click opens it in a new tab.`}
+          title={tx("Promo: {title}\nClick to open its preview modal.\nCtrl/Cmd + click opens it in a new tab.", { title: promo.title })}
           className="inline-flex max-w-[240px] items-center gap-1.5 rounded-full border border-blue-800 bg-blue-950/30 px-2.5 py-1 text-xs text-blue-100 transition-colors hover:bg-blue-950/50"
         >
           <PromoVisual promo={promo} />
@@ -216,7 +219,7 @@ function PromoList({
           type="button"
           onClick={() => setExpanded(true)}
           className="rounded-full border border-slate-700 px-2 py-1 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
-          title={`Show ${hiddenCount} more promos`}
+          title={tx("Show {hiddenCount} more promos", { hiddenCount })}
         >
           +{hiddenCount}
         </button>
@@ -238,6 +241,7 @@ function InviteLinkList({
   inviteLinks: TelegramInviteLink[];
   inline?: boolean;
 }) {
+  const tx = useUiText();
   const [expanded, setExpanded] = useState(false);
   const [previewLink, setPreviewLink] = useState<TelegramInviteLink | null>(
     null,
@@ -260,7 +264,7 @@ function InviteLinkList({
             }
             setPreviewLink(inviteLink);
           }}
-          title={`Invite link: ${inviteLink.name}\nClick to open preview modal.\nCtrl/Cmd + click opens the invite link in a new tab.`}
+          title={tx("Invite link: {name}\nClick to open preview modal.\nCtrl/Cmd + click opens the invite link in a new tab.", { name: inviteLink.name })}
           className="inline-flex max-w-[240px] items-center gap-1 rounded-full border border-amber-800 bg-amber-950/20 px-2 py-1 text-xs text-amber-100 transition-colors hover:bg-amber-950/35"
         >
           <InviteLinkCreatorAvatar inviteLink={inviteLink} />
@@ -272,7 +276,7 @@ function InviteLinkList({
           type="button"
           onClick={() => setExpanded(true)}
           className="rounded-full border border-slate-700 px-2 py-1 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
-          title={`Show ${hiddenCount} more invite links`}
+          title={tx("Show {hiddenCount} more invite links", { hiddenCount })}
         >
           +{hiddenCount}
         </button>
@@ -291,6 +295,7 @@ function InviteLinkList({
 }
 
 function SourceList({ sources }: { sources: any[] }) {
+  const tx = useUiText();
   const [expanded, setExpanded] = useState(false);
   if (!sources.length) return null;
   const visible = expanded ? sources : sources.slice(0, 3);
@@ -307,7 +312,7 @@ function SourceList({ sources }: { sources: any[] }) {
                 ? `/telegram/channels/${source.id}`
                 : "/advertising-channels"
           }
-          title={`${source.selectionId?.startsWith("source:") ? "Advertising source" : "Telegram channel source"}: ${source.title || source.name}\nClick to open it.\nCtrl/Cmd + click opens it in a new tab.`}
+          title={tx("{value}: {title}\nClick to open it.\nCtrl/Cmd + click opens it in a new tab.", { value: source.selectionId?.startsWith("source:") ? tx("Advertising source") : tx("Telegram channel source"), title: source.title || source.name })}
           className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full bg-slate-900 px-2 py-1 text-xs text-slate-200 ring-1 ring-slate-800 transition-colors hover:bg-slate-800"
         >
           {source.photoUrl || source.imageUrl ? (
@@ -325,7 +330,7 @@ function SourceList({ sources }: { sources: any[] }) {
           type="button"
           onClick={() => setExpanded(true)}
           className="rounded-full border border-slate-700 px-2 py-1 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
-          title={`Show ${hiddenCount} more sources`}
+          title={tx("Show {hiddenCount} more sources", { hiddenCount })}
         >
           +{hiddenCount}
         </button>
@@ -335,6 +340,7 @@ function SourceList({ sources }: { sources: any[] }) {
 }
 
 function HypothesisLinks({ links }: { links: any[] }) {
+  const tx = useUiText();
   const [expanded, setExpanded] = useState(false);
   if (!links.length) return <span className="text-slate-500">-</span>;
   const visible = expanded ? links : links.slice(0, 2);
@@ -354,7 +360,7 @@ function HypothesisLinks({ links }: { links: any[] }) {
           type="button"
           onClick={() => setExpanded(true)}
           className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
-          title={`Show ${hiddenCount} more hypotheses`}
+          title={tx("Show {hiddenCount} more hypotheses", { hiddenCount })}
         >
           +{hiddenCount}
         </button>
@@ -387,6 +393,7 @@ export function AdCampaignsTable({
   showActions?: boolean;
   showHypotheses?: boolean;
 }) {
+  const tx = useUiText();
   const t = useCampaignText();
   const [kpiTooltip, setKpiTooltip] = useState<{
     channel: TelegramChannel;
@@ -480,7 +487,7 @@ export function AdCampaignsTable({
                         }
                         title={
                           row.campaign.telegramChannel?.title
-                            ? `Own Telegram channel: ${row.campaign.telegramChannel.title}\nClick to open this channel.\nCtrl/Cmd + click opens it in a new tab.`
+                            ? tx("Own Telegram channel: {title}\nClick to open this channel.\nCtrl/Cmd + click opens it in a new tab.", { title: row.campaign.telegramChannel.title })
                             : undefined
                         }
                       />

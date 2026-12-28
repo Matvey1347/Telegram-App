@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/primitives";
 import { MetricPreviewLabel } from "@/lib/metric-preview-icons";
 import { InfoTooltip } from "./channel-analytics-primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 export function RangePicker({
   rangeMode,
@@ -25,6 +26,7 @@ export function RangePicker({
   setCustomFrom: (value: string) => void;
   setCustomTo: (value: string) => void;
 }) {
+  const tx = useUiText();
   return (
     <section className="flex flex-wrap items-end gap-2 rounded-lg border border-slate-700 bg-slate-950/20 p-3">
       <Button
@@ -39,18 +41,18 @@ export function RangePicker({
         type="button"
         onClick={() => setRangeMode("all")}
       >
-        All
+        {tx("All")}
       </Button>
       <Button
         variant={rangeMode === "custom" ? "primary" : "secondary"}
         type="button"
         onClick={() => setRangeMode("custom")}
       >
-        Custom
+        {tx("Custom")}
       </Button>
       {rangeMode === "custom" ? (
         <div className="w-72">
-          <FormField label="Period">
+          <FormField label={tx("Period")}>
             <DateRangeInput
               from={customFrom}
               to={customTo}
@@ -77,6 +79,7 @@ export function ChannelMetricsDeck({
     tip?: string;
   }>;
 }) {
+  const tx = useUiText();
   if (!metrics.length) return null;
   const primaryKeys = new Set([
     "subscribers",
@@ -101,10 +104,10 @@ export function ChannelMetricsDeck({
     <div className="rounded-lg border border-slate-700 bg-slate-950/30 p-3">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold uppercase text-slate-400">
-          Channel pulse
+          {tx("Channel pulse")}
         </h3>
         <span className="rounded border border-slate-700 px-2 py-0.5 text-xs text-slate-400">
-          {metrics.length} metrics
+          {tx("{count} metrics", { count: metrics.length })}
         </span>
       </div>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">

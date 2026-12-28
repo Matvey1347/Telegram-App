@@ -106,6 +106,7 @@ describe('CrossPromotionPlacementReplacement', () => {
       'u',
       'c2',
       'p2',
+      { onlySettled: true },
     );
     const controller = new AbortController();
     controller.abort();

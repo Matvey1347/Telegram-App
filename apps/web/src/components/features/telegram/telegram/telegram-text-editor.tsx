@@ -62,7 +62,7 @@ type EditorSnapshot = {
 
 export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramTextEditorProps>(function TelegramTextEditor({ value, onChange, placeholder, characterCountLabel, disabled, rows = 12, channelId, currentPostId, enableInternalPostLinks = false, internalLinkUsage = "publishNow", internalLinkScheduledAt, highlightInternalLinkTargetId, highlightRequestKey = 0, availableInternalPosts, buttonRows = [], onButtonRowsChange, canPublishInlineButtons = true, onCheckInlineButtonPublishingAccess, enableCustomEmoji = false, customEmojiPacks, onManageCustomEmojiPacks, singleRowToolbar = false, renderEmojiPicker }, ref) {
   const { t, ensureNamespaces } = useI18n();
-  const { v2, say } = useWindowText();
+  const { say } = useWindowText();
   const { pushToast } = useAppToast();
   useEffect(() => {
     void ensureNamespaces(["telegram/posts/editor"]);
@@ -480,7 +480,7 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
       pushToast(say("channelWindows.post.imageInserted"), "success");
     } catch (error) {
       pushToast(
-        error instanceof Error && !(v2 && "isAxiosError" in error) ? error.message : say("channelWindows.post.imageFailed"),
+        error instanceof Error && !("isAxiosError" in error) ? error.message : say("channelWindows.post.imageFailed"),
         "error",
       );
     } finally {

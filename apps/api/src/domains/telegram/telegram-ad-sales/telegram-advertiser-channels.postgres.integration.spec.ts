@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { TelegramInviteExpiredError } from '@api/telegram/shared/invites/telegram-invite-preview.service';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { savePlacementChannels } from '@api/telegram/shared/imports/telegram-placement-channels';
@@ -495,7 +496,7 @@ function browserAnswer(error: unknown): unknown {
     const saved = await channels.create('user', dima, {
       url: `t.me/joinchat/${hash}`,
     });
-    expect(pages.read).toHaveBeenLastCalledWith(`+${hash}`);
+    expect(pages.read).toHaveBeenLastCalledWith(`+${hash}`, workspaceId, true);
     expect(saved).toMatchObject({ title: 'On the page', photoUrl: 'pic' });
     // One entry: the link the channel was added by is its first link.
     expect(saved.links).toHaveLength(1);
@@ -507,7 +508,15 @@ function browserAnswer(error: unknown): unknown {
       title: 'Typed',
       photoUrl: 'pic',
     });
-    expect(pages.read).toHaveBeenLastCalledWith('books_public');
+    expect(pages.read).toHaveBeenLastCalledWith('books_public', workspaceId, true);
+  });
+
+  it('tells the browser when the invite has expired without saving anything', async () => {
+    const dima = await client();
+    pages.read.mockRejectedValueOnce(new TelegramInviteExpiredError());
+    const refusal: unknown = await channels.create('user', dima, { url: 't.me/+ExpiredTest' }).catch((error: unknown) => error);
+    expect(browserAnswer(refusal)).toMatchObject({ statusCode: 422, code: 'INVITE_LINK_EXPIRED' });
+    expect(await channels.list('user', dima)).toEqual([]);
   });
 
   it('asks for the name when Telegram shows no channel', async () => {
@@ -542,7 +551,10 @@ function browserAnswer(error: unknown): unknown {
     expect(await channels.pages('user', dima)).toEqual([
       { channelId: shown.id, photoUrl: 'pic', subscribers: 7 },
     ]);
-    expect(pages.read.mock.calls).toEqual([['+Dead'], ['+Works']]);
+    expect(pages.read.mock.calls).toEqual([
+      ['+Dead', workspaceId],
+      ['+Works', workspaceId],
+    ]);
     pages.read.mockReset().mockResolvedValue(null);
   });
 

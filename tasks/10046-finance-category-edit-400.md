@@ -3,7 +3,7 @@ id: 10046
 title: "Деньги: изменение категории не сохраняется, сервер отвечает 400"
 project: nexeloq
 stage: 2
-status: backlog
+status: in_progress
 order: 9
 depends: []
 origin: agent

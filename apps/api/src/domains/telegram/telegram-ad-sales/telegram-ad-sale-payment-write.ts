@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
   Prisma,
+  TelegramAdPlacementStatus,
   TelegramAdSalePaymentStatus,
   TransactionType,
 } from '@prisma/client';
@@ -113,10 +114,30 @@ export function nextPaymentVersion(payment: PaymentVersion): Date {
   return new Date(Math.max(Date.now(), payment.updatedAt.getTime() + 1));
 }
 
+/** PostgreSQL stops one of the transactions that wait for each other. */
+const DEADLOCK = '40P01';
+
+/** A transaction lost to a concurrent one, in a query or at commit. */
+export function isWriteConflict(error: unknown) {
+  const known = error instanceof Prisma.PrismaClientKnownRequestError;
+  if (known && error.code === 'P2034') return true;
+  // A raw query wraps the driver's error, and a commit leaves it as it is.
+  const failure = known ? error.meta?.driverAdapterError : error;
+  const { cause } = (failure ?? {}) as {
+    cause?: { kind?: string; originalCode?: string };
+  };
+  return (
+    cause?.kind === 'TransactionWriteConflict' ||
+    cause?.originalCode === DEADLOCK
+  );
+}
+
 export function rethrowPaymentWriteConflict(error: unknown): never {
   if (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    ['P2025', 'P2034'].includes(error.code)
+    isWriteConflict(error) ||
+    (error instanceof Prisma.PrismaClientKnownRequestError &&
+      (error.code === 'P2025' ||
+        (error.code === 'P2010' && error.meta?.code === '40001')))
   ) {
     throw new ConflictException(
       'Ad sale payment changed concurrently. Reload the deal and retry.',
@@ -291,6 +312,7 @@ export function fullyAllocatedChannel(
 type PaymentPlacement = PlacementSummary & {
   agreedPrice: Prisma.Decimal;
   currency: string;
+  cancellation?: { owner: string } | null;
   paymentAllocations: {
     telegramAdSalePaymentId: string;
     amount: Prisma.Decimal;
@@ -298,6 +320,29 @@ type PaymentPlacement = PlacementSummary & {
     payment: { status: string };
   }[];
 };
+
+/** An ad that will not go out takes no new money; what a payment already has on it may stay. */
+function assertPlacementTakesMoney(
+  placement: PaymentPlacement,
+  amount: Prisma.Decimal.Value,
+  paymentId?: string,
+) {
+  if (placement.publishedAt) return;
+  const cancelled = placement.status === TelegramAdPlacementStatus.CANCELLED;
+  if (!cancelled && !placement.cancellation) return;
+  const own = placement.paymentAllocations.find(
+    (existing) =>
+      paymentId !== undefined && existing.telegramAdSalePaymentId === paymentId,
+  );
+  if (decimal(amount).lte(own?.amount ?? 0)) return;
+  throw cancelled
+    ? new BadRequestException(
+        'A cancelled placement cannot take a payment. Reload the deal and choose another placement.',
+      )
+    : new ConflictException(
+        'This placement is being cancelled, so it cannot take a payment. Finish the cancellation or try again in a few minutes.',
+      );
+}
 
 /** Rejects amounts the money columns would round (see fitsMoneyColumn). */
 export function assertFitsMoneyColumns(values: Iterable<Prisma.Decimal.Value>) {
@@ -352,6 +397,7 @@ export function validatePaymentAllocations(
       );
     }
     seen.add(placement.id);
+    assertPlacementTakesMoney(placement, allocation.amount, paymentId);
     const others = placement.paymentAllocations
       .filter(
         (existing) =>
@@ -392,6 +438,7 @@ export async function loadPaymentPlacements(
       publishedAt: true,
       agreedPrice: true,
       currency: true,
+      cancellation: { select: { owner: true } },
       paymentAllocations: {
         where: {
           workspaceId,

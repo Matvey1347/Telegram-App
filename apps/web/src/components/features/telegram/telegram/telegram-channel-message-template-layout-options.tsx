@@ -7,6 +7,7 @@ import {
   useMessageTemplateText,
   type MessageTemplateTextKey,
 } from "./use-message-template-text";
+import { useUiText } from "@/i18n/ui-text";
 
 const options: Array<{
   id: keyof TelegramChannelMessageTemplateLayout;
@@ -38,6 +39,7 @@ export function TelegramChannelMessageTemplateLayoutOptions({
   value: TelegramChannelMessageTemplateLayout;
   onChange: (value: TelegramChannelMessageTemplateLayout) => void;
 }) {
+  const tx = useUiText();
   const { say } = useMessageTemplateText();
   return (
     <div className="grid gap-2 sm:grid-cols-2">
@@ -72,7 +74,7 @@ export function TelegramChannelMessageTemplateLayoutOptions({
                 {say(option.label)}
               </span>
               <span className="mt-0.5 block text-xs leading-4 text-neutral-400">
-                {option.description}
+                {tx(option.description)}
               </span>
             </span>
           </button>
@@ -89,7 +91,7 @@ export function TelegramChannelMessageTemplateLayoutOptions({
           {say("messageTemplates.layout.titleLink")}
         </h4>
         <p className="mt-0.5 text-xs text-neutral-400">
-          Embed the link in the title or show the title and URL separately.
+          {tx("Embed the link in the title or show the title and URL separately.")}
         </p>
         <MessageTemplateTitleLinkStyle value={value} onChange={onChange} />
       </section>

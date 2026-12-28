@@ -64,6 +64,24 @@ integration('CRM advertiser identity on PostgreSQL', () => {
     await prisma.$disconnect();
   });
 
+  it('defaults new contact tracking flags to false and persists updates', async () => {
+    const card = await prisma.telegramAdvertiser.create({
+      data: { workspaceId, displayName: 'Flags' },
+    });
+    const read = () => prisma.$queryRaw<
+      Array<{ isAutoCreated: boolean; isManuallyModified: boolean }>
+    >`
+      SELECT "isAutoCreated", "isManuallyModified" FROM "TelegramAdvertiser" WHERE id = ${card.id}
+    `;
+    expect(await read()).toEqual([
+      { isAutoCreated: false, isManuallyModified: false },
+    ]);
+    await prisma.$executeRaw`UPDATE "TelegramAdvertiser" SET "isAutoCreated" = true, "isManuallyModified" = true WHERE id = ${card.id}`;
+    expect(await read()).toEqual([
+      { isAutoCreated: true, isManuallyModified: true },
+    ]);
+  });
+
   it('prefers the matching Telegram user ID over an unrelated popular username card', async () => {
     const linked = await prisma.telegramAdvertiser.create({
       data: { workspaceId, displayName: 'Linked' },
@@ -230,6 +248,7 @@ integration('CRM advertiser identity on PostgreSQL', () => {
       data: {
         workspaceId,
         telegramUserId: '81',
+        isBot: false,
         username: 'race',
         firstName: 'Race',
       },
@@ -259,7 +278,7 @@ integration('CRM advertiser identity on PostgreSQL', () => {
                       findMany: async (args: never) => {
                         const result =
                           await inner.telegramCrmPeer.findMany(args);
-                        if (++reads === 2) {
+                        if (++reads === 3) {
                           pause();
                           await proceed;
                         }
@@ -306,18 +325,35 @@ integration('CRM advertiser identity on PostgreSQL', () => {
       prisma as never,
       { require: jest.fn().mockResolvedValue({ workspaceId }) } as never,
     );
-    await service.upsert(
-      userId,
-      { telegramUserId: '81', contactId: target.id },
-      { manualAttach: true },
-    );
-    resume();
-    await importing;
+    let attached = false;
+    const attaching = service
+      .upsert(
+        userId,
+        { telegramUserId: '81', contactId: target.id },
+        { manualAttach: true },
+      )
+      .then(() => {
+        attached = true;
+      });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(attached).toBe(false);
+    } finally {
+      resume();
+    }
+    await Promise.all([importing, attaching]);
     const conversation = await prisma.telegramCrmConversation.findFirstOrThrow({
       where: { workspaceId, telegramCrmPeerId: peer.id },
     });
     expect(conversation.contactId).toBe(target.id);
     expect(conversation.contactId).not.toBe(candidate.id);
+    expect(
+      (
+        await prisma.telegramCrmPeer.findUniqueOrThrow({
+          where: { id: peer.id },
+        })
+      ).contactId,
+    ).toBe(target.id);
   });
 
   it('imports an existing dialog while manually attaching its peer without a deadlock', async () => {

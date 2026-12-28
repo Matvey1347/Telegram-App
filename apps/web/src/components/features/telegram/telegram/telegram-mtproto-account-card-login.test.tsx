@@ -135,16 +135,16 @@ describe("signing a Telegram account in from its card", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("keeps the English texts in the classic design, with QR offered too", () => {
+  it("speaks the interface language in the classic design too, with QR offered", () => {
     mocks.design = "classic";
     card();
     expect(
-      screen.getByRole("button", { name: "Login via QR" }),
+      screen.getByRole("button", { name: "Войти по QR" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Start login" }),
+      screen.getByRole("button", { name: "Войти по коду" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Status: pending")).toBeInTheDocument();
+    expect(screen.queryByText("Status: pending")).not.toBeInTheDocument();
   });
 
   it("names the channel access of an account in the interface language", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 
+import { useUiText } from "@/i18n/ui-text";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -106,6 +107,7 @@ export function ChannelReimportDeleteModal({
   onClose: () => void;
 }) {
   const { locale, t } = useI18n();
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const deleteAction = useModalAction();
@@ -186,7 +188,7 @@ export function ChannelReimportDeleteModal({
             value.postIds,
           );
           if (response.failedCount)
-            throw new Error(`${response.failedCount} posts could not be deleted.`);
+            throw new Error(tx("{count} posts could not be deleted.", { count: response.failedCount }));
         }
         for (const groupId of value.groupIds) {
           await telegramChannelsApi.deletePostGroup(groupId);

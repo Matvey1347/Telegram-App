@@ -6,11 +6,13 @@ import {
 import { Prisma } from '@prisma/client';
 import {
   CLIENT_CHANNEL_NAME_REQUIRED,
+  CLIENT_INVITE_LINK_EXPIRED,
   type TelegramAdvertiserChannel,
   type TelegramAdvertiserChannelInput,
   type TelegramAdvertiserChannelPage,
 } from '@telegram-system/shared';
 import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
+import { TelegramInviteExpiredError } from '@api/telegram/shared/invites/telegram-invite-preview.service';
 import { cutText } from '../../../common/cut-text';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -160,7 +162,7 @@ export class TelegramAdvertiserChannelsService {
         const leads = links.flatMap((link) => pageLeadOf(link.url) ?? []);
         // An old link may have stopped working: the next one leads to the same channel.
         for (const lead of leads.slice(0, 3)) {
-          const page = await this.invitePages.read(lead);
+          const page = await this.invitePages.read(lead, client.workspaceId);
           if (page)
             return [
               {
@@ -195,7 +197,14 @@ export class TelegramAdvertiserChannelsService {
       input.url,
     );
     const lead = own ? undefined : pageLeadOf(input.url);
-    const page = lead ? await this.invitePages.read(lead) : null;
+    let page;
+    try {
+      page = lead ? await this.invitePages.read(lead, client.workspaceId, true) : null;
+    } catch (error) {
+      if (error instanceof TelegramInviteExpiredError)
+        throw new UnprocessableEntityException({ statusCode: 422, code: CLIENT_INVITE_LINK_EXPIRED, message: 'Invite link expired' });
+      throw error;
+    }
     const title = cutText(
       typed ?? (own?.title.trim() || page?.title || ''),
       160,

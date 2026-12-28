@@ -24,12 +24,14 @@ vi.setConfig({ testTimeout: 20_000 });
 const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleWorkflow: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]), listAdvertiserChannels: vi.fn(async (_id: string) => [] as object[]), getClientLeadPrice: vi.fn(async (_id: string) => ({ leadUnitPrice: null as string | null, leadCurrency: null as string | null })) }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
+const networkOptions = vi.hoisted(() => vi.fn(async () => [] as object[]));
 const bot = vi.hoisted(() => ({ startPostImport: vi.fn(), readPostImport: vi.fn(), cancelPostImport: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule, telegramSystemBotApi: bot,
+  telegramChannelNetworksApi: { listOptions: networkOptions },
   promosApi: { listPage: async () => ({ items: [{ id: "cr1", title: "Best one", text: "Join https://t.me/+client", imageUrls: [], buttonRows: [] }] }) },
   workspaceMembersApi: { select: async () => [{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }] },
 }));
@@ -105,6 +107,7 @@ beforeEach(() => {
   api.listAdvertisers.mockResolvedValue({ items: [buyer("newbie", "Newbie", null), buyer("older", "Older", "2026-05-01"), buyer("latest", "Latest", "2026-06-10")] });
   api.listAdvertiserChannels.mockReset().mockResolvedValue([]);
   api.listAdvertiserLinks.mockReset().mockResolvedValue([]);
+  networkOptions.mockReset().mockResolvedValue([]);
   api.listProductsByChannels.mockResolvedValue(products);
   api.findCheckoutAttempt.mockReset().mockResolvedValue({ recorded: false, saleId: null });
   const slot = (time: string, state = "AVAILABLE") => ({ slotId: time, kind: "AD", state, time, timezone: "UTC", scheduledAt: `2026-06-15T${time}:00.000Z` });
@@ -123,6 +126,13 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   await waitFor(() => expect(button("Sold by")).toHaveTextContent("Sam"));
   expect(button("Origin")).toHaveTextContent("Repeat");
   expect(button("What was sold")).toHaveTextContent("My channels");
+  const clientRow = screen.getByRole("textbox", { name: /Client/ }).closest(".grid");
+  expect(clientRow).toContainElement(button("What was sold"));
+  expect(clientRow).not.toContainElement(button("Sold by"));
+  expect(clientRow).toHaveClass("grid-cols-2");
+  const originRow = button("Origin").closest(".grid");
+  expect(originRow).toHaveClass("grid-cols-2");
+  expect(originRow).toContainElement(button("Sold by"));
   // The number of past deals is in the list, not said twice.
   expect(screen.queryByText(/Bought before/)).toBeNull();
   await next();
@@ -748,6 +758,9 @@ it("asks only for this sale: no mutual promotion and no paid join requests, whic
   fireEvent.click(screen.getByText("Leads", { selector: "button" }));
   expect(screen.queryByRole("button", { name: /^Leads paid/ })).toBeNull();
   expect(button("Sold by")).toBeVisible();
+  const clientRow = screen.getByRole("textbox", { name: /Client/ }).closest(".grid");
+  expect(clientRow).toHaveClass("grid-cols-2");
+  expect(clientRow).toContainElement(button("Sold by"));
   expect(screen.queryByRole("button", { name: "Origin" })).toBeNull();
 });
 
@@ -2254,6 +2267,32 @@ it("does not record a suggested slot sold in the meantime, and offers the next o
 });
 
 it.each([
+  ["the same day", "2026-06-15T18:10", "Today"],
+  ["the next day", "2026-06-16T18:10", expect.stringMatching(/16/)],
+])("never shows a sold suggestion with the warning when the next slot is on %s", async (_, nextSlot, day) => {
+  schedule.occurrencesByChannels.mockResolvedValue(today("14:00", "18:10"));
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  await toReview();
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("14:00"), ad(nextSlot)] });
+  const states: string[][] = [];
+  const observer = new MutationObserver(() => {
+    if (screen.queryByRole("alert")?.textContent?.includes("The suggested time has passed or was taken")) states.push(chosen());
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+  try {
+    await next("Record the sale");
+    await question("When and for how long?");
+    expect(screen.getByRole("alert")).toHaveTextContent("The suggested time has passed or was taken");
+    await waitFor(() => expect(chosen()).toEqual([day, "18:10", "1/24"]));
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.every(state => state[1] !== "14:00")).toBe(true);
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  } finally {
+    observer.disconnect();
+  }
+});
+
+it.each([
   ["stays while it is free, also when an earlier one appears", ["12:00", "14:00"], "2026-06-15T10:00:00.000Z", "14:00"],
   ["is replaced when it was taken", ["18:10"], "2026-06-15T10:00:00.000Z", "18:10"],
   ["is replaced when it has passed", ["14:00", "18:10"], "2026-06-15T15:00:00.000Z", "18:10"],
@@ -2928,4 +2967,30 @@ it("records a leads deal with a creative without links only after the client's l
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0]).toMatchObject({ promoId: "bare", advertiserLinkId: "a", managedPostDraft: { text: "Just text https://t.me/a" } });
+});
+
+it("starts a lead deal with the channels of the network marked for lead deals, and takes them back for a sale", async () => {
+  const user = userEvent.setup();
+  networkOptions.mockResolvedValue([{ id: "network-1", name: "Local", isDefaultForLeads: true, channels: [{ id: "channel-2" }] }]);
+  renderSale();
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("In which channels?");
+  expect(screen.getByRole("checkbox", { name: /News/ })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: /City/ })).not.toBeChecked();
+  await user.click(screen.getByRole("checkbox", { name: /City/ }));
+  expect(button("Next: 2 channels")).toBeVisible();
+});
+
+it("does not keep the lead-deal channels after switching back to a regular sale", async () => {
+  const user = userEvent.setup();
+  networkOptions.mockResolvedValue([{ id: "network-1", name: "Local", isDefaultForLeads: true, channels: [{ id: "channel-2" }] }]);
+  renderSale();
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await waitFor(() => expect(networkOptions).toHaveBeenCalled());
+  await act(async () => {});
+  await user.click(button("Regular"));
+  await next(); await question("In which channels?");
+  expect(screen.getByRole("checkbox", { name: /News/ })).not.toBeChecked();
 });

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { trashApi } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { TrashPage } from "./trash-page";
 
 vi.mock("@/components/layout/app-shell", () => ({
@@ -58,5 +59,13 @@ describe("TrashPage", () => {
 
     expect(await screen.findByText("Archived account")).toBeInTheDocument();
     expect(listMock).not.toHaveBeenCalled();
+  });
+
+  it("speaks the interface language", async () => {
+    listMock.mockResolvedValue({ items: [], pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0, hasNextPage: false, hasPreviousPage: false } });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<I18nProvider initialLocale="ru"><QueryClientProvider client={client}><TrashPage /></QueryClientProvider></I18nProvider>);
+    expect(await screen.findByText("Корзина пустая")).toBeInTheDocument();
+    expect(screen.queryByText(/Trash/)).toBeNull();
   });
 });
