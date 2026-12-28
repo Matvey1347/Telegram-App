@@ -2687,7 +2687,10 @@ describe('TelegramAdSalesService', () => {
 
     expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'placement-1' },
+        where: {
+          id: 'placement-1',
+          status: { not: TelegramAdPlacementStatus.CANCELLED },
+        },
         data: expect.objectContaining({
           managedPostId: 'managed-post-1',
           postPlan: null,
