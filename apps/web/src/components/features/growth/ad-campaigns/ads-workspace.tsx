@@ -615,6 +615,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
         onClose={() => setPreviewPromo(null)}
       />
       <HypothesisFormModal
+        v2={isV2}
         open={hypothesisFormOpen}
         hypothesis={editingHypothesis}
         loading={editingHypothesisLoading}

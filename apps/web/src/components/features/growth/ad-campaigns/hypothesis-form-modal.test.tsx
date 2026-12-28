@@ -11,7 +11,10 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceValuationCurrency: () => ({ displayCurrency: "USD" }),
 }));
-vi.mock("@/components/icons/icon-picker", () => ({ IconPicker: () => null }));
+vi.mock("@/components/icons/icon-picker", () => ({ IconPicker: ({ onChange, onPendingChange, disabled }: { onChange: (id: string) => void; onPendingChange?: (pending: boolean) => void; disabled?: boolean }) => <>
+  <button type="button" disabled={disabled} onClick={() => onPendingChange?.(true)}>Choose emoji</button>
+  <button type="button" onClick={() => { onChange("new-icon"); onPendingChange?.(false); }}>Finish emoji</button>
+</> }));
 vi.mock("@/components/features/workspace/member-select", () => ({ MemberSelect: () => null }));
 
 const hypothesis = {
@@ -25,12 +28,13 @@ const hypothesis = {
   campaigns: [{ id: "campaign-1", name: "Campaign" }],
 } as never;
 
-function renderModal(props: { isSubmitting?: boolean; onSubmit?: () => void | Promise<void>; onClose?: () => void } = {}) {
+function renderModal(props: { isSubmitting?: boolean; onSubmit?: () => void | Promise<void>; onClose?: () => void; v2?: boolean } = {}) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <HypothesisFormModal
         open
         hypothesis={hypothesis}
+        v2={props.v2}
         channels={[{ id: "channel-1", title: "Own channel" } as never]}
         isSubmitting={props.isSubmitting ?? false}
         onClose={props.onClose ?? vi.fn()}
@@ -43,6 +47,29 @@ function renderModal(props: { isSubmitting?: boolean; onSubmit?: () => void | Pr
 
 describe("HypothesisFormModal save feedback", () => {
   beforeEach(() => window.localStorage.clear());
+
+  it("keeps emoji by the name and waits for it before saving in v2", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderModal({ v2: true, onSubmit });
+    const name = await screen.findByDisplayValue("Kept hypothesis");
+    const emoji = screen.getByRole("button", { name: "Choose emoji" });
+    expect(emoji.closest(".nx-icon-name-field")).toContainElement(name);
+    expect(screen.getByRole("textbox", { name: "Campaigns" })).toBeVisible();
+    fireEvent.click(emoji);
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Finish emoji" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ iconId: "new-icon" })));
+  });
+
+  it("associates the missing-name error with the name field in v2", async () => {
+    renderModal({ v2: true });
+    const name = await screen.findByDisplayValue("Kept hypothesis");
+    fireEvent.change(name, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("Name is required.");
+  });
 
   it("blocks the window with a body loader and disables the footer while saving", async () => {
     renderModal({ isSubmitting: true });
