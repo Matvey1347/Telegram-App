@@ -358,7 +358,7 @@ const common = {
   "crmSales.send.disconnected": "The Telegram account is disconnected. Sign in to it again in Telegram settings.",
   "crmSales.send.inactive": "The Telegram account is inactive. Turn it on in Telegram settings.",
   "crmSales.send.off": "CRM sending is off for this account. Turn it on in the Telegram account settings.",
-  "crmSales.send.localhost": "The account is connected. On localhost chats are read-only; write to clients on nexeloq.com.",
+  "crmSales.send.localhost": "The account is connected, but local sending is unavailable for this account. You can send messages on nexeloq.com if CRM sending is enabled.",
   "crmSales.inactive": "Sales actions are unavailable for an inactive conversation or closed client.",
   "crmSales.loading": "Loading sales workflow…",
   "crmSales.loadError": "Sales workflow could not be loaded.",
