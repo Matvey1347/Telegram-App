@@ -42,6 +42,9 @@ const saleSelect = {
   advertiser: { select: partnerSelect },
   financeSkipped: true,
   dealKind: true,
+  leadUnitPrice: true,
+  leadCount: true,
+  settlementCurrency: true,
   placements: { select: { agreedPrice: true } },
   payments: { where: { status: 'ACTIVE' }, select: { amount: true } },
 } satisfies Prisma.TelegramAdSaleSelect;
@@ -462,10 +465,9 @@ export async function readDashboardCalendar(
     const topShort =
       topMinutes != null &&
       elapsed + DELIVERY_TOLERANCE_MS < topMinutes * 60000;
+    // Our post and the next one known to us are enough to count the time on top (#227).
     const duration =
-      !overdue && (synced || topShort) && Number.isFinite(elapsed)
-        ? elapsed / 60000
-        : null;
+      !overdue && Number.isFinite(elapsed) ? elapsed / 60000 : null;
     const actual =
       published && (until < covered || next?.status === 'PUBLISHED');
     let reason: TelegramDashboardCalendar['placements'][number]['reason'] =
@@ -486,6 +488,14 @@ export async function readDashboardCalendar(
       id: ad.id,
       title,
       paid: isSalePaid(ad.sale),
+      leads:
+        ad.sale.dealKind === 'LEADS'
+          ? {
+              count: ad.sale.leadCount,
+              unitPrice: ad.sale.leadUnitPrice?.toString() ?? null,
+              currency: ad.sale.settlementCurrency,
+            }
+          : null,
       price: ad.agreedPrice.toFixed(2),
       currency: ad.currency,
       partner: presentPartner(

@@ -28,10 +28,12 @@ export function entryMoney(items: DayItem[], ru: boolean) {
 }
 
 /** One publication, or one deal or VP that takes the same time in several channels. */
-export function BoardEntry({ items, titles, timezone, ru, covers, showTime = false, onOpenSale, onOpenPost }: {
+export function BoardEntry({ items, titles, network, timezone, ru, covers, showTime = false, onOpenSale, onOpenPost }: {
   items: DayItem[];
   /** Channel names, in the order of `items`. */
   titles: string[];
+  /** The network these channels make up, named instead of their list. */
+  network?: string;
   timezone: string; ru: boolean; covers?: boolean; showTime?: boolean;
   /** Without them the block only shows and explains itself. */
   onOpenSale?: (saleId: string) => void;
@@ -50,8 +52,17 @@ export function BoardEntry({ items, titles, timezone, ru, covers, showTime = fal
   const name = who?.name ?? item.title;
   const time = channelLocalTime(item.at, timezone);
   const kindName = { AD: t("Реклама", "Ad"), VP: t("ВП", "VP"), CONTENT: t("пост", "post") }[kind];
-  const paid = ad?.paid == null ? null : ad.paid ? t("оплачено", "paid") : t("ждёт оплату", "unpaid");
+  // A deal paid per request is agreed without a sum, so «оплачено» would say nothing.
+  const leads = ad?.leads;
+  const paid = ad?.paid == null || (leads && ad.paid) ? null : ad.paid ? t("оплачено", "paid") : t("ждёт оплату", "unpaid");
   const money = entryMoney(items, ru);
+  const perRequest = leads?.unitPrice && Number(leads.unitPrice) > 0
+    ? new Intl.NumberFormat(ru ? "ru-RU" : "en-US", { style: "currency", currency: leads.currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(leads.unitPrice))
+    : null;
+  const requests = leads && [
+    leads.count && perRequest ? `${leads.count} × ${perRequest}` : perRequest ? t(`по ${perRequest}`, `${perRequest} each`) : leads.count ?? t("оплата за каждую", "paid per request"),
+    paid,
+  ].filter(Boolean).join(", ");
   const views = kind === "CONTENT" ? null : sum(items.map((row) => row.ad?.expectedViews ?? row.expectedViews));
   const arrivals = item.promotion?.arrivals ?? null;
   const format = ad && chosenFormat(ad, ru);
@@ -65,7 +76,7 @@ export function BoardEntry({ items, titles, timezone, ru, covers, showTime = fal
   const onTop = ad?.actualTopMinutes ?? ad?.projectedTopMinutes;
 
   const label = [
-    ...titles, time, [kindName, name].filter(Boolean).join(" "), format, [check?.text, closes].filter(Boolean).join(": "), paid, money,
+    ...(network ? [network] : titles), time, [kindName, name].filter(Boolean).join(" "), format, [check?.text, closes].filter(Boolean).join(": "), leads ? t("заявки", "requests") : null, paid, money,
     views && `≈ ${shortCount(views, ru)} ${t("просм.", "views")}`, covers && t("перекрывает топ рекламы", "covers ad"),
   ].filter(Boolean).join(", ");
   const tone = kind === "VP" ? "vp" : kind === "CONTENT" ? "post" : ad?.paid == null ? "plain" : ad.paid ? "paid" : "waiting";
@@ -98,6 +109,9 @@ export function BoardEntry({ items, titles, timezone, ru, covers, showTime = fal
     : item.managedPostId && !ad && onOpenPost ? <button type="button" {...props} onClick={() => onOpenPost(item)}>{content}</button>
     : <span role="img" tabIndex={0} {...props}>{content}</span>;
 
+  // «@Dimaa0022» and @dimaa0022 are one and the same: shown once.
+  const handle = who?.username && who.username.toLowerCase() !== who.name.replace(/^@/, "").toLowerCase() ? who.username : null;
+
   const row = (title: string, value: React.ReactNode, wrong?: boolean) => value && (
     <span className={styles.tipRow} data-bad={wrong || undefined}><span>{title}</span><b>{value}</b></span>
   );
@@ -106,12 +120,13 @@ export function BoardEntry({ items, titles, timezone, ru, covers, showTime = fal
       <span className={styles.tip}>
         <span className={styles.tipHead}>
           {who && <NameAvatar name={who.name} photoUrl={who.photoUrl} channel />}
-          <span><b>{name || kindName}</b>{who?.username && who.username !== who.name && <small>@{who.username}</small>}</span>
+          <span><b>{name || kindName}</b>{handle && <small>@{handle}</small>}</span>
         </span>
         {row(kindName.replace(/^./, (letter) => letter.toUpperCase()), time)}
-        {row(items.length > 1 ? t("Каналы", "Channels") : t("Канал", "Channel"), items.length > 1 ? `${items.length}: ${titles.join(", ")}` : titles[0])}
+        {network ? row(t("Сеть", "Network"), network)
+          : row(items.length > 1 ? t("Каналы", "Channels") : t("Канал", "Channel"), items.length > 1 ? `${items.length}: ${titles.join(", ")}` : titles[0])}
         {row(t("Сумма", "Price"), money && [money, paid].filter(Boolean).join(", "))}
-        {!money && row(t("Оплата", "Payment"), paid)}
+        {leads ? row(t("Заявки", "Requests"), requests) : !money && row(t("Оплата", "Payment"), paid)}
         {row(t("Просмотры", "Views"), views != null && `≈ ${shortCount(views, ru)}`)}
         {row(t("Приход", "Arrivals"), arrivals != null && `+${arrivals}`)}
         {row(t("Формат", "Format"), format)}
