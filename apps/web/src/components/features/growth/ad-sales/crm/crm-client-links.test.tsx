@@ -136,6 +136,15 @@ describe("CrmClientLinks", () => {
     await waitFor(() => expect(mocks.archive).toHaveBeenCalledWith("client-1", "link-2"));
   });
 
+  it("draws edit, archive and delete with the design system's row buttons", async () => {
+    show();
+    await screen.findByRole("link", { name: "t.me/cooking" });
+    const button = (name: string) => screen.getByRole("button", { name: `${name} Cooking` });
+    expect(button("Edit")).toHaveClass("h-8", "w-8", "bg-blue-600");
+    expect(button("Archive")).toHaveClass("h-8", "w-8", "border-neutral-700");
+    expect(button("Delete")).toHaveClass("h-8", "w-8", "border-red-700");
+  });
+
   it("restores an archived link", async () => {
     mocks.restore.mockResolvedValue(link({}));
     show();
