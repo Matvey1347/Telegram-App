@@ -340,8 +340,16 @@ export function PromoFormModal({
     await botFlow.startImport();
   };
 
+  /** The server refuses a promo of a bot without a post; a saved post would be erased. */
+  const postNeeded =
+    Boolean(botAdsScope) ||
+    Boolean(initial && hasPromoPostContent(postFromPromo(initial)));
   const submit = async () => {
     if (saving || !titleValue.trim()) return;
+    if (v2 && postNeeded && !hasPromoPostContent(post)) {
+      setError(t?.("postChoice.empty") ?? "Add text, a photo or a video.");
+      return;
+    }
     const mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
       post.imageUrls,
@@ -408,11 +416,9 @@ export function PromoFormModal({
         postChoice={
           v2 ? (
             <PromoPostChoice
-              owner={initial?.id ?? "new"}
+              owner={initial?.id ?? drafts.currentDraft?.id ?? "new"}
               scope={botAdsScope ? `bot-promo:${botAdsScope}` : "promo-form"}
-              hadPost={Boolean(
-                initial && hasPromoPostContent(postFromPromo(initial)),
-              )}
+              needed={postNeeded}
               value={promoPostValue(post, answer)}
               rendered={postWithLegacyLink}
               title={titleValue}
@@ -429,7 +435,15 @@ export function PromoFormModal({
               onBotTitle={(imported) =>
                 setTitleValue((current) => current.trim() || imported)
               }
-              below={<PromoLinkReplace post={post} onChange={setPost} />}
+              below={(stopWaiting) => (
+                <PromoLinkReplace
+                  post={post}
+                  onChange={(next) => {
+                    stopWaiting();
+                    setPost(next);
+                  }}
+                />
+              )}
             />
           ) : undefined
         }
