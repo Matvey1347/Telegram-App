@@ -36,17 +36,20 @@ function CreateTypeDialog({ onClose }: { onClose: () => void }) {
   });
   const title = i18n?.t("ads.promo_create_type") ?? "Create type";
   const nameLabel = i18n?.t("ads.promo_type_name") ?? "Name";
+  const emojiLabel = i18n?.t("ads.promo_type_emoji") ?? "Choose emoji";
+  const errorLabel = i18n?.t("ads.promo_type_create_error") ?? "Could not create type.";
+  const submitLabel = i18n?.t("ads.promo_type_create_submit") ?? "Create";
   return <Modal open onClose={onClose} title={title} size="xs" loading={create.isPending}>
       <form className="space-y-3" onSubmit={(event) => {
         event.preventDefault();
         if (name.trim()) create.mutate({ name: name.trim(), iconId });
       }}>
-        <IconPicker iconId={iconId} onChange={setIconId} buttonLabel={i18n?.t("ads.promo_type_emoji") ?? "Choose emoji"} />
+        <IconPicker iconId={iconId} onChange={setIconId} buttonLabel={emojiLabel} />
         <FormField label={nameLabel} required>
           <Input aria-label={nameLabel} required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
         </FormField>
-        {create.isError && <p role="alert">{i18n?.t("ads.promo_type_create_error") ?? "Could not create type."}</p>}
-        <Button type="submit" disabled={create.isPending || !name.trim()}>{i18n?.t("ads.promo_type_create_submit") ?? "Create"}</Button>
+        {create.isError && <p role="alert">{errorLabel}</p>}
+        <Button type="submit" disabled={create.isPending || !name.trim()}>{submitLabel}</Button>
       </form>
     </Modal>;
 }
