@@ -109,7 +109,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     trackSellerChoice: clientByName,
   });
   const chooseLeads = useLeadsDefaultChannels({ leads, setLeads, draftId, channelSelectionMode, setChannelSelectionMode,
-    selectedNetworkId, selectedChannelIds, setSelectedChannelIds }, networks, channels);
+    selectedNetworkId, selectedChannelIds, setSelectedChannelIds }, channels);
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   // Every window keeps it, also one without the switch: a shared draft must not turn into money that never came.
   const paymentLater = !externalSale && !financeSkipped && laterChosen;

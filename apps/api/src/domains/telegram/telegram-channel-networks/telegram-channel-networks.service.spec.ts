@@ -414,6 +414,10 @@ describe('TelegramChannelNetworksService system All network', () => {
     };
     expect(test.tx.workspace.updateMany).toHaveBeenNthCalledWith(2, clear);
     expect(test.tx.workspace.updateMany).toHaveBeenNthCalledWith(3, clear);
+    expect(test.tx.workspace.updateMany).toHaveBeenNthCalledWith(4, {
+      where: { id: 'workspace-1', defaultLeadsNetworkId: 'network-1' },
+      data: { defaultLeadsNetworkId: null },
+    });
   });
 
   it('keeps the lead-deal default apart from the mutual promotion one', async () => {
