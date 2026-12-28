@@ -3,6 +3,19 @@ import { describe, expect, it, vi } from "vitest";
 import { TelegramChannelScopeSelector } from "./telegram-channel-scope-selector";
 
 describe("TelegramChannelScopeSelector", () => {
+  it("keeps the source label in the field border for both channel and network modes", () => {
+    const changeMode = vi.fn();
+    const props = { selectedNetworkId: "", selectedChannelIds: [], networks: [], channels: [], onModeChange: changeMode, onNetworkChange: vi.fn(), onChannelsChange: vi.fn(), label: "Channel source", floatingLabel: true };
+    const view = render(<TelegramChannelScopeSelector {...props} mode="channels" />);
+    expect(screen.getByRole("button", { name: "Channel source" })).toBeVisible();
+    expect(document.querySelector('fieldset legend[data-label="Channel source"]')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Network" }));
+    expect(changeMode).toHaveBeenCalledWith("network");
+    view.rerender(<TelegramChannelScopeSelector {...props} mode="network" />);
+    expect(screen.getByRole("button", { name: "Channel source" })).toBeVisible();
+    view.rerender(<TelegramChannelScopeSelector {...props} mode="network" selectedNetworkId="n" networks={[{ id: "n", name: "News", channels: [] }]} />);
+    expect(screen.getByRole("button", { name: "Channel source: News" })).toBeVisible();
+  });
   it("shows two avatars without channel names until the list opens", () => {
     render(
       <div style={{ width: 220 }}>
