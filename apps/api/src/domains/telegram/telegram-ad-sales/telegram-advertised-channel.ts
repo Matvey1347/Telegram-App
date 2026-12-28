@@ -1,5 +1,8 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { normalizeClientLink } from '@telegram-system/shared';
+import {
+  normalizeClientLink,
+  type TelegramAdvertisedChannel,
+} from '@telegram-system/shared';
 
 const LINK =
   /(?:https?:\/\/|tg:\/\/|(?<![\w./-])(?:t|telegram)\.me\/)[^\s"'<>()[\]*|`\\]+/gi;
@@ -19,16 +22,23 @@ function linksIn(value: unknown, found: string[] = []): string[] {
   return found;
 }
 
+type AdvertisedLink = {
+  channelName: string;
+  channel: { id: string; title: string } | null;
+};
+const titleOf = (link: AdvertisedLink) =>
+  link.channel?.title ?? link.channelName;
+
 /**
  * The client's channel a deal paid per request advertises, by placement: the link chosen in the deal,
  * or else a saved link of the client that stands in its post (#228). Worked out on every read, so deals
  * made before the link was saved show it too.
  */
-export async function readAdvertisedChannels(
+async function readAdvertisedLinks(
   db: PrismaService,
   workspaceId: string,
   placementIds: string[],
-): Promise<Map<string, string>> {
+): Promise<Map<string, AdvertisedLink[]>> {
   if (!placementIds.length) return new Map();
   const placements = await db.telegramAdSalePlacement.findMany({
     where: {
@@ -61,10 +71,10 @@ export async function readAdvertisedChannels(
       advertiserId: true,
       normalizedUrl: true,
       channelName: true,
-      channel: { select: { title: true } },
+      channel: { select: { id: true, title: true } },
     },
   });
-  const channels = new Map<string, string>();
+  const channels = new Map<string, AdvertisedLink[]>();
   for (const placement of placements) {
     const own = links.filter(
       (link) => link.advertiserId === placement.sale.advertiserId,
@@ -83,10 +93,68 @@ export async function readAdvertisedChannels(
       const inPost = new Set(linksIn(source));
       matched = own.filter((link) => inPost.has(link.normalizedUrl));
     }
-    const titles = new Set(
-      matched.map((link) => link.channel?.title ?? link.channelName),
-    );
-    if (titles.size) channels.set(placement.id, [...titles].join(', '));
+    if (matched.length) channels.set(placement.id, matched);
   }
   return channels;
+}
+
+/** The names of the advertised channels, by placement. */
+export async function readAdvertisedChannels(
+  db: PrismaService,
+  workspaceId: string,
+  placementIds: string[],
+): Promise<Map<string, string>> {
+  const links = await readAdvertisedLinks(db, workspaceId, placementIds);
+  return new Map(
+    [...links].map(([id, matched]) => [
+      id,
+      [...new Set(matched.map(titleOf))].join(', '),
+    ]),
+  );
+}
+
+/**
+ * The same channels of one deal with their pictures. Each is listed once: a picture may be stored
+ * as a whole data URL, too heavy to repeat for every placement.
+ */
+export async function readDealAdvertisedChannels(
+  db: PrismaService,
+  workspaceId: string,
+  placementIds: string[],
+): Promise<TelegramAdvertisedChannel[]> {
+  const links = await readAdvertisedLinks(db, workspaceId, placementIds);
+  const found = new Map<string, TelegramAdvertisedChannel & { id?: string }>();
+  for (const [placementId, matched] of links)
+    for (const link of matched) {
+      // An older link has only the name: it is the same channel as a newer link names.
+      const title = titleOf(link);
+      const channel = found.get(title) ?? {
+        title,
+        photoUrl: null,
+        placementIds: [],
+      };
+      if (!channel.placementIds.includes(placementId))
+        channel.placementIds.push(placementId);
+      channel.id ??= link.channel?.id;
+      found.set(title, channel);
+    }
+  const ids = [...found.values()].flatMap((channel) => channel.id ?? []);
+  const photos = ids.length
+    ? await db.telegramAdvertiserChannel.findMany({
+        where: { workspaceId, id: { in: ids } },
+        select: {
+          id: true,
+          photoUrl: true,
+          telegramChannel: { select: { workspaceId: true, photoUrl: true } },
+        },
+      })
+    : [];
+  return [...found.values()].map(({ id, ...channel }) => {
+    const row = photos.find((photo) => photo.id === id);
+    const own =
+      row?.telegramChannel?.workspaceId === workspaceId
+        ? row.telegramChannel.photoUrl
+        : null;
+    return { ...channel, photoUrl: row?.photoUrl ?? own };
+  });
 }

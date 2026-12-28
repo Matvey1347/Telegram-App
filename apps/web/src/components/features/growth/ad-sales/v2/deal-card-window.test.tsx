@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramAdSale } from "@telegram-system/shared";
-import { telegramAdSalesApi, type Account } from "@/lib/api";
+import { telegramAdSalesApi, telegramChannelNetworksApi, type Account } from "@/lib/api";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
@@ -97,7 +97,70 @@ describe("v2 deal window", () => {
   it("names the client's channel a deal per request advertises", () => {
     const leads = { ...paid, dealKind: "LEADS", placements: [{ ...paid.placements[0], advertisedChannel: "Mirror" }] } as TelegramAdSale;
     render(card(leads));
-    expect(screen.getByText("Advertises").parentElement).toHaveTextContent("AdvertisesMirror");
+    expect(screen.getByText("Advertises").parentElement).toHaveTextContent(/Mirror$/);
+  });
+
+  describe("says what the deal is about by name", () => {
+    const channels = ["a", "b", "c"].map((id) => ({ id, title: `Channel ${id}`, photoUrl: null })) as unknown as Props["channels"];
+    const row = (caption: string) => screen.getByText(caption, { selector: "span" }).parentElement!;
+    const sold = (posts: object[], extra: object = {}) => ({ ...deal, dealKind: "LEADS", placements: posts.map((post, index) => ({
+      ...deal.placements[0], id: `p${index}`, telegramChannelId: "ab"[index], ...post })), ...extra }) as unknown as TelegramAdSale;
+    const network = (ids: string[], id = "n") => ({ id, name: id === "n" ? "Psychology" : "All", iconPresentation: { type: "unicode", value: "🧠" }, channels: ids.map((channel) => ({ id: channel })) });
+    const networks = (...list: object[]) => vi.spyOn(telegramChannelNetworksApi, "listOptions").mockResolvedValue(list as never);
+
+    it("names the network made of exactly its channels, with its emoji", async () => {
+      networks(network(["a", "b"], "system-all"), network(["b", "a"]));
+      render(card(sold([{}, {}]), { channels }));
+      await waitFor(() => expect(row("Channels")).toHaveTextContent(/^Channels🧠Psychology$/));
+    });
+
+    it("lists the channels when a network has one more, or is the built-in one of all channels", async () => {
+      const read = networks(network(["a", "b"], "system-all"), network(["a", "b", "c"]));
+      render(card(sold([{}, {}]), { channels }));
+      await waitFor(() => expect(read).toHaveBeenCalled());
+      await read.mock.results[0].value;
+      expect(row("Channels")).toHaveTextContent("Channel a, Channel b");
+    });
+
+    it("shows the picture of the advertised channel", () => {
+      networks();
+      render(card(sold([{}, {}], { advertisedChannels: [{ title: "Mirror", photoUrl: "https://x.test/m.jpg", placementIds: ["p0", "p1"] }] }), { channels }));
+      expect(row("Advertises")).toHaveTextContent("Mirror");
+      expect(row("Advertises").querySelector("img")?.getAttribute("src")).toContain("m.jpg");
+      expect(row("Advertises").querySelector(".lucide-megaphone")).toBeNull();
+    });
+
+    it.each([
+      ["its title, whose emoji replaces the document icon", { managedPostId: "m", managedPost: { title: "⏳ Time is up", text: "Other" } }, "⏳ Time is up", false],
+      ["its title with the document icon", { managedPostId: "m", managedPost: { title: "Time is up", text: "🔥 Other" } }, "Time is up", true],
+      ["the start of its text instead of a stand-in title", { managedPostId: "m", managedPost: { title: "Advertising post", text: "\n**First line**\nSecond" } }, "First line", true],
+      ["the text of a post linked from the channel", { telegramPostId: "t", telegramPost: { id: "t", text: "🔥 From the channel" } }, "🔥 From the channel", false],
+      ["that it exists when it has no words", { managedPostId: "m", managedPost: { title: "", text: null } }, "Post added", true],
+    ])("names the post by %s", (_, post, name, icon) => {
+      networks();
+      render(card(sold([post, post]), { channels }));
+      expect(row("Post")).toHaveTextContent(`Post${name}`);
+      expect(Boolean(row("Post").querySelector("svg"))).toBe(icon);
+    });
+
+    it("tells how many placements have the named post", () => {
+      networks();
+      render(card(sold([{ managedPostId: "m", managedPost: { title: "Time is up", text: "" } }, {}]), { channels }));
+      expect(row("Post")).toHaveTextContent("PostTime is up1 of 2");
+    });
+
+    it("shows the activity in one line and keeps its words for a screen reader", () => {
+      networks();
+      const telegramPost = { id: "t", viewsCount: 2000, reactionsCount: 2, commentsCount: 0, forwardsCount: 1 };
+      render(card(sold([{ telegramPostId: "t", telegramPost }, { telegramPostId: "t", telegramPost }]), { channels }));
+      const activity = screen.getByRole("region", { name: "Ad activity" });
+      expect(within(activity).getAllByRole("definition").map((item) => item.textContent)).toEqual(["4,000", "4", "0", "2"]);
+      expect(within(activity).getAllByRole("term").map((item) => item.textContent)).toEqual(["Views", "Reactions", "Comments", "Forwards"]);
+      for (const word of ["Views", "Reactions", "Comments", "Forwards"]) {
+        expect(within(activity).getByText(word)).toHaveClass("sr-only");
+        expect(within(activity).getByTitle(word)).toBeInTheDocument();
+      }
+    });
   });
 
   it("opens a recorded payment in its own screen and saves its new sum", async () => {

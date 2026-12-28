@@ -135,6 +135,13 @@ export type TelegramAdChannelSetup = {
   products: TelegramAdProduct[];
 };
 
+/** A client's channel a deal paid per request advertises, with the placements that lead to it. */
+export type TelegramAdvertisedChannel = {
+  title: string;
+  photoUrl: string | null;
+  placementIds: string[];
+};
+
 export type TelegramAdSalePlacement = {
   /** A deal paid per request: the client's channel its link leads to; only in one deal's own read. */
   advertisedChannel?: string | null;
@@ -191,6 +198,8 @@ export type TelegramAdSalePlacement = {
     reactionsCount: number | null;
     commentsCount: number | null;
     postDate: string;
+    /** Only in one deal's own read, for a post without a managed copy. */
+    text?: string | null;
   } | null;
   publishedAt: string | null;
   plannedDeleteAt: string | null;
@@ -272,6 +281,8 @@ export type TelegramAdSaleChannelBreakdown = {
 export type TelegramAdSaleReturnType = "UNSPECIFIED" | "GOOD" | "POOR";
 
 export type TelegramAdSale = {
+  /** Only in one deal's own read. */
+  advertisedChannels?: TelegramAdvertisedChannel[];
   returnType?: TelegramAdSaleReturnType;
   returnComment?: string | null;
   dealKind?: "PLACEMENT" | "LEADS";
