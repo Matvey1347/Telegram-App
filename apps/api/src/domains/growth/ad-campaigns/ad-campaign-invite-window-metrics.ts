@@ -23,6 +23,7 @@ export function campaignInviteWindowMetrics(
     timezone?: string;
   }>,
   campaignStart?: Date | null,
+  campaignStartDateKey?: string,
 ) {
   const byLink = new Map(windows.map((window) => [window.inviteLinkId, window]));
   let joined: number | null = 0;
@@ -30,7 +31,7 @@ export function campaignInviteWindowMetrics(
   for (const link of links) {
     const window = byLink.get(link.id);
     if (window?.fromDate && window.timezone && campaignStart &&
-        window.fromDate < utcDateKey(campaignStart, window.timezone)) {
+        window.fromDate < (campaignStartDateKey ?? utcDateKey(campaignStart, window.timezone))) {
       joined = null;
       if (!window.currentRequests) { pending = null; continue; }
     }

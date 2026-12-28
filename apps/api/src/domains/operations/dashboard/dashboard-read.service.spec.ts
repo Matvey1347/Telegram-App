@@ -37,6 +37,7 @@ function prismaFixture(accountCount: number) {
   );
   const emptySum = () => ({ _sum: { amountInPrimaryCurrency: null } });
   return {
+    $queryRaw: jest.fn().mockResolvedValue([]),
     workspace: {
       findUniqueOrThrow: jest.fn().mockResolvedValue({
         primaryCurrency: 'USD',
@@ -131,6 +132,27 @@ describe('DashboardReadService', () => {
         }),
       }),
     );
+  });
+
+  it('does not hold the other reads back while campaign windows are counted', async () => {
+    const prisma = prismaFixture(1);
+    let finishWindows: (rows: unknown[]) => void = () => undefined;
+    prisma.$queryRaw.mockReturnValue(new Promise((resolve) => { finishWindows = resolve; }));
+
+    const loading = new DashboardReadService(prisma as never, {} as never).load('workspace-1', from, to);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.transaction.aggregate).toHaveBeenCalled();
+    finishWindows([]);
+    expect((await loading).periodCampaigns).toEqual([]);
+  });
+
+  it('fails the summary when campaign windows cannot be read', async () => {
+    const prisma = prismaFixture(1);
+    prisma.$queryRaw.mockRejectedValue(new Error('windows unavailable'));
+    await expect(new DashboardReadService(prisma as never, {} as never).load('workspace-1', from, to))
+      .rejects.toThrow('windows unavailable');
   });
 
   it('keeps Prisma call counts constant from one to 100 accounts', async () => {

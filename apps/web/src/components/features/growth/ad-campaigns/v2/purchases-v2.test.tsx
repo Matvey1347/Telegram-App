@@ -113,7 +113,7 @@ describe("v2 purchases", () => {
   });
 
   it("shows the full dated title, both prices and one unsubscribe percentage in the table", () => {
-    const row = { ...campaign, placementDate: "2026-12-25T12:00:00Z", leftCount: 5 };
+    const row = { ...campaign, placementDate: "2026-12-25T12:00:00Z", unsubscribes: { subscribed: 25, left: 5, percent: 20 } };
     renderWithProviders(<PurchaseRows campaigns={[row]} />);
     const table = within(screen.getByRole("table"));
     expect(table.getByText(`2026-12-25 | ${title}`)).toBeVisible();
@@ -123,19 +123,30 @@ describe("v2 purchases", () => {
     expect(table.queryByText(/KPI|Creative/)).toBeNull();
   });
 
-  it("uses the historical drawdown when the current unsubscribe count is unknown", () => {
-    const row = { ...campaign, leftCount: null, inviteLinkHistorySummary: {
-      currentJoinedCount: 20, currentRequestedCount: 5, currentTotalAttributed: 25,
-      peakJoinedCount: 45, peakRequestedCount: 5, peakTotalAttributed: 50,
-      drawdownFromPeak: 25, drawdownPercent: 50, hasHighDropoff: true, inviteLinksCount: 1,
+  it("shows the unsubscribe share the server counted, not the drop from the peak", () => {
+    const row = { ...campaign, unsubscribes: { subscribed: 99, left: 13, percent: 13.1 }, inviteLinkHistorySummary: {
+      currentJoinedCount: 86, currentRequestedCount: 979, currentTotalAttributed: 1065,
+      peakJoinedCount: 93, peakRequestedCount: 1078, peakTotalAttributed: 1078,
+      drawdownFromPeak: 13, drawdownPercent: 1.2, hasHighDropoff: false, inviteLinksCount: 1,
     } } as unknown as AdCampaign;
     renderWithProviders(<PurchaseRows campaigns={[row]} />);
-    expect(within(screen.getByRole("table")).getByText("50%")).toBeVisible();
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText("13.1%")).toBeVisible();
+    expect(table.getByText("13 / 99")).toBeVisible();
+    expect(table.queryByText("1.2%")).toBeNull();
   });
 
-  it("does not report zero unsubscribes when the count and history are unknown", () => {
-    const row = { ...campaign, leftCount: null } as unknown as AdCampaign;
+  it("keeps the unsubscribe share when the period counts are unavailable", () => {
+    const row = { ...campaign, periodCountsUnavailable: true, inviteLinkWindows: [{ inviteLinkId: "link" }],
+      unsubscribes: { subscribed: 40, left: 10, percent: 25 } } as unknown as AdCampaign;
     renderWithProviders(<PurchaseRows campaigns={[row]} />);
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText("25%")).toBeVisible();
+    expect(table.getByText("total on links")).toBeVisible();
+  });
+
+  it("does not report zero unsubscribes when nobody is known to have subscribed", () => {
+    renderWithProviders(<PurchaseRows campaigns={[{ ...campaign, unsubscribes: null }]} />);
     const cells = within(screen.getByRole("row", { name: new RegExp(title) })).getAllByRole("cell");
     expect(cells[4]).toHaveTextContent("—");
   });

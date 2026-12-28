@@ -78,7 +78,8 @@ apply to every agent (Claude, Codex, others) and to humans.
   deploy from `main` by themselves. Vercel only keeps the `nexeloq.com` redirect;
   its automatic deployments are off (`vercel.json`, hobby limit of 100 a day), so
   do not turn them on. Lag check: `node tools/agents/web-lag.mjs` (the dispatcher
-  runs it and messages the owner after 60 minutes). Urgent manual deploy: deploy
+  runs it and messages the owner after 60 minutes, or when `git fetch` fails two
+  passes in a row; the reasons are in `dispatch.log`). Urgent manual deploy: deploy
   the latest commit of the web service in Railway.
 - Rollback: redeploy the previous successful deployment in Railway, then revert
   the PR on `main`. Record the incident in the task's issue.
