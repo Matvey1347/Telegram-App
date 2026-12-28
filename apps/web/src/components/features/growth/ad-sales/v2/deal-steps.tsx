@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, FileText, Plus, Send } from "lucide-react";
+import { CalendarClock, FileText, Plus } from "lucide-react";
 import { useState } from "react";
 import { StepGroup, StepIcon, StepRow, StepSwitch } from "@/components/ui/v2/step-parts";
 import { useDealText } from "../../use-deal-text";
@@ -8,7 +8,7 @@ import { sharesOnePost } from "../ad-sale-deal-placement-actions";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import { paymentAccounts, usableExpectedAccount } from "../deal-expected-account";
 import { placementsAhead } from "./apply-all-view";
-import { placementsWithoutPost, type DealBot } from "./deal-bot-post-view";
+import { placementsWithoutPost } from "./deal-bot-post-view";
 import type { DealPart, DealView } from "./deal-view";
 import { AccountField } from "./new-sale/price-step";
 import { PaymentRows } from "./payment-views";
@@ -16,17 +16,17 @@ import { PlacementRows } from "./placement-rows";
 import { ViewFooter } from "./view-footer";
 
 /** One question of the sale window asked about every placement of the deal, with what can be done for all at once. */
-export function PlacementsStep({ overview, part, bot, onView }: {
-  overview: DealOverviewProps; part: DealPart; bot: DealBot; onView: (view: DealView) => void;
+export function PlacementsStep({ overview, part, onView }: {
+  overview: DealOverviewProps; part: DealPart; onView: (view: DealView) => void;
 }) {
   const { t } = useDealText();
   const { sale, onSharedPost } = overview;
   const [now] = useState(() => Date.now());
-  const free = part === "post" && (bot.connected || bot.username) ? placementsWithoutPost(sale, now).length : 0;
+  const free = part === "post" ? placementsWithoutPost(sale, now).length : 0;
   return <>
     {part === "when" && placementsAhead(sale, now).length > 1 && <StepRow avatar={<StepIcon Icon={CalendarClock} tone="sky" />}
       title={t("dealCard.more.all")} onClick={() => onView("for-all")} />}
-    {free > 1 && <StepRow avatar={<StepIcon Icon={Send} tone="sky" />} title={t("dealCard.bot.addShared")} onClick={() => onView("bot-post")} />}
+    {free > 1 && <StepRow avatar={<StepIcon Icon={FileText} tone="sky" />} title={t("dealCard.bot.addShared")} onClick={() => onView("bot-post")} />}
     {part === "post" && onSharedPost && sharesOnePost(sale) && <StepRow avatar={<StepIcon Icon={FileText} tone="sky" />}
       title={t("dealCard.all.sharedRow")} caption={t("dealCard.all.sharedRowHint")} onClick={onSharedPost} />}
     <PlacementRows sale={sale} drafts={overview.drafts} freeDeal={overview.freeDeal} channels={overview.channels}

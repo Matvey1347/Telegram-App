@@ -27,6 +27,7 @@ import { formatDisplayMoney, toDisplayMoney } from "@/lib/features/finance/money
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { TelegramChannelAvatarList } from "./telegram-channel-avatar-list";
+import { NetworkDefaultBadge } from "./network-default-badge";
 import {
   TelegramCardActionsMenu,
   TelegramCardMenuAction,
@@ -230,8 +231,8 @@ export function TelegramNetworkCard({
             >
               {network.name}
             </Link>
-            {network.isDefaultForVp ? <span title={tx("Default for mutual promotions")} aria-label={tx("Default for mutual promotions")} className="shrink-0 rounded-lg bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300">{tx("MP")}</span> : null}
-            {network.isDefaultForLeads ? <span title={tx("Default for lead deals")} aria-label={tx("Default for lead deals")} className="shrink-0 rounded-lg bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300">{i18n?.locale === "ru" ? "Залив" : "Leads"}</span> : null}
+            {network.isDefaultForVp ? <NetworkDefaultBadge kind="vp" label={tx("MP")} description={tx("Default for mutual promotions")} /> : null}
+            {network.isDefaultForLeads ? <NetworkDefaultBadge kind="leads" label={i18n?.locale === "ru" ? "Залив" : "Leads"} description={tx("Default for lead deals")} /> : null}
             {network.isSystem ? (
               <span className="shrink-0 rounded border border-sky-700/80 bg-sky-950/40 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-300">
                 {tx("System")}

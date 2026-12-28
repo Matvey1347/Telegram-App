@@ -4,6 +4,10 @@ import { ChevronDown, Plus } from "lucide-react";
 import { useState } from "react";
 import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
+import { PostChoice } from "@/components/features/telegram/post-choice/post-choice";
+import { withPost, withSource, type PostSource } from "@/components/features/telegram/post-choice/post-value";
+import { SendPostButton } from "@/components/features/telegram/post-choice/send-post-button";
+import type { PostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
 import { DateInput } from "@/components/ui/date-inputs";
 import { TimeInput } from "@/components/ui/time-input";
 import { Button } from "@/components/ui/v2/primitives";
@@ -11,14 +15,16 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
 import { ChannelDifferences } from "./channel-differences";
 import { addExit, changeChannel, changePublication, chosenFormat, commonFormats, exitSlots, orderedPublications, publications, removePublication, withFormat, type Exits, type Products, type Publication } from "./exits";
-import type { WizardBot } from "./post-dialogs";
-import { PostStep, type PostMode } from "./post-step";
+import { changePost, postValue } from "./post-answer";
 import { usePromotionSlots } from "./use-promotion-slots";
 import { dayLabel } from "./when-step";
 import { PickRow, RowIcon, SlotChips, useCopy, type Copy } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
 
-export type ModeOf = (publication: Pick<Publication, "id" | "post">) => PostMode;
+/** "No post" is not offered: a promotion has nowhere to save it yet. */
+const SOURCES: readonly PostSource[] = ["bot", "write", "later"];
+/** A planned promotion is not saved without a post, so none of its posts is left for later. */
+const PLANNED_SOURCES: readonly PostSource[] = ["bot", "write"];
 export const publicationName = ({ say }: Pick<Copy, "say">, index: number) => `${say("Публикация", "Publication")} ${index + 1}`;
 
 /** When a publication goes out, "Вс 27 дек. 14:10 · 1/72", with the channels it is true for: one line while they agree. */
@@ -33,22 +39,22 @@ export function publicationLines({ locale }: Pick<Copy, "locale">, { settings, d
 }
 
 /** What the post of a publication is, in a few words. */
-export function publicationPost({ say }: Pick<Copy, "say">, publication: Publication, mode: PostMode) {
-  const ready = hasCrossPromotionPostContent(publication.post);
-  if (mode === "later") return say("добавим позже", "added later");
-  if (!ready) return mode === "bot" ? say("ждём из бота", "waiting for the bot") : say("пусто", "empty");
+export function publicationPost({ say }: Pick<Copy, "say">, publication: Publication, waiting = false) {
+  if (waiting) return say("ждём из бота", "waiting for the bot");
+  if (postValue(publication).source === "later") return say("добавим позже", "added later");
+  if (!hasCrossPromotionPostContent(publication.post)) return say("поста ещё нет", "no post yet");
   return publication.post.text.trim().slice(0, 80) || say("картинка без текста", "a picture without text");
 }
 
 /** Every chosen day as a row of its own. One tap opens its day, time and format, another one its post. */
-export function PublicationRows({ exits, modeOf, channels, products, bot, timezone, onMode, onExits }: {
+export function PublicationRows({ exits, channels, products, bot, timezone, planned, onExits }: {
   exits: Exits;
-  modeOf: ModeOf;
   channels: readonly TelegramChannel[];
   products: Readonly<Record<string, readonly TelegramAdProduct[]>>;
-  bot: WizardBot;
+  bot: PostChoiceBot;
   timezone: string;
-  onMode: (id: string, mode: PostMode) => void;
+  /** The promotion is already in the schedule. */
+  planned?: boolean;
   /** Applied to the answers as they are now: an upload finishing late must not bring an old schedule back. */
   onExits: (change: (current: Exits) => Exits) => void;
 }) {
@@ -66,7 +72,7 @@ export function PublicationRows({ exits, modeOf, channels, products, bot, timezo
     <h4 className={styles.title}>{say("Публикации", "Publications")}</h4>
     {!rows.length && <p className={styles.hint}>{say("Выбери день, и здесь появится публикация.", "Choose a day and its publication appears here.")}</p>}
     {rows.map((item, index) => {
-      const name = publicationName(copy, index), mode = modeOf(item), ready = hasCrossPromotionPostContent(item.post);
+      const name = publicationName(copy, index), waiting = bot.waitingFor === item.id, ready = hasCrossPromotionPostContent(item.post);
       const when = open?.id === item.id && open.part === "when", post = open?.id === item.id && open.part === "post";
       const from = rows.findIndex((other) => other.id !== item.id && hasCrossPromotionPostContent(other.post));
       return <section key={item.id} aria-label={name} className={styles.publication}>
@@ -74,15 +80,18 @@ export function PublicationRows({ exits, modeOf, channels, products, bot, timezo
         {when && <PublicationWhen name={name} item={item} exits={exits} channels={channels} products={products} timezone={timezone} onExits={onExits}
           onRemove={() => { setOpen(undefined); onExits((current) => removePublication(current, item.id)); }} />}
         <PickRow aria-expanded={post} onClick={() => toggle(item.id, "post")} right={chevron(post)}
-          left={mode === "later" && <RowIcon tone="bg-neutral-800"><Plus size={20} /></RowIcon>}
-          title={mode === "later" ? say("Добавить публикацию для этого размещения", "Add the post for this placement") : say("Пост партнёра", "The partner post")}
-          caption={publicationPost(copy, item, mode)} />
+          left={!ready && <RowIcon tone="bg-neutral-800"><Plus size={20} /></RowIcon>}
+          title={ready ? say("Пост партнёра", "The partner post") : say("Добавить публикацию для этого размещения", "Add the post for this placement")}
+          caption={publicationPost(copy, item, waiting)} />
         {post && <>
           {!ready && from >= 0 && <Button variant="secondary" className="mb-3 w-full"
-            onClick={() => { onMode(item.id, "write"); onExits((current) => changePublication(current, item.id, { post: rows[from].post })); }}>
+            onClick={() => { bot.cancel(item.id); onExits((current) => changePost(current, item.id, (value) => withPost(withSource(value, "write"), rows[from].post))); }}>
             {say("Взять пост", "Take the post")}: {publicationName(copy, from)}</Button>}
-          <PostStep post={item.post} mode={mode} channel={channel} bot={bot} target={`publisher:${item.id}`} onMode={(next) => onMode(item.id, next)}
-            onPost={(next) => onExits((current) => changePublication(current, item.id, { post: next }))} />
+          <PostChoice owner={item.id} bot={bot} sources={planned ? PLANNED_SOURCES : SOURCES} channel={channel ?? {}} channelId={channel?.id}
+            // Any other answer ends the wait: while it goes on, the bot is the one chosen last.
+            value={waiting ? withSource(postValue(item), "bot") : postValue(item)}
+            onChange={(update) => onExits((current) => changePost(current, item.id, update))}
+            underPreview={ready && <SendPostButton connected={bot.connected === true} draft={item.post} />} />
         </>}
       </section>;
     })}

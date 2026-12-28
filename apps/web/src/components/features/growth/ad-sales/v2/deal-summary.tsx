@@ -105,6 +105,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
     totalPaidAmount: String(received || (foreign[0]?.amount ?? 0)), outstandingAmount: String(outstanding ?? 0) } as typeof listed;
 
   const withPost = shown.filter(hasLinkedPlacementPost);
+  const withoutPost = shown.length > 0 && shown.every((placement) => !hasLinkedPlacementPost(placement) && placement.postPlan === "NONE");
   const published = sale.placements.some((placement) => placement.telegramPost);
   const metric = (Icon: LucideIcon, key: Parameters<typeof sumAdSalePostMetric>[1]) => withIcon(Icon, sumAdSalePostMetric(sale, key).toLocaleString(i18n.locale));
   const overlapped = sale.placements.find((placement) => overlaps.has(placement.id));
@@ -155,7 +156,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
           {`${format(props.freeDeal ? "0" : payment.amount, payment.currency)} · ${paidAt(payment)}`}</SummaryValue>))] as const] : []),
     ]} />
     {/* Without a post the card is its name and «Add»: that there is none needs no words. */}
-    {shown.length > 0 && (withPost.length > 0 || onView) && <ReviewCard title={t("newSale.card.post")} action={withPost.length ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={!withPost.length ? [] : [
+    {shown.length > 0 && (withPost.length > 0 || withoutPost || onView) && <ReviewCard title={t("newSale.card.post")} action={withPost.length || withoutPost ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={withoutPost ? [[t("newSale.post"), withIcon(FileText, t("postChoice.none"))]] : !withPost.length ? [] : [
       [t("newSale.post"), withIcon(FileText, withPost.length < shown.length ? t("newSale.ofTotal", { count: withPost.length, total: shown.length })
           : shown.length === 1 && shown[0].managedPost?.title || t("newSale.postReady"))]]} />}
     {published && <ReviewCard title={d("dealCard.metrics.title")} rows={[

@@ -5,7 +5,7 @@ import { useDealText } from "../use-deal-text";
 import type { PlacementDraft, PlacementPostOption } from "./ad-sales-sale-detail-editors";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 
-/** The post of one placement: written here, received from the bot, picked or linked. Shared by both designs. */
+/** The post of one placement: written here, received from the bot, picked or linked. The classic design; v2 asks with `PlacementPost`. */
 export function usePlacementPost(props: {
   placement: TelegramAdSale["placements"][number];
   draft: PlacementDraft;
@@ -140,17 +140,8 @@ export function usePlacementPost(props: {
     setPostEditorOpen(false);
     setPostError("");
   };
-  /** Nothing to save until the post arrives, unless one is already written. */
-  const waitForBot = () => {
-    setCreatingPost(Boolean(managedPostDraft));
-    setPostEditorOpen(false);
-    setPostError("");
-  };
-
   return {
-    /** Holds a written, received, picked or linked post that is not saved yet. */
-    pending: postEdited || Boolean(postUrl.trim() || selectedPostId),
-    waitForBot, creatingPost, postEditorOpen, postInputMode, postUrl, setPostUrl, selectedPostId, setSelectedPostId,
+    creatingPost, postEditorOpen, postInputMode, postUrl, setPostUrl, selectedPostId, setSelectedPostId,
     postOptions, postOptionsLoading, postSaving, postError, setPostError, managedPostDraft, setManagedPostDraft,
     hasLinkedPost, systemPostUrl, telegramPostUrl, openPostEditor, startCreating, changeDraft, importDraft, saveChanges,
   };

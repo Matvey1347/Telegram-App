@@ -31,15 +31,22 @@ import {
   type ReusablePromoPost,
 } from "./promo-invite-template";
 import { PromoFormView } from "./promo-form-view";
+import { PromoLinkReplace } from "./promo-link-replace";
+import { hasPost } from "@/components/features/telegram/post-choice/post-value";
+import { PromoPostChoice } from "./promo-post-choice";
 
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAppearance } from "@/providers/appearance-provider";
 import {
   emptyPromoPost as emptyPost,
   emptyPromoModalDraft,
+  hasPromoPostContent,
   isMeaningfulPromoModalDraft,
   normalizePromoModalDraft,
+  fromPromoPostValue,
   postFromPromo,
+  promoPostAnswer,
+  promoPostValue,
   promoPayloadOwner,
   type PromoClient,
   type PromoFormPayload,
@@ -87,7 +94,22 @@ export function PromoFormModal({
   const [leadTypes, setLeadTypes] = useState<string[]>([]);
   // Picking a client belongs to the new design; the classic window stays as it was.
   const [titleValue, setTitleValue] = useState("");
-  const [post, setPost] = useState<ReusablePromoPost>(emptyPost);
+  const [{ post, answer }, setPostAnswer] = useState(() => ({
+    post: emptyPost(),
+    answer: promoPostAnswer(),
+  }));
+  const setPost = useCallback(
+    (
+      next:
+        | ReusablePromoPost
+        | ((current: ReusablePromoPost) => ReusablePromoPost),
+    ) =>
+      setPostAnswer((current) => ({
+        ...current,
+        post: typeof next === "function" ? next(current.post) : next,
+      })),
+    [],
+  );
   const [error, setError] = useState("");
   const [postEditorExpanded, setPostEditorExpanded] = useState(false);
   const [autoIcon, setAutoIcon] = useState<Icon | null>(null);
@@ -114,7 +136,10 @@ export function PromoFormModal({
     setIsLeads(initial?.isLeads ?? defaultIsLeads);
     setLeadTypes(initial?.leadTypes ?? []);
     setTitleValue(initial?.title ?? "");
-    setPost(postFromPromo(initial));
+    setPostAnswer({
+      post: postFromPromo(initial),
+      answer: promoPostAnswer(initial),
+    });
     // Existing promos should open with their creative visible for a quick
     // preview. Keep the editor collapsed for a brand-new promo.
     setPostEditorExpanded(Boolean(initial));
@@ -132,8 +157,11 @@ export function PromoFormModal({
       leadTypes,
       title: titleValue,
       post,
+      ...(v2 ? { postChoice: answer } : {}),
     }),
     [
+      answer,
+      v2,
       assignedMemberId,
       channelId,
       client,
@@ -182,7 +210,10 @@ export function PromoFormModal({
       setIsLeads(draft.isLeads ?? false);
       setLeadTypes(draft.leadTypes ?? []);
       setTitleValue(draft.title);
-      setPost(draft.post);
+      setPostAnswer({
+        post: draft.post,
+        answer: draft.postChoice ?? promoPostAnswer(),
+      });
       setError("");
     },
     [],
@@ -221,7 +252,7 @@ export function PromoFormModal({
     importContext: "Promo",
     workspaceId: connectionQuery.data?.currentWorkspaceId,
     botUsername: connectionQuery.data?.botUsername,
-    enabled: open,
+    enabled: open && !v2,
     onImported: async (draft) => {
       const importedTitle =
         extractAutoPrefilledPostTitle(draft.title)?.title ?? draft.title.trim();
@@ -310,8 +341,19 @@ export function PromoFormModal({
     await botFlow.startImport();
   };
 
+  /** The server refuses a promo of a bot without a post; a saved post would be erased. */
+  const postNeeded =
+    Boolean(botAdsScope) ||
+    Boolean(
+      initial &&
+      hasPost(promoPostValue(postFromPromo(initial), promoPostAnswer(initial)).draft),
+    );
   const submit = async () => {
     if (saving || !titleValue.trim()) return;
+    if (v2 && postNeeded && !hasPost(promoPostValue(post, answer).draft)) {
+      setError(t?.("postChoice.empty") ?? "Add text, a photo or a video.");
+      return;
+    }
     const mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
       post.imageUrls,
@@ -349,6 +391,19 @@ export function PromoFormModal({
     }
   };
 
+  const close = () => {
+    // Closing the form ends the wait, so a draft kept only for that post is empty again.
+    if (
+      answer.asked &&
+      !isMeaningfulPromoModalDraft({
+        ...draftValue,
+        postChoice: { ...answer, asked: false },
+      })
+    )
+      drafts.clearCurrentDraft();
+    onClose();
+  };
+
   return (
     <>
       <PromoFormView
@@ -375,6 +430,46 @@ export function PromoFormModal({
         isLeads={isLeads}
         leadTypes={leadTypes}
         onLeadTypesChange={setLeadTypes}
+        postChoice={
+          v2 ? (
+            <PromoPostChoice
+              owner={initial?.id ?? drafts.currentDraft?.id ?? "new"}
+              scope={botAdsScope ? `bot-promo:${botAdsScope}` : "promo-form"}
+              needed={postNeeded}
+              value={promoPostValue(post, answer)}
+              rendered={postWithLegacyLink}
+              title={titleValue}
+              channel={selectedChannel}
+              connection={connectionQuery.data}
+              connectionLoading={connectionQuery.isLoading}
+              onChange={(update) =>
+                setPostAnswer((current) =>
+                  fromPromoPostValue(
+                    update(promoPostValue(current.post, current.answer)),
+                  ),
+                )
+              }
+              onAsk={() =>
+                setPostAnswer((current) => ({
+                  ...current,
+                  answer: { ...current.answer, asked: true },
+                }))
+              }
+              onBotTitle={(imported) =>
+                setTitleValue((current) => current.trim() || imported)
+              }
+              below={(stopWaiting) => (
+                <PromoLinkReplace
+                  post={post}
+                  onChange={(next) => {
+                    stopWaiting();
+                    setPost(next);
+                  }}
+                />
+              )}
+            />
+          ) : undefined
+        }
         post={post}
         renderedPost={postWithLegacyLink}
         selectedChannel={selectedChannel}
@@ -387,7 +482,7 @@ export function PromoFormModal({
         botError={botFlow.error || undefined}
         error={error}
         titleValue={titleValue}
-        onClose={onClose}
+        onClose={close}
         onContinueDraft={(draft) => {
           drafts.continueDraft(draft);
           setPostEditorExpanded(false);

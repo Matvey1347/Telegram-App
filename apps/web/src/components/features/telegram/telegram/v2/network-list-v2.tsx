@@ -17,6 +17,7 @@ import { networkName } from "./network-name";
 import { periodSay } from "./traffic-block-v2";
 import { useBrief } from "./use-brief";
 import { useChannelText } from "./use-channel-text";
+import { NetworkDefaultBadge } from "../network-default-badge";
 
 function NetworkPreview({ network }: { network: TelegramChannelNetwork }) {
   return network.iconPresentation
@@ -39,8 +40,8 @@ function Mosaic({ channels }: { channels: TelegramChannelNetwork["channels"] }) 
 function DefaultLabels({ network }: { network: TelegramChannelNetwork }) {
   const { t } = useChannelText();
   return <>
-    {network.isDefaultForVp ? <span className={styles.requests} title={t("По умолчанию для ВП", "Default for mutual promotions")} aria-label={t("По умолчанию для ВП", "Default for mutual promotions")}>{t("ВП", "MP")}</span> : null}
-    {network.isDefaultForLeads ? <span className={styles.requests} title={t("По умолчанию для заливов", "Default for lead deals")} aria-label={t("По умолчанию для заливов", "Default for lead deals")}>{t("Залив", "Leads")}</span> : null}
+    {network.isDefaultForVp ? <NetworkDefaultBadge kind="vp" label={t("ВП", "MP")} description={t("По умолчанию для ВП", "Default for mutual promotions")} /> : null}
+    {network.isDefaultForLeads ? <NetworkDefaultBadge kind="leads" label={t("Залив", "Leads")} description={t("По умолчанию для заливов", "Default for lead deals")} /> : null}
   </>;
 }
 

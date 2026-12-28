@@ -1,13 +1,13 @@
 import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import { telegramPreviewPlainText } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
 
-export type PostSource = "bot" | "write" | "later" | "none" | "creative";
+export type PostSource = "bot" | "write" | "later" | "none" | "creative" | "published";
 type HeldPost = { draft: TelegramSystemBotPostDraft; creativeId?: string };
 
 /** The answer to "where is the post?" of one row; it is kept in the draft of its window. */
 export type PostValue = {
   source: PostSource;
-  /** What goes out. Null for "later" and "none", and while the post has not been given. */
+  /** What goes out. Null for "later", "none" and "published", and while the post has not been given. */
   draft: TelegramSystemBotPostDraft | null;
   /** The chosen one, only with the source "creative". */
   creativeId?: string;

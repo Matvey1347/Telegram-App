@@ -13,7 +13,7 @@ import {
 } from "./ad-sale-client-field";
 
 describe("AdSaleClientField", () => {
-  it("keeps the label and client mode control in one header row", () => {
+  it("keeps the client label and mode control together while allowing wrapping", () => {
     render(
       <AdSaleClientField
         contact=""
@@ -26,7 +26,7 @@ describe("AdSaleClientField", () => {
     );
 
     const header = screen.getByText("Client").parentElement;
-    expect(header).toHaveClass("flex", "h-7", "items-center", "gap-2");
+    expect(header).toHaveClass("flex", "min-h-7", "flex-wrap", "items-center");
     expect(header).toContainElement(
       screen.getByRole("button", { name: "New client" }),
     );

@@ -4,6 +4,7 @@ import {
   type TelegramPostMediaItem,
 } from "@telegram-system/shared";
 import type { Promo } from "@/lib/api";
+import { EMPTY_POST, type PostValue } from "@/components/features/telegram/post-choice/post-value";
 import type { ReusablePromoPost } from "./promo-invite-template";
 
 /** The client of a client promo, as much of it as the form has to show. */
@@ -41,7 +42,40 @@ export type PromoModalDraft = {
   leadTypes?: string[];
   title: string;
   post: ReusablePromoPost;
+  /** Where the post comes from and the posts of the other sources; only the new design asks. */
+  postChoice?: PromoPostAnswer;
 };
+
+export type PromoPostAnswer = Pick<PostValue, "source" | "kept"> & {
+  /** The bot was asked and nothing has come yet: an otherwise empty draft is kept for the post. */
+  asked?: boolean;
+};
+
+/** The bot is where a post usually comes from; a promo saved without a post is still waiting for one. */
+export const promoPostAnswer = (promo?: Promo): PromoPostAnswer => ({
+  source: promo && !hasPromoPostContent(postFromPromo(promo)) ? "later" : "bot",
+});
+
+export const promoPostValue = (
+  post: ReusablePromoPost,
+  answer: PromoPostAnswer,
+): PostValue => ({
+  ...answer,
+  draft: hasPromoPostContent(post)
+    ? {
+        ...EMPTY_POST,
+        ...post,
+        plainText: post.plainText ?? undefined,
+        formattedHtml: post.formattedHtml ?? undefined,
+      }
+    : null,
+});
+
+export function fromPromoPostValue({ draft, source, kept }: PostValue) {
+  if (!draft) return { post: emptyPromoPost(), answer: { source, kept } };
+  const { title: _title, ...post } = draft;
+  return { post, answer: { source, kept } };
+}
 
 export const emptyPromoPost = (): ReusablePromoPost => ({
   text: "",
@@ -73,7 +107,9 @@ export function isMeaningfulPromoModalDraft(draft: PromoModalDraft) {
     draft.channelId ||
     draft.client ||
     draft.leadTypes?.length ||
-    hasPromoPostContent(draft.post),
+    hasPromoPostContent(draft.post) ||
+    Object.keys(draft.postChoice?.kept ?? {}).length ||
+    draft.postChoice?.asked,
   );
 }
 
@@ -174,5 +210,6 @@ export function normalizePromoModalDraft(
       mediaItems: draft.post.mediaItems ?? [],
       buttonRows: draft.post.buttonRows ?? [],
     },
+    ...(draft.postChoice?.source ? { postChoice: draft.postChoice } : {}),
   };
 }

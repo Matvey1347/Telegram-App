@@ -137,6 +137,15 @@ describe("AdSaleModal", () => {
     vi.useRealTimers();
   });
 
+  it("keeps client fields in two columns for sales and leads", () => {
+    renderModal();
+    const grid = screen.getByRole("textbox", { name: "Telegram username" }).closest(".grid");
+    expect(grid).toHaveClass("grid-cols-2");
+    fireEvent.click(screen.getByRole("button", { name: "Leads" }));
+    expect(screen.getByRole("textbox", { name: "Telegram username" }).closest(".grid")).toHaveClass("grid-cols-2");
+    expect(screen.getByLabelText("Price per lead").closest(".col-span-2")).not.toBeNull();
+  });
+
   it("shows the body loader and disables the footer while the sale is being created", () => {
     renderModal({ busy: true });
     const dialog = screen.getByRole("dialog", { name: "New ad sale" });

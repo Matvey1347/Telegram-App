@@ -61,8 +61,11 @@ return (
 );
 ```
 
-Keep `namespace` stable and do not append a workspace ID; the shared codec does
-that. For recoverable edits, include the domain identity in the namespace, for
+Keep `namespace` stable and do not append a workspace or user ID; the shared
+codec does both, so two accounts of one browser never see each other's drafts.
+The API client names the user from the sign-in answer (`setDraftUser`). Drafts
+saved before the split carry no author: the first user to open the window takes
+them over. For recoverable edits, include the domain identity in the namespace, for
 example `example:edit:${entity.id}:draft`, so edits of different entities never
 mix. `createInitialValue` must reproduce the modal's real defaults, including
 prop-dependent channel, date, or advertiser values.

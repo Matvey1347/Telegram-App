@@ -68,6 +68,7 @@ function read({
   tops = [] as object[],
   guarded = [] as object[],
   adSlots = ['AD'],
+  onManaged = (_args: unknown): void => undefined,
 } = {}) {
   const rows = (items: object[]) => ({
     findMany: () => Promise.resolve(items),
@@ -92,7 +93,12 @@ function read({
         },
       },
     ]),
-    telegramManagedPost: rows(posts),
+    telegramManagedPost: {
+      findMany: (args: unknown) => {
+        onManaged(args);
+        return Promise.resolve(posts);
+      },
+    },
     telegramAdSalePlacement: rows(ads),
     // The history, its protected messages, the tops carried into the range and the VP plans are raw reads.
     $queryRaw: (...sql: unknown[]) => {
@@ -516,6 +522,21 @@ it('includes an in-flight post without presenting it as confirmed delivery', asy
   const result = await read({ posts, range });
   expect(result.publications[1].status).toBe('PUBLISHING');
   expect(result.placements[0].actualTopMinutes).toBeNull();
+});
+
+it('includes a failed post that waits for its next attempt', async () => {
+  let where: unknown;
+  await read({ ads: [], onManaged: (args) => void (where = args) });
+  expect(where).toMatchObject({
+    where: {
+      OR: expect.arrayContaining([
+        expect.objectContaining({
+          status: 'FAILED',
+          deliveryNextAttemptAt: { not: null },
+        }),
+      ]),
+    },
+  });
 });
 
 it('uses linked Telegram history when a missing managed post has no publication timestamp', async () => {

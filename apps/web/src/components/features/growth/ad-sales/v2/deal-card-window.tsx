@@ -9,6 +9,7 @@ import { Button, Modal } from "@/components/ui/v2/primitives";
 import type { AdSaleApplyAllChanges } from "../ad-sale-deal-placement-actions";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import type { PlacementEditorProps } from "../ad-sales-sale-detail-editors";
+import type { TelegramAdPlacementPostPlan } from "@telegram-system/shared";
 import type { PlacementManagedPostDraft } from "../placement-post/placement-post-composer";
 import { useI18n } from "@/providers/i18n-provider";
 import { useDealText } from "../../use-deal-text";
@@ -47,7 +48,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   sharedPost: ReactNode;
   placement: PlacementEditorProps | null;
   bot: DealBot;
-  onSavePost: (placementIds: string[], draft: PlacementManagedPostDraft) => Promise<void>;
+  onSavePost: (placementIds: string[], draft?: PlacementManagedPostDraft, postPlan?: TelegramAdPlacementPostPlan) => Promise<boolean>;
   onSaveAll: (changes: AdSaleApplyAllChanges) => Promise<void>;
   view: DealView;
   onView: (view: DealView) => void;
@@ -85,7 +86,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
   const root = !inside && view === "card";
   const { t: say } = useI18n();
   const heading = sharedPost ? t("dealCard.sharedPostTitle") : view === "who" || isPart(view) ? say(`newSale.question.${view}`)
-    : view === "bot-post" ? t("dealCard.bot.sharedTitle") : view === "for-all" ? t("dealCard.all.title")
+    : view === "bot-post" ? say("newSale.question.post") : view === "for-all" ? t("dealCard.all.title")
       : view === "payment-new" ? t("dealCard.pay.newTitle") : payment && t("dealCard.pay.title");
   // Nothing is typed on the first screen, so it follows the server without asking. A payment typed halfway stays.
   const follow = root && hasNewer && !dirty;
@@ -143,9 +144,12 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
     {t(payLeads ? "dealCard.pay.leads" : "dealCard.pay.record")}
   </Button>;
   const save = <Button className="w-full" loading={saving} onClick={() => void overview.onSave()}>{t("dealCard.save")}</Button>;
-  const missingPosts = access.edit && (bot.connected || bot.username) ? placementsWithoutPost(sale, now).length : 0;
-  const addPost = missingPosts > 0 && <Button className="w-full" variant="secondary" onClick={() => { setBotFrom("card"); onView("bot-post"); }}>
-    {t(missingPosts > 1 ? "dealCard.bot.addShared" : "dealCard.bot.addPost")}
+  const missingPosts = access.edit ? placementsWithoutPost(sale, now) : [];
+  const addPost = missingPosts.length > 0 && <Button className="w-full" variant="secondary" onClick={() => {
+    if (missingPosts.length === 1) { onView("post"); overview.onPlacement(missingPosts[0].id); return; }
+    setBotFrom("card"); onView("bot-post");
+  }}>
+    {t(missingPosts.length > 1 ? "dealCard.bot.addShared" : "dealCard.bot.addPost")}
   </Button>;
   return (
     <Modal open stableHeight loading={saving} onClose={root ? close : back}
@@ -170,7 +174,7 @@ export function DealCardWindow({ overview: given, sharedPost, placement, bot, on
       </div>
       {!inside && view === "who" && <DealClientStep key={sale.id} {...overview} />}
       {!inside && view === "price" && <MoneyStep overview={overview} canPay={access.pay} dirty={dirty} onView={onView} onNewPayment={canRecord ? newPayment : undefined} />}
-      {!inside && isPart(view) && view !== "price" && <PlacementsStep overview={overview} part={view} bot={bot} onView={(next) => { if (next === "bot-post") setBotFrom("post"); onView(next); }} />}
+      {!inside && isPart(view) && view !== "price" && <PlacementsStep overview={overview} part={view} onView={(next) => { if (next === "bot-post") setBotFrom("post"); onView(next); }} />}
       {!inside && view === "for-all" && <ApplyAllView overview={overview} onSave={onSaveAll} onPending={setPending} />}
       {!inside && payment && <PaymentView key={payment.id} overview={overview} payment={payment} dirty={dirty} />}
       {/* Hidden, not unmounted: a payment typed halfway survives «Back». */}

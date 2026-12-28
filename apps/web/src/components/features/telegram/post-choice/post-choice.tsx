@@ -1,8 +1,8 @@
 "use client";
 
-import { Ban, Bot, Clock, LoaderCircle, PencilLine, Sparkles } from "lucide-react";
+import { Ban, Bot, Clock, FileText, LoaderCircle, PencilLine, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { normalizeTelegramPostMediaItems, telegramPostPhotoUrls, type TelegramPostMediaItem } from "@telegram-system/shared";
+import { normalizeTelegramPostMediaItems, telegramPostPhotoUrls, type TelegramPostMediaItem, type TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
 import { postEditorCopy } from "@/components/features/telegram/telegram/telegram-post-editor-copy";
 import { Button } from "@/components/ui/v2/primitives";
@@ -13,7 +13,7 @@ import { CreativeSelect } from "./creative-select";
 import { EMPTY_POST, hasPost, withPost, withSource, type PostSource, type PostValue } from "./post-value";
 import type { PostChoiceBot } from "./use-post-choice-bot";
 
-const ICONS = { bot: Bot, write: PencilLine, later: Clock, none: Ban, creative: Sparkles };
+const ICONS = { bot: Bot, write: PencilLine, later: Clock, none: Ban, creative: Sparkles, published: FileText };
 const mediaOf = ({ draft }: PostValue) => normalizeTelegramPostMediaItems(draft?.mediaItems, draft?.imageUrls ?? []);
 
 /** Scrolls only the window's content: scrollIntoView would also move its frame and hide the header. */
@@ -30,7 +30,7 @@ function show(root: HTMLElement | null, part: "text" | "media") {
  * Where the post of one row comes from, and the post itself: the same everywhere a post is asked for. It writes nothing
  * to the server. `onChange` takes a change of the value as it is then: an upload ends later, also after the row was closed.
  */
-export function PostChoice({ owner, bot, sources, value, onChange, channel, workspaceId, creatives, hints, underPreview, below }: {
+export function PostChoice({ owner, bot, sources, value, onChange, channel, workspaceId, creatives, published, hints, preview, channelId, underPreview, below }: {
   owner: string; bot: PostChoiceBot;
   /** In the order they are shown; the ones that make no sense here are left out. */
   sources: readonly PostSource[];
@@ -40,8 +40,14 @@ export function PostChoice({ owner, bot, sources, value, onChange, channel, work
   workspaceId?: string | null;
   /** A choice of creatives of its own instead of the workspace ones; it reports the chosen one itself. */
   creatives?: ReactNode;
+  /** What to choose a post that has already gone out with; its window keeps the chosen one itself. */
+  published?: ReactNode;
   /** The caption of a source, where the usual one does not say what happens here. */
   hints?: Partial<Record<PostSource, string>>;
+  /** How the post looks where that differs from what is edited. */
+  preview?: TelegramSystemBotPostDraft;
+  /** The channel whose emoji the editor offers. */
+  channelId?: string;
   underPreview?: ReactNode; below?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -72,10 +78,11 @@ export function PostChoice({ owner, bot, sources, value, onChange, channel, work
         tone: item === "later" || item === "none" ? "plain" as const : "sky" as const }))} />
     {source === "creative" && <div className="pt-3">{creatives ?? <CreativeSelect workspaceId={workspaceId} value={value.creativeId}
       onChoose={(creativeId, post) => answer(current => withPost({ ...current, creativeId }, post))} />}</div>}
+    {source === "published" && <div className="pt-3">{published}</div>}
     {source === "bot" && <BotState bot={bot} owner={owner} given={given} />}
     {source !== "later" && source !== "none" && (given || text) && <div className="pt-3">
       <TelegramPostDraftEditor stacked titleField="hidden" draft={draft ?? EMPTY_POST} channelTitle={channelName(channel.title)} channelPhotoUrl={channel.photoUrl}
-        copy={postEditorCopy(t)} textPlaceholder={t("postChoice.text")} parts={{ text, media }} previewFooter={underPreview}
+        copy={postEditorCopy(t)} textPlaceholder={t("postChoice.text")} parts={{ text, media }} previewFooter={underPreview} previewDraft={preview} channelId={channelId}
         previewSide={<>
           {source === "bot" && bot.connected && state !== "waiting" && <Button variant="secondary" loading={state === "starting"} disabled={uploading} onClick={() => void bot.take(owner)}>
             {state !== "starting" && <Bot size={18} aria-hidden />}{t("postChoice.botAnother")}</Button>}
@@ -93,6 +100,7 @@ export function PostChoice({ owner, bot, sources, value, onChange, channel, work
 function BotState({ bot, owner, given }: { bot: PostChoiceBot; owner: string; given: boolean }) {
   const { t } = useI18n(), { state, failed, notListening } = bot.status(owner), { username } = bot;
   const link = username && `https://t.me/${encodeURIComponent(username)}`;
+  if (bot.connected === null) return null;
   if (!bot.connected) return <div className="pt-3">
     <StepHint>{t("postChoice.botNotConnected")}</StepHint>
     {link && <a href={`${link}?start=connect`} target="_blank" rel="noreferrer" className="nx-btn mt-2 w-full" data-variant="secondary">{t("postChoice.connectBot")}</a>}

@@ -269,8 +269,14 @@ export class TelegramPublicationSchedulesService {
   async postsUnderTops(
     userId: string,
     ads: { channelId: string; at: string; minutes: number }[],
+    seesAll: boolean,
   ) {
-    return readPostsUnderTops(this.prisma, await this.workspaceId(userId), ads);
+    return readPostsUnderTops(
+      this.prisma,
+      await this.workspaceId(userId),
+      ads,
+      seesAll,
+    );
   }
 
   async assignment(userId: string, channelId: string) {
