@@ -142,8 +142,6 @@ const ru: Record<string, string> = {
   "subscribers → retained 7d": "подписчики → остались через 7 дней",
   "Delete workspace": "Удалить пространство",
   "This will delete your channels, transactions, accounts, categories, members, and other data in this workspace. Advertising channels, promos, and ad campaigns are kept as part of the workspace cleanup scope and will not be removed outside this workspace.": "Удалятся каналы, операции, счета, категории, участники и другие данные этого пространства. Рекламные каналы, промо и кампании за пределами этого пространства не затрагиваются.",
-  "PRODUCTION — LIVE ACTIONS": "РАБОЧАЯ БАЗА: действия настоящие",
-  "LOCAL DATABASE": "ЛОКАЛЬНАЯ БАЗА",
 };
 
 export default ru;
