@@ -88,7 +88,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
         queryClient.setQueryData(networkKeys.detail(id), updated);
         setFormOpen(false);
       }
-      invalidateTelegramNetworkReads(queryClient, id);
+      invalidateTelegramNetworkReads(queryClient, defaultOnly ? undefined : id);
       pushToast(tx("Network updated."), "success");
     },
     onError: () => pushToast(tx("Failed to update network."), "error"),

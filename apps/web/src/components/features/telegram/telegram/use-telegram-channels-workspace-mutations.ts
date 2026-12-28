@@ -261,7 +261,7 @@ export function useTelegramChannelsWorkspaceMutations({
           }) : items,
         );
       }
-      invalidateTelegramNetworkReads(queryClient, network.id);
+      invalidateTelegramNetworkReads(queryClient, payload.isDefaultForVp !== undefined || payload.isDefaultForLeads !== undefined ? undefined : network.id);
       if (payload.isDefaultForVp === undefined && payload.isDefaultForLeads === undefined) {
         setEditingNetwork(null);
         setNetworkFormOpen(false);

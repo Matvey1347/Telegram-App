@@ -161,7 +161,7 @@ export function NetworkFormModal({
         ] as const).map(([field, label]) => typeof network[field] === "boolean" ? (
           <div className="relative" key={field}>
             <ToggleRow label={label} checked={Boolean(network[field])} disabled={isSubmitting} onChange={(value) => onDefaultChange(field, value)} />
-            {isSubmitting && pendingDefault === field ? <LoaderCircle aria-label={tx("Loading…")} className="absolute right-6 top-6 animate-spin text-slate-900" size={16} /> : null}
+            {isSubmitting && pendingDefault === field ? <LoaderCircle aria-label={tx("Loading…")} className="absolute right-20 top-6 animate-spin text-blue-400" size={16} /> : null}
           </div>
         ) : null) : null}
         {!network?.isSystem ? (

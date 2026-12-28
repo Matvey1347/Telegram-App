@@ -86,11 +86,12 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
         ] as const).map(([field, label]) => typeof network[field] === "boolean" ? (
           <div className={styles.defaultSwitchRow} key={field}>
             <span>{label}</span>
-            <button type="button" role="switch" aria-label={label} aria-checked={network[field]} aria-busy={saving && pendingDefault === field}
-              disabled={saving} className={styles.defaultSwitch} data-checked={network[field]}
-              onClick={() => onSave(network, { [field]: !network[field] })}>
-              {saving && pendingDefault === field ? <LoaderCircle size={16} className="animate-spin" /> : <span />}
-            </button>
+            <div className={styles.defaultSwitchControls}>
+              {saving && pendingDefault === field ? <LoaderCircle size={16} className="animate-spin" /> : null}
+              <button type="button" role="switch" aria-label={label} aria-checked={network[field]} aria-busy={saving && pendingDefault === field}
+                disabled={saving} className={styles.defaultSwitch} data-checked={network[field]}
+                onClick={() => onSave(network, { [field]: !network[field] })}><span /></button>
+            </div>
           </div>
         ) : null)}
         <h3 className={styles.heading}>{t("Каналы сети", "Network channels")}</h3>
