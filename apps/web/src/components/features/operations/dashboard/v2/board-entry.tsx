@@ -71,7 +71,8 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   const format = ad && chosenFormat(ad, ru);
   const next = check?.state === "bad" && ad?.reason === "TOP_SHORT" ? ad.coveredBy : undefined;
   const nextTime = next && channelLocalTime(next.at, timezone);
-  const nextKind = next && { AD: t("другая реклама", "another ad"), VP: t("ВП", "a VP"), CONTENT: t("обычный пост", "an ordinary post") }[next.kind];
+  const kindOfNext = (kind: "AD" | "VP" | "CONTENT") => ({ AD: t("другая реклама", "another ad"), VP: t("ВП", "a VP"), CONTENT: t("обычный пост", "an ordinary post") })[kind];
+  const nextKind = next && kindOfNext(next.kind);
   const nextOut = next?.status === "PUBLISHED";
   // The reason in plain words: "on top 10 min: at 12:10 an ordinary post comes out".
   const closes = next && t(`в ${nextTime} ${nextOut ? (next.kind === "CONTENT" ? "вышел" : "вышла") : "выйдет"} ${nextKind}`,
@@ -136,9 +137,15 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
         {row(t("Формат", "Format"), format)}
         {ad && row(t("Топ", "Top"), [items.length > 1 && check?.state === "bad" && titles[worst], check?.text].filter(Boolean).join(": "), check?.state === "bad")}
         {next && row(t("Перекроет", "Covered by"), [`${nextTime}, ${nextKind}`, next.title].filter(Boolean).join(": "), true)}
-        {checks.map((other, index) => index !== worst && other?.state === "bad" && (
-          <span key={items[index].id}>{row(t("Нарушение", "Violation"), [titles[index], other.text].filter(Boolean).join(": "), true)}</span>
-        ))}
+        {checks.map((other, index) => {
+          if (index === worst || other?.state !== "bad") return null;
+          const otherAd = items[index].ad;
+          const covering = otherAd?.reason === "TOP_SHORT" && otherAd.coveredBy;
+          return <span key={items[index].id}>
+            {row(t("Нарушение", "Violation"), [titles[index], other.text].filter(Boolean).join(": "), true)}
+            {covering && row(t("Перекроет", "Covered by"), [titles[index], `${channelLocalTime(covering.at, timezone)}, ${kindOfNext(covering.kind)}`, covering.title].filter(Boolean).join(": "), true)}
+          </span>;
+        })}
         {covers && row(t("Внимание", "Attention"), t("перекрывает топ рекламы", "covers an ad on top"), true)}
       </span>
     }>{body}</Tooltip>
