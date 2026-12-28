@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { History, Pencil, Play } from "lucide-react";
 import { Table } from "@/components/ui/primitives";
-import { formatDateTime as formatDisplayDateTime } from "@/lib/date-format";
+import { formatDateTime } from "@/lib/date-format";
 import type { ScheduledTaskSchedule, ScheduledTaskView } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText, type UiText } from "@/i18n/ui-text";
@@ -79,7 +79,7 @@ export function TaskGroup({
                   </p>
                 </td>
                 <td className="px-3 py-3 text-sm text-neutral-300">
-                  {task.nextRunAt ? formatDateTime(task.nextRunAt) : tx("Disabled")}
+                  {task.nextRunAt ? formatDateTime(task.nextRunAt, i18n?.locale) : tx("Disabled")}
                 </td>
                 <td className="px-3 py-3 text-sm text-neutral-300">
                   {task.lastRun ? (
@@ -88,7 +88,7 @@ export function TaskGroup({
                         {tx(task.lastRun.status)}
                       </Badge>
                       <p className="mt-1 text-xs text-neutral-500">
-                        {formatDateTime(task.lastRun.startedAt)}
+                        {formatDateTime(task.lastRun.startedAt, i18n?.locale)}
                         {task.lastRun.durationMs != null
                           ? ` · ${tx("{count} ms", { count: task.lastRun.durationMs })}`
                           : ""}
@@ -191,6 +191,3 @@ export function formatSchedule(schedule: ScheduledTaskSchedule, tx: UiText) {
   return tx("Every {minutes} min", { minutes: schedule.intervalMinutes });
 }
 
-function formatDateTime(value: string) {
-  return formatDisplayDateTime(value);
-}
