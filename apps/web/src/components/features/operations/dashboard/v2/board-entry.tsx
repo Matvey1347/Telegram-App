@@ -61,7 +61,8 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
     : null;
   const requests = leads && [
     leads.count && perRequest ? `${leads.count} × ${perRequest}` : perRequest ? t(`по ${perRequest}`, `${perRequest} each`) : leads.count ?? t("оплата за каждую", "paid per request"),
-    paid,
+    // With a sum the «Сумма» row already says whether it is paid.
+    !money && paid,
   ].filter(Boolean).join(", ");
   const views = kind === "CONTENT" ? null : sum(items.map((row) => row.ad?.expectedViews ?? row.expectedViews));
   const arrivals = item.promotion?.arrivals ?? null;
