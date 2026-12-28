@@ -42,7 +42,7 @@ export function heavyPids(psLines) {
 // Busy: leave things as they are, so a check does not flap between policies.
 export function governorPlan({ level, heavy, demoted }) {
   if (level === "critical") return { demote: heavy.filter((p) => !demoted.has(p)), promote: [] };
-  if (level === "ok") return { demote: [], promote: [...demoted] };
+  if (level === "ok") return { demote: [], promote: heavy.filter((p) => demoted.has(p)) };
   return { demote: [], promote: [] };
 }
 
@@ -67,6 +67,7 @@ function watch() {
     const sample = readSample();
     const level = levelOf(sample);
     const heavy = heavyPids(psLines());
+    for (const pid of demoted) if (!heavy.includes(pid)) demoted.delete(pid);
     const { demote, promote } = governorPlan({ level, heavy, demoted });
     for (const pid of demote) { setPolicy("-b", pid); demoted.add(pid); }
     for (const pid of promote) { setPolicy("-B", pid); demoted.delete(pid); }

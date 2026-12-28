@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/primitives";
 import { runtimeAppPresentation } from "./runtime-app-presentation";
 import { RuntimeProfileModal } from "./runtime-profile-modal";
+import { useUiText } from "@/i18n/ui-text";
 
 const RuntimeDeletionModal = dynamic(
   () =>
@@ -91,6 +92,7 @@ export function TelegramBotActionModals({
   onDeleteChoiceRuntime: (environment: TelegramBotRuntimeEnvironment) => void;
   onDeleteChoiceBot: () => void;
 }) {
+  const tx = useUiText();
   return (
     <>
       {createOpen ? (
@@ -138,13 +140,15 @@ export function TelegramBotActionModals({
           }
           description={
             deleteConfirmation.environment
-              ? `This permanently removes the ${deleteConfirmation.environment.toLowerCase()} token and webhook state.`
-              : "This permanently removes every runtime and the bot configuration from this workspace."
+              ? deleteConfirmation.environment === "LOCAL"
+                ? tx("This permanently removes the local token and webhook state.")
+                : tx("This permanently removes the production token and webhook state.")
+              : tx("This permanently removes every runtime and the bot configuration from this workspace.")
           }
           onClose={onDeleteConfirmationClose}
           onConfirm={onConfirmDelete}
           label={
-            deleteConfirmation.environment ? "Delete runtime" : "Delete bot"
+            deleteConfirmation.environment ? tx("Delete runtime") : tx("Delete bot")
           }
         />
       ) : null}
@@ -174,6 +178,7 @@ function CreateBotModal({
   onClose: () => void;
   onSubmit: (values: { botToken: string }) => void;
 }) {
+  const tx = useUiText();
   const {
     register,
     handleSubmit,
@@ -207,7 +212,7 @@ function CreateBotModal({
           error={errors.botToken ? (ru ? "Обязательное поле" : "Required field") : undefined}
         >
           <Input
-            placeholder="123456:ABC..."
+            placeholder={tx("123456:ABC...")}
             {...register("botToken", { required: true })}
           />
         </FormField>
@@ -229,6 +234,7 @@ function RuntimeTokenModal({
   onClose: () => void;
   onSubmit: (botToken: string) => void;
 }) {
+  const tx = useUiText();
   const [botToken, setBotToken] = useState("");
   const exists = config.bot.runtimes.some(
     (runtime) => runtime.environment === config.environment,
@@ -273,7 +279,7 @@ function RuntimeTokenModal({
             type="password"
             value={botToken}
             onChange={(event) => setBotToken(event.target.value)}
-            placeholder="123456:ABC..."
+            placeholder={tx("123456:ABC...")}
             autoComplete="off"
             required
           />

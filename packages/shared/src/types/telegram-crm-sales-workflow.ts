@@ -1,5 +1,6 @@
 import type { CrmConversationState } from './telegram-crm-conversation-state';
 import type { DisplayMoney } from './display-money';
+import type { ResolvedEmoji } from './resolved-emoji';
 
 export const CRM_MANUAL_SALES_STATUSES = ['INTERESTED', 'CLOSED', 'DO_NOT_CONTACT', 'HUMAN_REVIEW', 'VIP', 'VP', 'LEADS'] as const;
 export type CrmManualSalesStatus = (typeof CRM_MANUAL_SALES_STATUSES)[number];
@@ -27,6 +28,8 @@ export function deriveCrmBoardStatus(contact: {
   lastOutboundAt: string | null;
   hasScheduledTelegramMessages?: boolean;
 }, now = Date.now()): CrmBoardStatus {
+  // Retired VIP chats stay in All until the user moves or archives them.
+  if (contact.manualSalesStatus === 'VIP') return 'UNCLASSIFIED';
   if (isCrmPriorityStatus(contact.manualSalesStatus)) return contact.manualSalesStatus;
   if (contact.manualSalesStatus === 'CLOSED' || contact.manualSalesStatus === 'DO_NOT_CONTACT') return 'CLOSED';
   if (contact.hasScheduledTelegramMessages) return 'SCHEDULED';
@@ -63,7 +66,11 @@ export type CrmSalesWorkflow = {
   commercialOutreachAllowed: boolean;
   outreachBlockedReason: 'DO_NOT_CONTACT' | 'CLOSED' | 'INACTIVE' | 'UNLINKED' | null;
 };
-export type CrmSalesStatusInput = { manualStatus: CrmManualSalesStatus | null };
+export type CrmSalesStatusInput = {
+  manualStatus: CrmManualSalesStatus | null;
+  sharedChoice?: 'ALL' | 'PERSON';
+  peerVersion?: string;
+};
 export type CrmScheduleFollowUpInput = { at: string; title?: string };
 export type CrmFollowUpActionInput = { action: 'RESCHEDULE' | 'SNOOZE' | 'CANCEL' | 'COMPLETE'; at?: string };
 
@@ -81,6 +88,7 @@ export type CrmPurchasePlacement = {
   channel: { id: string; title: string };
   productName: string | null;
   networkName: string | null;
+  network: { id: string; name: string; iconPresentation: ResolvedEmoji | null } | null;
   agreedPrice: string;
   currency: string;
   status: string;
@@ -91,6 +99,8 @@ export type CrmPurchaseItem = {
   title: string | null;
   status: string;
   dealStage: string;
+  dealKind: 'PLACEMENT' | 'LEADS';
+  paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'OVERPAID' | null;
   createdAt: string;
   settlementCurrency: string;
   agreedByCurrency: CrmCurrencyAmount[];

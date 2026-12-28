@@ -15,6 +15,7 @@ import { telegramChannelNetworkKeys } from "@/lib/query-keys";
 import { TelegramPerformanceHistoryPanel } from "./telegram-performance-history-panel";
 import { TelegramDynamicsModal } from "./telegram-dynamics-modal";
 import { formatTrafficAttributionPeriod } from "./traffic-attribution-period";
+import { useUiText } from "@/i18n/ui-text";
 
 const TrafficAttributionModal = dynamic(
   () =>
@@ -97,6 +98,7 @@ export function NetworkDynamicsSummary({
   fallbackPaybackPercent?: number | null;
   fallbackAdsLeft?: number | null;
 }) {
+  const tx = useUiText();
   const [open, setOpen] = useState(false);
   if (!trend || (!trend.metrics.subscribers && !trend.metrics.reach))
     return null;
@@ -107,23 +109,23 @@ export function NetworkDynamicsSummary({
         type="button"
         onClick={() => setOpen(true)}
         className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md border border-neutral-700 bg-neutral-950/40 px-1.5 py-0.5 text-[11px] tabular-nums transition hover:border-neutral-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-        aria-label={`Open network dynamics for ${networkName}`}
+        aria-label={tx("Open network dynamics for {networkName}", { networkName })}
       >
         <TrendChip
-          label="Subs · 30d"
+          label={tx("Subs · 30d")}
           metric={trend.metrics.subscribers}
           showAbsoluteChange
         />
         {trend.metrics.subscribers && trend.metrics.reach ? (
           <span className="text-neutral-700">·</span>
         ) : null}
-        <TrendChip label="24h views" metric={trend.metrics.reach} icon={Eye} />
+        <TrendChip label={tx("24h views")} metric={trend.metrics.reach} icon={Eye} />
       </button>
 
       <TelegramDynamicsModal
         open={open}
         onClose={() => setOpen(false)}
-        title={`${networkName} · network dynamics`}
+        title={tx("{networkName} · network dynamics", { networkName })}
       >
         {open ? (
           <TelegramPerformanceHistoryPanel
@@ -156,6 +158,7 @@ export function NetworkTrafficAttributionSummary({
   trend?: TelegramChannelAudienceTrend | null;
   currencySettings?: CurrencySettings | null;
 }) {
+  const tx = useUiText();
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const rates = useFinanceDisplay().rates;
@@ -188,8 +191,8 @@ export function NetworkTrafficAttributionSummary({
       })
     : attributionPeriod;
   const range = audiencePeriod?.label?.split(" – ");
-  const startLabel = range?.[0] ?? "Start";
-  const endLabel = range?.[1] ?? "Now";
+  const startLabel = range?.[0] ?? tx("Start");
+  const endLabel = range?.[1] ?? tx("Now");
 
   return (
     <>
@@ -197,13 +200,13 @@ export function NetworkTrafficAttributionSummary({
         className="mt-1.5 w-full rounded-md border border-neutral-800/80 bg-neutral-950/55 px-2 py-1.5 text-left transition hover:border-neutral-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
         <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <button type="button" onClick={() => setOpen(true)} aria-label={`Open traffic attribution for ${networkName}`} className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-300">
+          <button type="button" onClick={() => setOpen(true)} aria-label={tx("Open traffic attribution for {networkName}", { networkName })} className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-300">
             <UsersRound
               size={14}
               className="text-violet-300"
               aria-hidden="true"
             />
-            Traffic sources
+            {tx("Traffic sources")}
           </button>
           {audiencePeriod ? (
             <span
@@ -220,7 +223,7 @@ export function NetworkTrafficAttributionSummary({
               setExpanded((value) => !value);
             }}
           >
-            {expanded ? "Hide details" : "Show details"}
+            {expanded ? tx("Hide details") : tx("Show details")}
           </button>
         </span>
           ) : null}
@@ -229,9 +232,9 @@ export function NetworkTrafficAttributionSummary({
           <span className="mt-1 block rounded border border-neutral-800/80 bg-neutral-950/40 px-1.5 py-1 text-[10px] tabular-nums">
             <span className="grid grid-cols-[auto_1fr_1fr_1fr] gap-x-2 gap-y-0.5">
               <span className="text-neutral-500" />
-              <span className="text-right text-neutral-500">Subs</span>
-              <span className="text-right text-neutral-500">Requests</span>
-              <span className="text-right text-neutral-500">Total</span>
+              <span className="text-right text-neutral-500">{tx("Subs")}</span>
+              <span className="text-right text-neutral-500">{tx("Requests")}</span>
+              <span className="text-right text-neutral-500">{tx("Total")}</span>
               {expanded ? (<>
               <span className="text-neutral-500">{startLabel}</span>
               <span className="text-right text-neutral-200">
@@ -254,7 +257,7 @@ export function NetworkTrafficAttributionSummary({
                 {currentTotal == null ? "—" : number(currentTotal)}
               </span>
               </>) : null}
-              <span className="text-neutral-500">Difference</span>
+              <span className="text-neutral-500">{tx("Difference")}</span>
               <strong
                 className={`text-right ${subscribers.absoluteChange > 0 ? "text-emerald-300" : subscribers.absoluteChange < 0 ? "text-rose-300" : "text-neutral-300"}`}
               >
@@ -278,19 +281,19 @@ export function NetworkTrafficAttributionSummary({
         ) : null}
         <span className="mt-1 grid grid-cols-3 gap-2 text-xs tabular-nums">
           <span className="min-w-0">
-            <span className="block text-neutral-500">Acquired</span>
+            <span className="block text-neutral-500">{tx("Acquired")}</span>
             <strong className="block truncate text-emerald-300">
               +{number(traffic.acquired)}
             </strong>
           </span>
           <span className="min-w-0">
-            <span className="block text-neutral-500">Lost / drop</span>
+            <span className="block text-neutral-500">{tx("Lost / drop")}</span>
             <strong className="flex truncate text-rose-300">
               {number(traffic.unsubscribed)}
             </strong>
           </span>
           <span className="min-w-0">
-            <span className="block text-neutral-500">Paid CPA · all</span>
+            <span className="block text-neutral-500">{tx("Paid CPA · all")}</span>
             <strong className="block truncate text-white">
               {money(
                 traffic.allTimePaid?.retainedSubscriberCost ??
@@ -306,7 +309,7 @@ export function NetworkTrafficAttributionSummary({
 
       {open ? (
         <TrafficAttributionModal
-          title={`${networkName} · traffic attribution`}
+          title={tx("{networkName} · traffic attribution", { networkName })}
           queryKey={telegramChannelNetworkKeys.trafficAttribution(networkId)}
           queryFn={() =>
             telegramChannelNetworksApi.trafficAttribution(networkId)

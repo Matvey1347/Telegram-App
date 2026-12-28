@@ -20,13 +20,13 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-assistant-api", () => ({
   consumerFinanceAssistantApi: { message, chat, chats, turns, createChat, renameChat, moveChat, deleteChat },
   FinanceAssistantRequestError: Error,
 }));
-const entitlement = vi.hoisted(() => ({ remaining: null as number | null }));
+const entitlement = vi.hoisted(() => ({ remaining: null as number | null, tier: null as string | null }));
 vi.mock(
   "@consumer-finance/web/components/hooks/use-finance-entitlements",
   () => ({
     useFinanceEntitlements: () => ({
       data: {
-        tier: entitlement.remaining === 0 ? "FREE" : "PRO",
+        tier: entitlement.tier ?? (entitlement.remaining === 0 ? "FREE" : "PRO"),
         capabilities: entitlement.remaining === 0 ? [] : ["VOICE_INPUT"],
         usage: [
           {
@@ -99,6 +99,7 @@ describe("Groshly AI", () => {
       removeEventListener: vi.fn(),
     }));
     entitlement.remaining = null;
+    entitlement.tier = null;
     window.history.replaceState(null, "", "/app/ai");
     vi.resetAllMocks();
     chats.mockResolvedValue({ items: [{ id: "general", title: "Daily", mode: "GENERAL" }], nextCursor: null });
@@ -546,9 +547,18 @@ describe("Groshly AI", () => {
     expect(
       await screen.findByText("Groshly AI is included with Plus"),
     ).toBeVisible();
+    expect(screen.queryByText("PRO")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Groshly AI is included with Plus")).toHaveClass("groshly-ai-upgrade");
     expect(
       screen.queryByRole("button", { name: "Send" }),
     ).not.toBeInTheDocument();
     expect(message).not.toHaveBeenCalled();
+  });
+  it("does not offer Plus to an Ultimate user with exhausted quota", async () => {
+    entitlement.remaining = 0;
+    entitlement.tier = "ULTIMATE";
+    openPage();
+    expect(await screen.findByText("Your Groshly AI limit has been reached.")).toBeVisible();
+    expect(screen.queryByText("Groshly AI is included with Plus")).not.toBeInTheDocument();
   });
 });

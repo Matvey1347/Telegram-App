@@ -1,6 +1,7 @@
 "use client";
 
 import { Modal, Skeleton } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 function ChannelCardSkeleton() {
   return (
@@ -36,21 +37,22 @@ export function MutualPromotionFolderDetailSkeletonModal({
   title?: string;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={title ?? "Folder details"}
+      title={title ?? tx("Folder details")}
       size="xl"
       headerAction={<Skeleton className="h-6 w-14 rounded-full" />}
     >
       <div
         role="status"
-        aria-label="Loading folder details…"
+        aria-label={tx("Loading folder details…")}
         aria-busy="true"
         className="space-y-5"
       >
-        <span className="sr-only">Loading folder details…</span>
+        <span className="sr-only">{tx("Loading folder details…")}</span>
 
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-800 bg-neutral-950/40 p-4">
           <div className="min-w-[240px] flex-1 space-y-2.5">

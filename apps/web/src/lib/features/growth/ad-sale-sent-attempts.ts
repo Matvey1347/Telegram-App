@@ -9,6 +9,9 @@ export type AdSaleAttempt = {
   draftIds: string[];
   /** Fingerprint of the request that went out and may have been recorded; `UNKNOWN` when only the key is known. */
   sent?: string;
+  /** Fingerprint without post choice, only for a request that had no post. */
+  postlessSent?: string;
+  postlessPlans?: (string | null)[];
   /** The client as typed in the sent form. */
   contact?: string;
   /** Placements that were sent with a post, as `postTarget` names them. */

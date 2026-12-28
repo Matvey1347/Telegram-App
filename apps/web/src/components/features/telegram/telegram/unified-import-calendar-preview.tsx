@@ -24,6 +24,7 @@ import {
   UnifiedImportStateTabs,
   type UnifiedImportState,
 } from "./unified-import-state-tabs";
+import { useUiText } from "@/i18n/ui-text";
 
 type CalendarRow = {
   item: TelegramUnifiedImportPreviewItem;
@@ -60,6 +61,7 @@ export function UnifiedImportCalendarPreview({
   onChange: (manifest: TelegramUnifiedImportManifest) => void;
   onOpenNewPost: (postRef: string) => void;
 }) {
+  const tx = useUiText();
   const { locale, t } = useI18n();
   const [state, setState] = useState<UnifiedImportState>("pending");
   const [previewRef, setPreviewRef] = useState<string | null>(null);
@@ -202,7 +204,7 @@ export function UnifiedImportCalendarPreview({
                       </span>
                     ) : placementMode === "CUSTOM" ? (
                       <span className="rounded bg-violet-950/70 px-1.5 py-0.5 text-[11px] text-violet-200">
-                        Custom time
+                        {tx("Custom time")}
                       </span>
                     ) : null}
                     <button

@@ -1,3 +1,4 @@
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 import {
   effectiveCampaignAttributedSubscribers,
   effectiveCampaignJoinedSubscribers,
@@ -263,6 +264,7 @@ export function campaignSummary(campaign: any, resultMoney?: AdCampaignResultMon
     attributedSubscribers,
     countsUnavailable,
     leftSubscribers,
+    membershipObservation: campaign.membershipObservation ?? null,
     cpa,
     views,
     reactions,
@@ -338,6 +340,16 @@ export function aggregateSummary(
     (sum, campaign) => sum + campaign.joinedSubscribers,
     0,
   );
+  const totalLeftSubscribers = campaignSummaries.some(
+    (campaign) => campaign.countsUnavailable || campaign.leftSubscribers == null,
+  ) ? null : campaignSummaries.reduce((sum, campaign) => sum + Math.max(0, campaign.leftSubscribers ?? 0), 0);
+  // The admin log only covers the period that has been recorded, so this is
+  // an observed cohort, not a reconstruction of every historical subscriber.
+  const observations = campaignSummaries.flatMap((campaign) =>
+    campaign.membershipObservation ? [campaign.membershipObservation as { joined: number; left: number }] : [],
+  );
+  const observedMembershipJoined = observations.length ? observations.reduce((sum, item) => sum + item.joined, 0) : null;
+  const observedMembershipLeft = observations.length ? observations.reduce((sum, item) => sum + item.left, 0) : null;
   const totalPendingSubscribers = campaignSummaries.reduce(
     (sum, campaign) => sum + campaign.pendingSubscribers,
     0,
@@ -388,6 +400,10 @@ export function aggregateSummary(
     totalSpendDisplay,
     displaySpendByCurrency,
     totalJoinedSubscribers,
+    totalLeftSubscribers,
+    observedMembershipJoined,
+    observedMembershipLeft,
+    membershipIncomplete: true,
     totalPendingSubscribers,
     totalAttributedSubscribers,
     avgCpa,
@@ -470,6 +486,7 @@ export function enrichHypothesis(
     ...base,
     campaigns: campaignRows.map((campaign: any) => ({
       ...campaign,
+      inviteLinks: campaign.inviteLinks?.map((link: any) => ({ ...link, creatorIsSystemBot: isProductionBotInviteCreator(link.creatorTelegramUserId) })),
       resultMoney: valuation?.results.get(campaign.id),
     })),
     campaignSummaries,

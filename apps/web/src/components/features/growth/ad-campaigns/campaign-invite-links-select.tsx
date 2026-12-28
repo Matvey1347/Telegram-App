@@ -84,7 +84,7 @@ export function CampaignInviteLinksSelect({
       value: id,
       label,
       labelContent: link ? <TelegramInviteLinkOptionLabel link={link} /> : label,
-      icon: <TelegramInviteLinkCreatorAvatar photoUrl={link?.creatorPhotoUrl} label={link ? inviteLinkCreatorFallback(link) : label} />,
+      icon: <TelegramInviteLinkCreatorAvatar isSystemBot={link?.creatorIsSystemBot} photoUrl={link?.creatorPhotoUrl} label={link ? inviteLinkCreatorFallback(link) : label} />,
     };
   };
 
@@ -105,6 +105,7 @@ export function CampaignInviteLinksSelect({
         iconFallback: inviteLinkCreatorFallback(link),
         icon: (
           <TelegramInviteLinkCreatorAvatar
+            isSystemBot={link.creatorIsSystemBot}
             photoUrl={link.creatorPhotoUrl}
             label={inviteLinkCreatorFallback(link)}
           />

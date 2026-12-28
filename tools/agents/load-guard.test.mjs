@@ -30,5 +30,5 @@ test("critical demotes new heavy processes once, ok restores them, busy keeps th
   const demoted = new Set([1]);
   assert.deepEqual(governorPlan({ level: "critical", heavy: [1, 2], demoted }), { demote: [2], promote: [] });
   assert.deepEqual(governorPlan({ level: "busy", heavy: [1, 2], demoted }), { demote: [], promote: [] });
-  assert.deepEqual(governorPlan({ level: "ok", heavy: [2], demoted }), { demote: [], promote: [1] });
+  assert.deepEqual(governorPlan({ level: "ok", heavy: [2], demoted }), { demote: [], promote: [] });
 });

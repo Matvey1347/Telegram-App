@@ -8,7 +8,7 @@ import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-que
 import { telegramAdSalesApi, telegramChannelsApi, telegramPublicationSchedulesApi as api } from "@/lib/api";
 import { telegramChannelKeys, telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
-import { combineCalendar, paymentOf, requestRanges, type Channel } from "./calendar-data";
+import { canEstimateSchedule, combineCalendar, paymentOf, requestRanges, type Channel } from "./calendar-data";
 
 const staleTime = 300_000;
 
@@ -75,7 +75,8 @@ export function useCalendar(days: string[], selected?: string) {
     q.data?.slots.flatMap(({existingPlacement:a}) => {
       const payment = a && paymentOf(a);
       return payment ? [[a.id,payment] as const] : [];
-    }) ?? [])), "overview");
+    }) ?? [])), "overview", new Set(payments.flatMap(q => q.data?.slots.flatMap(({existingPlacement:a}) =>
+      a?.dealKind === "LEADS" ? [a.id] : []) ?? [])), canEstimateSchedule(workspace?.access) && batches.length > 0 && batches.every(q=>q.isSuccess && !q.isError));
   return {
     result, channels: visible, allChannels: channels.data ?? [], schedules: options, scheduleId, displayCurrency, zone,
     loading: all.some(q => q.isLoading), failed, partial: !failed && all.some(q => q.isError),

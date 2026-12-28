@@ -10,6 +10,7 @@ import type {
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
 import { ChannelDynamicsSkeleton } from "./channel-dynamics-skeleton";
 import { TelegramDynamicsModal } from "./telegram-dynamics-modal";
+import { useUiText } from "@/i18n/ui-text";
 
 const ChannelPerformanceHistoryPanel = dynamic(
   () =>
@@ -37,6 +38,7 @@ export function ChannelAudienceTrendButton({
   paybackPercent?: number | null;
   estimatedAdsRemaining?: number | null;
 }) {
+  const tx = useUiText();
   const [open, setOpen] = useState(false);
   if (!trend || trend.periodDays !== 30) return null;
 
@@ -45,22 +47,22 @@ export function ChannelAudienceTrendButton({
       <button
         type="button"
         className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-950/40 px-1.5 py-0.5 text-[11px] font-medium transition hover:border-neutral-500"
-        aria-label={`Open ${trend.periodDays}-day channel dynamics`}
+        aria-label={tx("Open {periodDays}-day channel dynamics", { periodDays: trend.periodDays })}
         onClick={() => setOpen(true)}
       >
         <CompactMetric
-          label="Subs · 30d"
+          label={tx("Subs · 30d")}
           metric={trend.metrics.subscribers}
           showAbsoluteChange
         />
         <span className="text-neutral-700">·</span>
-        <CompactMetric label="24h views" metric={trend.metrics.reach} />
+        <CompactMetric label={tx("24h views")} metric={trend.metrics.reach} />
       </button>
 
       <TelegramDynamicsModal
         open={open}
         onClose={() => setOpen(false)}
-        title={`${channelTitle} · channel dynamics`}
+        title={tx("{channelTitle} · channel dynamics", { channelTitle })}
         leadingHeaderAction={
           <TelegramEntityAvatar
             imageUrl={channelPhotoUrl}

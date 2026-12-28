@@ -141,6 +141,8 @@ export class TelegramManagedPostReconciliationService {
                 id: post.id,
                 status: TelegramManagedPostStatus.PUBLISHED,
                 deleteAt: null,
+                // A deal can move the removal time after this read.
+                deleteAfterHours: post.deleteAfterHours,
               },
               data: {
                 deleteAt: new Date(
@@ -177,6 +179,7 @@ export class TelegramManagedPostReconciliationService {
             {
               workspaceId,
               managedPostIds,
+              dueAt: now,
             },
           );
         deleted += result.deleted;

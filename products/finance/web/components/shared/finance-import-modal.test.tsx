@@ -12,6 +12,8 @@ import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/fin
 const render = (ui: React.ReactElement, options?: Parameters<typeof baseRender>[1]) =>
   baseRender(ui, { wrapper: FinanceFeedbackProvider, ...options });
 
+const pause = vi.hoisted(() => ({ FINANCE_REPLACEMENT_PAUSED: false }));
+vi.mock("@consumer-finance/web/components/portability/finance-replacement-pause", () => pause);
 const portability = vi.hoisted(() => ({ importData: vi.fn() }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-portability-api", () => ({
   CONSUMER_FINANCE_IMPORT_MAX_BYTES: 10 * 1024 * 1024,
@@ -61,10 +63,24 @@ describe("FinanceImportModal", () => {
   beforeEach(() => {
     vi.stubGlobal("crypto", webcrypto);
     sessionStorage.clear();
+    pause.FINANCE_REPLACEMENT_PAUSED = false;
     portability.importData.mockReset();
     onClose.mockReset();
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("explains the pause and keeps only the add mode available", () => {
+    pause.FINANCE_REPLACEMENT_PAUSED = true;
+    renderModal("ru");
+
+    const replace = screen.getByRole("radio", { name: "Заменить всё" });
+    expect(replace).toBeDisabled();
+    fireEvent.click(replace);
+    expect(
+      screen.getByRole("radio", { name: "Сохранить и добавить" }),
+    ).toBeChecked();
+    expect(screen.getByText(/временно отключены/)).toBeVisible();
+  });
 
   it("copies the complete localized format instruction with one click", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -215,6 +231,23 @@ describe("FinanceImportModal", () => {
         expect.objectContaining({ mode: "REPLACE" }),
       ),
     );
+  });
+
+  it.each([
+    ["en", "Start import", /unambiguous match for default categories and merchant mappings/i],
+    ["uk", "Почати імпорт", /категорій за замовчуванням і прив'язок продавців/i],
+    ["ru", "Начать импорт", /категорий по умолчанию и привязок продавцов/i],
+  ] as const)("explains category preference conflicts in %s", async (locale, submit, message) => {
+    portability.importData.mockRejectedValue(Object.assign(new Error("unmatched categories"), {
+      code: "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED",
+    }));
+    const { container } = renderModal(locale);
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [importFile()] } });
+    await screen.findByText("finance.json");
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: submit }));
+    expect(await screen.findByText(message)).toBeVisible();
   });
 
   it.each(["ADD", "REPLACE", "READ_ONLY"])(

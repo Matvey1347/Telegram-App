@@ -8,11 +8,12 @@ import { useCampaignText } from "./use-campaign-text";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { inviteLinkCreatorFallback } from "@/lib/features/telegram/telegram-invite-link-creator";
 import { TelegramInviteLinkCreatorAvatar as SharedInviteLinkCreatorAvatar } from "@/components/features/telegram/telegram/telegram-invite-link-creator-avatar";
-import type { AdCampaign, AdCampaignInviteLinkRefreshProgress, Promo, TelegramChannel, TelegramInviteLink } from "@/lib/api";
-import { Table } from "@/components/ui/primitives";
+import type { AdCampaign, Promo, TelegramChannel, TelegramInviteLink } from "@/lib/api";
+import { CampaignChannelAvatar, CampaignListTable, campaignTableRowClass, isInteractiveClickTarget } from "./campaign-list-presentation";
 import { AdCampaignRowActions } from "./ad-campaign-row-actions";
 import { campaignRowNumbers } from "./campaign-row-numbers";
 import { KpiTooltip, PerformanceCell } from "./campaign-performance-cell";
+import { useUiText } from "@/i18n/ui-text";
 
 // Модалки с графиками тянут recharts: грузим только при открытии.
 const CampaignAdmissionViewAnalyticsModal = dynamic(
@@ -44,6 +45,7 @@ function InviteLinkCreatorAvatar({
 }) {
   return (
     <SharedInviteLinkCreatorAvatar
+      isSystemBot={inviteLink.creatorIsSystemBot}
       photoUrl={inviteLink.creatorPhotoUrl}
       memberAvatar={inviteLink.creatorMember?.avatarPresentation}
       label={inviteLinkCreatorFallback(inviteLink)}
@@ -52,13 +54,6 @@ function InviteLinkCreatorAvatar({
 }
 // Row clicks open the campaign editor, but never when the click lands on a
 // control inside the row (links, buttons, menus, checkboxes).
-const INTERACTIVE_SELECTOR =
-  "a,button,input,select,textarea,label,[role='button'],[role='menu'],[role='menuitem']";
-
-function isInteractiveClickTarget(target: EventTarget | null) {
-  return target instanceof Element && Boolean(target.closest(INTERACTIVE_SELECTOR));
-}
-
 function hypothesisStatusClass(status?: string) {
   if (status === "winner") return "border-emerald-700 text-emerald-200";
   if (status === "loser") return "border-rose-700 text-rose-200";
@@ -139,7 +134,8 @@ function MemberChip({
 }: {
   member: NonNullable<AdCampaign["assignedMember"]>;
 }) {
-  const label = member.user?.name || "Member";
+  const tx = useUiText();
+  const label = member.user?.name || tx("Member");
   const avatarImageUrl =
     member.avatarPresentation?.type === "image"
       ? member.avatarPresentation.url
@@ -151,7 +147,7 @@ function MemberChip({
   return (
     <a
       href="/workspace-members"
-      title={`Assigned member: ${label}\nClick to open workspace members.\nCtrl/Cmd + click opens it in a new tab.`}
+      title={tx("Assigned member: {label}\nClick to open workspace members.\nCtrl/Cmd + click opens it in a new tab.", { label })}
       className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/70 px-2 py-1 text-xs text-slate-200 transition-colors hover:border-slate-500 hover:text-white"
     >
       {avatarImageUrl ? (
@@ -184,6 +180,7 @@ function PromoList({
   inline?: boolean;
   onOpenPromo?: (promo: Promo) => void;
 }) {
+  const tx = useUiText();
   const [expanded, setExpanded] = useState(false);
   const [previewPromo, setPreviewPromo] = useState<Promo | null>(null);
   if (!promos.length) return null;
@@ -210,7 +207,7 @@ function PromoList({
             }
             onOpenPromo(promo);
           }}
-          title={`Promo: ${promo.title}\nClick to open its preview modal.\nCtrl/Cmd + click opens it in a new tab.`}
+          title={tx("Promo: {title}\nClick to open its preview modal.\nCtrl/Cmd + click opens it in a new tab.", { title: promo.title })}
           className="inline-flex max-w-[240px] items-center gap-1.5 rounded-full border border-blue-800 bg-blue-950/30 px-2.5 py-1 text-xs text-blue-100 transition-colors hover:bg-blue-950/50"
         >
           <PromoVisual promo={promo} />
@@ -222,7 +219,7 @@ function PromoList({
           type="button"
           onClick={() => setExpanded(true)}
           className="rounded-full border border-slate-700 px-2 py-1 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
-          title={`Show ${hiddenCount} more promos`}
+          title={tx("Show {hiddenCount} more promos", { hiddenCount })}
         >
           +{hiddenCount}
         </button>
@@ -244,6 +241,7 @@ function InviteLinkList({
   inviteLinks: TelegramInviteLink[];
   inline?: boolean;
 }) {
+  const tx = useUiText();
   const [expanded, setExpanded] = useState(false);
   const [previewLink, setPreviewLink] = useState<TelegramInviteLink | null>(
     null,
@@ -266,7 +264,7 @@ function InviteLinkList({
             }
             setPreviewLink(inviteLink);
           }}
-          title={`Invite link: ${inviteLink.name}\nClick to open preview modal.\nCtrl/Cmd + click opens the invite link in a new tab.`}
+          title={tx("Invite link: {name}\nClick to open preview modal.\nCtrl/Cmd + click opens the invite link in a new tab.", { name: inviteLink.name })}
           className="inline-flex max-w-[240px] items-center gap-1 rounded-full border border-amber-800 bg-amber-950/20 px-2 py-1 text-xs text-amber-100 transition-colors hover:bg-amber-950/35"
         >
           <InviteLinkCreatorAvatar inviteLink={inviteLink} />
@@ -278,7 +276,7 @@ function InviteLinkList({
           type="button"
           onClick={() => setExpanded(true)}
           className="rounded-full border border-slate-700 px-2 py-1 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
-          title={`Show ${hiddenCount} more invite links`}
+          title={tx("Show {hiddenCount} more invite links", { hiddenCount })}
         >
           +{hiddenCount}
         </button>
@@ -297,6 +295,7 @@ function InviteLinkList({
 }
 
 function SourceList({ sources }: { sources: any[] }) {
+  const tx = useUiText();
   const [expanded, setExpanded] = useState(false);
   if (!sources.length) return null;
   const visible = expanded ? sources : sources.slice(0, 3);
@@ -313,7 +312,7 @@ function SourceList({ sources }: { sources: any[] }) {
                 ? `/telegram/channels/${source.id}`
                 : "/advertising-channels"
           }
-          title={`${source.selectionId?.startsWith("source:") ? "Advertising source" : "Telegram channel source"}: ${source.title || source.name}\nClick to open it.\nCtrl/Cmd + click opens it in a new tab.`}
+          title={tx("{value}: {title}\nClick to open it.\nCtrl/Cmd + click opens it in a new tab.", { value: source.selectionId?.startsWith("source:") ? tx("Advertising source") : tx("Telegram channel source"), title: source.title || source.name })}
           className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full bg-slate-900 px-2 py-1 text-xs text-slate-200 ring-1 ring-slate-800 transition-colors hover:bg-slate-800"
         >
           {source.photoUrl || source.imageUrl ? (
@@ -331,7 +330,7 @@ function SourceList({ sources }: { sources: any[] }) {
           type="button"
           onClick={() => setExpanded(true)}
           className="rounded-full border border-slate-700 px-2 py-1 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
-          title={`Show ${hiddenCount} more sources`}
+          title={tx("Show {hiddenCount} more sources", { hiddenCount })}
         >
           +{hiddenCount}
         </button>
@@ -341,6 +340,7 @@ function SourceList({ sources }: { sources: any[] }) {
 }
 
 function HypothesisLinks({ links }: { links: any[] }) {
+  const tx = useUiText();
   const [expanded, setExpanded] = useState(false);
   if (!links.length) return <span className="text-slate-500">-</span>;
   const visible = expanded ? links : links.slice(0, 2);
@@ -360,7 +360,7 @@ function HypothesisLinks({ links }: { links: any[] }) {
           type="button"
           onClick={() => setExpanded(true)}
           className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
-          title={`Show ${hiddenCount} more hypotheses`}
+          title={tx("Show {hiddenCount} more hypotheses", { hiddenCount })}
         >
           +{hiddenCount}
         </button>
@@ -377,9 +377,6 @@ export function AdCampaignsTable({
   onDelete,
   onToggleExclude,
   onOpenPromo,
-  onRefreshInviteLinks,
-  refreshingInviteLinkCampaignId,
-  inviteLinkRefreshProgress,
   showActions = true,
   showHypotheses = true,
 }: {
@@ -393,17 +390,10 @@ export function AdCampaignsTable({
     excludeFromAnalytics: boolean,
   ) => void;
   onOpenPromo?: (promo: Promo) => void;
-  onRefreshInviteLinks?: (campaign: AdCampaign) => void;
-  refreshingInviteLinkCampaignId?: string | null;
-  inviteLinkRefreshProgress?: {
-    campaignId: string;
-    current: number;
-    total: number;
-    item: AdCampaignInviteLinkRefreshProgress;
-  } | null;
   showActions?: boolean;
   showHypotheses?: boolean;
 }) {
+  const tx = useUiText();
   const t = useCampaignText();
   const [kpiTooltip, setKpiTooltip] = useState<{
     channel: TelegramChannel;
@@ -442,8 +432,7 @@ export function AdCampaignsTable({
 
   return (
     <>
-      <Table
-        className="mb-5 rounded-lg border border-neutral-800"
+      <CampaignListTable
         tableClassName="w-full min-w-[1120px] table-fixed text-left text-sm"
       >
           <colgroup>
@@ -469,31 +458,22 @@ export function AdCampaignsTable({
               <tr
                 key={row.campaign.id}
                 id={`campaign-${row.campaign.id}`}
-                onClick={
-                  showActions && onEdit
-                    ? (event) => {
-                        if (isInteractiveClickTarget(event.target)) return;
-                        onEdit(row.campaign);
-                      }
-                    : undefined
-                }
-                className={`align-top text-slate-200 transition-colors hover:bg-neutral-900 ${showActions && onEdit ? "cursor-pointer" : ""} ${index % 2 ? "bg-neutral-950" : "bg-black"}`}
+                onClick={(event) => {
+                  if (!isInteractiveClickTarget(event.target)) setHistoryCampaign(row.campaign);
+                }}
+                className={`${campaignTableRowClass(index)} cursor-pointer`}
               >
                 <td className="px-4 py-4">
                   <div className="min-w-0 space-y-3">
-                    <div className="truncate font-semibold text-white">
-                      {showActions && onEdit ? (
-                        // The row click is a mouse shortcut; this is its keyboard path.
-                        <button
-                          type="button"
-                          onClick={() => onEdit(row.campaign)}
-                          className="max-w-full truncate rounded text-left font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
-                        >
-                          {displayCampaignTitleWithDate(row.campaign)}
-                        </button>
-                      ) : (
-                        displayCampaignTitleWithDate(row.campaign)
-                      )}
+                    <div className="flex items-center gap-2 font-semibold text-white">
+                      <CampaignChannelAvatar campaign={row.campaign} size="sm" />
+                      <button
+                        type="button"
+                        onClick={() => setHistoryCampaign(row.campaign)}
+                        className="min-w-0 truncate rounded text-left font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                      >
+                        {displayCampaignTitleWithDate(row.campaign)}
+                      </button>
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                       <SourceChip
@@ -507,7 +487,7 @@ export function AdCampaignsTable({
                         }
                         title={
                           row.campaign.telegramChannel?.title
-                            ? `Own Telegram channel: ${row.campaign.telegramChannel.title}\nClick to open this channel.\nCtrl/Cmd + click opens it in a new tab.`
+                            ? tx("Own Telegram channel: {title}\nClick to open this channel.\nCtrl/Cmd + click opens it in a new tab.", { title: row.campaign.telegramChannel.title })
                             : undefined
                         }
                       />
@@ -568,35 +548,11 @@ export function AdCampaignsTable({
                 {showActions ? (
                   <td className="px-4 py-4">
                     <div className="flex flex-col items-end gap-1">
-                      {inviteLinkRefreshProgress?.campaignId ===
-                      row.campaign.id ? (
-                        <span
-                          aria-live="polite"
-                          className={`max-w-32 text-right text-[11px] ${inviteLinkRefreshProgress.item.status === "failed" ? "text-amber-300" : "text-sky-300"}`}
-                        >
-                          {inviteLinkRefreshProgress.current}/
-                          {inviteLinkRefreshProgress.total}: {" "}
-                          {inviteLinkRefreshProgress.item.status === "failed"
-                            ? "failed"
-                            : "updated"}
-                        </span>
-                      ) : null}
                       <AdCampaignRowActions
                         campaign={row.campaign}
                         onEdit={onEdit}
                         onDelete={onDelete}
                         onToggleExclude={onToggleExclude}
-                        onOpenHistory={() => setHistoryCampaign(row.campaign)}
-                        onRefreshInviteLinks={onRefreshInviteLinks}
-                        refreshingInviteLinks={
-                          refreshingInviteLinkCampaignId === row.campaign.id
-                        }
-                        refreshInviteLinksProgress={
-                          inviteLinkRefreshProgress?.campaignId ===
-                          row.campaign.id
-                            ? inviteLinkRefreshProgress
-                            : null
-                        }
                       />
                     </div>
                   </td>
@@ -604,7 +560,7 @@ export function AdCampaignsTable({
               </tr>
             ))}
           </tbody>
-      </Table>
+      </CampaignListTable>
       {kpiTooltip ? (
         <KpiTooltip
           channel={kpiTooltip.channel}

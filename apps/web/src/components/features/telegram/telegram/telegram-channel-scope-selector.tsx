@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiText } from "@/i18n/ui-text";
 import type { ResolvedEmoji } from "@/lib/api";
 import { CustomSelect, MultiSelect } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -57,15 +58,16 @@ export function TelegramChannelScopeModeToggle({
   channelsLabel?: string;
   disabled?: boolean;
 }) {
+  const tx = useUiText();
   return (
     <SegmentedControl
       value={mode}
       onChange={onChange}
-      ariaLabel={ariaLabel}
+      ariaLabel={tx(ariaLabel)}
       disabled={disabled}
       options={[
-        { value: "network", label: networkLabel },
-        { value: "channels", label: channelsLabel },
+        { value: "network", label: tx(networkLabel) },
+        { value: "channels", label: tx(channelsLabel) },
       ]}
     />
   );
@@ -106,10 +108,11 @@ export function TelegramChannelScopeSelector({
   modeAriaLabel?: string;
   disabled?: boolean;
 }) {
+  const tx = useUiText();
   return (
     <div className="min-w-0 space-y-1 text-sm">
       <div className="flex min-h-7 flex-wrap items-center gap-2">
-        <span className="text-sm text-neutral-300">{label}</span>
+        <span className="text-sm text-neutral-300">{tx(label)}</span>
         <TelegramChannelScopeModeToggle
           mode={mode}
           onChange={onModeChange}
@@ -125,7 +128,7 @@ export function TelegramChannelScopeSelector({
             disabled={disabled}
             value={selectedNetworkId}
             onChange={onNetworkChange}
-            placeholder={networkPlaceholder}
+            placeholder={tx(networkPlaceholder)}
             options={networks.map((network) => ({
               value: network.id,
               label: network.name,
@@ -146,7 +149,7 @@ export function TelegramChannelScopeSelector({
             compactSelectedAfter={1}
             value={selectedChannelIds}
             onChange={onChannelsChange}
-            placeholder={channelsPlaceholder}
+            placeholder={tx(channelsPlaceholder)}
             placeholderClassName={channelsPlaceholderClassName}
             options={channels.map((channel) => ({
               value: channel.id,
