@@ -16,8 +16,9 @@ export const HANDOFF_MESSAGE = (context, limit) =>
   `Передача от диспетчера: контекст этого треда ${k(context)} > ${k(limit)}, каждый запрос перечитывает его целиком. ` +
   "Закончи начатый шаг, новую работу здесь не бери. По скиллу handoff запиши передачу " +
   "(главный координатор: docs/agents/COORDINATOR_HANDOFF.md; остальные: файл в ~/.config/nexeloq-agents/briefs/), " +
-  "без секретов; создай новый тред с тем же названием (t3_thread_launch), первым сообщением дай путь к файлу, " +
-  "перенеси закрепление и заверши этот тред (t3_thread_organize settle). Правило: docs/agents/MULTI_AGENT.md, лимит контекста координатора.";
+  "без секретов; создай новый тред с тем же названием (t3_thread_launch), первым сообщением дай путь к файлу. " +
+  "Затем t3_thread_organize: если этот тред закреплён, новому action \"pin\"; главный координатор записывает id нового треда в " +
+  "~/.config/nexeloq-agents/coordinator-thread (туда бот владельца шлёт ответы); этому треду action \"unpin\" и action \"settle\". Правило: docs/agents/MULTI_AGENT.md, лимит контекста координатора.";
 
 // The provider session each T3 thread is using now: Map session id -> thread id.
 // A worktree is not enough: finished and live threads can share one. This reads
