@@ -4,6 +4,7 @@ import { BriefcaseBusiness, Megaphone, UserPlus } from "lucide-react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { PostBotAction, PromotionPostEntry } from "./promotion-post-entry";
 import {
@@ -100,6 +101,7 @@ export function PromoFormView(props: {
   const leads = v2 && !p.botAds && p.isLeads;
   // A leads creative is for somebody: a type of audience or one client.
   const unaddressed = leads && !p.client && !p.leadTypes.length;
+  const Panel = v2 ? "div" : Card;
   return (
     <DraftModalScaffold
       open={p.open}
@@ -115,8 +117,11 @@ export function PromoFormView(props: {
       onDeleteDraft={p.onDeleteDraft}
       onCreateDraft={p.onCreateDraft}
     >
-      <Card className="space-y-3">
-        <div className="grid min-w-0 gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
+      <Panel className="space-y-3">
+        {v2 ? <IconNameField label={tr("ads.promo_field_title", "Internal title")}
+          picker={{ iconId: p.iconId, icon: p.icon, onChange: p.onIconChange, buttonLabel: tr("ads.promo_emoji_add", "Add emoji") }}
+          input={{ required: true, value: p.titleValue, onChange: (event) => p.onTitleChange(event.target.value) }}
+        /> : <div className="grid min-w-0 gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
           <FormField label={tr("ads.promo_field_emoji", "Emoji")}>
             <IconPicker
               compact
@@ -134,7 +139,7 @@ export function PromoFormView(props: {
               placeholder={tr("ads.promo_title_placeholder", "Promo title")}
             />
           </FormField>
-        </div>
+        </div>}
         {v2 && !p.botAds && p.initial?.createdByUser?.name?.trim() ? (
           <p className="text-xs text-neutral-400">
             {tr("ads.promo_created_by", "Created by")}{" "}
@@ -353,7 +358,7 @@ export function PromoFormView(props: {
             </Button>
           </div>
         </fieldset>
-      </Card>
+      </Panel>
     </DraftModalScaffold>
   );
 }

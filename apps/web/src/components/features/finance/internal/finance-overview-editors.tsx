@@ -90,6 +90,7 @@ export function FinanceOverviewEditors({
     <>
       {editor.kind === "account" ? (
         <AccountModal
+          v2={v2}
           open
           initial={editor.item}
           currencies={currencies}
@@ -131,6 +132,7 @@ export function FinanceOverviewEditors({
       ) : null}
       {editor.kind === "category" ? (
         <CategoryModal
+          v2={v2}
           open
           initial={editor.item}
           initialType={categoryType}
