@@ -236,11 +236,12 @@ export function TelegramPostMediaUpload({
             />
           </div>
           {showUrlInput ? (
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="flex flex-col gap-2 sm:flex-row">
               {v2 ? <FormField as="label" className="min-w-0 flex-1" label={say("channelWindows.post.mediaUrlLabel")}>{urlInput}</FormField> : urlInput}
               <Button
                 type="button"
                 variant="secondary"
+                className={v2 ? "sm:mt-2" : undefined}
                 onClick={addUrl}
                 disabled={locked || !url.trim()}
               >
