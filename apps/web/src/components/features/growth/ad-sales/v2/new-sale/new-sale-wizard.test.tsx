@@ -2965,3 +2965,25 @@ it("records a leads deal with a creative without links only after the client's l
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0]).toMatchObject({ promoId: "bare", advertiserLinkId: "a", managedPostDraft: { text: "Just text https://t.me/a" } });
 });
+
+it("starts a lead deal with the channels of the network marked for lead deals, and takes them back for a sale", async () => {
+  const user = userEvent.setup();
+  renderSale({ networks: [{ id: "network-1", name: "Local", isDefaultForLeads: true, channels: [{ id: "channel-2" }] }] as never });
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("In which channels?");
+  expect(screen.getByRole("checkbox", { name: /News/ })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: /City/ })).not.toBeChecked();
+  await user.click(screen.getByRole("checkbox", { name: /City/ }));
+  expect(button("Next: 2 channels")).toBeVisible();
+});
+
+it("does not keep the lead-deal channels after switching back to a regular sale", async () => {
+  const user = userEvent.setup();
+  renderSale({ networks: [{ id: "network-1", name: "Local", isDefaultForLeads: true, channels: [{ id: "channel-2" }] }] as never });
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await user.click(button("Regular"));
+  await next(); await question("In which channels?");
+  expect(screen.getByRole("checkbox", { name: /News/ })).not.toBeChecked();
+});
