@@ -24,6 +24,7 @@ import { networkKeys, telegramChannelKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
 import type { ChannelSettingsDraft } from "./channel-settings-draft";
 import { useWindowText, type WindowText } from "./use-window-text";
+import { useUiText } from "@/i18n/ui-text";
 
 const standardFormats = new Set([
   "1/24",
@@ -98,6 +99,7 @@ export function ChannelEconomicsEditor({
   draft?: ChannelSettingsDraft;
   onDraftChange?: (patch: Partial<ChannelSettingsDraft>) => void;
 }) {
+  const tx = useUiText();
   const text = useWindowText();
   const { say } = text;
   const queryClient = useQueryClient();
@@ -482,7 +484,7 @@ export function ChannelEconomicsEditor({
         <Modal
           open
           onClose={onClose}
-          title={`Economics · ${channel.title}`}
+          title={tx("Economics · {title}", { title: channel.title })}
           size="xl"
           loading={economicsMutation.isPending}
           footer={footer}
@@ -494,7 +496,7 @@ export function ChannelEconomicsEditor({
         open={Boolean(deleting)}
         onClose={() => setDeleting(null)}
         entityName={deleting ? displayName(deleting, text) : ""}
-        description="This custom format will stop appearing in new ad bookings."
+        description={tx("This custom format will stop appearing in new ad bookings.")}
         onConfirm={() =>
           deleting
             ? formatMutation.mutateAsync({ kind: "delete", product: deleting })

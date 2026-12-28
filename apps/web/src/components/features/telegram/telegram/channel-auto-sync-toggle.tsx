@@ -10,6 +10,7 @@ import {
   restoreTelegramChannelCacheSnapshots,
 } from "@/lib/features/telegram/telegram-channel-cache";
 import { useAppToast } from "@/providers/toast-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export function ChannelAutoSyncToggle({
   channelId,
@@ -20,6 +21,7 @@ export function ChannelAutoSyncToggle({
   enabled: boolean;
   disabled?: boolean;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const mutation = useMutation({
@@ -42,7 +44,7 @@ export function ChannelAutoSyncToggle({
         restoreTelegramChannelCacheSnapshots(queryClient, context.snapshots);
       }
       pushToast(
-        error?.response?.data?.message || "Failed to update auto sync.",
+        error?.response?.data?.message || tx("Failed to update auto sync."),
         "error",
       );
     },
@@ -50,14 +52,14 @@ export function ChannelAutoSyncToggle({
 
   return (
     <span className="inline-flex items-center gap-2">
-      <span className="text-xs font-medium text-slate-300">Auto sync</span>
+      <span className="text-xs font-medium text-slate-300">{tx("Auto sync")}</span>
       <Tooltip
         className="max-w-72 text-center"
-        content="Automatic analytics and data sync. Manual sync remains available."
+        content={tx("Automatic analytics and data sync. Manual sync remains available.")}
       >
         <button
           type="button"
-          aria-label="Auto sync"
+          aria-label={tx("Auto sync")}
           aria-pressed={enabled}
           disabled={disabled || mutation.isPending}
           onClick={() => mutation.mutate(!enabled)}

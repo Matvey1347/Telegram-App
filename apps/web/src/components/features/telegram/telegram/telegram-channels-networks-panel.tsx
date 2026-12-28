@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiText } from "@/i18n/ui-text";
 import { useEffect, useMemo, useState } from "react";
 import { telegramChannelAccessLabel } from "@/components/features/telegram/telegram/channel-access-badge";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
@@ -244,6 +245,7 @@ function ChannelSelectRow({
   checked: boolean;
   onToggle: () => void;
 }) {
+  const tx = useUiText();
   const username = channel.username
     ? `@${String(channel.username).replace(/^@/, "")}`
     : "";
@@ -272,7 +274,7 @@ function ChannelSelectRow({
           {channel.title}
         </p>
         <p className="mt-0.5 truncate text-xs text-slate-500">
-          {telegramChannelAccessLabel(channel.accessMode)}
+          {tx(telegramChannelAccessLabel(channel.accessMode))}
         </p>
         {username ? (
           <p className="mt-0.5 truncate text-xs text-slate-400">{username}</p>

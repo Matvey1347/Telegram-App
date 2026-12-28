@@ -19,6 +19,7 @@ import {
   type TelegramInviteLink,
   type TelegramInviteLinkHistory,
 } from "@/lib/api";
+import { useUiText, type UiText } from "@/i18n/ui-text";
 
 function formatNumber(value: unknown) {
   if (value == null) return "—";
@@ -26,12 +27,12 @@ function formatNumber(value: unknown) {
   return Number.isFinite(parsed) ? parsed.toLocaleString() : "0";
 }
 
-function creatorLabel(link: TelegramInviteLink) {
+function creatorLabel(link: TelegramInviteLink, tx: UiText) {
   if (link.creatorIsSystemBot) return "Nexeloq";
   return (
     link.creatorMember?.user.name ||
     [link.creatorFirstName, link.creatorLastName].filter(Boolean).join(" ") ||
-    (link.creatorUsername ? `@${link.creatorUsername}` : "Telegram admin")
+    (link.creatorUsername ? `@${link.creatorUsername}` : tx("Telegram admin"))
   );
 }
 
@@ -111,6 +112,7 @@ function InviteLinkHistoryMiniPreview({
   points: InviteLinkHistoryPoint[];
   summary: InviteLinkHistorySummary | null;
 }) {
+  const tx = useUiText();
   if (
     !points.length ||
     !summary ||
@@ -125,14 +127,14 @@ function InviteLinkHistoryMiniPreview({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-slate-400">
-            peak {formatNumber(summary.peakTotalAttributed)}
+            {tx("peak {value}", { value: formatNumber(summary.peakTotalAttributed) })}
           </span>
           <span className="text-xs text-slate-400">
-            current {formatNumber(summary.currentTotalAttributed)}
+            {tx("current {value}", { value: formatNumber(summary.currentTotalAttributed) })}
           </span>
         </div>
         <span className="text-[11px] text-slate-500">
-          {points.length} sync points
+          {tx("Sync points: {count}", { count: points.length })}
         </span>
       </div>
 
@@ -193,6 +195,7 @@ export function InviteLinkPreviewCard({
   history?: TelegramInviteLinkHistory | null;
   showHistoryPreview?: boolean;
 }) {
+  const tx = useUiText();
   const { say } = useWindowText();
   const joinedCount = Number(link.joinedCount || 0);
   const requestedCount = Number(link.requestedCount || 0);
@@ -214,15 +217,15 @@ export function InviteLinkPreviewCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <p className="font-medium">{link.name || "Invite link"}</p>
+            <p className="font-medium">{link.name || tx("Invite link")}</p>
             {link.isDefaultForChannel ? (
-              <InviteLinkUseBadge label="Default" tone="sky" />
+              <InviteLinkUseBadge label={tx("Default")} tone="sky" />
             ) : null}
             {link.isDefaultForFolders ? (
-              <InviteLinkUseBadge label="Folders" tone="violet" />
+              <InviteLinkUseBadge label={tx("Folders")} tone="violet" />
             ) : null}
             {link.isDefaultForMutualPromotion ? (
-              <InviteLinkUseBadge label="VP" tone="amber" />
+              <InviteLinkUseBadge label={tx("VP")} tone="amber" />
             ) : null}
           </div>
           <div className="mt-1.5 flex items-center gap-2.5">
@@ -239,14 +242,14 @@ export function InviteLinkPreviewCard({
                 alt={
                   link.creatorFirstName ||
                   link.creatorUsername ||
-                  "Telegram admin"
+                  tx("Telegram admin")
                 }
                 size="sm"
               />
             )}
             <div className="min-w-0">
               <p className="truncate text-xs text-slate-400">
-                Created by {creatorLabel(link)}
+                {tx("Created by {name}", { name: creatorLabel(link, tx) })}
               </p>
             </div>
           </div>
@@ -255,12 +258,12 @@ export function InviteLinkPreviewCard({
           </p>
           {link.adCampaign?.title ? (
             <p className="mt-1 text-xs text-slate-400">
-              Campaign:{" "}
+              {tx("Campaign:")}{" "}
               {campaignHref ? (
                 <a
                   href={campaignHref}
                   className="text-blue-300 underline-offset-2 transition-colors hover:text-blue-200 hover:underline"
-                  title={`Open this campaign on the channel page and scroll to it.\nCtrl/Cmd + click opens it in a new tab.`}
+                  title={tx("Open this campaign on the channel page and scroll to it.\nCtrl/Cmd + click opens it in a new tab.")}
                 >
                   {link.adCampaign.title}
                 </a>
@@ -276,13 +279,15 @@ export function InviteLinkPreviewCard({
               <span
                 className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-medium ${historyTone(resolvedHistory.summary)}`}
               >
-                Drop {formatPercent(resolvedHistory.summary.drawdownPercent)}
+                {tx("Drop {percent}", { percent: formatPercent(resolvedHistory.summary.drawdownPercent) })}
               </span>
             ) : null}
             {link.membership && link.membership.joined > 0 ? (
               <p className="text-[11px] text-slate-400">
-                {formatNumber(link.membership.left)} left ·{" "}
-                {formatPercent(link.membership.unsubscribePercent)} unsubscribed
+                {tx("{left} left · {percent} unsubscribed", {
+                  left: formatNumber(link.membership.left),
+                  percent: formatPercent(link.membership.unsubscribePercent),
+                })}
               </p>
             ) : null}
             <div className="flex items-center gap-4 text-right">
@@ -291,7 +296,7 @@ export function InviteLinkPreviewCard({
                   <p className="text-base font-semibold leading-none">
                     {joinedUnknown ? "—" : formatNumber(joinedCount)}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">joined{link.joinedObserved === false && !joinedUnknown ? ` (${say("channelWindows.inviteUnconfirmed")})` : ""}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">{tx("joined")}{link.joinedObserved === false && !joinedUnknown ? ` (${say("channelWindows.inviteUnconfirmed")})` : ""}</p>
                 </div>
               ) : null}
               {showRequested ? (
@@ -300,7 +305,7 @@ export function InviteLinkPreviewCard({
                     {requestedUnknown ? "—" : formatNumber(requestedCount)}
                   </p>
                   <p className="mt-0.5 whitespace-nowrap text-[11px] text-slate-400">
-                    pending requests{link.requestedObserved === false && !requestedUnknown ? ` (${say("channelWindows.inviteUnconfirmed")})` : ""}
+                    {tx("pending requests")}{link.requestedObserved === false && !requestedUnknown ? ` (${say("channelWindows.inviteUnconfirmed")})` : ""}
                   </p>
                 </div>
               ) : null}
@@ -313,7 +318,7 @@ export function InviteLinkPreviewCard({
               ) : null}
               {link.isRevoked ? (
                 <p className="whitespace-nowrap text-xs font-medium text-rose-300">
-                  Revoked
+                  {tx("Revoked")}
                 </p>
               ) : null}
             </div>
@@ -323,8 +328,7 @@ export function InviteLinkPreviewCard({
 
       {showHistoryPreview && !resolvedHistory?.summary ? (
         <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/30 px-3 py-2 text-xs text-slate-500">
-          No history yet. Run sync to start tracking joined peaks and
-          unsubscribed percent.
+          {tx("No history yet. Run sync to start tracking joined peaks and unsubscribed percent.")}
         </div>
       ) : null}
 

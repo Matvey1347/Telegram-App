@@ -13,6 +13,7 @@ import {
   YAxis,
 } from "recharts";
 import type { InviteLinkHistoryPoint, InviteLinkHistorySummary } from "@/lib/api";
+import { useUiText } from "@/i18n/ui-text";
 
 function formatNumber(value: unknown) {
   if (value == null) return "—";
@@ -78,11 +79,12 @@ export function InviteLinkHistoryPanel({
   points: InviteLinkHistoryPoint[];
   summary: InviteLinkHistorySummary | null;
 }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   if (!points.length || !summary) {
     return (
       <div className={`text-sm text-slate-400 ${flat ? "" : "rounded-lg border border-slate-800 bg-slate-900/20 p-4"}`}>
-        {i18n?.t("ads.history_empty") ?? "No invite-link history yet. Run at least one sync after this feature is enabled."}
+        {i18n?.t("ads.history_empty") ?? tx("No invite-link history yet. Run at least one sync after this feature is enabled.")}
       </div>
     );
   }
@@ -102,7 +104,7 @@ export function InviteLinkHistoryPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-300">
-            {title ?? i18n?.t("ads.link_history") ?? "Invite link history"}
+            {title ?? i18n?.t("ads.link_history") ?? tx("Invite link history")}
           </h3>
           {subtitle ? (
             <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
@@ -111,34 +113,34 @@ export function InviteLinkHistoryPanel({
         <span
           className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${drawdownClass(summary)}`}
         >
-          {i18n?.t("ads.drop_from_peak") ?? "Drop from peak"} {formatPercent(summary.drawdownPercent)}
+          {i18n?.t("ads.drop_from_peak") ?? tx("Drop from peak")} {formatPercent(summary.drawdownPercent)}
         </span>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-4">
         <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-          <p className="text-xs text-slate-500">{i18n?.t("ads.current_joined") ?? "Current joined"}</p>
+          <p className="text-xs text-slate-500">{i18n?.t("ads.current_joined") ?? tx("Current joined")}</p>
           <p className="mt-1 text-lg font-semibold text-white">
             {formatNumber(summary.currentJoinedCount)}
           </p>
         </div>
         {showAttributedPeak ? (
           <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-            <p className="text-xs text-slate-500">{i18n?.t("ads.peak_attributed") ?? "Peak attributed"}</p>
+            <p className="text-xs text-slate-500">{i18n?.t("ads.peak_attributed") ?? tx("Peak attributed")}</p>
             <p className="mt-1 text-lg font-semibold text-white">
               {formatNumber(summary.peakTotalAttributed)}
             </p>
           </div>
         ) : null}
         <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-          <p className="text-xs text-slate-500">{i18n?.t("ads.current_attributed") ?? "Current attributed"}</p>
+          <p className="text-xs text-slate-500">{i18n?.t("ads.current_attributed") ?? tx("Current attributed")}</p>
           <p className="mt-1 text-lg font-semibold text-white">
             {formatNumber(summary.currentTotalAttributed)}
           </p>
         </div>
         {showPending ? (
           <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-            <p className="text-xs text-slate-500">{i18n?.t("ads.current_pending") ?? "Current pending"}</p>
+            <p className="text-xs text-slate-500">{i18n?.t("ads.current_pending") ?? tx("Current pending")}</p>
             <p className="mt-1 text-lg font-semibold text-amber-200">
               {formatNumber(summary.currentRequestedCount)}
             </p>
@@ -146,7 +148,7 @@ export function InviteLinkHistoryPanel({
         ) : null}
         {showDrop ? (
           <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-            <p className="text-xs text-slate-500">{i18n?.t("ads.drop_from_peak") ?? "Drop from peak"}</p>
+            <p className="text-xs text-slate-500">{i18n?.t("ads.drop_from_peak") ?? tx("Drop from peak")}</p>
             <p className="mt-1 text-lg font-semibold text-white">
               {formatNumber(summary.drawdownFromPeak)}
             </p>

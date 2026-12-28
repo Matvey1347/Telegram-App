@@ -18,7 +18,7 @@ import { audienceUnitCosts } from "./audience-unit-costs";
 import { ChannelAudienceTrendButton } from "./channel-audience-trend";
 import { getChannelContentHorizonIndicator } from "./channel-booking-indicator";
 import { ChannelPaybackStatus } from "./channel-payback-status";
-import { useUiText } from "@/i18n/ui-text";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 function number(value: unknown, digits = 0) {
   const parsed = Number(value);
@@ -103,6 +103,7 @@ export function ChannelEconomicsSummary({
   compact?: boolean;
 }) {
   const tx = useUiText();
+  const locale = useUiLocale();
   const hasEconomics = hasMeaningfulChannelEconomics(channel);
   const financialSummary = channel.preview?.financialSummary;
   const economics = channel.preview?.displayAssetEconomics ?? financialSummary?.assetEconomics;
@@ -123,6 +124,8 @@ export function ChannelEconomicsSummary({
   });
   const booking = getChannelContentHorizonIndicator(
     channel.preview?.bookingSchedule,
+    undefined,
+    { tx, locale },
   );
   const draftTotal = channel.preview?.bookingSchedule?.draftTotal ?? 0;
   const aiPosting = channel.preview?.bookingSchedule?.aiPosting;
