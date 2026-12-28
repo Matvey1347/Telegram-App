@@ -41,7 +41,7 @@ export function SortControl<T extends string>({ field, direction, options, onSor
   const next = direction === "desc" ? "asc" : "desc";
   const Arrow = direction === "desc" ? ArrowDownWideNarrow : ArrowUpNarrowWide;
   return (
-    <>
+    <div className={styles.pair}>
       <SquareButton label={changeOrder(direction, next)} title={orders[direction]} onClick={() => onSort(field, next)}>
         <Arrow size={18} aria-hidden />
       </SquareButton>
@@ -49,6 +49,6 @@ export function SortControl<T extends string>({ field, direction, options, onSor
         trigger={sorting}>
         {options.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </Select>
-    </>
+    </div>
   );
 }

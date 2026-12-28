@@ -21,15 +21,17 @@ export function CampaignsToolbar({ sort, onSort, filtersOpen, onFilters }: {
   const { field, direction } = splitSort(sort);
   const label = options.find((option) => option.value === field)?.label ?? field;
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+    <div className="mb-4 flex flex-wrap items-center gap-2">
       {sort !== USUAL && (
-        <Button variant="secondary" className="mr-auto" onClick={() => onSort(USUAL)}>{sortedBy(label, direction)}<X size={16} /></Button>
+        <Button variant="secondary" onClick={() => onSort(USUAL)}>{sortedBy(label, direction)}<X size={16} /></Button>
       )}
-      <SortControl field={field} direction={direction} options={options}
-        onSort={(nextField, nextDirection = direction) => onSort(joinSort(nextField, nextDirection))} />
-      <SquareButton label={t("common.filters")} aria-expanded={filtersOpen} onClick={onFilters}>
-        <SlidersHorizontal size={18} aria-hidden />
-      </SquareButton>
+      <div className="ml-auto flex items-center gap-2">
+        <SortControl field={field} direction={direction} options={options}
+          onSort={(nextField, nextDirection = direction) => onSort(joinSort(nextField, nextDirection))} />
+        <SquareButton label={t("common.filters")} aria-expanded={filtersOpen} onClick={onFilters}>
+          <SlidersHorizontal size={18} aria-hidden />
+        </SquareButton>
+      </div>
     </div>
   );
 }
