@@ -9,7 +9,7 @@ import { telegramPublicationScheduleKeys as keys } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
 import { calendarDisplayTime } from "../publication-plan-calendar/publication-calendar-index";
 
-type Placement = { channelId: string; date: string; time: string; timezone: string; productId: string; topMinutes?: number };
+type Placement = { channelId: string; date: string; time: string; timezone: string; productId: string; topMinutes?: number; telegramPostId?: string | null };
 
 /** One check for the whole sale. Only tells: the ads may still be sold for those times. */
 export function PostsUnderTopsNotice({ placements, productsByChannelId, channels }: {
@@ -19,7 +19,9 @@ export function PostsUnderTopsNotice({ placements, productsByChannelId, channels
 }) {
   const { workspace } = useAuth();
   const ru = useI18n().locale === "ru";
-  const sold = placements.flatMap(({ channelId, date, time, timezone, productId, topMinutes }) => {
+  const sold = placements.flatMap(({ channelId, date, time, timezone, productId, topMinutes, telegramPostId }) => {
+    // A post that is already out is the ad itself, not another one at its time.
+    if (telegramPostId) return [];
     // The hours on top chosen for this ad win over those of its format.
     const products = productsByChannelId[channelId];
     // Without hours on top only a post at the very same time matters; formats still on their way are waited for.

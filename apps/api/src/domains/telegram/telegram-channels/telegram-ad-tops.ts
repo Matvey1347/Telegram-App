@@ -141,7 +141,9 @@ export async function readPostsUnderTops(
         )
         .sort((a, b) => timeOf(a) - timeOf(b))[0];
     if (!first) return [];
-    const postTitle = seesAll || ordinary.has(first.id) ? first.title : null;
+    // A post that is out may be sold through its Telegram message alone.
+    const open = seesAll || (ordinary.has(first.id) && !first.publishedAt);
+    const postTitle = open ? first.title : null;
     const postAt = new Date(timeOf(first)).toISOString();
     return [{ channelId, at, postAt, postTitle }];
   });

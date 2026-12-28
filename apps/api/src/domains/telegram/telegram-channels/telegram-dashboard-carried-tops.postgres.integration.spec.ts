@@ -318,11 +318,16 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
         deliveryNextAttemptAt: at(22),
       });
       await holder('Given up', 24, { status: 'FAILED' });
+      // Sold after it came out: the deal knows only its Telegram message.
+      await holder('Sold later', 26, {
+        status: 'PUBLISHED',
+        publishedAt: at(26),
+      });
       const holders = (seesAll: boolean) =>
         readPostsUnderTops(
           db as unknown as PrismaService,
           workspaceId,
-          [19.5, 20, 22, 24].map((hours) => ({
+          [19.5, 20, 22, 24, 26].map((hours) => ({
             channelId: busy,
             at: at(hours).toISOString(),
             minutes: 60,
@@ -338,9 +343,14 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
       expect(await holders(true)).toEqual([
         row(20, 'Ad post'),
         row(22, 'Retried'),
+        row(26, 'Sold later'),
       ]);
       // Without the rights to sales and promotions only the time is told.
-      expect(await holders(false)).toEqual([row(20, null), row(22, 'Retried')]);
+      expect(await holders(false)).toEqual([
+        row(20, null),
+        row(22, 'Retried'),
+        row(26, null),
+      ]);
       // A promise longer than a month counts too.
       expect(await under([-1000, 100_000])).toHaveLength(1);
       expect(

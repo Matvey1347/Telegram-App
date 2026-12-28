@@ -54,3 +54,10 @@ it("stays silent when the read fails", async () => {
   await waitFor(() => expect(postsUnderTops).toHaveBeenCalled());
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("does not ask about a placement sold with a post that is already out", async () => {
+  postsUnderTops.mockClear();
+  show({ telegramPostId: "out" });
+  await Promise.resolve();
+  expect(postsUnderTops).not.toHaveBeenCalled();
+});
