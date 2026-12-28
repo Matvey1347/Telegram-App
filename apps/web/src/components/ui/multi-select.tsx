@@ -258,6 +258,7 @@ export function MultiSelect({
                       <button
                         key={option.value}
                         type="button"
+                        aria-pressed={checked}
                         onClick={() => toggleValue(option.value)}
                         className="flex w-full min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm text-neutral-200 hover:bg-neutral-800"
                       >

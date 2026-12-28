@@ -347,8 +347,8 @@ Railway, а в репозитории уже есть таблицы AI-опер
 
 T3 scheduled task «Дайджест Nexeloq · Groshly» (каждые 4 часа, Claude) читает
 `~/.config/nexeloq-agents/digest-spec.md`: собирает деплои, запускает
-`progress.mjs digest`, отправляет письмо и убирает в Settled завершённые и
-упавшие треды старше 3 часов (кроме закреплённых), затем свой тред. Исполнители
+`progress.mjs digest`, отправляет письмо и убирает в Settled свой тред. Остальные
+треды разбирает расписание #224 (правило: `MULTI_AGENT.md`). Исполнители
 settle свой тред сами после отчёта (delegate.mjs), в T3 стоит
 `sidebarAutoSettleAfterDays = 2` как страховка.
 
