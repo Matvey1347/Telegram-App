@@ -22,6 +22,8 @@ import {
   ToggleRow,
 } from "@/components/ui/primitives";
 import dynamic from "next/dynamic";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
+import { StepField } from "@/components/ui/v2/step-parts";
 
 const IconPicker = dynamic(
   () =>
@@ -80,6 +82,7 @@ export function NetworkFormModal({
   onSubmit,
   onDefaultChange,
   pendingDefault,
+  v2 = false,
 }: {
   open: boolean;
   network: TelegramChannelNetwork | null;
@@ -88,6 +91,7 @@ export function NetworkFormModal({
   onClose: () => void;
   onDefaultChange?: (field: "isDefaultForVp" | "isDefaultForLeads", value: boolean) => void;
   pendingDefault?: "isDefaultForVp" | "isDefaultForLeads";
+  v2?: boolean;
   onSubmit: (payload: {
     name?: string;
     description?: string | null;
@@ -100,14 +104,18 @@ export function NetworkFormModal({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [iconId, setIconId] = useState<string | null>(null);
+  const [iconPending, setIconPending] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!open) return;
+    // Opening the modal hydrates its editable draft.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setName(network?.name || "");
     setDescription(network?.description || "");
     setIconId(network?.iconId || null);
+    setIconPending(false);
     setSelectedIds(
       network?.isSystem
         ? network.excludedTelegramChannelIds || []
@@ -117,6 +125,7 @@ export function NetworkFormModal({
   }, [network?.id, open]);
 
   const submit = () => {
+    if (iconPending || isSubmitting) return;
     if (network?.isSystem) {
       onSubmit({
         excludedTelegramChannelIds: selectedIds,
@@ -139,6 +148,22 @@ export function NetworkFormModal({
       telegramChannelIds: selectedIds,
     });
   };
+
+  const channelsLabel = network?.isSystem ? tx("Channels excluded from All") : tx("Channels");
+  const channelsSelect = <MultiSelect
+    ariaLabel={channelsLabel}
+    compactSelectedAfter={1}
+    value={selectedIds}
+    onChange={setSelectedIds}
+    options={[
+      ...channels.map((channel) => ({ value: channel.id, label: channel.title, iconUrl: channel.photoUrl || undefined, iconFallback: channel.title.slice(0, 1).toUpperCase() })),
+      ...(network?.isSystem ? [] : network?.channels ?? [])
+        .filter((channel) => !channels.some(({ id }) => id === channel.id))
+        .map((channel) => ({ value: channel.id, label: channel.title, iconUrl: channel.photoUrl || undefined, iconFallback: channel.title.slice(0, 1).toUpperCase() })),
+    ]}
+    placeholder={network?.isSystem ? tx("No channels excluded") : tx("Select channels")}
+    searchPlaceholder={tx("Search channels...")}
+  />;
 
   return (
     <Modal
@@ -164,6 +189,11 @@ export function NetworkFormModal({
         ) : null) : null}
         {!network?.isSystem ? (
           <>
+            {v2 ? <IconNameField
+              label={tx("Name")}
+              picker={{ iconId, icon: iconId === network?.iconId ? network?.iconPresentation : null, onChange: setIconId, onPendingChange: setIconPending, disabled: iconPending, allowImages: false, ariaLabel: tx("Choose network emoji") }}
+              input={{ value: name, required: true, onChange: (event) => setName(event.target.value) }}
+            /> : <>
             <FormField label={tx("Emoji")}>
               <IconPicker
                 iconId={iconId}
@@ -179,6 +209,7 @@ export function NetworkFormModal({
                 onChange={(event) => setName(event.target.value)}
               />
             </FormField>
+            </>}
             <FormField label={tx("Description")}>
               <Textarea
                 value={description}
@@ -192,33 +223,17 @@ export function NetworkFormModal({
           </p>
         )}
         <div>
-          <p className="mb-2 text-sm font-medium text-slate-200">
-            {network?.isSystem ? tx("Channels excluded from All") : tx("Channels")}
-          </p>
-          <MultiSelect
-            ariaLabel={network?.isSystem ? tx("Channels excluded from All") : tx("Channels")}
-            compactSelectedAfter={1}
-            value={selectedIds}
-            onChange={setSelectedIds}
-            options={[
-              ...channels.map((channel) => ({
-                value: channel.id, label: channel.title, iconUrl: channel.photoUrl || undefined,
-                iconFallback: channel.title.slice(0, 1).toUpperCase(),
-              })),
-              ...(network?.isSystem ? [] : network?.channels ?? [])
-                .filter((channel) => !channels.some(({ id }) => id === channel.id))
-                .map((channel) => ({ value: channel.id, label: channel.title, iconUrl: channel.photoUrl || undefined, iconFallback: channel.title.slice(0, 1).toUpperCase() })),
-            ]}
-            placeholder={network?.isSystem ? tx("No channels excluded") : tx("Select channels")}
-            searchPlaceholder={tx("Search channels...")}
-          />
+          {v2 ? <StepField label={channelsLabel} plain>{channelsSelect}</StepField> : <>
+            <p className="mb-2 text-sm font-medium text-slate-200">{channelsLabel}</p>
+            {channelsSelect}
+          </>}
           {error ? <p className="mt-2 text-sm text-rose-300">{error}</p> : null}
         </div>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
             {tx("Cancel")}
           </Button>
-          <Button type="button" loading={isSubmitting && !pendingDefault} disabled={isSubmitting} onClick={submit}>
+          <Button type="button" loading={isSubmitting && !pendingDefault} disabled={isSubmitting || iconPending} onClick={submit}>
             {tx("Save")}
           </Button>
         </div>
