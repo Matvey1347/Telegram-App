@@ -11,13 +11,15 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
-import { BUDGET, STOP_MESSAGE, staleThreads } from "./thread-budget.mjs";
+import { BUDGET, STOP_MESSAGE, runStart, staleThreads } from "./thread-budget.mjs";
 import { coordinatorContext, withoutCaller } from "./coordinator-context.mjs";
 import { requestHandoffs } from "./coordinator-handoff.mjs";
 import { overBudget } from "./token-budget.mjs";
 import { collect, readConfig } from "./usage-collect.mjs";
 import { weeklyPace } from "./limits-policy.mjs";
+import { keepQuotaGuard } from "./quota-guard.mjs";
 import { join } from "node:path";
+import { cleanupNote, finishedThreads } from "./thread-cleanup.mjs";
 import { TITLE_ID, prTaskId, withNamedTask } from "./issue-queue.mjs";
 import { writeQueueSnapshot } from "./progress-queue.mjs";
 
@@ -54,7 +56,7 @@ const PREFACE = {
   finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново и не открывай второй PR: найди, что сделано, доведи открытый PR до зелёного CI и мержа. Если открытых PR по задаче несколько, оставь один с наибольшим прогрессом, остальные закрой со ссылкой на него. Если открытых PR нет, но критерии приёмки не закрыты (в tasks/ и ROADMAP остались срезы), НЕ завершайся с отчётом «остались срезы»: возьми следующий непокрытый срез (ветка от свежего main, TDD, один PR до ~300 строк), доведи до зелёного CI и слияния; повторяй срез за срезом, пока критерии не выполнены, и тогда ставь status: accepting (дымовую проверку после деплоя делает проверяющий и закрывает как done; прод-приёмка по сценарию только для классов из ENGINEERING_RULES.md#acceptance-local-first). Заканчивать без PR можно только если нужен ответ владельца, и тогда назови вопрос одной строкой.",
   verify: "Ты только проверяющий: код не правь. Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).",
 };
-const COMMON = `Ты исполнитель. Тяжёлые проверки (tsc, jest, vitest, сборки) запускай только через \`~/.config/nexeloq-agents/heavy.sh <команда>\`, тесты — не больше 2 воркеров (\`--maxWorkers=2\`): Mac общий. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (прямо перед мержем запусти \`node tools/agents/merge-window.mjs\`: вливай только при коде 0; при 1 жди названного времени и проверь снова; при 2 проверка не удалась: не вливай, повтори, а если не проходит, напиши причину в отчёте; правило и исключение: ENGINEERING_RULES.md, Development workflow), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status только в своём файле tasks/ (docs/ROADMAP.md не трогай). Проверки на проде Nexeloq делай ТОЛЬКО в workspace Test под пользователем Test Agent из .env.users (читай значения внутри процесса, не печатай, не передавай в argv); в рабочий workspace Business никаких тестовых записей. В Test подключены каналы «Test Hi Bot» и «Test 2», MTProto @tgManage770 и группа уведомлений «Test Nexeloq Group». Groshly: только тестовый админ из .env.users, никогда личный Groshly владельца. Все созданные данные помечай маркером ZZ-<задача>-<дата>, записывай ID, сразу после проверки удаляй через приложение и убеждайся, что их нет. Если создал что-то в Business, сразу удали и сообщи ID. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа. Статус после мержа: всегда accepting, никогда сразу done: done ставит проверяющий после дымовой проверки прода (обычные задачи) или после полной прод-приёмки (классы из ENGINEERING_RULES.md#acceptance-local-first: публикация и планирование, Telegram-интеграции, миграции с данными, деньги, деплой и инфраструктура, а также задачи, чей сценарий локально не воспроизводится).`;
+const COMMON = `Ты исполнитель. Тяжёлые проверки (tsc, jest, vitest, сборки) запускай только через \`~/.config/nexeloq-agents/heavy.sh <команда>\`, тесты — не больше 2 воркеров (\`--maxWorkers=2\`): Mac общий. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером (при недоступности Codex Claude проверяет свои изменения) ты сам вливаешь PR (прямо перед мержем запусти \`node tools/agents/merge-window.mjs\`: вливай только при коде 0; при 1 жди названного времени и проверь снова; при 2 проверка не удалась: не вливай, повтори, а если не проходит, напиши причину в отчёте; правило и исключение: ENGINEERING_RULES.md, Development workflow), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status только в своём файле tasks/ (docs/ROADMAP.md не трогай). Проверки на проде Nexeloq делай ТОЛЬКО в workspace Test под пользователем Test Agent из .env.users (читай значения внутри процесса, не печатай, не передавай в argv; вошедший браузер: \`node tools/agents/nexeloq-test-login.mjs\`, docs/agents/NEXELOQ_TEST_LOGIN.md); в рабочий workspace Business никаких тестовых записей. В Test подключены каналы «Test Hi Bot» и «Test 2», MTProto @tgManage770 и группа уведомлений «Test Nexeloq Group». Groshly: только тестовый админ из .env.users, никогда личный Groshly владельца. Все созданные данные помечай маркером ZZ-<задача>-<дата>, записывай ID, сразу после проверки удаляй через приложение и убеждайся, что их нет. Если создал что-то в Business, сразу удали и сообщи ID. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа. Статус после мержа: всегда accepting, никогда сразу done: done ставит проверяющий после дымовой проверки прода (обычные задачи) или после полной прод-приёмки (классы из ENGINEERING_RULES.md#acceptance-local-first: публикация и планирование, Telegram-интеграции, миграции с данными, деньги, деплой и инфраструктура, а также задачи, чей сценарий локально не воспроизводится).`;
 
 // Wait after the n-th attempt: cooldown, then doubled per further attempt.
 export const backoffMs = (n, limits = LIMITS) => (n <= 0 ? 0 : limits.cooldownMs * 2 ** (n - 1));
@@ -121,7 +123,7 @@ const RETRY_PREFACE = "ПОВТОРНЫЙ ЗАПУСК: прошлая попы�
 const issueNote = (lane, task) => `
 
 ИСТОЧНИК: Issue ${task.issueRef} (docs/agents/ISSUES_WORKFLOW.md). Это отменяет всё, что выше сказано про status в tasks/: файл задачи не создавай и не меняй.${task.area ? ` Сначала прочитай правила области: docs/agents/areas/${task.area}.md.` : ""} Ветка r${task.id}-…, PR «R${task.id} · …», в описании PR пиши «Refs ${task.issueRef}», не «Closes». ${lane === "verify"
-    ? `Проверка прошла: \`node tools/agents/issues.mjs close ${task.issue}\`. Не прошла: опиши причину комментарием в Issue и выполни \`node tools/agents/issues.mjs status ${task.issue} in-progress\`.`
+    ? `Проверка прошла: \`node tools/agents/issues.mjs close ${task.issue}\`. Не прошла (найден баг): опиши его \`node tools/agents/issues.mjs comment ${task.issue} "…"\` и выполни \`node tools/agents/issues.mjs status ${task.issue} in-progress\`. Не смог проверить (вход, инструменты, нет данных) — это не баг: статус не меняй, напиши причину той же командой comment.`
     : `Когда все PR влиты: \`node tools/agents/issues.mjs status ${task.issue} merged\`; localhost и прод дальше отметит скрипт. Нужен ответ владельца: задай один вопрос комментарием в Issue и поставь status needs-owner.`}
 `;
 export function brief(lane, task, sha, attempts = 0) {
@@ -258,7 +260,9 @@ async function openPullRequests(get) {
 // threads past maxAge cost GitHub calls; a stop is a message the agent gets as
 // its next turn, and it counts as an attempt for the task's backoff.
 async function enforceBudget(get, raw, state, dryRun) {
-  const old = raw.filter((t) => !t.settledAt && /^(?:R|V)\d+\b/.test(t.title) && Date.now() - Date.parse(t.createdAt) > BUDGET.maxAgeMs && !state[`stop:${t.threadId}`]);
+  const executors = raw.filter((t) => !t.settledAt && LIVE.includes(t.status) && /^(?:R|V)\d+\b/.test(t.title));
+  const startedAt = new Map(executors.map((t) => [t.threadId, runStart(t, state)]));
+  const old = executors.filter((t) => Date.now() - startedAt.get(t.threadId) > BUDGET.maxAgeMs && !state[`stop:${t.threadId}`]);
   const repo = (await get("")).full_name.toLowerCase();
   const own = (t) => (t.pullRequests ?? []).filter((p) => String(p.repository ?? "").toLowerCase() === repo).map((p) => p.number);
   const prs = new Map();
@@ -275,7 +279,7 @@ async function enforceBudget(get, raw, state, dryRun) {
       prs.set(n, { updatedAt: pr.updated_at, mergedAt: pr.merged_at, ciPending });
     } catch (e) { prs.set(n, { ciPending: true }); console.error(`budget: PR ${n} unreadable, thread kept (${String(e.message).slice(0, 60)})`); }
   }
-  const stale = staleThreads({ threads: old.map((t) => ({ id: t.threadId, title: t.title, status: t.status, createdAt: t.createdAt, prs: own(t) })), prs });
+  const stale = staleThreads({ threads: old.map((t) => ({ id: t.threadId, title: t.title, status: t.status, createdAt: t.createdAt, startedAt: startedAt.get(t.threadId), prs: own(t) })), prs });
   for (const t of stale) {
     if (dryRun) continue;
     try { sh("t3", ["thread", "send", t.id, STOP_MESSAGE(t.idleMin)]); state[`stop:${t.id}`] = Date.now(); } catch (e) { console.error(`stop ${t.id} failed: ${String(e.message).slice(0, 120)}`); }
@@ -351,7 +355,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
   // A stopped thread stays live until it settles, so its task is not relaunched meanwhile.
   let stopped = [];
   try { stopped = await enforceBudget(github(), raw, state, dryRun); } catch (e) { console.error(`budget: ${String(e.message).slice(0, 120)}`); }
-  if (stopped.length && !dryRun) saveState(STATE, state);
+  if (!dryRun) saveState(STATE, state);
   // A coordinator thread over the context limit is told to move to a new thread (#9874).
   const handoffs = requestHandoffs({ threads: raw, state, dryRun, save: (s) => saveState(STATE, s),
     overLimit: () => coordinatorContext({ projectsDir: join(homedir(), ".claude", "projects") }).over,
@@ -382,7 +386,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
   const start = ({ lane, task, index, attempts }) => {
     mkdirSync(briefs, { recursive: true });
     const file = join(briefs, `${lane}-${task.id}.md`);
-    writeFileSync(file, brief(lane, task, sha, attempts));
+    writeFileSync(file, brief(lane, task, sha, attempts) + cleanupNote(finishedThreads(raw, task.id)));
     const critical = isCritical(task);
     const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical, attempts),
       ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...criticalArgs(task), ...preferFor(index, critical, attempts, Date.now(), pace),
@@ -404,6 +408,8 @@ async function tickUnlocked({ dryRun = false } = {}) {
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   const dryRun = process.argv.includes("--dry-run");
   if (process.argv.includes("--watch")) {
+    // Its own process: a long launch pass must never delay an interrupt (#215).
+    if (!dryRun) keepQuotaGuard();
     for (;;) { try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
   } else await tick({ dryRun });
 }

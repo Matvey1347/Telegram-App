@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/primitives";
 import { useMessageTemplateText } from "./use-message-template-text";
 import type { MessageTemplatesWindow } from "./use-message-templates-window";
+import { useUiText } from "@/i18n/ui-text";
 
 /** The window around the template list and the editor, with its delete dialog. */
 export function MessageTemplatesFrame({
@@ -24,6 +25,7 @@ export function MessageTemplatesFrame({
   size?: "sm" | "xl";
   children: ReactNode;
 }) {
+  const tx = useUiText();
   const { say } = useMessageTemplateText();
   return (
     <>
@@ -53,7 +55,7 @@ export function MessageTemplatesFrame({
         open={Boolean(state.deleteTarget)}
         onClose={state.cancelDelete}
         entityName={state.deleteTarget?.name ?? ""}
-        description="The template will be permanently removed from this workspace."
+        description={tx("The template will be permanently removed from this workspace.")}
         onConfirm={state.confirmDelete}
       />
     </>

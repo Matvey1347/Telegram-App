@@ -36,6 +36,7 @@ import {
   TelegramSupportInbox,
   useTelegramSupport,
 } from "./telegram-support-inbox";
+import { useUiText } from "@/i18n/ui-text";
 
 const TelegramBotActionModalsLazy = dynamic(
   () =>
@@ -58,10 +59,11 @@ function errorMessage(error: unknown, fallback: string, ru: boolean) {
 }
 
 export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" }) {
+  const tx = useUiText();
   const router = useRouter();
   const v2 = useIsV2();
   const locale = useOptionalI18n()?.locale;
-  const ru = v2 && locale === "ru";
+  const ru = locale === "ru";
   const qc = useQueryClient();
   const support = useTelegramSupport();
   const [product, setProduct] = useState<SupportProduct>();
@@ -336,30 +338,30 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
   return (
     <AppShell>
       <PageHeader
-        title="Telegram Bots"
-        subtitle="Connected Bot API tokens, runtime apps, webhooks, and delivery status."
+        title={tx("Telegram Bots")}
+        subtitle={tx("Connected Bot API tokens, runtime apps, webhooks, and delivery status.")}
         action={
           <div className="flex gap-2">
             <Link href="/telegram-bots/global-config">
-              <Button variant="secondary">Global config</Button>
+              <Button variant="secondary">{tx("Global config")}</Button>
             </Link>
             <Button onClick={() => setCreateOpen(true)}>
               <span className="inline-flex items-center gap-2">
                 <Plus size={16} />
-                Connect bot
+                {tx("Connect bot")}
               </span>
             </Button>
           </div>
         }
       />
-      <div className="mb-4 flex gap-2" aria-label="Telegram Bots sections">
+      <div className="mb-4 flex gap-2" aria-label={tx("Telegram Bots sections")}>
         <Button
           variant={tab === "bots" ? undefined : "secondary"}
           aria-pressed={tab === "bots"}
           onClick={() => { if (tab !== "bots") router.push("/telegram-bots", { scroll: false }); }}
         >
           <Bot aria-hidden="true" />
-          Bots
+          {tx("Bots")}
         </Button>
         <Button
           variant={tab === "support" ? undefined : "secondary"}
@@ -367,7 +369,7 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
           onClick={() => { if (tab !== "support") router.push("/telegram-bots?tab=support", { scroll: false }); }}
         >
           <Headphones aria-hidden="true" />
-          Support{" "}
+          {tx("Support")}{" "}
           {needsReply > 0 && (
             <span className="ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-700 px-1 text-xs font-semibold text-white">
               {needsReply}
@@ -395,8 +397,8 @@ export function TelegramBotsPage({ tab = "bots" }: { tab?: "bots" | "support" })
             isLoading={botsQuery.isLoading}
             isError={botsQuery.isError}
             isEmpty={!connectedBots.length}
-            loadingText="Loading bots"
-            errorText="Failed to load Telegram bots."
+            loadingText={tx("Loading bots")}
+            errorText={tx("Failed to load Telegram bots.")}
             emptyText=""
           >
             <div className="grid gap-4 xl:grid-cols-2">

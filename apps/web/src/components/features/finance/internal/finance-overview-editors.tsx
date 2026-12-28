@@ -9,6 +9,7 @@ import type {
   Transfer,
   WorkspaceMemberSelectOption,
 } from "@/lib/api";
+import { useUiText } from "@/i18n/ui-text";
 
 const RecordMoney = dynamic(() => import("./v2/record-money").then(m => m.RecordMoney));
 
@@ -77,6 +78,7 @@ export function FinanceOverviewEditors({
   timezone?: string;
   saving?: boolean;
 }) {
+  const tx = useUiText();
   if (!editor) return null;
   if (editor.kind === "money" || (v2 && (editor.kind === "transfer" || (editor.kind === "transaction" && !editor.item?.adSalePayment)))) {
     const target = editor.kind === "money" ? undefined : editor;
@@ -89,7 +91,6 @@ export function FinanceOverviewEditors({
       {editor.kind === "account" ? (
         <AccountModal
           open
-          v2={v2}
           initial={editor.item}
           currencies={currencies}
           saving={saving}
@@ -115,7 +116,7 @@ export function FinanceOverviewEditors({
       ) : editor.kind === "transaction" ? (
         <InternalTransactionModal
           open
-          title={editor.item ? "Edit transaction" : "Create transaction"}
+          title={editor.item ? tx("Edit transaction") : tx("Create transaction")}
           initial={editor.item}
           initialType={editor.type}
           accounts={accounts}
@@ -131,7 +132,6 @@ export function FinanceOverviewEditors({
       {editor.kind === "category" ? (
         <CategoryModal
           open
-          v2={v2}
           initial={editor.item}
           initialType={categoryType}
           saving={saving}

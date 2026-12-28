@@ -143,7 +143,7 @@ export function DateInput({ triggerLabel, ...props }: React.InputHTMLAttributes<
       <button
         type="button"
         aria-label={
-          triggerLabel ?? (props["aria-label"] ? `Select ${props["aria-label"]}` : undefined)
+          triggerLabel ?? (props["aria-label"] ? `${ui.select} ${props["aria-label"]}` : undefined)
         }
         aria-describedby={props["aria-describedby"]}
         onClick={() => setOpen((v) => !v)}

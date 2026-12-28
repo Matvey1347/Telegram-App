@@ -53,15 +53,11 @@ module.exports = {
       assert.ok(await question.isVisible(), at('choosing a client stays on the question'));
 
       const [who, a, b, c] = await places(field, sold, origin, seller);
-      assert.ok(a.y >= who.y + who.height, at('the three fields are under the client'));
-      assert.ok(near(a.y, b.y) && right(a) <= b.x, at('«What was sold» and «Origin» are side by side'));
-      if (size === DESKTOP) {
-        assert.ok(near(b.y, c.y) && right(b) <= c.x, at('«Sold by» is on the same line'));
-        assert.ok(near(a.width, b.width) && near(b.width, c.width), at('the three fields are equally wide'));
-      } else {
-        assert.ok(c.y >= a.y + a.height, at('«Sold by» is on the second line'));
-        assert.ok(near(c.x, a.x) && near(right(c), right(b)), at('«Sold by» takes the whole line'));
-      }
+      // Two columns at every width: the client and what was sold, then the origin and the seller.
+      assert.ok(a.y < who.y + who.height && who.y < a.y + a.height && right(who) <= a.x, at('the client and «What was sold» are side by side'));
+      assert.ok(b.y >= who.y + who.height, at('«Origin» is under the client'));
+      assert.ok(near(b.y, c.y) && right(b) <= c.x, at('«Origin» and «Sold by» are side by side'));
+      assert.ok(near(a.x, c.x) && near(a.width, c.width) && near(b.width, c.width), at('the two columns are equally wide'));
 
       // A username of a client in the base, typed without "@".
       await field.fill('known_buyer');

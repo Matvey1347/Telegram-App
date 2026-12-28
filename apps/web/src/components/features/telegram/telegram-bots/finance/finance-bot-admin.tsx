@@ -18,6 +18,7 @@ import {
   type FinanceBotSection,
 } from "./finance-bot-admin-routes";
 import { FinanceOverviewSection } from "./finance-overview-section";
+import { useUiText } from "@/i18n/ui-text";
 
 const FinanceIntegrationsSection = dynamic(
   () =>
@@ -68,6 +69,7 @@ export function FinanceBotAdmin({
   environment?: "LOCAL" | "PRODUCTION";
   section?: FinanceBotSection;
 }) {
+  const tx = useUiText();
   const v2 = useIsV2();
   return (
     <AppShell>
@@ -79,15 +81,15 @@ export function FinanceBotAdmin({
             href="/telegram-bots"
             className="mb-3 inline-flex items-center gap-2 text-sm text-neutral-300 hover:text-white"
           >
-            <ChevronLeft size={16} aria-hidden /> Back to bots
+            <ChevronLeft size={16} aria-hidden /> {tx("Back to bots")}
           </Link>
           <PageHeader
-            title="Finance Bot"
-            subtitle="Subscriptions, users, integrations, and advertising for this bot."
+            title={tx("Finance Bot")}
+            subtitle={tx("Subscriptions, users, integrations, and advertising for this bot.")}
           />
           <nav
             className="mb-5 inline-flex max-w-full overflow-x-auto rounded-lg border border-neutral-700 bg-neutral-900 p-1"
-            aria-label="Finance administration sections"
+            aria-label={tx("Finance administration sections")}
           >
             {sections.map(({ id, label, icon: Icon }) => (
               <Link
@@ -97,7 +99,7 @@ export function FinanceBotAdmin({
                 className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium ${section === id ? "bg-blue-600 text-white hover:bg-blue-500" : "text-neutral-300 hover:bg-neutral-800"}`}
               >
                 <Icon size={16} aria-hidden />
-                {label}
+                {tx(label)}
               </Link>
             ))}
           </nav>

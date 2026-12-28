@@ -98,7 +98,7 @@ rail slides the full menu out. The bar above the page has currency, language and
 `LanguageSwitcher` with `ThemeChoice` inside), refresh, calendar, search, notifications and the
 account.
 
-**Order of the menu** (`sections-v2.ts`): Analytics is its own item right after Overview. AI is
+**Order of the menu** (`sections-v2.ts`): Analytics was removed from v2 in #20143. AI is
 one item under Operations with no sub-pages: `/ai` has the tabs Spending, Limits, Agents and Settings.
 Scheduled tasks and Trash open from the workspace settings. The classic menu does not change.
 `/ai/limits` is a page only in v2; in classic it leads to `/ai/usage`, which shows the limit itself.
@@ -162,8 +162,7 @@ Telegram previews keep Telegram's dark colours in both themes: they imitate the 
 
 | v2 screen | Code today | What differs |
 |---|---|---|
-| Today | `operations/dashboard` | hero, day board over the full width; metrics, rings, ratings, tests move to Analytics |
-| Analytics (`/analytics`, sub-page of the first menu item; classic shows its dashboard there) | `operations/dashboard` | money, bot requests, channel ranking and running tests as cards; period and the detailed classic blocks under "⋯" |
+| Today | `operations/dashboard` | hero and day board over the full width; the classic dashboard remains available in the classic design |
 | Ads: Sales | `growth/ad-sales` | deals grouped by day with amount and payment status; deal card with rare actions under "More" |
 | New sale | `ad-sale-modal*` | steps: client, channels, when, format, amount, paid, post, review |
 | Ads: Slots | `telegram/publication-plan-calendar` | week, month, 3 months; one calendar instead of two |

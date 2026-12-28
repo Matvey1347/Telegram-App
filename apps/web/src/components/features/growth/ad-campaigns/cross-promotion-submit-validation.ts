@@ -1,3 +1,4 @@
+import type { UiText } from "@/i18n/ui-text";
 import type {
   CrossPromotionPlanKind,
   TelegramAdProduct,
@@ -87,8 +88,8 @@ export function crossPromotionFieldSection(field: string): "My side" | "Partner 
 }
 
 /** "My side → Post text", so the error says where the hidden field lives. */
-export function formatInvalidCrossPromotionFields(fields: readonly string[]): string {
-  return fields.map((field) => `${crossPromotionFieldSection(field)} → ${field}`).join(", ");
+export function formatInvalidCrossPromotionFields(fields: readonly string[], tx: UiText = (text) => text): string {
+  return fields.map((field) => `${tx(crossPromotionFieldSection(field))} → ${tx(field)}`).join(", ");
 }
 
 export function canSubmitCrossPromotion(args: SubmitArgs): boolean {

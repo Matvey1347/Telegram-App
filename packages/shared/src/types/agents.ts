@@ -72,6 +72,8 @@ export type AutopilotView = {
 export type AgentsOverview = {
   canManage: boolean;
   stopped: boolean;
+  /** Whether a manager can stop any agent, including one whose details are private. */
+  anyActive?: boolean;
   agents: AgentView[];
   autopilots: AutopilotView[];
 };

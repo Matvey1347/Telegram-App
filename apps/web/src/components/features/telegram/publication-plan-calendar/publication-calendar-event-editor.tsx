@@ -169,7 +169,7 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
   const updatePublicationsJob = useCrossPromotionUpdatePublicationsJob();
   const updateDetailsMutation = useMutation({
     mutationFn: (details: UpdateCrossPromotionPlanDetails) => {
-      if (!plan) throw new Error("Direct exchange is no longer available.");
+      if (!plan) throw new Error(ru ? "Прямой обмен больше недоступен." : "Direct exchange is no longer available.");
       return crossPromotionPlansApi.updateDetails(plan.id, details);
     },
     onSuccess: refreshPlan,
@@ -180,7 +180,7 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
     CreateCrossPromotionPlanPayload
   >({
     mutationFn: (payload: CreateCrossPromotionPlanPayload) => {
-      if (!plan) throw new Error("Direct exchange is no longer available.");
+      if (!plan) throw new Error(ru ? "Прямой обмен больше недоступен." : "Direct exchange is no longer available.");
       return new Date(plan.scheduledAt).getTime() <= Date.now()
         ? crossPromotionPlansApi.updateCompleted(plan.id, payload)
         : rescheduleJob(plan.id, payload);
@@ -197,7 +197,7 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
   });
   const publishPlanMutation = useMutation({
     mutationFn: (payload: CreateCrossPromotionPlanPayload) => {
-      if (!plan) throw new Error("Direct exchange is no longer available.");
+      if (!plan) throw new Error(ru ? "Прямой обмен больше недоступен." : "Direct exchange is no longer available.");
       return publishNowJob(plan.id, payload);
     },
     onSuccess: async () => {
@@ -213,7 +213,7 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
       publicationId: string;
       payload: CreateCrossPromotionPlanPayload;
     }) => {
-      if (!plan) throw new Error("Direct exchange is no longer available.");
+      if (!plan) throw new Error(ru ? "Прямой обмен больше недоступен." : "Direct exchange is no longer available.");
       return updatePublicationsJob(plan.id, [publicationId], payload);
     },
     onSuccess: async () => {
@@ -229,7 +229,7 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
       publicationId: string;
       payload: CreateCrossPromotionPlanPayload;
     }) => {
-      if (!plan) throw new Error("Direct exchange is no longer available.");
+      if (!plan) throw new Error(ru ? "Прямой обмен больше недоступен." : "Direct exchange is no longer available.");
       return crossPromotionPlansApi.replacePublicationAndPublishNow(
         plan.id,
         publicationId,
@@ -300,7 +300,7 @@ function SelectedCalendarEventEditor({ event, onClose, displayCurrency }: Calend
         onClose={onClose}
         onUpdateDetails={(details)=>updateDetailsMutation.mutateAsync(details)}
         onApplyPublicationEdits={async (ids,payload)=>{
-          if (!plan) throw new Error("Direct exchange is no longer available.");
+          if (!plan) throw new Error(ru ? "Прямой обмен больше недоступен." : "Direct exchange is no longer available.");
           try {
             await crossPromotionPlansApi.updateDetails(plan.id,publicationEditDetails(plan,payload));
             if (ids.length) await updatePublicationsJob(plan.id,ids,payload);

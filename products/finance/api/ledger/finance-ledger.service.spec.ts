@@ -7,6 +7,11 @@ import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '@api/common/currency-conversion.service';
 import { FinanceLedgerService } from '@consumer-finance/api/ledger/finance-ledger.service';
 
+jest.mock('@consumer-finance/api/portability/finance-portability-settlements', () => ({
+  ...jest.requireActual('@consumer-finance/api/portability/finance-portability-settlements'),
+  lockFinancePreferencesAgainstImport: jest.fn().mockResolvedValue(undefined),
+}));
+
 describe('FinanceLedgerService tenant and money rules', () => {
   const restoredTransaction = {
     id: 'transaction-a',

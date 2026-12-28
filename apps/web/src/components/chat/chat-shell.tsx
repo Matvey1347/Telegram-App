@@ -17,10 +17,10 @@ export function ChatShell({
   const tx = useUiText();
   return (
     <div className={styles.shell} data-chat-selected={selected}>
-      <aside className={styles.conversations} aria-label={tx("Conversations")}>
+      <aside className={styles.conversations} data-chat-pane="list" aria-label={tx("Conversations")}>
         {list}
       </aside>
-      <section className={styles.threadPane} aria-label={tx("Conversation")}>
+      <section className={styles.threadPane} data-chat-pane="thread" aria-label={tx("Conversation")}>
         {thread}
       </section>
       {details}
