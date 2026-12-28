@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { WorkspaceSettingsPage } from "./workspace-settings-page";
-import { iconsApi } from "@/lib/api";
+import { accountApi, iconsApi } from "@/lib/api";
 
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -43,6 +43,7 @@ describe("WorkspaceSettingsPage in the new design", () => {
   it("keeps emoji and name together and waits for emoji before saving", async () => {
     let resolveIcon!: (value: never) => void;
     vi.mocked(iconsApi.createEmoji).mockReturnValueOnce(new Promise((resolve) => { resolveIcon = resolve; }));
+    vi.mocked(accountApi.updateWorkspace).mockResolvedValueOnce({} as never);
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <WorkspaceSettingsPage />
     </QueryClientProvider>);
@@ -54,6 +55,8 @@ describe("WorkspaceSettingsPage in the new design", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     await act(async () => resolveIcon({ id: "new", type: "emoji", name: "grinning face", emoji: "😀" } as never));
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(accountApi.updateWorkspace).toHaveBeenCalledWith(expect.objectContaining({ avatarIconId: "new" }), expect.anything()));
   });
   it("shows the selected emoji before saving and restores it when leaving without saving", async () => {
     localStorage.clear();
