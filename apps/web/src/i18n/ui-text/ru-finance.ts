@@ -46,6 +46,8 @@ const ru: Record<string, string> = {
   "Voided payment": "Отменённая оплата",
   "Active payment": "Действующая оплата",
   "Ledger date · Requires review": "Дата в учёте · нужно проверить",
+  "Transaction": "Операция",
+  "Restore": "Восстановить",
   "Reversal date": "Дата возврата",
   "Advertising revenue dates": "Даты дохода от рекламы",
   "Not recognized": "Не учтено",
