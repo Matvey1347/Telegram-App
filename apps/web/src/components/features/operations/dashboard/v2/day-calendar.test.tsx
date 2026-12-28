@@ -65,7 +65,7 @@ describe("day calendar", () => {
     [{ publishedAt: "2026-12-22T08:00:00.000Z", deletedAt: "2026-12-22T10:00:00.000Z", violation: true, reason: "FEED_SHORT" }, "bad", "в ленте 2 ч вместо 24 ч"],
     [{ actualTopMinutes: 75, violation: false }, "ok", "в топе 1 ч 15 мин"],
     [{ reason: "UNSYNCED" }, "unknown", "время в топе неизвестно: нет свежих данных"],
-    [{ actualTopMinutes: 90, reason: "UNSYNCED" }, "unknown", "время в топе неизвестно: нет свежих данных, в топе 1 ч 30 мин"],
+    [{ actualTopMinutes: 90, reason: "UNSYNCED" }, "unknown", "в топе 1 ч 30 мин"],
     [{ reason: "NO_NEXT_POST" }, "unknown", "следующего поста ещё нет"],
     [{ topMinutes: null, reason: "NO_FORMAT" }, "unknown", "формат не указан"],
     [{ reason: "UNPUBLISHED" }, "unknown", "не вышла вовремя"],

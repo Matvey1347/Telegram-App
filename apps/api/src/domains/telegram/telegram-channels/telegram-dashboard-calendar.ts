@@ -11,6 +11,7 @@ import type {
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
+import { readAdvertisedChannels } from '../telegram-ad-sales/telegram-advertised-channel';
 import { withOwnPosts } from '../telegram-ad-sales/telegram-ad-sales-own-posts';
 import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
@@ -42,6 +43,9 @@ const saleSelect = {
   advertiser: { select: partnerSelect },
   financeSkipped: true,
   dealKind: true,
+  leadUnitPrice: true,
+  leadCount: true,
+  settlementCurrency: true,
   placements: { select: { agreedPrice: true } },
   payments: { where: { status: 'ACTIVE' }, select: { amount: true } },
 } satisfies Prisma.TelegramAdSaleSelect;
@@ -414,6 +418,13 @@ export async function readDashboardCalendar(
       ];
     }),
   );
+  const advertised = await readAdvertisedChannels(
+    db,
+    workspaceId,
+    canReadSales
+      ? ads.filter((ad) => ad.sale.dealKind === 'LEADS').map((ad) => ad.id)
+      : [],
+  );
   const now = Date.now();
   const placements: TelegramDashboardCalendar['placements'] = [];
   // Sweep backwards once so lookahead is channel-local and linear after sorting.
@@ -462,10 +473,9 @@ export async function readDashboardCalendar(
     const topShort =
       topMinutes != null &&
       elapsed + DELIVERY_TOLERANCE_MS < topMinutes * 60000;
+    // Our post and the next one known to us are enough to count the time on top (#227).
     const duration =
-      !overdue && (synced || topShort) && Number.isFinite(elapsed)
-        ? elapsed / 60000
-        : null;
+      !overdue && Number.isFinite(elapsed) ? elapsed / 60000 : null;
     const actual =
       published && (until < covered || next?.status === 'PUBLISHED');
     let reason: TelegramDashboardCalendar['placements'][number]['reason'] =
@@ -486,6 +496,15 @@ export async function readDashboardCalendar(
       id: ad.id,
       title,
       paid: isSalePaid(ad.sale),
+      leads:
+        ad.sale.dealKind === 'LEADS'
+          ? {
+              count: ad.sale.leadCount,
+              unitPrice: ad.sale.leadUnitPrice?.toString() ?? null,
+              currency: ad.sale.settlementCurrency,
+              channel: advertised.get(ad.id) ?? null,
+            }
+          : null,
       price: ad.agreedPrice.toFixed(2),
       currency: ad.currency,
       partner: presentPartner(

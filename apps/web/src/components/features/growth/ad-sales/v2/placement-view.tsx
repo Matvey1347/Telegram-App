@@ -11,7 +11,7 @@ import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import { useDealText } from "../../use-deal-text";
 import { AdSalePlacementBotActions } from "../ad-sale-placement-bot-actions";
-import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
+import { hasLivePlacementPost } from "../ad-placement-lifecycle";
 import { PostMetrics } from "../ad-sale-post-metrics";
 import { AD_DEFAULT_TOP_MINUTES } from "@telegram-system/shared";
 import { chosenFormatId, formatLabel } from "../ad-format-choice";
@@ -64,8 +64,8 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
   // A payment closes a regular deal, so only a deal paid per lead still waits for a part of the price.
   const { foreign } = receivedMoney((sale.payments ?? []).filter((payment) => payment.status !== "VOIDED"), placement.currency);
   const left = sale.dealKind === "LEADS" ? outstandingAmount({ leads: true, total: toNumber(draft.agreedPrice), received: placementMoney(sale, placement).received, foreign }) : null;
-  // The server leaves the post of a cancelled placement in Telegram's queue, so it has to be deleted first (9862).
-  const hasPost = hasLinkedPlacementPost(placement);
+  const livePost = hasLivePlacementPost(placement);
+  const cancelHint = t(placement.managedPostId ? "dealCard.placement.cancelWithPost" : "dealCard.placement.cancelHint");
   const formats = [{ id: "", name: t("dealCard.placement.noFormat") }, ...props.products];
   const chosen = chosenFormatId(draft.telegramAdProductId, props.products);
 
@@ -166,13 +166,13 @@ export function PlacementView({ part, overlap, onCancel, onPending, ...props }: 
     </StepGroup>}
 
     {part === "where" && canCancelPlacement(placement) && <div className="mb-3">
-      <button type="button" disabled={paid || hasPost} onClick={() => setConfirming(true)}
+      <button type="button" disabled={paid || livePost} onClick={() => setConfirming(true)}
         className="min-h-11 text-[15px] font-[600] text-rose-300 disabled:opacity-50">{t("dealCard.placement.cancel")}</button>
-      <StepHint>{t(paid ? "dealCard.placement.cancelPaid" : hasPost ? "dealCard.placement.cancelPosted" : "dealCard.placement.cancelHint")}</StepHint>
+      <StepHint>{paid ? t("dealCard.placement.cancelPaid") : livePost ? t("dealCard.placement.cancelPosted") : cancelHint}</StepHint>
     </div>}
     {part !== "where" && <ViewFooter error={props.error} loading={props.saving || post.postSaving} onClick={save}>{t("dealCard.save")}</ViewFooter>}
 
     <AskWindow open={confirming} title={t("dealCard.placement.cancel")} text={t("dealCard.placement.cancelText", { channel: channelName })}
-      hint={t("dealCard.placement.cancelHint")} onConfirm={onCancel} onClose={() => setConfirming(false)} />
+      hint={cancelHint} onConfirm={onCancel} onClose={() => setConfirming(false)} />
   </>;
 }

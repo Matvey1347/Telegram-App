@@ -5,7 +5,7 @@ import { isAxiosError } from "axios";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { CrmTagSummary } from "@telegram-system/shared";
 import { IconPicker } from "@/components/icons/icon-picker";
-import { Button, ConfirmDeleteModal, Input, Modal } from "@/components/ui/primitives";
+import { Button, ConfirmDeleteModal, Input, Modal, FormField } from "@/components/ui/primitives";
 import { patchInboxTag } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { useOptionalAppToast } from "@/providers/toast-provider";
@@ -111,7 +111,7 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
       event.preventDefault();
       if (name.trim() && !create.isPending) create.mutate();
     }}>
-      <label className="block text-sm">{tx("Name")}<Input value={name} onChange={(event) => setName(event.target.value)} maxLength={48} disabled={create.isPending} /></label>
+      <FormField as="label" label={tx("Name")}><Input value={name} onChange={(event) => setName(event.target.value)} maxLength={48} disabled={create.isPending} /></FormField>
       <fieldset disabled={create.isPending}>
         <legend className="mb-2 text-sm">{tx("Color")}</legend>
         <div className="flex flex-wrap gap-2">

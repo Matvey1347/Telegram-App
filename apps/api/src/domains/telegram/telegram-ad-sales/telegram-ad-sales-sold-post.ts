@@ -1,9 +1,14 @@
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { moveSoldRemovalToPost } from './telegram-ad-sales-sold-removal';
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { Prisma, TelegramAdSaleStatus } from '@prisma/client';
+import {
+  Prisma,
+  TelegramAdPlacementStatus,
+  TelegramAdSaleStatus,
+} from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { FINISHED_AD_PLACEMENT } from '../telegram-channels/telegram-managed-post-ownership';
+import { rethrowPlacementCancelled } from './telegram-ad-placement-cancellation';
 import { isWriteConflict } from './telegram-ad-sale-payment-write';
 import { withOwnPosts } from './telegram-ad-sales-own-posts';
 
@@ -68,9 +73,15 @@ const beingRemoved = () =>
     lastDeletionAttemptAt: { gt: new Date(Date.now() - REMOVAL_HOLD_MS) },
   }) satisfies Prisma.TelegramAdSalePlacementWhereInput;
 
+/** Its cancellation is taking the post off, whatever its deal says. An ad that went out after all keeps no such hold. */
+const BEING_CANCELLED = {
+  publishedAt: null,
+  cancellation: { isNot: null },
+} satisfies Prisma.TelegramAdSalePlacementWhereInput;
+
 const holdsItsPost = () =>
   ({
-    OR: [RUNNING_AD, beingRemoved()],
+    OR: [RUNNING_AD, beingRemoved(), BEING_CANCELLED],
   }) satisfies Prisma.TelegramAdSalePlacementWhereInput;
 
 /** Posts and messages no ad needs: only these go with a deleted deal. */
@@ -343,10 +354,16 @@ export async function linkPostToAd(
 ) {
   await serializableWithRetry(prisma, async (tx) => {
     await claimPostForAd(tx, buyer, { managedPostId });
-    const saved = await tx.telegramAdSalePlacement.update({
-      where: { id: buyer.placementId, workspaceId: buyer.workspaceId },
-      data: { managedPostId },
-    });
+    const saved = await tx.telegramAdSalePlacement
+      .update({
+        where: {
+          id: buyer.placementId,
+          workspaceId: buyer.workspaceId,
+          status: { not: TelegramAdPlacementStatus.CANCELLED },
+        },
+        data: { managedPostId },
+      })
+      .catch(rethrowPlacementCancelled);
     await moveSoldRemovalToPost(tx, saved);
   });
   notifyScheduledTaskDueWorkChanged('telegram.managed_posts.reconcile_due');

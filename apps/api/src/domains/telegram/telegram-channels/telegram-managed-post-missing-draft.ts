@@ -41,6 +41,15 @@ export async function verifyMissingNativeDraft(
       'Post has no eligible confirmed-missing native schedule.',
     );
 
+  await assertAbsentFromTelegram(post, access, mtproto);
+}
+
+/** The original sender's queue and the channel history hold neither the message nor its content. */
+export async function assertAbsentFromTelegram(
+  post: NativePost,
+  access: TelegramChannelAccessService,
+  mtproto: TelegramMtprotoClient,
+) {
   const matchesContent = nativePostContentMatch(
     normalizeManagedPostMarkup(post.text ?? ''),
   );
@@ -48,7 +57,7 @@ export async function verifyMissingNativeDraft(
     const account = await access.connectedAccount(
       post.workspaceId,
       post.telegramChannelId,
-      post.sourceId,
+      post.sourceId!,
     );
     const channel = access.mtprotoChannelReference(post.telegramChannel);
     const credentials = access.accountCredentials(account);

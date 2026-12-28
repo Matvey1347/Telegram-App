@@ -9,6 +9,7 @@ import { MemberSelect } from "@/components/features/workspace/member-select";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import type { Account, ResolvedEmoji, TransactionCategory, TransactionType, Transfer } from "@/lib/api";
 import { CurrencySelect, DateInput, FormField, Input, Modal, Select } from "@/components/ui/primitives";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { entityOptionIcon } from "@/components/ui/option-icon";
 import { ModalActions } from "./finance-modal-actions";
@@ -28,10 +29,12 @@ export type AccountFormValues = { name: string; currency: string; initialBalance
 export function AccountModal({ open, initial, currencies, onClose, onSubmit, saving = false, v2 = false }: { open: boolean; initial?: Account; currencies: string[]; onClose: () => void; onSubmit: (value: AccountFormValues) => void; saving?: boolean; v2?: boolean }) {
   const i18n = useOptionalI18n();
   const label = (key: TranslationKey, fallback: string) => i18n?.t(key) ?? fallback;
-  const defaults = initial ? { name: initial.name, currency: initial.currency, initialBalance: Number(initial.initialBalance), iconId: initial.iconId, assignedMemberId: initial.assignedMemberId } : { name: "", currency: currencies[0] || "USD", initialBalance: 0, iconId: null, assignedMemberId: null };
+  const displayCurrency = useFinanceValuationCurrency();
+  const startCurrency = displayCurrency && currencies.includes(displayCurrency) ? displayCurrency : currencies[0] || "USD";
+  const defaults = initial ? { name: initial.name, currency: initial.currency, initialBalance: Number(initial.initialBalance), iconId: initial.iconId, assignedMemberId: initial.assignedMemberId } : { name: "", currency: startCurrency, initialBalance: 0, iconId: null, assignedMemberId: null };
   const formId = useId();
   const { register, handleSubmit, reset, watch, setValue, formState: { errors, isDirty } } = useForm<AccountFormValues>({ defaultValues: defaults });
-  useEffect(() => { if (open && !isDirty) reset(defaults); }, [open, initial, currencies, isDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open && !isDirty) reset(defaults); }, [open, initial, currencies, startCurrency, isDirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const iconId = watch("iconId") ?? null;
   const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation : null, onChange: (iconId: string | null) => setValue("iconId", iconId) };
   const name = register("name", { required: true });

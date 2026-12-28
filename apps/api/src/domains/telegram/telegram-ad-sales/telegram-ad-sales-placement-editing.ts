@@ -33,6 +33,10 @@ import {
   assertPlacementFinancialEdit,
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
+import {
+  assertPlacementNotCancelled,
+  rethrowPlacementCancelled,
+} from './telegram-ad-placement-cancellation';
 import { withSaleCurrency } from './telegram-ad-sales-currency-change';
 import { withOwnPostIds, withOwnPosts } from './telegram-ad-sales-own-posts';
 import {
@@ -240,6 +244,9 @@ export async function updatePlacement(
   };
   if (startsRemoval) await assertPostNotSold(operations.prisma, buyer, keptLink);
   const claimPost = async (tx: Prisma.TransactionClient) => {
+    // A cancellation that finished since the placement was read must not get a post back.
+    if (linksPost && placement.status !== TelegramAdPlacementStatus.CANCELLED)
+      await assertPlacementNotCancelled(tx, placementId);
     if (linksPost) await claimPostForAd(tx, buyer, newLink);
     else if (postLinkChanged) await assertNotBeingRemoved(tx, placementId);
     if (!startsRemoval) return;
@@ -602,7 +609,13 @@ export async function attachManagedPost(
   ) => {
     const linked = await serializableWithRetry(operations.prisma, async (tx) => {
       await claimPostForAd(tx, buyer, link);
-      const saved = await tx.telegramAdSalePlacement.update({ where: { id: placementId }, data });
+      const saved = await tx.telegramAdSalePlacement
+        .update({
+          // A cancellation that finished meanwhile is final.
+          where: { id: placementId, status: { not: TelegramAdPlacementStatus.CANCELLED } },
+          data,
+        })
+        .catch(rethrowPlacementCancelled);
       await moveSoldRemovalToPost(tx, saved);
       return saved;
     });

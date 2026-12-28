@@ -25,10 +25,10 @@ export function useClientLeadPrice(advertiserId: string, enabled = true) {
 }
 
 /** One price for all of the client's channels, set even before there is a channel. */
-export function ClientLeadPrice({ advertiserId, canEdit, compact = false }: { advertiserId: string; canEdit: boolean; compact?: boolean }) {
+export function ClientLeadPrice({ advertiserId, canEdit, compact = false, startEditing = false }: { advertiserId: string; canEdit: boolean; compact?: boolean; startEditing?: boolean }) {
   const v2 = useAppearance().appearance.design === "v2";
   const { data } = useClientLeadPrice(advertiserId, v2);
-  return v2 && data ? <LeadPrice advertiserId={advertiserId} price={data} canEdit={canEdit} compact={compact}
+  return v2 && data ? <LeadPrice advertiserId={advertiserId} price={data} canEdit={canEdit} compact={compact} startEditing={startEditing}
     onSave={(price, currency) => telegramAdSalesApi.setClientLeadPrice(advertiserId, price, currency)} /> : null;
 }
 
@@ -43,16 +43,17 @@ export function ClientChannelPrice({ channel, canEdit }: { channel: TelegramAdve
     onReset={own && client?.leadUnitPrice ? () => save(null, null) : undefined} />;
 }
 
-function LeadPrice({ advertiserId, price: saved, note, canEdit, onSave, onReset, compact = false }: {
+function LeadPrice({ advertiserId, price: saved, note, canEdit, onSave, onReset, compact = false, startEditing = false }: {
   advertiserId: string; price: TelegramClientLeadPrice; note?: LinkTextKey; canEdit: boolean; compact?: boolean;
-  onSave: (price: string | null, currency: string | null) => Promise<unknown>; onReset?: () => Promise<unknown>;
+  onSave: (price: string | null, currency: string | null) => Promise<unknown>; onReset?: () => Promise<unknown>; startEditing?: boolean;
 }) {
   const { t } = useLinkText(), change = useClientChange(advertiserId);
   const locale = useOptionalI18n()?.locale;
   const display = useFinanceDisplay();
   const priceId = useId();
-  const [editing, setEditing] = useState(false), [price, setPrice] = useState("");
-  const [currency, setCurrency] = useState("");
+  const firstCurrency = () => saved.leadCurrency ?? (compact ? display.currency ?? display.primaryCurrency ?? "UAH" : "");
+  const [editing, setEditing] = useState(startEditing && canEdit), [price, setPrice] = useState(saved.leadUnitPrice ?? "");
+  const [currency, setCurrency] = useState(firstCurrency);
   const currencies = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : [...CURRENCIES];
   const normalized = price.trim().replace(",", ".");
   const valid = !normalized || (/^\d{1,13}(?:\.\d{1,2})?$/.test(normalized) && /[1-9]/.test(normalized) && Boolean(currency));
@@ -63,7 +64,7 @@ function LeadPrice({ advertiserId, price: saved, note, canEdit, onSave, onReset,
   };
   if (!editing) return <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
     <span>{t("crmClients.channels.leadPrice")}: {saved.leadUnitPrice ? moneyLabel(saved.leadUnitPrice, saved.leadCurrency, locale) : "—"}{note ? ` · ${t(note)}` : null}</span>
-    {canEdit && <button type="button" className="text-blue-300" onClick={() => { change.reset(); setPrice(saved.leadUnitPrice ?? ""); setCurrency(saved.leadCurrency ?? (compact ? display.currency ?? display.primaryCurrency ?? "UAH" : "")); setEditing(true); }}>{t("crmClients.channels.editLeadPrice")}</button>}
+    {canEdit && <button type="button" className="text-blue-300" onClick={() => { change.reset(); setPrice(saved.leadUnitPrice ?? ""); setCurrency(firstCurrency()); setEditing(true); }}>{t("crmClients.channels.editLeadPrice")}</button>}
     {canEdit && onReset && <button type="button" className="text-blue-300" disabled={change.isPending} onClick={() => change.mutate(onReset)}>{t("crmClients.channels.useClientPrice")}</button>}
     <LinkError errorKey={change.errorKey} />
   </div>;

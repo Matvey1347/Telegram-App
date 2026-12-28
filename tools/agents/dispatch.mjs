@@ -412,6 +412,8 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     if (!dryRun) keepQuotaGuard();
     // Its own process too: tells the owner when production web falls behind main.
     const webLag = () => { if (!dryRun) execFile(process.execPath, [new URL("web-lag.mjs", import.meta.url).pathname, "--alert"], { timeout: 180_000 }, () => {}); };
-    for (;;) { webLag(); try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
+    // Its own process as well: a merge into the preview may install packages for minutes (#188).
+    const preview = () => { if (!dryRun) execFile(process.execPath, [new URL("auto-preview.mjs", import.meta.url).pathname], { timeout: 30 * 60_000 }, (e, out, err) => { const text = `${out}${err}`.trim(); if (text) console.log(text); else if (e) console.error(`preview: ${oneLine(e.message)}`); }); };
+    for (;;) { webLag(); preview(); try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
   } else await tick({ dryRun });
 }

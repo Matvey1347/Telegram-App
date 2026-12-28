@@ -63,8 +63,7 @@ export function AdsFiltersPanel({
             }}
           />
         )}
-        <label className="min-w-0 space-y-1">
-          <span className="flex min-h-7 items-center text-sm text-neutral-300">{t("ads.search")}</span>
+        <FormField as="label" className="min-w-0" label={t("ads.search")}>
           <Input
             className="h-[42px]"
             value={search}
@@ -80,7 +79,7 @@ export function AdsFiltersPanel({
                   : t("ads.hypothesis_search")
             }
           />
-        </label>
+        </FormField>
         {viewMode === "campaigns" ? (
           <div className="min-w-0">
             <FormField label={t("ads.period")}>

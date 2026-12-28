@@ -225,14 +225,13 @@ export function CrossPromotionPlacementSettings({
               </FormField>
             ) : null}
             <div className="min-w-0 space-y-2">
-              <label className="block min-w-0 text-sm">
-                <span className="mb-1 block text-neutral-300">{tx("Time for all")}</span>
+              <FormField as="label" className="min-w-0" label={tx("Time for all")}>
                 <TimeInput
                   value={commonTime}
                   onChange={(event) => setAllTimes(event.target.value)}
                   className={onDefaultDateChange ? "h-9 w-full" : "h-9 w-28"}
                 />
-              </label>
+              </FormField>
               {showAdSlots ? (
                 <CommonAdSlotOptions
                   channelIds={channelIds}
@@ -245,8 +244,7 @@ export function CrossPromotionPlacementSettings({
                 />
               ) : null}
             </div>
-            <label className="block min-w-0 text-sm">
-              <span className="mb-1 block text-neutral-300">{tx("Format for all")}</span>
+            <FormField as="label" className="min-w-0" label={tx("Format for all")}>
               <span className="block [&>div>button]:h-9 [&>div>button]:min-h-0">
                 <CustomSelect
                   value={commonFormatName}
@@ -264,7 +262,7 @@ export function CrossPromotionPlacementSettings({
                   }))}
                 />
               </span>
-            </label>
+            </FormField>
           </div>
         </>
       ) : null}

@@ -260,13 +260,15 @@ describe("day board", () => {
   });
 
   it("never shows an unknown time on top as fine", () => {
-    for (const over of [{ reason: "UNSYNCED" }, { reason: "NO_NEXT_POST", actualTopMinutes: null }] as const)
+    for (const over of [{ reason: "UNSYNCED", actualTopMinutes: null }, { reason: "NO_NEXT_POST", actualTopMinutes: null }] as const)
       expect(shortFormat(ad({ violation: null, ...over }), false)).toEqual(["1/24", "→?"]);
-    show({}, [ad({ violation: null, reason: "UNSYNCED", paid: false, hasPost: false })]);
+    // Minutes counted without fresh data are told (#227), but the format stays unconfirmed.
+    expect(shortFormat(ad({ violation: null, reason: "UNSYNCED" }), false)).toEqual(["1/24", "→30m"]);
+    show({}, [ad({ violation: null, reason: "UNSYNCED", actualTopMinutes: null, paid: false, hasPost: false })]);
     const cell = screen.getByRole("button", { name: /time on top unknown: no fresh data.*unpaid$/ });
     expect(cell).not.toHaveAttribute("data-bad", "true");
     fireEvent.mouseEnter(cell.parentElement!);
-    expect(screen.getByText("time on top unknown: no fresh data, on top 30 min")).toBeVisible();
+    expect(screen.getByText("time on top unknown: no fresh data")).toBeVisible();
   });
 
   describe("one deal or VP over several channels", () => {
@@ -778,4 +780,28 @@ it("opens the post window of a free slot over the board instead of leaving the p
   fireEvent.click(screen.getByRole("button", { name: "City, 12:00: free" }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "today, 12:00" })).getByRole("button", { name: "navigation.create.post" }));
   expect(screen.getByText("Post: today, 12:00")).toBeInTheDocument();
+});
+
+describe("a deal hint on the board", () => {
+  const two = [{ id: "city", title: "City" }, { id: "town", title: "Town" }];
+  const channels = two.map(({ id }) => ({ channelId: id }));
+  const deal = channels.map(({ channelId }) => ad({
+    id: channelId, channelId, violation: null, reason: "UNSYNCED", actualTopMinutes: 120,
+    partner: { name: "@Dimaa0022", username: "dimaa0022", photoUrl: null },
+    leads: { count: null, unitPrice: "7", currency: "UAH", channel: "Mirror" },
+  }));
+
+  it("names the network, says requests, counts the time on top and shows one name once", () => {
+    show({ channels: two, postableChannels: two, networks: [{ id: "n", name: "Залив", channels: two }] } as unknown as Partial<DayCalendar>, deal, []);
+    const cell = screen.getByRole("button", { name: /^Залив,/ });
+    fireEvent.mouseEnter(cell.parentElement!);
+    const tip = screen.getByText("Network").parentElement!.parentElement!;
+    expect(tip).toHaveTextContent("NetworkЗалив");
+    expect(tip).toHaveTextContent("AdvertisesMirror");
+    expect(tip).toHaveTextContent(/Requests.*7.*each/);
+    expect(tip).toHaveTextContent("Topon top 2 h");
+    expect(tip).not.toHaveTextContent("Payment");
+    expect(tip).not.toHaveTextContent("fresh data");
+    expect(tip.textContent!.toLowerCase().split("dimaa0022")).toHaveLength(2);
+  });
 });

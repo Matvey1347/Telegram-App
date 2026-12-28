@@ -414,6 +414,29 @@ describe('TelegramChannelNetworksService system All network', () => {
     };
     expect(test.tx.workspace.updateMany).toHaveBeenNthCalledWith(2, clear);
     expect(test.tx.workspace.updateMany).toHaveBeenNthCalledWith(3, clear);
+    expect(test.tx.workspace.updateMany).toHaveBeenNthCalledWith(4, {
+      where: { id: 'workspace-1', defaultLeadsNetworkId: 'network-1' },
+      data: { defaultLeadsNetworkId: null },
+    });
+  });
+
+  it('keeps the lead-deal default apart from the mutual promotion one', async () => {
+    const test = harness();
+    test.prisma.telegramChannelNetwork.findFirst.mockResolvedValue({
+      id: 'network-1',
+      workspaceId: 'workspace-1',
+      channels: [],
+    });
+
+    await test.service.update('user-1', 'network-1', {
+      isDefaultForLeads: true,
+    });
+
+    expect(test.tx.workspace.updateMany).toHaveBeenCalledTimes(1);
+    expect(test.tx.workspace.updateMany).toHaveBeenCalledWith({
+      where: { id: 'workspace-1' },
+      data: { defaultLeadsNetworkId: 'network-1' },
+    });
   });
 
   it('still rejects deleting the system network', async () => {

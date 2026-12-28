@@ -154,7 +154,7 @@ const TIME = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Warsaw", day: 
 export const when = (at) => (at ? TIME.format(new Date(at)) : "—");
 
 // The text of the pinned report Issue. `times` is {[number]: {localhost, prod}}.
-export function reportBody({ issues, times = {}, costs = {}, missing = [], repo, now = Date.now(), days = ARCHIVE_DAYS }) {
+export function reportBody({ issues, times = {}, costs = {}, missing = [], migrations = [], repo, now = Date.now(), days = ARCHIVE_DAYS }) {
   const queue = issues.filter((i) => inQueue(i) && !names(i).includes("archived"));
   const by = (...s) => queue.filter((i) => i.state === "open" && s.includes(labelValue(i, "status")));
   const done = queue.filter((i) => i.state === "closed" && i.state_reason !== "not_planned");
@@ -176,6 +176,7 @@ export function reportBody({ issues, times = {}, costs = {}, missing = [], repo,
     "## На localhost", table(by("on-localhost"), "Ничего."),
     "## Код готов, ждёт localhost", list(by("merged"), "Ничего."),
     "## В работе", list(by("in-progress"), "Ничего."),
+    "## Миграции: не добавлены на localhost автоматически", migrations.length ? migrations.map((m) => `- #${m.issue}, PR ${m.pr}`).join("\n") : "Ничего.",
     `## В очереди: ${by("new").length}`, `## Отложено: ${by("backlog").length}`,
     "## Самые дорогие", expensive.length
       ? ["| Правка | Стоимость | Ревью и координация |", "|---|---|---|", ...expensive.map((i) => `| #${i.number} ${cell(i.title)} | ${usd(costs[i.number].total)} | ${share(costs[i.number])} |`)].join("\n")

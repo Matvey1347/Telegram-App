@@ -167,6 +167,8 @@ export type DashboardAdPlacement = {
   /** Whole deal: received at least the agreed sum, or agreed as free. */
   paid: boolean | null;
   hasPost: boolean;
+  /** A deal paid per join request; `count` and `unitPrice` are null while not agreed. Null for a placement deal. */
+  leads?: { count: number | null; unitPrice: string | null; currency: string; channel?: string | null } | null;
   /** The agreed price of this placement. */
   price?: string | null;
   currency?: string | null;
