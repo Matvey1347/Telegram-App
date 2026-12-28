@@ -19,6 +19,9 @@ type Row = { adCampaignId: string; subscribed: bigint | number; remaining: bigin
  * Each link is followed on its own: links are synced at different moments, and
  * pending requests are not subscribers. Numbers cover the whole links, even
  * when a window narrows the campaign's own counters. One query per page.
+ * Limits of the counters: requests withdrawn or declined in the same step in
+ * which others joined look like people who left, and a link taken over from
+ * another campaign starts with everyone it had at that moment.
  */
 export async function loadCampaignUnsubscribes(
   prisma: PrismaService,
