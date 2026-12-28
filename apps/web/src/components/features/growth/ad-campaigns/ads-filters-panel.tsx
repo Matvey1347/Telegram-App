@@ -44,7 +44,7 @@ export function AdsFiltersPanel({
   setDateTo: (value: string) => void;
   sort: AdCampaignSort;
   setSort: (value: AdCampaignSort) => void;
-  /** Off when the page shows the sorting next to the filters button. */
+  /** Off when the page shows the sorting above the list. */
   showSort?: boolean;
 }) {
   const { t } = useI18n();
