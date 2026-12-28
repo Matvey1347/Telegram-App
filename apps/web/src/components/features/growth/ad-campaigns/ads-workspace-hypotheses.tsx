@@ -93,6 +93,23 @@ function MemberChip({
     </a>
   );
 }
+/** Says what an unsubscribe percentage is made of: recorded leaves or a drop from the peak. */
+function UnsubscribedNote({ left, joined, estimated }: { left: number; joined: number; estimated: boolean }) {
+  const tx = useUiText();
+  const i18n = useOptionalI18n();
+  const values = { left, joined };
+  const note = estimated ? {
+    hint: i18n?.t("ads.membership_estimated_hint") ?? tx("Estimated by the drop from the highest synced subscriber count of the links; recorded leaves are used where available."),
+    sample: i18n?.t("ads.membership_estimated_sample", values) ?? tx("{left} of {joined}", values),
+    label: i18n?.t("ads.membership_estimated") ?? tx("Estimate"),
+  } : {
+    hint: i18n?.t("ads.membership_incomplete_hint") ?? tx("Only recorded joins and leaves are counted; older activity may be missing."),
+    sample: i18n?.t("ads.membership_sample", values) ?? tx("{left} of {joined} recorded", values),
+    label: i18n?.t("ads.membership_incomplete") ?? tx("Incomplete data"),
+  };
+  return <div className="text-xs font-medium text-amber-700" title={note.hint}><div>{note.sample}</div><div>{note.label}</div></div>;
+}
+
 function CompactHypothesesSection({
   hypotheses,
   loading,
@@ -173,10 +190,7 @@ function CompactHypothesesSection({
                 <td><div>{t("Pending")} <strong>{formatMetric(summary?.totalPendingSubscribers)}</strong></div><div>{t("Joined")} <strong>{formatMetric(joined)}</strong></div></td>
                 <td className={tone}>{amount(cpa)}</td>
                 <td>{amount(cpa != null && spend != null && joined ? spend / joined : null)}</td>
-                <td>{churn}{churn !== "—" && <div className="text-xs font-medium text-amber-700" title={i18n?.t("ads.membership_incomplete_hint") ?? tx("Only recorded joins and leaves are counted; older activity may be missing.")}>
-                  <div>{i18n?.t("ads.membership_sample", { left: observedLeft!, joined: observedJoined! }) ?? tx("{left} of {joined} recorded", { left: observedLeft!, joined: observedJoined! })}</div>
-                  <div>{i18n?.t("ads.membership_incomplete") ?? tx("Incomplete data")}</div>
-                </div>}</td>
+                <td>{churn}{churn !== "—" && <UnsubscribedNote left={observedLeft!} joined={observedJoined!} estimated={Boolean(summary?.membershipEstimated)} />}</td>
                 <td><AdHypothesisRowActions hypothesis={hypothesis} onEdit={onEdit} onToggleExclude={onToggleExclude} onDelete={onDelete} /></td>
               </tr>;
             })}</tbody>
