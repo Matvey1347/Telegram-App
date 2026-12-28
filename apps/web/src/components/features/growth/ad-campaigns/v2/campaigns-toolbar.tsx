@@ -9,10 +9,12 @@ import { type AdCampaignSort, joinSort, splitSort, useCampaignSortOptions } from
 const USUAL: AdCampaignSort = "date_desc";
 
 /** Sorting and filters of the campaigns list in one row above it. */
-export function CampaignsToolbar({ sort, onSort, filtersOpen, onFilters }: {
+export function CampaignsToolbar({ sort, onSort, filtersOpen, filtersInDialog, onFilters }: {
   sort: AdCampaignSort;
   onSort: (sort: AdCampaignSort) => void;
   filtersOpen: boolean;
+  /** On a phone the filters open as a window, on a wide screen as a panel under the row. */
+  filtersInDialog: boolean;
   onFilters: () => void;
 }) {
   const { t } = useI18n();
@@ -28,7 +30,8 @@ export function CampaignsToolbar({ sort, onSort, filtersOpen, onFilters }: {
       <div className="ml-auto flex items-center gap-2">
         <SortControl field={field} direction={direction} options={options}
           onSort={(nextField, nextDirection = direction) => onSort(joinSort(nextField, nextDirection))} />
-        <SquareButton label={t("common.filters")} aria-expanded={filtersOpen} onClick={onFilters}>
+        <SquareButton label={t("common.filters")} aria-expanded={filtersOpen} onClick={onFilters}
+          aria-haspopup={filtersInDialog ? "dialog" : undefined} aria-controls={filtersInDialog ? undefined : "filter-panel"}>
           <SlidersHorizontal size={18} aria-hidden />
         </SquareButton>
       </div>

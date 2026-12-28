@@ -351,6 +351,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
             campaignsPagination.resetPage();
           }}
           filtersOpen={filterPresentation.isMobile ? filterPresentation.open : filtersOpen}
+          filtersInDialog={filterPresentation.isMobile}
           onFilters={() => filterPresentation.isMobile ? filterPresentation.setOpen(true) : toggleFilters()}
         />
       )}

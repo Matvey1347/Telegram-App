@@ -6,7 +6,7 @@ import { renderInRussian } from "@/test/render-with-i18n";
 import { CampaignsToolbar } from "./campaigns-toolbar";
 
 it("keeps the sorting and the filters side by side and says an unusual order", async () => {
-  const props = { onSort: vi.fn(), onFilters: vi.fn(), filtersOpen: false };
+  const props = { onSort: vi.fn(), onFilters: vi.fn(), filtersOpen: false, filtersInDialog: false };
   const view = renderInRussian(<CampaignsToolbar {...props} sort="date_desc" />);
   expect(screen.queryByRole("button", { name: /^дата:/ })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Сортировка" }));
@@ -21,6 +21,9 @@ it("keeps the sorting and the filters side by side and says an unusual order", a
 
   const filters = screen.getByRole("button", { name: "Фильтры" });
   expect(filters).toHaveAttribute("aria-expanded", "false");
+  expect(filters).toHaveAttribute("aria-controls", "filter-panel");
   await userEvent.click(filters);
   expect(props.onFilters).toHaveBeenCalledOnce();
+  view.rerender(<CampaignsToolbar {...props} sort="date_desc" filtersInDialog />);
+  expect(filters).toHaveAttribute("aria-haspopup", "dialog");
 });
