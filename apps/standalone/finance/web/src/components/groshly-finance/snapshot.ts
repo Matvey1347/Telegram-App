@@ -27,7 +27,7 @@ function emoji(presentation: unknown, fallback: string) {
   return fallback;
 }
 
-function debtSnapshot(debt: ConsumerFinanceDebt) {
+function debtSnapshot(debt: ConsumerFinanceDebt, timezone: string) {
   return {
     id: debt.id,
     version: debt.version,
@@ -43,7 +43,7 @@ function debtSnapshot(debt: ConsumerFinanceDebt) {
     settlements: (debt.settlements ?? []).map((entry) => ({
       id: entry.id,
       amount: Number(entry.amount),
-      date: entry.occurredAt.slice(0, 10),
+      date: financeCalendarDate(entry.occurredAt, timezone),
       counterDebtName: entry.counterDebt?.name ?? null,
     })),
     recordTransaction: Boolean(debt.originTransactionId),
@@ -270,10 +270,10 @@ export function groshlySnapshot({
       })),
     debts: (obligations?.debts.items ?? [])
       .filter((debt) => debt.status === "OPEN")
-      .map(debtSnapshot),
+      .map((debt) => debtSnapshot(debt, profile.timezone)),
     settledDebts: (obligations?.debts.items ?? [])
       .filter((debt) => debt.status === "SETTLED")
-      .map(debtSnapshot),
+      .map((debt) => debtSnapshot(debt, profile.timezone)),
     investments: (obligations?.investments.items ?? [])
       .filter((investment) => investment.status !== "ARCHIVED")
       .map((investment) => ({

@@ -86,6 +86,19 @@ describe("groshlySnapshot", () => {
     },
   );
 
+  it("dates debt settlements by the profile calendar and separates settled debts", () => {
+    const debt = { id: "debt", version: 2, name: "Loan", direction: "I_OWE", status: "SETTLED", amount: "0", currency: "PLN", accountId: "account-1", dueAt: "2027-01-14T23:00:00.000Z",
+      settlements: [{ id: "one", amount: "5", occurredAt: "2026-12-27T23:00:00.000Z", counterDebt: null }] };
+    const obligations = {
+      regularPayments: { items: [], nextCursor: null },
+      debts: { items: [debt, { ...debt, id: "open", status: "OPEN" }], nextCursor: null },
+      investments: { items: [], nextCursor: null },
+    } as unknown as NonNullable<Parameters<typeof groshlySnapshot>[0]["obligations"]>;
+    const snapshot = groshlySnapshot({ ...base, profile: { ...base.profile, timezone: "Europe/Warsaw" }, obligations }) as Record<"debts" | "settledDebts", Array<{ id: string; settlements: Array<{ date: string }> }>>;
+    expect(snapshot.debts.map(({ id }) => id)).toEqual(["open"]);
+    expect(snapshot.settledDebts[0]).toMatchObject({ id: "debt", settlements: [{ date: "2026-12-28" }] });
+  });
+
   it("uses the last confirmed rates after reopening the PWA", () => {
     writeFinanceRateCache({ rates: { UAH: 1, PLN: 11.2, USD: 42, EUR: 49 }, rateDate: "2026-10-28" });
     const snapshot = groshlySnapshot(base) as { rates: Record<string, number>; rateSource: string };
