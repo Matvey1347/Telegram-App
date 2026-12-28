@@ -13,6 +13,8 @@ describe("TelegramChannelScopeSelector", () => {
     expect(changeMode).toHaveBeenCalledWith("network");
     view.rerender(<TelegramChannelScopeSelector {...props} mode="network" />);
     expect(screen.getByRole("button", { name: "Channel source" })).toBeVisible();
+    view.rerender(<TelegramChannelScopeSelector {...props} mode="network" selectedNetworkId="n" networks={[{ id: "n", name: "News", channels: [] }]} />);
+    expect(screen.getByRole("button", { name: "Channel source: News" })).toBeVisible();
   });
   it("shows two avatars without channel names until the list opens", () => {
     render(

@@ -112,11 +112,15 @@ export function TelegramChannelScopeSelector({
   disabled?: boolean;
 }) {
   const tx = useUiText();
+  const selectedNames = mode === "network"
+    ? networks.filter((network) => network.id === selectedNetworkId).map((network) => network.name)
+    : channels.filter((channel) => selectedChannelIds.includes(channel.id)).map((channel) => channel.title);
+  const fieldAriaLabel = floatingLabel ? [tx(label), selectedNames.join(", ")].filter(Boolean).join(": ") : undefined;
   const field = <div className={floatingLabel ? "min-w-0" : "[&>div>button]:h-[42px] [&>div>button]:min-h-0"}>
         {mode === "network" ? (
           <CustomSelect
             disabled={disabled}
-            ariaLabel={floatingLabel ? tx(label) : undefined}
+            ariaLabel={fieldAriaLabel}
             value={selectedNetworkId}
             onChange={onNetworkChange}
             placeholder={tx(networkPlaceholder)}
@@ -137,7 +141,7 @@ export function TelegramChannelScopeSelector({
         ) : (
           <MultiSelect
             disabled={disabled}
-            ariaLabel={floatingLabel ? tx(label) : undefined}
+            ariaLabel={fieldAriaLabel}
             compactSelectedAfter={1}
             value={selectedChannelIds}
             onChange={onChannelsChange}
