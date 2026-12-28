@@ -35,6 +35,7 @@ import { CrossPromotionPlanActions } from "./cross-promotion-plan-actions";
 import { canUpdatePublicationInTelegram } from "./cross-promotion-publication-actions";
 import { buildCrossPromotionChannelActions } from "./cross-promotion-channel-actions";
 import { CrossPromotionIdentityStep } from "./cross-promotion-create-steps";
+import { useSuggestedVpSlot } from "./mutual-promotion/v2/use-promotion-slots";
 import { useUiText } from "@/i18n/ui-text";
 
 type DraftState = ReturnType<typeof useCrossPromotionDraftState>;
@@ -162,6 +163,7 @@ export function CrossPromotionPlanView({
     setTime,
     publisherSettings,
     setPublisherSettings,
+    closeTime,
     partnerSettings,
     outboundMode,
     setOutboundMode,
@@ -170,6 +172,7 @@ export function CrossPromotionPlanView({
     error,
     drafts,
   } = state;
+  useSuggestedVpSlot(state, open && kind === "DIRECT_MUTUAL");
   const publishedPrimaryMediaCount =
     initial?.status === "ACTIVE"
       ? normalizeTelegramPostMediaItems(
@@ -377,7 +380,11 @@ export function CrossPromotionPlanView({
                                 defaultDate={date}
                                 defaultTime={time}
                                 onDefaultDateChange={setDate}
-                                onChange={setPublisherSettings}
+                                onChange={(next) => {
+                                  // A format leaves the suggested day and time open, a chosen day or time does not.
+                                  if (next.dates !== publisherSettings.dates || next.times !== publisherSettings.times) closeTime();
+                                  setPublisherSettings(next);
+                                }}
                                 showAdSlots
                                 managedPostUrls={publisherManagedPostUrls}
                                 placementActions={publicationChannelActions("publisher-1")}

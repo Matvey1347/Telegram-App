@@ -87,14 +87,19 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     if (editingPlan && plan?.targets.some(target=>target.telegramChannelId === id)) return;
     setTargets((current) => current.map((target) => target.telegramChannelId === id ? { ...target, ...patch } : target));
   }, [editingPlan, plan, setTargets]);
-  const complete = direct && productsReady && !editingPlan ? withMissingFormats(exits, products, USUAL_FORMAT) : exits;
-  useEffect(() => { if (complete !== exits) form.fillDefaults(complete); });
 
   /** Everything the user answers goes through here: only then closing asks about the draft. */
   const act = <A extends unknown[]>(change: (...args: A) => void) => (...args: A) => { setTouched(true); change(...args); };
   const change = act(setExits);
   const latest = useRef(exits);
   useLayoutEffect(() => { latest.current = exits; });
+  /** The step writes its suggestion first, so the formats join that one instead of putting the earlier day and time back. */
+  const suggest = (next: Exits) => { latest.current = next; setExits(next); };
+  useEffect(() => {
+    if (!direct || !productsReady || editingPlan) return;
+    const complete = withMissingFormats(latest.current, products, USUAL_FORMAT);
+    if (complete !== latest.current) form.fillDefaults(complete);
+  });
   const editExits = (update: (current: Exits) => Exits) => { setTouched(true); latest.current = update(latest.current); setExits(latest.current); };
   const wizardBot = { ...bot, take: act(bot.take) };
   const missing = missingParts({ copy, form, modeOf, channels, sources });
@@ -144,7 +149,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     content: <ChannelPicker channels={channels} networks={networks} value={exits.publisherIds} exclude={targetIds} onChange={act(setPublishers)} />,
   };
   const whenStep = <WhenStep exits={exits} onChange={change} channels={channels} products={products} timezone={timezone} repeatable={direct}
-    suggestTime={form.timeOpen} suggestDay={form.timeOpen && form.dayOpen} onSuggest={setExits} onTimeChosen={form.closeTime} onDayChosen={form.closeDay} />;
+    suggestTime={form.timeOpen} suggestDay={form.timeOpen && form.dayOpen} onSuggest={suggest} onTimeChosen={form.closeTime} onDayChosen={form.closeDay} />;
   const when: WindowStep = { id: "when", question: say("Когда выйдет?", "When does it go out?"), review: review.when, validate: checkWhen, content: whenStep };
   const their: WindowStep = {
     id: "their", question: say("Что продвигаем?", "What do we advertise?"),
