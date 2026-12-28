@@ -1,6 +1,7 @@
 import { Client } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { resolveAdSalesTestDatabaseUrl } from './ad-sales-test-database';
 import { TelegramManagedPostIdentityService } from '../telegram-channels/telegram-managed-post-identity.service';
 import {
   createManagedPostFromPlacement,
@@ -8,11 +9,8 @@ import {
 } from './telegram-ad-sales-placement-editing';
 import { moveManagedPostToFormat } from './telegram-ad-sales-placement-format';
 
-/**
- * Real-PostgreSQL proof of task 9884. Runs only when R9884_DATABASE_URL points
- * to a disposable LOCAL database with the schema applied; skipped otherwise.
- */
-const url = process.env.R9884_DATABASE_URL;
+/** Real-PostgreSQL proof of task 9884. */
+const url = resolveAdSalesTestDatabaseUrl(process.env);
 const run = url ? describe : describe.skip;
 const format = { deleteAfterHoursSnapshot: 48, isPermanentSnapshot: false };
 
@@ -23,11 +21,11 @@ run('format of an unpublished placement (real Postgres)', () => {
   let telegramAdSaleId: string;
   let assignedMemberId: string;
 
-  const scheduled = async (
+  /** A post no ad has: only such a post can replace the post of an ad. */
+  const unsold = (
     postData: Partial<Prisma.TelegramManagedPostUncheckedCreateInput> = {},
-    data: Partial<Prisma.TelegramAdSalePlacementUncheckedCreateInput> = {},
-  ) => {
-    const post = await prisma.telegramManagedPost.create({
+  ) =>
+    prisma.telegramManagedPost.create({
       data: {
         workspaceId,
         telegramChannelId,
@@ -38,6 +36,11 @@ run('format of an unpublished placement (real Postgres)', () => {
         ...postData,
       },
     });
+  const scheduled = async (
+    postData: Partial<Prisma.TelegramManagedPostUncheckedCreateInput> = {},
+    data: Partial<Prisma.TelegramAdSalePlacementUncheckedCreateInput> = {},
+  ) => {
+    const post = await unsold(postData);
     const placement = await prisma.telegramAdSalePlacement.create({
       data: {
         workspaceId,
@@ -331,7 +334,7 @@ run('format of an unpublished placement (real Postgres)', () => {
     'gives %s to the post that replaces the old one and leaves the old one alone',
     async (_case, dto, hours) => {
       const { post: old, placement } = await scheduled();
-      const { post } = await scheduled({ scheduledAt: later });
+      const post = await unsold({ scheduledAt: later });
       if ('scheduledAt' in dto)
         await prisma.telegramManagedPost.update({
           where: { id: post.id },
@@ -395,7 +398,7 @@ run('format of an unpublished placement (real Postgres)', () => {
     'removes the post that replaces the old one after %s',
     async (_case, terms, dto, hours) => {
       const { post: old, placement } = await scheduled({}, terms);
-      const { post } = await scheduled({ deleteAfterHours: 48 });
+      const post = await unsold({ deleteAfterHours: 48 });
       await edit(placement.id, { managedPostId: post.id, ...dto });
       await expect(stored(post.id)).resolves.toEqual({
         ...post,
@@ -417,7 +420,7 @@ run('format of an unpublished placement (real Postgres)', () => {
     };
     // A published post is linked to an ad that is not marked as published yet.
     const { placement } = await scheduled({}, sold24);
-    const { post } = await scheduled(out);
+    const post = await unsold(out);
     await edit(placement.id, { managedPostId: post.id });
     await expect(stored(post.id)).resolves.toMatchObject({
       deleteAfterHours: 24,
@@ -429,10 +432,12 @@ run('format of an unpublished placement (real Postgres)', () => {
       status: 'PUBLISHED',
       publishedAt: new Date(),
     });
-    const { post: other } = await scheduled({ deleteAfterHours: 48 });
+    const other = await unsold({ deleteAfterHours: 48 });
     await edit(publishedPlacement.id, { managedPostId: other.id });
     await expect(stored(old.id)).resolves.toEqual(old);
-    await expect(stored(other.id)).resolves.toMatchObject({ deleteAfterHours: 24 });
+    await expect(stored(other.id)).resolves.toMatchObject({
+      deleteAfterHours: 24,
+    });
     await expect(linked(publishedPlacement.id)).resolves.toMatchObject({
       managedPostId: other.id,
     });
@@ -451,7 +456,7 @@ run('format of an unpublished placement (real Postgres)', () => {
       const { post: old, placement } = await scheduled(
         busy === 'old' ? claim : {},
       );
-      const { post } = await scheduled(busy === 'new' ? claim : {});
+      const post = await unsold(busy === 'new' ? claim : {});
       const schedule = jest.fn();
       for (const dto of [
         {},
@@ -476,26 +481,43 @@ run('format of an unpublished placement (real Postgres)', () => {
 
   it.each([
     ['with its time', jest.fn().mockResolvedValue(undefined), true],
-    ['when Telegram refuses its time', jest.fn().mockRejectedValue(new Error('refused')), true],
+    [
+      'when Telegram refuses its time',
+      jest.fn().mockRejectedValue(new Error('refused')),
+      true,
+    ],
     ['with a new format', undefined, false],
-  ])('ends the plan of a placement that gets a post %s (#9938)', async (_name, schedule, moves) => {
-    const { post } = await scheduled({ deleteAfterHours: 24 });
-    await prisma.telegramAdSalePlacement.deleteMany({ where: { managedPostId: post.id } });
-    const { placement } = await scheduled({}, { managedPostId: null, postPlan: 'LATER' });
-    await edit(
-      placement.id,
-      { managedPostId: post.id, postPlan: 'NONE', ...(moves ? { scheduledAt: new Date(Date.now() + 7_200_000).toISOString() } : { topDurationMinutes: 60 }) },
-      undefined,
-      schedule,
-    ).catch(() => undefined);
-    await expect(
-      prisma.telegramAdSalePlacement.findUniqueOrThrow({ where: { id: placement.id } }),
-    ).resolves.toMatchObject({ managedPostId: post.id, postPlan: null });
-  });
+  ])(
+    'ends the plan of a placement that gets a post %s (#9938)',
+    async (_name, schedule, moves) => {
+      const post = await unsold({ deleteAfterHours: 24 });
+      const { placement } = await scheduled(
+        {},
+        { managedPostId: null, postPlan: 'LATER' },
+      );
+      await edit(
+        placement.id,
+        {
+          managedPostId: post.id,
+          postPlan: 'NONE',
+          ...(moves
+            ? { scheduledAt: new Date(Date.now() + 7_200_000).toISOString() }
+            : { topDurationMinutes: 60 }),
+        },
+        undefined,
+        schedule,
+      ).catch(() => undefined);
+      await expect(
+        prisma.telegramAdSalePlacement.findUniqueOrThrow({
+          where: { id: placement.id },
+        }),
+      ).resolves.toMatchObject({ managedPostId: post.id, postPlan: null });
+    },
+  );
 
   it('says that the new post is linked and the time is not when Telegram refuses the time', async () => {
     const { placement } = await scheduled();
-    const { post } = await scheduled();
+    const post = await unsold();
     await expect(
       edit(
         placement.id,
