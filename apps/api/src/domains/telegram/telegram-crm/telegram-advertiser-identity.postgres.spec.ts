@@ -230,6 +230,7 @@ integration('CRM advertiser identity on PostgreSQL', () => {
       data: {
         workspaceId,
         telegramUserId: '81',
+        isBot: false,
         username: 'race',
         firstName: 'Race',
       },
@@ -307,11 +308,15 @@ integration('CRM advertiser identity on PostgreSQL', () => {
       { require: jest.fn().mockResolvedValue({ workspaceId }) } as never,
     );
     let attached = false;
-    const attaching = service.upsert(
-      userId,
-      { telegramUserId: '81', contactId: target.id },
-      { manualAttach: true },
-    ).then(() => { attached = true; });
+    const attaching = service
+      .upsert(
+        userId,
+        { telegramUserId: '81', contactId: target.id },
+        { manualAttach: true },
+      )
+      .then(() => {
+        attached = true;
+      });
     try {
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(attached).toBe(false);
@@ -324,6 +329,13 @@ integration('CRM advertiser identity on PostgreSQL', () => {
     });
     expect(conversation.contactId).toBe(target.id);
     expect(conversation.contactId).not.toBe(candidate.id);
+    expect(
+      (
+        await prisma.telegramCrmPeer.findUniqueOrThrow({
+          where: { id: peer.id },
+        })
+      ).contactId,
+    ).toBe(target.id);
   });
 
   it('imports an existing dialog while manually attaching its peer without a deadlock', async () => {
