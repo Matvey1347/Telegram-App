@@ -5,6 +5,7 @@ import type {
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { organicManagedPostWhere } from './telegram-managed-draft-editorial';
+import { publicationSlotHolderWhere } from './telegram-managed-post-publication-slot';
 
 /**
  * Sold ads (`p`) with the instant they go out (`s.at`). The real start may be
@@ -63,13 +64,16 @@ export async function readAdTopAt(
 }
 
 /**
- * For each ad being sold, the first ordinary post inside its hours on top: the
- * post would push the ad down. One read for the whole sale; selling stays allowed.
+ * For each ad being sold, a post of any kind at its exact time, else the first
+ * ordinary post inside its hours on top: that one would push the ad down. One
+ * request for the whole sale; selling stays allowed. A reader who may not see
+ * every sale and promotion learns only that such a post takes the time.
  */
 export async function readPostsUnderTops(
   db: PrismaService,
   workspaceId: string,
   ads: { channelId: string; at: string; minutes: number }[],
+  seesAll = false,
 ): Promise<TelegramPostUnderTop[]> {
   if (!ads.length) return [];
   const windows = ads.map((ad) => {
@@ -80,42 +84,65 @@ export async function readPostsUnderTops(
     gte: new Date(windows.reduce((a, b) => Math.min(a, b.from), Infinity)),
     lt: new Date(windows.reduce((a, b) => Math.max(a, b.until), 0)),
   };
-  const posts = await db.telegramManagedPost.findMany({
-    where: {
-      ...organicManagedPostWhere({ workspaceId, telegramChannelId: '' }),
-      // One post sent to several channels pushes an ad down like any other.
-      postBatchDelivery: undefined,
-      telegramChannelId: { in: [...new Set(ads.map((ad) => ad.channelId))] },
-      status: { in: ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'] },
-      AND: [
-        {
-          OR: [
-            { scheduledAt: range },
-            { publishedAt: range },
-            { scheduleTargetAt: range },
-          ],
-        },
-      ],
-    },
-    select: {
-      telegramChannelId: true,
-      scheduledAt: true,
-      publishedAt: true,
-      scheduleTargetAt: true,
-    },
-  });
+  const channels = { in: [...new Set(ads.map((ad) => ad.channelId))] };
+  const exact = { in: [...new Set(windows.map((ad) => ad.from))].map((at) => new Date(at)) };
+  const select = {
+    id: true,
+    title: true,
+    telegramChannelId: true,
+    scheduledAt: true,
+    publishedAt: true,
+    scheduleTargetAt: true,
+  };
+  const [posts, holders] = await Promise.all([
+    db.telegramManagedPost.findMany({
+      where: {
+        ...organicManagedPostWhere({ workspaceId, telegramChannelId: '' }),
+        // One post sent to several channels pushes an ad down like any other.
+        postBatchDelivery: undefined,
+        telegramChannelId: channels,
+        AND: [
+          publicationSlotHolderWhere,
+          {
+            OR: [
+              { scheduledAt: range },
+              { publishedAt: range },
+              { scheduleTargetAt: range },
+            ],
+          },
+        ],
+      },
+      select,
+    }),
+    db.telegramManagedPost.findMany({
+      where: {
+        workspaceId,
+        telegramChannelId: channels,
+        AND: [
+          publicationSlotHolderWhere,
+          { OR: [{ scheduledAt: exact }, { scheduleTargetAt: exact }] },
+        ],
+      },
+      select,
+    }),
+  ]);
+  const ordinary = new Set(posts.map((post) => post.id));
+  // A native move in progress already counts at its new time.
+  const timeOf = (post: (typeof posts)[number]) =>
+    +(post.publishedAt ?? post.scheduleTargetAt ?? post.scheduledAt)!;
   return windows.flatMap(({ channelId, at, from, until }) => {
-    const first = posts
-      .filter((post) => post.telegramChannelId === channelId)
-      // A native move in progress already counts at its new time.
-      .map(
-        (post) =>
-          +(post.publishedAt ?? post.scheduleTargetAt ?? post.scheduledAt)!,
-      )
-      .filter((time) => time >= from && time < until)
-      .reduce((a, b) => Math.min(a, b), Infinity);
-    return first === Infinity
-      ? []
-      : [{ channelId, at, postAt: new Date(first).toISOString() }];
+    const here = (post: (typeof posts)[number]) =>
+      post.telegramChannelId === channelId;
+    const first =
+      holders.find((post) => here(post) && timeOf(post) === from) ??
+      posts
+        .filter(
+          (post) => here(post) && timeOf(post) >= from && timeOf(post) < until,
+        )
+        .sort((a, b) => timeOf(a) - timeOf(b))[0];
+    if (!first) return [];
+    const postTitle = seesAll || ordinary.has(first.id) ? first.title : null;
+    const postAt = new Date(timeOf(first)).toISOString();
+    return [{ channelId, at, postAt, postTitle }];
   });
 }

@@ -133,6 +133,12 @@ export async function readDashboardCalendar(
         ...scope,
         OR: [
           { status: { in: ['SCHEDULED', 'PUBLISHING'] }, scheduledAt: range },
+          // It will still go out, so it holds its time.
+          {
+            status: 'FAILED',
+            deliveryNextAttemptAt: { not: null },
+            scheduledAt: range,
+          },
           { publishedAt: range },
         ],
       },

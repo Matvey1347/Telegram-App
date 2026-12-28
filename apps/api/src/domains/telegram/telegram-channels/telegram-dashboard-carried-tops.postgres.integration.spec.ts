@@ -290,6 +290,57 @@ integration('ad tops carried into the calendar in PostgreSQL', () => {
       });
       expect(await under([4.5, 60])).toHaveLength(1);
       await db.telegramPostBatch.delete({ where: { id: batch.id } });
+      // Any post holds its exact time: an ad, or a failed one that will be tried again.
+      const holder = (title: string, hours: number, data: object) =>
+        db.telegramManagedPost.create({
+          data: {
+            workspaceId,
+            telegramChannelId: busy,
+            title,
+            assignedMemberId: member.id,
+            scheduledAt: at(hours),
+            ...data,
+          },
+        });
+      const adGroup = await db.postGroup.create({
+        data: {
+          workspaceId,
+          telegramChannelId: busy,
+          title: 'Ads',
+          isSystem: true,
+          systemKey: 'ADVERTISE',
+          createdByMemberId: member.id,
+        },
+      });
+      await holder('Ad post', 20, { status: 'SCHEDULED', groupId: adGroup.id });
+      await holder('Retried', 22, {
+        status: 'FAILED',
+        deliveryNextAttemptAt: at(22),
+      });
+      await holder('Given up', 24, { status: 'FAILED' });
+      const holders = (seesAll: boolean) =>
+        readPostsUnderTops(
+          db as unknown as PrismaService,
+          workspaceId,
+          [19.5, 20, 22, 24].map((hours) => ({
+            channelId: busy,
+            at: at(hours).toISOString(),
+            minutes: 60,
+          })),
+          seesAll,
+        );
+      const row = (hours: number, postTitle: string | null) => ({
+        channelId: busy,
+        at: at(hours).toISOString(),
+        postAt: at(hours).toISOString(),
+        postTitle,
+      });
+      expect(await holders(true)).toEqual([
+        row(20, 'Ad post'),
+        row(22, 'Retried'),
+      ]);
+      // Without the rights to sales and promotions only the time is told.
+      expect(await holders(false)).toEqual([row(20, null), row(22, 'Retried')]);
       // A promise longer than a month counts too.
       expect(await under([-1000, 100_000])).toHaveLength(1);
       expect(

@@ -34,12 +34,12 @@ import { ViewFooter } from "./view-footer";
 
 type Source = "bot" | "write" | "select" | "link";
 
-/** «Топ пересекается», with what stands there. */
+/** «Топ пересекается» or «Это время уже занято», with what stands there. */
 export function OverlapWarning({ overlap, channel, timezone, onMove }: { overlap: BusyTime; channel: string; timezone: string; onMove?: () => void }) {
   const { t, locale } = useDealText();
   return <div role="status" className="mb-3 flex items-center gap-3 rounded-2xl bg-amber-950 px-3.5 py-2.5 text-[13px] text-amber-300">
     <TriangleAlert size={18} aria-hidden className="shrink-0" />
-    <p className="min-w-0 flex-1 wrap-anywhere"><b className="block text-[15px] font-[600]">{t("dealCard.placement.overlap")}</b>
+    <p className="min-w-0 flex-1 wrap-anywhere"><b className="block text-[15px] font-[600]">{t(overlap.same ? "dealCard.placement.timeTaken" : "dealCard.placement.overlap")}</b>
       {overlap.carried ? t("dealCard.placement.overlapCarried", { channel, time: placementDateText(overlap.until, timezone, locale) })
         : t("dealCard.placement.overlapWith", { channel, time: placementDateText(overlap.at, timezone, locale), title: overlap.own ? t("dealCard.placement.overlapOwn") : overlap.title })}</p>
     {onMove && <button type="button" onClick={onMove} className="min-h-11 shrink-0 text-[15px] font-[600]">{t("dealCard.placement.move")}</button>}

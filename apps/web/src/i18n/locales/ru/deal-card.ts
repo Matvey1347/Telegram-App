@@ -244,6 +244,7 @@ const dealCard = {
   "dealCard.placement.cancelPosted": "К размещению привязан пост: сначала удалите его на странице постов канала.",
   "dealCard.placement.cancelText": "Размещение в канале «{channel}» отменится.",
   "dealCard.placement.overlap": "Топ пересекается",
+  "dealCard.placement.timeTaken": "Это время уже занято",
   "dealCard.placement.overlapWith": "{channel}, {time}: {title}",
   "dealCard.placement.overlapOwn": "другое размещение этой сделки",
   "dealCard.placement.overlapCarried": "{channel}: прошлая реклама стоит в топе до {time}",
