@@ -46,10 +46,10 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
   });
   const create = useCreateCrmClient(conversation);
   // What was asked for before the chat had a client: it opens as soon as the card is there.
-  const [asked, setAsked] = useState<{ chat: string; what: "price" | "channels" } | null>(null);
-  const opening = asked?.chat === conversation.id ? asked.what : null;
+  const [asked, setAsked] = useState<{ client: string; what: "price" | "channels" } | null>(null);
+  const opening = asked && asked.client === contactId ? asked.what : null;
   const createFor = (what: "price" | "channels") => {
-    if (!create.isPending) create.mutate(undefined, { onSuccess: () => setAsked({ chat: conversation.id, what }) });
+    if (!create.isPending) create.mutate(undefined, { onSuccess: ({ contact: { id } }) => setAsked({ client: id, what }) });
   };
   const canEdit = canManage || Boolean(canEditOwn && currentMemberId && contact.data?.ownerMemberId === currentMemberId);
   const username = peer.username?.replace(/^@/, "");
@@ -66,7 +66,7 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
         <Row label={t("crmDetails.leadPrice")} value={<span className="text-neutral-500">—</span>} onToggle={() => createFor("price")} />
         <Row label={t("crmDetails.channels")} value={<span className="text-neutral-500">{t("crmDetails.noChannels")}</span>} onToggle={() => createFor("channels")} />
       </div>}
-      {canManage && <Button disabled={create.isPending} onClick={() => { setAsked(null); create.mutate(); }}>{t("crmDetails.createClient")}</Button>}
+      {canManage && <Button disabled={create.isPending} onClick={() => create.mutate()}>{t("crmDetails.createClient")}</Button>}
       {create.isError && <p role="alert" className="text-xs text-rose-300">{t("crmDetails.createFailed")}</p>}
     </div> : <>
       {contact.isError && <Failure text={t("crmDetails.loadFailed")} onRetry={() => void contact.refetch()} />}
