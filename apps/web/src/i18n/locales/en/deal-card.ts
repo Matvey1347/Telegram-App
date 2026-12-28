@@ -265,6 +265,7 @@ const dealCard = {
   "dealCard.origin.external": "External",
   "dealCard.summary.edit": "Edit",
   "dealCard.summary.add": "Add",
+  "dealCard.summary.advertises": "Advertises",
   "dealCard.summary.now": "Now",
   "dealCard.summary.received": "Received",
   "dealCard.summary.left": "Left to receive",

@@ -193,6 +193,7 @@ it('tells a deal paid per request apart from a paid placement', async () => {
     count: null,
     unitPrice: '7',
     currency: 'UAH',
+    channel: null,
   });
   expect((await read()).placements[0].leads).toBeNull();
 });

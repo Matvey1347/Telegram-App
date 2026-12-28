@@ -136,6 +136,8 @@ export type TelegramAdChannelSetup = {
 };
 
 export type TelegramAdSalePlacement = {
+  /** A deal paid per request: the client's channel its link leads to; only in one deal's own read. */
+  advertisedChannel?: string | null;
   id: string;
   workspaceId: string;
   telegramAdSaleId: string;

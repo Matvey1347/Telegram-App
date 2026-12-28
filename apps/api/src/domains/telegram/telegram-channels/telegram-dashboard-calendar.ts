@@ -11,6 +11,7 @@ import type {
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from '../telegram-ad-sales/domain/sales-text';
+import { readAdvertisedChannels } from '../telegram-ad-sales/telegram-advertised-channel';
 import { withOwnPosts } from '../telegram-ad-sales/telegram-ad-sales-own-posts';
 import { settleSale } from '../telegram-ad-sales/domain/sale-settlement';
 import { readCarriedTops } from './telegram-dashboard-carried-tops';
@@ -417,6 +418,13 @@ export async function readDashboardCalendar(
       ];
     }),
   );
+  const advertised = await readAdvertisedChannels(
+    db,
+    workspaceId,
+    canReadSales
+      ? ads.filter((ad) => ad.sale.dealKind === 'LEADS').map((ad) => ad.id)
+      : [],
+  );
   const now = Date.now();
   const placements: TelegramDashboardCalendar['placements'] = [];
   // Sweep backwards once so lookahead is channel-local and linear after sorting.
@@ -494,6 +502,7 @@ export async function readDashboardCalendar(
               count: ad.sale.leadCount,
               unitPrice: ad.sale.leadUnitPrice?.toString() ?? null,
               currency: ad.sale.settlementCurrency,
+              channel: advertised.get(ad.id) ?? null,
             }
           : null,
       price: ad.agreedPrice.toFixed(2),
