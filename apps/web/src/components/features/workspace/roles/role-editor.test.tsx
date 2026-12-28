@@ -4,10 +4,13 @@ import type { FeatureDefinition } from "@telegram-system/shared";
 import { RoleEditor } from "./role-editor";
 
 vi.mock("@/components/icons/icon-picker", () => ({
-  IconPicker: ({ onChange }: { onChange: (id: string) => void }) => (
-    <button type="button" onClick={() => onChange("icon-content")}>Choose role icon</button>
-  ),
+  IconPicker: ({ onChange, onPendingChange, disabled }: { onChange: (id: string) => void; onPendingChange?: (pending: boolean) => void; disabled?: boolean }) => <>
+    <button type="button" disabled={disabled} onClick={() => onChange("icon-content")}>Choose role icon</button>
+    <button type="button" onClick={() => onPendingChange?.(true)}>Start icon</button>
+    <button type="button" onClick={() => { onChange("icon-new"); onPendingChange?.(false); }}>Finish icon</button>
+  </>,
 }));
+vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
 
 const posts: FeatureDefinition = {
   id: "posts",
@@ -51,6 +54,31 @@ const mtproto: FeatureDefinition = {
 };
 
 describe("RoleEditor", () => {
+  it("keeps icon and name together and waits for the selected icon before saving", () => {
+    const save = vi.fn();
+    render(<RoleEditor open role={null} features={[]} saving={false} onClose={vi.fn()} onSave={save} />);
+    const name = screen.getAllByRole("textbox")[0];
+    fireEvent.change(name, { target: { value: "Editor" } });
+    const picker = screen.getByRole("button", { name: "Choose role icon" });
+    expect(picker.closest(".nx-icon-name-field")).toContainElement(name);
+    fireEvent.click(screen.getByRole("button", { name: "Start icon" }));
+    expect(picker).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save role" })).toBeDisabled();
+    fireEvent.submit(name.closest("form")!);
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Finish icon" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save role" }));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ name: "Editor", iconId: "icon-new" }));
+  });
+  it("releases the pending icon state when the editor is reopened", () => {
+    const props = { role: null, features: [], saving: false, onClose: vi.fn(), onSave: vi.fn() };
+    const view = render(<RoleEditor {...props} open />);
+    fireEvent.click(screen.getByRole("button", { name: "Start icon" }));
+    view.rerender(<RoleEditor {...props} open={false} />);
+    view.rerender(<RoleEditor {...props} open />);
+    fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "Editor" } });
+    expect(screen.getByRole("button", { name: "Save role" })).toBeEnabled();
+  });
   it("shows No access, not Full access, for a feature with only critical permissions in a new allowlist role", () => {
     render(<RoleEditor open role={null} features={[mtproto]} saving={false} onClose={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByRole("button", { name: "No access" }).className).toContain("bg-blue-600");
