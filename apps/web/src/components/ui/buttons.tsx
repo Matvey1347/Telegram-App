@@ -44,7 +44,7 @@ export function SwitchTrack({ checked }: { checked: boolean }) {
 export function SwitchInput({ checked = false, disabled, ...props }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type">) {
   return <span className={`relative inline-flex shrink-0 ${disabled ? "opacity-60" : ""}`}>
     <input {...props} type="checkbox" checked={checked} disabled={disabled}
-      className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed" />
+      className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed forced-colors:opacity-100" />
     <span className="rounded-full peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-emerald-500"><SwitchTrack checked={checked} /></span>
   </span>;
 }
@@ -75,7 +75,7 @@ export function ToggleRow({
         <button type="button" disabled={disabled || loading} onClick={() => onChange(!checked)}
           role={switchRole ? "switch" : undefined} aria-checked={switchRole ? checked : undefined}
           aria-pressed={switchRole ? undefined : checked} aria-busy={loading || undefined} aria-label={label}
-          className="relative inline-flex shrink-0 rounded-full after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:opacity-60">
+          className="relative inline-flex shrink-0 items-center rounded-full after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:opacity-60">
           <SwitchTrack checked={checked} />
         </button>
       </div>

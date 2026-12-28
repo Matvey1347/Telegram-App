@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SwitchInput } from "@/components/ui/buttons";
 import { useQuery } from "@tanstack/react-query";
 import type {
   TelegramChannelMessageTemplatePayload,
@@ -507,5 +508,3 @@ export function TelegramChannelMessageTemplateSettings({
     />
   );
 }
-
-import { SwitchInput } from "@/components/ui/buttons";

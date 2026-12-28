@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Mic, Paperclip, Square } from "lucide-react";
 import { Button, Input, Modal, FormField } from "@/components/ui/primitives";
+import { SwitchInput } from "@/components/ui/buttons";
 import type { CrmChatCapabilities } from "@telegram-system/shared";
 import { useUiText } from "@/i18n/ui-text";
 import { composerButton, composerIcon } from "./crm-composer-control";
@@ -86,7 +87,7 @@ export function CrmChatMediaControls({ capabilities, disabled, onUpload, showVoi
     {error ? <p role="alert" className="basis-full text-xs text-rose-300">{error}</p> : null}
     <Modal open={recordDialog} onClose={cancelRecording} title={tx("Record audio")} size="sm">
       <p className="mb-3 text-sm text-neutral-300">{tx("Record up to 60 seconds, then listen before sending.")}</p>
-      {!nativeVoice ? <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={fileFallback} onChange={(event) => setFileFallback(event.target.checked)} disabled={recording} />{tx("This browser cannot record Telegram voice. Record and send an audio file instead.")}</label> : null}
+      {!nativeVoice ? <label className="mb-3 flex items-start gap-2 text-sm"><SwitchInput checked={fileFallback} onChange={(event) => setFileFallback(event.target.checked)} disabled={recording} />{tx("This browser cannot record Telegram voice. Record and send an audio file instead.")}</label> : null}
       <div className="flex flex-wrap gap-2"><Button disabled={recording || (!nativeVoice && !fileFallback)} onClick={() => void start()}>{tx("Start recording")}</Button><Button variant="secondary" disabled={!recording} onClick={() => recorder.current?.stop()}><Square size={16} />{tx("Stop")}</Button><Button variant="secondary" onClick={cancelRecording}>{tx("Cancel recording")}</Button></div>
     </Modal>
     <Modal open={!!file} onClose={() => { if (!uploading) discardFile(); }} title={voice ? tx("Voice preview") : tx("Attachment preview")} size="sm">

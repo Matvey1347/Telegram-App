@@ -102,10 +102,6 @@ html[data-design="v2"] .nx-mark[data-mark="radio"][data-on] { border: 7px solid 
 html[data-design="v2"] .nx-mark[data-mark="checkbox"] { border-radius: 6px; }
 html[data-design="v2"] .nx-mark[data-mark="checkbox"][data-on] { border-color: var(--action); background: var(--action); }
 html[data-design="v2"] .nx-mark[data-mark="checkbox"][data-on]::after { content: ""; display: block; width: 6px; height: 11px; margin: 0 auto; border: solid #fff; border-width: 0 2px 2px 0; rotate: 45deg; }
-html[data-design="v2"] .nx-mark[data-mark="switch"] { width: 40px; height: 24px; border: 0; border-radius: 12px; padding: 2px; background: var(--color-neutral-700); }
-html[data-design="v2"] .nx-mark[data-mark="switch"]::after { content: ""; display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
-html[data-design="v2"] .nx-mark[data-mark="switch"][data-on] { background: var(--action); }
-html[data-design="v2"] .nx-mark[data-mark="switch"][data-on]::after { margin-left: 16px; }
 html[data-design="v2"] .nx-fold { margin-top: 12px; padding: 0 14px; border: 1px solid var(--nx-line); border-radius: 14px; }
 html[data-design="v2"] .nx-fold summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 50px; padding: 8px 0; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
 html[data-design="v2"] .nx-fold summary::-webkit-details-marker { display: none; }
