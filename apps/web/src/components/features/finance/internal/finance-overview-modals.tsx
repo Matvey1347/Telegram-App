@@ -74,7 +74,7 @@ export function CategoryModal({ open, initial, initialType, onClose, onSubmit, s
   useEffect(() => { if (open) reset(defaults); }, [open, initial, initialType]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!open) setIconPending(false); }, [open]);
   const iconId = watch("iconId") ?? null;
-  const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation as ResolvedEmoji | null : null, onChange: (iconId: string | null) => setValue("iconId", iconId), onPendingChange: setIconPending };
+  const picker = { iconId, icon: iconId && iconId === initial?.iconId ? initial.iconPresentation as ResolvedEmoji | null : null, onChange: (iconId: string | null) => setValue("iconId", iconId), onPendingChange: setIconPending, disabled: iconPending };
   const name = initial?.isSystem ? undefined : register("name", { required: true });
   const typeLabel = label("money.formType", "Type");
   const typeSelect = initial ? null : (

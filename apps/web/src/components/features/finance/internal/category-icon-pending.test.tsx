@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { CategoryModal } from "./finance-overview-modals";
 
 vi.mock("@/components/icons/icon-picker", () => ({
-  IconPicker: ({ onChange, onPendingChange }: { onChange: (id: string) => void; onPendingChange?: (pending: boolean) => void }) => <>
-    <button type="button" onClick={() => onPendingChange?.(true)}>Choose emoji</button>
+  IconPicker: ({ onChange, onPendingChange, disabled }: { onChange: (id: string) => void; onPendingChange?: (pending: boolean) => void; disabled?: boolean }) => <>
+    <button type="button" disabled={disabled} onClick={() => onPendingChange?.(true)}>Choose emoji</button>
     <button type="button" onClick={() => { onChange("new-icon"); onPendingChange?.(false); }}>Resolve emoji</button>
   </>,
 }));
@@ -15,6 +15,7 @@ describe("category emoji selection", () => {
     render(<CategoryModal v2 open initialType="expense" onClose={vi.fn()} onSubmit={submit} />);
     fireEvent.change(screen.getByRole("textbox", { name: /name/i }), { target: { value: "Food" } });
     fireEvent.click(screen.getByRole("button", { name: "Choose emoji" }));
+    expect(screen.getByRole("button", { name: "Choose emoji" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     fireEvent.submit(screen.getByRole("textbox", { name: /name/i }).closest("form")!);
     expect(submit).not.toHaveBeenCalled();
