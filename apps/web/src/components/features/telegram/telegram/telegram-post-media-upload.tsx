@@ -66,7 +66,7 @@ export function TelegramPostMediaUpload({
   const [dragging, setDragging] = useState(false);
   const [url, setUrl] = useState("");
   const { pushToast } = useAppToast();
-  const { say } = useWindowText();
+  const { say, v2 } = useWindowText();
   const maxFileSizeMb = Math.round(maxFileSizeBytes / (1024 * 1024));
   const locked = disabled || uploading;
   const itemLimit = Math.min(maxItems ?? 10, 10);
@@ -172,6 +172,12 @@ export function TelegramPostMediaUpload({
     void uploadFiles(Array.from(event.dataTransfer.files));
   };
 
+  const urlInput = <Input
+    value={url}
+    onChange={(event) => setUrl(event.target.value)}
+    placeholder={urlPlaceholder ?? say("channelWindows.post.mediaUrl")}
+    disabled={locked}
+  />;
   return (
     <FormField label={label ?? say("channelWindows.post.media")}>
       {!readOnly ? (
@@ -230,13 +236,8 @@ export function TelegramPostMediaUpload({
             />
           </div>
           {showUrlInput ? (
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-                placeholder={urlPlaceholder ?? say("channelWindows.post.mediaUrl")}
-                disabled={locked}
-              />
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              {v2 ? <FormField as="label" className="min-w-0 flex-1" label={say("channelWindows.post.mediaUrlLabel")}>{urlInput}</FormField> : urlInput}
               <Button
                 type="button"
                 variant="secondary"
