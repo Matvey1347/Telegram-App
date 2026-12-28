@@ -146,6 +146,71 @@ function captionHash(post: Content) {
   return contentHash({ ...post, mediaItems: [], imageUrls: [] });
 }
 
+const DUPLICATE_MESSAGE =
+  'An identical post is already scheduled for this channel and time.';
+const duplicate = () =>
+  new ManagedPostScheduleAdmissionError(
+    'TELEGRAM_POST_SCHEDULE_DUPLICATE',
+    DUPLICATE_MESSAGE,
+  );
+
+/** Posts that will go out in the channel within the second of `scheduledAt`. */
+function sameSecondWhere(
+  post: Pick<Schedule, 'workspaceId' | 'telegramChannelId'>,
+  scheduledAt: Date,
+  exceptIds: string[],
+) {
+  return {
+    id: { notIn: exceptIds },
+    workspaceId: post.workspaceId,
+    telegramChannelId: post.telegramChannelId,
+    scheduledAt: { gte: scheduledAt, lt: new Date(+scheduledAt + 1_000) },
+    OR: [
+      { status: { in: ['SCHEDULED', 'PUBLISHING'] } },
+      // A pending retry will still publish this post.
+      { status: 'FAILED', deliveryNextAttemptAt: { not: null } },
+    ],
+  } satisfies Prisma.TelegramManagedPostWhereInput;
+}
+
+/**
+ * What the admission below refuses for equal content, asked before the post
+ * exists. It reserves nothing: the admission still decides.
+ */
+export async function assertNoIdenticalSchedule(
+  db: Prisma.TransactionClient,
+  post: Content & Pick<Schedule, 'workspaceId' | 'telegramChannelId'>,
+  scheduleAt: Date,
+  replacedPostIds: string[],
+) {
+  const scheduledAt = new Date(Math.floor(+scheduleAt / 1_000) * 1_000);
+  const payloadHash = storedContentHash(post);
+  const scheduled = await db.telegramManagedPost.findMany({
+    where: sameSecondWhere(post, scheduledAt, replacedPostIds),
+    select: contentFields,
+  });
+  if (scheduled.some((item) => storedContentHash(item) === payloadHash))
+    throw telegramPostsBadRequest(
+      'TELEGRAM_POST_SCHEDULE_DUPLICATE',
+      DUPLICATE_MESSAGE,
+    );
+  const admitted = await db.telegramManagedPostScheduleAdmission.findFirst({
+    where: {
+      workspaceId: post.workspaceId,
+      channelId: post.telegramChannelId,
+      scheduledAt,
+      payloadHash,
+      postId: { notIn: replacedPostIds },
+    },
+    select: { postId: true },
+  });
+  if (admitted)
+    throw telegramPostsBadRequest(
+      'TELEGRAM_POST_SCHEDULE_IN_PROGRESS',
+      'An identical schedule request is in progress or needs reconciliation.',
+    );
+}
+
 /** The unique insert serializes equal requests until the winning schedule is projected. */
 export async function admitManagedPostSchedule(
   tx: Prisma.TransactionClient,
@@ -244,17 +309,7 @@ export async function admitManagedPostSchedule(
     );
 
   const scheduled = await tx.telegramManagedPost.findMany({
-    where: {
-      id: { not: post.id },
-      workspaceId: post.workspaceId,
-      telegramChannelId: post.telegramChannelId,
-      scheduledAt: { gte: scheduledAt, lt: new Date(second + 1_000) },
-      OR: [
-        { status: { in: ['SCHEDULED', 'PUBLISHING'] } },
-        // A pending retry will still publish this post.
-        { status: 'FAILED', deliveryNextAttemptAt: { not: null } },
-      ],
-    },
+    where: sameSecondWhere(post, scheduledAt, [post.id]),
     select: {
       ...contentFields,
       richSchedulePhotoIdentity: true,
@@ -264,11 +319,6 @@ export async function admitManagedPostSchedule(
       sourceType: true,
     },
   });
-  const duplicate = () =>
-    new ManagedPostScheduleAdmissionError(
-      'TELEGRAM_POST_SCHEDULE_DUPLICATE',
-      'An identical post is already scheduled for this channel and time.',
-    );
   if (
     scheduled.some((candidate) => storedContentHash(candidate) === storedHash)
   )
