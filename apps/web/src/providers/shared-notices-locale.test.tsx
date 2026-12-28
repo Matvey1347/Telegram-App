@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Input } from "@/components/ui/primitives";
+import { CardActionsMenu } from "@/components/ui/card-actions-menu";
 import { MoneyStack } from "@/components/ui/money-stack";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { API_MUTATION_EVENT } from "@/lib/http/api-client";
@@ -37,6 +38,13 @@ describe("shared notices on the Russian interface", () => {
     const { result } = renderHook(() => useAppToast(), { wrapper });
     act(() => result.current.setProgress({ id: "p", title: "Каналы", message: "" }));
     expect(screen.getByText("Выполняем…")).toBeInTheDocument();
+  });
+
+  it("names the default actions of a card in Russian", () => {
+    render(<CardActionsMenu label="Действия" onEdit={vi.fn()} onDelete={vi.fn()}>{null}</CardActionsMenu>, { wrapper });
+    fireEvent.click(screen.getByRole("button", { name: "Действия" }));
+    expect(screen.getByRole("menuitem", { name: "Изменить" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Удалить" })).toBeInTheDocument();
   });
 
   it("refuses a second action in Russian", async () => {
