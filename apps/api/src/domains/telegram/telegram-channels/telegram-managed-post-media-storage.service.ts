@@ -24,12 +24,18 @@ export class TelegramManagedPostMediaStorageService {
 
   async persistImageBytes(
     images: Array<{ bytes: Buffer; contentType?: string | null }>,
+    /** A photo a person uploaded still needs the channel watermark. */
+    uploadedByPerson = false,
   ) {
     if (!images.length) return [];
     const normalized = await Promise.all(
       images.map((image, index) => this.normalizeImage(image.bytes, index)),
     );
-    return (await this.storage.persistImmutableImages(normalized)).urls;
+    return (
+      uploadedByPerson
+        ? await this.storage.persistImmutableImages(normalized, 'post-uploads')
+        : await this.storage.persistImmutableImages(normalized)
+    ).urls;
   }
 
   async prepareRichPhoto(photo: TelegramPostMediaItem) {
@@ -120,9 +126,10 @@ export class TelegramManagedPostMediaStorageService {
       );
     }
     if (input.kind === 'PHOTO') {
-      const [url] = await this.persistImageBytes([
-        { bytes: input.bytes, contentType: input.contentType },
-      ]);
+      const [url] = await this.persistImageBytes(
+        [{ bytes: input.bytes, contentType: input.contentType }],
+        true,
+      );
       return { ...mediaMetadata(input), kind: 'PHOTO', url };
     }
     const mimeType = detectedMotionMimeType(input.bytes, input.contentType);

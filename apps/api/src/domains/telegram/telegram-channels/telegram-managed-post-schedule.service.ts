@@ -1,6 +1,7 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { ScheduleTelegramManagedPostDto } from './dto';
 import type { TelegramChannelsSupportService } from './telegram-channels-support.service';
+import type { TelegramManagedPostBrandingService } from './telegram-managed-post-branding.service';
 import type { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import type { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 import { assertManagedPostPublicationSlot } from './telegram-managed-post-publication-slot';
@@ -16,6 +17,8 @@ type Dependencies = {
   publisher: TelegramManagedPostPublisherService;
   /** The facade's publication, so ownership and failure records stay in one entry. */
   publish: TelegramManagedPostPublicationService['publishManagedPost'];
+  /** The bot path goes straight to the publisher, so it brands the post itself. */
+  brand: TelegramManagedPostBrandingService['apply'];
 };
 
 /** Scheduling of a managed post: native Telegram schedule, slot and bot paths. */
@@ -87,6 +90,13 @@ export class ManagedPostScheduleService {
         })
       : undefined;
     if (autopilotScheduleViaBot || exactSlot) {
+      const brandedAt = await this.deps.brand({
+        workspaceId,
+        channelId,
+        postId,
+        actorUserId: userId,
+        reviewedUpdatedAt: exactSlot ? expectedUpdatedAt : undefined,
+      });
       return this.deps.publisher.publishManagedPost(
         workspaceId,
         channelId,
@@ -98,7 +108,10 @@ export class ManagedPostScheduleService {
         undefined,
         {
           publicationSlotId: dto.publicationSlotId,
-          ...(exactSlot && { exactSlot, expectedUpdatedAt }),
+          ...(exactSlot && {
+            exactSlot,
+            expectedUpdatedAt: brandedAt ?? expectedUpdatedAt,
+          }),
         },
       );
     }
