@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { AccountModal, CategoryModal, TransferModal } from "./finance-overview-modals";
 import { FinanceTransactionRow, FinanceTransferRow } from "./finance-overview-list-rows";
+import { FinanceTransactionFilterToolbar } from "./finance-transaction-filter-toolbar";
 import { InternalTransactionModal } from "./transaction-modal";
 
 const account = { id: "a", name: "Wallet", currency: "USD", initialBalance: 0, isSystem: false, isActive: true };
@@ -56,5 +57,13 @@ describe("Finance forms and rows in the interface language", () => {
     for (const text of ["Новый перевод", "Откуда", "Куда", "Сумма списания", "Сумма зачисления"]) expect(screen.getByText(text)).toBeInTheDocument();
     for (const name of ["Действия: операция", "Действия: перевод"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Ad Sales|Create|Select|Amount|Category|Description|Cancel|Save/);
+  });
+
+  it("filters operations by system categories under their Russian names", () => {
+    const adSales = { id: "s", name: "Ad Sales", type: "income" as const, isSystem: true };
+    render(<I18nProvider initialLocale="ru"><FinanceTransactionFilterToolbar accounts={[]} categories={[adSales] as never} search="" accountId="" categoryId="s"
+      onSearchChange={vi.fn()} onAccountChange={vi.fn()} onAccountFocus={vi.fn()} onCategoryChange={vi.fn()} /></I18nProvider>);
+    expect(screen.getByRole("button", { name: "Фильтр операций по категории" })).not.toHaveTextContent("Ad Sales");
+    expect(screen.getByRole("button", { name: "Фильтр операций по категории" })).toHaveTextContent(/[А-Я]/);
   });
 });

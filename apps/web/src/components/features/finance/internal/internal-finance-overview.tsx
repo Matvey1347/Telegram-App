@@ -405,7 +405,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                               else archiveAccount.mutate(account.id);
                             }}
                             destructiveActionLabel={
-                              archived ? tx("Restore") : tx("Archive")
+                              archived ? tx("Restore") : tx("Move to archive")
                             }
                             destructiveActionIcon={
                               archived ? ArchiveRestore : Archive

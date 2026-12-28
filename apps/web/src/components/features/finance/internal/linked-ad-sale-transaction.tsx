@@ -88,6 +88,7 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
   saving?: boolean;
 }) {
   const tx = useUiText();
+  const i18n = useOptionalI18n();
   const payment = transaction.adSalePayment;
   const editable = linkedAdSaleEditable(payment);
   const [description, setDescription] = useState(transaction.description ?? "");
@@ -147,8 +148,8 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
                   <div className="min-w-0">
                     <p className="break-words font-medium">{allocation.channelTitle}</p>
                     <p className="text-xs text-neutral-400">
-                      {formatDate(allocation.date, undefined, timezone)} · {
-                        !editable || !allocation.recognized ? tx("Not recognized") : allocation.confirmed ? tx("Published") : tx("Scheduled")
+                      {formatDate(allocation.date, i18n?.locale, timezone)} · {
+                        !editable || !allocation.recognized ? tx("Not recognized") : allocation.confirmed ? tx("Published") : (i18n ? i18n.t("crmSales.scheduled") : tx("Scheduled"))
                       }
                     </p>
                   </div>

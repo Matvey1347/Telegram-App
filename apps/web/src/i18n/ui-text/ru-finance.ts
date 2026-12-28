@@ -77,6 +77,7 @@ const ru: Record<string, string> = {
   "Failed to save category": "Не удалось сохранить категорию",
   "Failed to save transfer": "Не удалось сохранить перевод",
   "Failed to save money": "Не удалось сохранить операцию",
+  "Move to archive": "В архив",
 };
 
 export default ru;

@@ -4,6 +4,8 @@ import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { Input, Select } from "@/components/ui/primitives";
 import { entityOptionIcon } from "@/components/ui/option-icon";
 import { useUiText } from "@/i18n/ui-text";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import { categoryNames } from "./v2/names";
 
 export function FinanceTransactionFilterToolbar({
   accounts,
@@ -27,6 +29,8 @@ export function FinanceTransactionFilterToolbar({
   onCategoryChange: (value: string) => void;
 }) {
   const tx = useUiText();
+  const i18n = useOptionalI18n();
+  const categoryLabel = i18n ? categoryNames(categories, i18n.t) : (category: TransactionCategory) => category.name;
   return (
     <div className="mb-3 grid gap-2 sm:grid-cols-3">
       <label className="relative">
@@ -39,7 +43,7 @@ export function FinanceTransactionFilterToolbar({
       </Select>
       <Select aria-label={tx("Filter transactions by category")} value={categoryId} onChange={(event) => onCategoryChange(event.target.value)}>
         <option value="">{tx("All categories")}</option>
-        {categories.map((category) => <option key={category.id} value={category.id} {...entityOptionIcon(category)}>{category.name}</option>)}
+        {categories.map((category) => <option key={category.id} value={category.id} {...entityOptionIcon(category)}>{categoryLabel(category)}</option>)}
       </Select>
     </div>
   );
