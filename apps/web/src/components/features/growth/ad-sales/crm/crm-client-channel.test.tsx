@@ -57,13 +57,12 @@ describe("the client's channels", () => {
     api.getClientLeadPrice.mockResolvedValue({ leadUnitPrice: null, leadCurrency: null });
   });
 
-  it("omits the explanatory heading in the channels window", async () => {
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <CrmClientLinks advertiserId="client-1" canEdit hideIntro />
-    </QueryClientProvider>);
+  it("shows the channels and their actions without an explanatory heading", async () => {
+    show();
     await screen.findByText("Cooking");
     expect(screen.queryByRole("heading", { name: "Client's channels" })).toBeNull();
     expect(screen.queryByText(/Paste a channel link/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Add channel" })).toBeInTheDocument();
   });
 
   it("uses the displayed currency in one money field in the side panel", async () => {

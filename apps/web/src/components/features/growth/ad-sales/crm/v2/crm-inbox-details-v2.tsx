@@ -147,7 +147,7 @@ function ChannelsRow({ contactId, name, canEdit }: { contactId: string; name: st
         : channels.isError ? <Failure text={t("crmDetails.channelsFailed")} onRetry={() => void channels.refetch()} />
         : <span className="text-neutral-500">{t(channels.isPending ? "crmDetails.loading" : "crmDetails.noChannels")}</span>} />
     {open && <Modal open size="sm" title={`${label} · ${name}`} onClose={() => setOpen(false)}>
-      <div className="[&>section]:border-0 [&>section]:pt-0"><CrmClientLinks advertiserId={contactId} canEdit={canEdit} hideIntro /></div>
+      <div className="[&>section]:border-0 [&>section]:pt-0"><CrmClientLinks advertiserId={contactId} canEdit={canEdit} compact /></div>
     </Modal>}
   </>;
 }

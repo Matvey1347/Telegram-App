@@ -11,14 +11,14 @@ import { AddClientChannel, ClientChannelCard } from "./crm-client-channel";
 import { AddLinkForm, LinkRow } from "./crm-client-link-row";
 import { clientChannelsKey, clientLinksKey, failureOf, useLinkText } from "./crm-client-link-text";
 
-type Props = { advertiserId: string; canEdit: boolean; hideIntro?: boolean };
+type Props = { advertiserId: string; canEdit: boolean; compact?: boolean };
 
 /** The channels a client advertises and their links, with when each one last went out. */
 export function CrmClientLinks(props: Props) {
   return useAppearance().appearance.design === "v2" ? <ClientLinks {...props} /> : null;
 }
 
-function ClientLinks({ advertiserId, canEdit, hideIntro = false }: Props) {
+function ClientLinks({ advertiserId, canEdit, compact = false }: Props) {
   const { t } = useLinkText();
   const queryClient = useQueryClient();
   const [archived, setArchived] = useState(false);
@@ -59,16 +59,12 @@ function ClientLinks({ advertiserId, canEdit, hideIntro = false }: Props) {
   // A channel's card has only its live links: one archived on its own is listed here, whatever became of its channel.
   const loose = links.data?.filter((link) => !link.channelId || link.archivedAt || (!loading && !cards.has(link.channelId))) ?? [];
   const texts = plain
-    ? { title: "crmClients.links.title", hint: "crmClients.links.hint", empty: "crmClients.links.empty" } as const
-    : { title: "crmClients.channels.title", hint: "crmClients.channels.hint", empty: "crmClients.channels.empty" } as const;
+    ? { title: "crmClients.links.title", empty: "crmClients.links.empty" } as const
+    : { title: "crmClients.channels.title", empty: "crmClients.channels.empty" } as const;
 
   return (
     <section className="space-y-3 border-t border-neutral-800 pt-4">
-      {!hideIntro && <div className="min-w-0">
-        <h3 className="text-sm font-semibold text-white">{t(texts.title)}</h3>
-        <p className="text-xs text-neutral-500">{t(texts.hint)}</p>
-      </div>}
-      <ClientLeadPrice advertiserId={advertiserId} canEdit={canEdit} compact={hideIntro} />
+      <ClientLeadPrice advertiserId={advertiserId} canEdit={canEdit} compact={compact} />
       <SegmentedControl tabs ariaLabel={t(texts.title)} value={archived ? "archive" : "active"} onChange={(value) => setArchived(value === "archive")} options={[
         { value: "active", label: t("crmClients.links.active") },
         { value: "archive", label: t("crmClients.links.archiveTab") },
