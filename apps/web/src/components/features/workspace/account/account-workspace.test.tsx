@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   accountApi,
   memberFinanceApi,
-  telegramUserAccountsApi,
 } from "@/lib/api";
 import { AccountWorkspace } from "./account-workspace";
 import { I18nProvider } from "@/providers/i18n-provider";
@@ -17,10 +16,14 @@ vi.mock("@/components/layout/app-shell", () => ({
 vi.mock("@/components/icons/icon-picker", () => ({
   IconPicker: () => <button type="button">Change avatar</button>,
 }));
+const appearance = { design: "classic" };
+vi.mock("@/providers/appearance-provider", () => ({
+  useAppearance: () => ({ appearance }),
+}));
+vi.mock("./appearance-settings", () => ({ AppearanceSettings: () => null }));
 vi.mock("@/lib/api", () => ({
   accountApi: { me: vi.fn(), updateMe: vi.fn(), updatePassword: vi.fn() },
   memberFinanceApi: { summaries: vi.fn(), details: vi.fn() },
-  telegramUserAccountsApi: { list: vi.fn() },
 }));
 
 const me = {
@@ -46,19 +49,6 @@ const me = {
   ],
   workspace: { id: "workspace-1", name: "Business", role: "owner" as const },
 };
-const telegramAccount = {
-  ...me.assignedTelegramUserAccounts[0],
-  apiId: "123",
-  isPremium: false,
-  captionLengthMax: 1024,
-  messageLengthMax: 4096,
-  crmSyncEnabled: false,
-  crmSendEnabled: false,
-  mtprotoPublishingEnabled: true,
-  isActive: true,
-  assignedMember: null,
-};
-
 function renderAccount(locale: "en" | "ru" = "en") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -78,39 +68,34 @@ function renderAccount(locale: "en" | "ru" = "en") {
 describe("AccountWorkspace", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    appearance.design = "classic";
     vi.mocked(accountApi.me).mockResolvedValue(me);
-    vi.mocked(telegramUserAccountsApi.list).mockResolvedValue([
-      telegramAccount,
-    ]);
     vi.mocked(accountApi.updateMe).mockResolvedValue(me);
     vi.mocked(accountApi.updatePassword).mockResolvedValue({ success: true });
     vi.mocked(memberFinanceApi.summaries).mockResolvedValue([]);
   });
 
-  it("shows profile and password as two separate tabs", async () => {
+  it.each(["classic", "v2"] as const)("shows profile and password tabs at once in the %s design", async (design) => {
+    appearance.design = design;
     renderAccount();
-    expect(await screen.findByText("Telegram identity")).toBeInTheDocument();
-    expect(screen.getAllByText("@alex")).toHaveLength(2);
+    expect(await screen.findByDisplayValue("alex@example.com")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Change password" }));
-    expect(
-      document.querySelector('input[name="currentPassword"]'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Telegram identity")).not.toBeInTheDocument();
+    expect(document.querySelector('input[name="currentPassword"]')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("alex@example.com")).not.toBeInTheDocument();
   });
 
-  it("loads the workspace Telegram account catalog only when account mode is selected", async () => {
-    vi.mocked(accountApi.me).mockResolvedValue({
-      ...me,
-      assignedTelegramUserAccounts: [],
-    });
+  it("has no Telegram identity block and never writes Telegram fields", async () => {
     renderAccount();
-
-    await screen.findByText("Telegram identity");
-    expect(telegramUserAccountsApi.list).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Connected account" }));
+    await screen.findByDisplayValue("alex@example.com");
+    expect(screen.queryByText("Telegram identity")).not.toBeInTheDocument();
+    expect(screen.queryByText("@alex")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
-      expect(telegramUserAccountsApi.list).toHaveBeenCalledTimes(1),
+      expect(vi.mocked(accountApi.updateMe).mock.calls[0]?.[0]).toStrictEqual({
+        name: "Alex",
+        email: "alex@example.com",
+        avatarIconId: null,
+      }),
     );
   });
 
@@ -118,38 +103,16 @@ describe("AccountWorkspace", () => {
     renderAccount("ru");
 
     expect(await screen.findByText("Мой профиль")).toBeInTheDocument();
-    expect(await screen.findByText("Telegram-профиль")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Сохранить изменения" }),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Личные данные и безопасность")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Сохранить изменения" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Изменить пароль" }));
     expect(screen.getByText("Текущий пароль")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Обновить пароль" }),
-    ).toBeInTheDocument();
-  });
-
-  it("uses exactly one Telegram identity mode in the update payload", async () => {
-    renderAccount();
-    await screen.findByText("Telegram identity");
-    fireEvent.click(screen.getByRole("button", { name: "Username" }));
-    fireEvent.change(screen.getByPlaceholderText("@username"), {
-      target: { value: "@new_name" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() =>
-      expect(vi.mocked(accountApi.updateMe).mock.calls[0]?.[0]).toEqual(
-        expect.objectContaining({
-          telegramUsername: "@new_name",
-          telegramUserAccountIds: [],
-        }),
-      ),
-    );
+    expect(screen.getByRole("button", { name: "Обновить пароль" })).toBeInTheDocument();
   });
 
   it("keeps the profile focused on personal details without legacy finance fields", async () => {
     renderAccount();
-    expect(await screen.findByText("Telegram identity")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("alex@example.com")).toBeInTheDocument();
     expect(screen.queryByText("Sales commission")).not.toBeInTheDocument();
     expect(
       screen.queryByText("My earnings and investments"),

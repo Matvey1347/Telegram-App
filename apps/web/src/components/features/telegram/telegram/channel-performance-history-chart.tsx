@@ -1,3 +1,5 @@
+"use client";
+
 import {
   Area,
   AreaChart,
@@ -8,6 +10,7 @@ import {
   YAxis,
 } from "recharts";
 import type { TelegramChannelPerformanceHistoryPoint } from "@telegram-system/shared";
+import { useWindowText } from "./use-window-text";
 
 type ChartMetric =
   | "subscribers"
@@ -20,19 +23,20 @@ export function ChannelPerformanceHistoryCharts({
 }: {
   points: TelegramChannelPerformanceHistoryPoint[];
 }) {
+  const { say } = useWindowText();
   return (
     <div className="grid gap-3 lg:grid-cols-2">
       <HistoryChart
-        title="Subscribers"
-        description="Recorded audience snapshots. The scale follows the observed range so gains, losses and same-day spikes remain visible."
+        title={say("channelWindows.subscribers")}
+        description={say("channelWindows.chartSubscribers")}
         metric="subscribers"
         color="var(--nx-chart-violet, #a78bfa)"
         points={points}
         focusedScale
       />
       <HistoryChart
-        title="24h average post reach"
-        description="Average adjusted views measured at the same post age: approximately 24 hours after publication."
+        title={say("channelWindows.averageReach")}
+        description={say("channelWindows.chartReach")}
         metric="averageViews"
         color="var(--nx-chart-sky, #38bdf8)"
         points={points}
@@ -40,16 +44,16 @@ export function ChannelPerformanceHistoryCharts({
         smooth
       />
       <HistoryChart
-        title="Ads left"
-        description="Unrecovered spend divided by the estimated ad price. Ad price follows 24h post reach at the channel CPM."
+        title={say("channelWindows.adsLeft")}
+        description={say("channelWindows.chartAdsLeft")}
         metric="adsLeft"
         color="var(--nx-chart-cyan, #22d3ee)"
         points={points}
         focusedScale
       />
       <HistoryChart
-        title="Payback"
-        description="Cumulative received advertising revenue as a share of actual channel spend."
+        title={say("channelWindows.payback")}
+        description={say("channelWindows.chartPayback")}
         metric="paybackPercent"
         color="var(--nx-chart-amber, #fbbf24)"
         points={points}
@@ -79,6 +83,7 @@ function HistoryChart({
   focusedScale?: boolean;
   smooth?: boolean;
 }) {
+  const { say, locale } = useWindowText();
   const chartPoints = points.filter((point) => point[metric] != null);
   const domain = focusedScale ? focusedDomain(chartPoints, metric) : undefined;
   return (
@@ -92,7 +97,7 @@ function HistoryChart({
       {chartPoints.length ? (
         <>
           <p className="mt-1 text-[10px] text-neutral-600">
-            Data available from {fullDate(chartPoints[0].date)}
+            {say("channelWindows.dataFrom", { date: fullDate(chartPoints[0].date, locale) })}
           </p>
           <div className="mt-2 h-48 min-h-48 min-w-0">
             <ResponsiveContainer width="100%" height="100%">
@@ -103,7 +108,7 @@ function HistoryChart({
                 <CartesianGrid stroke="var(--nx-chart-grid, #262626)" strokeDasharray="3 3" />
                 <XAxis
                   dataKey="date"
-                  tickFormatter={shortDate}
+                  tickFormatter={(value) => shortDate(value, locale)}
                   stroke="var(--nx-chart-axis, #737373)"
                   tick={{ fontSize: 10 }}
                   minTickGap={20}
@@ -115,10 +120,11 @@ function HistoryChart({
                   tick={{ fontSize: 10 }}
                   tickFormatter={(value) =>
                     percentAxis
-                      ? `${compactNumber(value)}%`
-                      : compactNumber(value)
+                      ? `${compactNumber(value, locale)}%`
+                      : compactNumber(value, locale)
                   }
-                  width={52}
+                  // «8,5 тыс.» is longer than "8.5K".
+                  width={locale === "ru-RU" ? 66 : 52}
                 />
                 <Tooltip
                   contentStyle={{
@@ -127,11 +133,11 @@ function HistoryChart({
                     borderRadius: 8,
                     color: "var(--nx-chart-tip-ink, #f5f5f5)",
                   }}
-                  labelFormatter={(value) => fullDate(String(value))}
+                  labelFormatter={(value) => fullDate(String(value), locale)}
                   formatter={(value) => [
                     percentAxis
                       ? `${Number(value).toFixed(1)}%`
-                      : Number(value).toLocaleString(undefined, {
+                      : Number(value).toLocaleString(locale, {
                           maximumFractionDigits: 1,
                         }),
                     title,
@@ -160,8 +166,7 @@ function HistoryChart({
         </>
       ) : (
         <div className="flex h-48 items-center justify-center px-6 text-center text-xs text-neutral-500">
-          No measured data in this period. The chart begins with the first real
-          observation instead of drawing an empty timeline.
+          {say("channelWindows.noMeasured")}
         </div>
       )}
     </div>
@@ -183,25 +188,25 @@ function focusedDomain(
   return [Math.max(0, minimum - padding), maximum + padding];
 }
 
-function shortDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
+function shortDate(value: string, locale?: string) {
+  return new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",
   }).format(new Date(value));
 }
 
-function fullDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
+function fullDate(value: string, locale?: string) {
+  return new Intl.DateTimeFormat(locale, {
     year: "numeric",
     month: "short",
     day: "numeric",
   }).format(new Date(value));
 }
 
-function compactNumber(value: unknown) {
+function compactNumber(value: unknown, locale?: string) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return "—";
-  return new Intl.NumberFormat(undefined, {
+  return new Intl.NumberFormat(locale, {
     notation: Math.abs(parsed) >= 1_000 ? "compact" : "standard",
     maximumFractionDigits: 1,
   }).format(parsed);

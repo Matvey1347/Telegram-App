@@ -16,29 +16,31 @@ describe("crossPromotionPlansApi publication updates", () => {
     streamProgressAction.mockReset();
   });
 
-  it("streams a PATCH update for one partner post", async () => {
-    const result = { id: "plan-1" };
+  it("hands the edit of partner posts to one job route, without a stream", async () => {
+    const admission = { job: { id: "job-1" }, replayed: false };
     const payload = { title: "Partner post" };
-    const onProgress = vi.fn();
-    streamProgressAction.mockResolvedValue(result);
+    post.mockResolvedValue({ data: admission });
     const { crossPromotionPlansApi } =
       await import("./cross-promotion-plans-api");
 
     await expect(
-      crossPromotionPlansApi.updatePublicationInTelegram(
+      crossPromotionPlansApi.updatePublicationsJob(
         "plan-1",
-        "publication-1",
+        ["publication-1", "publication-2"],
         payload as never,
-        onProgress,
+        "key-of-submit",
       ),
-    ).resolves.toBe(result);
+    ).resolves.toBe(admission);
 
-    expect(streamProgressAction).toHaveBeenCalledWith(
-      "/cross-promotion-plans/plan-1/publications/publication-1/telegram",
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      "/cross-promotion-plans/plan-1/publication-update-jobs?publicationId=publication-1&publicationId=publication-2",
       payload,
-      onProgress,
-      { method: "PATCH" },
+      expect.objectContaining({
+        headers: { "Idempotency-Key": "key-of-submit" },
+        feedback: { mode: "silent" },
+      }),
     );
+    expect(streamProgressAction).not.toHaveBeenCalled();
   });
 });
 

@@ -9,12 +9,15 @@ import {
   type ImportedTelegramSource,
   type TelegramChannel,
   type TelegramChannelAdAnalysisPayload,
+  type TelegramChannelNetwork,
   type TelegramChannelSyncNowPayload,
+  type UpdateTelegramChannelNetworkPayload,
 } from "@/lib/api";
 import { scheduleProgressDismiss, syncProgressToToast } from "@/lib/progress";
 import { useAppToast } from "@/providers/toast-provider";
 import { networkKeys, telegramChannelKeys } from "@/lib/query-keys";
 import {
+  invalidateTelegramNetworkReads,
   prependTelegramChannelToCaches,
   removeTelegramChannelFromCaches,
 } from "@/lib/features/telegram/telegram-channel-cache";
@@ -22,11 +25,13 @@ import { invalidateTelegramChannelQueries } from "@/lib/features/telegram/telegr
 import {
   type TelegramChannelsTab as TelegramTab,
 } from "@/components/features/telegram/telegram/telegram-channels-route-state";
+import { reconcileNetworkUpdate } from "./network-membership";
 import {
   requestErrorMessage,
   isPersonSource,
   summarizeSync,
 } from "./telegram-channels-workspace-utils";
+import { useUiText } from "@/i18n/ui-text";
 
 export function useTelegramChannelsWorkspaceMutations({
   setImportOpen,
@@ -51,6 +56,7 @@ export function useTelegramChannelsWorkspaceMutations({
     tab?: TelegramTab;
   }) => void;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const { pushToast, setProgress, clearProgress } = useAppToast();
   const importMutation = useMutation({
@@ -68,19 +74,19 @@ export function useTelegramChannelsWorkspaceMutations({
       }
       const progressId = `telegram-channel-${mode}:${Date.now()}`;
       const progressTitle =
-        mode === "refresh" ? "Refresh channel" : "Import channel";
+        mode === "refresh" ? tx("Refresh channel") : tx("Import channel");
       const activeMessage =
-        mode === "refresh" ? "Refreshing channel…" : "Importing channel…";
+        mode === "refresh" ? tx("Refreshing channel…") : tx("Importing channel…");
       const completedMessage =
         mode === "refresh"
-          ? "Channel refresh completed"
-          : "Channel import completed";
+          ? tx("Channel refresh completed")
+          : tx("Channel import completed");
       setProgress({
         id: progressId,
         title: progressTitle,
         current: 0,
         total: 5,
-        message: mode === "refresh" ? "Starting refresh…" : "Starting import…",
+        message: mode === "refresh" ? tx("Starting refresh…") : tx("Starting import…"),
       });
       try {
         const source = await telegramChannelsApi.importWithProgress(
@@ -117,13 +123,13 @@ export function useTelegramChannelsWorkspaceMutations({
       if (!isPersonSource(source)) {
         prependTelegramChannelToCaches(queryClient, source);
       }
-      if (variables.mode === "import") pushToast("Channel imported.", "success");
+      if (variables.mode === "import") pushToast(tx("Channel imported."), "success");
       setImportOpen(false);
       updateTabs({ tab: "channels" });
     },
     onError: (requestError: unknown) =>
       pushToast(
-        requestErrorMessage(requestError, "Failed to import source."),
+        requestErrorMessage(requestError, tx("Failed to import source.")),
         "error",
       ),
   });
@@ -152,14 +158,14 @@ export function useTelegramChannelsWorkspaceMutations({
       setAnalysisEditor(null);
       pushToast(
         analysis.warning
-          ? `Analysis saved. Sync warning: ${analysis.warning}`
-          : "Ad analysis saved.",
+          ? tx("Analysis saved. Sync warning: {warning}", { warning: analysis.warning })
+          : tx("Ad analysis saved."),
         analysis.warning ? "info" : "success",
       );
     },
     onError: (requestError: unknown) =>
       pushToast(
-        requestErrorMessage(requestError, "Failed to save ad analysis."),
+        requestErrorMessage(requestError, tx("Failed to save ad analysis.")),
         "error",
       ),
   });
@@ -180,27 +186,34 @@ export function useTelegramChannelsWorkspaceMutations({
         queryKey: ["telegram-channel-ad-analyses", analysis.telegramChannelId],
       });
       setDeletingAnalysis(null);
-      pushToast("Ad analysis deleted.", "success");
+      pushToast(tx("Ad analysis deleted."), "success");
     },
     onError: (requestError: unknown) =>
       pushToast(
-        requestErrorMessage(requestError, "Failed to delete ad analysis."),
+        requestErrorMessage(requestError, tx("Failed to delete ad analysis.")),
         "error",
       ),
   });
   const deleteMutation = useMutation({
+    mutationKey: telegramChannelKeys.deletion(),
     mutationFn: (id: string) => telegramChannelsApi.remove(id),
     onSuccess: (_result, channelId) => {
       removeTelegramChannelFromCaches(queryClient, channelId);
       setDeleting(null);
-      pushToast("Channel deleted with related data.", "success");
+      pushToast(tx("Channel deleted with related data."), "success");
     },
     onError: (requestError: unknown) =>
       pushToast(
-        requestErrorMessage(requestError, "Failed to delete channel."),
+        requestErrorMessage(requestError, tx("Failed to delete channel.")),
         "error",
       ),
   });
+  /** Asks about every running deletion: the mutation itself remembers only the last one. */
+  const isDeleting = (channelId: string) =>
+    queryClient.isMutating({
+      mutationKey: telegramChannelKeys.deletion(),
+      predicate: (mutation) => mutation.state.variables === channelId,
+    }) > 0;
   const {
     archiveMutation,
     restoreMutation,
@@ -212,39 +225,36 @@ export function useTelegramChannelsWorkspaceMutations({
         queryKey: networkKeys.list(),
       });
       setNetworkFormOpen(false);
-      pushToast("Network created.", "success");
+      pushToast(tx("Network created."), "success");
     },
     onError: (requestError: unknown) =>
       pushToast(
-        requestErrorMessage(requestError, "Failed to create network."),
+        requestErrorMessage(requestError, tx("Failed to create network.")),
         "error",
       ),
   });
   const updateNetworkMutation = useMutation({
-    mutationFn: ({
-      id,
+    mutationFn: async ({
+      network,
       payload,
     }: {
-      id: string;
-      payload: {
-        name?: string;
-        description?: string | null;
-        iconId?: string | null;
-        telegramChannelIds?: string[];
-        excludedTelegramChannelIds?: string[];
-      };
-    }) => telegramChannelNetworksApi.update(id, payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: networkKeys.list(),
-      });
+      /** The network as it was shown to the person who edited it. */
+      network: TelegramChannelNetwork;
+      payload: UpdateTelegramChannelNetworkPayload;
+    }) =>
+      telegramChannelNetworksApi.update(
+        network.id,
+        await reconcileNetworkUpdate(network, payload),
+      ),
+    onSuccess: (_, { network }) => {
+      invalidateTelegramNetworkReads(queryClient, network.id);
       setEditingNetwork(null);
       setNetworkFormOpen(false);
-      pushToast("Network updated.", "success");
+      pushToast(tx("Network updated."), "success");
     },
     onError: (requestError: unknown) =>
       pushToast(
-        requestErrorMessage(requestError, "Failed to update network."),
+        requestErrorMessage(requestError, tx("Failed to update network.")),
         "error",
       ),
   });
@@ -255,11 +265,11 @@ export function useTelegramChannelsWorkspaceMutations({
         queryKey: networkKeys.list(),
       });
       setDeletingNetwork(null);
-      pushToast("Network deleted.", "success");
+      pushToast(tx("Network deleted."), "success");
     },
     onError: (requestError: unknown) =>
       pushToast(
-        requestErrorMessage(requestError, "Failed to delete network."),
+        requestErrorMessage(requestError, tx("Failed to delete network.")),
         "error",
       ),
   });
@@ -274,10 +284,10 @@ export function useTelegramChannelsWorkspaceMutations({
       const progressId = `telegram-channel-sync:${channel.id}`;
       setProgress({
         id: progressId,
-        title: `Sync ${channel.title}`,
+        title: tx("Sync {title}", { title: channel.title }),
         current: 0,
         total: 8,
-        message: "Starting sync…",
+        message: tx("Starting sync…"),
         iconUrl: channel.photoUrl || undefined,
       });
       try {
@@ -287,7 +297,7 @@ export function useTelegramChannelsWorkspaceMutations({
             setProgress(
               syncProgressToToast({
                 id: progressId,
-                title: `Sync ${channel.title}`,
+                title: tx("Sync {title}", { title: channel.title }),
                 item,
                 current,
                 total,
@@ -301,14 +311,14 @@ export function useTelegramChannelsWorkspaceMutations({
         const failed = result?.status === "failed";
         setProgress({
           id: progressId,
-          title: `Sync ${channel.title}`,
+          title: tx("Sync {title}", { title: channel.title }),
           current: 8,
           total: 8,
           message: failed
-            ? "Channel sync failed"
+            ? tx("Channel sync failed")
             : partial
-              ? "Channel sync completed partially"
-              : "Channel sync completed",
+              ? tx("Channel sync completed partially")
+              : tx("Channel sync completed"),
           completed: !failed,
           successCount: failed ? 0 : partial ? 0 : 1,
           failedCount: failed ? 1 : 0,
@@ -329,13 +339,13 @@ export function useTelegramChannelsWorkspaceMutations({
     onSuccess: ({ result }) => {
       setSyncTargetChannel(null);
       pushToast(
-        summarizeSync(result),
+        summarizeSync(result, tx),
         result?.status === "partial" ? "info" : "success",
         8000,
       );
     },
     onError: (requestError: unknown) =>
-      pushToast(requestErrorMessage(requestError, "Sync failed."), "error"),
+      pushToast(requestErrorMessage(requestError, tx("Sync failed.")), "error"),
   });
 
   return {
@@ -343,6 +353,7 @@ export function useTelegramChannelsWorkspaceMutations({
     saveAnalysisMutation,
     deleteAnalysisMutation,
     deleteMutation,
+    isDeleting,
     archiveMutation,
     restoreMutation,
     createNetworkMutation,

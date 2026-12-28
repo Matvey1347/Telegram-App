@@ -5,6 +5,7 @@ import { normalizeManagedPostMarkup } from './telegram-managed-post-identity-tex
 import {
   couldBeCaptionlessAlbumItem,
   NATIVE_SCHEDULE_MISSING,
+  NATIVE_SCHEDULE_MISSING_GRACE_MS,
   nativePostContentMatch,
 } from './telegram-managed-post-rescheduler-repair';
 
@@ -22,30 +23,89 @@ export type NativeScheduleEvidence = {
   }>;
 };
 
-/** Finalize only after a bounded history read and the original sender's ID lookup. */
+/**
+ * What the channel published since the post was created and no other post owns;
+ * null if the read is partial.
+ */
+export type LoadPublishedSince = () => Promise<Array<{
+  id: string;
+  text: string;
+  hasMedia: boolean;
+}> | null>;
+
+export type SenderQueue = Array<{
+  id: string;
+  text: string;
+  hasMedia: boolean;
+}>;
+
+/**
+ * The scheduled queues of the accounts whose native posts are overdue, by
+ * account; an unreadable queue is left out. Read them before the channel
+ * history: a post leaves its queue only by going out, so whatever leaves
+ * between the two reads is still seen in the history.
+ */
+export async function loadOverdueSenderQueues(
+  posts: TelegramManagedPost[],
+  now: Date,
+  load: (sourceId: string) => Promise<SenderQueue>,
+) {
+  const senders = new Set(
+    posts.flatMap((post) =>
+      post.status === 'SCHEDULED' &&
+      post.scheduleMode !== 'LOCAL' &&
+      post.sourceType === 'MTPROTO' &&
+      post.sourceId &&
+      post.telegramScheduledMessageIds.length &&
+      post.scheduledAt &&
+      now.getTime() - post.scheduledAt.getTime() >=
+        NATIVE_SCHEDULE_MISSING_GRACE_MS
+        ? [post.sourceId]
+        : [],
+    ),
+  );
+  const queues = new Map<string, SenderQueue>();
+  await Promise.all(
+    [...senders].map(async (sourceId) => {
+      const queue = await load(sourceId).catch(() => null);
+      if (queue) queues.set(sourceId, queue);
+    }),
+  );
+  return queues;
+}
+
+/**
+ * Finalize only after a bounded history read and the original sender's queue.
+ * Each account sees only its own queue: the ID lookup of the account that read
+ * the channel says nothing about a post another account scheduled.
+ */
 export async function markMissedNativeSchedule(
   prisma: PrismaService,
   post: TelegramManagedPost,
   remote: Partial<NativeScheduleEvidence>,
   checkedAt: Date,
+  evidence: {
+    senderQueues?: ReadonlyMap<string, SenderQueue>;
+    loadPublishedSince?: LoadPublishedSince;
+  } = {},
 ) {
+  const { senderQueues, loadPublishedSince } = evidence;
+  const sameSender = post.sourceId === remote.senderId;
   if (
     post.status !== 'SCHEDULED' ||
     (post.scheduleMode !== 'TELEGRAM_NATIVE' && post.scheduleMode !== null) ||
     post.sourceType !== 'MTPROTO' ||
     !post.sourceId ||
-    post.sourceId !== remote.senderId ||
+    !remote.senderId ||
     !post.scheduledAt ||
     !post.telegramScheduledMessageIds.length ||
-    !remote.scheduledLookupComplete ||
+    (sameSender
+      ? !remote.scheduledLookupComplete || !remote.scheduled
+      : !senderQueues?.has(post.sourceId)) ||
     !remote.recentPublishedComplete ||
-    !remote.scheduled ||
     !remote.recentPublished
   )
     return false;
-
-  const scheduledIds = new Set(post.telegramScheduledMessageIds);
-  if (remote.scheduled.some(({ id }) => scheduledIds.has(id))) return false;
 
   const scheduledAt = post.scheduledAt;
   const slot = scheduledAt.getTime();
@@ -65,6 +125,20 @@ export async function markMissedNativeSchedule(
     })
   )
     return false;
+
+  const queue = senderQueues?.get(post.sourceId) ?? [];
+  const scheduledIds = new Set(post.telegramScheduledMessageIds);
+  if (
+    [...queue, ...(sameSender ? remote.scheduled! : [])].some(({ id }) =>
+      scheduledIds.has(id),
+    ) ||
+    // Rescheduled in Telegram itself, the post waits there under another ID.
+    queue.some(matchesContent)
+  )
+    return false;
+  // Moved in Telegram itself, the post may have gone out far from its slot.
+  const published = await loadPublishedSince?.();
+  if (!published || published.some(matchesContent)) return false;
 
   const result = await prisma.telegramManagedPost.updateMany({
     where: {

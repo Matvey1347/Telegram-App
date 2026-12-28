@@ -1,3 +1,5 @@
+import { TelegramPublicationSummaryController } from './telegram-publication-summary.controller';
+import { TelegramPublicationSummaryService } from './telegram-publication-summary.service';
 import { TelegramAiPostingAnalyticsService } from './telegram-ai-posting-analytics.service';
 import { TelegramAiPostingAutopilotSettingsService } from './telegram-ai-posting-autopilot-settings.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
@@ -30,7 +32,6 @@ import { TelegramChannelRemindersController } from './telegram-channel-reminders
 import { TelegramChannelRemindersService } from './telegram-channel-reminders.service';
 import { TelegramChannelRemindersDueService } from './telegram-channel-reminders-due.service';
 import { TelegramOverduePostAlertService } from './telegram-overdue-post-alert.service';
-import { TelegramOrganicBotPublicationReportService } from './telegram-organic-bot-publication-report.service';
 import { TelegramPublisherRightsPrecheckService } from './telegram-publisher-rights-precheck.service';
 import { TelegramPublisherRightsPrecheckState } from './telegram-publisher-rights-precheck.state';
 import { TelegramChannelPublicationCheckDueService } from './telegram-channel-publication-check-due.service';
@@ -72,6 +73,8 @@ import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.
 import { TelegramChannelGptContextExporter } from './telegram-channel-gpt-context-exporter.service';
 import { TelegramChannelAiPlanningContextService } from './telegram-channel-ai-planning-context.service';
 import { TelegramSystemBotConfigService } from '../telegram-system-bot/telegram-system-bot-config.service';
+import { TelegramBotInviteCountersService } from './telegram-bot-invite-counters.service';
+import { TelegramBotInviteCreatorService } from './telegram-bot-invite-creator.service';
 import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.service';
 import { TelegramChannelAdmissionSyncService } from './telegram-channel-admission-sync.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -201,6 +204,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramLegacyWithdrawalController,
     TelegramPostCalendarPlannerController,
     TelegramChannelBoundedReadsController,
+    TelegramPublicationSummaryController,
     TelegramManagedPostMediaController,
     TelegramChannelInviteLinkRegistrationController,
     TelegramChannelImportController,
@@ -227,6 +231,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramAiPostingAutopilotChannelService,
     TelegramAiPostingAutopilotSettingsService,
     TelegramAiPostingAnalyticsService,
+    TelegramPublicationSummaryService,
     TelegramAiPostingAutopilotNotificationService,
     TelegramAiPostingSourceService,
     TelegramAiPostingStructureService,
@@ -240,7 +245,6 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelRemindersService,
     TelegramChannelRemindersDueService,
     TelegramOverduePostAlertService,
-    TelegramOrganicBotPublicationReportService,
     TelegramPublisherRightsPrecheckService,
     TelegramPublisherRightsPrecheckState,
     TelegramChannelPublicationCheckDueService,
@@ -256,6 +260,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelGptContextExporter,
     TelegramChannelAiPlanningContextService,
     TelegramSystemBotConfigService,
+    TelegramBotInviteCountersService,
+    TelegramBotInviteCreatorService,
     TelegramChannelsSupportService,
     TelegramChannelAdmissionSyncService,
     TelegramChannelAccessService,
@@ -361,6 +367,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostBatchPublicationRunnerService,
   ],
   exports: [
+    TelegramBotInviteCreatorService,
     TelegramAiPostingContentModelService,
     TelegramInviteMembershipService,
     ChannelAvatarEmojiProcessorService,

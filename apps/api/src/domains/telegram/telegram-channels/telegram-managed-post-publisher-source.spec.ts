@@ -1,4 +1,5 @@
 import { TelegramSourceType } from '@prisma/client';
+import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { resolveManagedPostPublisherSource } from './telegram-managed-post-publisher-source';
 
 const bot = (sourceId: string, publishingOrder: number) => ({
@@ -8,7 +9,11 @@ const bot = (sourceId: string, publishingOrder: number) => ({
   permissions: { canPostMessages: true, canDeleteMessages: true },
 });
 
-function resolve(refusedSenders?: ReadonlySet<string>, converted = false) {
+function resolve(
+  refusedSenders?: ReadonlySet<string>,
+  converted = false,
+  hasInlineButtons = !converted,
+) {
   const sources = [
     { ...bot('user-account', 0), sourceType: TelegramSourceType.MTPROTO },
     bot('reserve', 2),
@@ -28,7 +33,7 @@ function resolve(refusedSenders?: ReadonlySet<string>, converted = false) {
       telegramMessageIds: [],
     },
     sources: sources as never,
-    hasInlineButtons: !converted,
+    hasInlineButtons,
     requireTelegramNativeSchedule: false,
     requiresScheduledBot: converted,
     refusedSenders,
@@ -59,6 +64,43 @@ describe('resolveManagedPostPublisherSource sender failover', () => {
     });
     await expect(
       resolve(new Set(['BOT:primary', 'BOT:reserve']), true),
+    ).rejects.toHaveProperty(
+      'response.code',
+      'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
+    );
+  });
+
+  it.each([
+    [undefined, { sourceType: 'MTPROTO', sourceId: 'user-account' }],
+    ['BOT' as const, { sourceType: 'BOT', sourceId: 'primary' }],
+    ['MTPROTO' as const, { sourceType: 'MTPROTO', sourceId: 'user-account' }],
+  ])(
+    'continues a plain post accepted via %s with that transport',
+    async (acceptedVia, expected) => {
+      const { source } = await managedPostDeliveryContext.run(
+        {
+          postId: 'post',
+          owner: 'owner',
+          signal: new AbortController().signal,
+          acceptedVia,
+        },
+        () => resolve(undefined, false, false),
+      );
+      expect(source).toMatchObject(expected);
+    },
+  );
+
+  it('does not hand the rest of an account post to a bot', async () => {
+    await expect(
+      managedPostDeliveryContext.run(
+        {
+          postId: 'post',
+          owner: 'owner',
+          signal: new AbortController().signal,
+          acceptedVia: 'MTPROTO',
+        },
+        () => resolve(new Set(['MTPROTO:user-account']), false, false),
+      ),
     ).rejects.toHaveProperty(
       'response.code',
       'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',

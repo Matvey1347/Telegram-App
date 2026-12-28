@@ -45,6 +45,13 @@ export function firstPartnerPublicationAt(dto: CreateCrossPromotionPlanDto) {
   return timestamps.length ? new Date(Math.min(...timestamps)) : null;
 }
 
+export function firstOwnPublicationAt(dto: CreateCrossPromotionPlanDto) {
+  const timestamps = publisherPlacements(dto.publicationPost)
+    .map((placement) => Date.parse(placement.scheduledAt))
+    .filter(Number.isFinite);
+  return timestamps.length ? new Date(Math.min(...timestamps)) : null;
+}
+
 export function publisherPlacements(
   post: CrossPromotionPlacementPost,
   publisherChannelIds: string[] = [],

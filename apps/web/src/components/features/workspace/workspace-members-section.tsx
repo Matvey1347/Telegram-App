@@ -47,20 +47,23 @@ import {
   WorkspaceMemberModal,
   type MemberFormValues,
 } from "./workspace-member-modal";
+import { useWorkspaceText } from "./use-workspace-text";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { WorkspaceMemberFinance } from "./workspace-member-finance";
 
-const ROLE_LABELS: Record<WorkspaceRole, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  MEDIA_BUYER: "Media buyer",
-  member: "Member",
-};
+const ROLE_KEYS = {
+  owner: "common.role.owner",
+  admin: "common.role.admin",
+  MEDIA_BUYER: "common.role.mediaBuyer",
+  member: "common.role.member",
+} as const;
 
 function RoleBadge({ member }: { member: WorkspaceMember }) {
+  const { text, roleName } = useWorkspaceText();
   const role = member.role;
   const definition = member.roleDefinition;
+  const label = definition ? roleName(definition.name) : text(ROLE_KEYS[role]);
   const tone =
     role === "owner"
       ? "border-amber-400/20 bg-amber-500/15 text-amber-200"
@@ -72,7 +75,7 @@ function RoleBadge({ member }: { member: WorkspaceMember }) {
   return (
     <span
       className={`inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${tone}`}
-      title={definition?.name ?? ROLE_LABELS[role]}
+      title={label}
     >
       {definition?.iconPresentation ? (
         <IconAvatar
@@ -85,7 +88,7 @@ function RoleBadge({ member }: { member: WorkspaceMember }) {
       ) : role === "owner" ? (
         <ShieldCheck size={12} />
       ) : null}
-      <span className="truncate">{definition?.name ?? ROLE_LABELS[role]}</span>
+      <span className="truncate">{label}</span>
     </span>
   );
 }
@@ -103,6 +106,7 @@ export function WorkspaceMembersSection({
   embedded?: boolean;
 }) {
   const qc = useQueryClient();
+  const { text } = useWorkspaceText();
   const { workspace } = useAuth();
   const displayCurrency = useFinanceValuationCurrency();
   const currentRole = workspace?.role;
@@ -117,9 +121,7 @@ export function WorkspaceMembersSection({
   const [error, setError] = useState("");
   const t = useOptionalI18n()?.t;
   const [memberToRemove, setMemberToRemove] = useState<WorkspaceMember | null>(null);
-  const [memberTab, setMemberTab] = useState<"investors" | "others">(
-    "investors",
-  );
+  const [pickedTab, setMemberTab] = useState<"investors" | "others">();
   const {
     data,
     isLoading,
@@ -165,6 +167,9 @@ export function WorkspaceMembersSection({
       ),
     [data, financeByMember],
   );
+  // Until a tab is picked, the page never opens on an empty one.
+  const memberTab =
+    pickedTab ?? (memberFinance.isLoading || investorMembers.length ? "investors" : "others");
   const visibleMembers =
     memberTab === "investors" ? investorMembers : otherMembers;
   const totalVisibleInvested = useMemo(
@@ -204,7 +209,7 @@ export function WorkspaceMembersSection({
       setTempPassword(res?.temporaryPassword || "");
     },
     onError: (error: unknown) =>
-      setError(apiErrorMessage(error, "Failed to add member")),
+      setError(apiErrorMessage(error, text("common.members.addFailed"))),
   });
 
   const updateMutation = useMutation({
@@ -231,7 +236,7 @@ export function WorkspaceMembersSection({
       setEditingMember(null);
     },
     onError: (error: unknown) =>
-      setError(apiErrorMessage(error, "Failed to update member")),
+      setError(apiErrorMessage(error, text("common.members.updateFailed"))),
   });
 
   const removeMutation = useMutation({
@@ -243,7 +248,7 @@ export function WorkspaceMembersSection({
       qc.invalidateQueries({ queryKey: workspaceKeys.roles() });
     },
     onError: (error: unknown) =>
-      setError(apiErrorMessage(error, "Failed to remove member")),
+      setError(apiErrorMessage(error, text("common.members.removeFailed"))),
   });
 
   const canRemove = (member: WorkspaceMember) => {
@@ -263,28 +268,28 @@ export function WorkspaceMembersSection({
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-white">
-              Workspace members
+              {text("common.members.title")}
             </h2>
             <p className="text-xs text-neutral-400">
-              Roles, access and Telegram identity
+              {text("common.members.subtitle")}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             {canManageRoles && (
               <Link href="/roles" className="inline-flex items-center gap-2 rounded-lg bg-neutral-700 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-600">
-                <ShieldCheck size={16} aria-hidden /> Настроить роли
+                <ShieldCheck size={16} aria-hidden /> {text("common.members.configureRoles")}
               </Link>
             )}
-            {canAdd && <Button onClick={() => setOpen(true)}>Add Member</Button>}
+            {canAdd && <Button onClick={() => setOpen(true)}>{text("common.members.add")}</Button>}
           </div>
         </div>
       ) : (
         <PageHeader
-          title={`${workspace?.name || "Workspace"} Members`}
-          subtitle="Manage your team"
+          title={text("common.members.pageTitle", { name: workspace?.name || "Workspace" })}
+          subtitle={text("common.members.pageSubtitle")}
           action={
             canAdd ? (
-              <Button onClick={() => setOpen(true)}>Add Member</Button>
+              <Button onClick={() => setOpen(true)}>{text("common.members.add")}</Button>
             ) : null
           }
         />
@@ -295,9 +300,9 @@ export function WorkspaceMembersSection({
           role="status"
           className="mb-4 rounded border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200"
         >
-          <p className="font-medium">Save this generated password now.</p>
+          <p className="font-medium">{text("common.members.password")}</p>
           <p className="mt-1 text-sm">
-            It is shown only once:{" "}
+            {text("common.members.passwordOnce")}{" "}
             <span className="font-mono">{tempPassword}</span>
           </p>
         </div>
@@ -305,13 +310,13 @@ export function WorkspaceMembersSection({
       <FormError message={error} />
       {isLoading ? <LoadingState /> : null}
       {memberFinance.isError ? (
-        <ErrorState text="Could not load salary and investment balances." onRetry={() => void memberFinance.refetch()} />
+        <ErrorState text={text("common.members.balancesFailed")} onRetry={() => void memberFinance.refetch()} />
       ) : null}
 
       <div
         className="mb-4 flex gap-2"
         role="tablist"
-        aria-label="Workspace member groups"
+        aria-label={text("common.members.groups")}
       >
         <button
           type="button"
@@ -320,7 +325,7 @@ export function WorkspaceMembersSection({
           onClick={() => setMemberTab("investors")}
           className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${memberTab === "investors" ? "border-blue-500 bg-blue-600 text-white" : "border-neutral-800 text-neutral-300 hover:bg-neutral-900"}`}
         >
-          <WalletCards size={16} /> Investors{" "}
+          <WalletCards size={16} /> {text("common.members.investors")}{" "}
           <span className="opacity-70">{investorMembers.length}</span>
         </button>
         <button
@@ -330,7 +335,7 @@ export function WorkspaceMembersSection({
           onClick={() => setMemberTab("others")}
           className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${memberTab === "others" ? "border-blue-500 bg-blue-600 text-white" : "border-neutral-800 text-neutral-300 hover:bg-neutral-900"}`}
         >
-          <UsersRound size={16} /> Other members{" "}
+          <UsersRound size={16} /> {text("common.members.others")}{" "}
           <span className="opacity-70">{otherMembers.length}</span>
         </button>
       </div>
@@ -368,7 +373,8 @@ export function WorkspaceMembersSection({
                           payload: { avatarIconId },
                         })
                       }
-                      buttonLabel="Upload avatar"
+                      iconOnly
+                      ariaLabel={text("common.members.uploadAvatar")}
                       className={`!h-10 !w-10 !overflow-hidden !rounded-lg !border-neutral-700 !bg-neutral-950 text-sm ${!member.avatarIconId ? "[&>svg]:hidden" : ""}`}
                       iconClassName="!h-full !w-full !rounded-lg !border-0 !bg-transparent !text-2xl"
                     />
@@ -389,7 +395,7 @@ export function WorkspaceMembersSection({
                       </h3>
                       {member.isCurrentUser ? (
                         <span className="shrink-0 rounded-full border border-blue-400/20 bg-blue-500/15 px-1.5 py-0.5 text-[11px] font-medium text-blue-200">
-                          You
+                          {text("common.members.you")}
                         </span>
                       ) : null}
                       <RoleBadge member={member} />
@@ -400,7 +406,7 @@ export function WorkspaceMembersSection({
                     {member.isHidden ? (
                       <div className="mt-1 flex min-w-0 items-center gap-1.5">
                         <span className="truncate rounded-full border border-neutral-700 bg-neutral-950/70 px-2 py-0.5 text-xs text-neutral-400">
-                          Finance hidden
+                          {text("common.members.financeHidden")}
                         </span>
                       </div>
                     ) : null}
@@ -408,17 +414,17 @@ export function WorkspaceMembersSection({
                       <p className="mt-1 truncate text-xs text-neutral-500">
                         {member.telegramUsername
                           ? `@${member.telegramUsername}`
-                          : `${linkedAccountsCount} Telegram ${linkedAccountsCount === 1 ? "account" : "accounts"}`}
+                          : text("common.members.accounts", { count: linkedAccountsCount })}
                       </p>
                     ) : null}
                   </div>
                   {canManageMember ? (
-                    <ActionMenu label={`Actions for ${member.user.name}`}>
+                    <ActionMenu label={text("common.members.actions", { name: member.user.name })}>
                       <ActionMenuItem
                         icon={<Pencil size={15} />}
                         onClick={() => setEditingMember(member)}
                       >
-                        Edit member
+                        {text("common.members.edit")}
                       </ActionMenuItem>
                       <ActionMenuItem
                         icon={
@@ -436,8 +442,8 @@ export function WorkspaceMembersSection({
                         }
                       >
                         {member.isHidden
-                          ? "Show in finance"
-                          : "Hide from finance"}
+                          ? text("common.members.showInFinance")
+                          : text("common.members.hideFromFinance")}
                       </ActionMenuItem>
                       {canRemove(member) ? (
                         <ActionMenuItem
@@ -445,7 +451,7 @@ export function WorkspaceMembersSection({
                           icon={<Trash2 size={15} />}
                           onClick={() => setMemberToRemove(member)}
                         >
-                          Remove member
+                          {text("common.members.remove")}
                         </ActionMenuItem>
                       ) : null}
                     </ActionMenu>
@@ -454,7 +460,7 @@ export function WorkspaceMembersSection({
 
                 {hasInvestments ? (
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-800 pt-2 text-xs">
-                    <span className="text-neutral-500">Invested</span>
+                    <span className="text-neutral-500">{text("common.members.invested")}</span>
                     <span className="font-semibold tabular-nums text-neutral-100">
                       {financeSummary ? <DisplayMoneyAmount compact={false} money={financeSummary.displayMoney?.investedTotal ?? {
                         amount: String(totalInvested), currency: financeSummary.primaryCurrency,
@@ -479,7 +485,7 @@ export function WorkspaceMembersSection({
       {!isLoading && !membersError && !visibleMembers.length ? (
         <EmptyState
           text={
-            memberTab === "investors" ? "No investors yet" : "No other members"
+            text(memberTab === "investors" ? "common.members.noInvestors" : "common.members.noOthers")
           }
         />
       ) : null}

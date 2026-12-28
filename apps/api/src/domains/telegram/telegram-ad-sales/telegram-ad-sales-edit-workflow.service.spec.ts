@@ -33,6 +33,7 @@ function setup() {
     attachManagedPost: jest.fn().mockResolvedValue(undefined),
     updatePayment: jest.fn().mockResolvedValue(undefined),
     assertActiveAccounts: jest.fn().mockResolvedValue(undefined),
+    assertDealEditCanMoveRemoval: jest.fn().mockResolvedValue(undefined),
   };
   const channels = {
     updateManagedPost: jest.fn().mockResolvedValue(undefined),
@@ -63,6 +64,28 @@ const placement = {
 };
 
 describe('TelegramAdSalesEditWorkflowService', () => {
+  it('writes nothing when the removal time of a post cannot be moved now', async () => {
+    const { channels, sales, service } = setup();
+    sales.assertDealEditCanMoveRemoval.mockRejectedValue(new Error('busy'));
+    const placements = [{ ...placement, telegramAdProductId: 'product-b' }];
+    await expect(
+      service.save(
+        'user-a',
+        'sale-a',
+        { sale: { title: 'New' }, placements, payments: [{ id: 'payment-a', amount: 5 }] } as never,
+        jest.fn(),
+      ),
+    ).rejects.toThrow('busy');
+    expect(sales.assertDealEditCanMoveRemoval).toHaveBeenCalledWith('user-a', 'sale-a', placements);
+    for (const write of [
+      sales.updateSale,
+      sales.updatePayment,
+      sales.updatePlacement,
+      channels.updateManagedPost,
+    ])
+      expect(write).not.toHaveBeenCalled();
+  });
+
   it('saves payments (clearing shares) before a placement price cut to 0 and zeroes the external amount', async () => {
     const { sales, service } = setup();
     const order: string[] = [];
@@ -76,6 +99,15 @@ describe('TelegramAdSalesEditWorkflowService', () => {
     } as never, () => undefined);
     expect(order).toEqual(['payment', 'placement', 'sale']);
     expect(sales.updateSale).toHaveBeenCalledWith('user-a', 'sale-a', { externalAgreedAmount: 0 });
+  });
+
+  it('saves "add later" and "no post" with the placement', async () => {
+    const { sales, service } = setup();
+    await service.save('user-a', 'sale-a', {
+      placements: [{ ...placement, managedPostDraft: undefined, postPlan: 'NONE' }],
+      payments: [],
+    } as never, () => undefined);
+    expect(sales.updatePlacement.mock.calls[0][3]).toMatchObject({ postPlan: 'NONE' });
   });
 
   it('writes nothing when a payment account is inactive, including the external amount', async () => {
@@ -225,6 +257,19 @@ describe('TelegramAdSalesEditWorkflowService', () => {
       (sales.updatePlacement.mock.calls as unknown[][])[0][3],
     ).not.toHaveProperty('managedPostId');
     expect(sales.createManagedPostFromPlacement).not.toHaveBeenCalled();
+  });
+
+  it('passes the hours on top chosen for the placement', async () => {
+    const { sales, service } = setup();
+    await service.save(
+      'user-a',
+      'sale-a',
+      { placements: [{ ...placement, topDurationMinutes: 120 }], payments: [] },
+      () => undefined,
+    );
+    expect(
+      (sales.updatePlacement.mock.calls as unknown[][])[0][3],
+    ).toMatchObject({ topDurationMinutes: 120 });
   });
 
   it('rejects stale placement drafts before starting any remote operations', async () => {

@@ -4,6 +4,7 @@ import { CalendarDays, Upload } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TelegramChannelSelectOption } from "@/lib/api-types/telegram/telegram-channels";
 import { Button, CustomSelect, PageHeader } from "@/components/ui/primitives";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { telegramAiPostingKeys, telegramPostKeys } from "@/lib/query-keys";
 import { ManagedPostsImportModal } from "./managed-posts-import-modal";
@@ -31,12 +32,14 @@ export function TelegramPostsHeaderWorkflows({
   const { locale, t } = useI18n();
   const queryClient = useQueryClient();
   const activeChannel = channel;
+  // The new design keeps only the channel choice in the header.
+  const v2 = useAppearance().appearance.design === "v2";
 
   return (
     <>
       <PageHeader
         title={t("telegram.posts.title")}
-        subtitle={t("telegram.posts.subtitle")}
+        subtitle={v2 ? undefined : t("telegram.posts.subtitle")}
         action={
           channels.length > 0 ? (
             <div className="flex w-full flex-wrap justify-end gap-2 sm:min-w-[min(100%,28rem)] sm:flex-nowrap">
@@ -55,29 +58,31 @@ export function TelegramPostsHeaderWorkflows({
                       }))}
                     />
                   </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="h-[42px] shrink-0"
-                    onClick={() => onImportModeChange("unified")}
-                  >
-                    <Upload size={17} /> {t("common.import")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="h-[42px] shrink-0"
-                    onClick={() => onImportModeChange("calendar")}
-                  >
-                    <CalendarDays size={17} /> {t("telegram.posts.tabs.calendar")}
-                  </Button>
+                  {v2 ? null : <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="h-[42px] shrink-0"
+                      onClick={() => onImportModeChange("unified")}
+                    >
+                      <Upload size={17} /> {t("common.import")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="h-[42px] shrink-0"
+                      onClick={() => onImportModeChange("calendar")}
+                    >
+                      <CalendarDays size={17} /> {t("telegram.posts.tabs.calendar")}
+                    </Button>
+                  </>}
                 </>
               ) : null}
             </div>
           ) : undefined
         }
       />
-      {activeChannel ? (
+      {activeChannel && !v2 ? (
         <div className="mb-5 flex justify-end">
           <RescheduleChannelPostsButton
             channelId={activeChannel.id}

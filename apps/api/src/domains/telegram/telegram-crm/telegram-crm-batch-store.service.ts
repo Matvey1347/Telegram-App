@@ -22,6 +22,7 @@ import type {
   TelegramCrmMtprotoMessage,
   TelegramCrmMtprotoUpdate,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
+import { guardCrmBlockedChats } from './telegram-crm-blocked-chats';
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
 
@@ -83,16 +84,29 @@ export class TelegramCrmBatchStoreService {
     }
     context = { ...context, updates: context.updates.filter((update) => update.type !== 'peer.activity') };
     const result = await this.prisma.$transaction(async (tx) => {
+      const updateUserId = (update: TelegramCrmMtprotoUpdate) =>
+        update.type === 'message.new' || update.type === 'message.edited'
+          ? update.message.telegramUserId
+          : 'telegramUserId' in update
+            ? update.telegramUserId
+            : undefined;
+      // Updates of a chat removed for good are dropped, not sent to recovery.
+      const { blocked } = await guardCrmBlockedChats(
+        tx,
+        context,
+        context.updates.flatMap((update) => updateUserId(update) ?? []),
+      );
+      if (blocked.size)
+        context = {
+          ...context,
+          updates: context.updates.filter(
+            (update) => !blocked.has(updateUserId(update) ?? ''),
+          ),
+        };
       const deleted = await applyCrmLiveDeletions(tx, context);
       const userIds = [
         ...new Set(
-          context.updates.flatMap((update) =>
-            update.type === 'message.new' || update.type === 'message.edited'
-              ? [update.message.telegramUserId]
-              : 'telegramUserId' in update
-                ? [update.telegramUserId]
-                : [],
-          ),
+          context.updates.flatMap((update) => updateUserId(update) ?? []),
         ),
       ];
       const conversations = await tx.telegramCrmConversation.findMany({
@@ -422,9 +436,10 @@ export class TelegramCrmBatchStoreService {
         (conversation?.historyCursorTelegramMessageId == null ||
           input.nextBeforeTelegramMessageId <
             conversation.historyCursorTelegramMessageId);
+      // The chat may have been removed while this page was being fetched.
       if (
-        cursorAdvanced ||
-        conversation?.historyExhausted !== input.exhausted
+        conversation &&
+        (cursorAdvanced || conversation.historyExhausted !== input.exhausted)
       ) {
         await tx.telegramCrmConversation.update({
           where: { id: input.conversation.id },

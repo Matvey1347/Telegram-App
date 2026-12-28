@@ -5,9 +5,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
 import { CrmDeleteConversationDialog } from "./crm-delete-conversation-dialog";
 
-vi.mock("./use-crm-conversation-activity", () => ({
-  useCrmConversationPresence: () => ({ data: { peerKind: "PERSON" }, isFetching: false, refetch: vi.fn() }),
-}));
 vi.mock("./crm-sales-copy", () => ({ useCrmSalesCopy: () => (key: string) => key }));
 
 afterEach(() => vi.restoreAllMocks());
@@ -20,6 +17,16 @@ function setup() {
   </QueryClientProvider>);
   return { onClose, onConfirmed, user: userEvent.setup() };
 }
+
+it("shows the chat name and allows cancellation without deleting", async () => {
+  const remove = vi.spyOn(crmChatActionsApi, "deleteHistory");
+  const { onClose, user } = setup();
+  expect(screen.getByText("Chat")).toBeVisible();
+  expect(screen.getByText("crmThread.deleteConversationBody")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "common.cancel" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(remove).not.toHaveBeenCalled();
+});
 
 it("shows the body loader and disabled footer while deleting, then confirms", async () => {
   let finish!: (value: unknown) => void;

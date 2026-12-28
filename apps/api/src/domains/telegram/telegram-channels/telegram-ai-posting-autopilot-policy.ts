@@ -134,10 +134,16 @@ export async function readAutopilotCadence(
   const maximumPerDay = new Set(slots.map(({ time }) => time)).size;
   const plannedPerDay = (minimumPerDay + maximumPerDay) / 2;
   return {
+    limitOnDay: (day: number) => day % 2 === 0 ? maximumPerDay : minimumPerDay,
     weeklySlotsMin: minimumPerDay * 7,
     weeklySlotsMax: maximumPerDay * 7,
     plannedPerDay,
   };
+}
+
+export function contentDayNumber(at: Date, formatter: Intl.DateTimeFormat) {
+  const { year, month, day } = publicationScheduleLocalDateParts(at, formatter);
+  return Date.UTC(year, month - 1, day) / 86_400_000;
 }
 
 export function autopilotContentSlots(
@@ -152,11 +158,7 @@ export function autopilotContentSlots(
         formatters.get(slot.timezone) ??
         publicationScheduleLocalDateFormatter(slot.timezone);
       formatters.set(slot.timezone, formatter);
-      const { year, month, day } = publicationScheduleLocalDateParts(
-        new Date(slot.scheduledAt),
-        formatter,
-      );
-      if ((Date.UTC(year, month - 1, day) / 86_400_000) % 2 !== 0) continue;
+      if (contentDayNumber(new Date(slot.scheduledAt), formatter) % 2 !== 0) continue;
     }
     const prior = selected.get(slot.scheduledAt);
     if (!prior || (prior.isOptional && !slot.isOptional))

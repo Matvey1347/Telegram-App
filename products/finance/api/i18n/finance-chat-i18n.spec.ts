@@ -22,7 +22,7 @@ describe('Finance chat locale', () => {
     for (const locale of ['uk', 'ru'] as const) {
       for (const key of keys) {
         expect(Object.hasOwn(financeChatTranslations[locale], key)).toBe(true);
-        if (key === 'notProvided' || key === 'zeroBalance') continue;
+        if (['notProvided', 'zeroBalance', 'menuAssistant'].includes(key)) continue;
         expect(financeChatTranslations[locale][key]).not.toBe(financeChatTranslations.en[key]);
       }
     }

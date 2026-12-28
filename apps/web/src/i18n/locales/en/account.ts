@@ -3,7 +3,7 @@ import type { TranslationCatalog } from "@/i18n/types";
 const messages = {
   "account.meta.title": "My Profile · Nexeloq",
   "account.page.title": "My Profile",
-  "account.page.subtitle": "Personal details, Telegram identity and security",
+  "account.page.subtitle": "Personal details and security",
   "account.sections": "Profile sections",
   "account.tabs.profile": "Profile settings",
   "account.tabs.password": "Change password",
@@ -22,21 +22,6 @@ const messages = {
   "account.avatar.description": "Visible to workspace members.",
   "account.fields.name": "Name",
   "account.fields.email": "Email",
-  "account.telegram.title": "Telegram identity",
-  "account.telegram.description":
-    "Choose one identity source for workspace workflows.",
-  "account.telegram.usernameMode": "Username",
-  "account.telegram.accountMode": "Connected account",
-  "account.telegram.username": "Telegram username",
-  "account.telegram.usernameHelp":
-    "Used when no connected account is assigned.",
-  "account.telegram.account": "Telegram account",
-  "account.telegram.loadingAccounts": "Loading accounts…",
-  "account.telegram.selectAccount": "Select connected account",
-  "account.telegram.selectPrompt":
-    "Select an account to show it on your profile.",
-  "account.telegram.noneAvailable": "No available connected Telegram accounts.",
-  "account.telegram.connected": "Connected",
   "account.actions.save": "Save changes",
   "account.actions.saving": "Saving…",
   "account.actions.retry": "Try again",
@@ -57,8 +42,6 @@ const messages = {
   "account.errors.network":
     "Unable to connect to the server. Please try again later.",
   "account.errors.loadProfile": "Failed to load your profile.",
-  "account.errors.loadTelegramAccounts":
-    "Failed to load connected Telegram accounts.",
   "account.errors.updateProfile": "Failed to update profile.",
   "account.errors.updatePassword": "Failed to update password.",
   "account.errors.nameEmpty": "Name cannot be empty.",

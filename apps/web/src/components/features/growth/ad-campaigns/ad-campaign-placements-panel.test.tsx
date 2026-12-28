@@ -1,9 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PlacementsPanel, placementPostUrl } from "./ad-campaign-placements-panel";
+import { PlacementsPanel, PlanPlacements, placementPostUrl } from "./ad-campaign-placements-panel";
 
-const api = vi.hoisted(() => ({ placements: vi.fn(), checkPlacements: vi.fn() }));
+const api = vi.hoisted(() => ({
+  placements: vi.fn(),
+  checkPlacements: vi.fn(),
+  planPlacements: vi.fn(),
+  checkPlanPlacements: vi.fn(),
+}));
 const auth = vi.hoisted(() => ({ canEdit: true }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { access: {} } }) }));
 vi.mock("@/lib/features/workspace/workspace-can", () => ({
@@ -29,20 +34,18 @@ const item = {
   availability: "AVAILABLE",
 };
 
-function renderPanel(canEdit = true) {
+function renderPanel(canEdit = true, element = <PlacementsPanel campaignId="c" />) {
   auth.canEdit = canEdit;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <PlacementsPanel campaignId="c" />
-    </QueryClientProvider>,
-  );
+  render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
 }
 
 describe("PlacementsPanel", () => {
   beforeEach(() => {
     api.placements.mockReset().mockResolvedValue(page([item]));
     api.checkPlacements.mockReset();
+    api.planPlacements.mockReset().mockResolvedValue(page([item]));
+    api.checkPlanPlacements.mockReset();
   });
 
   it("shows where the post was seen, with a link to it", async () => {
@@ -78,5 +81,25 @@ describe("PlacementsPanel", () => {
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Check channels" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Add a partner channel");
+  });
+
+  it("shows and checks the partner posts of a mutual promotion", async () => {
+    api.checkPlanPlacements.mockRejectedValue({ response: { data: { message: "AD_PLACEMENT_LINK_MISSING" } } });
+    renderPanel(true, <PlanPlacements plan={{ id: "p", kind: "DIRECT_MUTUAL", status: "COMPLETED" }} />);
+    expect(await screen.findByRole("link", { name: "Partner News" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Check channels" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This promotion has no invite link to search for.");
+    expect(api.checkPlanPlacements).toHaveBeenCalledWith("p", { channels: [] });
+    expect(api.placements).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    null,
+    { id: "p", kind: "DIRECT_MUTUAL", status: "DRAFT" },
+    { id: "p", kind: "OWN_CHANNELS", status: "COMPLETED" },
+  ] as const)("has nothing to search for in %o", (plan) => {
+    renderPanel(true, <PlanPlacements plan={plan} />);
+    expect(screen.queryByText("Where it was published")).toBeNull();
+    expect(api.planPlacements).not.toHaveBeenCalled();
   });
 });

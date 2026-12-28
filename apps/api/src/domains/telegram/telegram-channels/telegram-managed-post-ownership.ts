@@ -1,4 +1,6 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { ConflictException } from '@nestjs/common';
+import { TelegramAdPlacementStatus } from '@prisma/client';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 export async function requireNonBatchManagedPosts(
@@ -43,6 +45,81 @@ export function nonBatchPost(
     ...(channelId ? { telegramChannelId: channelId } : {}),
     postBatchDelivery: { is: null },
   } as const;
+}
+
+/** The ad is over: its post serves no sale any more. */
+export const FINISHED_AD_PLACEMENT = {
+  OR: [
+    {
+      status: {
+        in: [
+          TelegramAdPlacementStatus.COMPLETED,
+          TelegramAdPlacementStatus.CANCELLED,
+          TelegramAdPlacementStatus.MISSED,
+        ],
+      },
+    },
+    { deletedAt: { not: null } },
+  ],
+};
+
+/** The post belongs to a running ad sale, so it was left where it is. */
+export class ActiveAdSaleConflict extends ConflictException {}
+
+/**
+ * A sold ad stays in the channel it was sold for: without its post the sale
+ * could neither publish nor remove the ad there. Returns the refusal, if any.
+ */
+export async function activeAdSaleRefusal(
+  prisma: Pick<PrismaService, 'telegramAdSalePlacement'>,
+  workspaceId: string,
+  telegramChannelId: string,
+  managedPostIds: string[],
+) {
+  const sold = await prisma.telegramAdSalePlacement.findFirst({
+    where: {
+      workspaceId,
+      telegramChannelId,
+      managedPostId: { in: managedPostIds },
+      NOT: FINISHED_AD_PLACEMENT,
+    },
+    select: { managedPost: { select: { title: true } } },
+  });
+  return sold
+    ? new ActiveAdSaleConflict(
+        `The post «${sold.managedPost?.title ?? ''}» belongs to an ad sale in this channel. Detach it from the sale, or wait until the ad is removed, and then move it.`,
+      )
+    : null;
+}
+
+export async function assertNoActiveAdSale(
+  ...args: Parameters<typeof activeAdSaleRefusal>
+) {
+  const refusal = await activeAdSaleRefusal(...args);
+  if (refusal) throw refusal;
+}
+
+/**
+ * A finished ad keeps its own message and results, not a post that leaves. A
+ * link from another channel goes too: it would come alive with the message
+ * numbers of the post when the post arrives there.
+ * Call it before anything locks the post: ads are locked before their posts.
+ */
+export async function detachLeavingPost(
+  tx: Pick<PrismaService, 'telegramAdSalePlacement'>,
+  post: { id: string; workspaceId: string; telegramChannelId: string },
+) {
+  await tx.telegramAdSalePlacement.updateMany({
+    where: {
+      workspaceId: post.workspaceId,
+      managedPostId: post.id,
+      OR: [
+        { telegramChannelId: { not: post.telegramChannelId } },
+        ...FINISHED_AD_PLACEMENT.OR,
+      ],
+    },
+    data: { managedPostId: null },
+  });
 }
 
 type PlacementPost = {

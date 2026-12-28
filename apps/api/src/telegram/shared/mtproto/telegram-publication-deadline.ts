@@ -1,4 +1,7 @@
-import { telegramOperationSignal } from './telegram-operation-signal';
+import {
+  telegramOperationSignal,
+  telegramReadSignals,
+} from './telegram-operation-signal';
 
 /** Cancels transport work and leaves session ownership with the transport during cleanup. */
 export async function withTelegramPublicationDeadline<TClient, TResult>(input: {
@@ -81,12 +84,17 @@ export async function waitTelegramOperationWithTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
   label: string,
+  signal?: AbortSignal,
 ) {
   let timer: NodeJS.Timeout | undefined;
+  let onAbort: (() => void) | undefined;
   try {
     return await Promise.race([
       promise,
       new Promise<T>((_, reject) => {
+        onAbort = () => reject(new Error(`${label} cancelled`));
+        signal?.addEventListener('abort', onAbort, { once: true });
+        if (signal?.aborted) onAbort();
         timer = setTimeout(
           () => reject(new Error(`${label} timed out after ${timeoutMs}ms`)),
           timeoutMs,
@@ -96,6 +104,7 @@ export async function waitTelegramOperationWithTimeout<T>(
     ]);
   } finally {
     if (timer) clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
   }
 }
 
@@ -110,6 +119,7 @@ export async function withTelegramReadDeadline<TClient, TResult>(input: {
 }) {
   const callerSignal = input.signal ?? telegramOperationSignal.getStore();
   const controller = new AbortController();
+  telegramReadSignals.add(controller.signal);
   let client: TClient | undefined;
   let closePromise: Promise<void> | undefined;
   const closeOnce = () =>

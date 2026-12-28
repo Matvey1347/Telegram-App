@@ -38,6 +38,7 @@ import {
 import { AiPostingTestConsole } from "./ai-posting-test-console";
 import { AiPostingReviewQueue } from "./ai-posting-review-queue";
 import { AiPostingAutopilot } from "./ai-posting-autopilot";
+import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { AiPostingSettingsTransfer } from "./ai-posting-settings-transfer";
 import { RenderedPreviewText } from "@/components/features/telegram/telegram/telegram-post-preview-content";
@@ -51,6 +52,7 @@ import { EditableTelegramPreviewText } from "../telegram/telegram-post-preview";
 import { workspaceKeys } from "@/lib/query-keys";
 import { DEFAULT_TELEGRAM_AI_POSTING_SEARCH_PERCENT, telegramAiPostingImageSourceUrls, type ResolvedEmoji } from "@telegram-system/shared";
 import type { TelegramChannelSelectOption } from "@/lib/api-types/telegram/telegram-channels";
+import { useUiText } from "@/i18n/ui-text";
 
 type Config = {
   language: string;
@@ -153,6 +155,12 @@ export function isAiPostingConfigDirty(current?: Config, saved?: Config) {
     JSON.stringify(comparableConfig(saved))
   );
 }
+/** The new design hides this choice: without the field the server keeps the saved one. */
+function withoutBotApiChoice(config: Config): Config {
+  const visible = { ...config };
+  delete visible.autopilotScheduleViaBot;
+  return visible;
+}
 const key = telegramAiPostingKeys.settings;
 type SettingsResponse = {
   mediaPreferenceIcons?: Record<string, ResolvedEmoji>;
@@ -178,10 +186,14 @@ export function AiPostingPage({
   captionLengthMax?: number;
   messageLengthMax?: number;
 }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const [configs, setConfigs] = useState<Record<string, Config>>({});
   const { t } = useI18n();
-  const [settingsTab, setSettingsTab] = useState<AiPostingSettingsTab>("autopilot");
+  const [requestedTab, setSettingsTab] = useState<AiPostingSettingsTab>("autopilot");
+  // The new design has no import/export section; an old link to it opens the first one.
+  const v2 = useAppearance().appearance.design === "v2";
+  const settingsTab = v2 && requestedTab === "transfer" ? "autopilot" : requestedTab;
   useEffect(() => {
     const syncTabFromUrl = () => {
       const requested = new URLSearchParams(window.location.search).get(
@@ -243,7 +255,7 @@ export function AiPostingPage({
   const effectiveEnding = config.ending.trim() || baseEnding;
   const endingPreview =
     config.hashtags === "ending_inline" && effectiveEnding
-      ? `${effectiveEnding} | #хэштег`
+      ? `${effectiveEnding} | #${tx("hashtag")}`
       : effectiveEnding;
   const endingEmojiPacks = useQuery({
     queryKey: workspaceKeys.telegramCustomEmojiPacks(),
@@ -259,6 +271,8 @@ export function AiPostingPage({
   );
   const effectiveConfig = {
     ...config,
+    // The new design hides this choice, so an old draft of it must not count as an edit.
+    ...(v2 ? { autopilotScheduleViaBot: settings.data?.configuration?.autopilotScheduleViaBot } : {}),
     mediaPreferences: normalizeAiPostingMediaPreferences(config),
   };
   const save = useMutation({
@@ -267,10 +281,10 @@ export function AiPostingPage({
       local: configs[channelId],
       configuration,
     }),
-    mutationFn: async (configuration?: Config) =>
+    mutationFn: async (configuration: Config = effectiveConfig) =>
       (
         await api.put(`/telegram-channels/${channelId}/ai-posting`, {
-          configuration: configuration ?? effectiveConfig,
+          configuration: v2 ? withoutBotApiChoice(configuration) : configuration,
           expectedConfigurationVersion: settings.data?.configurationVersion,
         })
       ).data,
@@ -319,7 +333,7 @@ export function AiPostingPage({
           onChange={changeSettingsTab}
           hrefForTab={settingsTabHref}
         />}
-        {settings.data && <AiPostingChannelAnalysis key={channelId} channelId={channelId}
+        {settings.data && !v2 && <AiPostingChannelAnalysis key={channelId} channelId={channelId}
           version={settings.data.configurationVersion} dirty={!settingsReady}
           onUse={(configuration) => {
             patch(configuration as Partial<Config>);
@@ -329,10 +343,10 @@ export function AiPostingPage({
       </div>
       {settings.isLoading ? (
         <Card className={section + " text-sm text-neutral-400"}>
-          Загружаем настройки…
+          {tx("Loading settings…")}
         </Card>
       ) : settings.isError ? (
-        <ErrorState text="Не удалось загрузить настройки." onRetry={() => void settings.refetch()} />
+        <ErrorState text={tx("Could not load the settings.")} onRetry={() => void settings.refetch()} />
       ) : (
         <>
           <AiPostingReviewQueue
@@ -341,7 +355,7 @@ export function AiPostingPage({
             active={settings.data?.mode === "REVIEW"}
           />
           <div className="grid min-w-0 grid-cols-1 gap-4 @min-[58rem]:grid-cols-[minmax(0,390px)_minmax(0,1fr)]">
-            <section aria-label="Тестовые публикации" className="min-w-0">
+            <section aria-label={tx("Test posts")} className="min-w-0">
               <AiPostingTestConsole
                 key={channelId}
                 channelId={channelId}
@@ -374,42 +388,41 @@ export function AiPostingPage({
             </section>
             <section
               className="min-w-0 space-y-3"
-              aria-label="Настройки AI Posting"
+              aria-label={tx("AI Posting settings")}
             >
               <div hidden={settingsTab !== "idea"}>
                 <Card className={section}>
-                  <h2 className="text-lg font-semibold">Идея канала</h2>
+                  <h2 className="text-lg font-semibold">{tx("Channel idea")}</h2>
                   <p className="text-sm text-neutral-400">
-                    Определите аудиторию и ценность канала. Язык задаёт язык
-                    публикаций.
+                    {tx("Describe the audience and the value of the channel. The language sets the language of the posts.")}
                   </p>
                   <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3">
-                    <FormField label="Для кого этот канал">
+                    <FormField label={tx("Who the channel is for")}>
                       <Textarea
                         value={config.audience}
                         onChange={(e) => patch({ audience: e.target.value })}
                         rows={3}
-                        placeholder="Кому адресованы публикации и что важно этой аудитории"
+                        placeholder={tx("Who reads the posts and what matters to them")}
                       />
                     </FormField>
-                    <FormField label="Что я хочу дать аудитории">
+                    <FormField label={tx("What I want to give the audience")}>
                       <Textarea
                         value={config.topic}
                         onChange={(e) => patch({ topic: e.target.value })}
                         rows={3}
-                        placeholder="Какую пользу, знания или эмоции должны получать читатели"
+                        placeholder={tx("What benefit, knowledge or emotions readers should get")}
                       />
                     </FormField>
                   </div>
-                  <FormField label="Язык">
+                  <FormField label={tx("Language")}>
                     <CustomSelect
                       value={config.language}
                       onChange={(language) => patch({ language })}
-                      placeholder="Автоопределение из канала"
+                      placeholder={tx("Detected from the channel")}
                       options={[
                         {
                           value: "",
-                          label: `Автоопределение · ${({ ru: "🇷🇺 Русский", en: "🇬🇧 English", uk: "🇺🇦 Українська", de: "🇩🇪 Deutsch", es: "🇪🇸 Español" } as Record<string, string>)[settings.data?.detectedLanguage ?? ""] || "выберите язык вручную"}`,
+                          label: `${tx("Detected")} · ${({ ru: "🇷🇺 Русский", en: "🇬🇧 English", uk: "🇺🇦 Українська", de: "🇩🇪 Deutsch", es: "🇪🇸 Español" } as Record<string, string>)[settings.data?.detectedLanguage ?? ""] || tx("choose the language yourself")}`,
                         },
                         { value: "ru", label: "Русский", iconEmoji: "🇷🇺" },
                         { value: "en", label: "English", iconEmoji: "🇬🇧" },
@@ -441,24 +454,24 @@ export function AiPostingPage({
               </div>
               <div hidden={settingsTab !== "writing"}>
                 <Card className={section}>
-                  <h2 className="text-lg font-semibold">Как писать</h2>
-                  <FormField label="Редакционный стиль канала">
+                  <h2 className="text-lg font-semibold">{tx("How to write")}</h2>
+                  <FormField label={tx("Writing style of the channel")}>
                     <Textarea value={config.style ?? ""} rows={4} maxLength={1200}
                       onChange={(event) => patch({ style: event.currentTarget.value })} />
                   </FormField>
-                  <FormField label="Использование истории публикаций">
+                  <FormField label={tx("Use of the post history")}>
                     <CustomSelect
                       value={config.historyMode}
                       onChange={(historyMode) => patch({ historyMode })}
                       options={[
-                        { value: "all", label: "Вся история" },
-                        { value: "since", label: "С выбранной даты" },
-                        { value: "none", label: "Не использовать" },
+                        { value: "all", label: tx("All history") },
+                        { value: "since", label: tx("From a chosen date") },
+                        { value: "none", label: tx("Do not use") },
                       ]}
                     />
                   </FormField>
                   {config.historyMode === "since" && (
-                    <FormField label="Начальная дата">
+                    <FormField label={tx("Start date")}>
                       <DateInput
                         type="date"
                         value={config.historyFrom}
@@ -469,9 +482,9 @@ export function AiPostingPage({
                   <ToggleRow
                     checked={config.variedLength}
                     onChange={(variedLength) => patch({ variedLength })}
-                    label="Автоопределять длину публикации"
+                    label={tx("Choose the post length automatically")}
                   />
-                  <FormField label="Эмодзи в публикациях">
+                  <FormField label={tx("Emoji in posts")}>
                     <CustomSelect
                       value={config.emojiPolicy}
                       onChange={(emojiPolicy) =>
@@ -482,24 +495,23 @@ export function AiPostingPage({
                       options={[
                         {
                           value: "start",
-                          label: "Один уместный эмодзи в начале",
+                          label: tx("One fitting emoji at the start"),
                         },
                         {
                           value: "end",
-                          label: "Один эмодзи в конце текста",
+                          label: tx("One emoji at the end of the text"),
                         },
                         {
                           value: "contextual",
-                          label: "Уместные эмодзи в начале и по тексту",
+                          label: tx("Fitting emoji at the start and in the text"),
                         },
                       ]}
                     />
                   </FormField>
-                  <FormField label="Постоянная концовка">
+                  <FormField label={tx("Fixed ending")}>
                     <div className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-950/70 p-3">
                       <p className="text-xs text-neutral-400">
-                        Если пользовательская концовка пустая, публикация
-                        автоматически получает базовую концовку канала.
+                        {tx("If your own ending is empty, posts get the default ending of the channel.")}
                       </p>
                       {effectiveEnding ? (
                         <TelegramPreviewChat
@@ -521,7 +533,7 @@ export function AiPostingPage({
                         </TelegramPreviewChat>
                       ) : (
                         <div className="rounded-md border border-neutral-800 bg-neutral-900 px-3 py-3 text-sm text-neutral-400">
-                          У канала нет ссылки для базовой концовки.
+                          {tx("The channel has no link for the default ending.")}
                         </div>
                       )}
                       <div className="flex flex-wrap gap-2">
@@ -532,7 +544,7 @@ export function AiPostingPage({
                             setEndingEditorOpen(true);
                           }}
                         >
-                          <Pencil size={15} /> Настроить концовку
+                          <Pencil size={15} /> {" "}{tx("Set up the ending")}
                         </Button>
                         {config.ending ? (
                           <Button
@@ -540,24 +552,24 @@ export function AiPostingPage({
                             variant="secondary"
                             onClick={() => patch({ ending: "" })}
                           >
-                            <RotateCcw size={15} /> Вернуть базовую
+                            <RotateCcw size={15} /> {" "}{tx("Back to the default")}
                           </Button>
                         ) : null}
                       </div>
                     </div>
                   </FormField>
-                  <FormField label="Хэштеги">
+                  <FormField label={tx("Hashtags")}>
                     <CustomSelect
-                      ariaLabel="Хэштеги"
+                      ariaLabel={tx("Hashtags")}
                       value={config.hashtags}
                       onChange={(hashtags) => patch({ hashtags })}
                       options={[
-                        { value: "disabled", label: "Отключены" },
-                        { value: "start", label: "В начале публикации" },
-                        { value: "end", label: "В конце публикации" },
+                        { value: "disabled", label: tx("No hashtags") },
+                        { value: "start", label: tx("At the start of the post") },
+                        { value: "end", label: tx("At the end of the post") },
                         {
                           value: "ending_inline",
-                          label: "Один хэштег рядом с концовкой",
+                          label: tx("One hashtag next to the ending"),
                         },
                       ]}
                     />
@@ -566,14 +578,14 @@ export function AiPostingPage({
               </div>
               <div hidden={settingsTab !== "images"} className="space-y-3">
                 <Card>
-                  <FormField label="Общий визуальный стиль канала">
+                  <FormField label={tx("Visual style of the channel")}>
                     <Textarea value={config.visualStyle ?? ""} rows={3} maxLength={850}
                       onChange={(event) => patch({ visualStyle: event.currentTarget.value })} />
                   </FormField>
                   <ToggleRow checked={config.visualVariety === true}
                     onChange={(visualVariety) => patch({ visualVariety })}
-                    label="Чередовать формы изображений"
-                    description="Натюрморт, иллюстрация, пейзаж, визуальная метафора и репортажный кадр. Для партии эти формы задают композицию вместо привязанных к сферам медиа-предпочтений." />
+                    label={tx("Alternate image forms")}
+                    description={tx("Still life, illustration, landscape, visual metaphor and documentary shot. In a batch these forms set the composition instead of the media preferences of the topic areas.")} />
                 </Card>
                 <AiPostingImagesSection
                   key={channelId}
@@ -621,12 +633,13 @@ export function AiPostingPage({
               </div>
               {settingsTab === "autopilot" ? (
                 <>
-                  <ToggleRow
+                  {/* The new design hides the switch; the saved choice stays in force. */}
+                  {v2 ? null : <ToggleRow
                     checked={config.autopilotScheduleViaBot === true}
                     onChange={(autopilotScheduleViaBot) => patch({ autopilotScheduleViaBot })}
                     label={t("telegram.posts.aiPostingAutopilot.viaBot")}
                     description={t("telegram.posts.aiPostingAutopilot.viaBotDescription")}
-                  />
+                  />}
                   <AiPostingAutopilot key={channelId} channelId={channelId} />
                 </>
               ) : null}
@@ -661,15 +674,15 @@ export function AiPostingPage({
                     onClick={() => save.mutate(effectiveConfig)}
                   >
                     <Save size={16} />
-                    {save.isPending ? "Сохраняем…" : "Сохранить настройки"}
+                    {save.isPending ? tx("Saving…") : tx("Save settings")}
                   </Button>
                 </div>
               ) : null}
               {save.isError && (
                 <p role="alert" className="text-sm text-rose-300">
                   {(save.error as { response?: { status?: number } })?.response?.status === 409
-                    ? "Настройки канала изменились. Скопируйте свои правки и обновите страницу."
-                    : "Не удалось сохранить настройки."}
+                    ? tx("The channel settings have changed. Copy your edits and reload the page.")
+                    : tx("Could not save the settings.")}
                 </p>
               )}
             </section>
@@ -679,7 +692,7 @@ export function AiPostingPage({
       <Modal
         open={endingEditorOpen}
         onClose={() => setEndingEditorOpen(false)}
-        title="Редактор концовки"
+        title={tx("Ending editor")}
         size="xl"
         footer={
           <div className="flex flex-wrap justify-between gap-2">
@@ -688,7 +701,7 @@ export function AiPostingPage({
               variant="secondary"
               onClick={() => setEndingEmojiPacksOpen(true)}
             >
-              Управление наборами эмодзи
+              {tx("Manage emoji packs")}
             </Button>
             <div className="flex gap-2">
               <Button
@@ -696,7 +709,7 @@ export function AiPostingPage({
                 variant="secondary"
                 onClick={() => setEndingEditorOpen(false)}
               >
-                Отмена
+                {tx("Cancel")}
               </Button>
               <Button
                 type="button"
@@ -707,16 +720,14 @@ export function AiPostingPage({
                   setEndingEditorOpen(false);
                 }}
               >
-                Сохранить концовку
+                {tx("Save ending")}
               </Button>
             </div>
           </div>
         }
       >
         <p className="mb-3 text-sm text-neutral-400">
-          Форматирование, эмодзи и ссылки можно редактировать прямо в тексте.
-          Очистите поле и сохраните, чтобы снова использовать базовую концовку
-          канала.
+          {tx("You can edit formatting, emoji and links right in the text. Clear the field and save to use the default ending of the channel again.")}
         </p>
         <div className="telegram-preview-wallpaper rounded-xl p-3 [&_[role=textbox]]:min-h-32">
           <TelegramPreviewMessage wide>
@@ -725,7 +736,7 @@ export function AiPostingPage({
                 value={endingDraft}
                 onChange={setEndingDraft}
                 customEmojiPacks={endingEmoji.packs}
-                ariaLabel="Текст концовки"
+                ariaLabel={tx("Ending text")}
               />
             </div>
           </TelegramPreviewMessage>

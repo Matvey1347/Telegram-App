@@ -8,6 +8,13 @@ import { AI_POSTING_MODES } from '@telegram-system/shared';
 import { postingModeSql } from '../../operations/ai/ai-usage-aggregate';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  aiPostingCostPeriodStart,
+  costPerReadyPost,
+  readyPostCostColumns,
+  utcDate,
+  type ReadyPostCostRow,
+} from './telegram-ai-posting-ready-post-cost';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CATEGORY_STAGE: Record<string, string> = {
@@ -39,7 +46,7 @@ export class TelegramAiPostingAnalyticsService {
     const end = query.to ? parseDate(query.to) : utcDate(today);
     const start = query.from
       ? parseDate(query.from)
-      : new Date(end.getTime() - 29 * DAY_MS);
+      : aiPostingCostPeriodStart(end);
     const exclusiveEnd = new Date(end.getTime() + DAY_MS);
     // AiUsageRetentionService retains the detailed operation ledger for 90 days.
     // Keep selectable analytics within the period where operation details exist.
@@ -131,13 +138,11 @@ export class TelegramAiPostingAnalyticsService {
               AND "aiPostingManagedPostId" IS NOT NULL
               AND "createdAt" >= ${start} AND "createdAt" < ${exclusiveEnd}
           )
-          SELECT COUNT(*)::int AS "readyPosts",
+          SELECT ${readyPostCostColumns},
             (SELECT COUNT(*)::int FROM receipts o WHERE NOT EXISTS (
               SELECT 1 FROM "TelegramAiPostingGeneration" g
               WHERE g."managedPostId" = o.id AND g."workspaceId" = ${workspaceId} AND g."telegramChannelId" = ${channelId}
-            )) AS "receiptOnlyReadyPosts",
-            COUNT(*) FILTER (WHERE g."planningCost" IS NULL OR g."textCost" IS NULL OR g."imageCost" IS NULL OR g."reviewCost" IS NULL)::int AS "unpricedReadyPosts",
-            COALESCE(SUM(COALESCE(g."planningCost", 0) + COALESCE(g."textCost", 0) + COALESCE(g."imageCost", 0) + COALESCE(g."reviewCost", 0) + COALESCE(g."researchCost", 0)), 0)::text AS "knownCost"
+            )) AS "receiptOnlyReadyPosts"
           FROM ready g`),
       this.prisma.$queryRaw<Aggregate[]>(Prisma.sql`
           SELECT COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL'))::int AS "unpricedOperations",
@@ -213,13 +218,7 @@ export class TelegramAiPostingAnalyticsService {
       readyPosts,
       unpricedReadyPosts: Number(readyTotal.unpricedReadyPosts ?? 0) + Number(readyTotal.receiptOnlyReadyPosts ?? 0),
       readyPostsWithCostBreakdown: generatedWithBreakdown,
-      costPerReadyPost:
-        generatedWithBreakdown > 0 && Number(readyTotal.unpricedReadyPosts ?? 0) === 0
-          ? new Prisma.Decimal(readyTotal.knownCost ?? '0')
-              .div(generatedWithBreakdown)
-              .toDecimalPlaces(12)
-              .toString()
-          : null,
+      costPerReadyPost: costPerReadyPost(readyTotal),
       totalCostPerReadyPost: readyPosts > 0
         ? new Prisma.Decimal(knownCost).div(readyPosts).toDecimalPlaces(12).toString()
         : null,
@@ -250,23 +249,13 @@ type Aggregate = {
 };
 type StageAggregate = Aggregate & { stage: string };
 type ModeAggregate = Aggregate & { mode: string | null };
-type ReadyAggregate = {
-  readyPosts: number | bigint;
-  receiptOnlyReadyPosts?: number | bigint;
-  unpricedReadyPosts: number | bigint;
-  knownCost: string | null;
-};
+type ReadyAggregate = ReadyPostCostRow & { receiptOnlyReadyPosts?: number | bigint };
 
 function parseDate(value: string) {
   const date = new Date(`${value}T00:00:00.000Z`);
   if (!Number.isFinite(date.getTime()) || isoDate(date) !== value)
     throw new BadRequestException('AI_POSTING_ANALYTICS_DATE_INVALID');
   return date;
-}
-function utcDate(date: Date) {
-  return new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
-  );
 }
 function utcMonth(date: Date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));

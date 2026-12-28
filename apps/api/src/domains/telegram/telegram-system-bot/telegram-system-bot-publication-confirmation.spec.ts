@@ -41,6 +41,23 @@ describe('renderPublicationConfirmation', () => {
     },
   );
 
+  it('retains the confirmed time and channel when Telegram returned no post links', () => {
+    const text = renderPublicationConfirmation({
+      state: 'published',
+      channels: [channel],
+      timezone: 'Europe/Kyiv',
+      groups: [{
+        title: 'Новини',
+        placements: [{ telegramChannelId: channel.id, publishedAt: '2026-01-15T08:00:00Z', telegramMessageUrls: [] }],
+      }],
+    });
+    expect(text).toContain('Пост «Новини»:');
+    expect(text).toContain('Час — <b>10:00</b>');
+    expect(text).toContain('Опубліковано в каналах:');
+    expect(text).toContain('https://t.me/public');
+    expect(text).not.toContain('>Пост</a>');
+  });
+
   it('uses the confirmed publication time and compact shared delivery details', () => {
     const text = renderPublicationConfirmation({
       state: 'published',
@@ -78,7 +95,8 @@ describe('renderPublicationConfirmation', () => {
     expect(text).toContain('</a> — <a href="https://t.me/c/1/2">Пост</a>');
     expect(text).not.toContain('18:10');
     expect(text).toContain('через 48 год');
-    expect(text).toContain('Часовий пояс: <b>Europe/Kyiv</b>');
+    expect(text).toMatch(/^<b>Пост «Тестовий пост»:<\/b>\n/u);
+    expect(text).not.toMatch(/Часовий пояс|Europe\/Kyiv|America\/New_York/u);
   });
 
   it('formats the instant in the workspace timezone rather than Warsaw', () => {
@@ -101,7 +119,8 @@ describe('renderPublicationConfirmation', () => {
 
     expect(text).toContain('Дата — <b>15.01</b>; ');
     expect(text).toContain('Час — <b>10:10</b>');
-    expect(text).toContain('Часовий пояс: <b>America/New_York</b>');
+    expect(text).toMatch(/^<b>Пост «Тестовий пост»:<\/b>\n/u);
+    expect(text).not.toMatch(/Часовий пояс|Europe\/Kyiv|America\/New_York/u);
   });
 
   it('keeps each post heading before its shared date, time, and format', () => {
@@ -112,7 +131,7 @@ describe('renderPublicationConfirmation', () => {
     };
     const shared = {
       scheduledAt: '2026-10-22T15:10:05.000Z',
-      formatLabel: '2/48',
+      formatLabel: '1/48',
     };
     const text = renderPublicationConfirmation({
       state: 'scheduled',
@@ -139,7 +158,7 @@ describe('renderPublicationConfirmation', () => {
     expect(text.match(/Дата —/g)).toHaveLength(2);
     expect(text.match(/Формат —/g)).toHaveLength(2);
     expect(text).toContain('Дата — <b>22.10</b>;');
-    expect(text).toContain('Формат — <b>2/48</b>');
+    expect(text).toContain('Формат — <b>1/48</b>');
     expect(text.indexOf('Пост «Перший пост»')).toBeLessThan(
       text.indexOf('Дата —'),
     );
@@ -166,7 +185,7 @@ describe('renderPublicationConfirmation', () => {
           placements: channels.map((item, index) => ({
             telegramChannelId: item.id,
             publishedAt: '2026-09-29T16:10:00.000Z',
-            formatLabel: '2/48',
+            formatLabel: '1/48',
             telegramMessageUrls: [`https://t.me/c/${index}/2`],
           })),
         },

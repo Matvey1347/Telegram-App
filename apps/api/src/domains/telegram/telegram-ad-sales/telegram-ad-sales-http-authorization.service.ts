@@ -1,6 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import type { CreateTelegramAdSaleCheckoutDto } from './dto';
+import { ownAdSalesOnly } from './own-ad-sales-only';
 
 /** HTTP authorization boundary: service callers in the bot/publication lanes
  * have their own authorization and must not depend on request-scoped state. */
@@ -12,9 +18,69 @@ export class TelegramAdSalesHttpAuthorizationService {
   ) {}
 
   async requireCreate(userId: string, registerPayment = false) {
-    await this.authorization.require(userId, 'adSales.sales.create');
+    const access = await this.authorization.require(
+      userId,
+      'adSales.sales.create',
+    );
     if (registerPayment)
       await this.authorization.require(userId, 'adSales.sales.registerPayment');
+    return access.workspaceId;
+  }
+
+  /** Recording money needs its own permission. A checkout that records none needs only the right to
+   * create; the payment itself decides, so a flag beside a payment never waives the permission. */
+  async requireCheckout(
+    userId: string,
+    dto: Pick<
+      CreateTelegramAdSaleCheckoutDto,
+      | 'dealKind'
+      | 'expectedAccountId'
+      | 'financeSkipped'
+      | 'payment'
+      | 'paymentLater'
+    >,
+  ) {
+    const withoutMoney =
+      !dto.payment &&
+      (dto.financeSkipped || dto.paymentLater || dto.dealKind === 'LEADS');
+    const workspaceId = await this.requireCreate(userId, !withoutMoney);
+    await this.requireExpectedAccount(userId, dto.expectedAccountId);
+    return workspaceId;
+  }
+
+  /** A member names only an account they may see in Finance. The account the deal already has is in the
+   * deal's own answer, so sending it back unchanged needs nothing more. */
+  async requireExpectedAccount(
+    userId: string,
+    accountId: string | null | undefined,
+    saleId?: string,
+  ) {
+    if (!accountId) return;
+    if (
+      saleId &&
+      (await this.prisma.telegramAdSale.findFirst({
+        where: { id: saleId, expectedAccountId: accountId },
+        select: { id: true },
+      }))
+    )
+      return;
+    const { workspaceId, memberId } = await this.authorization.require(
+      userId,
+      'finance.view',
+    );
+    // The same narrowing as in AccountsService: who edits only their own accounts sees only those.
+    const ownOnly =
+      (await this.authorization.can(userId, 'finance.editOwn')) &&
+      !(await this.authorization.can(userId, 'finance.editAny'));
+    const account = await this.prisma.account.findFirst({
+      where: {
+        id: accountId,
+        workspaceId,
+        ...(ownOnly ? { assignedMemberId: memberId } : {}),
+      },
+      select: { id: true },
+    });
+    if (!account) throw new NotFoundException('Account not found');
   }
 
   async paymentScope(userId: string) {
@@ -25,6 +91,21 @@ export class TelegramAdSalesHttpAuthorizationService {
       'adSales.sales.editOwn',
       'adSales.sales.editAny',
     );
+  }
+
+  /** Whether the member may open this sale. */
+  async canView(userId: string, saleId: string): Promise<boolean> {
+    try {
+      await this.requireSale(userId, saleId, 'view');
+      return true;
+    } catch (error) {
+      if (
+        error instanceof ForbiddenException ||
+        error instanceof NotFoundException
+      )
+        return false;
+      throw error;
+    }
   }
 
   async requireSale(
@@ -39,10 +120,7 @@ export class TelegramAdSalesHttpAuthorizationService {
     );
     let ownership = {};
     if (action === 'view') {
-      if (
-        (await this.authorization.can(userId, 'adSales.sales.editOwn')) &&
-        !(await this.authorization.can(userId, 'adSales.sales.editAny'))
-      ) {
+      if (await ownAdSalesOnly(this.authorization, userId)) {
         ownership = { assignedMemberId: access.memberId };
       }
     } else {

@@ -56,7 +56,7 @@ describe('MutualPromotionBotNotificationService', () => {
         workspaceId: 'workspace-1',
         userId: 'user-1',
         parseMode: 'HTML',
-        text: expect.stringContaining('Пост заплановано'),
+        text: expect.stringContaining('Заплановано в каналах:'),
       }),
     );
     expect(prisma.mutualPromotionFolder.updateMany).toHaveBeenCalledWith(

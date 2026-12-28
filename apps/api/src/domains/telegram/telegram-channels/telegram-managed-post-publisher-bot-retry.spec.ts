@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 
-it('resumes a split post with its original bot and puts the keyboard on the remaining message', async () => {
+/** A half-sent post of a bot; `stored` is what the database holds when the publication is recorded. */
+function setup(stored: object = {}) {
   const workspaceId = randomUUID();
   const channel = {
     id: randomUUID(),
     telegramChatId: '-100123',
-    organicBotPublicationNotificationsEnabled: true,
   };
   const acceptedSlot = new Date('2026-12-21T09:00:00Z');
   const button = { text: 'Read more', url: 'https://example.com' };
@@ -31,7 +31,7 @@ it('resumes a split post with its original bot and puts the keyboard on the rema
     mediaItems: [],
   };
   const published = { status: 'PUBLISHED', telegramMessageIds: ['41', '42'] };
-  const update = jest.fn().mockResolvedValue(post);
+  const update = jest.fn().mockResolvedValue({ ...post, ...stored });
   const postTable = {
     findFirst: jest.fn().mockResolvedValue(post),
     update,
@@ -95,6 +95,35 @@ it('resumes a split post with its original bot and puts the keyboard on the rema
     {} as never,
   );
 
+  return {
+    workspaceId,
+    channel,
+    post,
+    published,
+    update,
+    bot,
+    button,
+    sendOperation,
+    publisher,
+    originalBot,
+    tokenForSource,
+  };
+}
+
+it('resumes a split post with its original bot and puts the keyboard on the remaining message', async () => {
+  const {
+    workspaceId,
+    channel,
+    post,
+    published,
+    update,
+    bot,
+    button,
+    sendOperation,
+    publisher,
+    originalBot,
+    tokenForSource,
+  } = setup();
   await expect(
     publisher.publishManagedPost(workspaceId, channel.id, post.id),
   ).resolves.toEqual(published);
@@ -131,9 +160,28 @@ it('resumes a split post with its original bot and puts the keyboard on the rema
       data: expect.objectContaining({
         status: 'PUBLISHED',
         scheduledAt: null,
-        organicBotPublicationAcceptedSlot: acceptedSlot,
-        organicBotPublicationReportDueAt: expect.any(Date),
       }),
     }),
   );
 });
+
+it.each([
+  [48, new Date('2026-12-23T09:00:00Z')],
+  [null, null],
+])(
+  'deletes the post after %s hours when the format of the ad changed before the send started',
+  async (deleteAfterHours, deleteAt) => {
+    const { workspaceId, channel, post, update, publisher } = setup({
+      id: 'stored',
+      publishedAt: new Date('2026-12-21T09:00:00Z'),
+      deleteAt: new Date('2026-12-22T09:00:00Z'),
+      deleteAfterHours,
+    });
+    Object.assign(post, { deleteAfterHours: 24 });
+    await publisher.publishManagedPost(workspaceId, channel.id, post.id);
+    expect(update).toHaveBeenLastCalledWith({
+      where: { id: 'stored' },
+      data: { deleteAt },
+    });
+  },
+);

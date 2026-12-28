@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { FinanceBotService } from '@consumer-finance/bot/finance-bot.service';
 import {
   parseFinanceBrowserLoginToken,
@@ -62,6 +63,11 @@ describe('parseFinanceMenuText', () => {
     ['💸 Add expense', 'expense'],
     ['💸 Добавить расход', 'expense'],
     ['💸 Додати витрату', 'expense'],
+    ['🤖 Jarvis', 'assistant'],
+    ['🤖 Джаврис', 'assistant'],
+    ['🤖 Groshly AI', 'assistant'],
+    ['📱 Открыть Finance', 'open'],
+    ['📱 Open Groshly', 'open'],
   ])(
     'keeps a stale localized Telegram keyboard action usable: %s',
     (input, expected) => {
@@ -253,7 +259,7 @@ describe('FinanceBotService chat UX', () => {
     expect(test.chat.sendMainMenu).not.toHaveBeenCalled();
   });
 
-  it('builds a canonical Mini App URL and complete main-menu keyboard', () => {
+  it('builds a canonical Mini App URL and the two-button main-menu keyboard', () => {
     expect(financeMiniAppUrl('bot id', 'https://app.example/')).toBe(
       'https://app.example/app',
     );
@@ -262,15 +268,8 @@ describe('FinanceBotService chat UX', () => {
         .flat()
         .map((item) => item.text),
     ).toEqual([
-      '🤖 Jarvis',
-      '💸 Add expense',
-      '💰 Add income',
-      '🧾 Recent',
-      '🏦 Accounts',
-      '🏷️ Categories',
-      '↔️ Transfer',
+      '🤖 Groshly AI',
       '⚙️ Settings',
-      '❓ Help',
     ]);
   });
 
@@ -282,14 +281,14 @@ describe('FinanceBotService chat UX', () => {
       token: 'bot-token',
       updateLogId: 'jarvis-intro',
       update: {
-        message: { text: '🤖 Jarvis', chat: { id: 'chat-1' } },
+        message: { text: '🤖 Groshly AI', chat: { id: 'chat-1' } },
       },
     } as any);
 
     expect(test.delivery.send).toHaveBeenCalledWith(
       'bot-token',
       'chat-1',
-      expect.objectContaining({ text: expect.stringContaining('Jarvis') }),
+      expect.objectContaining({ text: expect.stringContaining('Groshly AI') }),
     );
     expect(test.assistant.message).not.toHaveBeenCalled();
   });
@@ -416,6 +415,41 @@ describe('FinanceBotService chat UX', () => {
       'USD',
     );
     expect(test.proposals.createQuick).not.toHaveBeenCalled();
+  });
+
+  it('asks to retry a save made during an import, and saves on the retry', async () => {
+    const test = service();
+    test.proposals.confirm
+      .mockRejectedValueOnce(
+        new ConflictException({ code: 'FINANCE_IMPORT_IN_PROGRESS' }),
+      )
+      .mockResolvedValue({ transactionIds: ['transaction-1'] });
+    const press = () =>
+      test.instance.handle({
+        bot,
+        runtime,
+        token: 'bot-token',
+        updateLogId: 'update-1',
+        update: {
+          callback_query: {
+            id: 'callback-1',
+            data: 'fin:save:proposal-1',
+            from: { id: 'telegram-id' },
+            message: { chat: { id: 'chat-1' } },
+          },
+        },
+      } as any);
+
+    await press();
+    expect(test.delivery.send).toHaveBeenLastCalledWith(
+      'bot-token',
+      'chat-1',
+      expect.objectContaining({
+        text: 'A Finance import is in progress. Tap Save again in a minute.',
+      }),
+    );
+    await press();
+    expect(test.proposals.confirm).toHaveBeenCalledTimes(2);
   });
 
   it('acknowledges proposal callbacks and keeps failure details out of chat', async () => {
@@ -928,10 +962,10 @@ describe('FinanceBotService chat UX', () => {
       else process.env.FRONTEND_URL = previous;
     }
     const payload = delivery.send.mock.calls[0][2];
-    expect(payload.replyKeyboard.flat()).toHaveLength(9);
+    expect(payload.replyKeyboard.flat()).toHaveLength(2);
     expect(payload.replyKeyboard.flat()).not.toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ text: '📱 Open Finance' }),
+        expect.objectContaining({ text: '📱 Open Groshly' }),
       ]),
     );
     expect(

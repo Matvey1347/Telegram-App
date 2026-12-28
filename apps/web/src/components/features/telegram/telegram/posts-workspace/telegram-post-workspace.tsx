@@ -78,6 +78,7 @@ export function TelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
       view={postView}
       onViewChange={changePostView}
       labels={{
+        summary: t("navigation.sub.postSummary"),
         editor: t("telegram.posts.tabs.editor"),
         calendar: t("telegram.posts.tabs.calendar"),
         "ai-posting": "AI Posting",

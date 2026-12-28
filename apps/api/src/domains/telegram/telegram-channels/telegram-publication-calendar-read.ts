@@ -1,3 +1,4 @@
+import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { Prisma, TelegramPublicationSlotKind } from '@prisma/client';
 import type {
@@ -218,6 +219,7 @@ export async function readTelegramPublicationCalendar(
                     imageUrl: true,
                   },
                 },
+                telegramPhotoUrl: true,
                 crmPeers: {
                   where: { photoUrl: { not: null } },
                   take: 1,
@@ -260,6 +262,7 @@ export async function readTelegramPublicationCalendar(
                 imageUrl: true,
               },
             },
+            telegramPhotoUrl: true,
             crmPeers: {
               where: { photoUrl: { not: null } },
               take: 1,
@@ -637,7 +640,7 @@ export async function readTelegramPublicationCalendar(
         plan.advertiser?.avatarIcon ??
           (typeof iconId === 'string' ? iconsById.get(iconId) : null),
       ),
-      avatarUrl: plan.advertiser?.crmPeers[0]?.photoUrl ?? null,
+      avatarUrl: advertiserPhotoUrl(plan.advertiser),
     };
     const earliest = vpEventsByPublication.get(key);
     if (!earliest || event.scheduledAt < earliest.scheduledAt)
@@ -715,7 +718,7 @@ export async function readTelegramPublicationCalendar(
         avatarPresentation: iconToResolvedEmoji(
           placement.sale.advertiser?.avatarIcon,
         ),
-        avatarUrl: placement.sale.advertiser?.crmPeers[0]?.photoUrl ?? null,
+        avatarUrl: advertiserPhotoUrl(placement.sale.advertiser),
       };
     }),
     ...vpEventsByPublication.values(),

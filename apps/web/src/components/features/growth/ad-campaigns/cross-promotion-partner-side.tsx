@@ -22,6 +22,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { MutualPromotionPostComposer } from "./mutual-promotion/mutual-promotion-post-composer";
 import { CrossPromotionTargetEditor } from "./cross-promotion-target-editor";
 import { CrmClientField } from "../crm/crm-client-field";
+import { useUiText } from "@/i18n/ui-text";
 
 type FlowStatus = "idle" | "working" | "waiting" | "done";
 
@@ -74,8 +75,8 @@ export function CrossPromotionPartnerSide({
   onPartnerAdvertiserChange: (advertiser: TelegramAdvertiser | null) => void;
   onSearchAdvertisers: (query: string) => Promise<TelegramAdvertiser[]>;
   targets: CrossPromotionTargetInput[];
-  onTargetsChange: (targets: CrossPromotionTargetInput[]) => void;
-  onAddTarget?: () => void;
+  onTargetsChange: (targets: CrossPromotionTargetInput[], automatic?: boolean) => void;
+  onAddTarget?: (automatic?: boolean) => void;
   onResolved: (
     channelId: string,
     value: { promo?: Promo; inviteLink?: TelegramInviteLinkOption },
@@ -92,6 +93,7 @@ export function CrossPromotionPartnerSide({
   promoReady: boolean;
   showValidationErrors?: boolean;
 }) {
+  const tx = useUiText();
   const channelOptions = (items: TelegramChannel[]) =>
     items.map((channel) => ({
       value: channel.id,
@@ -115,7 +117,7 @@ export function CrossPromotionPartnerSide({
     }
     if (!ownChannels.length || autoAddedTarget.current) return;
     autoAddedTarget.current = true;
-    onAddTarget?.();
+    onAddTarget?.(true);
   }, [expanded, onAddTarget, ownChannels.length, targets.length]);
 
   return (
@@ -129,7 +131,7 @@ export function CrossPromotionPartnerSide({
         <span className="flex min-w-0 items-center gap-3">
           <FormSectionNumber>3</FormSectionNumber>
           <span>
-            <span className="block font-semibold text-white">Partner side</span>
+            <span className="block font-semibold text-white">{tx("Partner side")}</span>
           </span>
         </span>
         <ChevronDown
@@ -168,7 +170,7 @@ export function CrossPromotionPartnerSide({
                       className="min-w-0 space-y-3 border-t border-neutral-800 pt-3 sm:rounded-xl sm:border sm:bg-neutral-950/55 sm:p-3"
                     >
                       <div className="grid min-w-0 grid-cols-1 items-end gap-3 [&>*]:min-w-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-                        <FormField label="My channel being promoted" required>
+                        <FormField label={tx("My channel being promoted")} required>
                           <CustomSelect
                             value={target.telegramChannelId}
                             onChange={(telegramChannelId) =>
@@ -185,19 +187,19 @@ export function CrossPromotionPartnerSide({
                                 ),
                               )
                             }
-                            placeholder="Select my channel"
+                            placeholder={tx("Select my channel")}
                             options={channelOptions(ownChannels)}
                           />
                         </FormField>
-                        <FormField label="My promo source" required>
+                        <FormField label={tx("My promo source")} required>
                           <div className="flex min-h-[42px] min-w-0 items-center rounded-lg border border-neutral-700 bg-neutral-950 px-1 [&>div]:min-w-0 [&>div]:shrink [&_button]:h-auto [&_button]:min-h-6 [&_button]:whitespace-normal sm:px-2">
                             <SegmentedControl
                               value={outboundMode}
                               onChange={onOutboundModeChange}
-                              ariaLabel={`My promo source for placement ${index + 1}`}
+                              ariaLabel={tx("My promo source for placement {index}", { index: index + 1 })}
                               options={[
-                                { value: "PROMO", label: "Saved promo" },
-                                { value: "CUSTOM", label: "Custom post" },
+                                { value: "PROMO", label: tx("Saved promo") },
+                                { value: "CUSTOM", label: tx("Custom post") },
                               ]}
                             />
                           </div>
@@ -206,7 +208,7 @@ export function CrossPromotionPartnerSide({
                           <Button
                             type="button"
                             variant="danger"
-                            aria-label={`Remove promo placement ${index + 1}`}
+                            aria-label={tx("Remove promo placement {index}", { index: index + 1 })}
                             onClick={() =>
                               onTargetsChange(
                                 targets.filter(
@@ -241,17 +243,18 @@ export function CrossPromotionPartnerSide({
                           >
                             <Send size={15} />{" "}
                             {sendStatus === "working"
-                              ? "Sending…"
+                              ? tx("Sending…")
                               : sendStatus === "done"
-                                ? "✅ Sent to bot"
-                                : "Send to bot"}
+                                ? tx("✅ Sent to bot")
+                                : tx("Send to bot")}
                           </Button>
                         }
-                        onChange={(next) =>
+                        onChange={(next, automatic) =>
                           onTargetsChange(
                             targets.map((item, itemIndex) =>
                               itemIndex === index ? next : item,
                             ),
+                            automatic,
                           )
                         }
                         onResolved={(value) =>
@@ -267,7 +270,7 @@ export function CrossPromotionPartnerSide({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h4 className="text-sm font-semibold text-white">
-                        My custom promo
+                        {tx("My custom promo")}
                       </h4>
                     </div>
                     <Button
@@ -281,12 +284,12 @@ export function CrossPromotionPartnerSide({
                     >
                       <Bot size={15} />{" "}
                       {importStatus === "working"
-                        ? "Loading…"
+                        ? tx("Loading…")
                         : importStatus === "waiting"
-                          ? "Waiting for bot…"
+                          ? tx("Waiting for bot…")
                           : importStatus === "done"
-                            ? "✅ Imported from bot"
-                            : "Import from bot"}
+                            ? tx("✅ Imported from bot")
+                            : tx("Import from bot")}
                     </Button>
                   </div>
                   <MutualPromotionPostComposer
@@ -295,7 +298,7 @@ export function CrossPromotionPartnerSide({
                       channels.find(
                         (channel) =>
                           channel.id === targets[0]?.telegramChannelId,
-                      )?.title ?? "Promoted channel"
+                      )?.title ?? tx("Promoted channel")
                     }
                     channelPhotoUrl={
                       channels.find(
@@ -314,9 +317,9 @@ export function CrossPromotionPartnerSide({
             <Button
               type="button"
               disabled={!ownChannels.length}
-              onClick={onAddTarget}
+              onClick={() => onAddTarget?.()}
             >
-              <Plus size={15} /> Add promo placement
+              <Plus size={15} /> {tx("Add promo placement")}
             </Button>
           </div>
         </>

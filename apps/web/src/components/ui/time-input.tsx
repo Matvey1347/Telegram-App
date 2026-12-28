@@ -2,6 +2,8 @@
 
 import type { InputHTMLAttributes } from "react";
 import { Clock3 } from "lucide-react";
+import { uiCopy } from "@/lib/ui-i18n";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export function normalizeTimeInputValue(value: string) {
   const sanitized = value.replace(/[^\d:.\s]/g, "").replace(/\s+/g, "");
@@ -40,16 +42,18 @@ export function localDateTimeInputToIso(date: string, time: string) {
   return localDateTimeInputToDate(date, time)?.toISOString() ?? null;
 }
 
-export function TimeInput(props: InputHTMLAttributes<HTMLInputElement>) {
-  const { className, onBlur, onChange, placeholder, ...restProps } = props;
+export function TimeInput(props: InputHTMLAttributes<HTMLInputElement> & { noIcon?: boolean }) {
+  const { noIcon, className, onBlur, onChange, placeholder, ...restProps } = props;
+  const ui = uiCopy(useOptionalI18n()?.locale);
   return (
     <div className="relative">
       <input
         {...restProps}
+        data-field
         type="text"
         inputMode="numeric"
         maxLength={5}
-        placeholder={placeholder ?? "HH:MM"}
+        placeholder={placeholder ?? ui.timeFormat}
         onChange={(event) => {
           event.target.value = normalizeTimeInputValue(event.target.value);
           onChange?.(event);
@@ -62,12 +66,12 @@ export function TimeInput(props: InputHTMLAttributes<HTMLInputElement>) {
           }
           onBlur?.(event);
         }}
-        className={`min-h-9 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 pr-11 text-sm text-white outline-none ring-blue-500 focus:ring ${className ?? ""}`}
+        className={`min-h-9 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 ${noIcon ? "" : "pr-11"} text-sm text-white outline-none ring-blue-500 focus:ring ${className ?? ""}`}
       />
-      <Clock3
+      {!noIcon && <Clock3
         size={16}
         className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-neutral-300"
-      />
+      />}
     </div>
   );
 }

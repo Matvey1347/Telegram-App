@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/primitives";
 import { telegramChannelNetworksApi, telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { invalidateTelegramNetworkReads } from "@/lib/features/telegram/telegram-channel-cache";
 import { useAppToast } from "@/providers/toast-provider";
 import { NativeMoney } from "@/components/ui/native-money";
 import { TelegramNetworkEconomicsPanel } from "@/components/features/telegram/telegram/telegram-network-economics-panel";
@@ -32,6 +33,7 @@ import {
   NetworkMetricCard,
   TelegramNetworkChannelsTable,
 } from "@/components/features/telegram/telegram/telegram-network-detail-presentation";
+import { useUiText } from "@/i18n/ui-text";
 const TelegramNetworkFormModal = dynamic(() =>
   import("@/components/features/telegram/telegram/telegram-network-form-modal").then(
     (module) => module.TelegramNetworkFormModal,
@@ -43,6 +45,7 @@ export function TelegramNetworkDetailWorkspace({ id }: { id: string }) {
 }
 
 function TelegramNetworkDetailContent({ id }: { id: string }) {
+  const tx = useUiText();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
@@ -72,14 +75,11 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
     }) => telegramChannelNetworksApi.update(id, payload),
     onSuccess: (updated) => {
       queryClient.setQueryData(networkKeys.detail(id), updated);
-      void queryClient.invalidateQueries({
-        queryKey: networkKeys.detail(id), predicate: (query) => query.queryKey.length > 2,
-      });
-      queryClient.invalidateQueries({ queryKey: networkKeys.list() });
+      invalidateTelegramNetworkReads(queryClient, id);
       setFormOpen(false);
-      pushToast("Network updated.", "success");
+      pushToast(tx("Network updated."), "success");
     },
-    onError: () => pushToast("Failed to update network.", "error"),
+    onError: () => pushToast(tx("Failed to update network."), "error"),
   });
   const deleteMutation = useMutation({
     mutationFn: () => telegramChannelNetworksApi.remove(id),
@@ -87,7 +87,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
       queryClient.invalidateQueries({ queryKey: networkKeys.list() });
       router.push("/telegram-channel-networks");
     },
-    onError: () => pushToast("Failed to delete network.", "error"),
+    onError: () => pushToast(tx("Failed to delete network."), "error"),
   });
 
   const summary = network?.summary;
@@ -99,18 +99,18 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
   return (
     <>
       {network ? (
-        <PageTabHead title={`Network · ${network.name} · Telegram System`} />
+        <PageTabHead title={tx("Network · {name} · Telegram System", { name: network.name })} />
       ) : null}
       <PageHeader
-        title={network?.name || "Telegram Channel Network"}
-        subtitle={network?.description || "Network analytics"}
+        title={network?.name || tx("Telegram Channel Network")}
+        subtitle={network?.description || tx("Network analytics")}
         action={
           <div className="flex gap-2">
             <Link
               href="/telegram-channel-networks"
               className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800"
             >
-              Back
+              {tx("Back")}
             </Link>
             {network && !network.isSystem ? (
               <>
@@ -119,7 +119,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
                   variant="secondary"
                   onClick={() => setFormOpen(true)}
                 >
-                  Edit
+                  {tx("Edit")}
                 </Button>
                 <Button
                   type="button"
@@ -127,7 +127,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
                   disabled={deleteMutation.isPending}
                   onClick={() => setConfirmDelete(true)}
                 >
-                  Delete
+                  {tx("Delete")}
                 </Button>
               </>
             ) : null}
@@ -136,29 +136,29 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
       />
       {isLoading ? <LoadingState /> : null}
       {error ? (
-        <ErrorState text="Failed to load network." />
+        <ErrorState text={tx("Failed to load network.")} />
       ) : null}
       {summary ? (
         <>
           <section className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-4">
             <NetworkMetricCard
-              title="Channels count"
+              title={tx("Channels count")}
               value={formatNumber(summary.channelsCount)}
             />
             <NetworkMetricCard
-              title="Total subscribers"
+              title={tx("Total subscribers")}
               value={formatNumber(summary.totalSubscribers)}
             />
             <NetworkMetricCard
-              title="Active subscribers"
+              title={tx("Active subscribers")}
               value={formatNumber(summary.activeSubscribersEstimate)}
             />
             <NetworkMetricCard
-              title="View rate"
+              title={tx("View rate")}
               value={formatPercent(summary.viewRate)}
             />
             <NetworkMetricCard
-              title="Total ad spend"
+              title={tx("Total ad spend")}
               value={
                 <NativeMoney
                   amount={summary.totalAdSpend}
@@ -167,7 +167,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
               }
             />
             <NetworkMetricCard
-              title="Avg CPA"
+              title={tx("Avg CPA")}
               value={
                 <NativeMoney
                   amount={summary.avgCpa}
@@ -176,7 +176,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
               }
             />
             <NetworkMetricCard
-              title="Active CPA"
+              title={tx("Active CPA")}
               value={
                 <NativeMoney
                   amount={summary.activeCpa}
@@ -184,7 +184,7 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
                 />
               }
             />
-            <EntityCard title="KPI status" actions={null}>
+            <EntityCard title={tx("KPI status")} actions={null}>
               <span
                 className={`inline-flex rounded border px-2 py-0.5 text-xs ${kpiBadgeClass(summary.kpiStatus)}`}
               >
@@ -195,20 +195,20 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
           {summary.rateNote ? <p className="mt-2 text-sm text-amber-300">{summary.rateNote}</p> : null}
           <TelegramNetworkEconomicsPanel summary={summary} />
           <section className="mt-6">
-            <EntityCard title="Decision" actions={null}>
+            <EntityCard title={tx("Decision")} actions={null}>
               <p className="text-sm text-slate-300">
-                {decisionText(summary.kpiStatus)}
+                {tx(decisionText(summary.kpiStatus))}
               </p>
             </EntityCard>
           </section>
           <section className="mt-6">
-            <h3 className="mb-3 text-lg font-semibold">Channels</h3>
+            <h3 className="mb-3 text-lg font-semibold">{tx("Channels")}</h3>
             {network?.channelSummaries?.length ? (
               <TelegramNetworkChannelsTable
                 channels={network.channelSummaries}
               />
             ) : (
-              <EmptyState text="No channels in this network." />
+              <EmptyState text={tx("No channels in this network.")} />
             )}
           </section>
         </>
@@ -226,8 +226,8 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
         entityName={t?.("common.confirm.deleteNetwork.question", { name: network?.name ?? "" }) ?? `delete network ${network?.name ?? ""}`.trim()}
-        label={t?.("common.confirm.deleteNetwork.label") ?? "Delete"}
-        description={t?.("common.confirm.deleteNetwork.description") ?? "Channels stay connected; only the network is removed."}
+        label={t?.("common.confirm.deleteNetwork.label") ?? tx("Delete")}
+        description={t?.("common.confirm.deleteNetwork.description") ?? tx("Channels stay connected; only the network is removed.")}
         onConfirm={() => deleteMutation.mutateAsync()}
       />
     </>

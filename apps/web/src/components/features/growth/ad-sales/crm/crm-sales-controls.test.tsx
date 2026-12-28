@@ -25,6 +25,13 @@ beforeEach(() => {
 });
 
 describe("CRM sales controls", () => {
+  it("neither offers nor names lead deals in the classic design", async () => {
+    vi.mocked(crmSalesWorkflowApi.get).mockResolvedValue({ ...workflow, manualStatus: "LEADS", attentionStatus: "LEADS" });
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Sales status" }));
+    expect(screen.getByRole("button", { name: "Interested" })).toBeInTheDocument();
+    expect(screen.queryByText("Lead deals")).not.toBeInTheDocument();
+  });
   it("stores only a manual business decision and reconciles the authoritative workflow", async () => {
     const { client } = setup();
     const select = await screen.findByRole("button", { name: "Sales status" });

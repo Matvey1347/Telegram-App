@@ -2,6 +2,14 @@ import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service
 import type { Prisma } from '@prisma/client';
 import { TelegramCrmNotificationGroups } from './telegram-crm-notification-groups';
 
+// The block list is proven on PostgreSQL in telegram-crm-conversation-deletion.postgres.spec.ts.
+jest.mock('./telegram-crm-blocked-chats', () => ({
+  guardCrmBlockedChats: jest.fn(async () => ({
+    blocked: new Set<string>(),
+    allowedAt: new Map<string, Date>(),
+  })),
+}));
+
 describe('TelegramCrmBatchStoreService', () => {
   it('does not dispatch after-commit events when the persistence transaction rolls back', async () => {
     const prisma = {

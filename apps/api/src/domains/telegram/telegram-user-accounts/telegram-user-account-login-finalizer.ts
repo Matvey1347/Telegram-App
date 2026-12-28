@@ -8,11 +8,14 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { OperationsNotificationPublisherService } from '../../operations/notifications/operations-notification-publisher.service';
 import { OperationsNotificationStoreService } from '../../operations/notifications/operations-notification-store.service';
 
+import { localStandCrmReading } from './telegram-user-account-local-stand';
+
 type LoginAccountSnapshot = {
   id: string;
   workspaceId: string;
   label: string;
   updatedAt: Date;
+  telegramUserId?: string | null;
 };
 
 export function telegramAccountCapabilityUpdate(
@@ -42,10 +45,38 @@ export class TelegramUserAccountLoginFinalizer {
     private readonly notificationPublisher?: OperationsNotificationPublisherService,
   ) {}
 
+  /**
+   * Telegram shows a scheduled queue only to the account that filled it. Under
+   * another user this row would inherit posts it can neither see nor manage,
+   * and they would look missing.
+   */
+  private async rejectReplacedScheduler(
+    account: LoginAccountSnapshot,
+    telegramUserId: string,
+  ) {
+    if (!account.telegramUserId || account.telegramUserId === telegramUserId)
+      return;
+    const outstanding = await this.prisma.telegramManagedPost.findFirst({
+      where: {
+        workspaceId: account.workspaceId,
+        sourceType: 'MTPROTO',
+        sourceId: account.id,
+        status: 'SCHEDULED',
+        telegramScheduledMessageIds: { isEmpty: false },
+      },
+      select: { id: true },
+    });
+    if (outstanding)
+      throw new ConflictException(
+        'This connection has posts scheduled in Telegram by another account. Sign in with that account, or add this one as a new connection.',
+      );
+  }
+
   async finalize(
     account: LoginAccountSnapshot,
     authorized: { session: string; profile: TelegramAccountProfile },
   ) {
+    await this.rejectReplacedScheduler(account, authorized.profile.id);
     const encryptedSession = this.encryptionService.encrypt(authorized.session);
     const changed = await this.prisma.telegramUserAccountIntegration.updateMany(
       {
@@ -79,6 +110,7 @@ export class TelegramUserAccountLoginFinalizer {
           loginTempSessionAuthTag: null,
           loginStartedAt: null,
           ...telegramAccountCapabilityUpdate(authorized.profile),
+          ...localStandCrmReading(authorized.profile.id),
         },
       },
     );

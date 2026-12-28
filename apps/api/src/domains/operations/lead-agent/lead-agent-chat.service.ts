@@ -4,11 +4,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import type { AgentMessage } from '@prisma/client';
-import type {
-  AgentMessageView,
-  AgentProposal,
-  AgentReport,
-} from '@telegram-system/shared';
+import type { AgentMessageView, AgentReport } from '@telegram-system/shared';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AgentControlService } from '../agents/agent-control.service';
@@ -22,6 +18,7 @@ import {
 } from './lead-agent-chat-prompt';
 import { LeadAgentDataService } from './lead-agent-data.service';
 import { leadFacts } from './lead-agent-facts';
+import { LeadAgentPlanService } from './lead-agent-plan.service';
 import { LEAD_AGENT } from './lead-agent-snapshot';
 
 const OWNER = { canManage: true, isOwner: true };
@@ -38,6 +35,7 @@ export class LeadAgentChatService {
     private readonly data: LeadAgentDataService,
     private readonly control: AgentControlService,
     private readonly gateway: AiGateway,
+    private readonly plan: LeadAgentPlanService,
   ) {}
 
   async messages(
@@ -53,12 +51,13 @@ export class LeadAgentChatService {
   }
 
   async send(workspaceId: string, userId: string, question: string) {
-    const [overview, snapshot, { messages: history }, report] =
+    const [overview, snapshot, { messages: history }, report, plan] =
       await Promise.all([
         this.control.overview(workspaceId, OWNER),
         this.data.snapshot(workspaceId, userId, new Date()),
         this.messages(workspaceId, HISTORY),
         this.lastReport(workspaceId),
+        this.plan.items(workspaceId),
       ]);
     // «Остановить всех» also means that nothing is spent.
     if (overview.stopped) throw new ConflictException('AGENTS_STOPPED');
@@ -67,6 +66,7 @@ export class LeadAgentChatService {
       report,
       history,
       question,
+      plan,
       agents: overview.agents.map(({ key, name, enabled, subjects }) => ({
         key,
         name,
@@ -174,6 +174,6 @@ const view = (row: AgentMessage): AgentMessageView => ({
   facts: Array.isArray(row.facts)
     ? row.facts.filter((item): item is string => typeof item === 'string')
     : [],
-  proposal: row.proposal as AgentProposal | null,
+  proposal: row.proposal as AgentMessageView['proposal'],
   createdAt: row.createdAt.toISOString(),
 });

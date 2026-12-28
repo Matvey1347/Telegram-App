@@ -4,6 +4,7 @@ import { publicWebEnvironment } from "@/config/public-env";
 import {
   markSession,
   isAuthPath,
+  leaveForLogin,
   getAuthRedirectPath,
   rememberAuthReturnTo,
 } from "../features/identity/auth";
@@ -11,6 +12,7 @@ import { clearPersistedQueryCache } from "@/providers/query-provider";
 import { resolveBrowserApiBase } from "./api-base";
 import { productionActionHeaders } from "./production-confirmation";
 import { createHttpTransport, createRequestCorrelationId } from "./transport";
+import { currentUiCopy } from "@/lib/ui-i18n";
 
 export const apiBaseUrl = resolveBrowserApiBase(publicWebEnvironment.apiUrl);
 export const api = createHttpTransport({ baseURL: apiBaseUrl });
@@ -67,6 +69,7 @@ export type StructuredApiErrorPayload = Partial<StructuredApiError> & {
 };
 
 export type ApiMutationEventDetail = {
+  method?: string;
   id: string;
   phase: "start" | "success" | "error";
   title?: string;
@@ -94,12 +97,6 @@ function isMutationMethod(method?: string) {
   );
 }
 
-function successMessage(method?: string) {
-  if (String(method).toLowerCase() === "delete") return "Deleted successfully.";
-  if (String(method).toLowerCase() === "post") return "Created successfully.";
-  return "Saved successfully.";
-}
-
 function extractStructuredApiError(
   error: unknown,
 ): StructuredApiErrorPayload | null {
@@ -115,7 +112,7 @@ function extractStructuredApiError(
       ? payload.message
       : undefined;
   return {
-    message: message || "Request failed.",
+    message: message || currentUiCopy().requestFailed,
     details: payload.details ?? undefined,
     ...(typeof payload.code === "string" ? { code: payload.code } : {}),
     statusCode:
@@ -130,10 +127,10 @@ function extractStructuredApiError(
 
 function defaultErrorMessage(error: unknown) {
   if (!axios.isAxiosError(error)) {
-    return "Something went wrong. Please try again.";
+    return currentUiCopy().genericError;
   }
   if (!error.response) {
-    return "Could not connect to the server. Check your connection and try again.";
+    return currentUiCopy().networkError;
   }
   const raw = error.response.data?.message;
   const message = Array.isArray(raw)
@@ -144,21 +141,22 @@ function defaultErrorMessage(error: unknown) {
     /internal server error/i.test(message) ||
     /^error$/i.test(message)
   ) {
-    return "The server could not complete this action. Please try again.";
+    return currentUiCopy().serverError;
   }
   return message;
 }
 
-const AI_LIMIT_MESSAGES: Record<string, string> = {
-  AI_BUDGET_RATE_LIMITED: "Too many AI requests in a minute. Wait a minute and try again.",
-  AI_BUDGET_EXHAUSTED: "The workspace AI budget is used up. Raise it in AI settings or wait for the next period.",
-};
+function aiLimitMessage(raw: string) {
+  if (raw === "AI_BUDGET_RATE_LIMITED") return currentUiCopy().aiRateLimited;
+  if (raw === "AI_BUDGET_EXHAUSTED") return currentUiCopy().aiBudgetExhausted;
+  return raw;
+}
 
 function errorFeedback(error: unknown, fallback?: string) {
   const structured = extractStructuredApiError(error);
   const raw = structured?.message?.trim();
   const message =
-    (raw && (AI_LIMIT_MESSAGES[raw] ?? raw)) || fallback || defaultErrorMessage(error);
+    (raw && aiLimitMessage(raw)) || fallback || defaultErrorMessage(error);
   const details =
     typeof structured?.details === "string" ? structured.details : undefined;
   const code =
@@ -260,7 +258,7 @@ api.interceptors.request.use(async (config) => {
       id: requestId,
       phase: "start",
       title: feedback?.title,
-      message: feedback?.loadingMessage || "Waiting for the server…",
+      message: feedback?.loadingMessage || currentUiCopy().waitingForServer,
       icon: feedback?.icon,
       mode,
     });
@@ -293,8 +291,10 @@ api.interceptors.response.use(
         id: requestId,
         phase: "success",
         title: feedback?.title,
-        message:
-          feedback?.successMessage || successMessage(response.config.method),
+        // No default English text here: the toast picks the interface-language
+        // notice from the HTTP method when no explicit message was given.
+        message: feedback?.successMessage,
+        method: response.config.method,
         icon: feedback?.icon,
         mode: feedback?.mode || "automatic",
       });
@@ -327,12 +327,13 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       typeof window !== "undefined"
     ) {
-      markSession("signed-out");
-      clearPersistedQueryCache();
-      if (!isAuthPath(window.location.pathname)) {
+      if (isAuthPath(window.location.pathname)) {
+        markSession("signed-out");
+      } else {
         rememberAuthReturnTo();
-        window.location.href = getAuthRedirectPath();
+        leaveForLogin(getAuthRedirectPath());
       }
+      clearPersistedQueryCache();
     }
     if (isStaleWorkspaceDenied(error)) {
       // The stored workspace is no longer accessible to this user (membership
@@ -352,10 +353,10 @@ function isStaleWorkspaceDenied(error: unknown): error is AxiosError & {
 } {
   if (typeof window === "undefined" || !axios.isAxiosError(error)) return false;
   const config = error.config as
-    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean; selectedWorkspace?: boolean })
+    | (InternalAxiosRequestConfig & { __workspaceRetried?: boolean; selectedWorkspace?: boolean; retryWorkspace?: boolean })
     | undefined;
   // A request made for one workspace must not be answered from another one.
-  if (!config?.selectedWorkspace || config.__workspaceRetried) return false;
+  if (!config?.selectedWorkspace || config.__workspaceRetried || config.retryWorkspace === false) return false;
   if (error.response?.status !== 403) return false;
   const message = (error.response.data as { message?: unknown } | undefined)?.message;
   if (typeof message !== "string" || !message.includes("Access denied for this workspace")) {

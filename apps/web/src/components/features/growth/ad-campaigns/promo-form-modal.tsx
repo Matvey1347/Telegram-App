@@ -32,12 +32,16 @@ import {
 } from "./promo-invite-template";
 import { PromoFormView } from "./promo-form-view";
 
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useAppearance } from "@/providers/appearance-provider";
 import {
   emptyPromoPost as emptyPost,
   emptyPromoModalDraft,
   isMeaningfulPromoModalDraft,
   normalizePromoModalDraft,
   postFromPromo,
+  promoPayloadOwner,
+  type PromoClient,
   type PromoFormPayload,
   type PromoModalDraft,
 } from "./promo-form-model";
@@ -54,6 +58,7 @@ export function PromoFormModal({
   botAdsScope,
   saving,
   defaultIsClient = false,
+  defaultIsLeads = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -64,11 +69,23 @@ export function PromoFormModal({
   botAdsScope?: string;
   saving?: boolean;
   defaultIsClient?: boolean;
+  defaultIsLeads?: boolean;
 }) {
+  const v2 = useAppearance().appearance.design === "v2";
+  const i18n = useOptionalI18n();
+  const t = i18n?.hasNamespaces?.(["ad-sales/common"]) === false ? undefined : i18n?.t;
+  const ensureNamespaces = i18n?.ensureNamespaces;
+  useEffect(() => {
+    if (open) void ensureNamespaces?.(["ad-sales/common"]);
+  }, [open, ensureNamespaces]);
   const [iconId, setIconId] = useState<string | null>(null);
   const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
   const [channelId, setChannelId] = useState("");
+  const [client, setClient] = useState<PromoClient | null>(null);
   const [isClient, setIsClient] = useState(defaultIsClient);
+  const [isLeads, setIsLeads] = useState(defaultIsLeads);
+  const [leadTypes, setLeadTypes] = useState<string[]>([]);
+  // Picking a client belongs to the new design; the classic window stays as it was.
   const [titleValue, setTitleValue] = useState("");
   const [post, setPost] = useState<ReusablePromoPost>(emptyPost);
   const [error, setError] = useState("");
@@ -92,29 +109,45 @@ export function PromoFormModal({
       initial?.assignedMemberId ?? initial?.assignedMember?.id ?? null,
     );
     setChannelId(initial?.telegramChannelId ?? "");
+    setClient(initial?.advertiser ?? null);
     setIsClient(initial?.isClient ?? defaultIsClient);
+    setIsLeads(initial?.isLeads ?? defaultIsLeads);
+    setLeadTypes(initial?.leadTypes ?? []);
     setTitleValue(initial?.title ?? "");
     setPost(postFromPromo(initial));
     // Existing promos should open with their creative visible for a quick
     // preview. Keep the editor collapsed for a brand-new promo.
     setPostEditorExpanded(Boolean(initial));
     setError("");
-  }, [initial, open, defaultIsClient]);
+  }, [initial, open, defaultIsClient, defaultIsLeads]);
 
   const draftValue = useMemo<PromoModalDraft>(
     () => ({
       iconId,
       assignedMemberId,
       channelId,
+      client,
       isClient,
+      isLeads,
+      leadTypes,
       title: titleValue,
       post,
     }),
-    [assignedMemberId, channelId, iconId, isClient, post, titleValue],
+    [
+      assignedMemberId,
+      channelId,
+      client,
+      iconId,
+      isClient,
+      isLeads,
+      leadTypes,
+      post,
+      titleValue,
+    ],
   );
   const draftPreview = useMemo(
     () => ({
-      title: titleValue || "Untitled promo",
+      title: titleValue || (t?.("ads.promo_draft_untitled") ?? "Untitled promo"),
       icon:
         draftIconPresentation ??
         iconToResolvedEmoji(autoIcon) ??
@@ -130,6 +163,7 @@ export function PromoFormModal({
       initial?.iconId,
       initial?.iconPresentation,
       titleValue,
+      t,
     ],
   );
   const restoreDraft = useCallback(
@@ -143,7 +177,10 @@ export function PromoFormModal({
       manualIconRef.current = Boolean(draft.iconId);
       setAssignedMemberId(draft.assignedMemberId);
       setChannelId(draft.channelId);
+      setClient(draft.client ?? null);
       setIsClient(draft.isClient);
+      setIsLeads(draft.isLeads ?? false);
+      setLeadTypes(draft.leadTypes ?? []);
       setTitleValue(draft.title);
       setPost(draft.post);
       setError("");
@@ -158,7 +195,8 @@ export function PromoFormModal({
     enabled: !initial,
     value: draftValue,
     preview: draftPreview,
-    createInitialValue: () => emptyPromoModalDraft(defaultIsClient),
+    createInitialValue: () =>
+      emptyPromoModalDraft(defaultIsClient, defaultIsLeads),
     normalize: normalizePromoModalDraft,
     onRestore: restoreDraft,
     isMeaningful: isMeaningfulPromoModalDraft,
@@ -221,8 +259,12 @@ export function PromoFormModal({
       formattedHtml: postWithLegacyLink.formattedHtml ?? undefined,
     },
     errorCopy: {
-      read: "Could not load the forwarded promo from the bot. Finish any active import and try again.",
-      preview: "Could not send the promo to the system bot.",
+      start: t?.("ads.promo_error_import"),
+      active: t?.("ads.promo_error_active"),
+      cancel: t?.("ads.promo_error_cancel"),
+      read: t?.("ads.promo_error_read") ??
+        "Could not load the forwarded promo from the bot. Finish any active import and try again.",
+      preview: t?.("ads.promo_error_send") ?? "Could not send the promo to the system bot.",
     },
   });
   const resetBotFlow = botFlow.reset;
@@ -276,7 +318,16 @@ export function PromoFormModal({
     );
     try {
       await onSubmit({
-        telegramChannelId: channelId || null,
+        ...(botAdsScope || !v2
+          ? { telegramChannelId: channelId || null }
+          : promoPayloadOwner({
+              isClient,
+              isLeads,
+              leadTypes,
+              channelId,
+              client,
+              initial,
+            })),
         assignedMemberId,
         iconId,
         title: titleValue.trim(),
@@ -291,7 +342,10 @@ export function PromoFormModal({
       });
       drafts.clearCurrentDraft();
     } catch {
-      setError("Could not save the promo. Your draft is still available.");
+      setError(
+        t?.("ads.promo_error_save") ??
+          "Could not save the promo. Your draft is still available.",
+      );
     }
   };
 
@@ -315,7 +369,12 @@ export function PromoFormModal({
         }
         assignedMemberId={assignedMemberId}
         channelId={channelId}
+        client={client}
+        onClientPick={setClient}
         isClient={isClient}
+        isLeads={isLeads}
+        leadTypes={leadTypes}
+        onLeadTypesChange={setLeadTypes}
         post={post}
         renderedPost={postWithLegacyLink}
         selectedChannel={selectedChannel}
@@ -347,7 +406,10 @@ export function PromoFormModal({
         onTitleChange={setTitleValue}
         onChannelChange={setChannelId}
         onMemberChange={(value) => setAssignedMemberId(value || null)}
-        onClientChange={setIsClient}
+        onCategoryChange={(category) => {
+          setIsClient(category === "client");
+          setIsLeads(category === "leads");
+        }}
         onToggleEditor={() => setPostEditorExpanded((expanded) => !expanded)}
         onImport={() => void startBotImport()}
         onPreviewTextChange={(text) =>

@@ -2,6 +2,7 @@ import type {
   TelegramAdSale,
   TelegramAdSaleListItem,
 } from "@telegram-system/shared";
+import { useDealText } from "../use-deal-text";
 import { Eye, Forward, MessageCircle, Smile } from "lucide-react";
 
 type PostMetricKey =
@@ -42,17 +43,18 @@ export function PostMetrics(props: {
   forwards: number | null;
   className?: string;
 }) {
+  const { t } = useDealText();
   const metrics = [
-    { label: "Views", value: props.views ?? 0, icon: Eye },
-    { label: "Reactions", value: props.reactions ?? 0, icon: Smile },
-    { label: "Comments", value: props.comments ?? 0, icon: MessageCircle },
-    { label: "Forwards", value: props.forwards ?? 0, icon: Forward },
+    { label: t("dealCard.metrics.views"), value: props.views ?? 0, icon: Eye },
+    { label: t("dealCard.metrics.reactions"), value: props.reactions ?? 0, icon: Smile },
+    { label: t("dealCard.metrics.comments"), value: props.comments ?? 0, icon: MessageCircle },
+    { label: t("dealCard.metrics.forwards"), value: props.forwards ?? 0, icon: Forward },
   ];
 
   return (
     <div
       className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-400 ${props.className ?? ""}`}
-      aria-label="Ad activity"
+      aria-label={t("dealCard.metrics.title")}
     >
       {metrics.map((metric) => (
           <span

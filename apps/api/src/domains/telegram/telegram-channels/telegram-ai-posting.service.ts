@@ -28,6 +28,7 @@ import {
   readAutopilotStockTarget,
   readAutopilotCoverageDays,
 } from './telegram-ai-posting-autopilot-policy';
+import { readSlotLengthOrder } from './telegram-ai-posting-slot-lengths';
 
 const autopilotStockTargetGuide = `Целевой запас готовых черновиков для канала: целое число от ${MIN_AUTOPILOT_STOCK_TARGET} до ${MAX_AUTOPILOT_STOCK_TARGET}.`;
 
@@ -125,7 +126,7 @@ export class TelegramAiPostingService {
       'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia',
       'channelAvatarWatermarkSize', 'channelAvatarWatermarkOpacity', 'channelAvatarWatermarkGlass', 'channelAvatarWatermarkLook',
       'channelAvatarWatermarkX', 'channelAvatarWatermarkY', 'style', 'visualStyle', 'visualVariety', 'sphereWeights',
-      'autopilotDraftsSince',
+      'autopilotDraftsSince', 'slotLengthOrder',
     ];
     const { defaultInviteLink, publicInviteLink, ...channelData } = channel;
     return {
@@ -295,7 +296,7 @@ export class TelegramAiPostingService {
     const current = await this.get(userId, channelId);
     const imported = value.configuration as Record<string, unknown>;
     const supportedFields = new Set([
-      'autopilotStockTarget', 'autopilotCoverageDays',
+      'autopilotStockTarget', 'autopilotCoverageDays', 'slotLengthOrder',
       'audience', 'topic', 'language', 'historyMode', 'historyFrom',
       'editorialRotation',
       'variedLength', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'singleSourceFooter', 'imageMode', 'hybridSearchPercent', 'imageSearchSources',
@@ -334,7 +335,7 @@ export class TelegramAiPostingService {
       expectedConfigurationVersion: current.configurationVersion,
     });
     const sections = [
-      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget', 'autopilotCoverageDays', 'autopilotScheduleViaBot', 'autopilotStockOnly'] },
+      { id: 'autopilot', label: 'Автопилот', keys: ['autopilotStockTarget', 'autopilotCoverageDays', 'autopilotScheduleViaBot', 'autopilotStockOnly', 'slotLengthOrder'] },
       { id: 'idea', label: 'Идея канала', keys: ['audience', 'topic', 'language'] },
       { id: 'writing', label: 'Как писать', keys: ['historyMode', 'historyFrom', 'variedLength', 'editorialRotation', 'boldHeading', 'emojiPolicy', 'ending', 'hashtags', 'style'] },
       { id: 'media', label: 'Медиа', keys: ['imageMode', 'hybridSearchPercent', 'imageSearchSources', 'mediaPreferences', 'imageAvoidances', 'useChannelAvatarInMedia', 'visualStyle', 'visualVariety'] },
@@ -508,12 +509,14 @@ export class TelegramAiPostingService {
         autopilotScheduleViaBot: boolean | null;
         autopilotStockOnly: unknown;
         autopilotDraftsSince: string | null;
+        slotLengthOrder: unknown;
       }>>`
           select "configurationVersion",
                  ("configuration"->'boldHeading' = 'true'::jsonb) as "boldHeading",
                  ("configuration"->'autopilotScheduleViaBot' = 'true'::jsonb) as "autopilotScheduleViaBot",
                  "configuration"->'autopilotStockOnly' as "autopilotStockOnly",
-                 "configuration"->>'autopilotDraftsSince' as "autopilotDraftsSince"
+                 "configuration"->>'autopilotDraftsSince' as "autopilotDraftsSince",
+                 "configuration"->'slotLengthOrder' as "slotLengthOrder"
           from "TelegramAiPostingSettings"
           where "workspaceId" = ${workspaceId} and "telegramChannelId" = ${channelId}
           for update`;
@@ -530,6 +533,8 @@ export class TelegramAiPostingService {
           ? configuration.boldHeading
           : current?.boldHeading === true,
         autopilotScheduleViaBot: autopilotScheduleViaBot ?? (current?.autopilotScheduleViaBot === true),
+        // Omitted keeps the saved order: the editor does not show it.
+        slotLengthOrder: readSlotLengthOrder({ slotLengthOrder: configuration.slotLengthOrder ?? current?.slotLengthOrder }),
       };
       const result = await tx.telegramAiPostingSettings.upsert({
         where: { telegramChannelId: channelId },

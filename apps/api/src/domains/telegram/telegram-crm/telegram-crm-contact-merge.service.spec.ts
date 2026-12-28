@@ -84,6 +84,15 @@ describe('TelegramCrmContactMergeService', () => {
         telegramAdvertiserContact: { updateMany: moved() },
         telegramAdvertiserAutomationExecution: { updateMany: moved() },
         crossPromotionPlan: { updateMany: moved() },
+        telegramAdvertiserChannel: {
+          findMany: jest.fn().mockResolvedValue([]),
+          updateMany: moved(),
+        },
+        telegramAdvertiserLink: {
+          findMany: jest.fn().mockResolvedValue([]),
+          updateMany: moved(),
+        },
+        promo: { updateMany: moved() },
       };
       const prisma = {
         $transaction: jest.fn(
@@ -119,6 +128,8 @@ describe('TelegramCrmContactMergeService', () => {
           tags: 2,
           internalAutomationExecutions: 1,
           crossPromotionPlans: 1,
+          links: 1,
+          promos: 1,
         },
       });
       expect(tx.telegramCrmPeer.updateMany).toHaveBeenCalledWith({
@@ -128,6 +139,11 @@ describe('TelegramCrmContactMergeService', () => {
       expect(tx.telegramCrmConversation.updateMany).toHaveBeenCalledWith({
         where: { workspaceId: 'workspace-1', contactId: 'source' },
         data: { contactId: 'target' },
+      });
+      // A client creative stays with the client it was made for.
+      expect(tx.promo.updateMany).toHaveBeenCalledWith({
+        where: { workspaceId: 'workspace-1', advertiserId: 'source' },
+        data: { advertiserId: 'target' },
       });
       expect(tx.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
         where: { workspaceId: 'workspace-1', advertiserId: 'source' },

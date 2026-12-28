@@ -4,11 +4,10 @@ import { channelLocalDateKey, zonedDateTimeToUtc } from "@/lib/features/growth/t
 /** Days shown on the board, today first. */
 export const BOARD_DAYS = 5;
 
-export type DayItem = Pick<DashboardPublication, "id" | "channelId" | "title" | "kind" | "at"> & {
-  managedPostId: string | null;
-  /** Present for a sold placement, also when its post does not exist yet. */
-  ad?: DashboardAdPlacement;
-};
+/** A placement can exist before its post does. Only publication rows carry a post status. */
+export type DayItem =
+  | (DashboardPublication & { ad?: never })
+  | (Omit<DashboardPublication, "status"> & { ad: DashboardAdPlacement });
 
 export function boardDays(timezone: string, now: Date) {
   const [year, month, day] = channelLocalDateKey(now, timezone).split("-").map(Number);
@@ -24,6 +23,14 @@ export function boardRange(days: string[], timezone: string) {
   return { from: midnight(days[0]), to: midnight(end.toISOString().slice(0, 10)) };
 }
 
+/** "сегодня", "завтра" or "25 дек". `days` starts with today. */
+export function dayLabel(at: string, days: string[], timezone: string, ru: boolean) {
+  const key = channelLocalDateKey(at, timezone);
+  if (key === days[0]) return ru ? "сегодня" : "today";
+  if (key === days[1]) return ru ? "завтра" : "tomorrow";
+  return new Intl.DateTimeFormat(ru ? "ru-RU" : "en-US", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${key}T12:00:00Z`)).replace(".", "");
+}
+
 /** Every publication once: a placement replaces its own publication row and stays when it has none. */
 export function calendarItems({ placements, publications }: Pick<TelegramDashboardCalendar, "placements" | "publications">): DayItem[] {
   const sold = new Set(placements.map((ad) => ad.id));
@@ -37,7 +44,7 @@ export function calendarItems({ placements, publications }: Pick<TelegramDashboa
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
 
-function duration(minutes: number, ru: boolean) {
+export function duration(minutes: number, ru: boolean) {
   const total = Math.max(0, Math.round(minutes));
   const hours = Math.floor(total / 60);
   const rest = total % 60;

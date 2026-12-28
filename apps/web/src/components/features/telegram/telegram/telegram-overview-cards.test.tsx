@@ -196,8 +196,8 @@ describe("telegram overview cards", () => {
     expect(screen.getByText("Payback")).toBeInTheDocument();
     expect(screen.getByText("ads to break even")).toBeInTheDocument();
     expect(screen.getByText("No delete")).toBeInTheDocument();
-    expect(screen.getByText("700 UAH")).toBeInTheDocument();
-    expect(screen.queryByText("700.00 UAH")).not.toBeInTheDocument();
+    expect(screen.getByText("700грн")).toBeInTheDocument();
+    expect(screen.queryByText("700.00грн")).not.toBeInTheDocument();
     const channelSummary = screen.getByLabelText("Show 4 network channels");
     expect(channelSummary.querySelectorAll("img")).toHaveLength(3);
     fireEvent.click(channelSummary);

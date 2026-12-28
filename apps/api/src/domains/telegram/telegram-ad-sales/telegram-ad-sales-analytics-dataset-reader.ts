@@ -93,6 +93,11 @@ export class TelegramAdSalesAnalyticsDatasetReader {
             settlementCurrency: true,
             dealKind: true,
             leadCount: true,
+            // A payment settles the whole deal, whatever placement it was allocated to.
+            payments: {
+              where: { status: 'ACTIVE', amount: { gt: 0 } },
+              select: { id: true },
+            },
           },
         },
         paymentAllocations: { select: { telegramAdSalePaymentId: true } },

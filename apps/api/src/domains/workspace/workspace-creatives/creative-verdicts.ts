@@ -1,6 +1,7 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { campaignBotRequestShares } from '../../growth/ad-campaigns/bot-request-share';
 import { campaignInviteWindowMetrics } from '../../growth/ad-campaigns/ad-campaign-invite-window-metrics';
+import { loadEffectiveWindowIds } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import {
   MIN_BENCHMARK_PEERS,
   evaluateCreativeFromCampaigns,
@@ -54,6 +55,7 @@ export async function creativeVerdicts(
       },
       inviteLinkWindows: {
         select: {
+          id: true,
           inviteLinkId: true,
           fromDate: true,
           currentRequests: true,
@@ -67,11 +69,15 @@ export async function creativeVerdicts(
   const botShares = await campaignBotRequestShares(prisma, workspaceId, campaigns.map((c) => c.id));
   type Funnel = Parameters<typeof evaluateCreativeFromCampaigns>[0][number];
   const byCreative = new Map<string, Array<Funnel & { retention7d: number | null; channelId: string; channelTitle: string }>>();
+  const effective = await loadEffectiveWindowIds(
+    prisma,
+    campaigns.filter((row) => row.inviteLinkWindows.length).map((row) => row.id),
+  );
   for (const row of campaigns) {
     if (!row.workspaceCreativeId) continue;
     const counts = campaignInviteWindowMetrics(
       row.inviteLinks,
-      row.inviteLinkWindows,
+      row.inviteLinkWindows.filter((window) => effective.has(window.id)),
       row.startedAt ?? row.placementDate,
     );
     const joined = row.inviteLinks.length ? counts.joined : row.joinedCount;

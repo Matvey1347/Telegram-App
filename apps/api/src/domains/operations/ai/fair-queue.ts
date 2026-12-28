@@ -1,11 +1,13 @@
 type Waiter = { group: string; start: () => void };
 
-/** One job at a time. Groups take turns, so a long batch cannot starve another one. */
+/** A fixed number of jobs at a time. Groups take turns, so a long batch cannot starve another one. */
 export class FairQueue {
-  private busy = false;
+  private busy = 0;
   private readonly waiting: Waiter[] = [];
   private readonly served = new Map<string, number>();
   private turn = 0;
+
+  constructor(private readonly slots = 1) {}
 
   get idle() {
     return !this.busy && !this.waiting.length;
@@ -33,7 +35,7 @@ export class FairQueue {
           settle(() => {
             if (released) return;
             released = true;
-            this.busy = false;
+            this.busy--;
             this.next();
           });
         },
@@ -46,19 +48,20 @@ export class FairQueue {
   }
 
   private next() {
-    if (this.busy) return;
+    if (this.busy >= this.slots) return;
     const order = (waiter: Waiter) => this.served.get(waiter.group) ?? 0;
     const waiter = this.waiting.reduce<Waiter | undefined>(
       (best, item) => (!best || order(item) < order(best) ? item : best),
       undefined,
     );
     if (!waiter) {
-      this.served.clear();
+      if (!this.busy) this.served.clear();
       return;
     }
     this.waiting.splice(this.waiting.indexOf(waiter), 1);
-    this.busy = true;
+    this.busy++;
     this.served.set(waiter.group, ++this.turn);
     waiter.start();
+    this.next();
   }
 }

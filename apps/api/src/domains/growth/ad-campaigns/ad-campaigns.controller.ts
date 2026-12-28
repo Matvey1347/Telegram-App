@@ -92,7 +92,11 @@ export class AdCampaignsController {
       user.sub,
       'advertising.view',
     );
-    return this.observations.listForCampaign(workspaceId, id, query);
+    return this.observations.list(
+      workspaceId,
+      { adCampaignId: id },
+      query,
+    );
   }
 
   @Post(':id/placement-observations/check')

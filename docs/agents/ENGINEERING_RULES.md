@@ -66,8 +66,20 @@ apply to every agent (Claude, Codex, others) and to humans.
 - After the PR is merged and the scenario passes, update the task status and
   links in its `tasks/` file only (in the PR itself, or in the next PR if the status
   can only change after merge).
-- Merge and deploy outside publication windows: check scheduled ad and VP
-  publications and do not merge to `main` within 30 minutes before or after one.
+- Merge and deploy outside publication windows: do not merge to `main` within 30
+  minutes before or after a scheduled ad or VP publication. Run
+  `node tools/agents/merge-window.mjs` right before every merge and merge only on
+  exit code 0; 1 means wait until the printed time, 2 means the check failed, so
+  do not merge. Do not copy its output into a PR or issue: the repository is
+  public. Only a PR where **every commit**, not just the final diff, touches
+  nothing but `tasks/` and `docs/` is exempt: Railway looks at all pushed commits,
+  so an already merged code commit left in a task-card branch still restarts the API.
+- Web hosting: `www.nexeloq.com` and `groshly.nexeloq.com` run on Railway and
+  deploy from `main` by themselves. Vercel only keeps the `nexeloq.com` redirect;
+  its automatic deployments are off (`vercel.json`, hobby limit of 100 a day), so
+  do not turn them on. Lag check: `node tools/agents/web-lag.mjs` (the dispatcher
+  runs it and messages the owner after 60 minutes). Urgent manual deploy: deploy
+  the latest commit of the web service in Railway.
 - Rollback: redeploy the previous successful deployment in Railway, then revert
   the PR on `main`. Record the incident in the task's issue.
 
@@ -135,17 +147,19 @@ recommended option and report it.
 Development runs in T3 Code with Claude and Codex threads side by side. Full
 rules: `docs/agents/MULTI_AGENT.md`.
 
-- Default model is Claude Sonnet 5.5. Use Claude Opus 5.5 only for planning,
-  architecture, hard bugs, and review of publication/finance changes; Claude
-  Haiku 5.5 for search, summaries and text. Codex goes first for bulk backend,
-  test, refactor and migration work.
+- Standard tasks use Terra medium first and Opus medium as fallback for every
+  kind. Complex tasks use Terra high then Opus high; quick tasks use Luna then
+  Haiku. Reviews prefer a different provider from the author. Sonnet and Fable
+  are prohibited; see `docs/agents/MULTI_AGENT.md` for the full routing policy.
 - Hand work to another agent with `node tools/agents/delegate.mjs run`, not by
   doing it all in one thread. It picks the model, starts a T3 thread in its own
   worktree from `origin/main`, and falls back to the other provider when one is
   out of usage.
 - A handed-off task is self-contained: goal, files, acceptance scenario, tests.
   One task = one branch = one PR. Review comes from the other provider than the
-  author.
+  author; with `claudeReviewOnly: true` in `~/.config/nexeloq-agents/config.json`
+  (owner 2026-12-27, while Claude has more limit than Codex) it is always a fresh
+  Claude thread, also for work written by Claude.
 - When the owner sends any short "go" message («продолжай», «начинай»,
   «приступай», "go"), act as coordinator: take the whole pool of ready tasks in
   `tasks/`, launch every independent one in parallel through
@@ -236,7 +250,8 @@ Never sign in as `Main Account Matvii` for tests: the owner's own sessions and
 data stay untouched. API base
 `https://telegram-system-api.up.railway.app/api`; select the workspace with the
 `x-workspace-id` header (the id is noted in `.env.users`, comment «test workspace
-Nexeloq»). Read credentials inside the executing process, never in argv. The
+Nexeloq»). Read credentials inside the executing process, never in argv. For a signed-in
+prod browser run `tools/agents/nexeloq-test-login.mjs`: [NEXELOQ_TEST_LOGIN.md](NEXELOQ_TEST_LOGIN.md). The
 test MTProto account (@tgManage770) must be connected in `Test`; if it is not,
 request the phone and login code from the owner via `request_secret`.
 
@@ -440,19 +455,15 @@ Rules:
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
 - A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
 
-## Local AI expense release gate
+## Release checks and AI expenses
 
-- Before pushing a production release, run `pnpm ai:sync` (dry-run),
-  `pnpm ai:sync --execute`, then `pnpm release:check`.
-- Install the tracked pre-push guard on each checkout with `pnpm hooks:install`.
-  A failed synchronization/check blocks main/master/production pushes.
-- Never run a local API host against production for expense synchronization.
-  The one-shot command reads DATABASE_URL locally and writes only bounded AI
-  receipts/aggregates to DATABASE_URL_PRODUCTION. Railway cannot access local data.
+- Run `pnpm release:check` before a production release.
+- New AI expenses are recorded in production. Local AI expense synchronization
+  is not a release prerequisite.
 - Do not bypass the AI guard in `db:snapshot:refresh`. Restart old local API
   processes so they use the snapshot admission lock before refreshing.
 - UNKNOWN usage stays an unresolved reserve until normal provider reconciliation;
-  do not invent an actual cost to make a sync or release check pass.
+  do not invent an actual cost.
 - See `docs/local-development-database.md` for workspace mapping and recovery.
 
 

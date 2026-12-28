@@ -16,6 +16,7 @@ import { PostsTable } from "./channel-analytics-posts-table";
 import type { useChannelAnalyticsQueries } from "./use-channel-analytics-queries";
 import type { useChannelAnalyticsReport } from "./use-channel-analytics-report";
 import type { useChannelAnalyticsMutations } from "./use-channel-analytics-mutations";
+import { useUiText } from "@/i18n/ui-text";
 
 type AnalyticsQueries = ReturnType<typeof useChannelAnalyticsQueries>;
 type AnalyticsReport = ReturnType<typeof useChannelAnalyticsReport>;
@@ -39,6 +40,7 @@ export function CampaignAttributionSection({
   >;
   report: Pick<AnalyticsReport, "campaignRows">;
 }) {
+  const tx = useUiText();
   const {
     data,
     openSections,
@@ -58,7 +60,7 @@ export function CampaignAttributionSection({
       {toNumber(data?.summary?.campaignsCount) > 0 ? (
         <section className="mt-6">
           <SectionToggle
-            title="Campaign Attribution"
+            title={tx("Campaign Attribution")}
             open={openSections.campaigns}
             onToggle={() =>
               setOpenSections((prev) => ({
@@ -70,23 +72,23 @@ export function CampaignAttributionSection({
           {openSections.campaigns ? (
             <>
               <div className="mb-3 max-w-md">
-                <FormField label="Search">
+                <FormField label={tx("Search")}>
                   <Input
                     value={campaignsSearch}
                     onChange={(event) => setCampaignsSearch(event.target.value)}
-                    placeholder="Campaign, promo, source, hypothesis"
+                    placeholder={tx("Campaign, promo, source, hypothesis")}
                   />
                 </FormField>
                 {isCampaignsFetching ? (
                   <div className="mt-2 inline-flex items-center gap-2 text-xs text-slate-400">
                     <LoaderCircle size={14} className="animate-spin" />
-                    Searching campaigns...
+                    {tx("Searching campaigns...")}
                   </div>
                 ) : null}
               </div>
               {showCampaignsLoading ? (
                 <TableLoadingState
-                  text="Loading campaigns"
+                  text={tx("Loading campaigns")}
                   columns={6}
                   rows={
                     campaignsData?.items.length || campaignsPagination.pageSize
@@ -103,8 +105,8 @@ export function CampaignAttributionSection({
               {!showCampaignsLoading && !campaignRows.length ? (
                 <div className="rounded-lg border border-slate-800 bg-slate-950/30 p-3 text-sm text-slate-300">
                   {campaignsSearch.trim()
-                    ? "No campaigns found for this search."
-                    : "No campaigns found."}
+                    ? tx("No campaigns found for this search.")
+                    : tx("No campaigns found.")}
                 </div>
               ) : null}
               {campaignsData?.pagination ? (
@@ -156,6 +158,7 @@ export function ChannelPostMetricsSection({
     typeof useChannelAnalyticsMutations
   >["manualMetricsMutation"];
 }) {
+  const tx = useUiText();
   const {
     data,
     openSections,
@@ -175,7 +178,7 @@ export function ChannelPostMetricsSection({
       {openSections.posts || toNumber(data?.summary?.postsTotal) > 0 ? (
         <section className="mt-6">
           <SectionToggle
-            title="All Posts Metrics"
+            title={tx("All Posts Metrics")}
             open={openSections.posts}
             onToggle={() =>
               setOpenSections((prev) => ({ ...prev, posts: !prev.posts }))
@@ -184,35 +187,35 @@ export function ChannelPostMetricsSection({
           {openSections.posts ? (
             <>
               <div className="mb-3 max-w-md">
-                <FormField label="Search">
+                <FormField label={tx("Search")}>
                   <Input
                     value={postsSearch}
                     onChange={(event) => setPostsSearch(event.target.value)}
-                    placeholder="Post text or message ID"
+                    placeholder={tx("Post text or message ID")}
                   />
                 </FormField>
                 {isPostsFetching ? (
                   <div className="mt-2 inline-flex items-center gap-2 text-xs text-slate-400">
                     <LoaderCircle size={14} className="animate-spin" />
-                    Searching posts...
+                    {tx("Searching posts...")}
                   </div>
                 ) : null}
               </div>
               {showPostsLoading ? (
                 <TableLoadingState
-                  text="Loading posts"
+                  text={tx("Loading posts")}
                   columns={8}
                   rows={postsData?.items.length || postsPagination.pageSize}
                 />
               ) : null}
               {postsError ? (
-                <ErrorState text="Failed to load posts." />
+                <ErrorState text={tx("Failed to load posts.")} />
               ) : null}
               {!showPostsLoading && !postsError && visiblePosts.length ? (
                 <>
                   <PostsTable
                     channelId={id}
-                    channelTitle={data?.channel?.title || "Telegram channel"}
+                    channelTitle={data?.channel?.title || tx("Telegram channel")}
                     channelPhotoUrl={data?.channel?.photoUrl || null}
                     posts={visiblePosts}
                     subscribers={computed.subscribers}
@@ -246,8 +249,8 @@ export function ChannelPostMetricsSection({
               {!showPostsLoading && !postsError && !visiblePosts.length ? (
                 <div className="rounded-lg border border-slate-800 bg-slate-950/30 p-3 text-sm text-slate-300">
                   {postsSearch.trim()
-                    ? "No posts found for this search."
-                    : "No posts found."}
+                    ? tx("No posts found for this search.")
+                    : tx("No posts found.")}
                 </div>
               ) : null}
             </>
@@ -275,6 +278,7 @@ export function RawInviteLinksSection({
   >;
   report: Pick<AnalyticsReport, "topInviteLinks">;
 }) {
+  const tx = useUiText();
   const {
     data,
     openSections,
@@ -293,7 +297,7 @@ export function RawInviteLinksSection({
       toNumber(data?.summary?.inviteLinksCount) > 0 ? (
         <section className="mt-6">
           <SectionToggle
-            title="Raw Invite Links"
+            title={tx("Raw Invite Links")}
             open={openSections.inviteLinks}
             onToggle={() =>
               setOpenSections((prev) => ({
@@ -305,25 +309,25 @@ export function RawInviteLinksSection({
           {openSections.inviteLinks ? (
             <>
               <div className="mb-3 max-w-md">
-                <FormField label="Search">
+                <FormField label={tx("Search")}>
                   <Input
                     value={inviteLinksSearch}
                     onChange={(event) =>
                       setInviteLinksSearch(event.target.value)
                     }
-                    placeholder="Invite link, URL, creator"
+                    placeholder={tx("Invite link, URL, creator")}
                   />
                 </FormField>
                 {isInviteLinksFetching ? (
                   <div className="mt-2 inline-flex items-center gap-2 text-xs text-slate-400">
                     <LoaderCircle size={14} className="animate-spin" />
-                    Searching invite links...
+                    {tx("Searching invite links...")}
                   </div>
                 ) : null}
               </div>
               {showInviteLinksLoading ? (
                 <TableLoadingState
-                  text="Loading invite links"
+                  text={tx("Loading invite links")}
                   columns={3}
                   rows={
                     inviteLinksData?.items.length ||
@@ -335,8 +339,8 @@ export function RawInviteLinksSection({
               ) : (
                 <div className="rounded-lg border border-slate-800 bg-slate-950/30 p-3 text-sm text-slate-300">
                   {inviteLinksSearch.trim()
-                    ? "No invite links found for this search."
-                    : "No invite links found."}
+                    ? tx("No invite links found for this search.")
+                    : tx("No invite links found.")}
                 </div>
               )}
               {inviteLinksData?.pagination ? (

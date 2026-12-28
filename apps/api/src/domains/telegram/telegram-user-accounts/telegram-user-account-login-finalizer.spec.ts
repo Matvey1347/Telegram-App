@@ -128,6 +128,36 @@ describe('TelegramUserAccountLoginFinalizer', () => {
     expect(JSON.stringify(stored).includes(session)).toBe(false);
   });
 
+  it.each([
+    ['another user while posts wait in the queue', '7', { id: 'post-1' }, true],
+    ['another user with no such posts', '7', null, false],
+    ['the same user', '42', { id: 'post-1' }, false],
+    ['a first sign-in', null, { id: 'post-1' }, false],
+  ])('decides on %s', async (_label, telegramUserId, outstanding, rejected) => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const finalizer = new TelegramUserAccountLoginFinalizer(
+      {
+        telegramManagedPost: {
+          findFirst: jest.fn().mockResolvedValue(outstanding),
+        },
+        telegramUserAccountIntegration: {
+          updateMany,
+          findFirstOrThrow: jest.fn().mockResolvedValue(account),
+        },
+      } as never,
+      { encrypt: jest.fn().mockReturnValue({}) } as never,
+    );
+
+    const login = finalizer.finalize(
+      { ...account, telegramUserId },
+      { session: 'plain-session', profile },
+    );
+
+    if (rejected) await expect(login).rejects.toThrow(ConflictException);
+    else await expect(login).resolves.toBe(account);
+    expect(updateMany).toHaveBeenCalledTimes(rejected ? 0 : 1);
+  });
+
   it('rejects a stale completion before reading back an account', async () => {
     const findFirstOrThrow = jest.fn();
     const finalizer = new TelegramUserAccountLoginFinalizer(

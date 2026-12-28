@@ -8,21 +8,26 @@ import { Button, Textarea } from "@/components/ui/primitives";
 import { aiMoney } from "@/components/features/operations/ai/ai-format";
 import { displayLeadDate } from "./lead-utils";
 import { useQualificationText } from "./qualification-copy";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 export function LeadCandidateDraft({
   draft,
   pending,
+  copyBlocked,
   onPatch,
   onCopy,
 }: {
   draft: LeadCandidateDraftView;
   pending: boolean;
+  /** The last copy of this draft was refused or failed. */
+  copyBlocked: boolean;
   onPatch: (action: LeadCandidateDraftPatch["action"], text?: string) => void;
   onCopy: () => Promise<void>;
 }) {
+  const tx = useUiText();
+  const uiLocale = useUiLocale();
   const t = useQualificationText();
   const [text, setText] = useState(draft.text);
   const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState(false);
   const changed = text !== draft.text;
   return (
     <section className="space-y-3 border-t border-neutral-800 pt-4">
@@ -32,14 +37,14 @@ export function LeadCandidateDraft({
         </span>
         <span>
           {aiMoney(draft.operation?.actualCost ?? null)} ·{" "}
-          {draft.operation?.pricingStatus ?? "UNKNOWN"}
+          {draft.operation?.pricingStatus ?? tx("UNKNOWN")}
         </span>
       </div>
       <label className="block text-xs">
-        {t("Prepared first message")}
+        {t(tx("Prepared first message"))}
         <Textarea
           className="mt-2 min-h-36"
-          aria-label={t("Prepared first message")}
+          aria-label={t(tx("Prepared first message"))}
           maxLength={3000}
           rows={6}
           value={text}
@@ -52,7 +57,7 @@ export function LeadCandidateDraft({
       </label>
       <p className="text-xs text-neutral-400">
         {draft.tone} · {draft.language} · {t("Expires")}{" "}
-        {displayLeadDate(draft.expiresAt)}
+        {displayLeadDate(draft.expiresAt, tx, uiLocale)}
       </p>
       {[
         "STALE",
@@ -63,7 +68,7 @@ export function LeadCandidateDraft({
       ].includes(draft.status) ? (
         <p role="status" className="text-xs text-amber-200">
           {t(
-            "This draft needs current evidence and approval. No automatic retry or send.",
+            tx("This draft needs current evidence and approval. No automatic retry or send."),
           )}
         </p>
       ) : null}
@@ -85,7 +90,7 @@ export function LeadCandidateDraft({
           disabled={pending || !draft.canEdit || !changed || !text.trim()}
           onClick={() => onPatch("SAVE", text)}
         >
-          {t("Save changes")}
+          {t(tx("Save changes"))}
         </Button>
         <Button
           disabled={
@@ -97,19 +102,18 @@ export function LeadCandidateDraft({
           }
           onClick={() => onPatch("APPROVE")}
         >
-          {t("Approve first message")}
+          {t(tx("Approve first message"))}
         </Button>
         <Button
           variant="secondary"
           disabled={pending || changed || !draft.canCopy}
           onClick={() => {
-            setCopyError(false);
             void onCopy()
               .then(() => setCopied(true))
-              .catch(() => setCopyError(true));
+              .catch(() => undefined);
           }}
         >
-          {t("Copy approved message")}
+          {t(tx("Copy approved message"))}
         </Button>
         <Button
           variant="secondary"
@@ -122,27 +126,27 @@ export function LeadCandidateDraft({
       {changed ? (
         <p className="text-xs text-amber-200">
           {t(
-            "Save the edit, then approve again. Typing does not write to the server.",
+            tx("Save the edit, then approve again. Typing does not write to the server."),
           )}
         </p>
       ) : null}
       {copied ? (
         <p role="status" className="text-xs text-emerald-300">
           {t(
-            "Approved message copied. Sending remains a separate manual action.",
+            tx("Approved message copied. Sending remains a separate manual action."),
           )}
         </p>
       ) : null}
-      {copyError ? (
+      {copyBlocked ? (
         <p role="alert" className="text-xs text-amber-200">
           {t(
-            "Copy blocked. Reload current source, contact and approval state.",
+            tx("Copy blocked. Reload current source, contact and approval state."),
           )}
         </p>
       ) : null}
       <p className="text-xs text-neutral-400">
         {t(
-          "No conversation is created here. Candidate approval does not authorize a Telegram send.",
+          tx("No conversation is created here. Candidate approval does not authorize a Telegram send."),
         )}
       </p>
     </section>

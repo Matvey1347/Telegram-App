@@ -549,17 +549,29 @@ integration('Cancelling a placement with PostgreSQL', () => {
     );
     await g.reached;
     // The post on its way out cannot be given to another placement.
-    await expect(edit(other, oldPost.id)).rejects.toThrow('being removed');
-    await expect(
+    await expect(edit(other, oldPost.id)).rejects.toThrow('already sold');
+    const attach = (
+      { id, telegramAdSaleId }: typeof placement,
+      managedPostId: string,
+    ) =>
       attachManagedPost(
-        t.operations,
+        {
+          ...(t.operations as object),
+          telegramPostGroupsService: {
+            ensureAdvertiseSystemGroup: () => Promise.resolve({ id: 'group' }),
+            addPostsToGroup: () => Promise.resolve(),
+          },
+          notifyAdDeletionDueWorkChanged: () => undefined,
+        } as never,
         userId,
-        other.telegramAdSaleId,
-        other.id,
-        { managedPostId: oldPost.id },
-      ),
-    ).rejects.toThrow('being removed');
-    await edit(placement, newPost.id);
+        telegramAdSaleId,
+        id,
+        { managedPostId },
+      );
+    await expect(attach(other, oldPost.id)).rejects.toThrow('already sold');
+    // An edit does not swap a post that is on its way out; attaching another one does.
+    await expect(edit(placement, newPost.id)).rejects.toMatchObject(conflict);
+    await attach(placement, newPost.id);
     g.open();
     await cancelling;
     expect(await stored(placement, newPost.id)).toEqual(
@@ -588,7 +600,8 @@ integration('Cancelling a placement with PostgreSQL', () => {
         userId,
         placement.telegramAdSaleId,
         placement.id,
-        {},
+        // A new time: a post that already waits for this one is not scheduled again.
+        { scheduledAt: '2030-01-01T13:00:00.000Z' },
       ),
     ).rejects.toThrow('cancelled or changed meanwhile');
     await g.reached;

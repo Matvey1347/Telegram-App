@@ -19,7 +19,7 @@ describe('AdCampaignsController authorization', () => {
     };
     const stream = { stream: jest.fn(async () => undefined) };
     const observations = {
-      listForCampaign: jest.fn().mockResolvedValue({ items: [] }),
+      list: jest.fn().mockResolvedValue({ items: [] }),
     };
     const placementCollection = {
       check: jest.fn().mockResolvedValue({ channels: [] }),
@@ -72,13 +72,13 @@ describe('AdCampaignsController authorization', () => {
     await expect(
       denied.controller.placementObservations(user, 'c', {}),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(denied.observations.listForCampaign).not.toHaveBeenCalled();
+    expect(denied.observations.list).not.toHaveBeenCalled();
 
     const reader = setup(['advertising.view']);
     await reader.controller.placementObservations(user, 'c', { page: 2 });
-    expect(reader.observations.listForCampaign).toHaveBeenCalledWith(
+    expect(reader.observations.list).toHaveBeenCalledWith(
       'current',
-      'c',
+      { adCampaignId: 'c' },
       { page: 2 },
     );
   });

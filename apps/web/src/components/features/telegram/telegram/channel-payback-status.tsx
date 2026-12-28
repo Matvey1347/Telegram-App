@@ -1,4 +1,7 @@
+"use client";
+
 import { Megaphone, Percent } from "lucide-react";
+import { useWindowText } from "./use-window-text";
 
 export function ChannelPaybackStatus({
   paybackPercent,
@@ -15,37 +18,38 @@ export function ChannelPaybackStatus({
   paybackMaximumFractionDigits?: number;
   className?: string;
 }) {
+  const { say, locale } = useWindowText();
   return (
     <div
       className={`flex items-center justify-between gap-3 whitespace-nowrap text-xs ${className}`}
     >
       <span className="inline-flex items-center gap-2">
         <Percent size={14} className="text-teal-300" aria-hidden="true" />
-        <span className="text-neutral-500">Payback</span>
+        <span className="text-neutral-500">{say("channelWindows.payback")}</span>
         <strong className="font-semibold text-white">
           {paybackPercent == null
             ? "—"
-            : `${formatCompactNumber(paybackPercent, paybackMaximumFractionDigits)}%`}
+            : `${formatCompactNumber(paybackPercent, paybackMaximumFractionDigits, locale)}%`}
         </strong>
         {investmentRecovered ? (
-          <span className="text-emerald-300">Investment recovered</span>
+          <span className="text-emerald-300">{say("channelWindows.investmentRecovered")}</span>
         ) : null}
       </span>
       {adsLeft != null || showEmpty ? (
         <span className="inline-flex items-center gap-1.5 text-neutral-400">
           <Megaphone size={14} className="text-amber-300" aria-hidden="true" />
           <strong className="font-semibold text-white">
-            {adsLeft == null ? "—" : formatCompactNumber(adsLeft)}
+            {adsLeft == null ? "—" : formatCompactNumber(adsLeft, 1, locale)}
           </strong>{" "}
-          ads left
+          {say("channelWindows.adsLeftUnit")}
         </span>
       ) : null}
     </div>
   );
 }
 
-function formatCompactNumber(value: number, maximumFractionDigits = 1) {
-  return value.toLocaleString(undefined, {
+function formatCompactNumber(value: number, maximumFractionDigits: number, locale?: string) {
+  return value.toLocaleString(locale, {
     maximumFractionDigits,
   });
 }

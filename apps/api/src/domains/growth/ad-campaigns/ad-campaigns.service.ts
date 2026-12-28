@@ -30,6 +30,7 @@ import {
   ensurePromosBelongToChannel,
   replaceCampaignInviteLinks,
 } from './ad-campaign-link-selection';
+import { ensureDefaultCampaignInviteWindows } from './ad-campaign-invite-window-sync';
 import { AdCampaignPromoStorage } from './ad-campaign-promo-storage';
 import {
   AdCampaignInviteLinkRead,
@@ -362,6 +363,8 @@ export class AdCampaignsService {
       { timeout: 15_000 },
     );
 
+    // A link taken over from an earlier campaign must not be counted twice until the daily sync.
+    if (inviteLinkIds.length) await ensureDefaultCampaignInviteWindows(this.prisma, workspaceId, [campaign.telegramChannelId]);
     await this.campaignAnalyticsService.recalculateCampaignAnalytics(
       workspaceId,
       campaign.id,
@@ -591,6 +594,7 @@ export class AdCampaignsService {
       { timeout: 15_000 },
     );
 
+    if (hasInviteLinkSelection) await ensureDefaultCampaignInviteWindows(this.prisma, workspaceId, [dto.telegramChannelId ?? existing.telegramChannelId]);
     await this.campaignAnalyticsService.recalculateCampaignAnalytics(
       workspaceId,
       id,

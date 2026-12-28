@@ -8,6 +8,7 @@ import type {
 } from "@telegram-system/shared";
 import { CheckCircle2, CircleX, Clock3, ImageOff, Loader2 } from "lucide-react";
 import { Button, Card, StatusPill } from "@/components/ui/primitives";
+import { useAppearance } from "@/providers/appearance-provider";
 import { AiPostingRunProgress } from "./ai-posting-run-progress";
 import { AiPostingTestConsoleError } from "./ai-posting-test-console-error";
 import {
@@ -19,6 +20,7 @@ import {
 import { AiPostingDictation } from "./ai-posting-dictation";
 import { AiPostingFeedbackSuggestion } from "./ai-posting-feedback-suggestion";
 import { AiPostingPublicationCarousel } from "./ai-posting-publication-carousel";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 type ReviewAction =
   | "approve"
@@ -105,7 +107,11 @@ export function AiPostingTestRunCard({
   onSuggestRule: () => void;
   onConfirmSuggestion: (suggestionId: string) => void;
 }) {
+  const tx = useUiText();
+  const locale = useUiLocale();
   const [editsOpen, setEditsOpen] = useState(false);
+  // The new design has no run totals and no written corrections.
+  const v2 = useAppearance().appearance.design === "v2";
   const running = run.status === "RUNNING" || run.status === "SYNCING";
   const searchIncomplete = run.status === "PARTIAL" && run.failures.length > 0 &&
     run.failures.every(({ code }) => code === "AI_POSTING_IMAGE_SEARCH_EXHAUSTED");
@@ -114,34 +120,34 @@ export function AiPostingTestRunCard({
       <header className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <div className="flex items-center gap-2">
           <Clock3 size={15} />
-          <strong>{new Date(run.createdAt).toLocaleString()}</strong>
+          <strong>{new Date(run.createdAt).toLocaleString(locale)}</strong>
         </div>
         {running ? (
           <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-blue-800 bg-blue-950 px-2.5 py-0.5 text-xs font-medium text-blue-200">
             <Loader2 size={14} aria-hidden="true" className="motion-safe:animate-spin" />
-            {run.status === "SYNCING" ? "Загружаю результат" : "В процессе"}
+            {run.status === "SYNCING" ? tx("Loading the result") : tx("Running")}
           </span>
         ) : run.status === "INTERRUPTED" ? (
           <span className="ml-auto rounded-full border border-amber-800 bg-amber-950 px-2.5 py-0.5 text-xs text-amber-200">
-            Запуск прерван
+            {tx("Run interrupted")}
           </span>
         ) : run.status === "CANCELED" ? (
-          <StatusPill value="Остановлено" />
+          <StatusPill value={tx("Stopped")} />
         ) : run.status.toUpperCase() === "COMPLETED" ? (
           <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-emerald-800 bg-emerald-950 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
             <CheckCircle2 size={14} aria-hidden="true" />
-            Completed
+            {tx("Completed")}
           </span>
         ) : searchIncomplete ? (
           <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-amber-800 bg-amber-950 px-2.5 py-0.5 text-xs font-medium text-amber-300">
             <ImageOff size={14} aria-hidden="true" />
-            Медиа требует повторной подготовки
+            {v2 ? tx("Media not found") : tx("Media must be prepared again")}
           </span>
         ) : (
           ["FAILED", "PARTIAL"].includes(run.status.toUpperCase()) ? (
             <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-rose-800 bg-rose-950 px-2.5 py-0.5 text-xs font-medium text-rose-300">
               <CircleX size={14} aria-hidden="true" />
-              {run.status.toUpperCase() === "PARTIAL" ? "Partial" : "Failed"}
+              {run.status.toUpperCase() === "PARTIAL" ? tx("Partial") : tx("Failed")}
             </span>
           ) : (
             <StatusPill value={run.status.toLowerCase()} />
@@ -155,7 +161,7 @@ export function AiPostingTestRunCard({
       )}
       {run.status === "RUNNING" && onStop && (
         <Button type="button" variant="secondary" disabled={stopPending} onClick={onStop}>
-          {stopPending ? "Останавливаю…" : "Остановить"}
+          {stopPending ? tx("Stopping…") : tx("Stop the run")}
         </Button>
       )}
       {(historyNavigation || (!running && run.status !== "CANCELED") || run.publications.length > 0) && <AiPostingPublicationCarousel
@@ -189,22 +195,22 @@ export function AiPostingTestRunCard({
         onRememberImageRule={onRememberImageRule}
       />}
 
-      {!running && <RunCosts run={run} />}
-      {!running && (editsOpen || run.publications.length === 0) && (
+      {!v2 && !running && <RunCosts run={run} />}
+      {!v2 && !running && (editsOpen || run.publications.length === 0) && (
         <div className="space-y-3 border-t border-neutral-800 pt-3">
           <AiPostingDictation
-            label="Что нужно изменить в редакционных правилах?"
+            label={tx("What should change in the editorial rules?")}
             value={ruleFeedback}
             disabled={suggestPending}
             onChange={onRuleFeedbackChange}
-            placeholder="Например: меньше вводных фраз, больше практических примеров"
+            placeholder={tx("For example: fewer opening phrases, more practical examples")}
           />
           <Button
             variant="secondary"
             disabled={suggestPending || !ruleFeedback.trim()}
             onClick={onSuggestRule}
           >
-            Предложить изменение правил
+            {tx("Suggest a change to the rules")}
           </Button>
           {(run.feedback ?? [])
             .filter((item) => item.status === "PENDING_CONFIRMATION")
@@ -224,6 +230,7 @@ export function AiPostingTestRunCard({
 
 
 function RunCosts({ run }: { run: TestRun }) {
+  const tx = useUiText();
   const total = totalCost({
     planning: run.planningCost ?? null,
     text: run.textCost ?? null,
@@ -234,12 +241,12 @@ function RunCosts({ run }: { run: TestRun }) {
   return (
     <footer className="flex flex-wrap gap-x-4 gap-y-2 border-t border-neutral-800 pt-3 text-xs text-neutral-400">
       <strong className="text-neutral-200">
-        Итого за запуск{count ? ` (публикаций: ${count})` : ""}: {total === null ? "есть неподтверждённые расходы" : `${money(total)}${subscriptionNote(run.operations ?? (run.publications ?? []).flatMap(({ operations }) => operations))}`}
+        {tx("Total for the run")}{count ? ` (${tx("posts: {count}", { count })})` : ""}: {total === null ? tx("some costs are not confirmed") : `${money(total)}${subscriptionNote(run.operations ?? (run.publications ?? []).flatMap(({ operations }) => operations), tx)}`}
       </strong>
-      <span>Планирование: {money(run.planningCost)}</span>
-      <span>Текст: {money(run.textCost)}</span>
-      <span>Медиа: {money(run.imageCost)}</span>
-      <span>Проверки: {money(run.reviewCost)}</span>
+      <span>{tx("Planning:")} {money(run.planningCost)}</span>
+      <span>{tx("Text:")} {money(run.textCost)}</span>
+      <span>{tx("Media:")} {money(run.imageCost)}</span>
+      <span>{tx("Reviews:")} {money(run.reviewCost)}</span>
     </footer>
   );
 }

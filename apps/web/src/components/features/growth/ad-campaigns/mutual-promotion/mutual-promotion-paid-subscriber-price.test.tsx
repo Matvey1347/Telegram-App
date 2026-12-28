@@ -27,7 +27,7 @@ describe("MutualPromotionPaidSubscriberPrice", () => {
     const { rerender } = render(
       <MutualPromotionPaidSubscriberPrice channel={channel} />,
     );
-    expect(screen.getByText("9 UAH")).toHaveClass("text-emerald-300");
+    expect(screen.getByText("9грн")).toHaveClass("text-emerald-300");
 
     rerender(
       <MutualPromotionPaidSubscriberPrice
@@ -37,7 +37,7 @@ describe("MutualPromotionPaidSubscriberPrice", () => {
         }}
       />,
     );
-    expect(screen.getByText("9.01 UAH")).toHaveClass("text-yellow-300");
+    expect(screen.getByText("9.01грн")).toHaveClass("text-yellow-300");
 
     rerender(
       <MutualPromotionPaidSubscriberPrice
@@ -47,7 +47,7 @@ describe("MutualPromotionPaidSubscriberPrice", () => {
         }}
       />,
     );
-    expect(screen.getByText("12 UAH")).toHaveClass("text-rose-300");
+    expect(screen.getByText("12грн")).toHaveClass("text-rose-300");
   });
 
   it("shows a CNY price in UAH, also in the aria-label (R9443)", () => {
@@ -58,7 +58,7 @@ describe("MutualPromotionPaidSubscriberPrice", () => {
       />,
     );
     const button = screen.getByRole("button");
-    expect(button).toHaveAttribute("aria-label", expect.stringContaining("12 UAH"));
+    expect(button).toHaveAttribute("aria-label", expect.stringContaining("12грн"));
     expect(button.getAttribute("aria-label")).not.toContain("CNY");
     display.rates = undefined;
   });

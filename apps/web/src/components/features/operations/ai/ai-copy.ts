@@ -1,6 +1,7 @@
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 const keys: Record<string, TranslationKey> = {
+  "Loading…": "common.loading",
   "Loading access…": "aiUsage.loading_access",
   "AI usage permission is required for this workspace.":
     "aiUsage.ai_usage_permission_is_required_for_this_workspace",
@@ -16,6 +17,7 @@ const keys: Record<string, TranslationKey> = {
   "AI": "aiSection.title",
   "AI sections": "aiSection.sections",
   Spending: "aiSection.spending",
+  Limits: "aiSection.limits",
   "Settings": "aiConnections.settings",
   "Connections could not be loaded.": "aiConnections.loadError",
   "Loading connections…": "aiConnections.loading",

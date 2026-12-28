@@ -7,13 +7,20 @@ import {
   Prisma,
   TelegramManagedPostStatus,
   type TelegramPostPlannerFormat,
-  type TelegramPostPlannerSlot,
 } from '@prisma/client';
 import type {
   TelegramPostPlannerApplyResult,
   TelegramPostPlannerAssignment,
   TelegramPostPlannerPreviewResult,
 } from '@telegram-system/shared';
+import { automaticContentSlots } from './telegram-automatic-content-slots';
+import { slotsOutsideAdTops } from './telegram-ad-tops';
+import {
+  noPlannerAssignments,
+  recordPlannerAssignment,
+  replacePlannedPosts,
+  withReplacedPosts,
+} from './telegram-post-calendar-planner-reroll';
 import { randomUUID } from 'crypto';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -45,7 +52,9 @@ import {
   plannerDateKeyFromInput,
   plannerDateKeys,
   plannerWeekday,
+  orderSlotsByFormatWeights,
   pickPlannerPostForSlot,
+  plannerAssignment,
   plannerSlotConstraintScore,
   rotatePlannerItems,
   serializePlannerFormat,
@@ -358,17 +367,25 @@ export class TelegramPostCalendarPlannerService {
       workspaceTimezone,
       dto,
     );
-    if (!preview.assignments.length) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_PLANNER_NO_ASSIGNMENTS',
-        'Planner produced no assignments',
-      );
-    }
-    const plannerRunId = randomUUID();
+    if (!preview.assignments.length) throw noPlannerAssignments();
+    return this.applyPreview(
+      userId,
+      { workspaceId, telegramChannelId: channelId },
+      preview,
+      randomUUID(),
+    );
+  }
+
+  private async applyPreview(
+    userId: string,
+    scope: { workspaceId: string; telegramChannelId: string },
+    preview: TelegramPostPlannerPreviewResult,
+    plannerRunId: string,
+  ): Promise<TelegramPostPlannerApplyResult> {
     const schedule =
       await this.telegramManagedPostBulkService.scheduleManagedPostsBatch(
         userId,
-        channelId,
+        scope.telegramChannelId,
         {
           items: preview.assignments.map((assignment) => ({
             postId: assignment.postId,
@@ -382,31 +399,11 @@ export class TelegramPostCalendarPlannerService {
         .map((item) => item.postId)
         .filter((postId): postId is string => Boolean(postId)),
     );
-    const generatedAt = new Date().toISOString();
     await this.prisma.$transaction(async (tx) => {
       for (const assignment of preview.assignments) {
         if (!successfulPostIds.has(assignment.postId)) continue;
-        const updated = await tx.telegramManagedPost.updateMany({
-          where: {
-            id: assignment.postId,
-            workspaceId,
-            telegramChannelId: channelId,
-          },
-          data: {
-            plannerFormatId: assignment.formatId,
-            plannerSlotId: assignment.slotId,
-            plannerRunId,
-            plannerPlannedAt: new Date(generatedAt),
-            plannerProvenance: {
-              ...assignment.provenance,
-              generatedAt,
-              plannerRunId,
-            } satisfies Prisma.InputJsonObject,
-          },
-        });
-        if (updated.count !== 1) {
+        if (!(await recordPlannerAssignment(tx, scope, assignment, plannerRunId)))
           throw managedPostNotFound();
-        }
       }
     });
     return { plannerRunId, preview, schedule };
@@ -423,8 +420,7 @@ export class TelegramPostCalendarPlannerService {
     this.assertTimezone(timezone);
     const day = plannerDateKeyFromInput(dto.date, timezone);
     const dayStart = zonedDateTimeToUtc(day, '00:00', timezone);
-    const nextDay = plannerDateKeys(day, day)[0];
-    const dayEndCursor = new Date(`${nextDay}T00:00:00.000Z`);
+    const dayEndCursor = new Date(`${day}T00:00:00.000Z`);
     dayEndCursor.setUTCDate(dayEndCursor.getUTCDate() + 1);
     const dayEnd = zonedDateTimeToUtc(
       dayEndCursor.toISOString().slice(0, 10),
@@ -437,35 +433,84 @@ export class TelegramPostCalendarPlannerService {
         'Only future planner days can be rerolled',
       );
     }
-    const autoPosts = await this.prisma.telegramManagedPost.findMany({
-      where: {
-        workspaceId,
-        telegramChannelId: channelId,
-        status: TelegramManagedPostStatus.SCHEDULED,
-        plannerRunId: { not: null },
-        plannerSlotId: { not: null },
-        scheduledAt: { gte: dayStart, lt: dayEnd },
-      },
-      orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'asc' }],
-      select: { id: true },
+    const scope = { workspaceId, telegramChannelId: channelId };
+    const { formatIds } = await this.requestedFormats(workspaceId, channelId, dto);
+    const groupIds = await this.validatedPostGroupIds(
+      workspaceId,
+      channelId,
+      dto.postGroupIds ?? [],
+    );
+    const limit = dto.limit ?? 50;
+    const rerollOffset = (dto.rerollOffset ?? 0) + 1;
+    const plannerRunId = randomUUID();
+    const { done, failed, withdrawnIds } = await replacePlannedPosts({
+      prisma: this.prisma,
+      publication: this.telegramManagedPostPublicationService,
+      userId,
+      scope,
+      day,
+      bounds: { start: dayStart, end: dayEnd },
+      timezone,
+      drafts: rotatePlannerItems(
+        await loadEligibleTelegramPlannerPosts(
+          this.prisma, workspaceId, channelId, groupIds, [], limit,
+        ),
+        rerollOffset,
+      ),
+      acceptsFormat: (id) =>
+        !formatIds.length || (id !== null && formatIds.includes(id)),
+      limit,
+      plannerRunId,
     });
-    for (const post of autoPosts) {
-      await this.telegramManagedPostPublicationService.returnManagedPostToDraft(
-        userId,
-        channelId,
-        post.id,
-      );
-    }
-    return this.apply(userId, channelId, {
+    // Times that were already free that day are filled as before.
+    const preview = await this.buildPreview(workspaceId, channelId, workspaceTimezone, {
       from: day,
       to: day,
       timezone,
       postGroupIds: dto.postGroupIds,
       formatIds: dto.formatIds,
       formatWeights: dto.formatWeights,
-      limit: dto.limit,
-      rerollOffset: (dto.rerollOffset ?? 0) + 1,
+      limit,
+      rerollOffset,
+      excludePostIds: [...withdrawnIds, ...failed.map((item) => item.postId)],
     });
+    preview.assignments = preview.assignments.slice(0, limit - done.length);
+    if (!preview.assignments.length && !done.length && !failed.length)
+      throw noPlannerAssignments();
+    const filled = preview.assignments.length
+      ? await this.applyPreview(userId, scope, preview, plannerRunId)
+      : null;
+    return withReplacedPosts({ plannerRunId, preview, schedule: filled?.schedule }, done, failed);
+  }
+
+  private async requestedFormats(
+    workspaceId: string,
+    channelId: string,
+    dto: Pick<PostPlannerPreviewDto, 'formatIds' | 'formatWeights'>,
+  ) {
+    const formatWeights = this.validatedFormatWeights(dto.formatWeights);
+    const weightedFormatIds = [...formatWeights.entries()]
+      .filter(([, weight]) => weight > 0)
+      .map(([formatId]) => formatId);
+    if (formatWeights.size && !weightedFormatIds.length) {
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_PLANNER_NO_ASSIGNMENTS',
+        'At least one planner format frequency must be enabled',
+      );
+    }
+    const formatIdInput = dto.formatIds?.length
+      ? dto.formatIds
+      : weightedFormatIds;
+    const requestedFormatIds = (
+      await this.validatedFormatIds(workspaceId, channelId, formatIdInput)
+    ).filter((formatId) => (formatWeights.get(formatId) ?? 100) > 0);
+    if (formatIdInput.length && !requestedFormatIds.length) {
+      throw telegramPostsBadRequest(
+        'TELEGRAM_POST_PLANNER_NO_ASSIGNMENTS',
+        'At least one planner format frequency must be enabled',
+      );
+    }
+    return { formatWeights, formatIds: requestedFormatIds };
   }
 
   private async buildPreview(
@@ -496,28 +541,8 @@ export class TelegramPostCalendarPlannerService {
       channelId,
       dto.postGroupIds ?? [],
     );
-    const formatWeights = this.validatedFormatWeights(dto.formatWeights);
-    const weightedFormatIds = [...formatWeights.entries()]
-      .filter(([, weight]) => weight > 0)
-      .map(([formatId]) => formatId);
-    if (formatWeights.size && !weightedFormatIds.length) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_PLANNER_NO_ASSIGNMENTS',
-        'At least one planner format frequency must be enabled',
-      );
-    }
-    const formatIdInput = dto.formatIds?.length
-      ? dto.formatIds
-      : weightedFormatIds;
-    const requestedFormatIds = (
-      await this.validatedFormatIds(workspaceId, channelId, formatIdInput)
-    ).filter((formatId) => (formatWeights.get(formatId) ?? 100) > 0);
-    if (formatIdInput.length && !requestedFormatIds.length) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_PLANNER_NO_ASSIGNMENTS',
-        'At least one planner format frequency must be enabled',
-      );
-    }
+    const { formatWeights, formatIds: requestedFormatIds } =
+      await this.requestedFormats(workspaceId, channelId, dto);
     const slots = await this.loadMatchingSlots(
       workspaceId,
       channelId,
@@ -543,7 +568,7 @@ export class TelegramPostCalendarPlannerService {
         .map((post) => post.scheduledAt?.toISOString() ?? null)
         .filter((value): value is string => Boolean(value)),
     );
-    const weightedSlots = this.orderSlotsByFormatWeights(
+    const weightedSlots = orderSlotsByFormatWeights(
       slots
         .map((slot) => ({
           ...slot,
@@ -565,11 +590,15 @@ export class TelegramPostCalendarPlannerService {
         }),
       formatWeights,
     );
-    const availableSlots = [
-      ...new Map(
-        weightedSlots.map((slot) => [slot.scheduledAt.toISOString(), slot]),
-      ).values(),
+    const scope = { workspaceId, telegramChannelId: channelId };
+    const freeSlots = [
+      ...new Map(weightedSlots.map((slot) => [+slot.scheduledAt, slot])).values(),
     ];
+    const availableSlots = await automaticContentSlots(
+      this.prisma, scope, workspaceTimezone,
+      await slotsOutsideAdTops(this.prisma, scope, freeSlots),
+      scheduledAts,
+    );
     const posts = await loadEligibleTelegramPlannerPosts(
       this.prisma,
       workspaceId,
@@ -584,24 +613,7 @@ export class TelegramPostCalendarPlannerService {
       const postIndex = pickPlannerPostForSlot(remainingPosts, slot);
       if (postIndex < 0) continue;
       const [post] = remainingPosts.splice(postIndex, 1);
-      const generatedAt = new Date().toISOString();
-      assignments.push({
-        postId: post.id,
-        title: post.title,
-        scheduledAt: slot.scheduledAt.toISOString(),
-        date: slot.date,
-        slotId: slot.id,
-        formatId: slot.formatId,
-        groupId: post.groupId,
-        provenance: {
-          planner: 'telegram_posts_auto_calendar',
-          reason: 'matched_active_slot',
-          slotId: slot.id,
-          formatId: slot.formatId,
-          groupId: post.groupId,
-          generatedAt,
-        },
-      });
+      assignments.push(plannerAssignment(post, slot, slot.scheduledAt));
       if (assignments.length >= (dto.limit ?? 50)) break;
     }
     assignments.sort((left, right) => {
@@ -752,45 +764,4 @@ export class TelegramPostCalendarPlannerService {
         })),
     );
   }
-
-  private orderSlotsByFormatWeights<
-    T extends TelegramPostPlannerSlot & { scheduledAt: Date },
-  >(slots: T[], formatWeights: Map<string, number>) {
-    if (!formatWeights.size) return slots;
-    const slotsByFormat = new Map<string, T[]>();
-    const unformattedSlots: T[] = [];
-    for (const slot of slots) {
-      if (!slot.formatId) {
-        unformattedSlots.push(slot);
-        continue;
-      }
-      const weight = formatWeights.get(slot.formatId) ?? 100;
-      if (weight <= 0) continue;
-      const current = slotsByFormat.get(slot.formatId) ?? [];
-      current.push(slot);
-      slotsByFormat.set(slot.formatId, current);
-    }
-    const entries = [...slotsByFormat.entries()].map(([formatId, items]) => ({
-      formatId,
-      weight: formatWeights.get(formatId) ?? 100,
-      items,
-    }));
-    if (!entries.length) return unformattedSlots;
-    const weightedQueue = entries.flatMap((entry) =>
-      Array.from(
-        { length: Math.max(1, Math.round(entry.weight / 10)) },
-        () => entry,
-      ),
-    );
-    const ordered: T[] = [];
-    let guard = 0;
-    while (entries.some((entry) => entry.items.length) && guard < 10000) {
-      const entry = weightedQueue[guard % weightedQueue.length];
-      const next = entry.items.shift();
-      if (next) ordered.push(next);
-      guard += 1;
-    }
-    return [...ordered, ...unformattedSlots];
-  }
-
 }

@@ -1,4 +1,4 @@
-import { applyUnsentChanges } from './cross-promotion-unsent-changes-apply';
+import { applyUnsentChanges, MoveLimitRefused } from './cross-promotion-unsent-changes-apply';
 
 const ref = (telegramChannelId: string, managedPostId: string) => ({
   publicationId: 'next',
@@ -53,5 +53,27 @@ describe('applyUnsentChanges', () => {
     expect(p.move).not.toHaveBeenCalled();
     expect(p.edit).not.toHaveBeenCalled();
     expect(report.failed).toHaveLength(2);
+  });
+});
+
+describe('applyUnsentChanges move-limit refusal (9995)', () => {
+  it('marks a move refused by the move limit, without the save-again advice, and logs the reason', async () => {
+    const p = { ...ports(), log: jest.fn() };
+    p.move.mockRejectedValueOnce(new MoveLimitRefused());
+    const report = await applyUnsentChanges({ moves: [move('c1', 'p1')], edits: [] }, p);
+    expect(report.failed).toEqual([
+      expect.objectContaining({ managedPostId: 'p1', action: 'move', reason: 'move-limit' }),
+    ]);
+    expect(report.failed[0].error).not.toMatch(/again|retry/i);
+    expect(p.log).toHaveBeenCalledWith(expect.stringContaining('move-limit'));
+  });
+
+  it('logs the reason of an unconfirmed move without changing its generic text', async () => {
+    const p = { ...ports(), log: jest.fn() };
+    p.move.mockRejectedValueOnce(new Error('Telegram timeout'));
+    const report = await applyUnsentChanges({ moves: [move('c1', 'p1')], edits: [] }, p);
+    expect(report.failed[0]).toMatchObject({ error: 'Telegram did not confirm the move' });
+    expect(report.failed[0].reason).toBeUndefined();
+    expect(p.log).toHaveBeenCalledWith(expect.stringContaining('Telegram timeout'));
   });
 });

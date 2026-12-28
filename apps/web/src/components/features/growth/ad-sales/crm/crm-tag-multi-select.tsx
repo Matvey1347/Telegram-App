@@ -1,6 +1,7 @@
 import type { CrmTagSummary } from "@telegram-system/shared";
 import type { ReactNode } from "react";
 import { MultiSelect } from "@/components/ui/primitives";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 import {
   CrmTagIcon,
   CrmTelegramFolderBadge,
@@ -8,6 +9,7 @@ import {
   crmTagColorStyle,
   isCrmContactTag,
 } from "./crm-tag-presentation";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmTagMultiSelect({
   tags,
@@ -15,7 +17,7 @@ export function CrmTagMultiSelect({
   onChange,
   disabled,
   className,
-  placeholder = "Select tags",
+  placeholder: placeholderProp,
   canCreateOption,
   createOptionLabel,
   onCreateOption,
@@ -35,6 +37,9 @@ export function CrmTagMultiSelect({
   /** Keep selected tag names readable instead of collapsing them into icons. */
   compactSelectedAfter?: number | null;
 }) {
+  const tx = useUiText();
+  const placeholder = placeholderProp ?? tx("Select tags");
+  const t = useCrmSalesCopy();
   return (
     <MultiSelect
       fitMenuContent
@@ -43,7 +48,7 @@ export function CrmTagMultiSelect({
       disabled={disabled}
       options={tags.filter(isCrmContactTag).map((tag) => ({
         value: tag.id,
-        label: crmTagDisplayName(tag),
+        label: crmTagDisplayName(tag, tx),
         badgeClassName: "rounded-full border px-1.5 py-0.5",
         badgeStyle: crmTagColorStyle(tag),
         icon: (
@@ -54,7 +59,7 @@ export function CrmTagMultiSelect({
         ),
       }))}
       placeholder={placeholder}
-      searchPlaceholder="Search tags"
+      searchPlaceholder={t("crmClients.filters.searchTags")}
       canCreateOption={canCreateOption}
       createOptionLabel={createOptionLabel}
       onCreateOption={onCreateOption}

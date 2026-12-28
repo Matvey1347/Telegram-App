@@ -4,7 +4,7 @@ export type AdsSectionHeaderKey = AdsSection;
 
 const headers: Record<
   AdsSectionHeaderKey,
-  { title: string; subtitle: string; actionLabel: string }
+  { title: string; subtitle?: string; actionLabel: string }
 > = {
   campaigns: {
     title: "Ad campaigns",
@@ -14,14 +14,10 @@ const headers: Record<
   },
   hypotheses: {
     title: "Hypotheses",
-    subtitle:
-      "Test creative ideas and compare their spend, subscribers, CPA, and outcome.",
     actionLabel: "Create hypothesis",
   },
   promo: {
     title: "Promo creatives",
-    subtitle:
-      "Prepare reusable Telegram creatives and review their opening copy before using them in campaigns.",
     actionLabel: "Create promo",
   },
   "mutual-promotion": {
@@ -38,6 +34,13 @@ const headers: Record<
   },
 };
 
-export function adsSectionHeader(key: AdsSectionHeaderKey) {
-  return headers[key];
+const promotionRu = {
+  title: "ВП",
+  subtitle: "Взаимопиар с партнёрами, реклама своих каналов и папки.",
+  actionLabel: "Новое ВП",
+};
+
+/** English keys, the page translates them. `v2Ru`: the new design calls the section «ВП». */
+export function adsSectionHeader(key: AdsSectionHeaderKey, v2Ru = false) {
+  return v2Ru && (key === "mutual-promotion" || key === "own-promotion") ? promotionRu : headers[key];
 }

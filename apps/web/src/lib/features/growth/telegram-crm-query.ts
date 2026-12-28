@@ -24,6 +24,9 @@ export const telegramCrmKeys = {
   contactLists: () => ["telegram-crm", "contacts", "list"] as const,
   contactList: (params: CrmContactsParams) =>
     ["telegram-crm", "contacts", "list", params] as const,
+  contactPages: () => ["telegram-crm", "contact-pages"] as const,
+  contactPageBatch: (params: CrmContactsParams, generation?: string) =>
+    [...telegramCrmKeys.contactPages(), params, generation] as const,
   contactDetails: () => ["telegram-crm", "contacts", "detail"] as const,
   contactDetail: (contactId: string) =>
     ["telegram-crm", "contacts", "detail", contactId] as const,
@@ -37,6 +40,7 @@ export const telegramCrmKeys = {
   conversationNotifications: (id: string) => ["telegram-crm", "conversation-notifications", id] as const,
   inboxFacets: () => ["telegram-crm", "inbox-facets"] as const,
   inboxFolders: () => ["telegram-crm", "inbox-folders"] as const,
+  blockedChats: () => ["telegram-crm", "blocked-chats"] as const,
   inboxConversationsList: (params: CrmInboxConversationParams) =>
     ["telegram-crm", "inbox-conversations", params] as const,
   inboxList: (params: CrmInboxParams) =>

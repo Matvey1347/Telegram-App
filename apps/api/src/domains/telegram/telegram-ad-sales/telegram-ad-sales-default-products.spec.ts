@@ -12,7 +12,7 @@ const channels = (count: number) =>
     adBaseCurrency: index % 2 ? 'UAH' : 'USD',
   }));
 
-const productNames = ['1/24', '2/48', '3/72', 'No auto-delete'];
+const productNames = ['1/24', '1/48', '1/72', 'No auto-delete'];
 
 const existingProducts = (channelCount: number) =>
   channels(channelCount).flatMap((channel) =>
@@ -99,7 +99,37 @@ describe('batched Ad Sales default products', () => {
       db.telegramAdProduct.createMany.mock.calls[0][0].data.map(
         (item: { name: string }) => item.name,
       ),
-    ).toEqual(['2/48', '3/72']);
+    ).toEqual(['1/48', '1/72']);
+  });
+
+  it('reads old 2/48 and 3/72 products as the current formats instead of creating a second one', async () => {
+    const db = prisma();
+    const stored = ['1/24', '2/48', '3/72', 'No auto-delete'].map((name) => ({
+      id: name,
+      telegramChannelId: 'channel-1',
+      name,
+      topDurationMinutes: name === '2/48' ? 120 : name === '3/72' ? 180 : 60,
+    }));
+    db.telegramAdProduct.findMany.mockResolvedValue(stored);
+
+    const products = await loadAdSalesProductsForChannelsWithDefaults(
+      db as never,
+      { workspaceId: 'workspace-1', channels: channels(1) },
+    );
+
+    expect(db.telegramAdProduct.createMany).not.toHaveBeenCalled();
+    expect(
+      products.map(({ id, name, topDurationMinutes }) => [
+        id,
+        name,
+        topDurationMinutes,
+      ]),
+    ).toEqual([
+      ['1/24', '1/24', 60],
+      ['2/48', '1/48', 60],
+      ['3/72', '1/72', 60],
+      ['No auto-delete', 'No auto-delete', 60],
+    ]);
   });
 
   it('refetches persisted ids once after a concurrent-safe createMany', async () => {
@@ -114,7 +144,7 @@ describe('batched Ad Sales default products', () => {
         workspaceId: 'workspace-1',
         channels: channels(1),
       }),
-    ).resolves.toBe(stored);
+    ).resolves.toEqual(stored);
 
     expect(db.telegramAdProduct.findMany).toHaveBeenCalledTimes(2);
     expect(db.telegramAdProduct.createMany).toHaveBeenCalledTimes(1);

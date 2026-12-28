@@ -12,11 +12,20 @@ import {
 } from "react";
 import { ToastStack, type ToastItem } from "@/components/ui/primitives";
 import { API_MUTATION_EVENT } from "@/lib/api";
+import { uiCopy } from "@/lib/ui-i18n";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { mapOperationToastItems } from "@/providers/operation-toast-items";
 import { INFO_DISMISS_MS, useOperationEntries } from "@/providers/use-operation-entries";
 
 const identityTranslation = (key: string) => key;
+
+/** The generic "saved" notice for a request that carried no explicit message. */
+function mutationSuccessKey(method?: string): TranslationKey {
+  const verb = String(method || "").toLowerCase();
+  if (verb === "delete") return "common.feedback.deleted";
+  if (verb === "post") return "common.feedback.created";
+  return "common.feedback.saved";
+}
 import { TELEGRAM_POSTS_ERROR_KEYS } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
 
@@ -95,6 +104,7 @@ const TOAST_DEDUPE_WINDOW_MS = 5000;
 const API_RESULT_OVERRIDE_WINDOW_MS = 1000;
 
 type ApiMutationEventDetail = {
+  method?: string;
   id: string;
   phase: "start" | "success" | "error";
   title?: string;
@@ -117,6 +127,7 @@ const ToastContext = createContext<{
 export function ToastProvider({ children }: PropsWithChildren) {
   const i18n = useOptionalI18n();
   const locale = i18n?.locale ?? "en";
+  const ui = uiCopy(locale);
   const t = i18n?.t ?? identityTranslation;
   const {
     entries,
@@ -242,7 +253,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
       const handle = startOperation({
         id,
         title: progress.title,
-        message: progress.message || "Working…",
+        message: progress.message || ui.working,
         icon: {
           emoji: progress.iconEmoji,
           imageUrl: progress.iconUrl,
@@ -255,8 +266,8 @@ export function ToastProvider({ children }: PropsWithChildren) {
         const complete = progress.failedCount ? handle.fail : handle.succeed;
         complete({
           title: progress.title,
-          message: progress.message || "Completed",
-          details: `${progress.successCount || 0} success · ${progress.failedCount || 0} failed · ${progress.skippedCount || 0} skipped`,
+          message: progress.message || ui.completed,
+          details: `${progress.successCount || 0} ${ui.successful} · ${progress.failedCount || 0} ${ui.failed} · ${progress.skippedCount || 0} ${ui.skipped}`,
           progressSummary: {
             successful: progress.successCount || 0,
             failed: progress.failedCount || 0,
@@ -270,7 +281,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
       }
       handle.update({
         title: progress.title,
-        message: progress.message || "Working…",
+        message: progress.message || ui.working,
         current: progress.current,
         total: progress.total,
         progressSummary:
@@ -286,7 +297,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
         },
       });
     },
-    [dismissOperation, startOperation],
+    [dismissOperation, startOperation, ui],
   );
 
   const clearProgress = useCallback(
@@ -319,7 +330,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
       const handle = startOperation({
         id: `mutation:${detail.id}`,
         title: detail.title,
-        message: detail.message || "Waiting for the server…",
+        message: detail.message || ui.waitingForServer,
         icon: detail.icon,
       });
       recentApiResultRef.current = {
@@ -330,7 +341,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
       if (detail.phase === "success") {
         handle.succeed({
           title: detail.title,
-          message: detail.message || "Saved successfully.",
+          message: detail.message || t(mutationSuccessKey(detail.method)),
           details: detail.details,
           code: detail.code,
           correlationId: detail.correlationId,
@@ -352,7 +363,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
                   detail.code as keyof typeof TELEGRAM_POSTS_ERROR_KEYS
                 ] as TranslationKey,
               )
-            : detail.message || "The operation could not be completed.",
+            : detail.message || ui.operationFailed,
         details: locale === "ru" || ownerFacing ? undefined : detail.details,
         code: ownerFacing ? undefined : detail.code,
         correlationId: ownerFacing ? undefined : detail.correlationId,
@@ -365,7 +376,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
       clearPending();
       cancelHandlersRef.current.clear();
     };
-  }, [clearPending, locale, startOperation, t]);
+  }, [clearPending, locale, startOperation, t, ui]);
 
   const items = useMemo(() => mapOperationToastItems(entries), [entries]);
 

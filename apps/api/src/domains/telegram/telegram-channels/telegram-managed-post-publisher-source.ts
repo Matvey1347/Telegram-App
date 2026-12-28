@@ -11,6 +11,7 @@ import {
   managedPostRequiresBotApi,
   selectManagedPostPublishingSource,
 } from './managed-post-publishing-source';
+import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { rescheduleContext } from './telegram-managed-post-rescheduler.remote';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
@@ -61,9 +62,17 @@ export async function resolveManagedPostPublisherSource({
   const requiresRichMessage = requiresNativeTelegramRichMessage(
     post.text || '',
   );
+  // A crash after the first accepted part can leave the post without message
+  // IDs: the journal knows which transport has to finish it.
+  const delivery = managedPostDeliveryContext.getStore();
+  const acceptedVia =
+    delivery?.postId === post.id && !requireTelegramNativeSchedule
+      ? delivery.acceptedVia
+      : undefined;
   const requiresBotApi = requireTelegramNativeSchedule
     ? false
     : requiresScheduledBot ||
+      acceptedVia === TelegramSourceType.BOT ||
       managedPostRequiresBotApi({
         hasInlineButtons,
         requiresRichMessage,
@@ -82,7 +91,11 @@ export async function resolveManagedPostPublisherSource({
     ? eligibleSources.filter(
         (candidate) => candidate.permissions.canDeleteMessages,
       )
-    : eligibleSources;
+    : acceptedVia === TelegramSourceType.MTPROTO
+      ? eligibleSources.filter(
+          (candidate) => candidate.sourceType === TelegramSourceType.MTPROTO,
+        )
+      : eligibleSources;
   // Start with the accepted bot, then consider other eligible bots in order.
   const preferredBot = requiresScheduledBot && !requireTelegramNativeSchedule && post.sourceId
     ? selectManagedPostPublishingSource(scheduleSources, {

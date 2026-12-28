@@ -1,6 +1,7 @@
 import { TELEGRAM_DIALOG_SCAN_LIMIT } from './telegram-dialog-scan-limit';
 import { telegramPublicPhotoUrl } from './telegram-mtproto-account-profile';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
+import { inviteReadStop } from './telegram-invite-read-stop';
 import { Api, TelegramClient } from 'telegram';
 import type { TelegramAccountCapabilities } from '@telegram-system/shared';
 import { loginWithTelegramQr } from '@api/telegram/shared/mtproto/telegram-qr-login.adapter';
@@ -155,7 +156,7 @@ export class TelegramMtprotoAccounts {
     };
   }
 
-  async getSelfUserWithDetails(client: TelegramClient, fallback?: Api.User) {
+  async getSelfUserWithDetails(client: TelegramClient, fallback?: Api.User, stopInviteReadOnTimeout = false) {
     try {
       const full = await client.invoke(
         new Api.users.GetFullUser({ id: new Api.InputUserSelf() }),
@@ -165,7 +166,9 @@ export class TelegramMtprotoAccounts {
       const exact = meId ? users.find((u) => String(u?.id) === meId) : null;
       const candidate = (exact || users[0] || fallback) as Api.User | undefined;
       return candidate || fallback || null;
-    } catch {
+    } catch (error) {
+      const stopped = stopInviteReadOnTimeout ? inviteReadStop(error) : null;
+      if (stopped) throw stopped;
       return fallback || null;
     }
   }
@@ -177,7 +180,8 @@ export class TelegramMtprotoAccounts {
     forceSms = false,
   ) {
     return startTelegramPhoneLogin(apiId, apiHash, phone, forceSms, {
-      createClient: () => this.context.createClient({ apiId, apiHash }),
+      createClient: () =>
+        this.context.createClient({ apiId, apiHash, localStandUse: 'login' }),
       ...this.loginAdapterDependencies(),
     });
   }
@@ -190,7 +194,10 @@ export class TelegramMtprotoAccounts {
   ) {
     return loginWithTelegramQr(apiId, apiHash, signal, onProgress, {
       createClient: (operationSignal) =>
-        this.context.createClient({ apiId, apiHash }, operationSignal),
+        this.context.createClient(
+          { apiId, apiHash, localStandUse: 'login' },
+          operationSignal,
+        ),
       closeClient: (client) => this.context.closeClient(client),
       saveSession: (client) => this.saveSession(client),
       getProfile: (client, user) =>
@@ -212,6 +219,7 @@ export class TelegramMtprotoAccounts {
           apiId: params.apiId,
           apiHash: params.apiHash,
           session,
+          localStandUse: 'login',
         }),
       ...this.loginAdapterDependencies(),
     });
@@ -229,6 +237,7 @@ export class TelegramMtprotoAccounts {
           apiId: params.apiId,
           apiHash: params.apiHash,
           session,
+          localStandUse: 'login',
         }),
       ...this.loginAdapterDependencies(),
     });

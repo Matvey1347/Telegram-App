@@ -2,6 +2,7 @@ import type {
   TelegramPostPlannerFormat,
   TelegramPostPlannerSlot,
 } from '@prisma/client';
+import type { TelegramPostPlannerAssignment } from '@telegram-system/shared';
 import { utcDateKey } from '../telegram-ad-sales/domain/timezone';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
@@ -75,3 +76,65 @@ export const pickPlannerPostForSlot = <T extends { groupId: string | null }>(
   posts: T[],
   slot: Pick<TelegramPostPlannerSlot, 'postGroupIds'>,
 ) => posts.findIndex((post) => plannerPostMatchesSlot(post, slot));
+
+export const plannerAssignment = (
+  post: { id: string; title: string; groupId: string | null },
+  slot: { id: string; formatId: string | null; date: string },
+  scheduledAt: Date,
+): TelegramPostPlannerAssignment => ({
+  postId: post.id,
+  title: post.title,
+  scheduledAt: scheduledAt.toISOString(),
+  date: slot.date,
+  slotId: slot.id,
+  formatId: slot.formatId,
+  groupId: post.groupId,
+  provenance: {
+    planner: 'telegram_posts_auto_calendar',
+    reason: 'matched_active_slot',
+    slotId: slot.id,
+    formatId: slot.formatId,
+    groupId: post.groupId,
+    generatedAt: new Date().toISOString(),
+  },
+});
+
+export function orderSlotsByFormatWeights<
+  T extends TelegramPostPlannerSlot & { scheduledAt: Date },
+>(slots: T[], formatWeights: Map<string, number>) {
+  if (!formatWeights.size) return slots;
+  const slotsByFormat = new Map<string, T[]>();
+  const unformattedSlots: T[] = [];
+  for (const slot of slots) {
+    if (!slot.formatId) {
+      unformattedSlots.push(slot);
+      continue;
+    }
+    const weight = formatWeights.get(slot.formatId) ?? 100;
+    if (weight <= 0) continue;
+    const current = slotsByFormat.get(slot.formatId) ?? [];
+    current.push(slot);
+    slotsByFormat.set(slot.formatId, current);
+  }
+  const entries = [...slotsByFormat.entries()].map(([formatId, items]) => ({
+    formatId,
+    weight: formatWeights.get(formatId) ?? 100,
+    items,
+  }));
+  if (!entries.length) return unformattedSlots;
+  const weightedQueue = entries.flatMap((entry) =>
+    Array.from(
+      { length: Math.max(1, Math.round(entry.weight / 10)) },
+      () => entry,
+    ),
+  );
+  const ordered: T[] = [];
+  let guard = 0;
+  while (entries.some((entry) => entry.items.length) && guard < 10000) {
+    const entry = weightedQueue[guard % weightedQueue.length];
+    const next = entry.items.shift();
+    if (next) ordered.push(next);
+    guard += 1;
+  }
+  return [...ordered, ...unformattedSlots];
+}

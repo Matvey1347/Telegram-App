@@ -63,6 +63,10 @@ describe('TelegramCrmConversationService', () => {
           defaultCrmSenderAccountId: 'account-default',
         }),
       },
+      telegramCrmBlockedChat: { findMany: jest.fn().mockResolvedValue([]) },
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'peer-1', contactId: null }]),
+      $transaction: jest.fn((run: (tx: unknown) => unknown) => run(prisma)),
     };
     const authorization = {
       require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
@@ -85,6 +89,52 @@ describe('TelegramCrmConversationService', () => {
       ),
     };
   };
+
+  it('rejects creation if the peer was moved after access was checked', async () => {
+    const { service, prisma } = setup();
+    prisma.$queryRaw.mockResolvedValue([{ id: 'peer-1', contactId: 'new-contact' }]);
+    await expect(service.create('user-1', { telegramCrmPeerId: 'peer-1', accountId: 'account-1', telegramDialogId: '42' })).rejects.toMatchObject({ status: 409 });
+    expect(prisma.telegramCrmConversation.create).not.toHaveBeenCalled();
+  });
+
+  it('does not start a chat that was removed for good', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramCrmBlockedChat.findMany.mockResolvedValue([
+      { telegramUserId: '42', allowedAt: null },
+    ]);
+
+    await expect(
+      service.create('user-1', {
+        telegramCrmPeerId: 'peer-1',
+        accountId: 'account-1',
+        telegramDialogId: 'dialog-123',
+      }),
+    ).rejects.toMatchObject({ message: 'CRM_CHAT_BLOCKED' });
+    expect(prisma.telegramCrmConversation.create).not.toHaveBeenCalled();
+    // The check and the write share the transaction that the removal locks out.
+    expect(prisma.$transaction).toHaveBeenCalled();
+  });
+
+  it('a chat allowed again keeps messages from before that moment out', async () => {
+    const { service, prisma } = setup();
+    const allowedAt = new Date('2026-12-25T10:00:00Z');
+    prisma.telegramCrmBlockedChat.findMany.mockResolvedValue([
+      { telegramUserId: '42', allowedAt },
+    ]);
+
+    await service.create('user-1', {
+      telegramCrmPeerId: 'peer-1',
+      accountId: 'account-1',
+      telegramDialogId: 'dialog-123',
+    });
+    expect(prisma.telegramCrmConversation.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          messagesHiddenBefore: allowedAt,
+        }) as unknown,
+      }),
+    );
+  });
 
   it('allows one peer to have Conversations through multiple MTProto accounts', async () => {
     const { service, prisma } = setup();

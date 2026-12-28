@@ -15,6 +15,7 @@ type UploadCopy = Pick<
   | "preparingPreview"
   | "uploadImage"
   | "dropImage"
+  | "imageArea"
   | "preview"
   | "readyOnce"
   | "iconName"
@@ -70,7 +71,7 @@ export function IconImageUploadPanel({
   return (
     <div
       role="region"
-      aria-label="Image upload drop and paste area"
+      aria-label={copy.imageArea}
       tabIndex={0}
       className="min-h-0 flex flex-1 flex-col overflow-hidden rounded-xl border border-dashed border-neutral-700 bg-neutral-950 p-3 outline-none focus-visible:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/30"
       onDragOver={(event) => event.preventDefault()}

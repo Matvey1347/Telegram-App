@@ -1,5 +1,6 @@
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
+import { UnresolvedManagedPostLinksError } from './telegram-posts.errors';
 import {
   assertManagedPostDeliveryActive,
   managedPostDeliveryContext,
@@ -138,6 +139,27 @@ describe('durable publication dispatch', () => {
     jest.useRealTimers();
   });
 
+  it('sends a neighboring post when another post has an unresolved link', async () => {
+    const test = setup();
+    test.publication.publishManagedPost.mockRejectedValueOnce(
+      new UnresolvedManagedPostLinksError('Unresolved target', 1),
+    );
+    await expect(test.service.dispatch(post)).resolves.toBe(true);
+    await expect(
+      test.service.dispatch({
+        ...post,
+        id: 'second',
+        telegramChannelId: 'another',
+      }),
+    ).resolves.toBe(true);
+    await flush();
+    expect(test.publication.publishManagedPost).toHaveBeenCalledWith(
+      'workspace',
+      'another',
+      'second',
+    );
+  });
+
   it('returns after durable claim and sends another channel while a publisher never settles', async () => {
     const test = setup();
     test.publication.publishManagedPost.mockImplementationOnce(
@@ -153,7 +175,7 @@ describe('durable publication dispatch', () => {
     ).resolves.toBe(true);
     await flush();
     expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
-    await jest.advanceTimersByTimeAsync(30_000);
+    await jest.advanceTimersByTimeAsync(32_000);
     expect(test.prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -174,7 +196,7 @@ describe('durable publication dispatch', () => {
     // Failure recovery itself can wait on a broken database connection. The
     // durable lease, not an immortal in-process set, decides who can recover.
     test.journal.summarise.mockImplementationOnce(() => new Promise(() => {}));
-    await jest.advanceTimersByTimeAsync(30_000);
+    await jest.advanceTimersByTimeAsync(32_000);
     await expect(test.service.dispatch(post)).resolves.toBe(true);
     await flush();
     expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
@@ -247,7 +269,7 @@ describe('durable publication dispatch', () => {
     const admitted = test.service.dispatch(post);
     await jest.advanceTimersByTimeAsync(4_000);
     await expect(admitted).resolves.toBe(true);
-    await jest.advanceTimersByTimeAsync(30_000);
+    await jest.advanceTimersByTimeAsync(32_000);
     expect(expiresAt - claimedAt).toBeGreaterThanOrEqual(30_000 + 10_000);
     expect(failedAt).toBeGreaterThan(0);
     expect(expiresAt).toBeGreaterThan(failedAt);
@@ -464,6 +486,37 @@ describe('durable publication dispatch', () => {
       );
     });
 
+    it.each([
+      ['the paused bot still holds it', 'BOT:primary', 30_000],
+      ['the reserve got its own 429', 'BOT:reserve', 60_000],
+    ])(
+      'after a chosen reserve sent nothing, comes back when %s',
+      async (_name, holder, delayMs) => {
+        const now = Date.now();
+        jest.spyOn(Date, 'now').mockReturnValue(now);
+        const { test } = limited();
+        test.publication.publishManagedPost.mockReset();
+        test.publication.publishManagedPost.mockRejectedValue(
+          new Error('Publication claim is no longer active'),
+        );
+        test.journal.rateLimitedSenders
+          .mockResolvedValueOnce({ senders: ['BOT:primary'], pauseMs: 60_000 })
+          .mockResolvedValue({ senders: [holder], pauseMs: 60_000 });
+        await test.service.dispatch(post);
+        await flush();
+        jest.restoreAllMocks();
+        expect(test.publication.publishManagedPost).toHaveBeenCalledTimes(2);
+        expect(test.prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              status: 'FAILED',
+              deliveryNextAttemptAt: new Date(now + delayMs),
+            }),
+          }),
+        );
+      },
+    );
+
     it('switches at most once per claim', async () => {
       const { test } = limited();
       test.publication.publishManagedPost.mockReset();
@@ -626,6 +679,37 @@ describe('durable publication dispatch', () => {
       post,
       'SENDERS_EXHAUSTED',
     );
+  });
+
+  it('retries soon when the deadline fires just before the attempt records that it sent nothing', async () => {
+    const test = setup();
+    let recorded = false;
+    test.journal.summarise.mockImplementation(() =>
+      Promise.resolve(
+        recorded
+          ? { state: 'RETRY', retryAt: new Date(Date.now() + 30_000) }
+          : test.publication.publishManagedPost.mock.calls.length
+            ? { state: 'UNKNOWN', retryAt: null, since: new Date() }
+            : { state: 'READY', retryAt: null },
+      ),
+    );
+    test.publication.publishManagedPost.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30_500));
+      recorded = true;
+      throw new Error('Publication claim is no longer active');
+    });
+
+    await test.service.dispatch(post);
+    await jest.advanceTimersByTimeAsync(31_000);
+    await flush();
+
+    expect(test.alerts.notify).toHaveBeenCalledWith(post, 'RETRY');
+    const failed = test.prisma.telegramManagedPost.updateMany.mock.calls
+      .map(([input]) => (input as { data: Record<string, unknown> }).data)
+      .find((data) => data.status === 'FAILED');
+    expect(
+      (failed!.deliveryNextAttemptAt as Date).getTime() - Date.now(),
+    ).toBeLessThanOrEqual(30_000);
   });
 
   it('continues with the next sender when an earlier claim ended on a sender refusal', async () => {

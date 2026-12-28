@@ -29,14 +29,16 @@ import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
 import {
   PublicationScheduleEditor,
-  PUBLICATION_SLOT_KINDS,
+  publicationSlotPurpose,
   sortPublicationSlots,
 } from "./publication-schedule-editor";
+import { usePublicationScheduleText } from "./use-publication-schedule-text";
+import { useUiText } from "@/i18n/ui-text";
 
-const blankDraft = (): TelegramPublicationScheduleInput => ({
+const emptyDraft = (title: string): TelegramPublicationScheduleInput => ({
   name: "",
   iconId: null,
-  slots: [{ title: "Morning post", kind: "CONTENT", time: "09:00" }],
+  slots: [{ title, kind: "CONTENT", time: "09:00" }],
 });
 
 export function PublicationSchedulesModal({
@@ -44,9 +46,14 @@ export function PublicationSchedulesModal({
 }: {
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const timezone = useWorkspaceTimezone();
   const { pushToast } = useAppToast();
+  const { v2, ru, say } = usePublicationScheduleText();
+  // Kept in the language the window was opened in: a blank form must stay recognisable after a language switch.
+  const [firstSlot] = useState(() => say("publicationSchedules.firstSlot"));
+  const blankDraft = useCallback(() => emptyDraft(firstSlot), [firstSlot]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] =
@@ -74,7 +81,7 @@ export function PublicationSchedulesModal({
         JSON.stringify(value.slots) !== JSON.stringify(initial.slots),
       );
     },
-    [],
+    [blankDraft],
   );
   const modalDrafts = useWorkspaceModalDrafts<TelegramPublicationScheduleInput>({
     namespace: "telegram:publication-schedule:draft",
@@ -83,7 +90,7 @@ export function PublicationSchedulesModal({
     open: editorOpen,
     enabled: editingId === null,
     value: draft,
-    preview: { title: draft.name || "Untitled schedule", icon: draftIcon },
+    preview: { title: draft.name || say("publicationSchedules.untitled"), icon: draftIcon },
     createInitialValue: blankDraft,
     onRestore: restoreDraft,
     isMeaningful: isMeaningfulDraft,
@@ -95,6 +102,10 @@ export function PublicationSchedulesModal({
     setDraft(blankDraft());
     setDraftIcon(null);
   };
+  const startNew = () => {
+    closeEditor();
+    setEditorOpen(true);
+  };
   const edit = (schedule: TelegramPublicationSchedule) => {
     setEditingId(schedule.id);
     setDraftIcon(schedule.iconPresentation);
@@ -103,7 +114,7 @@ export function PublicationSchedulesModal({
       iconId: schedule.iconId,
       isDefault: schedule.isDefault,
       slots: sortPublicationSlots(schedule.slots).map(
-        ({ id, title, kind, time, position, isActive, isOptional }) => ({
+        ({ id, title, kind, time, position, isActive, isOptional, isForVp }) => ({
           id,
           title,
           kind,
@@ -111,6 +122,7 @@ export function PublicationSchedulesModal({
           position,
           isActive,
           isOptional,
+          isForVp,
         }),
       ),
     });
@@ -143,14 +155,11 @@ export function PublicationSchedulesModal({
         queryKey: telegramPublicationScheduleKeys.calendarRoot(),
       });
       if (!editingId) modalDrafts.clearCurrentDraft();
-      pushToast(editingId ? "Schedule updated" : "Schedule created", "success");
+      pushToast(say(editingId ? "publicationSchedules.updated" : "publicationSchedules.created"), "success");
       closeEditor();
     },
     onError: () =>
-      pushToast(
-        "Could not save schedule. Your draft is still available.",
-        "error",
-      ),
+      pushToast(say("publicationSchedules.saveFailed"), "error"),
   });
   const remove = useMutation({
     mutationFn: telegramPublicationSchedulesApi.remove,
@@ -168,9 +177,9 @@ export function PublicationSchedulesModal({
       });
       setDeleteTarget(null);
       closeEditor();
-      pushToast("Schedule deleted", "success");
+      pushToast(say("publicationSchedules.deleted"), "success");
     },
-    onError: () => pushToast("Could not delete schedule", "error"),
+    onError: () => pushToast(say("publicationSchedules.deleteFailed"), "error"),
   });
   const valid =
     draft.name.trim() &&
@@ -184,7 +193,7 @@ export function PublicationSchedulesModal({
       <Modal
         open
         onClose={onClose}
-        title="Publication schedules"
+        title={say("publicationSchedules.title")}
         titleIcon={<CalendarClock size={19} aria-hidden="true" />}
         size="xl"
         loading={save.isPending || remove.isPending}
@@ -203,7 +212,7 @@ export function PublicationSchedulesModal({
                       if (schedule) setDeleteTarget(schedule);
                     }}
                   >
-                    <Trash2 size={16} /> Delete
+                    <Trash2 size={16} /> {say("publicationSchedules.delete")}
                   </Button>
                 ) : null}
               </div>
@@ -214,20 +223,26 @@ export function PublicationSchedulesModal({
                   loading={save.isPending}
                   onClick={() => save.mutate()}
                 >
-                  Save schedule
+                  {say("publicationSchedules.save")}
                 </Button>
               ) : null}
             </div>
           ) : undefined
         }
         leadingHeaderAction={editorOpen ? (
-          <ModalBackButton label="Back to schedules" onClick={closeEditor} />
+          <ModalBackButton label={say("publicationSchedules.back")} onClick={closeEditor} />
+        ) : undefined}
+        headerAction={v2 && !editorOpen ? (
+          <Button type="button" onClick={startNew} aria-label={say("publicationSchedules.new")}>
+            <Plus size={16} /> <span className="hidden sm:inline">{say("publicationSchedules.new")}</span>
+          </Button>
         ) : undefined}
       >
         {editorOpen && !editingId && modalDrafts.pendingDrafts.length ? (
           <ModalDraftPicker
+            ru={ru}
             drafts={modalDrafts.pendingDrafts}
-            titleFor={(value) => value.name.trim() || "Unfinished schedule"}
+            titleFor={(value) => value.name.trim() || say("publicationSchedules.unfinished")}
             onContinue={(savedDraft) => {
               modalDrafts.continueDraft(savedDraft);
               setDraftIcon(savedDraft.preview?.icon ?? null);
@@ -250,12 +265,7 @@ export function PublicationSchedulesModal({
             schedules={schedules.data ?? []}
             loading={schedules.isLoading}
             error={schedules.isError}
-            onCreate={() => {
-              setEditingId(null);
-              setDraft(blankDraft());
-              setDraftIcon(null);
-              setEditorOpen(true);
-            }}
+            onCreate={v2 ? undefined : startNew}
             onEdit={edit}
             onDelete={setDeleteTarget}
             deletingId={remove.isPending ? (remove.variables ?? null) : null}
@@ -266,7 +276,7 @@ export function PublicationSchedulesModal({
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         entityName={deleteTarget?.name ?? "schedule"}
-        description="The schedule and its channel assignments will be permanently removed."
+        description={tx("The schedule and its channel assignments will be permanently removed.")}
         autoCloseOnConfirm={false}
         pending={remove.isPending}
         onConfirm={() =>
@@ -289,34 +299,36 @@ function ScheduleOverview({
   schedules: TelegramPublicationSchedule[];
   loading: boolean;
   error: boolean;
-  onCreate: () => void;
+  /** The classic window has its button here; the new one, in the header. */
+  onCreate?: () => void;
   onEdit: (schedule: TelegramPublicationSchedule) => void;
   onDelete: (schedule: TelegramPublicationSchedule) => void;
   deletingId: string | null;
 }) {
+  const tx = useUiText();
+  const { say } = usePublicationScheduleText();
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      {onCreate ? <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-semibold text-neutral-100">Workspace plans</h3>
+          <h3 className="font-semibold text-neutral-100">{tx("Workspace plans")}</h3>
           <p className="text-sm text-neutral-400">
-            Create reusable daily slot plans, then select the slots needed by
-            each channel.
+            {tx("Create reusable daily slot plans, then select the slots needed by each channel.")}
           </p>
         </div>
         <Button type="button" onClick={onCreate}>
-          <Plus size={16} /> New schedule
+          <Plus size={16} /> {tx("New schedule")}
         </Button>
-      </div>
+      </div> : null}
       {loading ? (
-        <p className="text-sm text-neutral-400">Loading schedules…</p>
+        <p className="text-sm text-neutral-400">{say("publicationSchedules.loading")}</p>
       ) : null}
       {error ? (
-        <ErrorState text="Could not load schedules." />
+        <ErrorState text={say("publicationSchedules.loadFailed")} />
       ) : null}
       {!loading && !error && !schedules.length ? (
         <Card className="border-dashed text-center text-sm text-neutral-400">
-          No publication schedules yet.
+          {say("publicationSchedules.empty")}
         </Card>
       ) : null}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -334,13 +346,12 @@ function ScheduleOverview({
                   {schedule.name}
                 </p>
                 <p className="text-xs text-neutral-500">
-                  {schedule.slots.length} slots ·{" "}
-                  {schedule.assignedChannelsCount} channels
+                  {say("publicationSchedules.counts", { slots: schedule.slots.length, channels: schedule.assignedChannelsCount })}
                 </p>
               </div>
               <TemplateCardActions
-                editLabel={`Edit ${schedule.name}`}
-                deleteLabel={`Delete ${schedule.name}`}
+                editLabel={say("publicationSchedules.editNamed", { name: schedule.name })}
+                deleteLabel={say("publicationSchedules.deleteNamed", { name: schedule.name })}
                 onEdit={() => onEdit(schedule)}
                 onDelete={() => onDelete(schedule)}
                 deleteDisabled={deletingId === schedule.id}
@@ -356,7 +367,7 @@ function ScheduleOverview({
                     (timezone) => timezone.value === schedule.timezone,
                   )?.flag ?? "🌐"}{" "}
                   {schedule.timezone} · {slot.time} ·{" "}
-                  {PUBLICATION_SLOT_KINDS.find((kind) => kind.value === slot.kind)?.label}
+                  {say(`publicationSchedules.kind.${publicationSlotPurpose(slot)}`)}
                 </span>
               ))}
             </div>

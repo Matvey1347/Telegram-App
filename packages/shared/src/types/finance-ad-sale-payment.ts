@@ -6,6 +6,11 @@ export interface TransactionAdSalePayment {
   id: string;
   saleId: string;
   saleTitle: string;
+  /** The deal has no name of its own, so `saleTitle` is only a stand-in. */
+  untitled?: boolean;
+  /** Only in lists and only for a member who sees this deal in Sales. */
+  client?: string;
+  dealKind?: 'PLACEMENT' | 'LEADS';
   paidAt: string;
   /** Optimistic edit token of the linked payment. */
   updatedAt: string;

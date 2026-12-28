@@ -20,11 +20,13 @@ import { LeadPreparationProducts } from "./lead-preparation-products";
 import { LeadPreparationScore } from "./lead-preparation-score";
 import { LeadCandidateDraft } from "./lead-candidate-draft";
 import { useQualificationText } from "./qualification-copy";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadPreparation({
   candidate,
 }: {
   candidate: LeadCandidateView;
 }) {
+  const tx = useUiText();
   const t = useQualificationText();
   const client = useQueryClient();
   const query = useQuery({
@@ -36,6 +38,8 @@ export function LeadPreparation({
   const [productIds, setProductIds] = useState<string[] | null>(null);
   const [tone, setTone] = useState<CrmCopilotTone>("NATURAL");
   const [language, setLanguage] = useState<CrmCopilotLanguage>("uk");
+  // Kept here, not in the draft row: a row is drawn anew when its status changes and would forget it.
+  const [blockedCopy, setBlockedCopy] = useState<string | null>(null);
   const [riskReview, setRiskReview] = useState({
     qualification: "",
     acknowledged: false,
@@ -115,47 +119,53 @@ export function LeadPreparation({
       }),
     );
   const copy = async (draft: LeadCandidateDraftView) => {
-    const current = await leadPreparationApi.get(candidate.id);
-    await client.cancelQueries({
-      queryKey: leadKeys.preparation(candidate.workspaceId, candidate.id),
-      exact: true,
-    });
-    patchLeadPreparation(client, candidate.workspaceId, current);
-    const found = current.drafts.find(
-      (v) => v.id === draft.id && v.revision === draft.revision && v.canCopy,
-    );
-    if (!found) throw new Error("APPROVAL_CHANGED");
-    await navigator.clipboard.writeText(found.text);
+    setBlockedCopy(null);
+    try {
+      const current = await leadPreparationApi.get(candidate.id);
+      await client.cancelQueries({
+        queryKey: leadKeys.preparation(candidate.workspaceId, candidate.id),
+        exact: true,
+      });
+      patchLeadPreparation(client, candidate.workspaceId, current);
+      const found = current.drafts.find(
+        (v) => v.id === draft.id && v.revision === draft.revision && v.canCopy,
+      );
+      if (!found) throw new Error("APPROVAL_CHANGED");
+      await navigator.clipboard.writeText(found.text);
+    } catch (error) {
+      setBlockedCopy(`${draft.id}:${draft.revision}`);
+      throw error;
+    }
   };
   return (
     <aside
       className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/55 p-4"
-      aria-label={t("Qualification and first offer")}
+      aria-label={t(tx("Qualification and first offer"))}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">{t("Qualification and first offer")}</h3>
+        <h3 className="font-semibold">{t(tx("Qualification and first offer"))}</h3>
         <Button variant="secondary" onClick={() => void query.refetch()}>
           {t("Reload")}
         </Button>
       </header>
       {query.isLoading ? (
-        <p role="status">{t("Loading qualification…")}</p>
+        <p role="status">{t(tx("Loading qualification…"))}</p>
       ) : null}
       {query.isError ? (
         <p role="alert" className="text-sm text-amber-200">
-          {t("Preparation unavailable. Check workspace permissions and retry.")}
+          {t(tx("Preparation unavailable. Check workspace permissions and retry."))}
         </p>
       ) : null}
       {p ? (
         <>
           <p className="text-xs text-neutral-400">
-            {p.workflowState} · {t("Human decision")}{" "}
+            {p.workflowState} · {t(tx("Human decision"))}{" "}
             {p.qualificationDecision ?? "—"}
           </p>
           {!p.enabled || p.blockedReason ? (
             <p role="status" className="break-words text-xs text-amber-200">
               {t(
-                "Preparation is gated by current permissions, evidence, source policy and budget.",
+                tx("Preparation is gated by current permissions, evidence, source policy and budget."),
               )}{" "}
               {p.blockedReason}
             </p>
@@ -178,11 +188,11 @@ export function LeadPreparation({
               )
             }
           >
-            {t("Qualify explicitly with AI")}
+            {t(tx("Qualify explicitly with AI"))}
           </Button>
           <p className="text-xs text-neutral-400">
             {t(
-              "Qualification and message generation are separate budgeted actions. Opening this card calls no AI.",
+              tx("Qualification and message generation are separate budgeted actions. Opening this card calls no AI."),
             )}
           </p>
           {q ? (
@@ -190,7 +200,7 @@ export function LeadPreparation({
           ) : (
             <p className="text-sm text-neutral-400">
               {t(
-                "No qualification yet. Confirm the business contact and inspect evidence first.",
+                tx("No qualification yet. Confirm the business contact and inspect evidence first."),
               )}
             </p>
           )}
@@ -200,7 +210,7 @@ export function LeadPreparation({
               disabled={mutation.isPending || query.isError || changedProducts}
             >
               <legend className="text-sm font-semibold">
-                {t("Manager qualification decision")}
+                {t(tx("Manager qualification decision"))}
               </legend>
               {highRisk ? (
                 <>
@@ -223,7 +233,7 @@ export function LeadPreparation({
                       )}
                     </span>
                   </label>
-                  <FormField label={t("Risk review note")}>
+                  <FormField label={t(tx("Risk review note"))}>
                     <Input
                       value={note}
                       maxLength={500}
@@ -234,7 +244,7 @@ export function LeadPreparation({
                           note: e.target.value,
                         })
                       }
-                      aria-label={t("Risk review note")}
+                      aria-label={t(tx("Risk review note"))}
                     />
                   </FormField>
                 </>
@@ -246,31 +256,31 @@ export function LeadPreparation({
                   }
                   onClick={() => decide("QUALIFIED")}
                 >
-                  {t("Confirm qualified")}
+                  {t(tx("Confirm qualified"))}
                 </Button>
                 <Button
                   variant="secondary"
                   onClick={() => decide("LOW_RELEVANCE")}
                 >
-                  {t("Low relevance")}
+                  {t(tx("Low relevance"))}
                 </Button>
                 <Button
                   variant="secondary"
                   onClick={() => decide("NEEDS_REVIEW")}
                 >
-                  {t("Needs review")}
+                  {t(tx("Needs review"))}
                 </Button>
               </div>
             </fieldset>
           ) : null}
           <section className="space-y-3 border-t border-neutral-800 pt-3">
-            <h4 className="font-semibold">{t("Personalized first offer")}</h4>
+            <h4 className="font-semibold">{t(tx("Personalized first offer"))}</h4>
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField label={t("Tone")}>
                 <Select
                   value={tone}
                   onChange={(e) => setTone(e.target.value as CrmCopilotTone)}
-                  aria-label={t("Candidate draft tone")}
+                  aria-label={t(tx("Candidate draft tone"))}
                 >
                   {["NATURAL", "CONSULTATIVE", "DIRECT"].map((v) => (
                     <option key={v}>{v}</option>
@@ -283,11 +293,11 @@ export function LeadPreparation({
                   onChange={(e) =>
                     setLanguage(e.target.value as CrmCopilotLanguage)
                   }
-                  aria-label={t("Candidate draft language")}
+                  aria-label={t(tx("Candidate draft language"))}
                 >
                   <option value="uk">Українська</option>
                   <option value="ru">Русский</option>
-                  <option value="en">English</option>
+                  <option value="en">{tx("English")}</option>
                 </Select>
               </FormField>
             </div>
@@ -310,12 +320,12 @@ export function LeadPreparation({
                 )
               }
             >
-              {t("Generate first offer")}
+              {t(tx("Generate first offer"))}
             </Button>
             {changedProducts ? (
               <p className="text-xs text-amber-200">
                 {t(
-                  "Product selection changed. Qualify and review this context before generating.",
+                  tx("Product selection changed. Qualify and review this context before generating."),
                 )}
               </p>
             ) : null}
@@ -328,6 +338,7 @@ export function LeadPreparation({
                   key={`${d.id}:${d.revision}:${d.status}`}
                   draft={d}
                   pending={mutation.isPending || query.isError}
+                  copyBlocked={blockedCopy === `${d.id}:${d.revision}`}
                   onPatch={(action, text) => patch(d, action, text)}
                   onCopy={() => copy(d)}
                 />
@@ -344,7 +355,7 @@ export function LeadPreparation({
       {mutation.isError ? (
         <p role="alert" className="text-sm text-amber-200">
           {t(
-            "Action failed. Check current evidence, identity, source grant, budget and revision. Reload before retrying.",
+            tx("Action failed. Check current evidence, identity, source grant, budget and revision. Reload before retrying."),
           )}
         </p>
       ) : null}

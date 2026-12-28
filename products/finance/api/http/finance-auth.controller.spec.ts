@@ -393,11 +393,7 @@ describe('FinanceController consumer auth', () => {
       expect.objectContaining({
         runtimeInstanceId: 'production-runtime',
         text: '✅ Язык обновлён.',
-        replyKeyboard: expect.arrayContaining([
-          expect.arrayContaining([
-            expect.objectContaining({ text: '💸 Добавить расход' }),
-          ]),
-        ]),
+        replyKeyboard: [[{ text: '🤖 Groshly AI' }, { text: '⚙️ Настройки' }]],
       }),
     );
   });

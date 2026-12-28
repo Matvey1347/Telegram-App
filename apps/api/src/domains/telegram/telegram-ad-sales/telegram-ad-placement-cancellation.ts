@@ -9,8 +9,9 @@ import {
   TelegramAdPlacementStatus,
   TelegramAdSalePaymentStatus,
 } from '@prisma/client';
-import { isCommitConflict } from '../../../prisma/commit-conflict';
 import { unconfirmedCancellationClaim } from '../telegram-channels/telegram-managed-post-native-cancellation';
+import { isWriteConflict } from './telegram-ad-sale-payment-write';
+import { withOwnPostIds, withOwnPosts } from './telegram-ad-sales-own-posts';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 type Operations = Pick<
@@ -31,6 +32,10 @@ const changedMeanwhile = () =>
   new ConflictException(
     'The placement or its post changed while it was being cancelled. Reload and try again.',
   );
+const cancelledMeanwhile = () =>
+  new ConflictException(
+    'The placement was cancelled or changed meanwhile. Reload the deal and try again.',
+  );
 /** The post may be off already, so the placement can neither be cancelled nor shown as ready. */
 class CancellationUnfinished extends ConflictException {
   constructor() {
@@ -41,9 +46,9 @@ class CancellationUnfinished extends ConflictException {
 }
 /** A lost race: a serialization failure, a second claim, or a row that no longer matches. */
 const isLostRace = (error: unknown) =>
-  isCommitConflict(error) ||
+  isWriteConflict(error) ||
   (error instanceof Prisma.PrismaClientKnownRequestError &&
-    ['P2002', 'P2025', 'P2034'].includes(error.code));
+    ['P2002', 'P2025'].includes(error.code));
 const serializable = {
   isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
 };
@@ -75,7 +80,9 @@ export async function cancelPlacement(
     const cancelled = await finishCancellation(prisma, where, claim);
     operations.invalidateAvailabilityCache(workspaceId);
     return operations.mapPlacement(
-      operations.appendPlacementFinancials(cancelled),
+      operations.appendPlacementFinancials(
+        await withOwnPostIds(prisma, cancelled),
+      ),
     ) as unknown;
   } catch (error) {
     await endCancellation(prisma, placementId, claim.owner, error);
@@ -95,8 +102,12 @@ async function startCancellation(
       select: {
         status: true,
         publishedAt: true,
+        workspaceId: true,
         managedPostId: true,
         telegramChannelId: true,
+        managedPost: {
+          select: { workspaceId: true, telegramChannelId: true },
+        },
         cancellation: { select: { retryAfter: true } },
         paymentAllocations: {
           where: {
@@ -132,14 +143,16 @@ async function startCancellation(
         'This placement is already being cancelled. Reload the deal in a few minutes.',
       );
     const { managedPostId } = placement;
+    // A post that was moved to another channel is no longer this ad's: only the link goes.
+    const ownPostId = withOwnPosts(placement).managedPostId;
     // The post of another placement that still stands stays: only this link goes.
     const keptFor =
-      managedPostId &&
+      ownPostId &&
       (await tx.telegramAdSalePlacement.findFirst({
         where: {
           id: { not: where.id },
           workspaceId: where.workspaceId,
-          managedPostId,
+          managedPostId: ownPostId,
           status: { not: TelegramAdPlacementStatus.CANCELLED },
           cancellation: { is: null },
         },
@@ -158,7 +171,7 @@ async function startCancellation(
       owner: claim.owner,
       status: placement.status,
       managedPostId,
-      postToDelete: keptFor ? null : managedPostId,
+      postToDelete: keptFor ? null : ownPostId,
       telegramChannelId: placement.telegramChannelId,
     };
   };
@@ -262,57 +275,23 @@ async function endCancellation(
   }
 }
 
-/**
- * Refuses to give a placement a post whose removal is running. Call it in the Serializable
- * transaction that writes the link.
- */
-export async function assertPostNotBeingCancelled(
-  tx: Prisma.TransactionClient,
-  workspaceId: string,
-  managedPostId: string,
-) {
-  const removal = await tx.telegramAdSalePlacement.findFirst({
-    where: { workspaceId, managedPostId, cancellation: { isNot: null } },
-    select: { id: true },
-  });
-  if (removal)
-    throw new ConflictException(
-      'This post is being removed with a cancelled placement. Choose another post.',
-    );
-}
-
 /** The write of a link or schedule that must not bring a cancelled placement back. */
 export function rethrowPlacementCancelled(error: unknown): never {
-  throw isLostRace(error)
-    ? new ConflictException(
-        'The placement was cancelled or changed meanwhile. Reload the deal and try again.',
-      )
+  throw error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2025'
+    ? cancelledMeanwhile()
     : error;
 }
 
-const notCancelled = {
-  status: { not: TelegramAdPlacementStatus.CANCELLED },
-} satisfies Prisma.TelegramAdSalePlacementWhereInput;
-
-/** Gives the placement a post, unless either is being or was cancelled since they were read. */
-export async function linkPlacementPost(
-  prisma: Operations['prisma'],
-  target: {
-    workspaceId: string;
-    placementId: string;
-    linkable?: Prisma.TelegramAdSalePlacementWhereInput;
-  },
-  data: Prisma.TelegramAdSalePlacementUncheckedUpdateInput,
+/** Call it in the Serializable transaction that links a post to the placement. */
+export async function assertPlacementNotCancelled(
+  tx: Prisma.TransactionClient,
+  placementId: string,
 ) {
-  const { workspaceId, placementId, linkable = notCancelled } = target;
-  return prisma
-    .$transaction(async (tx) => {
-      if (typeof data.managedPostId === 'string')
-        await assertPostNotBeingCancelled(tx, workspaceId, data.managedPostId);
-      return tx.telegramAdSalePlacement.update({
-        where: { ...linkable, id: placementId },
-        data,
-      });
-    }, serializable)
-    .catch(rethrowPlacementCancelled);
+  const placement = await tx.telegramAdSalePlacement.findFirst({
+    where: { id: placementId },
+    select: { status: true },
+  });
+  if (placement?.status === TelegramAdPlacementStatus.CANCELLED)
+    throw cancelledMeanwhile();
 }

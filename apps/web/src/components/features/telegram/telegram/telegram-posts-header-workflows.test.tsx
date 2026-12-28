@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { TestI18nProvider } from "@/test/render-with-i18n";
+import { AppearanceProvider } from "@/providers/appearance-provider";
 import { TelegramPostsHeaderWorkflows } from "./telegram-posts-header-workflows";
 
 vi.mock("./telegram-time-posts-control", () => ({
@@ -137,4 +138,24 @@ it("keeps the channel select and import buttons on one row from sm up", () => {
   );
 
   expect(actions?.className).toContain("sm:flex-nowrap");
+});
+
+it("shows only the channel select in the new design", () => {
+  render(
+    <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}>
+      <QueryClientProvider client={new QueryClient()}>
+        <TestI18nProvider>
+          <TelegramPostsHeaderWorkflows channel={channel} channels={[channel]} importMode={null}
+            importTranslationsReady={false} onChannelChange={vi.fn()} onImportModeChange={vi.fn()} />
+        </TestI18nProvider>
+      </QueryClientProvider>
+    </AppearanceProvider>,
+  );
+
+  expect(screen.getByRole("heading", { name: "Telegram posts" })).toBeVisible();
+  expect(screen.getByText("News")).toBeVisible();
+  expect(screen.queryByText(/Create drafts/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Import" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Calendar" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Reschedule/ })).not.toBeInTheDocument();
 });

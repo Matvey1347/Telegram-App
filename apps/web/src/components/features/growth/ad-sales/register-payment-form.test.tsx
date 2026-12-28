@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { Account, TelegramAdSale } from "@telegram-system/shared";
+import type { TelegramAdSale } from "@telegram-system/shared";
+import type { Account } from "@/lib/api";
 import { RegisterPaymentForm } from "./register-payment-form";
 
 const placement = (id: string, status: string) => ({

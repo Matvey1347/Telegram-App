@@ -33,6 +33,7 @@ import {
 } from './dto';
 import { TelegramAdSalesCrmAdvertisersService } from './telegram-ad-sales-crm-advertisers.service';
 import { TelegramAdSalesCrmSettingsService } from './telegram-ad-sales-crm-settings.service';
+import { TelegramAdvertiserPhotoService } from '../telegram-crm/telegram-advertiser-photo.service';
 import { TelegramAdSalesLegacyCrmService } from './telegram-ad-sales-legacy-crm.service';
 
 @UseGuards(JwtAuthGuard)
@@ -42,14 +43,20 @@ export class TelegramAdSalesCrmController {
     private readonly crmAdvertisersService: TelegramAdSalesCrmAdvertisersService,
     private readonly crmSettingsService: TelegramAdSalesCrmSettingsService,
     private readonly legacyCrmService: TelegramAdSalesLegacyCrmService,
+    private readonly photos?: TelegramAdvertiserPhotoService,
   ) {}
 
   @Get('advertisers')
-  listAdvertisers(
+  async listAdvertisers(
     @CurrentUser() user: JwtUser,
     @Query() query: TelegramAdvertisersQueryDto,
   ) {
-    return this.legacyCrmService.listAdvertisers(user.sub, query);
+    const page = await this.legacyCrmService.listAdvertisers(user.sub, query);
+    this.photos?.request(
+      (page.items[0] as { workspaceId?: string } | undefined)?.workspaceId,
+      page.items,
+    );
+    return page;
   }
 
   @Get('advertisers/search')

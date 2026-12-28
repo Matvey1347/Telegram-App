@@ -21,6 +21,7 @@ export function useTelegramChannelsWorkspaceReads({
   lifecycleTab,
   networkFormOpen,
   editingNetwork,
+  networkOpen = false,
   messageTemplatesOpen,
   exportOpen,
 }: {
@@ -28,11 +29,15 @@ export function useTelegramChannelsWorkspaceReads({
   lifecycleTab: ChannelLifecycleTab;
   networkFormOpen: boolean;
   editingNetwork: TelegramChannelNetwork | null;
+  /** A v2 network window lists its channels with their figures. */
+  networkOpen?: boolean;
   messageTemplatesOpen: boolean;
   exportOpen: boolean;
 }) {
   const displayCurrency = useFinanceValuationCurrency();
-  const channelCurrency = tab === "channels" ? displayCurrency : undefined;
+  // The archive filter belongs to the Channels tab. Networks work with active channels.
+  const lifecycle = tab === "channels" ? lifecycleTab : "active";
+  const channelCurrency = tab === "channels" || networkOpen ? displayCurrency : undefined;
   const networkCurrency = tab === "networks" ? displayCurrency : undefined;
   const {
     data: channelsResponse,
@@ -41,14 +46,14 @@ export function useTelegramChannelsWorkspaceReads({
   } = useQuery({
     queryKey: [
       ...telegramChannelKeys.lifecycleList(
-        lifecycleTab,
+        lifecycle,
         true,
         channelCurrency,
       ),
       CHANNEL_CARD_READ_MODEL_VERSION,
     ],
     queryFn: () =>
-      telegramChannelsApi.listWithCounts(lifecycleTab, true, true, channelCurrency),
+      telegramChannelsApi.listWithCounts(lifecycle, true, true, channelCurrency),
     // Keep rendering persisted cards while the active list is refreshed.
     staleTime: 60_000,
     refetchOnMount: "always",
@@ -57,6 +62,7 @@ export function useTelegramChannelsWorkspaceReads({
       tab === "channels" ||
       networkFormOpen ||
       Boolean(editingNetwork) ||
+      networkOpen ||
       messageTemplatesOpen,
   });
   // Older hot caches can contain the legacy array shape under this key.
@@ -79,6 +85,12 @@ export function useTelegramChannelsWorkspaceReads({
     // daily boundary or when a relevant mutation invalidates this key.
     staleTime: 24 * 60 * 60_000,
   });
+  // Exactly the channels the API accepts into a network: own, active, not archived.
+  const { data: networkCandidates } = useQuery({
+    queryKey: telegramChannelKeys.select({ owned: true }),
+    queryFn: () => telegramChannelsApi.select({ owned: true }),
+    enabled: networkOpen,
+  });
   const { data: currencySettings } = useQuery({
     queryKey: ["currency-settings"],
     queryFn: currenciesApi.getSettings,
@@ -97,6 +109,7 @@ export function useTelegramChannelsWorkspaceReads({
     networks,
     networksLoading,
     networksError,
+    networkCandidates,
     currencySettings,
     rates,
   };

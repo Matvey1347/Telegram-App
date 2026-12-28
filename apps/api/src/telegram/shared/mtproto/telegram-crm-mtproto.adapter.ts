@@ -14,6 +14,7 @@ import { TelegramLeadChannelReader } from './telegram-lead-channel-reader';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Api, TelegramClient } from 'telegram';
 import { normalizeCrmPresence } from './telegram-crm-peer-activity';
+import { withLocalCrmManualSend } from './telegram-mtproto-local-readonly';
 import { returnBigInt } from 'telegram/Helpers';
 import {
   closeTelegramMtprotoSession,
@@ -250,7 +251,10 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     return peer;
   }
 
-  async resolvePrivatePeerReference(reference: string) {
+  async resolvePrivatePeerReference(
+    reference: string,
+    options?: { requirePhoto?: boolean },
+  ) {
     const normalized = reference.trim();
     if (!normalized) throw new BadRequestException('Telegram user is required');
     const entity = (await this.client.getEntity(normalized)) as
@@ -266,11 +270,15 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       ...peer,
       // A public userpic URL exists only for usernames. Download the actual
       // profile photo so contacts resolved by phone receive their avatar too.
-      photoUrl: (await this.profilePhotos.read(entity)) ?? peer.photoUrl,
+      photoUrl:
+        (await (options?.requirePhoto
+          ? this.profilePhotos.require(entity)
+          : this.profilePhotos.read(entity))) ?? peer.photoUrl,
     };
   }
 
   async sendText(input: {
+    localManual?: boolean;
     telegramUserId: string;
     telegramAccessHash: string;
     text: string;
@@ -288,23 +296,26 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       }))
     )
       throw new BadRequestException('REPLY_MESSAGE_UNAVAILABLE');
-    const result = await this.client.invoke(
-      new Api.messages.SendMessage({
-        peer: this.inputPeer(input.telegramUserId, input.telegramAccessHash),
-        message,
-        entities,
-        ...(input.replyToTelegramMessageId
-          ? {
-              replyTo: new Api.InputReplyToMessage({
-                replyToMsgId: input.replyToTelegramMessageId,
-              }),
-            }
-          : {}),
-        randomId: returnBigInt(input.randomId),
-        noWebpage: false,
-        silent: false,
-      }),
-    );
+    const request = new Api.messages.SendMessage({
+      peer: this.inputPeer(input.telegramUserId, input.telegramAccessHash),
+      message,
+      entities,
+      ...(input.replyToTelegramMessageId
+        ? {
+            replyTo: new Api.InputReplyToMessage({
+              replyToMsgId: input.replyToTelegramMessageId,
+            }),
+          }
+        : {}),
+      randomId: returnBigInt(input.randomId),
+      noWebpage: false,
+      silent: false,
+    });
+    const result = input.localManual
+      ? await withLocalCrmManualSend(this.client, request, () =>
+          this.client.invoke(request),
+        )
+      : await this.client.invoke(request);
     const sentMessage = extractTelegramCrmSentMessage(
       result,
       input.telegramUserId,
@@ -506,7 +517,13 @@ export class TelegramCrmMtprotoAdapter {
     credentials: TelegramCrmMtprotoCredentials,
     signal?: AbortSignal,
   ): Promise<TelegramCrmMtprotoHandle> {
-    const client = await createTelegramMtprotoSession(credentials, signal);
+    const client = await createTelegramMtprotoSession(
+      { ...credentials, localStandUse: 'crm-read' },
+      signal,
+      false,
+      undefined,
+      true,
+    );
     return new GramJsTelegramCrmHandle(client, credentials.accountId);
   }
 }

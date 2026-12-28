@@ -10,6 +10,13 @@ import {
 import { PromoCard } from "@/components/features/growth/ad-campaigns/promo-card";
 import type { EffectiveWorkspaceAccess } from "@telegram-system/shared";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
+import { useAppearance } from "@/providers/appearance-provider";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
+
+/** Columns follow the content width: 3 from 896 px, 4 only from 1600 px. */
+const PROMO_GRID_COLUMNS =
+  "grid-cols-1 @2xl:grid-cols-2 @4xl:grid-cols-3 @[100rem]:grid-cols-4";
 
 export function PromosSection({
   promos,
@@ -30,15 +37,25 @@ export function PromosSection({
   onToggleArchive: (promo: Promo) => void;
   onToggleClient: (promo: Promo) => void;
 }) {
+  const tx = useUiText();
+  const i18n = useOptionalI18n();
+  const v2 = useAppearance().appearance.design === "v2";
   return (
-    <>
+    <div className={v2 ? "@container" : undefined}>
       {loading ? <LoadingState /> : null}
-      {error ? <ErrorState text="Failed to load promos." /> : null}
+      {error ? (
+        <ErrorState
+          text={i18n?.t("ads.promo_load_failed") ?? tx("Failed to load promos.")}
+        />
+      ) : null}
       {!loading && !error && !promos.length ? (
-        <EmptyState text="No promos yet." />
+        <EmptyState text={i18n?.t("ads.promo_empty") ?? tx("No promos yet.")} />
       ) : null}
       {promos.length ? (
-        <MasonryGrid className="xl:grid-cols-4">
+        <MasonryGrid
+          columnsClassName={v2 ? PROMO_GRID_COLUMNS : undefined}
+          className={v2 ? "" : "xl:grid-cols-4"}
+        >
           {promos.map((promo) => (
             <PromoCard
               key={promo.id}
@@ -52,6 +69,6 @@ export function PromosSection({
           ))}
         </MasonryGrid>
       ) : null}
-    </>
+    </div>
   );
 }

@@ -39,6 +39,12 @@ export class CrossPromotionPlanHistoryService {
         where: { id: target.id },
         data,
       });
+      // Their posts are still owed: deleting the source would forget them.
+      // Their form ids are of another form, so each takes its own id instead.
+      await tx.$executeRaw`
+        UPDATE "CrossPromotionPendingPlacement"
+        SET "planId" = ${target.id}, "clientId" = "id"
+        WHERE "planId" = ${source.id}`;
       // No managed post is deleted: its id is now owned by the merged plan.
       await tx.crossPromotionPlan.delete({ where: { id: source.id } });
       return row;

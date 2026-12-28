@@ -1,9 +1,11 @@
+import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 import { Injectable } from '@nestjs/common';
 import { buildCampaignFunnel, retainedAfterAdmission, totalApplications } from '../campaign-funnel';
 import { applyCreativeBenchmarks, evaluateCreativePerformance } from '../creative-performance';
 import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
+import { loadEffectiveWindowIds } from './ad-campaign-effective-windows';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import {
   createPaginatedResponse,
@@ -105,12 +107,13 @@ const CAMPAIGN_LIST_SELECT = {
       isRevoked: true,
       lastSyncedAt: true,
       creatorUsername: true,
+      creatorTelegramUserId: true,
       creatorFirstName: true,
       creatorLastName: true,
       creatorPhotoUrl: true,
     },
   },
-  inviteLinkWindows: { select: { inviteLinkId: true, fromDate: true, currentRequests: true, peakPendingCount: true, timezone: true, joinedCount: true, pendingCount: true, computedAt: true, lastAttemptAt: true, lastAttemptStatus: true, lastAttemptReason: true } },
+  inviteLinkWindows: { select: { id: true, inviteLinkId: true, fromDate: true, currentRequests: true, peakPendingCount: true, timezone: true, joinedCount: true, pendingCount: true, computedAt: true, lastAttemptAt: true, lastAttemptStatus: true, lastAttemptReason: true } },
   advertisingTelegramChannels: {
     select: {
       telegramChannel: {
@@ -227,6 +230,11 @@ export class AdCampaignListReadService {
         this.prisma.adCampaign.count({ where }),
       ]);
     }
+    const effective = await loadEffectiveWindowIds(
+      this.prisma,
+      rows.filter((row) => row.inviteLinkWindows.length).map((row) => row.id),
+    );
+    rows = rows.map((row) => ({ ...row, inviteLinkWindows: row.inviteLinkWindows.filter((window) => effective.has(window.id)) }));
     const [legacyChannels, historySummaries, botShares] = await Promise.all([
       this.resolveLegacyChannels(workspaceId, rows),
       loadCampaignListHistorySummaries(this.prisma, workspaceId, rows),
@@ -371,6 +379,7 @@ export class AdCampaignListReadService {
       subscribers,
     };
     const { presentationIcon, ...channel } = row.telegramChannel;
+    const selectedInvite = row.inviteLinks.find((link) => link.id === row.telegramInviteLinkId) ?? row.inviteLinks[0] ?? null;
     return {
       ...row,
       telegramChannel: {
@@ -391,10 +400,8 @@ export class AdCampaignListReadService {
       promos,
       promoId: promos[0]?.id ?? row.promoId,
       promoIds: promos.map((promo) => promo.id),
-      telegramInviteLink:
-        row.inviteLinks.find((link) => link.id === row.telegramInviteLinkId) ??
-        row.inviteLinks[0] ??
-        null,
+      telegramInviteLink: selectedInvite && { ...selectedInvite, creatorIsSystemBot: isProductionBotInviteCreator(selectedInvite.creatorTelegramUserId) },
+      inviteLinks: row.inviteLinks.map((link) => ({ ...link, creatorIsSystemBot: isProductionBotInviteCreator(link.creatorTelegramUserId) })),
       inviteLinkIds: row.inviteLinks.map((link) => link.id),
       ownTelegramChannelId: row.telegramChannelId,
       costAmount,

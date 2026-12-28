@@ -78,8 +78,13 @@ describe("Telegram network detail loading", () => {
       summary: null,
       channelSummaries: [],
     };
-    vi.spyOn(telegramChannelNetworksApi, "update").mockResolvedValue(
-      updated as never,
+    vi.spyOn(telegramChannelNetworksApi, "update").mockImplementation(
+      async () => {
+        vi.mocked(telegramChannelNetworksApi.get).mockResolvedValue(
+          updated as never,
+        );
+        return updated as never;
+      },
     );
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -104,7 +109,11 @@ describe("Telegram network detail loading", () => {
         updated,
       ),
     );
-    expect(telegramChannelNetworksApi.get).toHaveBeenCalledTimes(1);
+    // The members decide the figures, so the saved network is read once more.
+    await waitFor(() =>
+      expect(telegramChannelNetworksApi.get).toHaveBeenCalledTimes(2),
+    );
+    expect(client.getQueryData(networkKeys.detail("network-1"))).toEqual(updated);
     client.clear();
   });
 });

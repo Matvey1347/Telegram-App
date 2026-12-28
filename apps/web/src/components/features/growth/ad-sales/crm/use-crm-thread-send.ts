@@ -39,7 +39,7 @@ function optimisticMessage(
 }
 
 /** Owns the submit lock and receipt reconciliation for one mounted conversation. */
-export function useCrmThreadSend(conversation: CrmConversationListItem, historyReady: boolean) {
+export function useCrmThreadSend(conversation: CrmConversationListItem, historyReady: boolean, localManualSend = false) {
   const client = useQueryClient();
   const sending = useRef(false);
   const [unknownSend, setUnknownSend] = useState(false);
@@ -64,7 +64,7 @@ export function useCrmThreadSend(conversation: CrmConversationListItem, historyR
       ai?: CrmCopilotSendApproval;
       replyToMessageId?: string;
     }) =>
-      telegramCrmApi.sendManualMessage(conversation.id, {
+      (localManualSend ? telegramCrmApi.sendLocalChatMessage : telegramCrmApi.sendManualMessage)(conversation.id, {
         text: body,
         clientIdempotencyKey: key,
         ...(ai ?? {}),

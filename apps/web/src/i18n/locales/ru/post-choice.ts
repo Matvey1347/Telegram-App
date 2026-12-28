@@ -1,0 +1,36 @@
+import type en from "@/i18n/locales/en/post-choice";
+
+const postChoice = {
+  "postChoice.from": "Откуда пост",
+  "postChoice.bot": "Из бота",
+  "postChoice.botHint": "перешли пост системному боту",
+  "postChoice.write": "Написать здесь",
+  "postChoice.writeHint": "редактор и предпросмотр",
+  "postChoice.later": "Добавить позже",
+  "postChoice.laterHint": "сохраним без поста, сам он не выйдет",
+  "postChoice.none": "Без поста",
+  "postChoice.noneHint": "его выпустит другой сервис",
+  "postChoice.creative": "Сохранённый креатив",
+  "postChoice.creativeHint": "из креативов пространства",
+  "postChoice.chooseCreative": "Выбери креатив",
+  "postChoice.noCreatives": "Сохранённых креативов пока нет.",
+  "postChoice.creativesFailed": "Не удалось загрузить креативы. Открой шаг ещё раз.",
+  "postChoice.creativeFile": "Файл этого креатива не переносится: добавь его через «Редактировать медиа».",
+  "postChoice.text": "Текст поста",
+  "postChoice.edit": "Редактировать",
+  "postChoice.editDone": "Готово",
+  "postChoice.media": "Редактировать медиа",
+  "postChoice.mediaDone": "Скрыть медиа",
+  "postChoice.botGet": "Получить пост из бота",
+  "postChoice.botAnother": "Получить другой пост",
+  "postChoice.botWaiting": "Жду пост: перешли его в {bot}",
+  "postChoice.botStop": "Не ждать",
+  "postChoice.systemBot": "системный бот",
+  "postChoice.openBot": "Открыть бота",
+  "postChoice.botNotConnected": "Системный бот ещё не подключён.",
+  "postChoice.connectBot": "Подключить бота",
+  "postChoice.botNotListening": "Этот сервер не получает сообщения боту, пост сюда не придёт. Нужно настроить бота.",
+  "postChoice.botError": "Бот не ответил. Попробуй ещё раз.",
+} as const satisfies Record<keyof typeof en, string>;
+
+export default postChoice;

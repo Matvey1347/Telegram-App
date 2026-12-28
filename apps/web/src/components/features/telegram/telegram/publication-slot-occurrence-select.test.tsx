@@ -15,6 +15,8 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: null }) }));
+
 describe("PublicationSlotOccurrenceSelect", () => {
   it("highlights a manually entered 10:10 slot across the Warsaw DST boundary", () => {
     expect(

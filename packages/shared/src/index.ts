@@ -3,6 +3,7 @@ export * from "./constants/transaction-types";
 export * from "./constants/campaign-statuses";
 export * from "./ad-campaign-result-money";
 export * from "./types/post-groups";
+export * from "./types/telegram-slot-drafts";
 export * from "./types/operations";
 export * from "./types/telegram-channel-source-health";
 export * from "./types/workspace-jobs";
@@ -44,9 +45,13 @@ export * from "./types/finance-investment-list";
 export * from "./types/telegram-ad-sales-create";
 export * from "./types/telegram-ad-sales-bulk";
 export * from "./types/telegram-workspace-sync";
+export * from "./telegram-ad-format-choice";
+export * from "./telegram-ad-sale-payment";
 export * from "./telegram-ad-sales-price-allocation";
+export * from "./telegram-ad-sales-lead-payment";
 export * from "./types/resolved-emoji";
 export * from "./channel-ending-signature";
+export * from './client-link';
 export * from "./types/account-shell";
 export * from "./types/appearance";
 export * from "./types/telegram-custom-emoji";
@@ -67,6 +72,7 @@ export * from "./i18n/locales";
 export * from "./i18n/contracts";
 
 export * from "./types/telegram-crm-sales-workflow";
+export * from "./types/telegram-advertiser-links";
 
 export * from "./types/ai-configuration";
 export * from "./types/ad-funnel";
@@ -88,6 +94,7 @@ export * from "./types/telegram-support";
 export * from "./types/workspace-creatives";
 
 export type * from "./types/dashboard-insights";
+export type * from "./types/dashboard-todos";
 export * from "./types/telegram-bot-ads";
 export { publicationConfirmationDestinations, publicationNotificationDestinations } from './types/publication-notifications';
 export type {
@@ -102,6 +109,7 @@ export type {
   PublicationNotificationSettingsView,
 } from './types/publication-notifications';
 
+export type * from "./types/publication-summary";
 export type * from "./types/dashboard-theory";
 export type * from "./types/dashboard-intake-test";
 

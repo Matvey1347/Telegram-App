@@ -69,7 +69,7 @@ export function ToggleRow({
         type="button"
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition disabled:opacity-50 ${
+        className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] disabled:opacity-50 ${
           checked ? activeClass : "border-neutral-700 bg-neutral-900"
         }`}
         aria-pressed={checked}

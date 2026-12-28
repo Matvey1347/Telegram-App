@@ -33,6 +33,19 @@ function httpsUrl(value: unknown): URL | null {
   }
 }
 
+/** One found picture, or null when its address or its page cannot be used. */
+export function postingImageCandidate(page: unknown, picture: unknown, domain?: string) {
+  const source = httpsUrl(page);
+  const image = httpsUrl(picture);
+  if (!source || !image || (domain && source.hostname !== domain && !source.hostname.endsWith(`.${domain}`))) return null;
+  const pinterest = source.hostname === 'pinterest.com' || source.hostname.endsWith('.pinterest.com');
+  if (pinterest && (image.hostname !== 'i.pinimg.com' || !/^\/pin\//u.test(source.pathname))) return null;
+  return { url: image.href, sourceId: pinterest ? 'pinterest' : source.hostname.replace(/^www\./u, ''), sourceType: 'image-search' };
+}
+
+export const uniquePostingImages = <T extends { url: string }>(images: T[]) =>
+  [...new Map(images.map((image) => [image.url, image])).values()].slice(0, 6);
+
 export function readPostingImageSearch(output: unknown, domain?: string) {
   const calls = Array.isArray(output) ? output.map(aiRecord).filter((item) => item.type === 'web_search_call') : [];
   const images = calls.flatMap((call) => {
@@ -40,14 +53,9 @@ export function readPostingImageSearch(output: unknown, domain?: string) {
     return call.results.flatMap((raw) => {
       const row = aiRecord(raw);
       if (row.type !== 'image_result') return [];
-      const source = httpsUrl(row.source_website_url);
-      const image = httpsUrl(row.image_url);
-      if (!source || !image || (domain && source.hostname !== domain && !source.hostname.endsWith(`.${domain}`))) return [];
-      const pinterest = source.hostname === 'pinterest.com' || source.hostname.endsWith('.pinterest.com');
-      if (pinterest && (image.hostname !== 'i.pinimg.com' || !/^\/pin\//u.test(source.pathname))) return [];
-      return [{ url: image.href, sourceId: pinterest ? 'pinterest' : source.hostname.replace(/^www\./u, ''), sourceType: 'image-search' }];
+      return postingImageCandidate(row.source_website_url, row.image_url, domain) ?? [];
     });
   });
   return { calls: calls.length, completed: calls.some((call) => call.status === 'completed'),
-    images: [...new Map(images.map((image) => [image.url, image])).values()].slice(0, 6) };
+    images: uniquePostingImages(images) };
 }

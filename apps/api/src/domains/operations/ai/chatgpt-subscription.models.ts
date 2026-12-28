@@ -46,10 +46,9 @@ const IMAGE: SubscriptionAdmission = {
 
 export const isSubscriptionImage = (request: Pick<AiExecutionRequest, 'category'>) =>
   request.category === 'TELEGRAM_POSTING_IMAGE';
-/** Web image search needs the API's search tool, and other AI products are not posting. */
+/** Other AI products are not posting. */
 export const subscriptionSupports = (request: AiExecutionRequest) =>
   request.category.startsWith('TELEGRAM_POSTING_') &&
-  !request.postingImageSearch &&
   !request.durableVersion;
 export const subscriptionAdmission = (request: AiExecutionRequest) =>
   isSubscriptionImage(request) ? IMAGE : TEXT;

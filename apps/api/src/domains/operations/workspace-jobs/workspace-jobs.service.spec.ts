@@ -251,8 +251,9 @@ describe('WorkspaceJobsService', () => {
   });
 
   it('answers a second request for a busy subject with the running job', async () => {
-    const { service } = setup();
+    const { service, runner } = setup();
     const first = await service.admit(admission());
+    runner.wake.mockClear();
 
     await expect(
       service.admit(admission({ idempotencyKey: 'key-00000002' })),
@@ -262,6 +263,7 @@ describe('WorkspaceJobsService', () => {
         details: { jobId: first.job.id },
       },
     });
+    expect(runner.wake).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a change of an item only while its job is unfinished', async () => {

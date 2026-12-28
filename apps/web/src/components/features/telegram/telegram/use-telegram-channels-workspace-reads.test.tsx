@@ -5,12 +5,12 @@ import { expect, it, vi } from "vitest";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { useTelegramChannelsWorkspaceReads } from "./use-telegram-channels-workspace-reads";
 
-const { listWithCounts } = vi.hoisted(() => ({ listWithCounts: vi.fn() }));
+const { listWithCounts, select } = vi.hoisted(() => ({ listWithCounts: vi.fn(), select: vi.fn() }));
 vi.mock("@/providers/finance-display-provider", () => ({ useFinanceValuationCurrency: () => "UAH" }));
 vi.mock("@/lib/api", () => ({
-  telegramChannelsApi: { listWithCounts },
-  telegramChannelNetworksApi: { list: vi.fn() },
-  currenciesApi: { getSettings: vi.fn(), listLatestRates: vi.fn() },
+  telegramChannelsApi: { listWithCounts, select },
+  telegramChannelNetworksApi: { list: vi.fn(), listForDisplay: vi.fn().mockResolvedValue([]) },
+  currenciesApi: { getSettings: vi.fn().mockResolvedValue({}), listLatestRates: vi.fn().mockResolvedValue([]) },
 }));
 
 it("renders cached channel requests immediately and saves the fresh count in the same cache", async () => {
@@ -51,6 +51,23 @@ it("renders cached channel requests immediately and saves the fresh count in the
   complete(fresh);
   await waitFor(() => expect(result.current.channels).toEqual(fresh.items));
   expect(client.getQueryData(key)).toEqual(fresh);
+  unmount();
+  client.clear();
+});
+
+it("reads active channels for an open network even when the Channels tab shows the archive", async () => {
+  listWithCounts.mockReset().mockResolvedValue({ items: [{ id: "active" }] });
+  select.mockResolvedValue([{ id: "active", title: "Active" }]);
+  const client = new QueryClient();
+  const { result, unmount } = renderHook(
+    () => useTelegramChannelsWorkspaceReads({
+      tab: "networks", lifecycleTab: "archive", networkFormOpen: false, editingNetwork: null, networkOpen: true, messageTemplatesOpen: false, exportOpen: false,
+    }),
+    { wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider> },
+  );
+  await waitFor(() => expect(result.current.networkCandidates).toEqual([{ id: "active", title: "Active" }]));
+  expect(select).toHaveBeenCalledWith({ owned: true });
+  expect(listWithCounts.mock.calls.map(([lifecycle]) => lifecycle)).toEqual(["active"]);
   unmount();
   client.clear();
 });

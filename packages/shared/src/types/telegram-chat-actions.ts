@@ -27,7 +27,17 @@ export type CrmChatActionRequest = {
   destinationConversationId?: string;
 };
 
+/** Removing a chat is local to the CRM; `revoke` is accepted from older clients and ignored. */
 export type CrmDeleteConversationRequest = Pick<CrmChatActionRequest, "operationId" | "revoke">;
+
+/** A chat removed from the CRM for good; sync skips it until it is allowed again. */
+export type CrmBlockedChat = {
+  id: string;
+  title: string;
+  username: string | null;
+  accountName: string | null;
+  removedAt: string;
+};
 
 export type CrmChatActionResult = {
   operationId: string;

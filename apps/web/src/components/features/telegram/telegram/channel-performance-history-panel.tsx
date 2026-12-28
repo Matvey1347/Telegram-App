@@ -9,10 +9,12 @@ export function ChannelPerformanceHistoryPanel({
   channelId,
   fallbackPaybackPercent,
   fallbackAdsLeft,
+  pendingRequests,
 }: {
   channelId: string;
   fallbackPaybackPercent?: number | null;
   fallbackAdsLeft?: number | null;
+  pendingRequests?: number | null;
 }) {
   return (
     <div className="space-y-4">
@@ -22,6 +24,7 @@ export function ChannelPerformanceHistoryPanel({
       scopeLabel="channel"
       fallbackPaybackPercent={fallbackPaybackPercent}
       fallbackAdsLeft={fallbackAdsLeft}
+      pendingRequests={pendingRequests}
     />
     <ChannelPeriodComparison channelId={channelId} />
     </div>

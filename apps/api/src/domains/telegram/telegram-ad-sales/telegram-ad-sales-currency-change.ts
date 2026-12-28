@@ -253,7 +253,8 @@ export async function changeSaleCurrency(
         }
         await tx.telegramAdSale.update({
           where: { id: saleId, workspaceId },
-          data: { settlementCurrency: to },
+          // The expected account was in the old currency.
+          data: { settlementCurrency: to, expectedAccountId: null },
         });
         await tx.telegramAdSalePlacement.updateMany({
           where: { telegramAdSaleId: saleId, workspaceId },

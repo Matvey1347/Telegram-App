@@ -69,13 +69,11 @@ describe('Finance Telegram application URLs', () => {
 
     const menu = financeMainMenu('finance-bot', 'uk');
 
-    expect(menu).toHaveLength(5);
-    expect(menu.flat()).toHaveLength(9);
-    expect(menu[0]).toEqual([{ text: '🤖 Джаврис' }]);
-    expect(menu.flat()).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ text: '📱 Відкрити Finance' }),
-      ]),
+    expect(menu).toEqual([
+      [{ text: '🤖 Groshly AI' }, { text: '⚙️ Налаштування' }],
+    ]);
+    expect(menu.flat().map((button) => button.text).join(' ')).not.toMatch(
+      /Джаврис|Jarvis|Finance|витрат|Останні|Рахунки|Категорії|Переказ|Допомога/u,
     );
     expect(menu.flat().some((button) => 'webAppUrl' in button)).toBe(false);
   });

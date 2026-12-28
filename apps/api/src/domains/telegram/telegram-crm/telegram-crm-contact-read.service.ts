@@ -158,7 +158,7 @@ export class TelegramCrmContactReadService {
       loadCrmActiveDealTotals(
         this.prisma,
         access.workspaceId,
-        rows.flatMap((row) => (row.sales[0] ? [row.sales[0].id] : [])),
+        rows.flatMap((row) => row.sales.slice(0, 1)),
       ),
       loadCrmContactSalesSummaries(
         this.prisma,
@@ -259,7 +259,7 @@ export class TelegramCrmContactReadService {
       select: crmContactDetailSelect,
     });
     if (!row) throw new NotFoundException('CRM Contact not found');
-    const [paymentSummary, dealCount, unread] = await Promise.all([
+    const [paymentSummary, dealCount, unread, scheduled] = await Promise.all([
       loadCrmContactPaymentSummary(this.prisma, access.workspaceId, contactId),
       this.prisma.telegramAdSale.count({
         where: { workspaceId: access.workspaceId, advertiserId: contactId },
@@ -272,12 +272,20 @@ export class TelegramCrmContactReadService {
         },
         _sum: { unreadCount: true },
       }),
+      this.prisma.telegramCrmConversation.count({
+        where: {
+          workspaceId: access.workspaceId,
+          contactId,
+          scheduledTelegramMessageIds: { isEmpty: false },
+        },
+      }),
     ]);
     return mapCrmContactDetail(
       row,
       paymentSummary,
       dealCount,
       unread._sum.unreadCount ?? 0,
+      scheduled > 0,
     );
   }
 

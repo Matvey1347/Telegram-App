@@ -5,8 +5,8 @@ type Message = string | ((values: Record<string, string | number>) => string);
 type Translation = Record<string, Message>;
 
 const en = {
-  menuOpen: '📱 Open Finance',
-  menuAssistant: '🤖 Jarvis',
+  menuOpen: '📱 Open Groshly',
+  menuAssistant: '🤖 Groshly AI',
   menuExpense: '💸 Add expense',
   menuIncome: '💰 Add income',
   menuRecent: '🧾 Recent',
@@ -16,13 +16,13 @@ const en = {
   menuSettings: '⚙️ Settings',
   menuHelp: '❓ Help',
   welcome:
-    '👋 Hi, I’m Jarvis, your Finance assistant.\n\nSend me a normal message, voice note, or receipt. I can answer finance questions and prepare operations, but I never save money changes without your confirmation.',
+    '👋 Hi, I’m Groshly AI, your Finance assistant.\n\nSend me a normal message, voice note, or receipt. I can answer finance questions and prepare operations, but I never save money changes without your confirmation.',
   assistantIntro:
-    '🤖 I’m Jarvis. Ask me about your finances, describe a payment in plain language, send a voice note or receipt, or ask where to find a feature. Every money change stays a reviewable proposal until you confirm it.',
+    '🤖 I’m Groshly AI. Ask me about your finances, describe a payment in plain language, send a voice note or receipt, or ask where to find a feature. Every money change stays a reviewable proposal until you confirm it.',
   assistantError:
-    'Jarvis could not process that message. Try again or use a quick entry such as “250 coffee”.',
+    'Groshly AI could not process that message. Try again or use a quick entry such as “250 coffee”.',
   assistantLimit:
-    'Your current Jarvis message limit is used up. Quick amount input still works, or you can choose a plan with more access.',
+    'Your current Groshly AI message limit is used up. Quick amount input still works, or you can choose a plan with more access.',
   assistantSpendLimit:
     'A temporary AI safety limit was reached. Try again later; quick amount input still works.',
   openRecommended: 'Open recommended section',
@@ -66,13 +66,15 @@ const en = {
   startTransfer: '↔️ Start transfer',
   manageAccounts: 'Manage accounts',
   aiGate:
-    'AI input requires paid access. Free quick input still works: “250 coffee” or “+3000 salary”.',
-  receiptGate: 'Receipt recognition requires paid access.',
-  unlockPro: '✨ View access',
+    'AI input is available with Plus. Free quick input still works: “250 coffee” or “+3000 salary”.',
+  receiptGate: 'Receipt recognition is available with Plus.',
+  unlockPro: '✨ View Plus',
   proActive: 'Finance paid access is active. Thank you!',
   paymentInvalid: 'This Finance subscription offer is no longer valid.',
   proposalExpired:
     'That proposal is no longer available. Please create a new one and try again.',
+  importInProgress:
+    'A Finance import is in progress. Tap Save again in a minute.',
   flowFailed:
     'I couldn’t complete that step. Your draft is still safe; review the current choices and try again.',
   flowIconInvalid:
@@ -215,8 +217,8 @@ const en = {
 } satisfies Translation;
 
 const uk = {
-  menuOpen: '📱 Відкрити Finance',
-  menuAssistant: '🤖 Джаврис',
+  menuOpen: '📱 Відкрити Groshly',
+  menuAssistant: '🤖 Groshly AI',
   menuExpense: '💸 Додати витрату',
   menuIncome: '💰 Додати дохід',
   menuRecent: '🧾 Останні',
@@ -226,13 +228,13 @@ const uk = {
   menuSettings: '⚙️ Налаштування',
   menuHelp: '❓ Допомога',
   welcome:
-    '👋 Вітаємо! Я Джаврис, ваш асистент у Finance.\n\nНадішліть звичайне повідомлення, голосове або чек. Я відповідаю на фінансові запитання й готую операції, але не зберігаю зміни без вашого підтвердження.',
+    '👋 Вітаємо! Я Groshly AI, ваш асистент у Finance.\n\nНадішліть звичайне повідомлення, голосове або чек. Я відповідаю на фінансові запитання й готую операції, але не зберігаю зміни без вашого підтвердження.',
   assistantIntro:
-    '🤖 Я Джаврис. Запитайте мене про свої фінанси, опишіть платіж звичайними словами, надішліть голосове чи чек або запитайте, де знайти потрібну функцію. Кожна фінансова зміна лишається пропозицією, доки ви її не підтвердите.',
+    '🤖 Я Groshly AI. Запитайте мене про свої фінанси, опишіть платіж звичайними словами, надішліть голосове чи чек або запитайте, де знайти потрібну функцію. Кожна фінансова зміна лишається пропозицією, доки ви її не підтвердите.',
   assistantError:
-    'Джаврис не зміг обробити повідомлення. Спробуйте ще раз або скористайтеся швидким записом, наприклад «250 кава».',
+    'Groshly AI не зміг обробити повідомлення. Спробуйте ще раз або скористайтеся швидким записом, наприклад «250 кава».',
   assistantLimit:
-    'Ліміт повідомлень Джаврису у вашому тарифі вичерпано. Швидкий запис суми працює й далі, або можна обрати тариф із більшим доступом.',
+    'Ліміт повідомлень Groshly AI у вашому тарифі вичерпано. Швидкий запис суми працює й далі, або можна обрати тариф із більшим доступом.',
   assistantSpendLimit:
     'Досягнуто тимчасового захисного ліміту AI. Спробуйте пізніше; швидкий запис суми працює.',
   openRecommended: 'Відкрити рекомендований розділ',
@@ -275,13 +277,15 @@ const uk = {
   startTransfer: '↔️ Почати переказ',
   manageAccounts: 'Керувати рахунками',
   aiGate:
-    'AI-ввід потребує платного доступу. Безкоштовний швидкий ввід: «250 кава» або «+3000 зарплата».',
-  receiptGate: 'Розпізнавання чеків потребує платного доступу.',
-  unlockPro: '✨ Переглянути доступ',
+    'AI-ввід доступний із Plus. Безкоштовний швидкий ввід: «250 кава» або «+3000 зарплата».',
+  receiptGate: 'Розпізнавання чеків доступне з Plus.',
+  unlockPro: '✨ Переглянути Plus',
   proActive: 'Платний доступ Finance активний. Дякуємо!',
   paymentInvalid: 'Ця пропозиція підписки Finance більше не дійсна.',
   proposalExpired:
     'Ця пропозиція більше недоступна. Створіть нову й спробуйте ще раз.',
+  importInProgress:
+    'Триває імпорт даних. Натисніть «Зберегти» ще раз за хвилину.',
   flowFailed:
     'Не вдалося завершити цей крок. Чернетка збережена — перевірте доступні варіанти й спробуйте ще раз.',
   flowIconInvalid:
@@ -423,8 +427,8 @@ const uk = {
 } satisfies typeof en;
 
 const ru = {
-  menuOpen: '📱 Открыть Finance',
-  menuAssistant: '🤖 Джаврис',
+  menuOpen: '📱 Открыть Groshly',
+  menuAssistant: '🤖 Groshly AI',
   menuExpense: '💸 Добавить расход',
   menuIncome: '💰 Добавить доход',
   menuRecent: '🧾 Последние',
@@ -434,13 +438,13 @@ const ru = {
   menuSettings: '⚙️ Настройки',
   menuHelp: '❓ Помощь',
   welcome:
-    '👋 Добро пожаловать! Я Джаврис, ваш ассистент в Finance.\n\nПришлите обычное сообщение, голосовое или чек. Я отвечаю на финансовые вопросы и готовлю операции, но не сохраняю изменения без вашего подтверждения.',
+    '👋 Добро пожаловать! Я Groshly AI, ваш ассистент в Finance.\n\nПришлите обычное сообщение, голосовое или чек. Я отвечаю на финансовые вопросы и готовлю операции, но не сохраняю изменения без вашего подтверждения.',
   assistantIntro:
-    '🤖 Я Джаврис. Спросите меня о своих финансах, опишите платёж обычными словами, пришлите голосовое или чек либо спросите, где найти нужную функцию. Каждое финансовое изменение остаётся предложением, пока вы его не подтвердите.',
+    '🤖 Я Groshly AI. Спросите меня о своих финансах, опишите платёж обычными словами, пришлите голосовое или чек либо спросите, где найти нужную функцию. Каждое финансовое изменение остаётся предложением, пока вы его не подтвердите.',
   assistantError:
-    'Джаврис не смог обработать сообщение. Попробуйте снова или используйте быстрый ввод, например «250 кофе».',
+    'Groshly AI не смог обработать сообщение. Попробуйте снова или используйте быстрый ввод, например «250 кофе».',
   assistantLimit:
-    'Лимит сообщений Джаврису на вашем тарифе исчерпан. Быстрый ввод суммы продолжает работать, либо можно выбрать тариф с большим доступом.',
+    'Лимит сообщений Groshly AI на вашем тарифе исчерпан. Быстрый ввод суммы продолжает работать, либо можно выбрать тариф с большим доступом.',
   assistantSpendLimit:
     'Достигнут временный защитный лимит AI. Попробуйте позже; быстрый ввод суммы работает.',
   openRecommended: 'Открыть рекомендованный раздел',
@@ -482,13 +486,15 @@ const ru = {
   startTransfer: '↔️ Начать перевод',
   manageAccounts: 'Управлять счетами',
   aiGate:
-    'AI-ввод требует платного доступа. Бесплатный быстрый ввод: «250 кофе» или «+3000 зарплата».',
-  receiptGate: 'Распознавание чеков требует платного доступа.',
-  unlockPro: '✨ Посмотреть доступ',
+    'AI-ввод доступен с Plus. Бесплатный быстрый ввод: «250 кофе» или «+3000 зарплата».',
+  receiptGate: 'Распознавание чеков доступно с Plus.',
+  unlockPro: '✨ Посмотреть Plus',
   proActive: 'Платный доступ Finance активен. Спасибо!',
   paymentInvalid: 'Это предложение подписки Finance больше недействительно.',
   proposalExpired:
     'Это предложение больше недоступно. Создайте новое и попробуйте ещё раз.',
+  importInProgress:
+    'Идёт импорт данных. Нажмите «Сохранить» ещё раз через минуту.',
   flowFailed:
     'Не удалось завершить этот шаг. Черновик сохранён — проверьте доступные варианты и попробуйте ещё раз.',
   flowIconInvalid:

@@ -143,7 +143,7 @@ beforeEach(() => {
     comparison.postcardTheory.selected,
   );
   vi.mocked(getDashboardIntakeTest).mockResolvedValue({
-    sample: 100,
+    sample: 100, since: "2026-12-27T10:00:00.000Z",
     startedAt: null,
     channels: [],
     missing: [],
@@ -191,7 +191,7 @@ describe("dashboard", () => {
     expect(sales.parentElement).toHaveTextContent("51.50 $");
     expect(screen.queryByText(/Revenue per active subscriber/)).toBeNull();
     expect(screen.getByRole("heading", { name: "Balance across all accounts" }).parentElement)
-      .toHaveTextContent(/14\.00\s+€.*Exchange rate unavailable/);
+      .toHaveTextContent(/14\s+€.*Exchange rate unavailable/);
     expect(screen.queryByText("Cash flow")).not.toBeInTheDocument();
     expect(
       screen.queryByText("Investment and spending"),
@@ -209,7 +209,7 @@ describe("dashboard", () => {
       },
     }));
     const result = page();
-    await screen.findByText("2,060.00 ₴");
+    await screen.findByText("2,060 ₴");
     display.currency = "USD";
     result.rerenderPage();
     expect(await screen.findByText("51.50 $")).toBeVisible();
@@ -235,7 +235,7 @@ describe("dashboard", () => {
   it("shows earned minus spent as one big result with the formula in a modal", () => {
     render(<DashboardOverview data={cashData(7500, 13000)} />);
     const big = screen.getByTestId("cash-difference");
-    expect(big).toHaveTextContent("-5,500.00");
+    expect(big).toHaveTextContent("-5,500 ₴");
     expect(big.className).toContain("text-rose-300");
     const card = screen.getByTestId("operating-cash-flow");
     expect(within(card).getByText("Money spent")).toBeVisible();
@@ -248,7 +248,7 @@ describe("dashboard", () => {
 
   it("shows a positive result in green", () => {
     render(<DashboardOverview data={cashData(9000, 4000)} />);
-    expect(screen.getByTestId("cash-difference")).toHaveTextContent("+5,000.00");
+    expect(screen.getByTestId("cash-difference")).toHaveTextContent("+5,000 ₴");
     expect(screen.getByTestId("cash-difference").className).toContain("text-emerald-300");
   });
 
@@ -287,15 +287,15 @@ describe("dashboard", () => {
       },
     } as unknown as DashboardSummary} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} comparisonCurrency="USD" />);
     const card = screen.getByTestId("operating-cash-flow");
-    expect(card).toHaveTextContent("312.00 $");
-    expect(card).toHaveTextContent("180.00 $");
+    expect(card).toHaveTextContent("312 $");
+    expect(card).toHaveTextContent("180 $");
     expect(card).not.toHaveTextContent("13,000");
-    expect(screen.getByTestId("cash-difference")).toHaveTextContent("-132.00 $");
+    expect(screen.getByTestId("cash-difference")).toHaveTextContent("-132 $");
   });
 
   it("labels the refill estimate with the comparison currency, not the primary one", () => {
     render(<DashboardOverview data={{ ...cashData(7500, 13000), primaryCurrency: "UAH" }} comparison={comparisonPeriod({ unsubscribed: -40, requestPrice: 10, breakEvenInvestment: 300 })} comparisonCurrency="USD" />);
-    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("300.00 $");
+    expect(screen.getByTestId("recovery-requests")).toHaveTextContent("300 $");
     expect(screen.getByTestId("recovery-requests")).not.toHaveTextContent("₴");
   });
 
@@ -410,7 +410,7 @@ describe("dashboard", () => {
     const earned = within(section as HTMLElement).getAllByRole("row", {
       name: /Earned/,
     })[0];
-    expect(earned).toHaveTextContent("+25.00");
+    expect(earned).toHaveTextContent("+25 ₴");
     expect(
       screen.getAllByRole("row", { name: /Average reach · 48h/ })[0],
     ).toHaveTextContent("—");
@@ -469,6 +469,15 @@ describe("dashboard", () => {
       expect(screen.queryByText(gone)).toBeNull();
     expect(screen.queryByRole("row", { name: /Postcard news Postcards/ })).toBeNull();
   });
+  it("opens the channels, dates and result of an experiment on click", async () => {
+    page();
+    const grid = await screen.findByRole("button", { name: /Postcard grid/ });
+    expect(grid).not.toBeVisible();
+    expect(screen.getByText("Save start")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Dates, result and channels"));
+    expect(grid).toBeVisible();
+    expect(screen.getByText("Save start")).toBeVisible();
+  });
   it("completes the selected experiment", async () => {
     vi.mocked(getDashboardTheories).mockResolvedValue({
       canManage: true,
@@ -524,6 +533,17 @@ describe("dashboard", () => {
     fireEvent.click(screen.getByRole("button", { name: /Other experiment ·/ }));
     fireEvent.click(screen.getByRole("option", { name: /ВП только в Листівках/ }));
     expect(await screen.findByRole("region", { name: "Cross-promotion results" })).toBeInTheDocument();
+  });
+  it("offers every running theory under its own name, the VP one first", async () => {
+    vi.mocked(getDashboardTheories).mockResolvedValue({ canManage: true, vpTestId: "v", tests: [
+      { ...vp, id: "other", title: "Reopened experiment", startedOn: "2026-11-20" }, vp,
+    ] });
+    page();
+    expect(await screen.findByRole("heading", { name: "Cross-promotion only in Listivky" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /ВП только в Листівках ·/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Reopened experiment/ }));
+    expect(await screen.findByRole("heading", { name: "Reopened experiment" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Cross-promotion only in Listivky" })).toBeNull();
   });
   it("loads VP totals for the experiment period independently of the dashboard range", async () => {
     vi.mocked(getDashboardTheoryEvidence).mockResolvedValue({

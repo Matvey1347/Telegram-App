@@ -25,10 +25,18 @@ import {
 import { WORKSPACE_JOB_RETENTION_MS } from './workspace-job.mapper';
 
 const MAX_RUNNING = 3;
+/**
+ * One place above the limit, only for a job whose post is due within the
+ * window: long jobs must not make it miss its time.
+ */
+const URGENT_PLACES = 1;
+const URGENT_WINDOW_MS = 30 * 60_000;
 const MAX_FAILURES = 50;
 const SHUTDOWN_WAIT_MS = 20_000;
 const DRAIN_RETRY_MS = [15_000, 60_000, 300_000, 900_000];
 const MAX_TIMER_MS = 3_600_000;
+const STARTUP_RECHECK_MS = 60_000;
+const STARTUP_RECHECKS = 10;
 
 /** A code for the log; never the message, which may carry data. */
 function errorCode(error: unknown) {
@@ -39,9 +47,9 @@ function errorCode(error: unknown) {
 
 /**
  * In-process executor of workspace jobs. It is woken only by an event: an
- * admitted job, a finished job, startup, or the single timer armed to the
- * nearest retry or foreign lease expiry. With no unfinished job it holds no
- * timer and makes no query.
+ * admitted job, a finished job, startup, the nearest retry or lease expiry,
+ * and a bounded series of startup checks covering a rolling deployment.
+ * After those checks an idle runner holds no timer and makes no query.
  */
 @Injectable()
 export class WorkspaceJobRunner implements OnApplicationBootstrap {
@@ -53,6 +61,7 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   /** Cancels that arrived while the claim of their job was in flight. */
   private readonly cancelled = new Set<string>();
   private timer?: NodeJS.Timeout;
+  private startupTimer?: NodeJS.Timeout;
   private draining?: Promise<void>;
   private again = false;
   private stopped = false;
@@ -67,6 +76,17 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   /** Picks up jobs a previous process left unfinished. */
   onApplicationBootstrap() {
     this.wake();
+    if (this.registry.kinds().length) this.recheckStartup(STARTUP_RECHECKS);
+  }
+
+  private recheckStartup(remaining: number) {
+    if (this.stopped || remaining === 0) return;
+    this.startupTimer = setTimeout(() => {
+      this.startupTimer = undefined;
+      this.wake();
+      this.recheckStartup(remaining - 1);
+    }, STARTUP_RECHECK_MS);
+    this.startupTimer.unref?.();
   }
 
   /**
@@ -76,6 +96,7 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   async drainForShutdown() {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearTimeout(this.startupTimer);
     let giveUp: NodeJS.Timeout | undefined;
     const handedBack = async () => {
       // A claim in flight still starts its job, which stops at once.
@@ -138,8 +159,8 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   }
 
   private async drain() {
-    while (!this.stopped && this.running.size < MAX_RUNNING) {
-      const row = await this.claim();
+    while (!this.stopped && this.running.size < MAX_RUNNING + URGENT_PLACES) {
+      const row = await this.claim(this.running.size >= MAX_RUNNING);
       if (!row) return this.armNextDue();
       this.start(row);
     }
@@ -155,11 +176,14 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
   }
 
   /** Nearest deadline first, then oldest. */
-  private async claim() {
+  private async claim(urgentOnly: boolean) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const now = new Date();
       const due: Prisma.WorkspaceJobWhereInput = {
         ...this.scope(),
+        ...(urgentOnly && {
+          deadlineAt: { lte: new Date(now.getTime() + URGENT_WINDOW_MS) },
+        }),
         OR: [
           {
             status: 'QUEUED',
@@ -209,10 +233,32 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
       },
       _min: { nextAttemptAt: true, leaseUntil: true },
     });
-    const instants = [next._min.nextAttemptAt, next._min.leaseUntil]
+    const instants = [
+      next._min.nextAttemptAt,
+      next._min.leaseUntil,
+      await this.nextUrgent(now),
+    ]
       .filter((value): value is Date => value instanceof Date)
       .map((value) => value.getTime());
     this.arm(instants.length ? Math.min(...instants) : null);
+  }
+
+  /**
+   * With the usual places taken, nothing else wakes the runner when the post
+   * time of a waiting job comes into the window of the extra place.
+   */
+  private async nextUrgent(now: Date) {
+    if (this.running.size < MAX_RUNNING) return null;
+    const next = await this.prisma.workspaceJob.aggregate({
+      where: {
+        // Queued, or left by a process whose lease has run out.
+        ...this.scope(),
+        deadlineAt: { gt: new Date(now.getTime() + URGENT_WINDOW_MS) },
+      },
+      _min: { deadlineAt: true },
+    });
+    const deadline = next._min.deadlineAt;
+    return deadline && new Date(deadline.getTime() - URGENT_WINDOW_MS);
   }
 
   private arm(at: number | null) {

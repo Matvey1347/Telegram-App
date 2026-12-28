@@ -1,3 +1,5 @@
+import { zonedDateTimeToUtc } from '../telegram-ad-sales/domain/timezone';
+import { organicManagedPostWhere } from './telegram-managed-draft-editorial';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 export type EligiblePlannerPost = {
@@ -65,4 +67,59 @@ export async function loadEligibleTelegramPlannerPosts(
     orderBy: [{ groupPosition: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     take: limit,
   });
+}
+
+/** A manual move can leave planner metadata on the post. Never withdraw that booking. */
+export async function loadUnmovedPlannerPosts(
+  prisma: PrismaService,
+  scope: { workspaceId: string; telegramChannelId: string },
+  day: string,
+  start: Date,
+  end: Date,
+  timezone: string,
+  postId?: string,
+) {
+  const posts = await prisma.telegramManagedPost.findMany({
+    where: {
+      ...organicManagedPostWhere(scope),
+      ...(postId && { id: postId }),
+      status: 'SCHEDULED',
+      plannerRunId: { not: null },
+      plannerSlotId: { not: null },
+      scheduleTargetAt: null,
+      scheduledAt: { gte: start, lt: end },
+    },
+    orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'asc' }],
+    select: {
+      id: true,
+      scheduledAt: true,
+      plannerPlannedAt: true,
+      plannerSlot: {
+        select: {
+          id: true,
+          formatId: true,
+          postGroupIds: true,
+          time: true,
+          timezone: true,
+        },
+      },
+      revisions: {
+        where: { ...scope, status: 'SCHEDULED', reason: 'before_schedule' },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: { createdAt: true },
+      },
+    },
+  });
+  return posts.filter(
+    ({ scheduledAt, plannerSlot: slot, plannerPlannedAt, revisions }) =>
+      slot &&
+      scheduledAt &&
+      !(
+        revisions[0] &&
+        (!plannerPlannedAt || revisions[0].createdAt > plannerPlannedAt)
+      ) &&
+      +scheduledAt ===
+        +zonedDateTimeToUtc(day, slot.time, slot.timezone || timezone),
+  );
 }

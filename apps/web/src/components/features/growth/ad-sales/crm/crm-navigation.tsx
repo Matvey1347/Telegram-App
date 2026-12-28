@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { CrmSaleReturnLink } from "./crm-sale-return-link";
 import { crmText } from "./crm-copy";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useQuery } from "@tanstack/react-query";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
@@ -30,6 +31,7 @@ import {
 } from "@/lib/features/growth/crm-remembered-tab";
 
 import styles from "./crm-navigation.module.css";
+import { useUiText } from "@/i18n/ui-text";
 
 const primary = [
   ["nav.contacts", "/ad-sales", Users],
@@ -49,11 +51,13 @@ export function CrmNavigation({
   inboxLayout?: boolean;
   threadOpen?: boolean;
 }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
+  const t = useCrmSalesCopy();
   const ru = i18n?.locale === "ru";
   const navRu = {
-    "nav.contacts": "Клиенты",
-    "nav.deals": "Сделки",
+    "nav.contacts": tx("Clients"),
+    "nav.deals": tx("Deals"),
   } as const;
   const pathname = useAppPathname();
   const { workspace: authWorkspace } = useAuth();
@@ -100,19 +104,19 @@ export function CrmNavigation({
     const inboxActive = pathname.startsWith("/ad-sales/inbox");
     const settings = i18n?.t("crm.settings.nav") ?? "Settings";
     const tabs: SectionTab[] = [
-      ...(showInbox ? [{ id: "inbox", label: ru ? "Входящие" : "Inbox", href: "/ad-sales/inbox", active: inboxActive, badge: facets.data?.unread, badgeTitle: ru ? "Непрочитанные диалоги" : "Unread conversations" }] : []),
+      ...(showInbox ? [{ id: "inbox", label: ru ? "Входящие" : "Inbox", href: "/ad-sales/inbox", active: inboxActive, badge: facets.data?.unread, badgeTitle: ru ? "Непрочитанные диалоги" : tx("Unread conversations") }] : []),
       ...primary.filter(([key]) => key !== "nav.deals" || showSales).map(([key, href]) => ({
         id: key, label: ru ? navRu[key] : crmText(key), href,
         active: key === "nav.contacts" ? contactsActive : pathname === href || pathname.startsWith(`${href}/`),
       })),
       ...(canViewSettings ? [{ id: "settings", label: settings, href: "/ad-sales/settings", active: pathname === "/ad-sales/settings" }] : []),
     ];
-    if (!inboxLayout) return <><SectionTabs label="CRM navigation" tabs={tabs} /><div className={styles.extras}><CrmSaleReturnLink /><CrmAiUsage /></div></>;
-    return <>{!threadOpen && <div className={styles.inboxTabs}><SectionTabs label="CRM navigation" tabs={tabs} /></div>}<InboxBarSpace chatOpen={threadOpen} /></>;
+    if (!inboxLayout) return <><SectionTabs label={t("crmClients.navigation")} tabs={tabs} /><div className={styles.extras}><CrmSaleReturnLink /><CrmAiUsage /></div></>;
+    return <>{!threadOpen && <div className={styles.inboxTabs}><SectionTabs label={t("crmClients.navigation")} tabs={tabs} /></div>}<InboxBarSpace chatOpen={threadOpen} /></>;
   }
   return (
     <nav
-      aria-label="CRM navigation"
+      aria-label={t("crmClients.navigation")}
       data-crm-inbox-navigation={inboxLayout || undefined} className={inboxLayout ? styles.inboxNavigation : "mb-5 overflow-hidden rounded-[18px] border border-neutral-800 bg-[#111111]"}
       data-thread-open={threadOpen}
     >
@@ -126,9 +130,9 @@ export function CrmNavigation({
             className={linkClass(pathname.startsWith("/ad-sales/inbox"))}
           >
             <Inbox size={16} />
-            <span>{ru ? "Входящие" : "Inbox"}</span>
+            <span>{ru ? "Входящие" : tx("Inbox")}</span>
             {facets.data?.unread ? (
-              <span title={ru ? "Непрочитанные диалоги" : "Unread conversations"} className="rounded-full bg-blue-500/20 px-1.5 text-xs text-blue-200">
+              <span title={ru ? "Непрочитанные диалоги" : tx("Unread conversations")} className="rounded-full bg-blue-500/20 px-1.5 text-xs text-blue-200">
                 {facets.data.unread}
               </span>
             ) : null}
@@ -165,7 +169,7 @@ export function CrmNavigation({
             className={linkClass(pathname === "/ad-sales/settings")}
           >
             <Settings2 size={16} />
-            <span>{i18n?.t("crm.settings.nav") ?? "Settings"}</span>
+            <span>{i18n?.t("crm.settings.nav") ?? tx("Settings")}</span>
           </Link>
         ) : null}
       </div>

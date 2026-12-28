@@ -1,3 +1,4 @@
+import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
 import {
   admitNativeManagedPostSchedule,
   commitManualSchedule,
@@ -21,6 +22,7 @@ import {
   rescheduleContext,
 } from './telegram-managed-post-rescheduler.remote';
 import { managedPostPublisherInclude } from './managed-post-publisher-read-model';
+import { recountRemovalTime } from './managed-post-removal-time';
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
@@ -35,7 +37,6 @@ import {
   TelegramUserAccountStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
@@ -106,6 +107,7 @@ export class TelegramManagedPostPublisherService {
     ) => void,
     autopilotBotSchedule?: AutopilotBotSchedule,
     manualSchedule?: ManualScheduleCommit,
+    preserveLocalSchedule = false,
   ): Promise<
     Prisma.TelegramManagedPostGetPayload<{
       include: typeof managedPostPublisherInclude;
@@ -154,6 +156,17 @@ export class TelegramManagedPostPublisherService {
         'The post changed during scheduling. Refresh it before retrying.',
       );
     }
+    // Placed from a preview: only the very draft that was looked at may go. The
+    // admission then refuses if the post changes after this read.
+    if (
+      manualSchedule?.reviewedUpdatedAt &&
+      (foundPost.status !== TelegramManagedPostStatus.DRAFT ||
+        +foundPost.updatedAt !== +manualSchedule.reviewedUpdatedAt)
+    )
+      throw new ScheduleRefusedError({
+        code: 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
+        message: 'The draft changed after it was shown. Look at it again.',
+      });
     if (
       foundPost.deliveryClaimOwner?.startsWith('operator:') &&
       managedPostDeliveryContext.getStore()?.owner !==
@@ -255,6 +268,7 @@ export class TelegramManagedPostPublisherService {
     const delivery = managedPostDeliveryContext.getStore();
     const requiresScheduledBot =
       Boolean(autopilotBotSchedule) ||
+      preserveLocalSchedule ||
       (post.scheduleMode === 'LOCAL' && post.botOnlySchedule);
     const { source, sources } = await resolveManagedPostPublisherSource({
       refusedSenders:
@@ -596,11 +610,6 @@ export class TelegramManagedPostPublisherService {
             ids,
             mediaItems.length,
           );
-      const reportPublication =
-        !scheduleAt &&
-        channel.organicBotPublicationNotificationsEnabled &&
-        source.sourceType === TelegramSourceType.BOT &&
-        !(_count?.adSalePlacements ?? 0);
       const published = await this.prisma.$transaction(async (tx) => {
         const firstMessageId = scheduleAt ? null : ids[0];
         const linkedTelegramPost =
@@ -627,10 +636,6 @@ export class TelegramManagedPostPublisherService {
             scheduleMode: scheduleAt ? 'TELEGRAM_NATIVE' : null,
             ...(post.botOnlySchedule && { botOnlySchedule: false }),
             publishedAt: scheduleAt ? null : new Date(),
-            ...(reportPublication && {
-              organicBotPublicationReportDueAt: new Date(),
-              organicBotPublicationAcceptedSlot: post.scheduledAt,
-            }),
             deleteAt:
               scheduleAt || !post.deleteAfterHours
                 ? null
@@ -663,6 +668,7 @@ export class TelegramManagedPostPublisherService {
           },
           include: managedPostPublisherInclude,
         });
+        await recountRemovalTime(tx, post.deleteAfterHours, updated);
         if (admission.unreleased) await releaseManagedPostSchedule(tx, post.id);
         if (post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
@@ -681,10 +687,6 @@ export class TelegramManagedPostPublisherService {
           );
         return canonical;
       });
-      if (reportPublication)
-        notifyScheduledTaskDueWorkChanged(
-          'telegram.managed_posts.organic_bot_report',
-        );
       if (repairEmoji)
         void repairEmoji().catch(() =>
           Logger.warn(

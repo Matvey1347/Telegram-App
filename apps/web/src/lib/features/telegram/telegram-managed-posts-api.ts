@@ -17,6 +17,7 @@ import type {
   TelegramPublishingCapabilities,
   TelegramPostButtonRows,
   TelegramPostMediaItem,
+  TelegramSlotDraftsResult,
 } from "@telegram-system/shared";
 export type { TelegramManagedPostLookupItem } from "@telegram-system/shared";
 import type {
@@ -86,6 +87,14 @@ export function createTelegramManagedPostsApi({
           { data: TelegramManagedPostLookupResponse },
           TelegramManagedPostLookupRequest
         >(`/telegram-channels/${channelId}/managed-posts/lookup`, { ids })
+      ).data,
+    /** `replacing`: the scheduled post that gives this time away. */
+    slotDrafts: async (channelId: string, at: string, replacing?: string) =>
+      (
+        await api.get<TelegramSlotDraftsResult>(
+          `/telegram-channels/${channelId}/managed-posts/slot-drafts`,
+          { params: { at, replacing } },
+        )
       ).data,
     managedPost: async (channelId: string, postId: string) =>
       (

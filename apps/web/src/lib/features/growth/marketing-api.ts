@@ -26,7 +26,10 @@ import type {
   PaginationParams,
   Promo,
   UpdateAdHypothesisPayload,
+  ResolvedEmoji,
 } from "../../api-types";
+
+export type PromoLeadType = { name: string; iconId: string | null; iconPresentation: ResolvedEmoji | null };
 
 type PaginatedGetter = <T>(
   path: string,
@@ -60,6 +63,12 @@ export function createMarketingApi({
 }) {
   const promoCrud = quietCrud<Promo>("/promos");
   const promosApi = {
+    leadTypeCatalog: async () =>
+      (await api.get<PromoLeadType[]>("/promos/lead-type-catalog")).data,
+    createLeadType: async (payload: { name: string; iconId: string | null }) =>
+      (await api.post("/promos/lead-types", payload)).data,
+    leadTypes: async () =>
+      (await api.get<string[]>("/promos/lead-types")).data,
     get: promoCrud.get,
     create: promoCrud.create,
     update: promoCrud.update,
@@ -73,6 +82,10 @@ export function createMarketingApi({
         search?: string;
         archived?: boolean;
         isClient?: boolean;
+        isLeads?: boolean;
+        forAdvertiserId?: string;
+        advertiserId?: string;
+        leadType?: string;
       },
     ) => getPaginated<Promo>("/promos", params),
     uploadImage: async (file: File) => {
@@ -96,6 +109,10 @@ export function createMarketingApi({
       (await api.get<AdPlacementObservations>(`/ad-campaigns/${id}/placement-observations`, { params, headers: { "X-Bypass-Response-Cache": "true" } })).data,
     checkPlacements: async (id: string, payload: AdPlacementCheckPayload) =>
       (await api.post<AdPlacementCheckResult>(`/ad-campaigns/${id}/placement-observations/check`, payload, quietMutationConfig)).data,
+    planPlacements: async (id: string, params: PaginationParams) =>
+      (await api.get<AdPlacementObservations>(`/cross-promotion-plans/${id}/placement-observations`, { params, headers: { "X-Bypass-Response-Cache": "true" } })).data,
+    checkPlanPlacements: async (id: string, payload: AdPlacementCheckPayload) =>
+      (await api.post<AdPlacementCheckResult>(`/cross-promotion-plans/${id}/placement-observations/check`, payload, quietMutationConfig)).data,
     inviteLinkWindows: async (id: string) => (await api.get<CampaignInviteWindow[]>(`/ad-campaigns/${id}/invite-link-windows`, { headers: { "X-Bypass-Response-Cache": "true" } })).data,
     setInviteLinkWindows: async (id: string, windows: Array<CampaignInviteRule & { inviteLinkId: string }>) =>
       (await api.put<{ windows: CampaignInviteWindow[]; failed: string[] }>(`/ad-campaigns/${id}/invite-link-windows`, { windows }, quietMutationConfig)).data,

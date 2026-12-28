@@ -16,6 +16,7 @@ import { pipeline } from 'node:stream/promises';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { TelegramAdvertiserPhotoService } from './telegram-advertiser-photo.service';
 import { TelegramCrmContactCommandService } from './telegram-crm-contact-command.service';
 import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
 import { TelegramCrmContactReadService } from './telegram-crm-contact-read.service';
@@ -58,14 +59,17 @@ export class TelegramCrmController {
     private readonly conversationAttach: TelegramCrmConversationAttachService,
     private readonly contactExport: TelegramCrmContactExportService,
     private readonly workspaceExport: TelegramCrmWorkspaceExportService,
+    private readonly photos?: TelegramAdvertiserPhotoService,
   ) {}
 
   @Get('contacts')
-  listContacts(
+  async listContacts(
     @CurrentUser() user: JwtUser,
     @Query() query: CrmContactsQueryDto,
   ) {
-    return this.contactRead.list(user.sub, query);
+    const page = await this.contactRead.list(user.sub, query);
+    this.photos?.request(page.items[0]?.workspaceId, page.items);
+    return page;
   }
 
   @Get('tags')

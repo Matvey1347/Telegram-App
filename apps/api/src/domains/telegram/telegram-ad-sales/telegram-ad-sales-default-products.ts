@@ -1,34 +1,41 @@
 import { TelegramAdPricingMode } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  AD_SALES_TOP_DURATION_MINUTES,
+  NOT_SUPERSEDED_AD_SALES_PRODUCT,
+  currentAdSalesProduct,
+  currentAdSalesProductName,
+  PERMANENT_AD_SALES_FORMAT,
+} from './telegram-ad-sales-format-aliases';
 
 export const TELEGRAM_AD_SALES_DEFAULT_PRODUCTS = [
   {
     name: '1/24',
-    topDurationMinutes: 60,
+    topDurationMinutes: AD_SALES_TOP_DURATION_MINUTES,
     feedDurationHours: 24,
     deleteAfterHours: 24,
     isPermanent: false,
     position: 0,
   },
   {
-    name: '2/48',
-    topDurationMinutes: 120,
+    name: '1/48',
+    topDurationMinutes: AD_SALES_TOP_DURATION_MINUTES,
     feedDurationHours: 48,
     deleteAfterHours: 48,
     isPermanent: false,
     position: 1,
   },
   {
-    name: '3/72',
-    topDurationMinutes: 180,
+    name: '1/72',
+    topDurationMinutes: AD_SALES_TOP_DURATION_MINUTES,
     feedDurationHours: 72,
     deleteAfterHours: 72,
     isPermanent: false,
     position: 2,
   },
   {
-    name: 'No auto-delete',
-    topDurationMinutes: 60,
+    name: PERMANENT_AD_SALES_FORMAT,
+    topDurationMinutes: AD_SALES_TOP_DURATION_MINUTES,
     feedDurationHours: null,
     deleteAfterHours: null,
     isPermanent: true,
@@ -37,7 +44,7 @@ export const TELEGRAM_AD_SALES_DEFAULT_PRODUCTS = [
 ] as const;
 
 export function normalizeDefaultAdSalesProductName(name: string) {
-  const normalized = name.trim().toLowerCase();
+  const normalized = currentAdSalesProductName(name).trim().toLowerCase();
   return normalized === '1/permanent' || normalized === 'no auto-delete'
     ? 'no auto-delete'
     : normalized;
@@ -125,6 +132,7 @@ export async function loadAdSalesProductsForChannelsWithDefaults(
     where: {
       workspaceId: params.workspaceId,
       telegramChannelId: { in: channelIds },
+      ...NOT_SUPERSEDED_AD_SALES_PRODUCT,
     },
     orderBy: [
       { telegramChannelId: 'asc' as const },
@@ -142,7 +150,7 @@ export async function loadAdSalesProductsForChannelsWithDefaults(
   ) {
     products = await prisma.telegramAdProduct.findMany(query);
   }
-  return products;
+  return products.map(currentAdSalesProduct);
 }
 
 export async function materializeDefaultAdSalesProducts(

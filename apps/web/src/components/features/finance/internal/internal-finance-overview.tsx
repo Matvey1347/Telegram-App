@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { Money } from "./v2/money";
+import { categoryName } from "./v2/names";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useCreateRequest } from "@/hooks/use-create-request";
 import { useAuth } from "@/hooks/use-auth";
-import { refreshLinkedAdSaleTransaction } from "./linked-ad-sale-transaction";
 import {
   useMutation,
   useQuery,
@@ -16,9 +17,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import {
   accountKeys,
   currencyKeys,
-  telegramChannelKeys,
 } from "@/lib/query-keys";
-import { invalidateTelegramChannelCardSummaries } from "@/lib/features/telegram/telegram-query-invalidation";
 import { financeOverviewQuery, useFinanceTransactionPage } from "@/lib/features/finance/finance-overview-query";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import {
@@ -27,8 +26,6 @@ import {
   transactionCategoriesApi,
   transactionsApi,
   transfersApi,
-  workspaceMembersApi,
-  type Account,
   type TransactionCategory,
   type TransactionType,
 } from "@/lib/api";
@@ -42,19 +39,12 @@ import {
   PageHeader,
 } from "@/components/ui/primitives";
 import { clientPage, FinancePagination } from "./finance-pagination";
-import { useFinanceEditorSubmit } from "./use-finance-editor-submit";
-import { patchFinanceAccountCache } from "@/lib/features/finance/account-cache";
+import { useFinanceEditors } from "./use-finance-editors";
 import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/finance-dashboard-cache";
 import { FinanceActionMenu } from "./finance-action-menu";
 import { FinanceAccountTotal } from "./finance-account-total";
 import { AccountPreview } from "./finance-format";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
-import type {
-  AccountFormValues,
-  CategoryFormValues,
-  TransferFormValues,
-} from "./finance-overview-modals";
-import type { InternalTransactionValues } from "./transaction-modal";
 import {
   AccountCardsSkeleton,
   CategoryCardsSkeleton,
@@ -82,10 +72,12 @@ import {
   useFinanceTransactionFilters,
   useResponsiveFinanceListPages,
 } from "./use-finance-transaction-filters";
+import { useUiText } from "@/i18n/ui-text";
 
 type PageState = FinancePageState;
 
 function useFinanceOverview(v2: boolean) {
+  const tx = useUiText();
   const qc = useQueryClient();
   const { workspace } = useAuth();
   const displayCurrency = useFinanceDisplay().currency ?? workspace?.primaryCurrency;
@@ -93,9 +85,10 @@ function useFinanceOverview(v2: boolean) {
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [categoryType, setCategoryType] = useState<TransactionType>("expense");
   const [editor, setEditor] = useState<FinanceEditor>(null);
-  useCreateRequest(["expense", "income", "transfer"], (kind) =>
-    setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind === "income" ? "income" : "expense" }),
-  );
+  useCreateRequest(["finance", "expense", "income", "transfer"], (kind) => {
+    if (kind === "finance" && v2) setEditor({ kind: "money" });
+    else setEditor(kind === "transfer" ? { kind } : { kind: "transaction", type: kind === "income" ? "income" : "expense" });
+  });
   const [deleting, setDeleting] = useState<Exclude<FinanceEditor, null> | null>(null);
   const [accountScope, setAccountScope] = useState<AccountScope>(v2 ? "all" : "mine");
   const [accountPage, setAccountPage] = useState<PageState>({
@@ -126,8 +119,8 @@ function useFinanceOverview(v2: boolean) {
     [period, transferPage],
   );
   const accountQuery = useMemo(
-    () => ({ ...accountPage, scope: accountScope }),
-    [accountPage, accountScope],
+    () => ({ ...accountPage, scope: accountScope, ratePolicy: v2 ? "refresh" as const : undefined }),
+    [accountPage, accountScope, v2],
   );
   const accounts = useQuery({
     queryKey: accountKeys.accountPage(accountQuery, displayCurrency),
@@ -149,9 +142,19 @@ function useFinanceOverview(v2: boolean) {
     placeholderData: (previous, query) =>
       query?.queryKey.at(-1) === displayCurrency ? previous : undefined,
   });
-  const categoryList = useQuery({
-    queryKey: ["transaction-categories-admin", "overview"],
-    queryFn: transactionCategoriesApi.listAll,
+  const { categoryList, allAccounts, transactionMembers, submit, saving } = useFinanceEditors(editor, setEditor, {
+    accountFilterFocused,
+    onSaved: (saved) => {
+      if (saved.kind === "transaction") setTransactionPage((value) => ({ ...value, page: 1 }));
+      else if (saved.kind === "transfer") setTransferPage((value) => ({ ...value, page: 1 }));
+      else {
+        setCategoryType(saved.category.type);
+        setCategoryPage((current) => ({
+          ...current,
+          page: financePageForItem(saved.refreshed.map((item) => item.id), saved.category.id, current.pageSize),
+        }));
+      }
+    },
   });
   const categories = categoryList.data;
   const currentCategories = {
@@ -166,164 +169,6 @@ function useFinanceOverview(v2: boolean) {
       (categoryPage.page - 1) * categoryPage.pageSize,
       categoryPage.page * categoryPage.pageSize,
     ) ?? [];
-  const allAccounts = useQuery({
-    queryKey: [...accountKeys.accounts(), "select"],
-    queryFn: accountsApi.list,
-    // The full catalog is only needed for filters and account-bearing editors.
-    // Avoid loading it as part of the initial Overview screen.
-    enabled:
-      accountFilterFocused ||
-      (editor?.kind === "transaction" && !editor.item?.adSalePayment) ||
-      editor?.kind === "transfer",
-  });
-  const transactionMembers = useQuery({
-    queryKey: ["workspace-members", "select"],
-    queryFn: () => workspaceMembersApi.select(),
-    enabled: editor?.kind === "transaction" && !editor.item?.adSalePayment,
-  });
-
-  const save = useMutation<unknown, Error, { target: Exclude<FinanceEditor, null>; value: unknown }>({
-    mutationFn: ({ target, value }: { target: Exclude<FinanceEditor, null>; value: unknown }) => {
-      if (target.kind === "account")
-        return target.item
-          ? accountsApi.update(target.item.id, value as Record<string, unknown>)
-          : accountsApi.create({
-              ...(value as AccountFormValues),
-              isActive: true,
-            });
-      if (target.kind === "transaction")
-        return target.item
-          ? transactionsApi.update(
-              target.item.id,
-              value as InternalTransactionValues,
-            )
-          : transactionsApi.create(value as InternalTransactionValues);
-      if (target.kind === "category")
-        return target.item
-          ? transactionCategoriesApi.update(
-              target.item.id,
-              value as CategoryFormValues,
-            )
-          : transactionCategoriesApi.create(value as CategoryFormValues);
-      return target.item
-        ? transfersApi.update(target.item.id, value as TransferFormValues)
-        : transfersApi.create(value as TransferFormValues);
-    },
-    onSuccess: async (saved, variables) => {
-      if (variables.target.kind === "account") {
-        const updated = saved as Account;
-        const previous = variables.target.item;
-        const ownershipChanged =
-          previous && previous.assignedMemberId !== updated.assignedMemberId;
-        const currencyChanged = previous && previous.currency !== updated.currency;
-        const openingInvestmentAdded =
-          Number((variables.value as AccountFormValues).initialBalance) > 0;
-        if (
-          previous &&
-          !ownershipChanged &&
-          !currencyChanged &&
-          !openingInvestmentAdded
-        ) {
-          patchFinanceAccountCache(qc, updated);
-          await invalidateFinanceDashboardSummary(qc);
-          return;
-        }
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          invalidateFinanceDashboardSummary(qc),
-          ...(openingInvestmentAdded
-            ? [qc.invalidateQueries({ queryKey: accountKeys.transactions() }), qc.invalidateQueries({ queryKey: accountKeys.investments() })]
-            : []),
-        ]);
-        return;
-      }
-      if (variables.target.kind === "transaction" && variables.target.item?.adSalePayment) {
-        await refreshLinkedAdSaleTransaction(qc, variables.target.item.adSalePayment.saleId);
-        return;
-      }
-      if (variables.target.kind === "transaction") {
-        setTransactionPage((value) => ({ ...value, page: 1 }));
-        const nextChannelId = (variables.value as InternalTransactionValues)
-          .telegramChannelId;
-        const previousChannelIds = [
-          variables.target.item?.telegramChannel?.id,
-          variables.target.item?.purchasedTelegramChannel?.id,
-        ];
-        const affectedChannelIds = [
-          ...new Set([...previousChannelIds, nextChannelId].filter(Boolean)),
-        ] as string[];
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-          invalidateTelegramChannelCardSummaries(qc, affectedChannelIds),
-        ]);
-      }
-      if (variables.target.kind === "transfer")
-        setTransferPage((value) => ({ ...value, page: 1 }));
-      if (variables.target.kind === "transaction") {
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          qc.invalidateQueries({ queryKey: accountKeys.transactions() }),
-          qc.invalidateQueries({ queryKey: accountKeys.investments() }),
-          invalidateFinanceDashboardSummary(qc),
-        ]);
-      } else if (variables.target.kind === "transfer") {
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          qc.invalidateQueries({ queryKey: accountKeys.transfers() }),
-          invalidateFinanceDashboardSummary(qc),
-        ]);
-      } else {
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: ["transaction-categories-admin"] }),
-          qc.invalidateQueries({ queryKey: accountKeys.transactions() }),
-          invalidateFinanceDashboardSummary(qc),
-        ]);
-        const category = saved as TransactionCategory;
-        const categoryKey = ["transaction-categories-admin", category.type];
-        const refreshed = qc.getQueryData<TransactionCategory[]>(categoryKey);
-        if (refreshed) {
-          setCategoryType(category.type);
-          setCategoryPage((current) => ({
-            ...current,
-            page: financePageForItem(
-              refreshed.map((item) => item.id),
-              category.id,
-              current.pageSize,
-            ),
-          }));
-        }
-      }
-    },
-  });
-  const transferKey = useRef<string | null>(null);
-  // A different editor session is a different operation: never reuse the key.
-  useEffect(() => {
-    transferKey.current = null;
-  }, [editor]);
-  const { submit, pending: saving } = useFinanceEditorSubmit({
-    client: qc,
-    save: async (target, value) => {
-      // One key per new transfer: a resubmit after a lost response reuses it,
-      // so the server returns the first result instead of moving money twice.
-      if (target.kind !== "transfer" || target.item)
-        return save.mutateAsync({ target, value });
-      transferKey.current ??= crypto.randomUUID();
-      try {
-        const saved = await save.mutateAsync({
-          target,
-          value: { ...(value as object), idempotencyKey: transferKey.current },
-        });
-        transferKey.current = null;
-        return saved;
-      } catch (error) {
-        // A rejected request created nothing; the next attempt may differ.
-        const status = (error as { response?: { status?: number } }).response?.status;
-        if (status && status < 500) transferKey.current = null;
-        throw error;
-      }
-    },
-    setEditor,
-  });
   const remove = useMutation({
     mutationFn: (target: Exclude<FinanceEditor, null>) => {
       if (!target.item) return Promise.resolve();
@@ -381,8 +226,8 @@ function useFinanceOverview(v2: boolean) {
     },
   });
   const accountGroups = useMemo(
-    () => groupAccountsByOwner(accounts.data?.items ?? []),
-    [accounts.data?.items],
+    () => groupAccountsByOwner(accounts.data?.items ?? [], tx("Unassigned")),
+    [accounts.data?.items, tx],
   );
 
   return {
@@ -390,20 +235,25 @@ function useFinanceOverview(v2: boolean) {
     transactions, transactionPage, setTransactionPage, transactionFilters, setAccountFilterFocused, allAccounts,
     transfers, transferPage, setTransferPage, categories, currentCategories, pagedCategories, categoryPage,
     setCategoryPage, categoryType, setCategoryType, period, setPeriod, setEditor, setDeleting, timezone,
-    settings, editor, deleting, remove, transactionMembers, saving, submit,
+    settings, editor, deleting, remove, transactionMembers, saving, submit, displayCurrency,
   };
 }
 
 export type FinanceOverview = ReturnType<typeof useFinanceOverview>;
 
-export function InternalFinanceOverview() {
+export type SaleWindowProps = { saleId: string; onClose: () => void; fallback: ReactNode };
+/** `saleWindow` comes from the host page, so Finance does not depend on Sales; it shows `fallback` for a deal that cannot be opened. */
+export type InternalFinanceOverviewProps = { saleWindow?: ComponentType<SaleWindowProps> };
+
+export function InternalFinanceOverview({ saleWindow }: InternalFinanceOverviewProps) {
+  const tx = useUiText();
   const v2 = useIsV2();
   const model = useFinanceOverview(v2);
   const { editor, timezone, saving, categoryType, settings, allAccounts, accounts, categories, transactionMembers,
     setEditor, submit, deleting, setDeleting, remove } = model;
   return (
     <>
-      {v2 ? <Money model={model} /> : <ClassicOverview model={model} />}
+      {v2 ? <Money model={model} saleWindow={saleWindow} /> : <ClassicOverview model={model} />}
       <FinanceOverviewEditors
         v2={v2}
         editor={editor}
@@ -411,18 +261,20 @@ export function InternalFinanceOverview() {
         saving={saving}
         categoryType={categoryType}
         currencies={settings.data?.supportedCurrencies ?? ["USD"]}
+        retryAccounts={allAccounts.isError && !allAccounts.isFetching ? () => void allAccounts.refetch() : undefined}
+        accountsReady={allAccounts.isSuccess && !allAccounts.isFetching}
         accounts={allAccounts.data ?? accounts.data?.items ?? []}
         categories={categories}
         members={transactionMembers.data ?? []}
         onClose={() => setEditor(null)}
-        onSubmit={(target, value) => void submit(target, value)}
+        onSubmit={submit}
       />
       <ConfirmDeleteModal
         open={!!deleting}
         entityName={
           deleting?.item && "name" in deleting.item
             ? String(deleting.item.name)
-            : deleting?.kind || ""
+            : tx(deleting?.kind ?? "")
         }
         onClose={() => setDeleting(null)}
         onConfirm={() => (deleting ? remove.mutateAsync(deleting) : undefined)}
@@ -432,6 +284,9 @@ export function InternalFinanceOverview() {
 }
 
 function ClassicOverview({ model }: { model: FinanceOverview }) {
+  const tx = useUiText();
+  const i18n = useOptionalI18n();
+  const categoryLabel = (category: TransactionCategory) => i18n ? categoryName(category, i18n.t) : category.name;
   const {
     accounts, accountScope, setAccountScope, accountPage, setAccountPage, accountGroups, archiveAccount, restoreAccount,
     transactions, transactionPage, setTransactionPage, transactionFilters, setAccountFilterFocused, allAccounts,
@@ -441,8 +296,8 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
   return (
     <>
       <PageHeader
-        title="Finance"
-        subtitle="Manage accounts, transactions, categories and transfers in one place"
+        title={tx("Finance")}
+        subtitle={tx("Manage accounts, transactions, categories and transfers in one place")}
       />
       <Card className="mb-5">
         <div className="max-w-md">
@@ -460,11 +315,11 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
       <div className="space-y-6">
         <Section
           id="accounts"
-          title="Accounts"
+          title={tx("Accounts")}
           hint={
             accountScope === "archived"
-              ? "Archived accounts keep their full financial history"
-              : "Account balances and their equivalents"
+              ? tx("Archived accounts keep their full financial history")
+              : tx("Account balances and their equivalents")
           }
           create={
             accountScope === "archived"
@@ -490,14 +345,14 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
             <div
               className="mb-3 flex w-full overflow-x-auto rounded-lg border border-neutral-800 bg-neutral-950 p-1 sm:w-fit"
               role="tablist"
-              aria-label="Account scope"
+              aria-label={tx("Account scope")}
             >
               {(
                 [
-                  ["mine", "My accounts"],
-                  ["system", "System"],
-                  ["all", "All accounts"],
-                  ["archived", "Archived"],
+                  ["mine", tx("My accounts")],
+                  ["system", tx("System")],
+                  ["all", tx("All accounts")],
+                  ["archived", tx("Archived")],
                 ] as Array<[AccountScope, string]>
               ).map(([scope, label]) => (
                 <button
@@ -550,7 +405,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                               else archiveAccount.mutate(account.id);
                             }}
                             destructiveActionLabel={
-                              archived ? "Restore" : "Archive"
+                              archived ? tx("Restore") : tx("Move to archive")
                             }
                             destructiveActionIcon={
                               archived ? ArchiveRestore : Archive
@@ -565,7 +420,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                           }} />
                         </div>
                         <div className="mt-1 text-xs text-neutral-500">
-                          {account.transactionStats?.count ?? 0} transactions
+                          {tx("{count} transactions", { count: account.transactionStats?.count ?? 0 })}
                         </div>
                       </Card>
                     );
@@ -575,13 +430,13 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
             ))}
           </div>
           {!accounts.data?.items.length && (
-            <EmptyState text="No accounts yet" />
+            <EmptyState text={tx("No accounts yet")} />
           )}
         </Section>
         <Section
           id="transactions"
-          title="Transactions"
-          hint="Filter and sort by cash movement date. Linked ad sales show advertising revenue dates separately."
+          title={tx("Transactions")}
+          hint={tx("Filter and sort by cash movement date. Linked ad sales show advertising revenue dates separately.")}
           create={() => setEditor({ kind: "transaction" })}
           query={transactions}
           skeleton={
@@ -615,13 +470,13 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
             ))}
           </div>
           {!transactions.data?.items.length && (
-            <EmptyState text="No transactions" />
+            <EmptyState text={tx("No transactions")} />
           )}
         </Section>
         <Section
           id="categories"
-          title="Categories"
-          hint="Create and edit here"
+          title={tx("Categories")}
+          hint={tx("Create and edit here")}
           create={() => setEditor({ kind: "category" })}
           query={currentCategories}
           skeleton={<CategoryCardsSkeleton count={categoryPage.pageSize} />}
@@ -637,7 +492,7 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                   }}
                   className={`rounded-full px-3 py-1.5 text-sm font-medium ${categoryType === type ? "bg-neutral-800 text-white" : "text-neutral-500"}`}
                 >
-                  {type === "expense" ? "Expenses" : "Income"}
+                  {type === "expense" ? tx("Expenses") : tx("Income")}
                 </button>
               ))}
             </div>
@@ -661,13 +516,13 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
                 className="flex items-center justify-between rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2.5"
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <IconAvatar icon={c.iconPresentation} label={c.name} />
+                  <IconAvatar icon={c.iconPresentation} label={categoryLabel(c)} />
                   <span className="truncate text-sm font-medium text-white">
-                    {c.name}
+                    {categoryLabel(c)}
                   </span>
                 </div>
                 <FinanceActionMenu
-                  label={c.name}
+                  label={categoryLabel(c)}
                   onEdit={() => setEditor({ kind: "category", item: c })}
                   onDelete={
                     c.isSystem
@@ -681,8 +536,8 @@ function ClassicOverview({ model }: { model: FinanceOverview }) {
         </Section>
         <Section
           id="transfers"
-          title="Transfers"
-          hint="Browse all transfers page by page"
+          title={tx("Transfers")}
+          hint={tx("Browse all transfers page by page")}
           create={() => setEditor({ kind: "transfer" })}
           query={transfers}
           skeleton={
@@ -740,6 +595,7 @@ function Section({
   footer?: ReactNode;
   children: ReactNode;
 }) {
+  const tx = useUiText();
   const loading = query.isLoading || query.isPlaceholderData;
   return (
     <section id={id} aria-busy={loading} className="scroll-mt-6">
@@ -756,14 +612,14 @@ function Section({
               onClick={create}
               className="shrink-0 px-3 sm:px-4"
             >
-              <Plus size={16} /> <span className="hidden sm:inline">Create</span>
+              <Plus size={16} /> <span className="hidden sm:inline">{tx("Create")}</span>
             </Button>
           ) : null}
         </div>
       </div>
       {toolbar}
       {query.error ? (
-        <ErrorState text={`Failed to load ${title.toLowerCase()}`} />
+        <ErrorState text={tx("Failed to load {value}", { value: title.toLowerCase() })} />
       ) : loading ? (
         skeleton
       ) : (

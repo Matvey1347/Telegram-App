@@ -17,6 +17,10 @@ type SelectOption = {
   label: string;
   labelContent?: React.ReactNode;
   meta?: string;
+  /** Other words the option is found by; not shown. */
+  keywords?: string;
+  disabled?: boolean;
+  disabledReason?: string;
   iconUrl?: string;
   iconEmoji?: string;
   iconPremium?: boolean;
@@ -32,7 +36,7 @@ export function CustomSelect({
   onChange,
   options,
   ariaLabel,
-  placeholder = "Select",
+  placeholder,
   disabled = false,
   dropdownDirection = "down",
   searchable = true,
@@ -40,9 +44,10 @@ export function CustomSelect({
   uiLocale,
   onSearchChange,
   searchPlaceholder,
+  emptyLabel,
   onOpen,
   loading = false,
-  loadingLabel = "Loading options…",
+  loadingLabel,
   canCreateOption,
   createOptionLabel,
   allowEmptyCreate = false,
@@ -64,6 +69,8 @@ export function CustomSelect({
   uiLocale?: UiLocale;
   onSearchChange?: (search: string) => void;
   searchPlaceholder?: string;
+  /** Text for an empty list. */
+  emptyLabel?: string;
   onOpen?: () => void;
   loading?: boolean;
   loadingLabel?: string;
@@ -95,7 +102,7 @@ export function CustomSelect({
       Boolean(onCreateOption));
   const filteredOptions = showSearch
     ? options.filter((option) =>
-        `${option.label} ${option.meta ?? ""} ${option.value}`
+        `${option.label} ${option.meta ?? ""} ${option.value} ${option.keywords ?? ""}`
           .toLocaleLowerCase()
           .includes(search.trim().toLocaleLowerCase()),
       )
@@ -118,7 +125,7 @@ export function CustomSelect({
     void Promise.resolve(onCreateOption(typedValue)).catch(() => undefined);
   };
   const pickFirstFilteredOption = () => {
-    const candidate = normalizedSearch ? filteredOptions[0] : options[0];
+    const candidate = (normalizedSearch ? filteredOptions : options).find((option) => !option.disabled);
     if (!candidate) {
       createTypedOption();
       return;
@@ -184,6 +191,7 @@ export function CustomSelect({
           else onOpen?.();
           setOpen(!open);
         }}
+        data-field
         className="flex min-h-9 w-full min-w-0 max-w-full items-center justify-between overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm text-white outline-none ring-blue-500 focus:ring disabled:opacity-50"
       >
         <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
@@ -207,7 +215,7 @@ export function CustomSelect({
           >
             {selected?.labelContent ??
               selected?.label ??
-              (loading ? loadingLabel : placeholder)}
+              (loading ? (loadingLabel ?? ui.loadingOptions) : (placeholder ?? ui.select))}
           </span>
           {selected?.meta ? (
             <bdi className="ml-auto min-w-0 max-w-[45%] shrink truncate rounded-md bg-neutral-800 px-2 py-0.5 text-xs font-normal text-neutral-400">
@@ -258,7 +266,7 @@ export function CustomSelect({
                     className="flex items-center justify-center gap-2 px-3 py-4 text-sm text-neutral-400"
                   >
                     <LoaderCircle size={15} className="animate-spin" />
-                    {loadingLabel}
+                    {loadingLabel ?? ui.loadingOptions}
                   </div>
                 ) : null}
                 {!loading &&
@@ -268,12 +276,14 @@ export function CustomSelect({
                       <button
                         key={opt.value}
                         type="button"
+                        disabled={opt.disabled}
+                        title={opt.disabledReason}
                         onClick={() => {
                           onChange(opt.value);
                           setOpen(false);
                           resetSearch();
                         }}
-                        className="flex w-full min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm hover:bg-neutral-800"
+                        className="flex w-full min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-2">
                           <OptionIcon
@@ -332,13 +342,13 @@ export function CustomSelect({
                     </span>
                     <span className={fitMenuContent ? "[overflow-wrap:anywhere]" : "truncate"}>
                       {createOptionLabel?.(normalizedSearch) ??
-                        `Add ${normalizedSearch}`}
+                        `${ui.add} ${normalizedSearch}`}
                     </span>
                   </button>
                 ) : null}
                 {!loading && !filteredOptions.length && !showCreateOption ? (
                   <p className="px-3 py-3 text-center text-sm text-neutral-500">
-                    No options found
+                    {emptyLabel ?? ui.noOptions}
                   </p>
                 ) : null}
               </div>

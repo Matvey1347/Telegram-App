@@ -1,5 +1,6 @@
 import type { CrmFollowUpActionInput, CrmPackageSalesContext, CrmPurchasesPage, CrmSalesStatusInput, CrmSalesWorkflow, CrmScheduleFollowUpInput } from "@telegram-system/shared";
 import { api } from "@/lib/api";
+import { silentFeedbackConfig } from "@/lib/http/api-client";
 
 const conversationPath = (id: string) => `/telegram-crm/conversations/${encodeURIComponent(id)}`;
 export const crmSalesWorkflowApi = {
@@ -7,7 +8,7 @@ export const crmSalesWorkflowApi = {
     return (await api.get<CrmSalesWorkflow>(`${conversationPath(conversationId)}/sales-workflow`, { signal })).data;
   },
   async setStatus(conversationId: string, input: CrmSalesStatusInput) {
-    return (await api.patch<CrmSalesWorkflow>(`${conversationPath(conversationId)}/sales-workflow`, input)).data;
+    return (await api.patch<CrmSalesWorkflow>(`${conversationPath(conversationId)}/sales-workflow`, input, silentFeedbackConfig)).data;
   },
   async schedule(conversationId: string, input: CrmScheduleFollowUpInput) {
     return (await api.post<CrmSalesWorkflow>(`${conversationPath(conversationId)}/follow-up`, input)).data;

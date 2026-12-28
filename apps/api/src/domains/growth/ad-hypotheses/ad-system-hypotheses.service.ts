@@ -10,7 +10,10 @@ import {
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
 import { parseAdsChannelIds } from '../ads-channel-scope';
+import { TELEGRAM_IMPORTED_SYSTEM_GROUP_ICON_IMAGE_URL } from '../../telegram/telegram-channels/telegram-channels.internal';
+import { TelegramInviteMembershipService } from '../../telegram/telegram-channels/telegram-invite-membership.service';
 import { loadCampaignListHistorySummaries } from '../ad-campaigns/ad-campaign-list-history-summary';
+import { countCampaignLinks, type CountedCampaign } from '../ad-campaigns/ad-campaign-effective-windows';
 import { valueCampaignResults, type CampaignMoneyInput } from '../ad-campaigns/ad-campaign-result-money';
 import { campaignAttributed, type HypothesisValuation } from './ad-hypothesis-summary';
 import { AD_HYPOTHESIS_LIST_SELECT } from './ad-hypothesis-read-selects';
@@ -27,11 +30,10 @@ export type SystemHypothesisInputs = {
   campaigns: any[];
 };
 
-type CampaignSpend = Omit<CampaignMoneyInput, 'costAmount' | 'analytics'> & {
+type CampaignSpend = Omit<CampaignMoneyInput, 'costAmount' | 'analytics'> & CountedCampaign & {
   id: string;
   price: { toString(): string };
   inviteLinks: Parameters<typeof loadCampaignListHistorySummaries>[2][number]['inviteLinks'];
-  _count?: { inviteLinkWindows: number };
 };
 
 @Injectable()
@@ -39,6 +41,7 @@ export class AdSystemHypothesesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly conversion: CurrencyConversionService = new CurrencyConversionService(prisma),
+    readonly membership: TelegramInviteMembershipService = new TelegramInviteMembershipService(prisma),
   ) {}
 
   async valueCampaigns(
@@ -56,7 +59,7 @@ export class AdSystemHypothesesService {
     for (let offset = 0; offset < unique.length; offset += batchSize) {
       const batch = unique.slice(offset, offset + batchSize);
       const history = includeHistory
-        ? await loadCampaignListHistorySummaries(this.prisma, workspaceId, batch.filter((row) => !row._count?.inviteLinkWindows))
+        ? await loadCampaignListHistorySummaries(this.prisma, workspaceId, batch.filter((row) => !row.linksNarrowed))
         : undefined;
       const amounts = await valueCampaignResults(
         this.conversion,
@@ -65,7 +68,7 @@ export class AdSystemHypothesesService {
         batch.map((campaign) => ({
           ...campaign,
           costAmount: Number(campaign.price),
-          analytics: { attributedCount: campaignAttributed(campaign) },
+          analytics: { attributedCount: campaign.countsUnavailable ? null : campaignAttributed(campaign) },
           inviteLinkHistorySummary: history?.get(campaign.id),
         })),
       );
@@ -208,7 +211,8 @@ export class AdSystemHypothesesService {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
     ]);
-    return { requestedChannelIds, channels, networks, campaigns };
+    const counted = await countCampaignLinks(this.prisma, workspaceId, campaigns);
+    return { requestedChannelIds, channels, networks, campaigns: await withMembershipObservations(this.membership, workspaceId, counted) };
   }
 
   async listPage(
@@ -237,7 +241,7 @@ export class AdSystemHypothesesService {
     );
     const manualSkip = Math.max(0, pagination.skip - systemRows.length);
     const manualTake = Math.max(0, pagination.take - visibleSystemRows.length);
-    const [manualRows, manualTotal] = await Promise.all([
+    const [storedRows, manualTotal] = await Promise.all([
       this.prisma.adHypothesis.findMany({
         where,
         select: AD_HYPOTHESIS_LIST_SELECT,
@@ -247,6 +251,7 @@ export class AdSystemHypothesesService {
       }),
       this.prisma.adHypothesis.count({ where }),
     ]);
+    const manualRows = await countHypothesisCampaigns(this.prisma, this.membership, workspaceId, storedRows);
     const manualValuation = await this.valueCampaigns(
       workspaceId,
       query.displayCurrency,
@@ -261,6 +266,43 @@ export class AdSystemHypothesesService {
       pagination,
     );
   }
+}
+
+/** The campaigns of these hypotheses, counted the way the campaign list counts them. */
+export async function countHypothesisCampaigns<H extends { campaigns?: Array<{ adCampaign: any }> }>(
+  prisma: PrismaService,
+  membership: TelegramInviteMembershipService,
+  workspaceId: string,
+  hypotheses: H[],
+): Promise<H[]> {
+  const stored: any[] = hypotheses.flatMap((row) => (row.campaigns ?? []).map(({ adCampaign }) => adCampaign));
+  const campaigns = await countCampaignLinks(prisma, workspaceId, stored);
+  const counted = new Map((await withMembershipObservations(membership, workspaceId, campaigns)).map((row) => [row.id, row]));
+  return hypotheses.map((row) => ({
+    ...row,
+    campaigns: (row.campaigns ?? []).map((link) => ({ ...link, adCampaign: counted.get(link.adCampaign.id) })),
+  }));
+}
+
+/** A rate can only use recorded joins and leaves as one cohort. Narrowed
+ * campaign windows cannot safely use whole-link membership records. */
+async function withMembershipObservations<C extends { inviteLinks?: Array<{ id: string }>; linksNarrowed?: boolean }>(
+  membership: TelegramInviteMembershipService, workspaceId: string, campaigns: C[],
+) {
+  const ids = [...new Set(campaigns.filter((campaign) => !campaign.linksNarrowed)
+    .flatMap((campaign) => (campaign.inviteLinks ?? []).map(({ id }) => id)))];
+  if (!ids.length) return campaigns.map((campaign) => ({ ...campaign, membershipObservation: null }));
+  const totals = await membership.statsForLinks(workspaceId, ids);
+  return campaigns.map((campaign) => {
+    const observations = campaign.linksNarrowed ? [] : (campaign.inviteLinks ?? []).flatMap(({ id }) => {
+      const item = totals.get(id);
+      return item && item.joined > 0 ? [item] : [];
+    });
+    return { ...campaign, membershipObservation: observations.length ? {
+      joined: observations.reduce((sum, item) => sum + item.joined, 0),
+      left: observations.reduce((sum, item) => sum + item.left, 0),
+    } : null };
+  });
 }
 
 export function buildSystemHypothesisRows(
@@ -291,7 +333,7 @@ export function buildSystemHypothesisRows(
       createdAt: now,
       updatedAt: now,
       ...row,
-      iconPresentation: iconToResolvedEmoji(row.icon),
+      iconPresentation: row.iconPresentation ?? iconToResolvedEmoji(row.icon),
       telegramChannelId: channel?.id ?? null,
       telegramChannel: channel,
       assignedMember: withWorkspaceMemberAvatar(row.assignedMember),
@@ -313,6 +355,7 @@ export function buildSystemHypothesisRows(
         id: 'system:all-channels',
         name: 'All channels',
         systemScope: { kind: 'all_channels' },
+        iconPresentation: { type: 'image', id: 'telegram-system-all-network', name: 'Telegram', url: TELEGRAM_IMPORTED_SYSTEM_GROUP_ICON_IMAGE_URL },
         summaries: campaignSummaries,
       }),
     );

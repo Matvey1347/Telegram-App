@@ -42,6 +42,7 @@ export function PremiumEmoji({
     return (
       <span
         ref={containerRef}
+        data-emoji
         className={className}
         aria-label={icon.name ?? icon.value}
       />
@@ -53,6 +54,7 @@ export function PremiumEmoji({
   ) {
     return (
       <video
+        data-emoji
         className={`${className} object-contain`}
         src={icon.telegramCustomEmojiAssetUrl}
         aria-label={icon.name ?? icon.value}
@@ -69,11 +71,12 @@ export function PremiumEmoji({
   ) {
     return (
       <img
+        data-emoji
         className={`${className} object-contain`}
         src={icon.telegramCustomEmojiAssetUrl}
         alt={icon.name ?? icon.value}
       />
     );
   }
-  return <span className={className}>{icon.value}</span>;
+  return <span data-emoji className={className}>{icon.value}</span>;
 }

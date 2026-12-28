@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { TelegramInviteLink } from "@/lib/api";
+import { useWindowText } from "./use-window-text";
 
 type LinkPresentation = Pick<TelegramInviteLink, "name"> &
   Partial<
@@ -27,17 +28,17 @@ type LinkPresentation = Pick<TelegramInviteLink, "name"> &
   >;
 
 const purposes = [
-  { key: "isPublicForChannel", label: "Public", Icon: Globe },
-  { key: "isDefaultForChannel", label: "Default", Icon: Star },
-  { key: "isDefaultForMutualPromotion", label: "VP", Icon: Handshake },
-  { key: "isDefaultForFolders", label: "Folders", Icon: Folder },
-  { key: "isDefaultForBroadcast", label: "Newsletter", Icon: Mail },
+  { key: "isPublicForChannel", label: "channelWindows.usePublic", Icon: Globe },
+  { key: "isDefaultForChannel", label: "channelWindows.useDefault", Icon: Star },
+  { key: "isDefaultForMutualPromotion", label: "channelWindows.useVp", Icon: Handshake },
+  { key: "isDefaultForFolders", label: "channelWindows.kindFolders", Icon: Folder },
+  { key: "isDefaultForBroadcast", label: "channelWindows.useNewsletter", Icon: Mail },
   {
     key: "isDefaultForAudienceTransfer",
-    label: "Transfer",
+    label: "channelWindows.useTransfer",
     Icon: ArrowRightLeft,
   },
-  { key: "isDefaultForBot", label: "Bot", Icon: Bot },
+  { key: "isDefaultForBot", label: "channelWindows.kindBot", Icon: Bot },
 ] as const;
 
 const purposeByTrackingKind = {
@@ -51,12 +52,13 @@ const purposeByTrackingKind = {
 } as const;
 
 function InviteLinkPurposeBadge({
-  label,
+  label: labelKey,
   Icon,
 }: {
-  label: string;
+  label: (typeof purposes)[number]["label"];
   Icon: LucideIcon;
 }) {
+  const label = useWindowText().say(labelKey);
   return (
     <span
       title={label}

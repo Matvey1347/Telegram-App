@@ -26,9 +26,11 @@ export function computeRetention(members: RetentionMember[], now: Date): Retenti
   });
 }
 
-/** A link's members belong to a campaign only inside its window: from the later of
- * the campaign start and the link's fromDate, until the campaign end. */
-export function membersInCampaignWindow<T extends { inviteLinkId: string; joinedAt: Date }>(
+/** A link with a window counts from the later of the campaign start and the
+ * window's fromDate. A link without one serves this campaign alone, so everyone
+ * it brought counts, also before the date written on the campaign. Both stop at
+ * the campaign end. */
+export function membersInCampaignWindow<T extends { inviteLinkId: string | null; joinedAt: Date }>(
   rows: T[],
   campaign: { startedAt?: Date | null; placementDate?: Date | null; endedAt?: Date | null },
   windows: Array<{ inviteLinkId: string; fromDate: string | null; timezone: string }>,
@@ -38,8 +40,11 @@ export function membersInCampaignWindow<T extends { inviteLinkId: string; joined
     windows.map((w) => [w.inviteLinkId, w.fromDate ? zonedDateTimeToUtc(w.fromDate, '00:00', w.timezone) : null]),
   );
   return rows.filter((row) => {
+    if (row.inviteLinkId === null) return false;
     const from = fromByLink.get(row.inviteLinkId);
-    const lower = from && start ? (from > start ? from : start) : (from ?? start);
+    const lower = !fromByLink.has(row.inviteLinkId)
+      ? null
+      : from && start ? (from > start ? from : start) : (from ?? start);
     if (lower && row.joinedAt < lower) return false;
     return !campaign.endedAt || row.joinedAt <= campaign.endedAt;
   });

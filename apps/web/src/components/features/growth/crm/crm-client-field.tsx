@@ -4,7 +4,18 @@ import { useEffect, useState } from "react";
 import type { TelegramAdvertiser } from "@telegram-system/shared";
 import { CustomSelect, Input } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
+import { uiCopy } from "@/lib/ui-i18n";
+import { StepAvatar } from "@/components/ui/v2/step-parts";
+import { useDealText } from "../use-deal-text";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+
+/** A client without a photo: initials in v2, the shared person placeholder in the classic design. */
+function ClientAvatar({ name, url }: { name: string; url?: string | null }) {
+  return useIsV2()
+    ? <StepAvatar name={name} url={url} size="sm" />
+    : <TelegramEntityAvatar imageUrl={url} kind="person" size="xs" alt="" />;
+}
 
 export function canonicalTelegramUsername(value: string) {
   const username = value.trim().replace(/^@+/, "");
@@ -63,9 +74,26 @@ export function CrmClientField(props: {
   onSearchAdvertisers: (query: string) => Promise<TelegramAdvertiser[]>;
   resolveExistingOnNewContact?: boolean;
   allowOtherContactMethods?: boolean;
+  /**
+   * Only pick one of the saved clients, and the choice may stay empty: no
+   * "new client" input and no own caption. `label` is the name of the empty
+   * option, the other texts replace the English defaults.
+   */
+  existingOnly?: {
+    emptyLabel: string;
+    searchPlaceholder?: string;
+    hint?: string;
+    searchingLabel?: string;
+    loadDefaultClients?: () => Promise<TelegramAdvertiser[]>;
+  };
 }) {
+  const { t, locale } = useDealText();
+  const existingOnly = props.existingOnly;
+  const loadDefaultClients = existingOnly?.loadDefaultClients;
+  const [opened, setOpened] = useState(false);
+  const [defaultClients, setDefaultClients] = useState<TelegramAdvertiser[]>();
   const [mode, setMode] = useState<"new" | "existing">(
-    props.selectedAdvertiserId ? "existing" : "new",
+    props.selectedAdvertiserId || existingOnly ? "existing" : "new",
   );
   const [previousSelectedId, setPreviousSelectedId] = useState(
     props.selectedAdvertiserId,
@@ -76,8 +104,21 @@ export function CrmClientField(props: {
 
   if (props.selectedAdvertiserId !== previousSelectedId) {
     setPreviousSelectedId(props.selectedAdvertiserId);
-    setMode(props.selectedAdvertiserId ? "existing" : "new");
+    setMode(props.selectedAdvertiserId || existingOnly ? "existing" : "new");
   }
+
+  useEffect(() => {
+    if (!opened || !loadDefaultClients) return;
+    let active = true;
+    void loadDefaultClients()
+      .then((items) => {
+        if (active) setDefaultClients(dedupeAdvertisersByTelegramIdentity(items));
+      })
+      .catch(() => {
+        if (active) setDefaultClients([]);
+      });
+    return () => { active = false; };
+  }, [opened, loadDefaultClients]);
 
   const {
     contact,
@@ -178,32 +219,33 @@ export function CrmClientField(props: {
     mode === "new" &&
     Boolean(props.contact.trim()) &&
     !isValidTelegramUsernameInput(props.contact);
-  const isSearchingClients =
-    loading && mode === "existing" && search.trim().length >= 2;
+  const showingDefaults = Boolean(loadDefaultClients) && search.trim().length < 2;
+  const isSearchingClients = showingDefaults
+    ? opened && defaultClients === undefined
+    : loading && mode === "existing" && search.trim().length >= 2;
   const selectedClient =
     props.selectedClient &&
     props.selectedClient.id === props.selectedAdvertiserId
       ? props.selectedClient
       : null;
+  const visibleClients = showingDefaults ? defaultClients ?? [] : advertisers;
   const clientOptions = [
+    ...(existingOnly ? [{ value: "", label: existingOnly.emptyLabel }] : []),
     ...(selectedClient
       ? [
           {
             value: selectedClient.id,
             label: selectedClient.displayName,
-            meta: selectedClient.telegramUsername ?? "Existing client",
+            meta:
+              selectedClient.telegramUsername ??
+              (existingOnly ? undefined : t("dealCard.client.existing")),
             icon: (
-              <TelegramEntityAvatar
-                imageUrl={selectedClient.photoUrl}
-                kind="person"
-                size="xs"
-                alt=""
-              />
+              <ClientAvatar name={selectedClient.displayName} url={selectedClient.photoUrl} />
             ),
           },
         ]
       : []),
-    ...advertisers
+    ...visibleClients
       .filter((advertiser) => advertiser.id !== selectedClient?.id)
       .map((advertiser) => ({
         value: advertiser.id,
@@ -212,23 +254,24 @@ export function CrmClientField(props: {
           advertiser.telegramUsername ||
           advertiser.email ||
           advertiser.phone ||
-          `${advertiser.totalSalesCount} sales`,
-        // CRM search results deliberately do not carry Telegram photo URLs;
-        // render the shared person placeholder instead of a letter avatar.
-        icon: <TelegramEntityAvatar kind="person" size="xs" alt="" />,
+          t("dealCard.client.sales", { count: advertiser.totalSalesCount }),
+        // CRM search results deliberately do not carry Telegram photo URLs.
+        icon: <ClientAvatar name={advertiser.displayName} />,
       })),
   ];
 
   return (
     <div className="min-w-0 space-y-1 text-sm">
-      <div className="flex h-7 items-center gap-2">
-        <span className="text-sm text-neutral-300">Client</span>
+      <div
+        className={existingOnly ? "hidden" : "flex h-7 items-center gap-2"}
+      >
+        <span className="text-sm text-neutral-300">{t("dealCard.client.title")}</span>
         <SegmentedControl
           value={mode}
-          ariaLabel="Client source"
+          ariaLabel={t("dealCard.client.source")}
           options={[
-            { value: "new", label: "New client" },
-            { value: "existing", label: "Existing client" },
+            { value: "new", label: t("dealCard.client.new") },
+            { value: "existing", label: t("dealCard.client.existing") },
           ]}
           onChange={(next) => {
             setMode(next);
@@ -242,7 +285,7 @@ export function CrmClientField(props: {
         {mode === "new" ? (
           <Input
             className="h-[42px]"
-            aria-label={props.allowOtherContactMethods ? "Client contact" : "Telegram username"}
+            aria-label={props.allowOtherContactMethods ? t("dealCard.client.contact") : t("dealCard.client.username")}
             value={props.contact}
             onChange={(event) => {
               const value = event.target.value;
@@ -250,24 +293,40 @@ export function CrmClientField(props: {
               props.onTelegramChange(canonicalTelegramUsername(value));
               props.onSelect(null);
             }}
-            placeholder={props.allowOtherContactMethods ? "@username, email or phone" : "@username or username"}
+            placeholder={props.allowOtherContactMethods ? t("dealCard.client.contactPlaceholder") : t("dealCard.client.usernamePlaceholder")}
           />
         ) : (
           <CustomSelect
             value={props.selectedAdvertiserId ?? ""}
             placeholder={
-              isSearchingClients
-                ? "Loading clients..."
-                : search.trim().length < 2
-                  ? "Type at least 2 characters"
-                  : "Select client"
+              existingOnly
+                ? existingOnly.emptyLabel
+                : isSearchingClients
+                  ? t("dealCard.client.loading")
+                  : search.trim().length < 2
+                    ? t("dealCard.client.typeMore")
+                    : t("dealCard.client.select")
             }
             options={clientOptions}
             loading={isSearchingClients}
-            loadingLabel="Searching clients…"
+            loadingLabel={existingOnly?.searchingLabel ?? t("dealCard.client.searching")}
+            onOpen={loadDefaultClients ? () => setOpened(true) : undefined}
             onSearchChange={setSearch}
-            searchPlaceholder="Search all clients"
+            emptyLabel={
+              locale
+                ? !showingDefaults && search.trim().length < 2
+                  ? t("dealCard.client.typeMore")
+                  : uiCopy(locale).noOptions
+                : undefined
+            }
+            searchPlaceholder={
+              existingOnly?.searchPlaceholder ?? t("dealCard.client.search")
+            }
             onChange={(id) => {
+              if (!id) {
+                props.onSelect(null);
+                return;
+              }
               if (id === selectedClient?.id) {
                 props.onSelect({
                   id: selectedClient.id,
@@ -276,7 +335,7 @@ export function CrmClientField(props: {
                 } as TelegramAdvertiser);
                 return;
               }
-              const advertiser = advertisers.find((item) => item.id === id);
+              const advertiser = visibleClients.find((item) => item.id === id);
               if (!advertiser) return;
               const contact = advertiserContact(advertiser);
               props.onSelect(advertiser);
@@ -288,9 +347,12 @@ export function CrmClientField(props: {
           />
         )}
       </div>
+      {existingOnly?.hint ? (
+        <p className="text-xs text-neutral-500">{existingOnly.hint}</p>
+      ) : null}
       {invalidUsername ? (
         <p className="text-xs text-red-400">
-          Telegram username must contain 5–32 letters, numbers, or underscores
+          {t("dealCard.client.invalid")}
         </p>
       ) : null}
     </div>

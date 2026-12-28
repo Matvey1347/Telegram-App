@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/primitives";
 import { runtimeAppPresentation } from "./runtime-app-presentation";
 import { RuntimeProfileModal } from "./runtime-profile-modal";
+import { useUiText } from "@/i18n/ui-text";
 
 const RuntimeDeletionModal = dynamic(
   () =>
@@ -41,6 +42,7 @@ export type BotDeleteChoice = {
 };
 
 export function TelegramBotActionModals({
+  ru = false,
   createOpen,
   createSaving,
   onCreateClose,
@@ -65,6 +67,7 @@ export function TelegramBotActionModals({
   onDeleteChoiceRuntime,
   onDeleteChoiceBot,
 }: {
+  ru?: boolean;
   createOpen: boolean;
   createSaving: boolean;
   onCreateClose: () => void;
@@ -89,11 +92,13 @@ export function TelegramBotActionModals({
   onDeleteChoiceRuntime: (environment: TelegramBotRuntimeEnvironment) => void;
   onDeleteChoiceBot: () => void;
 }) {
+  const tx = useUiText();
   return (
     <>
       {createOpen ? (
         <CreateBotModal
           open
+          ru={ru}
           saving={createSaving}
           onClose={onCreateClose}
           onSubmit={onCreate}
@@ -102,6 +107,7 @@ export function TelegramBotActionModals({
       {switching ? (
         <SwitchApplicationModal
           bot={switching}
+          ru={ru}
           saving={switchingSaving}
           onClose={onSwitchClose}
           onSubmit={onSwitch}
@@ -110,6 +116,7 @@ export function TelegramBotActionModals({
       {runtimeConfig ? (
         <RuntimeTokenModal
           config={runtimeConfig}
+          ru={ru}
           saving={runtimeSaving}
           onClose={onRuntimeClose}
           onSubmit={onRuntimeSave}
@@ -119,6 +126,7 @@ export function TelegramBotActionModals({
         <RuntimeProfileModal
           key={`${profileConfig.bot.id}:${profileConfig.environment}`}
           config={profileConfig}
+          ru={ru}
           saving={profileSaving}
           onClose={onProfileClose}
           onSubmit={onProfileSave}
@@ -132,19 +140,22 @@ export function TelegramBotActionModals({
           }
           description={
             deleteConfirmation.environment
-              ? `This permanently removes the ${deleteConfirmation.environment.toLowerCase()} token and webhook state.`
-              : "This permanently removes every runtime and the bot configuration from this workspace."
+              ? deleteConfirmation.environment === "LOCAL"
+                ? tx("This permanently removes the local token and webhook state.")
+                : tx("This permanently removes the production token and webhook state.")
+              : tx("This permanently removes every runtime and the bot configuration from this workspace.")
           }
           onClose={onDeleteConfirmationClose}
           onConfirm={onConfirmDelete}
           label={
-            deleteConfirmation.environment ? "Delete runtime" : "Delete bot"
+            deleteConfirmation.environment ? tx("Delete runtime") : tx("Delete bot")
           }
         />
       ) : null}
       {deleteChoice ? (
         <RuntimeDeletionModal
           choice={deleteChoice}
+          ru={ru}
           onClose={onDeleteChoiceClose}
           onDeleteRuntime={onDeleteChoiceRuntime}
           onDeleteBot={onDeleteChoiceBot}
@@ -155,16 +166,19 @@ export function TelegramBotActionModals({
 }
 
 function CreateBotModal({
+  ru,
   open,
   saving,
   onClose,
   onSubmit,
 }: {
+  ru: boolean;
   open: boolean;
   saving: boolean;
   onClose: () => void;
   onSubmit: (values: { botToken: string }) => void;
 }) {
+  const tx = useUiText();
   const {
     register,
     handleSubmit,
@@ -174,15 +188,15 @@ function CreateBotModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Connect Telegram bot"
+      title={ru ? "Подключить Telegram-бота" : "Connect Telegram bot"}
       loading={saving}
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
+            {ru ? "Отмена" : "Cancel"}
           </Button>
           <Button type="submit" form="create-bot-form" loading={saving}>
-            Connect
+            {ru ? "Подключить" : "Connect"}
           </Button>
         </div>
       }
@@ -193,12 +207,14 @@ function CreateBotModal({
         onSubmit={handleSubmit(onSubmit)}
       >
         <FormField
-          label="Bot token"
+          label={ru ? "Токен бота" : "Bot token"}
           required
-          error={errors.botToken ? "Required field" : undefined}
+          error={errors.botToken ? (ru ? "Обязательное поле" : "Required field") : undefined}
         >
           <Input
-            placeholder="123456:ABC..."
+            type="password"
+            autoComplete="off"
+            placeholder={tx("123456:ABC...")}
             {...register("botToken", { required: true })}
           />
         </FormField>
@@ -208,16 +224,19 @@ function CreateBotModal({
 }
 
 function RuntimeTokenModal({
+  ru,
   config,
   saving,
   onClose,
   onSubmit,
 }: {
+  ru: boolean;
   config: BotRuntimeConfig;
   saving: boolean;
   onClose: () => void;
   onSubmit: (botToken: string) => void;
 }) {
+  const tx = useUiText();
   const [botToken, setBotToken] = useState("");
   const exists = config.bot.runtimes.some(
     (runtime) => runtime.environment === config.environment,
@@ -230,7 +249,7 @@ function RuntimeTokenModal({
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
+            {ru ? "Отмена" : "Cancel"}
           </Button>
           <Button
             type="submit"
@@ -238,11 +257,11 @@ function RuntimeTokenModal({
             loading={saving}
             disabled={!botToken.trim()}
           >
-            {exists ? "Save token" : "Connect runtime"}
+            {ru ? (exists ? "Сохранить токен" : "Подключить бота") : (exists ? "Save token" : "Connect runtime")}
           </Button>
         </div>
       }
-      title={`${exists ? "Update" : "Connect"} ${config.environment === "LOCAL" ? "local" : "production"} runtime`}
+      title={ru ? `${exists ? "Обновить" : "Подключить"} ${config.environment === "LOCAL" ? "локального" : "рабочего"} бота` : `${exists ? "Update" : "Connect"} ${config.environment === "LOCAL" ? "local" : "production"} runtime`}
     >
       <form
         id="runtime-token-form"
@@ -254,15 +273,15 @@ function RuntimeTokenModal({
       >
         <p className="text-sm text-neutral-400">
           {config.environment === "PRODUCTION"
-            ? "The production token is verified and saved here. It becomes active only after the production API is deployed with a public webhook URL."
-            : "The local token is verified and saved here. It activates automatically when this API has a reachable local webhook URL."}
+            ? ru ? "Рабочий токен проверяется и сохраняется здесь. Он активируется после развёртывания рабочего API с публичным адресом webhook." : "The production token is verified and saved here. It becomes active only after the production API is deployed with a public webhook URL."
+            : ru ? "Локальный токен проверяется и сохраняется здесь. Он активируется автоматически, когда API получит доступный локальный адрес webhook." : "The local token is verified and saved here. It activates automatically when this API has a reachable local webhook URL."}
         </p>
-        <FormField label="BotFather token" required>
+        <FormField label={ru ? "Токен BotFather" : "BotFather token"} required>
           <Input
             type="password"
             value={botToken}
             onChange={(event) => setBotToken(event.target.value)}
-            placeholder="123456:ABC..."
+            placeholder={tx("123456:ABC...")}
             autoComplete="off"
             required
           />
@@ -273,11 +292,13 @@ function RuntimeTokenModal({
 }
 
 function SwitchApplicationModal({
+  ru,
   bot,
   saving,
   onClose,
   onSubmit,
 }: {
+  ru: boolean;
   bot: TelegramBot;
   saving: boolean;
   onClose: () => void;
@@ -287,6 +308,7 @@ function SwitchApplicationModal({
     <SwitchApplicationForm
       key={bot.id}
       bot={bot}
+      ru={ru}
       saving={saving}
       onClose={onClose}
       onSubmit={onSubmit}
@@ -295,11 +317,13 @@ function SwitchApplicationModal({
 }
 
 export function SwitchApplicationForm({
+  ru = false,
   bot,
   saving,
   onClose,
   onSubmit,
 }: {
+  ru?: boolean;
   bot: TelegramBot;
   saving: boolean;
   onClose: () => void;
@@ -313,11 +337,11 @@ export function SwitchApplicationForm({
         .filter((option) => option.eligible)
         .map((option) => ({
           value: option.type,
-          label: option.label,
+          label: ru && option.type === "NONE" ? "Доступ" : option.label,
           iconEmoji: runtimeAppPresentation(option.type).emoji,
           tone: "info" as const,
         })),
-    [bot],
+    [bot, ru],
   );
   const selected = bot.applications.find(
     (option) => option.type === applicationType,
@@ -325,26 +349,34 @@ export function SwitchApplicationForm({
   const current = bot.applications.find(
     (option) => option.type === bot.applicationType,
   );
+  const selectedLabel = ru && selected?.type === "NONE" ? "Доступ" : selected?.label;
+  const currentLabel = ru && current?.type === "NONE" ? "Доступ" : current?.label;
   const unchanged = applicationType === bot.applicationType;
   const disabled = !selected || unchanged || saving;
-  const impactText = unchanged
-    ? `${current?.label || "This app"} is currently active. Select a different runtime app to change the bot behavior.`
+  const impactText = ru ? (unchanged
+    ? `Сейчас активно приложение ${currentLabel || "бота"}. Выберите другое приложение, чтобы изменить поведение бота.`
     : applicationType === "NONE"
-      ? `This will stop ${current?.label || "the current runtime"} and remove its webhook. Saved configuration will remain available.`
+      ? `Приложение ${currentLabel || "бота"} будет остановлено, а его webhook удалён. Настройки сохранятся.`
       : bot.applicationType === "NONE"
-        ? `This will enable ${selected?.label || "the selected app"}, configure its webhook, and update the bot commands.`
-        : `This will stop ${current?.label || "the current runtime"}, then enable ${selected?.label || "the selected app"}. The webhook and bot commands will be replaced.`;
+        ? `Приложение ${selectedLabel || "бота"} будет включено, его webhook настроен, а команды бота обновлены.`
+        : `Приложение ${currentLabel || "бота"} будет остановлено, а ${selectedLabel || "новое приложение"} включено. Webhook и команды бота будут заменены.`) : unchanged
+    ? `${currentLabel || "This app"} is currently active. Select a different runtime app to change the bot behavior.`
+    : applicationType === "NONE"
+      ? `This will stop ${currentLabel || "the current runtime"} and remove its webhook. Saved configuration will remain available.`
+      : bot.applicationType === "NONE"
+        ? `This will enable ${selectedLabel || "the selected app"}, configure its webhook, and update the bot commands.`
+        : `This will stop ${currentLabel || "the current runtime"}, then enable ${selectedLabel || "the selected app"}. The webhook and bot commands will be replaced.`;
 
   return (
     <Modal
       open
       onClose={onClose}
-      title="Change bot app"
+      title={ru ? "Изменить приложение бота" : "Change bot app"}
       loading={saving}
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
+            {ru ? "Отмена" : "Cancel"}
           </Button>
           <Button
             type="submit"
@@ -353,8 +385,8 @@ export function SwitchApplicationForm({
             disabled={disabled}
           >
             {applicationType === "NONE"
-              ? "Disable runtime"
-              : `Switch to ${selected?.label || "app"}`}
+              ? (ru ? "Отключить приложение" : "Disable runtime")
+              : (ru ? `Переключить на ${selectedLabel || "приложение"}` : `Switch to ${selectedLabel || "app"}`)}
           </Button>
         </div>
       }
@@ -368,10 +400,10 @@ export function SwitchApplicationForm({
         }}
       >
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-          <p className="font-medium">You are changing what {bot.label} does.</p>
+          <p className="font-medium">{ru ? `Вы меняете назначение бота ${bot.label}.` : `You are changing what ${bot.label} does.`}</p>
           <p className="mt-1 text-amber-100/80">{impactText}</p>
         </div>
-        <FormField label="Runtime app">
+        <FormField label={ru ? "Приложение бота" : "Runtime app"}>
           <CustomSelect
             value={applicationType}
             onChange={(value) =>
@@ -386,7 +418,7 @@ export function SwitchApplicationForm({
         ) : null}
         {unchanged ? (
           <p className="text-sm text-neutral-400">
-            This app is already selected. Choose another app to make a change.
+            {ru ? "Это приложение уже выбрано. Выберите другое приложение." : "This app is already selected. Choose another app to make a change."}
           </p>
         ) : null}
       </form>

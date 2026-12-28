@@ -22,6 +22,7 @@ import { aiKeys } from "@/lib/features/operations/ai-query-keys";
 import { LeadSourceFilter } from "./lead-source-filter";
 import { LeadObservationCard } from "./lead-observation-card";
 import { LeadQueryState } from "./lead-query-state";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadFeed({
   workspace,
   config,
@@ -29,6 +30,7 @@ export function LeadFeed({
   workspace: string;
   config: LeadDiscoveryConfig;
 }) {
+  const tx = useUiText();
   const t = useLeadText();
   const client = useQueryClient();
   const [filter, setFilter] = useState<LeadFeedFilter>({ limit: 50 });
@@ -67,7 +69,7 @@ export function LeadFeed({
   return (
     <section className="min-w-0 space-y-4">
       <p className="text-sm text-neutral-400">
-        Обновление каналов только загружает публикации. Чтобы найти рекламу, выберите до пяти публикаций и запустите анализ: ИИ определит тип и найдёт явно указанные контакты. Результаты и кандидаты требуют вашей проверки.
+        {tx("Refreshing channels only loads publications. To find ads, select up to five publications and run the analysis: AI determines the type and finds explicitly listed contacts. Results and candidates need your review.")}
       </p>
       <form
         className="flex flex-wrap items-end gap-3"
@@ -92,44 +94,44 @@ export function LeadFeed({
         />
         <FormField label={t("Classification")}>
           <Select
-            aria-label="Advertisement classification"
+            aria-label={tx("Advertisement classification")}
             name="classification"
             value={draftFilter.classification}
             onChange={(e) =>
               setDraftFilter({ ...draftFilter, classification: e.target.value })
             }
           >
-            <option value="">{t("All classes")}</option>
+            <option value="">{t(tx("All classes"))}</option>
             {LEAD_AD_CLASSES.map((v) => (
               <option key={v}>{v}</option>
             ))}
           </Select>
         </FormField>
-        <FormField label={t("Evidence review")}>
+        <FormField label={t(tx("Evidence review"))}>
           <Select
-            aria-label={t("Evidence review")}
+            aria-label={t(tx("Evidence review"))}
             name="reviewStatus"
             value={draftFilter.reviewStatus}
             onChange={(e) =>
               setDraftFilter({ ...draftFilter, reviewStatus: e.target.value })
             }
           >
-            <option value="">{t("All reviews")}</option>
+            <option value="">{t(tx("All reviews"))}</option>
             {["PENDING", "APPROVED", "REJECTED"].map((v) => (
               <option key={v}>{v}</option>
             ))}
           </Select>
         </FormField>
-        <FormField label={t("Risk status")}>
+        <FormField label={t(tx("Risk status"))}>
           <Select
-            aria-label="Feed risk status"
+            aria-label={tx("Feed risk status")}
             name="riskStatus"
             value={draftFilter.riskStatus}
             onChange={(e) =>
               setDraftFilter({ ...draftFilter, riskStatus: e.target.value })
             }
           >
-            <option value="">{t("All risk states")}</option>
+            <option value="">{t(tx("All risk states"))}</option>
             {["NEEDS_REVIEW", "ACCEPTABLE", "SUSPICIOUS", "REJECTED"].map(
               (v) => (
                 <option key={v}>{v}</option>
@@ -142,7 +144,7 @@ export function LeadFeed({
           variant="secondary"
           type="submit"
         >
-          {t("Apply feed filters")}
+          {t(tx("Apply feed filters"))}
         </Button>
       </form>
       {config.canAnalyze ? (
@@ -160,27 +162,27 @@ export function LeadFeed({
           }}
         >
           {analyze.isPending
-            ? "Analyzing selected materials…"
-            : `Analyze ${selected.length} selected materials`}
+            ? tx("Analyzing selected materials…")
+            : tx("Analyze {count} selected materials", { count: selected.length })}
         </Button>
       ) : null}
       {limitError ? (
         <p role="alert" className="text-sm text-amber-200">
-          {t("Select no more than 5 materials.")}
+          {t(tx("Select no more than 5 materials."))}
         </p>
       ) : null}
       {analyze.isError ? (
         <p role="alert" className="text-sm text-amber-200">
           {t(
-            "Analysis could not complete. Check AI budgets, permissions, source/AI grants and held usage. No automatic paid retry occurs.",
+            tx("Analysis could not complete. Check AI budgets, permissions, source/AI grants and held usage. No automatic paid retry occurs."),
           )}
         </p>
       ) : null}
       {analyze.data ? (
         <p role="status" className="text-sm">
-          Analyzed {analyze.data.analyzed} · Extracted {analyze.data.extracted}{" "}
-          · Skipped unchanged {analyze.data.skipped} · Unknown{" "}
-          {analyze.data.unknown} · Failed {analyze.data.failed}
+          {tx("Analyzed")}{" "}{analyze.data.analyzed}{" "}{tx("· Extracted")}{" "}{analyze.data.extracted}{" "}
+          {tx("· Skipped unchanged")}{" "}{analyze.data.skipped}{" "}{tx("· Unknown")}{" "}
+          {analyze.data.unknown}{" "}{tx("· Failed")}{" "}{analyze.data.failed}
         </p>
       ) : null}
       {analyze.data?.failed ? (
@@ -188,8 +190,8 @@ export function LeadFeed({
           {analyze.data.failures?.some((failure) =>
             failure.code.includes("EVIDENCE"),
           )
-            ? "ИИ не подтвердил вывод фрагментами публикации. Результат не сохранён как проверенный. Автоматического повторного списания не будет."
-            : "Часть публикаций не удалось проанализировать. Проверьте доступ к источнику и журнал расходов ИИ. Автоматического повторного списания не будет."}
+            ? tx("AI did not support its conclusion with quotes from the publication. The result is not saved as verified. There will be no automatic second charge.")
+            : tx("Some publications could not be analyzed. Check source access and the AI spend log. There will be no automatic second charge.")}
         </p>
       ) : null}
       <LeadQueryState
@@ -228,7 +230,7 @@ export function LeadFeed({
           disabled={query.isFetchingNextPage}
           onClick={() => void query.fetchNextPage()}
         >
-          {t("Load more materials")}
+          {t(tx("Load more materials"))}
         </Button>
       ) : null}
     </section>

@@ -52,7 +52,7 @@ test("digest counts per project and per stage", () => {
   assert.match(subject, /Прогресс: готово 1\/4, в работе 1/);
   assert.doesNotMatch(html, /Nexeloq · Groshly<\/div>/);
   assert.equal(html.match(/Этап [123]<|Этап [123]( · сейчас)?<\/div>/g).length >= 3, true);
-  assert.match(html, /Все задачи<\/td><td align="right"[^>]*>1\/4</);
+  assert.match(html, /Открытые задачи<\/td><td align="right"[^>]*>3</);
   assert.doesNotMatch(html, /Nexeloq<\/td><td align="right"/);
   assert.match(html, /Задач этапа: 3/);
   assert.doesNotMatch(html, /готово 1 из 3/);
@@ -110,6 +110,22 @@ test("a missing T3 report keeps the published 30-day reconciliation with its dat
   assert.equal(keepPublishedT3({ spend: { t3: null } }, () => null).spend.t3, null);
 });
 
+test("the published reconciliation stays until a comparable one replaces it", () => {
+  const row = (sinceDay, untilDay, readAt) => ({ sinceDay, untilDay, readAt });
+  const kept = row("2026-09-14", "2026-12-12", "2026-12-12T12:00:00Z");
+  const published = () => ({ spend: { t3: null, reconciliation: kept } });
+  const pick = (reconciliation, at = "2026-12-14T12:00:00Z", source = published) =>
+    keepPublishedT3({ at, spend: { t3: { byProvider: {} }, reconciliation, reconciliationError: reconciliation ? null : "Нет сводки T3" } }, source).spend;
+  assert.equal(pick(null).reconciliation, kept);
+  assert.equal(pick(null).reconciliationError, "Нет сводки T3");
+  const week = row("2026-12-08", "2026-12-14", "2026-12-14T11:00:00Z");
+  assert.equal(pick(week).reconciliation, kept);
+  assert.equal(pick(week, "2026-12-20T12:00:00Z").reconciliation, week);
+  const quarter = row("2026-09-16", "2026-12-14", "2026-12-14T11:00:00Z");
+  assert.equal(pick(quarter).reconciliation, quarter);
+  assert.equal(pick(null, undefined, () => null).reconciliation, null);
+});
+
 test("site refresh is throttled and single-flight", () => {
   const dir = mkdtempSync(join(tmpdir(), "nexeloq-site-"));
   process.env.NEXELOQ_AGENT_STATE = dir;
@@ -121,6 +137,19 @@ test("site refresh is throttled and single-flight", () => {
   } finally {
     delete process.env.NEXELOQ_AGENT_STATE;
   }
+});
+
+test("unchanged publication records a check and throttles the next tick", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-unchanged-"));
+  const oldState = process.env.NEXELOQ_AGENT_STATE, oldRoot = process.env.NEXELOQ_PUBLISHER_ROOT;
+  process.env.NEXELOQ_AGENT_STATE = dir;
+  process.env.NEXELOQ_PUBLISHER_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+  t.after(() => { if (oldState === undefined) delete process.env.NEXELOQ_AGENT_STATE; else process.env.NEXELOQ_AGENT_STATE = oldState; if (oldRoot === undefined) delete process.env.NEXELOQ_PUBLISHER_ROOT; else process.env.NEXELOQ_PUBLISHER_ROOT = oldRoot; rmSync(dir, { recursive: true, force: true }); });
+  const snap = { at: new Date().toISOString(), tasks: [], spend: { perTask: {} }, accounts: [] };
+  writeFileSync(join(dir, "site-last-main-sha"), "fixture");
+  writeFileSync(join(dir, "site-last-signature"), siteSignature(snap));
+  assert.equal(publishNow({ snapshot: snap, sha: "fixture" }), "unchanged");
+  assert.equal(publishNow({ snapshot: snap, sha: "fixture" }), "throttled");
 });
 
 test("the published site is refreshed at most once per hour", (t) => {
@@ -299,6 +328,23 @@ test("a failed host publication keeps the main snapshot pending until a release 
   // Local --no-deploy builds keep their snapshots apart: the published history is not written over.
   assert.equal(history().length, 1);
   assert.equal(release().publishedAt, latest.at);
+});
+
+test("digest with issue queue never falls back to task files when no queue exists", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-queue-digest-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ issueQueue: true }));
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), "digest", "--no-collect"], {
+    encoding: "utf8", env: { ...process.env, NEXELOQ_AGENT_STATE: dir },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const files = readdirSync(join(dir, "snapshots-local")).filter((name) => name.endsWith(".json"));
+  assert.equal(files.length, 1);
+  const saved = JSON.parse(readFileSync(join(dir, "snapshots-local", files[0]), "utf8"));
+  assert.equal(saved.queue.available, false);
+  assert.deepEqual(saved.tasks, []);
+  assert.match(run.stdout, /готово 0 из 0/);
+  assert.match(run.stdout, /Нет данных очереди/);
 });
 
 test("digest shows the published snapshot, also after a failed publication, and local changes do not leak", (t) => {

@@ -47,6 +47,7 @@ export type TransactionQuery = {
 };
 
 export type AccountQuery = {
+  ratePolicy?: "refresh";
   displayCurrency?: string;
   assignedMemberId?: string;
   scope?: "mine" | "system" | "all" | "archived";
@@ -167,7 +168,10 @@ export function createFinanceApi({
     }) =>
       (await api.post<TransactionCategory>("/finance/categories", payload, quietMutationConfig)).data,
     update: async (id: string, payload: { name?: string; iconId?: string | null }) =>
-      (await api.patch<TransactionCategory>(`/finance/categories/${id}`, payload, quietMutationConfig)).data,
+      (await api.patch<TransactionCategory>(`/finance/categories/${id}`, {
+        ...(payload.name !== undefined ? { name: payload.name } : {}),
+        ...(payload.iconId !== undefined ? { iconId: payload.iconId } : {}),
+      }, quietMutationConfig)).data,
     remove: async (id: string) =>
       (await api.delete(`/finance/categories/${id}`, quietMutationConfig)).data,
   };

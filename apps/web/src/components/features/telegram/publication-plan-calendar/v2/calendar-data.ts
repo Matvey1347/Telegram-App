@@ -1,21 +1,38 @@
 import type {
-  TelegramAdSaleComputedPaymentStatus, DashboardAdPlacement, DashboardPublication, TelegramDashboardCalendar,
+  TelegramAdSaleComputedPaymentStatus, TelegramAdAvailabilitySlot, DashboardAdPlacement, DashboardPublication, TelegramDashboardCalendar,
   TelegramPublicationPlanCalendarEvent, TelegramPublicationSlotOccurrence,
+  EffectiveWorkspaceAccess,
 } from "@telegram-system/shared";
-import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
+import { boardRange } from "@/components/features/operations/dashboard/v2/day-calendar-model";
 import { calendarDateKey, calendarDisplayTime } from "../publication-calendar-index";
 
 export type Period = "day" | "week" | "threeWeeks" | "month" | "threeMonths";
+export type Payment = TelegramAdSaleComputedPaymentStatus | "FREE" | "LEADS";
 export type Event = TelegramPublicationPlanCalendarEvent & {
-  payment?: TelegramAdSaleComputedPaymentStatus;
+  payment?: Payment;
+  leadsDeal?: boolean;
   status?: DashboardPublication["status"];
   placement?: DashboardAdPlacement;
+  /** Estimate from loaded scheduled posts, not a confirmed observation. */
+  scheduledTopMinutes?: number;
   time: string;
   conflict?: boolean;
 };
 export type Slot = TelegramPublicationSlotOccurrence & { channelId: string; top: boolean };
+export const isOpenSlot = (slot: Slot, now: number) => slot.state === "AVAILABLE" && Date.parse(slot.scheduledAt) > now;
 export type Day = { events: Event[]; slots: Slot[] };
 export type Channel = { id: string; title: string; photoUrl?: string | null };
+
+/** The API can hide ad or VP rows. Only infer from a complete, unrestricted owner view. */
+export function canEstimateSchedule(access: EffectiveWorkspaceAccess | null | undefined) {
+  if (!access?.isOwner || !Array.isArray(access.featureIds) || !Array.isArray(access.permissionKeys)) return false;
+  return ["adSales.sales","advertising","channels"].every(feature => {
+    if (!access.featureIds.includes(feature)) return false;
+    const keys = access.permissionKeys;
+    const own = keys.includes(feature+".editOwn") || keys.includes(feature+".deleteOwn");
+    return !own || ["editAny","deleteAny","manage"].some(suffix=>keys.includes(feature+"."+suffix));
+  });
+}
 
 export function offset(day: string, days: number, months = 0) {
   const d = new Date(day);
@@ -41,27 +58,41 @@ export function calendarDays(period: Period, day: string) {
 
 // Split at month boundaries for the API's 62-day limit. Each boundary is
 // separately converted in the workspace zone, including 23/25-hour days.
-export function readRanges(days: string[], limit = 31) {
+function readRanges(days: string[], limit = 31) {
   const ranges = [];
   for (let i = 0; i < days.length;) {
     const next = days.length > 62 ? days.findIndex((d,j) => j > i && d.endsWith("-01")) : -1;
     const end = Math.min(i + limit, next < 0 ? days.length : next);
-    ranges.push([days[i], offset(days[end-1], 1)]);
+    ranges.push(days.slice(i,end));
     i = end;
   }
   return ranges;
 }
 
 export function requestRanges(days: string[], timezone: string, limit?: number) {
-  const midnight = (day: string) => zonedDateTimeToUtc(day, "00:00", timezone).toISOString();
-  return readRanges(days, limit).map(([a,b]) => ({ from: midnight(a), to: midnight(b) }));
+  return readRanges(days, limit).map(range => boardRange(range, timezone));
+}
+
+/** A deal without money is either agreed as free or paid later by the number of join requests.
+ * Only the latter is paid in parts: one recorded payment closes any other deal, whatever its price was. */
+export function paymentOf(a: NonNullable<TelegramAdAvailabilitySlot["existingPlacement"]>): Payment | undefined {
+  if (!(Number(a.saleReceivedAmount) > 0)) {
+    if (a.dealKind === "LEADS") return "LEADS";
+    if (a.financeSkipped) return "FREE";
+  }
+  if (a.paymentStatus === "PARTIALLY_PAID" && a.dealKind !== "LEADS") return "PAID";
+  return a.paymentStatus ?? undefined;
 }
 
 export function combineCalendar(
   plans: TelegramPublicationPlanCalendarEvent[],
   batches: TelegramDashboardCalendar[],
   timezone: string,
-  payments = new Map<string, TelegramAdSaleComputedPaymentStatus>(),
+  payments = new Map<string, Payment>(),
+  mode: "available" | "overview" = "available",
+  leadsDeals = new Set<string>(),
+  scheduleComplete = false,
+  now = Date.now(),
 ) {
   const days = new Map<string, Day>();
   const dayFor = (at: string) => {
@@ -102,13 +133,16 @@ export function combineCalendar(
   for (const batch of batches) {
     for (const placement of batch.placements) {
       const { id, channelId, publishedAt, adSaleId, title, topMinutes } = placement;
-      const scheduledAt = publishedAt ?? placement.scheduledAt;
+      // As on Today, keep the reserved minute unless delivery crossed local midnight.
+      const scheduledAt = publishedAt && (mode==="available" || calendarDateKey(publishedAt,timezone) !== calendarDateKey(placement.scheduledAt,timezone))
+        ? publishedAt : placement.scheduledAt;
       events.set(id, {
         kind: "AD", slotId: null, channelId, id, adSaleId, title, ...events.get(id),
+        avatarUrl: events.get(id)?.avatarUrl ?? placement.partner?.photoUrl,
         scheduledAt, time: time(scheduledAt), placement,
       });
       if (topMinutes) {
-        const start = Date.parse(scheduledAt);
+        const start = Date.parse(publishedAt ?? scheduledAt);
         const intervals = top.get(channelId) ?? [];
         intervals.push([start, start + topMinutes * 60000]);
         top.set(channelId, intervals);
@@ -120,11 +154,36 @@ export function combineCalendar(
       const { id, channelId, at, title, kind, status } = post;
       const match = kind === "VP" ? byPost.get(channelId+":"+id) ?? bySlot.get(minute(channelId,at)) : events.get(id);
       if (match) match.status = status;
-      else events.set(id, { id, channelId, title, kind, status, scheduledAt: at, time: time(at), slotId: null });
+      else {
+        const promotion = kind === "VP" ? post.promotion : null;
+        const planId = promotion && !promotion.id.startsWith("folder:") && promotion.id.includes(":") ? promotion.id.split(":")[0] : undefined;
+        events.set(id, { id, channelId, title, kind, status, scheduledAt: at, time: time(at), slotId: null,
+          crossPromotionPlanId:planId, avatarUrl:promotion?.partner?.photoUrl });
+      }
+    }
+  }
+  const futurePosts = new Map<string, number[]>();
+  for (const batch of batches) for (const post of batch.publications) {
+    if (post.status !== "SCHEDULED" || Date.parse(post.at) <= now) continue;
+    const times = futurePosts.get(post.channelId) ?? [];
+    times.push(Date.parse(post.at));
+    futurePosts.set(post.channelId,times);
+  }
+  for (const times of futurePosts.values()) times.sort((a,b)=>a-b);
+  for (const event of events.values()) {
+    if (!scheduleComplete || event.kind !== "AD" || !event.placement || event.placement.publishedAt || event.placement.reason === "UNPUBLISHED" ||
+      event.placement.actualTopMinutes != null || event.placement.projectedTopMinutes != null) continue;
+    const start = Date.parse(event.scheduledAt), times = futurePosts.get(event.channelId) ?? [];
+    if (start <= now) continue;
+    let low = 0, high = times.length;
+    while (low < high) { const mid = (low+high) >> 1; if (times[mid] <= start) low = mid+1; else high = mid; }
+    if (low < times.length) {
+      const deleteAt = Date.parse(event.placement.plannedDeleteAt ?? "");
+      event.scheduledTopMinutes = Math.max(0, (Math.min(times[low], Number.isFinite(deleteAt) ? deleteAt : Infinity) - start) / 60000);
     }
   }
   for (const event of [...events.values()].sort((a,b) => a.scheduledAt.localeCompare(b.scheduledAt))) {
-    if (event.kind === "AD") event.payment = payments.get(event.id);
+    if (event.kind === "AD") { event.payment = payments.get(event.id); event.leadsDeal = leadsDeals.has(event.id); }
     dayFor(event.scheduledAt).events.push(event);
     const key = minute(event.channelId, event.scheduledAt);
     const previous = busy.get(key);
@@ -134,7 +193,7 @@ export function combineCalendar(
   for (const batch of batches) {
     for (const [channelId, slots] of Object.entries(batch.adSlotsByChannel)) {
       for (const slot of slots) {
-        if (slot.kind !== "AD" || slot.state !== "AVAILABLE" || busy.has(minute(channelId, slot.scheduledAt))) continue;
+        if (slot.kind !== "AD" || (mode==="available" && slot.state!=="AVAILABLE") || busy.has(minute(channelId, slot.scheduledAt))) continue;
         const at = Date.parse(slot.scheduledAt);
         dayFor(slot.scheduledAt).slots.push({
           ...slot, channelId, time: time(slot.scheduledAt),

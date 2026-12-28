@@ -43,6 +43,8 @@ import {
   assertExpectedEditVersion,
   updatePaymentNotes,
 } from '../../telegram/telegram-ad-sales/telegram-ad-sale-payment-write';
+import { ownAdSalesOnly } from '../../telegram/telegram-ad-sales/own-ad-sales-only';
+import { isSystemDescription } from './system-description';
 import {
   isCalendarDate,
   transactionDateFilter,
@@ -154,13 +156,25 @@ export class TransactionsService {
           ...transactionReadInclude,
           adCampaign: true,
           investment: true,
+          memberCompensationSettlement: { select: { notes: true } },
+          mutualPromotionParticipant: {
+            select: { folderId: true, folder: { select: { title: true } } },
+          },
         },
       }),
       this.prisma.transaction.count({ where }),
     ]);
-    const linkedPayments = query.displayCurrency
-      ? items.map(getTransactionAdSalePayment)
-      : undefined;
+    const seesSales = await this.authorization.can(
+      userId,
+      'adSales.sales.view',
+    );
+    const ownOnly = await ownAdSalesOnly(this.authorization, userId);
+    const linkedPayments = items.map((item) =>
+      getTransactionAdSalePayment(
+        item,
+        (sale) => seesSales && (!ownOnly || sale.assignedMemberId === memberId),
+      ),
+    );
     const [enrichedItems, displayAmounts] = await Promise.all([
       this.purchaseChannels.attach(workspaceId, items),
       query.displayCurrency
@@ -169,7 +183,7 @@ export class TransactionsService {
             workspaceId,
             query.displayCurrency,
             items.flatMap(({ id, amount, currency, date }, index) => {
-              const payment = linkedPayments?.[index];
+              const payment = linkedPayments[index];
               const rows = [{ id, amount: amount.toString(), currency, date }];
               if (!payment) return rows;
               const paidAt = new Date(payment.paidAt);
@@ -198,7 +212,7 @@ export class TransactionsService {
     ]);
     return createPaginatedResponse(
       enrichedItems.map((item, index) => {
-        const presented = presentTransaction(item, linkedPayments?.[index]);
+        const presented = presentTransaction(item, linkedPayments[index]);
         const payment = presented.adSalePayment;
         if (payment && displayAmounts) {
           payment.displayUnallocatedAmount = displayAmounts.get(
@@ -210,7 +224,18 @@ export class TransactionsService {
             );
           });
         }
-        return { ...presented, displayAmount: displayAmounts?.get(item.id) };
+        const {
+          memberCompensationSettlement,
+          mutualPromotionParticipant,
+          ...visible
+        } = presented;
+        void memberCompensationSettlement;
+        void mutualPromotionParticipant;
+        return {
+          ...visible,
+          systemDescription: isSystemDescription(item),
+          displayAmount: displayAmounts?.get(item.id),
+        };
       }),
       totalItems,
       pagination,

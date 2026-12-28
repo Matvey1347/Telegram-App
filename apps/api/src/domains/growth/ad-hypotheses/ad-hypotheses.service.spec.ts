@@ -15,6 +15,8 @@ describe('AdHypothesesService', () => {
   const snapshotFindMany = jest.fn();
   const prepareHistoricalRateSources = jest.fn();
   const queryRaw = jest.fn();
+  const windowFindMany = jest.fn();
+  const membershipGroupBy = jest.fn();
 
   const prisma = {
     adHypothesis: {
@@ -29,8 +31,11 @@ describe('AdHypothesesService', () => {
     },
     adCampaign: { findMany: campaignFindMany },
     telegramInviteLinkSnapshot: { findMany: snapshotFindMany },
+    telegramInviteLinkMember: { groupBy: membershipGroupBy },
     $transaction: transaction,
     $queryRaw: queryRaw,
+    adCampaignInviteLinkWindow: { findMany: windowFindMany },
+    adCampaignBotInviteLink: { findMany: async () => [] },
   };
 
   const workspaceService = {
@@ -48,6 +53,8 @@ describe('AdHypothesesService', () => {
     networkFindFirst.mockResolvedValue(null);
     campaignFindMany.mockResolvedValue([]);
     snapshotFindMany.mockResolvedValue([]);
+    queryRaw.mockReset().mockResolvedValue([]);
+    membershipGroupBy.mockReset().mockResolvedValue([]);
     findMany.mockResolvedValue([
       {
         id: 'hyp-1',
@@ -115,8 +122,7 @@ describe('AdHypothesesService', () => {
     const campaign = (id: string, price: number, joinedCount: number) => ({
       id, price, priceInPrimaryCurrency: price, currency: 'USD',
       joinedCount, placementDate, telegramChannel,
-      inviteLinks: [{ id: `${id}-link`, joinedCount, requestedCount: 0 }],
-      _count: { inviteLinkWindows: windowed ? 1 : 0 },
+      inviteLinks: [{ id: `${id}-link`, joinedCount: windowed ? 500 : joinedCount, requestedCount: 0 }],
     });
     const hypothesis = {
       id: 'hypothesis', telegramChannel,
@@ -125,10 +131,16 @@ describe('AdHypothesesService', () => {
     };
     findMany.mockResolvedValueOnce([hypothesis]);
     findFirst.mockResolvedValueOnce(hypothesis);
-    queryRaw.mockResolvedValueOnce([{
+    const peaks = [{
       adCampaignId: 'expensive', peakJoinedCount: 20,
       peakRequestedCount: 0, peakTotalAttributed: 20,
-    }]);
+    }];
+    // Raw reads: which windows are effective, then the peaks of campaigns without one.
+    queryRaw.mockImplementation((query: TemplateStringsArray | { sql: string }) =>
+      Promise.resolve('sql' in query ? peaks : windowed ? ['cheap-1', 'cheap-2', 'expensive'].map((id) => ({ id })) : []));
+    windowFindMany.mockResolvedValue([['cheap-1', 1], ['cheap-2', 1], ['expensive', 10]].map(([id, joinedCount]) => ({
+      adCampaignId: id, inviteLinkId: `${id}-link`, joinedCount, pendingCount: 0, inviteLink: { memberLimit: null },
+    })));
     prepareHistoricalRateSources.mockResolvedValue(new Map([
       [placementDate.toISOString(), { getRate: () => 40 }],
     ]));
@@ -141,7 +153,6 @@ describe('AdHypothesesService', () => {
       currency: 'UAH', cpa: 400, peakCpa: windowed ? null : 200,
       kpi: expect.objectContaining({ targetCpa: 40, stopCpaFrom: 120, status: 'bad' }),
     }));
-    expect(queryRaw).toHaveBeenCalledTimes(windowed ? 0 : 1);
   });
 
   it('lists hypotheses without wrapping read queries in a Prisma transaction', async () => {
@@ -265,7 +276,9 @@ describe('AdHypothesesService', () => {
       telegramChannelId?: string;
       systemScope?: { kind: string };
     }>;
-    expect(rows.some((row) => row.id === 'system:all-channels')).toBe(true);
+    expect(rows.find((row) => row.id === 'system:all-channels')).toEqual(
+      expect.objectContaining({ iconPresentation: expect.objectContaining({ id: 'telegram-system-all-network', type: 'image' }) }),
+    );
     expect(
       rows.some(
         (row) =>
@@ -315,6 +328,46 @@ describe('AdHypothesesService', () => {
           row.systemScope?.kind === 'network',
       ),
     ).toBe(true);
+  });
+
+  it('summarizes observed link members for channel, network and all-channel rows', async () => {
+    const channel = { id: 'channel-1', title: 'Channel', createdAt: new Date(), updatedAt: new Date() };
+    channelFindMany.mockResolvedValue([channel]);
+    networkFindMany.mockResolvedValue([{ id: 'network', name: 'Network', channels: [{ telegramChannelId: channel.id }] }]);
+    campaignFindMany.mockResolvedValue([{ id: 'campaign', title: 'Campaign', currency: 'USD',
+      telegramChannel: channel, inviteLinks: [{ id: 'link', joinedCount: 8, requestedCount: 0, joinedObserved: true, requestedObserved: true }] }]);
+    membershipGroupBy.mockResolvedValue([
+      { inviteLinkId: 'link', leftAt: null, _count: { _all: 8 } },
+      { inviteLinkId: 'link', leftAt: new Date(), _count: { _all: 2 } },
+    ]);
+    findMany.mockResolvedValue([]);
+    count.mockResolvedValue(0);
+    const result = await service.list('user-1', { pageSize: 20 });
+    expect(result.items).toHaveLength(3);
+    for (const row of result.items as any[]) {
+      expect(row.summary).toMatchObject({ observedMembershipJoined: 10, observedMembershipLeft: 2, membershipIncomplete: true });
+    }
+  });
+
+  it('does not use whole-link observations for a campaign with a narrowed window', async () => {
+    const channel = { id: 'channel-1', title: 'Channel', createdAt: new Date(), updatedAt: new Date() };
+    channelFindMany.mockResolvedValue([channel]);
+    campaignFindMany.mockResolvedValue([{ id: 'campaign', title: 'Campaign', currency: 'USD',
+      telegramChannel: channel, inviteLinks: [{ id: 'link', joinedCount: 8, requestedCount: 0, joinedObserved: true, requestedObserved: true }] }]);
+    queryRaw.mockResolvedValue([{ id: 'window' }]);
+    membershipGroupBy.mockResolvedValue([
+      { inviteLinkId: 'link', leftAt: null, _count: { _all: 8 } },
+      { inviteLinkId: 'link', leftAt: new Date(), _count: { _all: 2 } },
+    ]);
+    windowFindMany.mockResolvedValue([{ adCampaignId: 'campaign', inviteLinkId: 'link', joinedCount: 8, pendingCount: 0 }]);
+    findMany.mockResolvedValue([]);
+    count.mockResolvedValue(0);
+    const result = await service.list('user-1', { pageSize: 20 });
+    expect(result.items).toHaveLength(2);
+    expect(membershipGroupBy).not.toHaveBeenCalled();
+    for (const row of result.items as any[]) {
+      expect(row.summary).toMatchObject({ observedMembershipJoined: null, observedMembershipLeft: null });
+    }
   });
 
   it('uses one workspace-scoped search predicate for hypothesis data and count', async () => {

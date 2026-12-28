@@ -1,3 +1,5 @@
+import { withTelegramTrackedReadDeadline } from '@api/telegram/shared/mtproto/telegram-operation-signal';
+import { readCrmBlockedChats } from './telegram-crm-blocked-chats';
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { reconcileCrmReactionHints } from './telegram-crm-reaction-reconcile';
 import { Injectable, Optional } from '@nestjs/common';
@@ -14,6 +16,7 @@ import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service
 const UPDATE_BATCH_LIMIT = 100;
 const MAX_RECOVERY_SLICES = 20;
 const PEER_RESOLVE_CONCURRENCY = 5;
+const RECOVERY_READ_TIMEOUT_MS = 15_000;
 
 export type TelegramCrmRecoveryResult =
   | { outcome: 'SUCCESS'; checkpoint: TelegramCrmMtprotoCheckpoint }
@@ -64,7 +67,10 @@ export class TelegramCrmRecoveryService {
         });
       let from = syncState?.incrementalCheckpoint
         ? this.parseCheckpoint(syncState.incrementalCheckpoint)
-        : await input.handle.getState();
+        : await withTelegramTrackedReadDeadline(
+            () => input.handle.getState(), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery state',
+          );
+      if (input.isCurrent && !input.isCurrent()) return { outcome: 'STOPPED' };
       if (!syncState?.incrementalCheckpoint) {
         const captured = input.captureQueue();
         (
@@ -103,7 +109,9 @@ export class TelegramCrmRecoveryService {
       for (let slice = 0; slice < MAX_RECOVERY_SLICES; slice += 1) {
         if (input.isCurrent && !input.isCurrent())
           return { outcome: 'STOPPED' };
-        const difference = await input.handle.getDifference(from);
+        const difference = await withTelegramTrackedReadDeadline(
+          () => input.handle.getDifference(from), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery difference',
+        );
         if (
           difference.updates.some(
             (update) =>
@@ -302,7 +310,15 @@ export class TelegramCrmRecoveryService {
       select: { peer: { select: { telegramUserId: true } } },
     });
     const knownIds = new Set(known.map((row) => row.peer.telegramUserId));
-    const unresolved = userIds.filter((id) => !knownIds.has(id));
+    // A chat removed for good is not even looked up in Telegram.
+    const { blocked } = await readCrmBlockedChats(
+      this.prisma,
+      { workspaceId: account.workspaceId, accountId: account.id },
+      userIds,
+    );
+    const unresolved = userIds.filter(
+      (id) => !knownIds.has(id) && !blocked.has(id),
+    );
     const peers: TelegramCrmMtprotoPeer[] = [];
     for (
       let index = 0;
@@ -314,7 +330,9 @@ export class TelegramCrmRecoveryService {
           unresolved
             .slice(index, index + PEER_RESOLVE_CONCURRENCY)
             .map((telegramUserId) =>
-              handle.resolvePrivatePeer({ telegramUserId }),
+              withTelegramTrackedReadDeadline(
+                () => handle.resolvePrivatePeer({ telegramUserId }), RECOVERY_READ_TIMEOUT_MS, 'CRM recovery peer',
+              ),
             ),
         )),
       );

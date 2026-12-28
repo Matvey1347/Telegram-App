@@ -1,14 +1,15 @@
 import type { AiUsageTotals } from "@telegram-system/shared";
+import { currentUiCopy } from "@/lib/ui-i18n";
 /** Decimal formatting without IEEE-754 rounding or financial arithmetic. */
 export function aiMoney(value: string | null): string {
-  if (value === null) return "Unknown";
+  if (value === null) return currentUiCopy().unknown;
   const [whole, fraction = ""] = value.split(".");
   const decimals = fraction.replace(/0+$/, "");
   return `$${whole}${decimals ? `.${decimals}` : ""}`;
 }
 /** Rounded to cents for reading; exact values stay in the ledger. */
 export function aiDisplayMoney(value: string | null): string {
-  if (value === null) return "Unknown";
+  if (value === null) return currentUiCopy().unknown;
   const [whole, fraction = ""] = value.split(".");
   const cents =
     BigInt(whole) * BigInt(100) +
@@ -24,8 +25,9 @@ export function aiCost(
     AiUsageTotals,
     "knownCost" | "unpricedRequests" | "unknownUsageRequests"
   >,
+  unknownLabel = "unknown",
 ) {
-  return `${aiDisplayMoney(totals.knownCost)}${totals.unpricedRequests || totals.unknownUsageRequests ? " + unknown" : ""}`;
+  return `${aiDisplayMoney(totals.knownCost)}${totals.unpricedRequests || totals.unknownUsageRequests ? ` + ${unknownLabel}` : ""}`;
 }
 export function aiNumber(value: string | number) {
   return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");

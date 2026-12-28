@@ -322,6 +322,34 @@ describe('TelegramAdSalesBotCommandService', () => {
           }),
         ],
       }),
+      { managedPostId: undefined },
+    );
+  });
+
+  it('commits a bot step stored with the old 2/48 name as 1/48', async () => {
+    const { service, targets, checkout } = setup();
+    const resolved = await targets.resolve();
+    targets.resolve.mockResolvedValue({
+      ...resolved,
+      formats: [{ ...resolved.formats[0], name: '1/48' }],
+    });
+
+    await service.commit('user-1', {
+      commandId: 'workflow-1',
+      target: { kind: 'CHANNELS', channelIds: ['channel-1'] },
+      formatName: '2/48' as never,
+      scheduledAt: baseInput.scheduledAt,
+      deliveryAction: 'SKIP_POST',
+    });
+
+    expect(checkout.reserveWithoutPayment).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        placements: [
+          expect.objectContaining({ telegramAdProductId: 'product-1' }),
+        ],
+      }),
+      { managedPostId: undefined },
     );
   });
 

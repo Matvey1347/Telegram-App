@@ -15,6 +15,7 @@ import { ChannelPublishersSettings } from "./channel-publishers-settings";
 import { ChannelPostSyncLimitField } from "./channel-post-sync-limit-field";
 import { TelegramSourceAvatar } from "./telegram-source-avatar";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useWindowText } from "./use-window-text";
 import { formatDateTime } from "@/lib/date-format";
 import {
   sourceErrorReason,
@@ -58,9 +59,10 @@ export function ChannelSourcesSettings({
   onAutoSyncChange: (enabled: boolean, baseline: boolean) => void;
   onPostSyncLimitChange: (value: number) => void;
   publisherDraft: string[] | null;
-  onPublisherDraftChange: (draft: string[] | null) => void;
+  onPublisherDraftChange: (draft: string[] | null, saved: string[]) => void;
 }) {
   const isRussian = useOptionalI18n()?.locale === "ru";
+  const { say } = useWindowText();
   const sources = useQuery({
     queryKey: telegramChannelKeys.analyticsSources(channel.id),
     queryFn: () => telegramChannelsApi.analyticsSources(channel.id),
@@ -217,14 +219,14 @@ export function ChannelSourcesSettings({
       {sources.isLoading ? <LoadingState /> : null}
       {sources.isError ? (
         <ErrorState
-          text="Could not load channel sources."
+          text={say("channelWindows.sourcesFailed")}
           onRetry={() => void sources.refetch()}
         />
       ) : null}
       {!sources.isLoading &&
       !sources.isError &&
       !sources.data?.sources.length ? (
-        <EmptyState text="No connected sources yet." />
+        <EmptyState text={say("channelWindows.noSources")} />
       ) : null}
       {sources.data ? (
         <ChannelPublishersSettings

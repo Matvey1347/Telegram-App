@@ -67,6 +67,42 @@ export type CreateCrossPromotionPlanPayload = {
   trackingEndsAt?: string | null;
 };
 
+/** MINE: a partner post in my channels. PARTNER: my promo at the partner. */
+export type CrossPromotionPendingSide = "MINE" | "PARTNER";
+
+/** A publication for which the person chose to add the post later. */
+export type CrossPromotionPendingPlacementInput = {
+  /** Set once by the form: saving again with the same id adds nothing. */
+  clientId: string;
+  side: CrossPromotionPendingSide;
+  /** MINE: my channels with their time and format. */
+  placements: CrossPromotionChannelPlacementInput[];
+  /** PARTNER: my channel to advertise, when it is known already. */
+  targetChannelId?: string | null;
+};
+
+/** Body of `schedule-jobs` and `:id/reschedule-jobs`; listed items are added to the open ones. */
+export type ScheduleCrossPromotionPlanPayload =
+  CreateCrossPromotionPlanPayload & {
+    pendingPlacements?: CrossPromotionPendingPlacementInput[];
+  };
+
+/** An open one, as a plan shows it. Its id becomes the id of the added publication. */
+export type CrossPromotionPendingPlacement =
+  Omit<CrossPromotionPendingPlacementInput, "clientId"> & {
+    id: string;
+    createdAt: string;
+  };
+
+/** POST cross-promotion-plans/:id/pending-placements/:pendingId/publication */
+export type AddCrossPromotionPendingPublicationPayload = {
+  post: TelegramSystemBotPostDraft;
+  /** MINE: every channel of the pending publication, each at a future time. */
+  placements: CrossPromotionChannelPlacementInput[];
+  /** PARTNER: the promo and link the partner publishes. */
+  target?: CrossPromotionTargetInput;
+};
+
 export type UpdateCrossPromotionPlanDetails = Pick<
   CreateCrossPromotionPlanPayload,
   "title" | "advertiserId" | "partnerTelegramUsername"
@@ -105,6 +141,8 @@ export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
     /** True only after Telegram confirmed a message for this delivery. */
     isPublishedInTelegram?: boolean;
   }>;
+  /** Publications whose post is still to be added; the plan's status does not depend on them. */
+  pendingPlacements?: CrossPromotionPendingPlacement[];
   baselineTargetCounters: Array<{
     inviteLinkId: string;
     joinedCount: number;
@@ -179,6 +217,8 @@ export type CrossPromotionSaveReport = {
     CrossPromotionSaveReportSlot & {
       action?: "move" | "edit";
       error: string;
+      /** "move-limit": Telegram was not asked, and saving again cannot help. */
+      reason?: "move-limit";
     }
   >;
 };

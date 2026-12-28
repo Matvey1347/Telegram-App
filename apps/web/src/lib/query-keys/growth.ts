@@ -18,6 +18,8 @@ export const adCampaignKeys = {
   retention: (campaignId?: string) => ["ad-campaign-retention", campaignId] as const,
   placements: (campaignId: string, ...paging: number[]) =>
     ["ad-campaign-placements", campaignId, ...paging] as const,
+  planPlacements: (planId: string, ...paging: number[]) =>
+    ["cross-promotion-plan-placements", planId, ...paging] as const,
   inviteLinkWindows: (campaignId?: string) => ["ad-campaign-invite-windows", campaignId] as const,
   inviteLinkHistory: (campaignId?: string) =>
     ["campaign-invite-link-history", campaignId] as const,

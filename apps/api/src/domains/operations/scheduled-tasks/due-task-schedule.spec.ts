@@ -411,7 +411,6 @@ describe('isPublicationDueKey', () => {
     'operations.notifications.publish_due',
     'mutual_promotion.lifecycle',
     'telegram.managed_posts.reconcile_due',
-    'telegram.managed_posts.organic_bot_report',
     'telegram.managed_posts.overdue_alert',
     // The bot-rights pre-check must never hold a send.
     'telegram.managed_posts.rights_precheck',

@@ -12,20 +12,18 @@ import { supportKeys, telegramSupportApi } from "@/lib/features/telegram/telegra
 import { renderTelegramPreviewInlineMarkup } from "../telegram/telegram-post-preview-markup";
 
 import { SupportParticipantAvatar } from "./support-participant-avatar";
+import { useSupportPresentation, type SupportCopy } from "./support-presentation";
 
 const deliveryStatus: Record<string, ChatMessage["status"]> = {
   SENT: "sent", SENDING: "sending", FAILED: "failed", UNKNOWN: "unknown",
 };
 
-const deliveryLabels: Record<string, string> = {
-  SENDING: "Sending…", SENT: "Sent", FAILED: "Send failed",
-};
-
-function messageAuthor(message: SupportMessage, ticket: SupportTicket) {
-  return message.status === "INBOUND" ? ticket.senderName : "Support";
+function messageAuthor(message: SupportMessage, ticket: SupportTicket, copy: SupportCopy) {
+  return message.status === "INBOUND" ? ticket.senderName : copy.support;
 }
 
-function toChatMessage(message: SupportMessage, quoted: SupportMessage | undefined, ticket: SupportTicket): ChatMessage {
+function toChatMessage(message: SupportMessage, quoted: SupportMessage | undefined, ticket: SupportTicket, copy: SupportCopy): ChatMessage {
+  const deliveryLabels: Record<string, string> = { SENDING: copy.sending, SENT: copy.sent, FAILED: copy.sendFailed };
   return {
     id: message.id,
     text: message.text,
@@ -37,8 +35,8 @@ function toChatMessage(message: SupportMessage, quoted: SupportMessage | undefin
     deliveryLabel: deliveryLabels[message.status],
     replyTo: message.replyToTelegramId ? {
       id: quoted?.id ?? `telegram:${message.replyToTelegramId}`,
-      text: quoted?.deletedAt ? "Message deleted" : quoted?.text ?? "Earlier Telegram message",
-      author: quoted ? messageAuthor(quoted, ticket) : undefined,
+      text: quoted?.deletedAt ? copy.deleted : quoted?.text ?? copy.earlier,
+      author: quoted ? messageAuthor(quoted, ticket, copy) : undefined,
     } : undefined,
     reactions: message.reactions?.map((emoji) => ({ emoji, count: 1 })),
     actionCapabilities: {
@@ -50,10 +48,10 @@ function toChatMessage(message: SupportMessage, quoted: SupportMessage | undefin
       ? <span dangerouslySetInnerHTML={{ __html: renderTelegramPreviewInlineMarkup(message.text) }} />
       : undefined,
     caption: message.automatic
-      ? <p className="mb-1 text-xs font-semibold text-emerald-200">{message.legacy ? "Automatic reply · archived" : "Automatic reply"}</p>
+      ? <p className="mb-1 text-xs font-semibold text-emerald-200">{message.legacy ? copy.archived : copy.automatic}</p>
       : undefined,
     notice: message.status === "UNKNOWN" && !message.legacy
-      ? <p className="mt-1 text-xs text-amber-200">Delivery unconfirmed</p>
+      ? <p className="mt-1 text-xs text-amber-200">{copy.unconfirmed}</p>
       : undefined,
   };
 }
@@ -65,6 +63,7 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
   onReopen: (id: string) => void;
 }) {
   const client = useQueryClient();
+  const { copy } = useSupportPresentation();
   const [replyTarget, setReplyTarget] = useState<SupportMessage>();
   const [pending, setPending] = useState<SupportMessage>();
   const [action, setAction] = useState<{ kind: "edit" | "delete"; message: ChatMessage; text: string }>();
@@ -144,7 +143,7 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
     <>
     <ChatThread
       threadId={ticket.id}
-      messages={messages.map((message) => toChatMessage(message, message.replyToTelegramId ? byTelegramId.get(message.replyToTelegramId) : undefined, ticket))}
+      messages={messages.map((message) => toChatMessage(message, message.replyToTelegramId ? byTelegramId.get(message.replyToTelegramId) : undefined, ticket, copy))}
       actions={{
         onReply: ({ id }) => setReplyTarget(history.find((message) => message.id === id)),
         onEdit: (message) => showAction("edit", message),
@@ -163,7 +162,7 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
       header={<>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <Button variant="secondary" aria-label="Back to tickets" onClick={onBack}><ChevronLeft size={16} aria-hidden /></Button>
+            <Button variant="secondary" aria-label={copy.back} onClick={onBack}><ChevronLeft size={16} aria-hidden /></Button>
             <SupportParticipantAvatar ticket={ticket} kind="sender" label={ticket.senderName} size="md" />
             <div className="min-w-0">
               <h2 className="truncate text-sm font-semibold text-white">{ticket.senderName}</h2>
@@ -172,20 +171,20 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
             {productBadge}
           </div>
           {canSend ? <Button variant="secondary" disabled={close.isPending || reply.isPending} onClick={() => close.mutate()}>
-            <Check size={16} aria-hidden /> Close ticket
+            <Check size={16} aria-hidden /> {copy.close}
           </Button> : <Button variant="secondary" disabled={reopen.isPending} onClick={() => reopen.mutate()}>
-            <RotateCcw size={16} aria-hidden /> Reopen ticket
+            <RotateCcw size={16} aria-hidden /> {copy.reopen}
           </Button>}
         </div>
         {lastInboundAt && <p className="mt-1 text-xs text-neutral-400">
-          Last message from user · <time dateTime={lastInboundAt}>{new Date(lastInboundAt).toLocaleString()}</time>
+          {copy.lastMessage} · <time dateTime={lastInboundAt}>{new Date(lastInboundAt).toLocaleString()}</time>
         </p>}
-        {reopen.isError && <p role="alert" className="mt-2 text-sm text-rose-300">Could not reopen this ticket.</p>}
-        {close.isError && <p role="alert" className="mt-2 text-sm text-rose-300">Could not close this ticket.</p>}
+        {reopen.isError && <p role="alert" className="mt-2 text-sm text-rose-300">{copy.reopenError}</p>}
+        {close.isError && <p role="alert" className="mt-2 text-sm text-rose-300">{copy.closeError}</p>}
       </>}
       composer={canSend && <>
-        {reply.isError && <p role="alert" className="px-3 py-2 text-sm text-rose-300">Could not confirm the reply. Retry to check the same send.</p>}
-        {reply.data?.status === "FAILED" && <p role="alert" className="px-3 py-2 text-sm text-rose-300">Telegram rejected the reply. Edit the draft before sending again.</p>}
+        {reply.isError && <p role="alert" className="px-3 py-2 text-sm text-rose-300">{copy.replyError}</p>}
+        {reply.data?.status === "FAILED" && <p role="alert" className="px-3 py-2 text-sm text-rose-300">{copy.replyRejected}</p>}
         <CrmMessageComposer
           workspaceId={ticket.workspaceId}
           conversationId={`support:${ticket.id}`}
@@ -194,10 +193,10 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
           alwaysShowSend
           context={replyTarget && <div className="mb-2 flex items-center justify-between gap-2 border-l-2 border-blue-500 px-2 text-sm">
             <div className="min-w-0">
-              <span className="text-blue-200">Replying to {messageAuthor(replyTarget, ticket)}</span>
+              <span className="text-blue-200">{copy.replyingTo} {messageAuthor(replyTarget, ticket, copy)}</span>
               <p className="truncate text-neutral-300">{replyTarget.text}</p>
             </div>
-            <Button variant="secondary" aria-label="Cancel reply" disabled={reply.isPending} onClick={() => setReplyTarget(undefined)}>
+            <Button variant="secondary" aria-label={copy.cancelReply} disabled={reply.isPending} onClick={() => setReplyTarget(undefined)}>
               <X size={16} aria-hidden />
             </Button>
           </div>}
@@ -206,23 +205,23 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
       </>}
     />
     <Modal open={Boolean(action)} loading={change.isPending} onClose={() => setAction(undefined)}
-      title={action?.kind === "delete" ? "Delete message?" : "Edit message"} size="sm"
+      title={action?.kind === "delete" ? copy.deleteTitle : copy.editTitle} size="sm"
       footer={
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" disabled={change.isPending} onClick={() => setAction(undefined)}>Cancel</Button>
+        <Button variant="secondary" disabled={change.isPending} onClick={() => setAction(undefined)}>{copy.cancel}</Button>
         <Button variant={action?.kind === "delete" ? "danger" : undefined}
           loading={change.isPending}
           disabled={!action || (action.kind === "edit" && !action.text.trim())}
           onClick={() => { if (action) change.mutate(action); }}>
-          {action?.kind === "delete" ? "Delete message" : "Save changes"}
+          {action?.kind === "delete" ? copy.deleteMessage : copy.save}
         </Button>
       </div>
       }>
       {action?.kind === "delete"
-        ? <p className="text-sm text-neutral-300">The message will be deleted from the Telegram conversation.</p>
-        : <Textarea aria-label="Edit message text" value={action?.text ?? ""} maxLength={4096} rows={4} disabled={change.isPending}
+        ? <p className="text-sm text-neutral-300">{copy.deleteHint}</p>
+        : <Textarea aria-label={copy.editLabel} value={action?.text ?? ""} maxLength={4096} rows={4} disabled={change.isPending}
             onChange={(event) => setAction((current) => current && { ...current, text: event.target.value })} />}
-      {change.isError && <p role="alert" className="mt-2 text-sm text-rose-300">Telegram did not confirm the change. Try again.</p>}
+      {change.isError && <p role="alert" className="mt-2 text-sm text-rose-300">{copy.changeError}</p>}
     </Modal>
     </>
   );

@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TestI18nProvider } from "@/test/render-with-i18n";
+import { RussianI18nProvider, TestI18nProvider } from "@/test/render-with-i18n";
+import { AppearanceProvider } from "@/providers/appearance-provider";
 import { TelegramPostsViewNavigation } from "../telegram/telegram-posts-workspace-navigation";
 import { AiPostingPage } from "./ai-posting-page";
 
@@ -101,12 +102,12 @@ const completedRun = {
   feedback: [],
 };
 
-function renderPage(withNavigation = false, channelTitle = "Channel") {
+function renderPage(withNavigation = false, channelTitle = "Channel", design: "classic" | "v2" = "classic", LanguageProvider = RussianI18nProvider) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
-    <TestI18nProvider>
+  const view = render(
+    <AppearanceProvider initialAppearance={{ design, theme: "light" }}><LanguageProvider>
       <QueryClientProvider client={client}>
         <AiPostingPage
           channelId="channel-1"
@@ -118,8 +119,9 @@ function renderPage(withNavigation = false, channelTitle = "Channel") {
           /> : undefined}
         />
       </QueryClientProvider>
-    </TestI18nProvider>,
+    </LanguageProvider></AppearanceProvider>,
   );
+  return { ...view, client };
 }
 
 describe("AiPostingPage", () => {
@@ -135,6 +137,15 @@ describe("AiPostingPage", () => {
     mocks.resolveCustomEmojiDocuments.mockResolvedValue({ packs: [] });
   });
 
+  it.each(["classic", "v2"] as const)("shows every setting in English in the %s design", async (design) => {
+    renderPage(false, "Channel", design, TestI18nProvider);
+    const region = await screen.findByRole("region", { name: "AI Posting settings" });
+    expect(screen.getByRole("group", { name: "AI Posting sections" })).toHaveTextContent("Channel ideaHow to writeMedia");
+    // Hidden tabs stay mounted, so one look covers all of them; a language keeps its own name.
+    const words = `${region.textContent} ${Array.from(region.querySelectorAll("[aria-label],[placeholder],[title]"), (node) => ["aria-label", "placeholder", "title"].map((name) => node.getAttribute(name) ?? "").join(" ")).join(" ")}`;
+    expect(words.replace(/Русский|Українська/g, "")).not.toMatch(/[А-Яа-яЁё]{2,}/);
+  });
+
   it("shows the publication tabs, settings tabs, and analysis action in one toolbar", async () => {
     renderPage(true);
     const navigation = screen.getByRole("tablist", { name: "Публикации канала" });
@@ -148,12 +159,84 @@ describe("AiPostingPage", () => {
     expect(screen.getByRole("region", { name: "Настройки AI Posting" })).not.toContainElement(analysis);
   });
 
+  it("keeps the new design to the settings tabs on the right and the bare number of posts", async () => {
+    renderPage(true, "Channel", "v2");
+    const tabs = await screen.findByRole("group", { name: "Разделы AI Posting" });
+    expect(tabs).toHaveClass("@min-[54rem]:ml-auto");
+    expect(tabs.parentElement?.lastElementChild).toBe(tabs);
+    expect(screen.queryByRole("button", { name: "Детальный анализ канала" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Bot API/ })).toBeNull();
+    expect(screen.queryByText("Число постов")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Число постов" })).toBeVisible();
+  });
+
+  it("keeps the label, the switch and the analysis in the classic design", async () => {
+    renderPage();
+    expect(await screen.findByRole("button", { name: /Bot API/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Детальный анализ канала" })).toBeVisible();
+    expect(screen.getByText("Число постов")).toBeVisible();
+    expect(screen.getByRole("group", { name: "Разделы AI Posting" })).not.toHaveClass("@min-[54rem]:ml-auto");
+  });
+
+  // The draft is made while the server holds `true`; then someone turns the choice off elsewhere.
+  async function editWithStaleBotApiChoice(design: "classic" | "v2") {
+    let viaBot = true;
+    mocks.get.mockImplementation(async (url?: string) => ({
+      data: url?.includes("/test-runs") ? [] : {
+        ...settings,
+        configurationVersion: viaBot ? 1 : 2,
+        configuration: { ...settings.configuration, autopilotScheduleViaBot: viaBot },
+      },
+    }));
+    const { client } = renderPage(false, "Channel", design);
+    fireEvent.click(await screen.findByRole("link", { name: "Идея канала" }));
+    const audience = screen.getByDisplayValue("Readers");
+    fireEvent.change(audience, { target: { value: "New readers" } });
+    viaBot = false;
+    await act(async () => {
+      await client.invalidateQueries();
+      // The query library tells the page about new data on the next tick.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return audience;
+  }
+
+  it.each([["v2", false], ["classic", true]] as const)(
+    "in the %s design a stale draft sends the Bot API choice: %s",
+    async (design, sent) => {
+      await editWithStaleBotApiChoice(design);
+      fireEvent.click(screen.getByRole("button", { name: /Сохранить настройки/ }));
+      await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+      const body = mocks.put.mock.calls[0][1];
+      expect(body.expectedConfigurationVersion).toBe(2);
+      expect(body.configuration.audience).toBe("New readers");
+      expect("autopilotScheduleViaBot" in body.configuration).toBe(sent);
+      if (sent) expect(body.configuration.autopilotScheduleViaBot).toBe(true);
+    },
+  );
+
+  it.each(["Автопилот", "Как писать", "Медиа"])("leaves the hidden choice out when saved from the %s tab", async (tab) => {
+    await editWithStaleBotApiChoice("v2");
+    fireEvent.click(screen.getByRole("link", { name: tab }));
+    fireEvent.click(screen.getByRole("button", { name: /Сохранить настройки/ }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalled());
+    expect(mocks.put.mock.calls[0][1].configuration).not.toHaveProperty("autopilotScheduleViaBot");
+  });
+
+  it("does not call the new design's form changed because of the hidden Bot API choice", async () => {
+    const audience = await editWithStaleBotApiChoice("v2");
+    const save = screen.getByRole("button", { name: /Сохранить настройки/ });
+    expect(save).toBeEnabled();
+    fireEvent.change(audience, { target: { value: "Readers" } });
+    await waitFor(() => expect(save).toBeDisabled());
+  });
+
   it("opens Autopilot first when the URL does not select a settings tab", async () => {
     const url = new URL(window.location.href);
     url.searchParams.delete("aiPostingTab");
     window.history.replaceState(window.history.state, "", url);
     renderPage();
-    const tab = await screen.findByRole("link", { name: "Autopilot" });
+    const tab = await screen.findByRole("link", { name: "Автопилот" });
     expect(tab).toHaveAttribute("aria-current", "page");
     expect(tab.parentElement?.firstElementChild).toBe(tab);
   });
@@ -164,7 +247,7 @@ describe("AiPostingPage", () => {
     window.history.replaceState(window.history.state, "", url);
     renderPage();
 
-    expect(await screen.findByRole("link", { name: "Autopilot" })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByRole("link", { name: "Автопилот" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("link", { name: "Чат" })).not.toBeInTheDocument();
     expect(mocks.get).not.toHaveBeenCalledWith(expect.stringMatching(/ai-posting\/chat/), expect.anything());
   });
@@ -313,7 +396,7 @@ describe("AiPostingPage", () => {
     });
     renderPage();
     const toggle = await screen.findByRole("button", {
-      name: /Schedule new Autopilot posts via Bot API/,
+      name: "Планировать новые посты автопилота через Bot API",
     });
     const save = screen.getByRole("button", { name: /Сохранить настройки/ });
     expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -330,7 +413,7 @@ describe("AiPostingPage", () => {
     mocks.put.mockRejectedValue(new Error("offline"));
     renderPage();
     const toggle = await screen.findByRole("button", {
-      name: /Schedule new Autopilot posts via Bot API/,
+      name: "Планировать новые посты автопилота через Bot API",
     });
     const save = screen.getByRole("button", { name: /Сохранить настройки/ });
     fireEvent.click(toggle);

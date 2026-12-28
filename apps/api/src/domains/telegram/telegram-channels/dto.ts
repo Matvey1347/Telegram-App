@@ -47,6 +47,7 @@ export {
 
 export {
   PublishTelegramManagedPostDto,
+  ReplaceTelegramManagedPostDto,
   ReturnTelegramManagedPostToDraftDto,
   ScheduleTelegramManagedPostDto,
 } from './dto/publication.dto';
@@ -375,6 +376,13 @@ export class ReorderManagedPostSidebarDto {
 
 export class MovePostChannelDto {
   @IsString() targetTelegramChannelId!: string;
+}
+
+export class SlotDraftsQueryDto {
+  @IsDateString()
+  at!: string;
+  /** The scheduled post that gives this time away. */
+  @IsOptional() @IsString() replacing?: string;
 }
 
 export class ManagedPostsCalendarQueryDto {

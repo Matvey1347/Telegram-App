@@ -10,6 +10,8 @@ type Campaign = {
   telegramChannel: Channel;
   priceInPrimaryCurrency: number | null;
   joinedCount: number;
+  /** Joined plus waiting requests; null while a window of the campaign is not counted. */
+  attributedCount: number | null;
 };
 
 const dec = (value: unknown) => Number(value ?? 0);
@@ -34,6 +36,7 @@ export function buildDashboardChannelPerformance(input: {
       photoUrl?: string | null;
       spend: number | null;
       joined: number;
+      attributed: number | null;
       campaigns: number;
     }
   >();
@@ -44,6 +47,7 @@ export function buildDashboardChannelPerformance(input: {
     photoUrl,
     spend: 0 as number | null,
     joined: 0,
+    attributed: 0 as number | null,
     campaigns: 0,
   });
   for (const campaign of input.campaigns) {
@@ -53,6 +57,9 @@ export function buildDashboardChannelPerformance(input: {
       ? null
       : current.spend + campaign.priceInPrimaryCurrency;
     current.joined += campaign.joinedCount;
+    current.attributed = current.attributed === null || campaign.attributedCount === null
+      ? null
+      : current.attributed + campaign.attributedCount;
     current.campaigns += 1;
     adByChannel.set(channel.id, current);
   }
@@ -91,7 +98,7 @@ export function buildDashboardChannelPerformance(input: {
         net,
         remainingToBreakEven: remaining,
         projectedPaybackMonths: monthlyNet !== null && monthlyNet > 0 ? remaining / monthlyNet : null,
-        cpa: channel.joined > 0 && channel.spend !== null ? channel.spend / channel.joined : null,
+        cpa: channel.attributed && channel.spend !== null ? channel.spend / channel.attributed : null,
       };
     })
     .sort((a, b) => (b.net ?? -Infinity) - (a.net ?? -Infinity))

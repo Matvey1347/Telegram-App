@@ -2,8 +2,8 @@ import type { TelegramAdProduct } from '@telegram-system/shared';
 
 export const TELEGRAM_AD_SALES_STANDARD_PRODUCT_NAMES = new Set([
   '1/24',
-  '2/48',
-  '3/72',
+  '1/48',
+  '1/72',
   'No auto-delete',
 ]);
 

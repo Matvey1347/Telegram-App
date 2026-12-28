@@ -1,3 +1,5 @@
+"use client";
+
 import { Eye, Smile, UsersRound } from "lucide-react";
 import type {
   TelegramChannelPerformanceHistory,
@@ -6,6 +8,7 @@ import type {
   TelegramChannelTrendMetric,
 } from "@telegram-system/shared";
 import { ChannelPaybackStatus } from "./channel-payback-status";
+import { useWindowText } from "./use-window-text";
 
 export function ChannelPerformanceHistorySummary({
   points,
@@ -20,6 +23,7 @@ export function ChannelPerformanceHistorySummary({
   fallbackPaybackPercent?: number | null;
   fallbackAdsLeft?: number | null;
 }) {
+  const { say, locale } = useWindowText();
   const singleDay = range === "1d";
   const subscribersToday = todayMetric(
     points,
@@ -56,34 +60,34 @@ export function ChannelPerformanceHistorySummary({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-800 bg-neutral-950/50 p-3">
         <div>
           <p className="text-xs uppercase tracking-wide text-neutral-500">
-            Recorded period
+            {say("channelWindows.recordedPeriod")}
           </p>
           <p className="mt-1 text-sm text-neutral-300">
             {firstDate && lastDate
-              ? `${shortDate(firstDate)} → ${shortDate(lastDate)}`
-              : "No dated observations"}
+              ? `${shortDate(firstDate, locale)} → ${shortDate(lastDate, locale)}`
+              : say("channelWindows.noDatedObservations")}
           </p>
         </div>
         {!singleDay || subscribersToday.comparable || reachToday.comparable ? (
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {!singleDay || subscribersToday.comparable ? (
-              <DeltaPill label="Subscribers" metric={subscribers} />
+              <DeltaPill label={say("channelWindows.subscribers")} metric={subscribers} />
             ) : null}
             {!singleDay || reachToday.comparable ? (
-              <DeltaPill label="24h reach trend" metric={reach} />
+              <DeltaPill label={say("channelWindows.reachTrend")} metric={reach} />
             ) : null}
           </div>
         ) : null}
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
         <SummaryCard
-          label="Subscribers"
+          label={say("channelWindows.subscribers")}
           explanation={
             singleDay
               ? subscribersToday.comparable
-                ? "Today versus yesterday"
-                : "Latest recorded subscriber count today"
-              : "Last recorded value versus first in this period"
+                ? say("channelWindows.todayVsYesterday")
+                : say("channelWindows.latestSubscribers")
+              : say("channelWindows.lastVsFirst")
           }
           icon={UsersRound}
           metric={subscribers}
@@ -91,13 +95,13 @@ export function ChannelPerformanceHistorySummary({
           showComparison={!singleDay || subscribersToday.comparable}
         />
         <SummaryCard
-          label="24h average post reach"
+          label={say("channelWindows.averageReach")}
           explanation={
             singleDay
               ? reachToday.comparable
-                ? "Today versus yesterday"
-                : "Latest recorded 24h post reach today"
-              : "Second half average versus first half"
+                ? say("channelWindows.todayVsYesterday")
+                : say("channelWindows.latestReach")
+              : say("channelWindows.halves")
           }
           icon={Eye}
           metric={reach}
@@ -105,13 +109,13 @@ export function ChannelPerformanceHistorySummary({
           showComparison={!singleDay || reachToday.comparable}
         />
         <SummaryCard
-          label="24h average reactions"
+          label={say("channelWindows.averageReactions")}
           explanation={
             singleDay
               ? reactionsToday.comparable
-                ? "Today versus yesterday"
-                : "Latest recorded 24h reactions today"
-              : "Second half average versus first half"
+                ? say("channelWindows.todayVsYesterday")
+                : say("channelWindows.latestReactions")
+              : say("channelWindows.halves")
           }
           icon={Smile}
           metric={reactions}
@@ -144,6 +148,7 @@ function SummaryCard({
   digits: number;
   showComparison: boolean;
 }) {
+  const { say, locale } = useWindowText();
   const positive = (metric?.absoluteChange ?? 0) >= 0;
   return (
     <div className="rounded-lg border border-neutral-800 bg-neutral-950/40 p-3">
@@ -156,7 +161,7 @@ function SummaryCard({
       {metric ? (
         <>
           <p className="mt-2 text-sm font-semibold text-white">
-            {formatNumber(metric.current, digits)}
+            {formatNumber(metric.current, digits, locale)}
           </p>
           {showComparison ? (
             <>
@@ -167,18 +172,18 @@ function SummaryCard({
                     : "mt-1 text-xs font-medium text-rose-300"
                 }
               >
-                {signedNumber(metric.absoluteChange, digits)} ·{" "}
-                {signedPercent(metric.percentChange)}
+                {signedNumber(metric.absoluteChange, digits, locale)} ·{" "}
+                {signedPercent(metric.percentChange, locale)}
               </p>
               <p className="mt-1 text-[11px] text-neutral-600">
-                from {formatNumber(metric.previous, digits)}
+                {say("channelWindows.fromValue", { value: formatNumber(metric.previous, digits, locale) })}
               </p>
             </>
           ) : null}
         </>
       ) : (
         <p className="mt-3 text-sm text-neutral-500">
-          {showComparison ? "No comparable data" : "—"}
+          {showComparison ? say("channelWindows.noComparable") : "—"}
         </p>
       )}
     </div>
@@ -192,6 +197,7 @@ function DeltaPill({
   label: string;
   metric: TelegramChannelTrendMetric | null;
 }) {
+  const { locale } = useWindowText();
   const positive = (metric?.absoluteChange ?? 0) >= 0;
   return (
     <span
@@ -203,9 +209,19 @@ function DeltaPill({
           : "border-neutral-800 text-neutral-500"
       }`}
     >
-      {label} {metric ? signedPercent(metric.percentChange) : "—"}
+      {label} {metric ? signedPercent(metric.percentChange, locale) : "—"}
     </span>
   );
+}
+
+/** How the audience changed over the period, or `null` when there is nothing to compare. */
+export function subscriberChange(
+  { points, comparisonPoint }: Pick<TelegramChannelPerformanceHistory, "points" | "comparisonPoint">,
+  range: TelegramChannelPerformanceHistoryRange,
+) {
+  if (range !== "1d") return endpointMetric(points, "subscribers", 0);
+  const today = todayMetric(points, comparisonPoint, "subscribers", 0);
+  return today.comparable ? today.metric : null;
 }
 
 function todayMetric(
@@ -285,27 +301,27 @@ function lastValue(
     .at(-1);
 }
 
-function shortDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
+function shortDate(value: string, locale?: string) {
+  return new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",
   }).format(new Date(value));
 }
 
-function formatNumber(value: number, digits: number) {
-  return value.toLocaleString(undefined, {
+function formatNumber(value: number, digits: number, locale?: string) {
+  return value.toLocaleString(locale, {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
 }
 
-function signedNumber(value: number, digits: number) {
-  return `${value > 0 ? "+" : ""}${formatNumber(value, digits)}`;
+export function signedNumber(value: number, digits: number, locale?: string) {
+  return `${value > 0 ? "+" : ""}${formatNumber(value, digits, locale)}`;
 }
 
-function signedPercent(value: number | null) {
+export function signedPercent(value: number | null, locale?: string) {
   if (value == null) return "—";
-  return `${value > 0 ? "+" : ""}${formatNumber(value, 1)}%`;
+  return `${value > 0 ? "+" : ""}${formatNumber(value, 1, locale)}%`;
 }
 
 function average(values: number[]) {

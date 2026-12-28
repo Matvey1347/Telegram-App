@@ -21,9 +21,10 @@ import {
   writeSync,
   chmodSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join, parse } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** Independent trusted identity: env files may not redirect the login elsewhere. */
 export const TRUSTED = {
@@ -43,6 +44,25 @@ export class LoginError extends Error {}
 const bad = (msg) => new LoginError(msg);
 export const publicMessage = (e) =>
   e instanceof LoginError ? e.message : "unexpected error (details suppressed)";
+
+/** Own worktree first, then the main checkout: verifier worktrees have no node_modules. */
+export const ROOTS = [
+  join(dirname(fileURLToPath(import.meta.url)), "..", ".."),
+  join(homedir(), "Documents/Telegram-App"),
+];
+
+export async function loadChromium(roots = ROOTS) {
+  for (const root of roots) {
+    try {
+      const file = createRequire(join(root, "package.json")).resolve("playwright-core");
+      const mod = await import(pathToFileURL(file).href);
+      return mod.chromium ?? mod.default.chromium;
+    } catch {
+      /* try the next checkout */
+    }
+  }
+  throw bad("playwright-core not found: run pnpm install in the main checkout");
+}
 
 const unquote = (v) => v.trim().replace(/^(["'])(.*)\1$/, "$2");
 const field = (block, key) =>
@@ -289,14 +309,10 @@ export async function finalize({ closeBrowser, cleanup }) {
 }
 
 async function main() {
-  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const envFile = [
-    join(root, ".env.users"),
-    join(homedir(), "Documents/Telegram-App/.env.users"),
-  ].find(existsSync);
+  const envFile = ROOTS.map((r) => join(r, ".env.users")).find(existsSync);
   if (!envFile) throw bad(".env.users not found");
   const env = parseTestEnv(readFileSync(envFile, "utf8"));
-  const { chromium } = await import("playwright-core");
+  const chromium = await loadChromium();
   const browser = await chromium.launch({ channel: "chrome", headless: true }); // fresh profile, removed on close
   const sent = {};
   try {

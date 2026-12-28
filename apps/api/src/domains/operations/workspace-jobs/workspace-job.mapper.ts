@@ -11,7 +11,10 @@ import type {
 import { WORKSPACE_JOB_ATTEMPTS_EXHAUSTED } from './workspace-job-retry';
 
 /** A job as read models see it: never with its payload. */
-export type WorkspaceJobView = Omit<WorkspaceJobRow, 'payload' | 'payloadHash'>;
+export type WorkspaceJobView = Omit<
+  WorkspaceJobRow,
+  'payload' | 'payloadHash' | 'result'
+>;
 
 export const WORKSPACE_JOB_RETENTION_MS = 14 * 86_400_000;
 const FAST_POLL_MS = 2_000;

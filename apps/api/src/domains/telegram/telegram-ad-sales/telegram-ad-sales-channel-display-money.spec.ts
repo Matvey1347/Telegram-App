@@ -7,7 +7,7 @@ it('values channel sale metrics at their source dates and keeps missing currenci
   const calculatedAt = new Date('2026-08-03T10:00:00Z');
   const sale = {
     id: 'sale', advertiserName: 'Advertiser', status: 'CONFIRMED' as const,
-    createdAt: soldAt, settlementCurrency: 'USD', dealKind: 'PLACEMENT' as const, leadCount: null,
+    createdAt: soldAt, settlementCurrency: 'USD', dealKind: 'PLACEMENT' as const, leadCount: null, payments: [],
   };
   const payment = {
     amount: decimal(40), amountInPrimaryCurrency: decimal(1_680), paidAt,
@@ -43,7 +43,7 @@ it('values channel sale metrics at their source dates and keeps missing currenci
     paidRevenue: [{ amount: '1680', currency: 'UAH' }],
     actualCpm: [missing, { amount: '4000', currency: 'UAH' }],
     underpricing: [{ amount: '800', currency: 'UAH' }],
-    outstanding: [missing, { amount: '2400', currency: 'UAH' }],
+    outstanding: [missing],
   });
   expect(result.recentSales).toEqual([
     { placementId: 'usd', displayAgreedPrice: { amount: '4000', currency: 'UAH' } },

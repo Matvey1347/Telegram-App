@@ -43,8 +43,15 @@ export function campaignRowNumbers(campaign: AdCampaign, rates: ExchangeRate[] |
   const kpiStatus = campaign.resultMoney
     ? campaign.resultMoney.kpi?.status ?? "unknown"
     : effectiveCampaignKpiStatus(campaign, costPerJoined, rates);
+  // A start date set on a link narrows the numbers: say so, never pass them off as everything the links brought.
+  const since = campaign.inviteLinkWindows?.flatMap((window) => (window.fromDate ? [window.fromDate] : [])).sort()[0];
+  const shown = campaign.analytics?.attributedCount;
+  const narrowed = hasWindows && shown != null && inviteLinkAttributed > shown
+    ? { since: since ?? null, linkTotal: inviteLinkAttributed }
+    : null;
   return {
     campaign,
+    narrowed,
     joined,
     pending,
     attributed,

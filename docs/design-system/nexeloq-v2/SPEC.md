@@ -90,14 +90,24 @@ the same groups, items and addresses as the classic one; the prototype's split (
 Posts, Money as whole screens) is not used.
 
 **Phone:** header 62 px (menu, logo, calendar, search, notifications). The menu is a panel that
-slides in from the left; language, currency and refresh sit at its bottom.
+slides in from the left; the same currency, language and theme popover as on desktop, refresh and
+the signed-in account sit at its bottom. The account is also the last button of the bar.
 
 **Desktop (≥ 1024 px):** pale sidebar 246 px that collapses to a 68 px icon rail; hovering the
-rail slides the full menu out. The bar above the page has currency, refresh, calendar, search
-and notifications.
+rail slides the full menu out. The bar above the page has currency, language and theme (one popover,
+`LanguageSwitcher` with `ThemeChoice` inside), refresh, calendar, search, notifications and the
+account.
+
+**Order of the menu** (`sections-v2.ts`): Analytics was removed from v2 in #20143. AI is
+one item under Operations with no sub-pages: `/ai` has the tabs Spending, Limits, Agents and Settings.
+Scheduled tasks and Trash open from the workspace settings. The classic menu does not change.
+`/ai/limits` is a page only in v2; in classic it leads to `/ai/usage`, which shows the limit itself.
+
+**Notifications:** wide screens keep our side panel at the bell; phones open the big sheet
+(`notifications/v2/notification-sheet.tsx`). Both show the same `NotificationList`.
 
 **Sub-pages:** groups and sections fold; the open section shows its sub-pages in the menu
-(Advertising: campaigns, hypotheses, promo, mutual promotion; also Resources, Posts, CRM, AI).
+(Advertising: campaigns, hypotheses, promo, mutual promotion; also CRM).
 What the user folded by hand is remembered on the device.
 
 **Section tabs** (`section-tabs.tsx`): the same sub-pages above the content as underlined text
@@ -109,8 +119,10 @@ the list and the bottom bar below it; an open chat hides both.
 A section the member may not open gives its place to the next allowed one. The bar is hidden
 while a chat is open.
 
-**＋** (bar on phones, "Add" button in the menu on desktop) lists sale, purchase, mutual promotion,
-post, expense, income and transfer. Each row links to the page that owns the window with
+**＋** (bar on phones, "Add" button in the menu on desktop) has exactly four rows
+(`createMenuFor`): sale, leads paid, mutual promotion and finance. Finance is one window with
+expense, income and transfer inside; what was typed stays on a switch. A free slot and the calendar
+have their own rows (`createActionsFor`). Each row links to the page that owns the window with
 `?create-new=<kind>`; `useCreateRequest` opens the window there and drops the parameter. Rows
 follow the same create permissions as the API; with none allowed the ＋ is not shown.
 
@@ -142,7 +154,7 @@ v2. The installed-app icon (manifest, apple-touch) is one for all users and stay
 | Step window | `Modal` + draft hooks | one question per step, progress bars, Back/Next, last step reviews everything with "Edit"; closing offers save draft / continue / delete |
 | Undo bar | `ToastStack` | 7 seconds, only where the API can really restore |
 | Hero | new | revenue over the forest picture (our own drawing, `public/brand/v2/forest-*.svg`) |
-| Day board | `dashboard/v2/day-board*`, one `dashboard-calendar` read | channels × slots, 5 days; ad slots first, "All slots" shows every publication; an ad shows the agreed format and the real time on top, red when broken, "?" when unknown; tap a free cell to sell, VP or post with channel and time filled in |
+| Day board | `dashboard/v2/day-board*`, one `dashboard-calendar` read | channels × slots, 5 days; ad slots first, "All slots" shows every publication; an ad shows the agreed format and the real time on top, red when broken, "?" when unknown; an ad or VP outside the channel's slots has a column with its own time that day; a slot whose time has passed stays, muted and not pressable; one deal or VP over neighbouring channels is one card; no test channels (`TelegramChannel.isTest`); tap a free cell to sell, VP, promote own channels or post with channel and time filled in |
 
 Telegram previews keep Telegram's dark colours in both themes: they imitate the client.
 
@@ -150,8 +162,7 @@ Telegram previews keep Telegram's dark colours in both themes: they imitate the 
 
 | v2 screen | Code today | What differs |
 |---|---|---|
-| Today | `operations/dashboard` | hero, day board, "To do", today's schedule; metrics, rings, ratings, tests move to Analytics |
-| Analytics (`/analytics`, sub-page of the first menu item; classic shows its dashboard there) | `operations/dashboard` | money, bot requests, channel ranking and running tests as cards; period and the detailed classic blocks under "⋯" |
+| Today | `operations/dashboard` | hero and day board over the full width; the classic dashboard remains available in the classic design |
 | Ads: Sales | `growth/ad-sales` | deals grouped by day with amount and payment status; deal card with rare actions under "More" |
 | New sale | `ad-sale-modal*` | steps: client, channels, when, format, amount, paid, post, review |
 | Ads: Slots | `telegram/publication-plan-calendar` | week, month, 3 months; one calendar instead of two |
@@ -159,7 +170,7 @@ Telegram previews keep Telegram's dark colours in both themes: they imitate the 
 | Ads: Purchases | `growth/ad-campaigns` | rows with price per subscriber; table, hypotheses, promos under "⋯" |
 | Posts | `telegram/telegram/posts-workspace` | list, calendar, AI; editor with preview beside it on desktop |
 | AI Posting | `telegram/ai-posting` | groups of settings as rows; stays per channel |
-| Money | `finance/internal`, `finance/accounts` | total, accounts, operations; one "Record money" for income, expense, transfer |
+| Money | `finance/internal`, `finance/accounts` | tabs accounts (with the total), categories, operations; one "Record money" for income, expense, transfer |
 | Clients, inbox | `growth/ad-sales/crm`, `components/chat` | list or board; inbox filters under "⋯" |
 | Channels, networks | `telegram/telegram` | card: people, payback, prices, content until |
 | Channel analytics | `telegram/telegram/channel-analytics` | same data, new blocks |
@@ -177,7 +188,6 @@ Do not fake these. Hide them, or build the API in a separate task the owner appr
 | "Will pay later" when creating a sale | the form has only paid or free, and free zeroes the price |
 | Warning that a post overlaps another ad's top, "move to HH:MM" | no check |
 | Ads per day and pause between ads | settings on the server, no screen |
-| "To do" (debts, ads without a post) as one list | no read model; needs one compact endpoint, not per-row requests |
 | Select cells in the calendar and delete posts, ads and VP together, with undo | separate actions, a native Telegram schedule is deleted at once |
 | Remove one channel from a running VP folder | only the whole folder can be cancelled |
 | "Suggest a rule change" / "Confirm and apply" in AI Posting | the design audit found no server route; check before drawing |

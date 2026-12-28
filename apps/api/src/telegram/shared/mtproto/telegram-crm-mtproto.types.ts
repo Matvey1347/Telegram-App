@@ -240,8 +240,10 @@ export interface TelegramCrmMtprotoHandle {
   }): Promise<TelegramCrmMtprotoPeer>;
   resolvePrivatePeerReference(
     reference: string,
+    options?: { requirePhoto?: boolean },
   ): Promise<TelegramCrmMtprotoPeer>;
   sendText(input: {
+    localManual?: boolean;
     telegramUserId: string;
     telegramAccessHash: string;
     text: string;

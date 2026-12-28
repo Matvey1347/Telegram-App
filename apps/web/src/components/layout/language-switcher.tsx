@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { currencyLabel } from "@/lib/features/finance/currency-label";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, Coins, Languages } from "lucide-react";
 import { CURRENCIES, currencyPresentation } from "@telegram-system/shared";
 import { useI18n } from "@/providers/i18n-provider";
@@ -8,7 +9,11 @@ import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { LOCALE_OPTIONS, useLocalePreference } from "./use-locale-preference";
 
-export function LanguageSwitcher() {
+export const preferenceTileClass = (selected: boolean) =>
+  `flex min-h-10 w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-sm transition hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60 ${selected ? "border-blue-500 bg-blue-950/30 text-white" : "border-neutral-800 bg-neutral-950/50 text-neutral-200"}`;
+
+/** `children` go under the currency and the language, e.g. the theme of the new design. */
+export function LanguageSwitcher({ label, children }: { label?: string; children?: ReactNode } = {}) {
   const { t } = useI18n();
   const { locale, update } = useLocalePreference();
   const [open, setOpen] = useState(false);
@@ -23,9 +28,7 @@ export function LanguageSwitcher() {
   const current = LOCALE_OPTIONS.find((option) => option.locale === locale) ?? LOCALE_OPTIONS[0];
 
   const activeCurrency = currency ? currencyPresentation(currency) : undefined;
-  const title = t("navigation.regionalPreferences");
-  const tileClass = (selected: boolean) =>
-    `flex min-h-10 w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-sm transition hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60 ${selected ? "border-blue-500 bg-blue-950/30 text-white" : "border-neutral-800 bg-neutral-950/50 text-neutral-200"}`;
+  const title = label ?? t("navigation.regionalPreferences");
 
   return (
     <div className="relative w-fit shrink-0" onBlur={(event) => {
@@ -34,7 +37,7 @@ export function LanguageSwitcher() {
       <button
         ref={trigger}
         type="button"
-        aria-label={activeCurrency ? `${title}: ${activeCurrency.code}` : title}
+        aria-label={activeCurrency ? `${title}: ${currencyLabel(activeCurrency.code)}` : title}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
@@ -42,7 +45,7 @@ export function LanguageSwitcher() {
         className="flex h-8 shrink-0 cursor-pointer items-center whitespace-nowrap justify-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/45 px-2.5 text-sm font-medium transition hover:bg-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
         <span aria-hidden="true">{activeCurrency?.flag ?? current.flag}</span>
-        <span>{activeCurrency?.code ?? t(current.labelKey)}</span>
+        <span>{activeCurrency ? currencyLabel(activeCurrency.code) : t(current.labelKey)}</span>
         <ChevronDown size={14} aria-hidden="true" className="text-neutral-400" />
       </button>
       {open && (
@@ -58,9 +61,9 @@ export function LanguageSwitcher() {
                   const { flag, symbol } = currencyPresentation(code);
                   const selected = activeCurrency?.code === code;
                   return (
-                    <button key={code} type="button" aria-pressed={selected} onClick={() => setCurrency(code)} className={tileClass(selected)}>
+                    <button key={code} type="button" aria-pressed={selected} onClick={() => setCurrency(code)} className={preferenceTileClass(selected)}>
                       <span aria-hidden="true">{flag}</span>
-                      <span className="flex-1 whitespace-nowrap font-semibold">{symbol} · {code}</span>
+                      <span className="flex-1 whitespace-nowrap font-semibold">{symbol} · {currencyLabel(code)}</span>
                       {selected && <Check size={14} aria-hidden="true" className="shrink-0" />}
                     </button>
                   );
@@ -85,7 +88,7 @@ export function LanguageSwitcher() {
                     onClick={() => {
                       if (!selected && !update.isPending) update.mutate({ next: option.locale, previous: locale });
                     }}
-                    className={tileClass(selected)}
+                    className={preferenceTileClass(selected)}
                   >
                     <span aria-hidden="true">{option.flag}</span>
                     <span className="flex-1">{t(option.labelKey)}</span>
@@ -95,6 +98,7 @@ export function LanguageSwitcher() {
               })}
             </div>
           </fieldset>
+          {children}
         </div>
       )}
     </div>

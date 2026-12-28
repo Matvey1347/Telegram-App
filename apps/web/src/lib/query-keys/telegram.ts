@@ -16,6 +16,8 @@ export const telegramChannelKeys = {
   lifecycleList: (lifecycle: "active" | "archive", owned?: boolean, displayCurrency?: string) =>
     ["telegram-channels", "lifecycle-list", lifecycle, owned ?? "all", ...(displayCurrency ? [displayCurrency] : [])] as const,
   details: () => ["telegram-channels", "detail"] as const,
+  /** Mutation key: the channels that are being deleted right now. */
+  deletion: () => ["telegram-channels", "delete"] as const,
   select: (params?: {
     canPostMessagesOnly?: boolean;
     owned?: boolean;
@@ -27,6 +29,8 @@ export const telegramChannelKeys = {
       params?.owned ?? null,
     ] as const,
   selects: () => ["telegram-channels", "select"] as const,
+  /** `cost`: whether the reader may see AI prices, so an answer with them is never reused without the right. */
+  publicationSummary: (cost: boolean) => ["telegram-channels", "publication-summary", cost] as const,
   detail: (channelId: string) =>
     ["telegram-channels", "detail", channelId] as const,
   analytics: (channelId: string) =>
@@ -122,6 +126,15 @@ export const telegramAiPostingKeys = {
 };
 
 export const telegramChannelNetworkKeys = {
+  /** Key prefixes of the details, sources and history of one network, or of all. */
+  reads: (networkId?: string) => {
+    const id = networkId ? [networkId] : [];
+    return [
+      ["telegram-channel-network", ...id],
+      ["telegram-channel-network-traffic-attribution", ...id],
+      ["telegram-channel-network-performance-history", ...id],
+    ];
+  },
   trafficAttribution: (networkId: string) =>
     ["telegram-channel-network-traffic-attribution", networkId] as const,
   performanceHistory: (
@@ -206,6 +219,10 @@ export const telegramPublicationScheduleKeys = {
     ] as const,
   calendarRoot: () =>
     [...telegramPublicationScheduleKeys.all(), "calendar"] as const,
+  adTop: (workspaceId: string, channelId: string, at: string) =>
+    [...telegramPublicationScheduleKeys.calendarRoot(), "ad-top", workspaceId, channelId, at] as const,
+  postsUnderTops: (workspaceId: string, ads: { channelId: string; at: string; minutes: number }[]) =>
+    [...telegramPublicationScheduleKeys.calendarRoot(), "posts-under-tops", workspaceId, ads] as const,
   dashboard: (workspaceId: string, ids: string[], range: { from: string; to: string }) =>
     [...telegramPublicationScheduleKeys.calendarRoot(), "dashboard", workspaceId, [...ids].sort(), range] as const,
   calendar: (

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { Input } from "./primitives";
+import { StepField, StepFold } from "./step-parts";
 import { StepWindow, type StepProblem } from "./step-window";
 
 function Sale({ submit, extraStep = false, enabled = true }: { extraStep?: boolean; enabled?: boolean; submit: () => Promise<void | StepProblem> }) {
@@ -34,6 +35,31 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 const button = (name: string) => screen.getByRole("button", { name });
 const client = () => screen.getByLabelText("Client");
+
+it("reopens an invalid fold on every refusal while allowing it to be closed between attempts", async () => {
+  function Payment() {
+    const [time, setTime] = useState("");
+    return <StepWindow open title="Sale" dirty={false} drafts={null} onClose={vi.fn()} submitLabel="Save" onSubmit={vi.fn()} steps={[
+      { id: "price", question: "Price?", validate: () => time ? null : "Enter payment time",
+        content: <StepFold title="Payment" invalid={!time}><StepField label="Time" invalid={!time}>
+          <input value={time} onChange={event => setTime(event.target.value)} />
+        </StepField></StepFold> },
+    ]} />;
+  }
+  const user = userEvent.setup();
+  const { container } = render(<Payment />);
+  const fold = container.querySelector("details")!;
+  await advance(user);
+  expect(fold.open).toBe(true);
+  await user.type(screen.getByRole("textbox", { name: "Time" }), "12:00");
+  await user.clear(screen.getByRole("textbox", { name: "Time" }));
+  await user.click(screen.getByText("Payment"));
+  expect(fold.open).toBe(false);
+  await advance(user);
+  expect(fold.open).toBe(true);
+  expect(screen.getByRole("textbox", { name: "Time" })).toHaveAttribute("aria-invalid", "true");
+});
+
 function advance(user: ReturnType<typeof userEvent.setup>, name = "Next") {
   vi.advanceTimersByTime(350);
   return user.click(button(name));
@@ -55,6 +81,17 @@ it("shows validation on its question, keeps answers on Back and returns from Edi
   await advance(user, "Done");
   expect(screen.getByText("AB")).toBeVisible();
   expect(button("Create sale")).toBeEnabled();
+});
+
+it("takes the reason away once the answer is right, without moving the cursor", async () => {
+  const user = userEvent.setup();
+  render(<Sale submit={vi.fn()} />);
+  await advance(user);
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a client");
+  await user.type(client(), "An");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(client()).toHaveFocus();
+  expect(client()).toHaveValue("An");
 });
 
 it("locks submission, routes a server error to the answer and clears only after success", async () => {
@@ -213,11 +250,11 @@ it("keeps an optional step out of the way until it is added on the review", asyn
   expect(screen.getByText("2 of 3")).toBeVisible();
   await advance(user, "Next: 2 channels");
   expect(screen.getByText("18:00")).toBeVisible();
-  await user.click(button("Add Post?"));
+  await user.click(button("Add Partner post"));
   expect(screen.getByText("Composer")).toBeVisible();
   expect(screen.getByText("3 of 4")).toBeVisible();
   await advance(user, "Done");
-  expect(button("Edit Post?")).toBeVisible();
+  expect(button("Edit Partner post")).toBeVisible();
   await user.click(button("Step 1"));
   expect(screen.getByRole("heading", { name: "Who?" })).toBeVisible();
 });
@@ -287,4 +324,23 @@ it("hides the draft choice together with the window", () => {
     continueDraft: vi.fn(), deleteDraft: vi.fn(), createNewDraft: vi.fn(), clearCurrentDraft: vi.fn() };
   render(<Steps drafts={drafts} hidden />);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("opens any question from its progress bar, but stops at the first one without an answer", async () => {
+  const user = userEvent.setup();
+  render(<Sale extraStep submit={vi.fn()} />);
+  await user.click(button("Step 3"));
+  expect(screen.getByRole("heading", { name: "Who?" })).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter a client");
+  await user.type(client(), "Ann");
+  expect(screen.queryByRole("alert")).toBeNull();
+  button("Step 3").focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("heading", { name: "When?" })).toBeVisible();
+  await user.click(button("Step 4"));
+  expect(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+  await user.click(button("Step 2"));
+  expect(screen.getByRole("heading", { name: "Where?" })).toBeVisible();
+  expect(button("Step 2")).toHaveAttribute("aria-current", "step");
+  expect(button("Step 2")).toHaveAccessibleDescription("Where?");
 });

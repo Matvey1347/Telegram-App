@@ -25,6 +25,7 @@ import {
 } from './telegram-post-engagement';
 import { readManagedDraftEditorialPairs } from './telegram-managed-draft-editorial';
 import { managedPostNotFound } from './telegram-posts.errors';
+import { findSlotDrafts } from './telegram-managed-slot-drafts';
 
 type ManagedPostMemberRow = {
   id: string;
@@ -103,8 +104,7 @@ export class TelegramManagedPostQueryService {
     },
     adSalePlacements: {
       where: { status: TelegramAdPlacementStatus.SCHEDULED },
-      select: { timezone: true },
-      take: 1,
+      select: { timezone: true, workspaceId: true, telegramChannelId: true },
     },
   } as const;
 
@@ -176,7 +176,11 @@ export class TelegramManagedPostQueryService {
     return posts.map((post) => {
       const { adSalePlacements, aiPostingGeneration, ...managedPost } =
         post as ManagedPostReadRow & {
-          adSalePlacements?: Array<{ timezone: string }>;
+          adSalePlacements?: Array<{
+            timezone: string;
+            workspaceId: string;
+            telegramChannelId: string;
+          }>;
         };
       const linkedMessageIds = this.linkedMessageIds(post);
       return {
@@ -184,7 +188,12 @@ export class TelegramManagedPostQueryService {
         aiGenerated:
           Boolean(aiPostingGeneration) ||
           typeof post.aiPostingApprovedWithoutEdits === 'boolean',
-        scheduleTimezone: adSalePlacements?.[0]?.timezone ?? null,
+        scheduleTimezone:
+          adSalePlacements?.find(
+            (placement) =>
+              placement.workspaceId === post.workspaceId &&
+              placement.telegramChannelId === channel.id,
+          )?.timezone ?? null,
         readOnlyTelegramPost: false,
         primaryTelegramMessageUrl:
           post.telegramMessageUrls[0] ??
@@ -309,6 +318,24 @@ export class TelegramManagedPostQueryService {
     });
     return operations.flatMap(({ aiPostingManagedPostId }) =>
       aiPostingManagedPostId ? [aiPostingManagedPostId] : [],
+    );
+  }
+
+  async slotDrafts(
+    userId: string,
+    channelId: string,
+    at: string,
+    replacing?: string,
+  ) {
+    const workspaceId = await this.support.workspace(userId);
+    // Refuses a channel this member cannot open.
+    await this.catalog.findOne(userId, channelId);
+    return findSlotDrafts(
+      this.prisma,
+      workspaceId,
+      channelId,
+      new Date(at),
+      replacing,
     );
   }
 

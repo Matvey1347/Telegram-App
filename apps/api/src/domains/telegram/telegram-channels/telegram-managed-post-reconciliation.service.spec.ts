@@ -191,7 +191,90 @@ describe('TelegramManagedPostReconciliationService remote identity window', () =
   });
 });
 
+describe('TelegramManagedPostReconciliationService sender queue', () => {
+  it('reads the queue with the account that scheduled the post', async () => {
+    const queue = [{ id: '41' }];
+    const identity = {
+      reconcile: jest
+        .fn()
+        .mockImplementation((params) =>
+          params.loadSenderQueue({ id: 'channel-1' }, 'sender'),
+        ),
+    };
+    const mtproto = { getScheduledHistory: jest.fn().mockResolvedValue(queue) };
+    const access = {
+      connectedAccount: jest.fn().mockResolvedValue({ id: 'sender' }),
+      accountCredentials: jest.fn().mockReturnValue({}),
+      mtprotoChannelReference: jest.fn().mockReturnValue({}),
+    };
+    const service = new TelegramManagedPostReconciliationService(
+      {} as never,
+      mtproto as never,
+      identity as never,
+      {} as never,
+      access as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.reconcileManagedPostIdentities({ workspaceId: 'workspace-1' }),
+    ).resolves.toBe(queue);
+    expect(access.connectedAccount).toHaveBeenCalledWith(
+      'workspace-1',
+      'channel-1',
+      'sender',
+    );
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ requirePostingAccess: true }),
+    );
+  });
+});
+
 describe('TelegramManagedPostReconciliationService automatic deletion', () => {
+  it('writes a missing deadline only for the removal time it was counted from', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 0 });
+    const service = new TelegramManagedPostReconciliationService(
+      {
+        telegramManagedPost: {
+          findMany: jest
+            .fn()
+            .mockResolvedValueOnce([
+              {
+                id: 'post-a',
+                publishedAt: new Date('2026-03-01T09:00:00.000Z'),
+                deleteAfterHours: 24,
+              },
+            ])
+            .mockResolvedValueOnce([]),
+          updateMany,
+        },
+      } as never,
+      ...(Array.from({ length: 8 }, () => ({})) as [
+        never,
+        never,
+        never,
+        never,
+        never,
+        never,
+        never,
+        never,
+      ]),
+    );
+    await (service as any).deleteDueManagedPosts();
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'post-a',
+        status: 'PUBLISHED',
+        deleteAt: null,
+        deleteAfterHours: 24,
+      },
+      data: { deleteAt: new Date('2026-03-02T09:00:00.000Z') },
+    });
+  });
+
   it('deletes due published posts only within their own workspace', async () => {
     const prisma = {
       telegramManagedPost: {
@@ -231,10 +314,12 @@ describe('TelegramManagedPostReconciliationService automatic deletion', () => {
     expect(deletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
       workspaceId: 'workspace-a',
       managedPostIds: ['post-a'],
+      dueAt: expect.any(Date),
     });
     expect(deletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
       workspaceId: 'workspace-b',
       managedPostIds: ['post-b'],
+      dueAt: expect.any(Date),
     });
   });
 });

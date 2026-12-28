@@ -79,4 +79,16 @@ describe("ModalDraftPicker", () => {
     );
     expect(screen.getByText("Form legacy")).toBeVisible();
   });
+
+  it("speaks Russian only for the windows that ask for it", () => {
+    const props = { drafts: [draft("one")], onContinue: vi.fn(), onDelete: vi.fn(), onCreateNew: vi.fn() };
+    const { rerender } = render(<ModalDraftPicker {...props} ru />);
+    expect(screen.getByText("Сохранённые черновики")).toBeVisible();
+    expect(screen.getByText("Черновик без названия")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Начать заново" })).toBeVisible();
+    expect(screen.queryByText(/Saved|Create new/)).toBeNull();
+    rerender(<ModalDraftPicker {...props} />);
+    expect(screen.getByText("Saved drafts")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Create new" })).toBeVisible();
+  });
 });

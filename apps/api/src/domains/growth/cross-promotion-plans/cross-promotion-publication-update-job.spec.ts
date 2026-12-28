@@ -332,6 +332,27 @@ describe('CrossPromotionPublicationUpdateJob', () => {
     await expect(job.authorize('u1', target, 'manage')).resolves.toBe(true);
   });
 
+  it('edits and saves a reimported post that lost its local id', async () => {
+    const { run, ports, posts } = setup();
+    ports.store.managedPostsForPublicationUpdate.mockResolvedValue(
+      CHANNELS.map((telegramChannelId, index) => ({
+        id: `imported-${index + 1}`,
+        linkedManagedPostId: `post-${index + 1}`,
+        telegramChannelId,
+      })),
+    );
+
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+
+    expect(posts.updateManagedPost.mock.calls[0]?.[2]).toBe('imported-1');
+    expect(ports.store.replacePublicationPlacements.mock.calls[0]?.[4]).toEqual(
+      [
+        expect.objectContaining({ managedPostId: 'imported-1' }),
+        expect.objectContaining({ managedPostId: 'imported-2' }),
+      ],
+    );
+  });
+
   it('edits nothing when a managed post is gone', async () => {
     const { run, ports } = setup();
     ports.store.managedPostsForPublicationUpdate.mockResolvedValue([]);

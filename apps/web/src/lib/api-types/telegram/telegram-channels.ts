@@ -82,7 +82,6 @@ export type TelegramChannelTimePost = {
 export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState & {
   id: string;
   title: string;
-  organicBotPublicationNotificationsEnabled?: boolean;
   username?: string;
   telegramChatId?: string;
   telegramAccessHash?: string | null;
@@ -154,6 +153,8 @@ export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState
   adminLinks?: TelegramChannelAdminLink[];
   timePosts?: TelegramChannelTimePost[];
   isActive: boolean;
+  /** Sent by the channel select read only. */
+  isTest?: boolean;
   archivedAt?: string | null;
   preview?: {
     audience: Pick<
@@ -215,6 +216,7 @@ export type TelegramChannelSelectOption = {
   currentSubscribersCount?: number;
   ownViewsPerPost?: number;
   isActive: boolean;
+  isTest?: boolean;
   adminLinks?: Array<{
     id: string;
     telegramUserAccountIntegrationId: string;

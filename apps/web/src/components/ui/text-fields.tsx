@@ -2,6 +2,8 @@
 
 import { type PropsWithChildren, forwardRef, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
+import { uiCopy } from "@/lib/ui-i18n";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export const Input = forwardRef<
   HTMLInputElement,
@@ -9,6 +11,7 @@ export const Input = forwardRef<
     passwordToggleLabels?: { show: string; hide: string };
   }
 >(function Input({ className, type, passwordToggleLabels, ...props }, ref) {
+  const ui = uiCopy(useOptionalI18n()?.locale);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const isPassword = type === "password";
   const input = (
@@ -16,6 +19,7 @@ export const Input = forwardRef<
       {...props}
       ref={ref}
       type={isPassword && passwordVisible ? "text" : type}
+      data-field
       className={`min-h-9 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white outline-none ring-blue-500 focus:ring ${isPassword ? "pr-11" : ""} ${className ?? ""}`}
     />
   );
@@ -31,8 +35,8 @@ export const Input = forwardRef<
         className="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-neutral-400 transition hover:bg-neutral-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:pointer-events-none disabled:opacity-50"
         aria-label={
           passwordVisible
-            ? (passwordToggleLabels?.hide ?? "Hide password")
-            : (passwordToggleLabels?.show ?? "Show password")
+            ? (passwordToggleLabels?.hide ?? ui.hidePassword)
+            : (passwordToggleLabels?.show ?? ui.showPassword)
         }
         aria-pressed={passwordVisible}
       >

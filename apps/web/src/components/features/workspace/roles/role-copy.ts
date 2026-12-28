@@ -2,99 +2,22 @@ import type {
   FeatureDefinition,
   WorkspaceRoleContract,
 } from "@telegram-system/shared";
+import { englishWorkspaceText, type WorkspaceTextKey } from "../use-workspace-text";
+import roles from "@/i18n/locales/en/workspace-roles";
 
-const FEATURE_COPY: Record<string, { label: string; description: string }> = {
-  dashboard: {
-    label: "Overview",
-    description: "Workspace dashboard and shared metrics",
-  },
-  channels: {
-    label: "Channels",
-    description: "Telegram channels and networks",
-  },
-  mtproto: {
-    label: "Telegram accounts",
-    description: "Manage Telegram user accounts and sessions",
-  },
-  posts: { label: "Posts", description: "Drafting, scheduling and publishing" },
-  bots: { label: "Bots", description: "Telegram bot integrations" },
-  systemBots: {
-    label: "System bots",
-    description: "System bot configuration and runtime",
-  },
-  "adSales.sales": {
-    label: "Ad Sales",
-    description: "Sales, placements and payments",
-  },
-  "adSales.crm": {
-    label: "CRM",
-    description: "Advertisers, tasks and automation",
-  },
-  "adSales.leads": {
-    label: "Lead Discovery",
-    description: "Permitted source monitoring, evidence and human lead review",
-  },
-  advertising: {
-    label: "Advertising",
-    description: "Campaigns, promos and sources",
-  },
-  finance: {
-    label: "Finance",
-    description: "Accounts, transactions and currencies",
-  },
-  members: {
-    label: "Members & roles",
-    description: "Workspace membership and access",
-  },
-  workspace: {
-    label: "Workspace",
-    description: "Settings and workspace deletion",
-  },
-  operations: {
-    label: "Operations",
-    description: "Tasks, trash and system logs",
-  },
-};
+const has = (key: string): key is WorkspaceTextKey => key in roles;
 
-const CAPABILITY_COPY: Record<string, string> = {
-  view: "View",
-  review: "Review candidates and evidence",
-  analyze: "Run budget-controlled AI analysis",
-  create: "Create",
-  editOwn: "Edit own",
-  editAny: "Edit all",
-  deleteOwn: "Delete own",
-  deleteAny: "Delete all",
-  manage: "Manage",
-  manageOwn: "Manage assigned accounts",
-  manageAny: "Manage all accounts",
-  publish: "Publish",
-  manageCredentials: "Manage credentials",
-  manageRuntime: "Manage runtime",
-  registerPayment: "Register payments",
-  viewOwn: "View own",
-  viewAny: "View all",
-  sendManualMessages: "Send manual messages",
-  executeTransactions: "Execute transactions",
-  manageCurrencies: "Manage currencies",
-  assignRoles: "Assign roles",
-  delete: "Delete workspace",
-  restoreTrash: "Restore trash",
-  viewSystemLogs: "View logs",
-  notifications: "Notifications",
-};
-
-export function featureCopy(feature: FeatureDefinition) {
-  return (
-    FEATURE_COPY[feature.id] ?? {
-      label: feature.id,
-      description: "Workspace feature access",
-    }
-  );
+export function featureCopy(feature: FeatureDefinition, text = englishWorkspaceText) {
+  const label = `common.roles.feature.${feature.id}`;
+  const about = `${label}.about`;
+  return has(label) && has(about)
+    ? { label: text(label), description: text(about) }
+    : { label: feature.id, description: text("common.roles.featureFallback") };
 }
 
-export function capabilityLabel(capability: string) {
-  return CAPABILITY_COPY[capability] ?? capability.replace(/([A-Z])/g, " $1");
+export function capabilityLabel(capability: string, text = englishWorkspaceText) {
+  const key = `common.roles.capability.${capability}`;
+  return has(key) ? text(key) : capability.replace(/([A-Z])/g, " $1");
 }
 
 export function configuredKeys(
@@ -115,18 +38,19 @@ export function summarizeRole(
   features: readonly FeatureDefinition[],
   mode: WorkspaceRoleContract["mode"],
   keys: Set<string>,
+  text = englishWorkspaceText,
 ) {
   const enabled = features.flatMap((feature) =>
     feature.permissions.filter((item) =>
       permissionIsEnabled(mode, keys, item.id),
     ),
   );
-  if (!enabled.length) return "No access to workspace features.";
+  if (!enabled.length) return text("common.roles.summary.none");
   const areas = features
     .filter((feature) =>
       feature.permissions.some((item) => enabled.includes(item)),
     )
-    .map((feature) => featureCopy(feature).label);
+    .map((feature) => featureCopy(feature, text).label);
   const ownOnly =
     enabled.some((item) => item.capability === "editOwn") &&
     !enabled.some((item) => item.capability === "editAny");
@@ -134,11 +58,10 @@ export function summarizeRole(
     .filter(
       (feature) => !feature.permissions.some((item) => enabled.includes(item)),
     )
-    .map((feature) => featureCopy(feature).label);
-  return (
-    `${ownOnly ? "Can work with own data in" : "Has access to"} ${areas.join(", ")}.` +
-    (hidden.length
-      ? ` No access to ${hidden.join(", ")}.`
-      : " Full feature coverage.")
-  );
+    .map((feature) => featureCopy(feature, text).label);
+  const main = text(ownOnly ? "common.roles.summary.own" : "common.roles.summary.has", { areas: areas.join(", ") });
+  const rest = hidden.length
+    ? text("common.roles.summary.hidden", { areas: hidden.join(", ") })
+    : text("common.roles.summary.full");
+  return `${main} ${rest}`;
 }

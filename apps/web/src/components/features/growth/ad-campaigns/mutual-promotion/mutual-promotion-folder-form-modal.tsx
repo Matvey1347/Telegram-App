@@ -1,18 +1,10 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
   CreateMutualPromotionFolderPayload,
   MutualPromotionFolderDetail,
 } from "@telegram-system/shared";
-import {
-  telegramChannelsApi,
-  type Account,
-  type TelegramChannel,
-} from "@/lib/api";
-import { mutualPromotionFoldersApi } from "@/lib/features/growth/mutual-promotion-folders-api";
-import { mutualPromotionFolderKeys } from "@/lib/query-keys";
+import type { Account, TelegramChannel } from "@/lib/api";
 import {
   Button,
   ErrorState,
@@ -22,19 +14,15 @@ import {
   ModalBackButton,
 } from "@/components/ui/primitives";
 import {
-  emptyFolderDraft,
-  folderDetailToDraft,
   folderDraftInstants,
-  normalizeFolderDraft,
   resolveFolderDraftTitle,
   type FolderDraft,
 } from "./mutual-promotion-form-types";
 import { MutualPromotionParticipantsEditor } from "./mutual-promotion-participants-editor";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
-import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
-import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
-import { promotionDraftNamespace } from "../promotion-draft-namespace";
+import { useMutualPromotionFolderForm } from "./use-mutual-promotion-folder-form";
 import { MutualPromotionFolderDetails } from "./mutual-promotion-folder-details";
+import { useUiText } from "@/i18n/ui-text";
 
 function validateDraft(draft: FolderDraft, timezone: string) {
   if (!draft.title.trim()) return "Enter a folder title.";
@@ -142,148 +130,27 @@ export function MutualPromotionFolderFormModal({
   onClose: () => void;
   onSubmit: (payload: CreateMutualPromotionFolderPayload) => Promise<void>;
 }) {
-  const [draft, setDraft] = useState<FolderDraft>(() =>
-    folder ? folderDetailToDraft(folder, timezone) : emptyFolderDraft(timezone),
-  );
-  const [error, setError] = useState<string | null>(null);
-  const createInitialDraft = useCallback(
-    () =>
-      folder
-        ? folderDetailToDraft(folder, timezone)
-        : emptyFolderDraft(timezone),
-    [folder, timezone],
-  );
-  const restoreDraft = useCallback((value: FolderDraft) => {
-    setDraft(value);
-    setError(null);
-  }, []);
-  const isMeaningfulDraft = useCallback(
-    (value: FolderDraft) =>
-      JSON.stringify(value) !== JSON.stringify(createInitialDraft()),
-    [createInitialDraft],
-  );
-  const modalDrafts = useWorkspaceModalDrafts<FolderDraft>({
-    namespace: folder
-      ? `mutual-promotion-folder:edit:${folder.id}:draft`
-      : promotionDraftNamespace("FOLDER"),
-    workspaceId: selectedWorkspaceDraftScope(),
-    schemaVersion: 1,
-    initialDraftId,
-    open,
-    enabled: true,
-    value: draft,
-    createInitialValue: createInitialDraft,
-    normalize: normalizeFolderDraft,
-    onRestore: restoreDraft,
-    isMeaningful: isMeaningfulDraft,
-    previewFor: (value) => ({
-      title: value.title.trim() || "Unfinished mutual-promotion draft",
-    }),
-  });
-
-  const updateDraft = useCallback((next: FolderDraft) => {
-    setDraft(next);
-  }, []);
-
-  const instants = useMemo(
-    () => folderDraftInstants(draft, timezone),
-    [draft, timezone],
-  );
-  const titlePreview = useMemo(() => resolveFolderDraftTitle(draft), [draft]);
-  const channelIds = useMemo(
-    () => draft.participants.map((participant) => participant.channelId).sort(),
-    [draft.participants],
-  );
-  const inviteOptionsRequestKey = JSON.stringify({
-    folderId: folder?.id ?? null,
-    channelIds,
-    ...instants,
-  });
-  const [requestedInviteOptionsKey, setRequestedInviteOptionsKey] =
-    useState("");
-  const initialInviteLinksQuery = useQuery({
-    queryKey: mutualPromotionFolderKeys.inviteOptions({
-      folderId: folder?.id,
-      channelIds,
-      ...instants,
-      initial: true,
-    }),
-    queryFn: () =>
-      mutualPromotionFoldersApi.inviteLinkOptions({
-        folderId: folder?.id,
-        channelIds,
-        ...instants,
-        initial: true,
-      }),
-    enabled: open && channelIds.length > 0 && Boolean(instants.endsAt),
-    staleTime: 30_000,
-  });
-  const inviteLinksQuery = useQuery({
-    queryKey: mutualPromotionFolderKeys.inviteOptions({
-      folderId: folder?.id,
-      channelIds,
-      ...instants,
-    }),
-    queryFn: () =>
-      mutualPromotionFoldersApi.inviteLinkOptions({
-        folderId: folder?.id,
-        channelIds,
-        ...instants,
-      }),
-    enabled:
-      open &&
-      channelIds.length > 0 &&
-      Boolean(instants.endsAt) &&
-      requestedInviteOptionsKey === inviteOptionsRequestKey,
-    // Reopening the editor can reuse its recent availability read. Registering
-    // a new link below explicitly refetches this query after the mutation.
-    staleTime: 30_000,
-  });
-  const registerInviteLink = useMutation({
-    mutationFn: ({ channelId, url }: { channelId: string; url: string }) =>
-      telegramChannelsApi.registerInviteLink(channelId, url),
-    onSuccess: async (link, { channelId }) => {
-      await inviteLinksQuery.refetch();
-      setDraft((current) => ({
-        ...current,
-        participants: current.participants.map((participant) =>
-          participant.channelId === channelId
-            ? { ...participant, inviteLinkId: link.id }
-            : participant,
-        ),
-      }));
-      setError("");
-    },
-    onError: () =>
-      setError(
-        "This invite link could not be verified for the selected channel.",
-      ),
-  });
-
-  const resolvedParticipants = useMemo(() => {
-    const defaults = initialInviteLinksQuery.data;
-    if (!defaults?.length) return draft.participants;
-    return draft.participants.map((participant) => {
-      if (participant.inviteLinkId) return participant;
-      const defaultLink = defaults.find(
-        (link) =>
-          link.telegramChannelId === participant.channelId && link.available,
-      );
-      if (!defaultLink) return participant;
-      return { ...participant, inviteLinkId: defaultLink.id };
-    });
-  }, [draft.participants, initialInviteLinksQuery.data]);
-  const resolvedDraft = useMemo(
-    () => ({ ...draft, participants: resolvedParticipants }),
-    [draft, resolvedParticipants],
-  );
-  const allPaid =
-    resolvedParticipants.length > 0 &&
-    (draft.bulkExpense.enabled ||
-      resolvedParticipants.every((participant) => participant.role === "PAID"));
+  const tx = useUiText();
+  const {
+    draft,
+    updateDraft,
+    error,
+    setError,
+    isMeaningfulDraft,
+    modalDrafts,
+    titlePreview,
+    allPaid,
+    resolvedDraft,
+    inviteLinksQuery,
+    initialInviteLinksQuery,
+    allLinksRequested,
+    requestAllLinks,
+    registerInviteLink,
+  } = useMutualPromotionFolderForm({ open, folder, timezone, initialDraftId });
 
   const submit = async () => {
-    const validationError = validateDraft(resolvedDraft, timezone);
+    const problem = validateDraft(resolvedDraft, timezone);
+    const validationError = problem && tx(problem);
     if (validationError) {
       setError(validationError);
       return;
@@ -294,7 +161,7 @@ export function MutualPromotionFolderFormModal({
       modalDrafts.clearCurrentDraft();
     } catch {
       setError(
-        "Could not save the folder. Check the selected links and dates.",
+        tx("Could not save the folder. Check the selected links and dates."),
       );
     }
   };
@@ -304,11 +171,11 @@ export function MutualPromotionFolderFormModal({
       open={open}
       onClose={onClose}
       title={
-        folder ? "Edit mutual-promotion folder" : "New mutual-promotion folder"
+        folder ? tx("Edit mutual-promotion folder") : tx("New mutual-promotion folder")
       }
       leadingHeaderAction={
         onBack && !saving ? (
-          <ModalBackButton label="Back to promotion types" onClick={onBack} />
+          <ModalBackButton label={tx("Back to promotion types")} onClick={onBack} />
         ) : null
       }
       size="xl"
@@ -334,7 +201,7 @@ export function MutualPromotionFolderFormModal({
                 }
                 className="w-full sm:w-auto"
               >
-                {folder ? "Cancel" : "Save draft"}
+                {folder ? tx("Cancel") : tx("Save draft")}
               </Button>
               <Button
                 type="button"
@@ -344,10 +211,10 @@ export function MutualPromotionFolderFormModal({
                 className="w-full sm:w-auto"
               >
                 {folder
-                  ? "Save changes"
+                  ? tx("Save changes")
                   : allPaid
-                    ? "Create folder"
-                    : "Create folder & add posts"}
+                    ? tx("Create folder")
+                    : tx("Create folder & add posts")}
               </Button>
             </div>
           </div>
@@ -358,7 +225,7 @@ export function MutualPromotionFolderFormModal({
         <ModalDraftPicker
           drafts={modalDrafts.pendingDrafts}
           titleFor={(form) =>
-            form.title.trim() || "Unfinished mutual-promotion draft"
+            form.title.trim() || tx("Unfinished mutual-promotion draft")
           }
           onContinue={modalDrafts.continueDraft}
           onDelete={modalDrafts.deleteDraft}
@@ -375,14 +242,14 @@ export function MutualPromotionFolderFormModal({
               onChange={updateDraft}
             />
             {resourcesLoading ? (
-              <LoadingState text="Loading channels and accounts…" />
+              <LoadingState text={tx("Loading channels and accounts…")} />
             ) : resourcesError ? (
-              <ErrorState text="Could not load channels or finance accounts." />
+              <ErrorState text={tx("Could not load channels or finance accounts.")} />
             ) : (
               <MutualPromotionParticipantsEditor
                 channels={channels}
                 accounts={accounts}
-                participants={resolvedParticipants}
+                participants={resolvedDraft.participants}
                 bulkExpense={draft.bulkExpense}
                 inviteLinks={
                   inviteLinksQuery.data ??
@@ -399,13 +266,10 @@ export function MutualPromotionFolderFormModal({
                   []
                 }
                 inviteLinksLoading={
-                  (requestedInviteOptionsKey === inviteOptionsRequestKey &&
-                    inviteLinksQuery.isFetching) ||
+                  (allLinksRequested && inviteLinksQuery.isFetching) ||
                   initialInviteLinksQuery.isFetching
                 }
-                onInviteLinksOpen={() =>
-                  setRequestedInviteOptionsKey(inviteOptionsRequestKey)
-                }
+                onInviteLinksOpen={requestAllLinks}
                 onRegisterInviteLink={async (channelId, url) => {
                   await registerInviteLink.mutateAsync({ channelId, url });
                 }}
@@ -416,7 +280,7 @@ export function MutualPromotionFolderFormModal({
             )}
           </div>
           {inviteLinksQuery.isError ? (
-            <FormError message="Could not load available invite links." />
+            <FormError message={tx("Could not load available invite links.")} />
           ) : null}
         </>
       )}

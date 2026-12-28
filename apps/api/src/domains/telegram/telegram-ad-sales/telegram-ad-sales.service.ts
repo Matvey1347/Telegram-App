@@ -69,9 +69,11 @@ import * as performanceAnalytics from './telegram-ad-sales-performance-analytics
 import * as advertiserManagement from './telegram-ad-sales-advertiser-management';
 import * as saleRecords from './telegram-ad-sales-sale-records';
 import * as placementEditing from './telegram-ad-sales-placement-editing';
+import { assertDealEditCanMoveRemoval } from './telegram-ad-sales-sold-removal';
 import { TelegramAdSalesAnalyticsFacade } from './telegram-ad-sales-analytics.facade';
 import * as publicationLifecycle from './telegram-ad-sales-publication-lifecycle';
 import { cancelPlacement } from './telegram-ad-placement-cancellation';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import * as placementDeletion from './telegram-ad-sales-placement-deletion';
 
 @Injectable()
@@ -255,12 +257,15 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
         telegramAdSaleId: saleId,
       },
       include: {
-        managedPost: { select: { status: true, scheduledAt: true } },
+        managedPost: {
+          select: { workspaceId: true, telegramChannelId: true, status: true, scheduledAt: true },
+        },
+        telegramPost: { select: { workspaceId: true, telegramChannelId: true } },
       },
     });
     if (!placement)
       throw new NotFoundException('Telegram ad sale placement not found');
-    return placement;
+    return withOwnPosts(placement);
   }
   private async resolvePrimaryCurrency(workspaceId: string) {
     const workspace = await this.prisma.workspace.findUnique({
@@ -303,9 +308,6 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
   }
   private includeSaleRelations() {
     return saleProjections.includeSaleRelations(this.operations);
-  }
-  private paymentStatusFromTotals(totalPaid: Prisma.Decimal, totalAgreed: Prisma.Decimal) {
-    return saleProjections.paymentStatusFromTotals(this.operations, totalPaid, totalAgreed);
   }
   private advertiserInclude() {
     return advertiserIdentity.advertiserInclude(this.operations);
@@ -479,6 +481,9 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
     if (dto.returnType !== undefined) this.responseCache.clearWorkspacePath(sale.workspaceId, '/telegram-crm/contacts');
     return sale;
   }
+  assertDealEditCanMoveRemoval = async (userId: string, saleId: string, edits: Parameters<typeof assertDealEditCanMoveRemoval>[3]) =>
+    assertDealEditCanMoveRemoval(this.prisma, await this.operations.workspace(userId), saleId, edits);
+
   assertActiveAccounts = async (userId: string, ids: string[]) =>
     saleRecords.assertActiveAccounts(this.prisma, await this.operations.workspace(userId), ids);
   deleteSale(userId: string, id: string) {
@@ -539,15 +544,15 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
   private reconcilePlacementMetrics(workspaceId: string, placementId: string) {
     return publicationLifecycle.reconcilePlacementMetrics(this.operations, workspaceId, placementId);
   }
-  private deletePublishedPlacement(workspaceId: string, placementId: string, options: { notifyScheduler?: boolean } = {}) {
+  private deletePublishedPlacement(workspaceId: string, placementId: string, options: { notifyScheduler?: boolean; dueAt?: Date } = {}) {
     return placementDeletion.deletePublishedPlacement(this.operations, workspaceId, placementId, options);
   }
   private deletePlacementMessagesWithMtproto(workspaceId: string, channel: {
       telegramChatId: string | null;
       username: string | null;
       telegramAccessHash: string | null;
-    }, sourceId: string, messageIds: string[]) {
-    return placementDeletion.deletePlacementMessagesWithMtproto(this.operations, workspaceId, channel, sourceId, messageIds);
+    }, sourceId: string, messageIds: string[], wasMoved?: () => Promise<boolean>) {
+    return placementDeletion.deletePlacementMessagesWithMtproto(this.operations, workspaceId, channel, sourceId, messageIds, wasMoved);
   }
   retryDeletion(userId: string, saleId: string, placementId: string, _dto: RetryPlacementDeletionDto) {
     return placementDeletion.retryDeletion(this.operations, userId, saleId, placementId, _dto);
@@ -637,7 +642,6 @@ export class TelegramAdSalesService extends TelegramAdSalesAnalyticsFacade {
       normalizeWebsite: (...args: Parameters<TelegramAdSalesService['normalizeWebsite']>) => service.normalizeWebsite(...args),
       get notificationProjector() { return service.notificationProjector; },
       notifyAdDeletionDueWorkChanged: (...args: Parameters<TelegramAdSalesService['notifyAdDeletionDueWorkChanged']>) => service.notifyAdDeletionDueWorkChanged(...args),
-      paymentStatusFromTotals: (...args: Parameters<TelegramAdSalesService['paymentStatusFromTotals']>) => service.paymentStatusFromTotals(...args),
       policyDefaults: (...args: Parameters<TelegramAdSalesService['policyDefaults']>) => service.policyDefaults(...args),
       get pricingReader() { return service.pricingReader; },
       get prisma() { return service.prisma; },

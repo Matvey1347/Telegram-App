@@ -5,7 +5,7 @@ import {
   TelegramAdSalePaymentStatus,
   TransactionType,
 } from '@prisma/client';
-import { isCommitConflict } from '../../../prisma/commit-conflict';
+import { PAYMENT_KEY_TAKEN } from '@telegram-system/shared';
 import {
   MONEY_FRACTION_DIGITS,
   MONEY_INTEGER_LIMIT,
@@ -114,11 +114,30 @@ export function nextPaymentVersion(payment: PaymentVersion): Date {
   return new Date(Math.max(Date.now(), payment.updatedAt.getTime() + 1));
 }
 
+/** PostgreSQL stops one of the transactions that wait for each other. */
+const DEADLOCK = '40P01';
+
+/** A transaction lost to a concurrent one, in a query or at commit. */
+export function isWriteConflict(error: unknown) {
+  const known = error instanceof Prisma.PrismaClientKnownRequestError;
+  if (known && error.code === 'P2034') return true;
+  // A raw query wraps the driver's error, and a commit leaves it as it is.
+  const failure = known ? error.meta?.driverAdapterError : error;
+  const { cause } = (failure ?? {}) as {
+    cause?: { kind?: string; originalCode?: string };
+  };
+  return (
+    cause?.kind === 'TransactionWriteConflict' ||
+    cause?.originalCode === DEADLOCK
+  );
+}
+
 export function rethrowPaymentWriteConflict(error: unknown): never {
   if (
-    isCommitConflict(error) ||
+    isWriteConflict(error) ||
     (error instanceof Prisma.PrismaClientKnownRequestError &&
-      ['P2025', 'P2034'].includes(error.code))
+      (error.code === 'P2025' ||
+        (error.code === 'P2010' && error.meta?.code === '40001')))
   ) {
     throw new ConflictException(
       'Ad sale payment changed concurrently. Reload the deal and retry.',
@@ -203,9 +222,7 @@ export function assertPaymentReplayMatches(
       ),
     )
   ) {
-    throw new ConflictException(
-      'Payment idempotency key already belongs to a different or edited payment',
-    );
+    throw new ConflictException(PAYMENT_KEY_TAKEN);
   }
 }
 

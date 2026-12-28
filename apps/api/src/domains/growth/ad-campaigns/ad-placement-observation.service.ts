@@ -14,15 +14,19 @@ import {
 
 export type AdPlacementEvidenceSource = AdPlacementObservationItem['source'];
 
-export interface RecordAdPlacementObservation {
-  adCampaignId: string;
+/** What the evidence belongs to: a bought campaign or an exchange plan. */
+export type AdPlacementSubject =
+  | { adCampaignId: string; crossPromotionPlanId?: never }
+  | { crossPromotionPlanId: string; adCampaignId?: never };
+
+export type RecordAdPlacementObservation = AdPlacementSubject & {
   source: AdPlacementEvidenceSource;
   observedChannelTgId: string;
   observedMessageId: number;
   observedChannelTitle?: string | null;
   observedChannelUsername?: string | null;
   messageDate?: Date;
-}
+};
 
 /**
  * Stores evidence that a campaign post was seen in a channel (R109, PR 2).
@@ -33,19 +37,72 @@ export interface RecordAdPlacementObservation {
 export class AdPlacementObservationService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async requireSubject(
+    workspaceId: string,
+    subject: AdPlacementSubject,
+  ) {
+    const found = subject.crossPromotionPlanId
+      ? await this.prisma.crossPromotionPlan.findFirst({
+          where: { id: subject.crossPromotionPlanId, workspaceId },
+          select: { id: true },
+        })
+      : await this.prisma.adCampaign.findFirst({
+          where: { id: subject.adCampaignId, workspaceId },
+          select: { id: true },
+        });
+    if (!found)
+      throw new NotFoundException(
+        subject.crossPromotionPlanId
+          ? 'Exchange plan not found'
+          : 'Campaign not found',
+      );
+  }
+
   async record(workspaceId: string, input: RecordAdPlacementObservation) {
-    const campaign = await this.prisma.adCampaign.findFirst({ where: { id: input.adCampaignId, workspaceId }, select: { id: true } });
-    if (!campaign) throw new NotFoundException('Campaign not found');
+    await this.requireSubject(workspaceId, input);
     const now = new Date();
     const { observedChannelTgId, observedMessageId, messageDate } = input;
     const channel = {
       observedChannelTitle: input.observedChannelTitle,
       observedChannelUsername: input.observedChannelUsername,
     };
+    const message = { observedChannelTgId, observedMessageId };
+    const owner = input.crossPromotionPlanId
+      ? { crossPromotionPlanId: input.crossPromotionPlanId }
+      : { adCampaignId: input.adCampaignId as string };
     return this.prisma.adPlacementObservation.upsert({
-      where: { workspaceId_adCampaignId_observedChannelTgId_observedMessageId: { workspaceId, adCampaignId: input.adCampaignId, observedChannelTgId, observedMessageId } },
-      create: { workspaceId, adCampaignId: input.adCampaignId, source: input.source, observedChannelTgId, observedMessageId, ...channel, messageDate: messageDate ?? null, firstObservedAt: now, lastObservedAt: now },
-      update: { lastObservedAt: now, ...channel, ...(messageDate ? { messageDate } : {}), availability: 'AVAILABLE' },
+      where: input.crossPromotionPlanId
+        ? {
+            workspaceId_crossPromotionPlanId_observedChannelTgId_observedMessageId:
+              {
+                workspaceId,
+                crossPromotionPlanId: input.crossPromotionPlanId,
+                ...message,
+              },
+          }
+        : {
+            workspaceId_adCampaignId_observedChannelTgId_observedMessageId: {
+              workspaceId,
+              adCampaignId: input.adCampaignId as string,
+              ...message,
+            },
+          },
+      create: {
+        workspaceId,
+        ...owner,
+        source: input.source,
+        ...message,
+        ...channel,
+        messageDate: messageDate ?? null,
+        firstObservedAt: now,
+        lastObservedAt: now,
+      },
+      update: {
+        lastObservedAt: now,
+        ...channel,
+        ...(messageDate ? { messageDate } : {}),
+        availability: 'AVAILABLE',
+      },
     });
   }
 
@@ -87,25 +144,25 @@ export class AdPlacementObservationService {
   }
 
   /** A message is unavailable for every campaign that referenced it. */
-  markUnavailable(workspaceId: string, observedChannelTgId: string, observedMessageId: number) {
+  markUnavailable(
+    workspaceId: string,
+    observedChannelTgId: string,
+    observedMessageId: number,
+  ) {
     return this.prisma.adPlacementObservation.updateMany({
       where: { workspaceId, observedChannelTgId, observedMessageId },
       data: { availability: 'UNAVAILABLE', lastObservedAt: new Date() },
     });
   }
 
-  async listForCampaign(
+  async list(
     workspaceId: string,
-    adCampaignId: string,
+    subject: AdPlacementSubject,
     query?: PaginationQueryDto,
   ): Promise<AdPlacementObservations> {
-    const campaign = await this.prisma.adCampaign.findFirst({
-      where: { id: adCampaignId, workspaceId },
-      select: { id: true },
-    });
-    if (!campaign) throw new NotFoundException('Campaign not found');
+    await this.requireSubject(workspaceId, subject);
     const pagination = normalizePagination(query);
-    const where = { workspaceId, adCampaignId };
+    const where = { workspaceId, ...subject };
     const [rows, total] = await Promise.all([
       this.prisma.adPlacementObservation.findMany({
         where,

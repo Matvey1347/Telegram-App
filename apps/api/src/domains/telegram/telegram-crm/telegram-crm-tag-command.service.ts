@@ -132,7 +132,12 @@ export class TelegramCrmTagCommandService {
     );
   }
 
-  async setConversationTags(userId: string, conversationId: string, dto: SetCrmConversationTagsDto) {
+  /** Adds tags and keeps every tag the chat has at this moment. */
+  addConversationTags(userId: string, conversationId: string, dto: SetCrmConversationTagsDto) {
+    return this.setConversationTags(userId, conversationId, dto, true);
+  }
+
+  async setConversationTags(userId: string, conversationId: string, dto: SetCrmConversationTagsDto, keep = false) {
     const { workspaceId, ownerMemberId } = await crmConversationWriteScope(this.authorization, userId);
     const tagIds = [...new Set(dto.tagIds)];
     const result = await this.prisma.$transaction(async (tx) => {
@@ -164,7 +169,7 @@ export class TelegramCrmTagCommandService {
       });
       const desired = new Set(tagIds);
       const current = new Set(previous.map(({ tagId }) => tagId));
-      const remove = previous.filter(({ tagId }) => !desired.has(tagId)).map(({ tagId }) => tagId);
+      const remove = keep ? [] : previous.filter(({ tagId }) => !desired.has(tagId)).map(({ tagId }) => tagId);
       const append = tagIds.filter((tagId) => !current.has(tagId));
       if (remove.length) {
         await tx.telegramCrmConversationTagAssignment.deleteMany({
@@ -177,10 +182,17 @@ export class TelegramCrmTagCommandService {
           skipDuplicates: true,
         });
       }
-      return { kind: 'dialog' as const, tags: tags.map((tag) => mapCrmTag(tag)), changed: Boolean(remove.length || append.length) };
+      const assigned = keep
+        ? await tx.telegramAdvertiserTag.findMany({
+            where: { workspaceId, id: { in: [...new Set([...current, ...tagIds])] }, systemKey: null },
+            orderBy: [{ position: 'asc' }, { name: 'asc' }, { id: 'asc' }],
+            select: crmTagSelect,
+          })
+        : tags;
+      return { kind: 'dialog' as const, tags: assigned.map((tag) => mapCrmTag(tag)), changed: Boolean(remove.length || append.length) };
     });
     const assignment = result.kind === 'linked'
-      ? await this.setTags(userId, result.contactId, dto)
+      ? await this.setTags(userId, result.contactId, dto, keep)
       : result.tags;
     if (result.kind === 'linked' || result.changed) {
       this.events?.emit({
@@ -195,7 +207,7 @@ export class TelegramCrmTagCommandService {
     return assignment;
   }
 
-  async setTags(userId: string, contactId: string, dto: SetCrmContactTagsDto) {
+  async setTags(userId: string, contactId: string, dto: SetCrmContactTagsDto, keep = false) {
     const contact = await requireWritableCrmContact(
       this.prisma,
       this.authorization,
@@ -220,7 +232,7 @@ export class TelegramCrmTagCommandService {
           'One or more tags are invalid or managed automatically',
         );
       }
-      await tx.telegramAdvertiserTagAssignment.deleteMany({
+      if (!keep) await tx.telegramAdvertiserTagAssignment.deleteMany({
         where: {
           workspaceId: contact.workspaceId,
           advertiserId: contact.id,

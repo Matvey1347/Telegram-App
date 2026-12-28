@@ -412,7 +412,7 @@ describe('TelegramCrmContactReadService', () => {
         placementCount: 2,
         agreedAmount: '100',
         paidAmount: '40',
-        paymentStatus: 'PARTIALLY_PAID',
+        paymentStatus: 'PAID',
         scheduledAt: '2026-08-31T12:00:00.000Z',
       },
       salesSummary: {
@@ -657,6 +657,7 @@ describe('TelegramCrmContactReadService', () => {
         aggregate: jest.fn().mockResolvedValue({
           _sum: { unreadCount: 6 },
         }),
+        count: jest.fn().mockResolvedValue(0),
       },
       $queryRaw: jest.fn().mockResolvedValue([
         {
@@ -679,6 +680,7 @@ describe('TelegramCrmContactReadService', () => {
 
     expect(result).toMatchObject({
       id: 'contact-1',
+      hasScheduledTelegramMessages: false,
       unreadCount: 6,
       peers: [{ id: 'peer-1' }],
       conversationAccounts: [
@@ -706,10 +708,23 @@ describe('TelegramCrmContactReadService', () => {
       },
       _sum: { unreadCount: true },
     });
+    expect(prisma.telegramCrmConversation.count).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'workspace-1',
+        contactId: 'contact-1',
+        scheduledTelegramMessageIds: { isEmpty: false },
+      },
+    });
+
+    prisma.telegramCrmConversation.count.mockResolvedValue(1);
+    await expect(service.get('user-1', 'contact-1')).resolves.toMatchObject({
+      hasScheduledTelegramMessages: true,
+      counts: { conversations: 2 },
+    });
   });
 
   it('loads chat context without Deal, payment, task, or activity aggregates', async () => {
-    const row = contactRow();
+    const row = { ...contactRow(), telegramPhotoUrl: 'data:image/webp;base64,AAAA' };
     const findFirstArgs: Array<{ where: Record<string, unknown> }> = [];
     const findFirst = jest.fn((args: { where: Record<string, unknown> }) => {
       findFirstArgs.push(args);
@@ -733,6 +748,7 @@ describe('TelegramCrmContactReadService', () => {
     ).resolves.toMatchObject({
       id: 'contact-1',
       displayName: 'Ada Client',
+      photoUrl: 'data:image/webp;base64,AAAA',
       peers: [{ id: 'peer-1' }],
       conversationAccounts: [{ id: 'account-1' }, { id: 'account-2' }],
     });

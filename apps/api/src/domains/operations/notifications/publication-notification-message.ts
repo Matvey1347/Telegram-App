@@ -216,9 +216,21 @@ export function manualGenerationReportLines(
   ];
 }
 
-/** One report for several channels: totals on top, per-channel detail in one expandable quote. */
+/** Telegram drops entities after the hundredth: a longer list keeps channel avatars and loses the line icons. */
+const MAX_CHANNELS_WITH_ICONS = 9;
+/** Beyond this even a heading and a quote per channel are too many: one line per channel. */
+const MAX_CHANNELS_WITH_QUOTES = 17;
+const MAX_COMPACT_CHANNELS = 35;
+
+type CombinedReportItem = {
+  channel: PublicationNotificationChannel;
+  metrics: AutopilotReportMetrics;
+  postsHref?: string;
+};
+
+/** One report for several channels: totals on top, then every channel with its own expandable quote. */
 export function autopilotCombinedReportLines(
-  items: { channel: PublicationNotificationChannel; metrics: AutopilotReportMetrics; postsHref?: string }[],
+  items: CombinedReportItem[],
 ): PublicationNotificationLine[] {
   const sum = (pick: (m: AutopilotReportMetrics) => number) =>
     items.reduce((total, { metrics }) => total + pick(metrics), 0);
@@ -226,55 +238,59 @@ export function autopilotCombinedReportLines(
     items.some(({ metrics }) => pick(metrics) == null)
       ? null
       : String(items.reduce((total, { metrics }) => total + Number(pick(metrics)), 0));
-  const quoted = (text: string, icon?: AutopilotReportIcon, strong?: boolean): PublicationNotificationLine => ({
-    text, strong, quote: true, icon: icon ? autopilotReportIcon(icon) : undefined,
+  const line = (text: string, icon?: AutopilotReportIcon, quote = true): PublicationNotificationLine => ({
+    text, quote, strong: !quote, icon: icon ? autopilotReportIcon(icon) : undefined,
   });
+  const channelLine = (text: string, icon: AutopilotReportIcon) =>
+    line(text, items.length <= MAX_CHANNELS_WITH_ICONS ? icon : undefined);
   return [
     { text: `Автопилот · ${items.length} ${items.length < 5 ? 'канала' : 'каналов'}`, strong: true },
-    {
-      icon: autopilotReportIcon('costs'),
-      text: `Расходы · ${reportCost(money((m) => m.totalCost), sum((m) => m.unknownCosts ?? 0))}`,
-      strong: true,
-    },
+    line(`Расходы · ${reportCost(money((m) => m.totalCost), sum((m) => m.unknownCosts ?? 0))}`, 'costs', false),
+    line(`Сохранено черновиков · ${sum((m) => m.generated)}`, 'draft', false),
+    line(
+      `В расписании · +${sum((m) => m.scheduled)}${scheduleTransportSuffix(...items.map(({ metrics }) => metrics))}`,
+      'schedule',
+      false,
+    ),
     ...subscriptionLines({
       cost: String(items.reduce((total, { metrics }) => total + Number(metrics.subscription?.cost ?? 0), 0)),
       requests: sum((m) => m.subscription?.requests ?? 0),
       failed: sum((m) => m.subscription?.failed ?? 0),
     }, true),
-    quoted(`Сохранено черновиков · ${sum((m) => m.generated)}`, 'draft'),
-    quoted(
-      `В расписании · +${sum((m) => m.scheduled)}${scheduleTransportSuffix(...items.map(({ metrics }) => metrics))}`,
-      'schedule',
-    ),
     ...(sum((m) => m.errorCount)
-      ? [quoted(autopilotErrorCountText(...items.map(({ metrics }) => metrics)), 'error')]
+      ? [line(autopilotErrorCountText(...items.map(({ metrics }) => metrics)), 'error')]
       : []),
-    ...items.flatMap(({ channel, metrics, postsHref }) => [
-      postsHref
-        // The combined report never links the channel itself (its invite can carry an access token): only «Посты» is a link.
-        ? { ...channelHeading({ ...channel, href: undefined }, postsHref), quote: true }
-        : { ...quoted(channel.title, undefined, true), icon: channel.iconPresentation },
-      {
-        ...quoted(''),
-        text: `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays ?? '?'} дн.`,
-        icon: autopilotReportIcon('stock'),
-        parts: [
-          { text: `Запас · ${metrics.readyDrafts} ` },
-          { text: '', icon: autopilotReportIcon('draft') },
-          { text: ` · ${metrics.coverageDays ?? '?'} дн.` },
-        ],
-      },
-      quoted(
-        `Сохранено черновиков · ${metrics.generated} · +${metrics.scheduled} в расписании${scheduleTransportSuffix(metrics)} · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`,
-      ),
-      ...(metrics.errorCount ? [quoted(autopilotErrorText(metrics), 'error')] : []),
-    ]),
     ...(items.every(({ metrics }) => metrics.costBreakdown)
       ? [
-          quoted(`Расходы на неудачные попытки · ${reportCost(money((m) => m.costBreakdown?.failed), sum((m) => m.costBreakdown?.unknownByBucket.failed ?? 0))}`),
-          quoted(`Общее планирование · ${reportCost(money((m) => m.costBreakdown?.shared), sum((m) => m.costBreakdown?.unknownByBucket.shared ?? 0))}`),
+          line(`Расходы на неудачные попытки · ${reportCost(money((m) => m.costBreakdown?.failed), sum((m) => m.costBreakdown?.unknownByBucket.failed ?? 0))}`),
+          line(`Общее планирование · ${reportCost(money((m) => m.costBreakdown?.shared), sum((m) => m.costBreakdown?.unknownByBucket.shared ?? 0))}`),
         ]
       : []),
+    ...(items.length > MAX_CHANNELS_WITH_QUOTES ? compactChannelLines(items) : items.flatMap(({ channel, metrics, postsHref }) => [
+      // The combined report never links the channel itself (its invite can carry an access token): only «Посты» is a link.
+      channelHeading({ ...channel, href: undefined }, postsHref),
+      // A collapsed quote shows its first three lines: what was made, planned and paid.
+      channelLine(`Сохранено черновиков · ${metrics.generated}`, 'draft'),
+      channelLine(`В расписании · +${metrics.scheduled}${scheduleTransportSuffix(metrics)}`, 'schedule'),
+      channelLine(`Расходы · ${reportCost(metrics.totalCost, metrics.unknownCosts)}`, 'costs'),
+      ...(metrics.coverageDays === null
+        ? []
+        : [channelLine(`Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`, 'stock')]),
+      ...(metrics.errorCount ? [channelLine(autopilotErrorText(metrics), 'error')] : []),
+    ])),
+  ];
+}
+
+/** Many channels: one line each, and a counted rest so the text stays under Telegram's 4096 characters. */
+function compactChannelLines(items: CombinedReportItem[]): PublicationNotificationLine[] {
+  const rest = items.length - MAX_COMPACT_CHANNELS;
+  return [
+    ...items.slice(0, MAX_COMPACT_CHANNELS).map(({ channel, metrics, postsHref }) => {
+      const title = channel.title.slice(0, 40);
+      const details = ` · ${metrics.generated} · +${metrics.scheduled} в расписании · запас ${metrics.readyDrafts} · ${formatReportMoney(metrics.totalCost)}`;
+      return { text: title + details, quote: true, parts: [{ text: title, href: postsHref }, { text: details }] };
+    }),
+    ...(rest > 0 ? [{ text: `И ещё каналов · ${rest}`, quote: true }] : []),
   ];
 }
 
