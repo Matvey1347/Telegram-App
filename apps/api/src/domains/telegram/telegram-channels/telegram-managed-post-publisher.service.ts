@@ -539,7 +539,7 @@ export class TelegramManagedPostPublisherService {
           source,
           buttonRows,
           mediaItems,
-          render,
+          render: { ...render, legacyRichText: resolvedText },
           hasAcknowledgedActor: Boolean(actor),
           isOperatorRequest: Boolean(operator),
           repairOrganicPhotoEmoji:

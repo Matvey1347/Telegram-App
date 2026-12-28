@@ -66,6 +66,83 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
     textHtmlParts: [],
   };
 
+  it('does not record a photo conversion when Telegram still returns a Rich message', async () => {
+    const { service, mtprotoClient } = setup();
+    const onEdited = jest.fn();
+    mtprotoClient.getPublishedPhotoCaption.mockResolvedValue({
+      ...(() => {
+        const [text, entities] = parseTelegramHtml(params.captionHtml);
+        return { text, entities };
+      })(),
+      isRich: true,
+    });
+    await expect(
+      service.restoreCustomEmojiAfterBotDelivery({
+        ...params,
+        replacementPhotoUrl: 'https://example.test/photo.jpg',
+        onEdited,
+        sources: [
+          {
+            sourceId: 'premium-account',
+            sourceType: TelegramSourceType.MTPROTO,
+            isPremium: true,
+            permissions: { canEditMessages: true },
+          },
+          {
+            sourceId: 'second-premium-account',
+            sourceType: TelegramSourceType.MTPROTO,
+            isPremium: true,
+            permissions: { canEditMessages: true },
+          },
+        ],
+      }),
+    ).rejects.toThrow();
+    expect(onEdited).not.toHaveBeenCalled();
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+  });
+
+  it('records a conversion only after a later read confirms the photo', async () => {
+    const { service, mtprotoClient } = setup();
+    const [text, entities] = parseTelegramHtml(params.captionHtml);
+    mtprotoClient.getPublishedPhotoCaption
+      .mockResolvedValueOnce({ text, entities, isRich: true })
+      .mockResolvedValue({ text, entities, isRich: false });
+    const onEdited = jest.fn();
+    await service.restoreCustomEmojiAfterBotDelivery({
+      ...params,
+      replacementPhotoUrl: 'https://example.test/photo.jpg',
+      onEdited,
+      sources: [
+        {
+          sourceId: 'premium-account',
+          sourceType: TelegramSourceType.MTPROTO,
+          isPremium: true,
+          permissions: { canEditMessages: true },
+        },
+      ],
+    });
+    expect(onEdited).toHaveBeenCalledTimes(1);
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not repeat an ambiguous conversion with another premium account', async () => {
+    const { service, mtprotoClient } = setup();
+    mtprotoClient.editPostText.mockRejectedValue(new Error('connection lost'));
+    await expect(
+      service.restoreCustomEmojiAfterBotDelivery({
+        ...params,
+        replacementPhotoUrl: 'https://example.test/photo.jpg',
+        sources: ['one', 'two'].map((sourceId) => ({
+          sourceId,
+          sourceType: TelegramSourceType.MTPROTO,
+          isPremium: true,
+          permissions: { canEditMessages: true },
+        })),
+      }),
+    ).rejects.toThrow('connection lost');
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+  });
+
   it('repairs custom emoji on the bot-owned message through a premium editor', async () => {
     const { service, mtprotoClient, access } = setup();
 

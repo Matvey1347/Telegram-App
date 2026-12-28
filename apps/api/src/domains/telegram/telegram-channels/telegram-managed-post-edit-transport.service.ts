@@ -38,6 +38,7 @@ type TelegramEditPatch = {
   telegramScheduledMessageIds?: string[];
   telegramMessageUrls?: string[];
   publishMode: string;
+  captionLengthMaxUsed?: number;
   lastTelegramSyncedAt: Date;
   lastTelegramSyncNote: string | null;
 };
@@ -65,6 +66,7 @@ export class TelegramManagedPostEditTransportService {
         imageUrls: string[];
         mediaItems?: Prisma.JsonValue;
         publishMode: string | null;
+        captionLengthMaxUsed?: number | null;
         sourceId: string | null;
         sourceType: TelegramSourceType | null;
         scheduledAt: Date | null;
@@ -220,18 +222,62 @@ export class TelegramManagedPostEditTransportService {
         'Telegram can replace existing photos, but cannot safely change this post media structure. Republish the post instead.',
       );
     }
-    const useStoredRichMessage =
+    let useStoredRichMessage =
       post.status === TelegramManagedPostStatus.PUBLISHED &&
       post.publishMode === 'RICH_MESSAGE' &&
       source.sourceType === TelegramSourceType.BOT;
+    let confirmedPremiumPhoto = false;
+    // Older repairs could record the wrong type in either direction when the
+    // edit or its confirmation raced a failure.
+    if (
+      post.status === TelegramManagedPostStatus.PUBLISHED &&
+      (post.publishMode === 'RICH_MESSAGE' ||
+        (post.publishMode === 'MEDIA_WITH_CAPTION' &&
+          post.captionLengthMaxUsed === 4096)) &&
+      source.sourceType === TelegramSourceType.BOT &&
+      mediaItems.length === 1 &&
+      mediaItems[0].kind === 'PHOTO' &&
+      effectiveMessageIds.length === 1
+    ) {
+      for (const reader of sources.filter(
+        (item) => item.sourceType === TelegramSourceType.MTPROTO,
+      )) {
+        try {
+          const account =
+            await this.telegramChannelAccessService.connectedAccount(
+              workspaceId,
+              channelId,
+              reader.sourceId,
+            );
+          const remote = await this.mtprotoClient.getPublishedPhotoCaption({
+            ...this.telegramChannelAccessService.accountCredentials(account),
+            channel: channelReference,
+            messageId: effectiveMessageIds[0],
+            allowText: true,
+            includeRichType: true,
+          });
+          if (remote?.isRich) {
+            useStoredRichMessage = true;
+            break;
+          }
+          if (remote?.isPhoto) {
+            useStoredRichMessage = false;
+            confirmedPremiumPhoto = true;
+            break;
+          }
+        } catch {
+          /* Try another connected reader; keep the stored mode if none can read. */
+        }
+      }
+    }
     const rendered =
       this.telegramManagedPostPresentationService.renderManagedPostText(
         resolvedText,
         mediaItems,
         {
-          captionLengthMax:
-            (post as { captionLengthMaxUsed?: number | null })
-              .captionLengthMaxUsed ?? TELEGRAM_CAPTION_LIMIT,
+          captionLengthMax: confirmedPremiumPhoto
+            ? 4096
+            : (post.captionLengthMaxUsed ?? TELEGRAM_CAPTION_LIMIT),
           messageLengthMax:
             (post as { messageLengthMaxUsed?: number | null })
               .messageLengthMaxUsed ?? TELEGRAM_TEXT_MESSAGE_LIMIT,
@@ -634,6 +680,7 @@ export class TelegramManagedPostEditTransportService {
         ? { telegramScheduledMessageIds: effectiveMessageIds }
         : { telegramMessageIds: effectiveMessageIds }),
       publishMode: rendered.publishMode,
+      ...(confirmedPremiumPhoto ? { captionLengthMaxUsed: 4096 } : {}),
       lastTelegramSyncedAt: new Date(),
       lastTelegramSyncNote:
         this.telegramChannelsSupportService.telegramTextEditNote({
