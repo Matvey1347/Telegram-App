@@ -2350,6 +2350,8 @@ model TelegramPublicationScheduleSlot {
   position     Int                                              @default(0)
   isActive     Boolean                                          @default(true)
   isOptional   Boolean                                          @default(false)
+  /// An advertising slot kept for mutual promotion: a new VP takes the nearest free one.
+  isForVp      Boolean                                          @default(false)
   iconId       String?
   schedule     TelegramPublicationSchedule                      @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
   icon         Icon?                                            @relation("TelegramPublicationScheduleSlotIcon", fields: [iconId], references: [id], onDelete: SetNull)
