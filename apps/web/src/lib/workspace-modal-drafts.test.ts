@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readWorkspaceModalDrafts,
   removeWorkspaceModalDraft,
+  setDraftUser,
   workspaceModalDraftStorageKey,
   writeWorkspaceModalDraft,
   type WorkspaceDraftStorageConfig,
@@ -39,6 +40,7 @@ function envelope(title: string): WorkspaceFormDraft<Form> {
 describe("workspace modal draft storage", () => {
   beforeEach(() => {
     localStorage.clear();
+    setDraftUser(undefined);
     vi.useRealTimers();
   });
 
@@ -153,5 +155,43 @@ describe("workspace modal draft storage", () => {
     removeWorkspaceModalDraft(localStorage, config(), "missing");
     expect(removeItem).not.toHaveBeenCalled();
     removeItem.mockRestore();
+  });
+
+  it("keeps the drafts of two users of one browser apart", () => {
+    setDraftUser("anna");
+    writeWorkspaceModalDraft(localStorage, config(), envelope("from Anna"));
+    setDraftUser("boris");
+    expect(readWorkspaceModalDrafts(localStorage, config())).toEqual([]);
+    writeWorkspaceModalDraft(localStorage, config(), envelope("from Boris"));
+    removeWorkspaceModalDraft(localStorage, config(), "draft-1");
+    setDraftUser("anna");
+    expect(readWorkspaceModalDrafts(localStorage, config())[0].form.title).toBe("from Anna");
+  });
+
+  it("hands drafts saved before the split to the first user, once", () => {
+    const old = JSON.stringify({ version: 3, drafts: [envelope("before the split")] });
+    localStorage.setItem("test-form:draft:workspace-1", old);
+    localStorage.setItem("old-form:draft:workspace-1", old.replace("draft-1", "draft-2"));
+    const both = config("workspace-1", { legacyNamespaces: ["old-form:draft"] });
+    setDraftUser("anna");
+    expect(readWorkspaceModalDrafts(localStorage, both).map(({ id }) => id)).toEqual(["draft-1", "draft-2"]);
+    expect(localStorage.length).toBe(1);
+    setDraftUser("boris");
+    expect(readWorkspaceModalDrafts(localStorage, both)).toEqual([]);
+  });
+
+  it("moves an old draft when the storage has no room for a second copy", () => {
+    localStorage.setItem("test-form:draft:workspace-1", JSON.stringify({ version: 3, drafts: [envelope("large")] }));
+    const write = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (this.length) throw new DOMException("full", "QuotaExceededError");
+      write.call(this, key, value);
+    });
+    setDraftUser("anna");
+    expect(readWorkspaceModalDrafts(localStorage, config())[0].form.title).toBe("large");
+    removeWorkspaceModalDraft(localStorage, config(), "draft-1");
+    // A draft left under the old key would come back after its form was submitted.
+    expect(readWorkspaceModalDrafts(localStorage, config())).toEqual([]);
+    setItem.mockRestore();
   });
 });
