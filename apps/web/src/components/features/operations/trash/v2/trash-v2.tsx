@@ -5,6 +5,7 @@ import { EmptyState, ErrorState, TableLoadingState } from "@/components/ui/primi
 import { Card, PageHeader, Row } from "@/components/ui/v2/primitives";
 import type { TrashItem } from "@/lib/features/operations/trash-api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 /** As in the prototype: one row per deleted record, a tap brings it back. */
 export function TrashV2({ items, loading, failed, rows, restoring, onRestore }: {
@@ -15,6 +16,7 @@ export function TrashV2({ items, loading, failed, rows, restoring, onRestore }: 
   restoring: boolean;
   onRestore: (item: TrashItem) => void;
 }) {
+  const tx = useUiText();
   const ru = useOptionalI18n()?.locale === "ru";
   return (
     <div className="space-y-3">
@@ -22,7 +24,7 @@ export function TrashV2({ items, loading, failed, rows, restoring, onRestore }: 
         title={ru ? "Корзина" : "Trash"}
         subtitle={ru ? "Удалённые записи финансов можно вернуть в течение 90 дней" : "Deleted Finance data can be restored for 90 days"}
       />
-      {loading ? <TableLoadingState text="Loading trash" columns={2} rows={rows} />
+      {loading ? <TableLoadingState text={tx("Loading trash")} columns={2} rows={rows} />
         : failed ? <ErrorState text={ru ? "Корзина не загрузилась" : "Failed to load trash"} />
         : !items.length ? <EmptyState text={ru ? "Корзина пустая" : "Trash is empty"} />
         : (
@@ -35,11 +37,11 @@ export function TrashV2({ items, loading, failed, rows, restoring, onRestore }: 
                   title={item.name}
                   caption={
                     <>
-                      {item.kind.replaceAll("_", " ")} · {item.product} ·{" "}
+                      {tx(item.kind.replaceAll("_", " "))} · {tx(item.product)} ·{" "}
                       <span className={item.daysRemaining <= 7 ? "text-rose-300" : undefined}>
                         {ru ? `осталось дней: ${item.daysRemaining}` : `${item.daysRemaining} days left`}
                       </span>
-                      {" · "}{ru ? "до" : "until"} {new Date(item.expiresAt).toLocaleDateString()}
+                      {" · "}{ru ? "до" : "until"} {new Date(item.expiresAt).toLocaleDateString(ru ? "ru-RU" : "en-US")}
                     </>
                   }
                   amount={<span className="text-[13px] font-medium text-blue-300">{ru ? "Вернуть" : "Restore"}</span>}

@@ -15,6 +15,7 @@ import { botBillingKeys } from "@/lib/query-keys";
 
 import { FinanceAiSettings } from "./finance-ai-settings";
 import { useBotFinanceText } from "./use-bot-finance-text";
+import { useUiText } from "@/i18n/ui-text";
 
 export function FinanceIntegrationsSection({ botId }: { botId: string }) {
   const { say } = useBotFinanceText();
@@ -138,6 +139,7 @@ function IntegrationTitle({
 }
 
 function InheritedStripe({ rows }: { rows: BotBillingProviderConfigView[] }) {
+  const tx = useUiText();
   const { say } = useBotFinanceText();
   return (
     <Card>
@@ -148,7 +150,7 @@ function InheritedStripe({ rows }: { rows: BotBillingProviderConfigView[] }) {
               S
             </span>
           }
-          title="Stripe"
+          title={tx("Stripe")}
           description={say("botFinance.stripeHint")}
         />
         <div className="flex gap-2">
@@ -183,6 +185,7 @@ function InheritedStripeMode({
   mode: "TEST" | "LIVE";
   row?: BotBillingProviderConfigView;
 }) {
+  const tx = useUiText();
   const { say } = useBotFinanceText();
   const connected = row?.status === "CONNECTED";
   return (
@@ -230,7 +233,7 @@ function InheritedStripeMode({
       </dl>
       {row?.webhookPath && (
         <p className="mt-3 break-all text-xs text-neutral-400">
-          Webhook: <code>{row.webhookPath}</code>
+          {tx("Webhook:")} <code>{row.webhookPath}</code>
         </p>
       )}
       {row?.lastValidationError ? (
@@ -251,13 +254,14 @@ function ConfigLine({ label, value }: { label: string; value: string }) {
 }
 
 function InheritedStars({ row }: { row?: BotBillingProviderConfigView }) {
+  const tx = useUiText();
   const { say } = useBotFinanceText();
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <IntegrationTitle
           icon={<Star size={20} className="text-amber-300" />}
-          title="Telegram Stars"
+          title={tx("Telegram Stars")}
           description={say("botFinance.starsHint")}
         />
         <StatusBadge status={row?.status} />

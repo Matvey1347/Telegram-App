@@ -14,7 +14,7 @@ import { isAhead } from "./calendar-spans";
 import s from "./calendar-card.module.css";
 
 const compact = new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: 1 });
-const views = (n: number, ru: boolean) => ru && n ? formatViewsInThousands(n) : compact.format(n);
+const views = (n: number, ru: boolean) => ru && n ? formatViewsInThousands(n, "ru-RU") : compact.format(n);
 
 /** One tile, one price: a single placement shows its own share, several show the deal or their part of it. */
 function price(group: Event[]) {

@@ -23,6 +23,7 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useWorkspaceText } from "./use-workspace-text";
 
 import { OperationLinks } from "./operation-links";
+import { useUiText } from "@/i18n/ui-text";
 
 const IconPicker = dynamic(() =>
   import("@/components/icons/icon-picker").then((module) => module.IconPicker),
@@ -33,6 +34,7 @@ export function WorkspaceSettingsPage() {
 }
 
 function WorkspaceSettings() {
+  const tx = useUiText();
   const { t } = useI18n();
   const isV2 = useIsV2();
   const { text } = useWorkspaceText();
@@ -208,8 +210,8 @@ function WorkspaceSettings() {
           return deleteWorkspaceMutation.mutateAsync(me.data.workspace.id);
         }}
         entityName={me.data?.workspace.name ?? "workspace"}
-        label="Delete workspace"
-        description="This will delete your channels, transactions, accounts, categories, members, and other data in this workspace. Advertising channels, promos, and ad campaigns are kept as part of the workspace cleanup scope and will not be removed outside this workspace."
+        label={tx("Delete workspace")}
+        description={tx("This will delete your channels, transactions, accounts, categories, members, and other data in this workspace. Advertising channels, promos, and ad campaigns are kept as part of the workspace cleanup scope and will not be removed outside this workspace.")}
       />
     </>
   );
