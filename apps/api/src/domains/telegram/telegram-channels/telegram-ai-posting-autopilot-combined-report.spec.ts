@@ -633,6 +633,9 @@ describe('AI Posting Autopilot combined report through the system task', () => {
     await finished(store, 'last', { ...result('FULL'), generated: 0 });
     await outbox.flush();
     expect(emit.mock.calls[0][1][0].result.generated).toBe(2);
+    // #9465: the «Посты» link finds the held run's drafts by the send ID both runs share.
+    const sendIds = store.stages.map(({ metadata }) => metadata.sendId);
+    expect(sendIds).toEqual([expect.any(String), sendIds[0]]);
   });
 
   // #9555: a STOPPED run keeps its saved drafts and costs for the set's report.
