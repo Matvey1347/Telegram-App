@@ -20,6 +20,21 @@ import {
 const dec = (value: unknown) => Number(value ?? 0);
 const REVENUE_CATEGORY_KEY = 'channel_advertising_revenue';
 
+/** Stored per-campaign analytics the dashboard neither counts nor shows; reading it costs several ms per few hundred rows. */
+const CAMPAIGN_ANALYTICS_OMIT = {
+  cpm: true, subscribersBefore: true, avgViewsBefore: true, avgReactionsBefore: true,
+  subscribersAfter24h: true, subscribersAfter48h: true, subscribersAfter72h: true, subscribersAfter7d: true,
+  subscribersAfter30d: true, avgViewsAfter: true, avgReactionsAfter: true, clicksAfter: true,
+  newSubscribers: true, activeSubscribersFromAd: true, activeCpa: true, activeRate: true,
+  rawActiveSubscribersFromAd: true, rawViewRateAfter: true, cappedActiveSubscribersFromAd: true,
+  cappedActiveRate: true, cappedActiveCpa: true, cappedViewRateAfter: true, adDataQuality: true,
+  adDataQualityReason: true, hasViewAnomaly: true, hasSubscriberBasePollution: true, unsub24h: true,
+  unsub48h: true, unsub72h: true, unsub7d: true, unsub30d: true, retention24h: true, retention48h: true,
+  retention72h: true, retention7d: true, retention30d: true, cpaStatus: true, activeCpaStatus: true,
+  retentionStatus: true, decisionText: true, analyticsNotes: true, analyticsLastCalculatedAt: true,
+  analyticsLastAutoSyncedAt: true, analyticsLastManualSyncedAt: true,
+} as const satisfies Prisma.AdCampaignOmit;
+
 function normalizedCategory(value: string | null | undefined) {
   return String(value ?? '')
     .trim()
@@ -232,6 +247,7 @@ export class DashboardReadService {
         // These independent dashboard reads can briefly disagree if campaigns or windows change concurrently.
         ? Promise.all([this.prisma.adCampaign.findMany({
             where: campaignPeriodWhere(workspaceId, period.gte, period.lte),
+            omit: CAMPAIGN_ANALYTICS_OMIT,
             include: {
               inviteLinks: {
                 select: COUNTED_LINK_SELECT,
