@@ -3366,6 +3366,7 @@ model TelegramCrmPeer {
   id             String   @id @default(cuid())
   workspaceId    String
   telegramUserId String
+  isBot          Boolean?
   contactId      String?
   username       String?
   firstName      String?
