@@ -3,12 +3,14 @@
 // checks the result. Lag = age of the oldest main commit that changes a service's watched
 // files (its railway.json) and is not in the version its /health reports.
 //   node tools/agents/web-lag.mjs            exit 0 fresh, 1 behind longer than the limit
-//   node tools/agents/web-lag.mjs --alert    also tell the owner, at most once per 6 hours
+//   node tools/agents/web-lag.mjs --alert    also tell the owner, at most once per 6 hours;
+//                                            a failing git fetch only on the second pass in a row
 import { execFileSync } from "node:child_process";
-import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { oneLine } from "./one-line.mjs";
 
 export const LIMIT_MINUTES = 60;
 const ALERT_EVERY_MS = 6 * 3_600_000;
@@ -17,7 +19,9 @@ export const SERVICES = [
   { name: "Groshly Web", health: "https://groshly.nexeloq.com/health", config: "apps/standalone/finance/web/railway.json" },
 ];
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const git = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+// 20 s a try: three failed fetches with pauses (90 s) and the message to the owner (up to 90 s)
+// stay within the dispatcher's 180 s limit for one pass.
+const git = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 // Three tries, so one network blip is not reported to the owner.
 export async function withRetry(read, { tries = 3, pauseMs = 20_000 } = {}) {
@@ -35,10 +39,16 @@ async function readVersion(url) {
 }
 const deployedVersion = (url) => withRetry(() => readVersion(url));
 
-export async function check({ services = SERVICES, run = git, version = deployedVersion, now = Date.now(), limit = LIMIT_MINUTES } = {}) {
+export async function check({ services = SERVICES, run = git, version = deployedVersion, now = Date.now(), limit = LIMIT_MINUTES, fetchPauseMs = 15_000, log = console.error } = {}) {
   // A failing fetch must be heard too: against a stale origin/main the web always looks fresh.
-  try { await withRetry(async () => run(["fetch", "--quiet", "origin", "main"]), { pauseMs: 1000 }); } catch {
-    return [{ name: "git", ok: false, text: "Отставание веба не проверяется: git fetch origin main не проходит" }];
+  const fetchMain = async () => {
+    try { run(["fetch", "--quiet", "origin", "main"]); } catch (e) {
+      log(`web-lag: git fetch failed: ${oneLine(e.stderr || e.message)}`);
+      throw e;
+    }
+  };
+  try { await withRetry(fetchMain, { pauseMs: fetchPauseMs }); } catch {
+    return [{ name: "git", ok: false, fetchFailed: true, text: "Отставание веба не проверяется: git fetch origin main не проходит" }];
   }
   return Promise.all(services.map(async ({ name, health, config }) => {
     try {
@@ -54,7 +64,13 @@ export async function check({ services = SERVICES, run = git, version = deployed
   }));
 }
 
-export function alert(results, { stamp, now = Date.now(), send }) {
+// `fetchFailed` is a marker file: the previous pass could not fetch either.
+export function alert(results, { stamp, fetchFailed, now = Date.now(), send }) {
+  if (results.some((r) => r.fetchFailed)) {
+    const repeated = existsSync(fetchFailed);
+    writeFileSync(fetchFailed, "");
+    if (!repeated) return false;
+  } else rmSync(fetchFailed, { force: true });
   const bad = results.filter((r) => !r.ok);
   if (!bad.length) return false;
   try { if (now - statSync(stamp).mtimeMs < ALERT_EVERY_MS) return false; } catch {}
@@ -68,7 +84,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.a
   for (const r of results) console.log(r.text);
   if (process.argv.includes("--alert")) {
     const dir = join(homedir(), ".config", "nexeloq-agents");
-    alert(results, { stamp: join(dir, "web-lag-alert"), send: (text) => execFileSync(process.execPath, [join(dir, "owner-bot.mjs"), "send"], { input: text, timeout: 90_000 }) });
+    alert(results, { stamp: join(dir, "web-lag-alert"), fetchFailed: join(dir, "web-lag-fetch-failed"), send: (text) => execFileSync(process.execPath, [join(dir, "owner-bot.mjs"), "send"], { input: text, timeout: 90_000 }) });
   }
   process.exitCode = results.every((r) => r.ok) ? 0 : 1;
 }

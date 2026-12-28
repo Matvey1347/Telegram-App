@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { cleanupNote, finishedThreads } from "./thread-cleanup.mjs";
 import { TITLE_ID, prTaskId, withNamedTask } from "./issue-queue.mjs";
 import { writeQueueSnapshot } from "./progress-queue.mjs";
+import { oneLine } from "./one-line.mjs";
 
 export { prTaskId };
 
@@ -145,11 +146,6 @@ function sh(cmd, args, opts = {}) {
 const NOTICE = new RegExp([/^over budget #\d+ /, /^tasks not read \(.*\); budget flags skipped$/, /^tasks: skipped \S+\.md: /,
   /^tasks: \S+ not found, using /, /^Quota collection failed; using last saved/, /^starting on \S+ \S+ \(/, /^ {2}\S+ not used: /,
   /^ {2}\S+: weekly quota unknown; provider will check availability$/, /^ {2}Claude: недельный темп /, /^ {2}.+, trying the next model$/].map((r) => r.source).join("|"));
-const SECRET_FIELD = /((?:token|secret|password|passwd|api[_-]?key|authorization|credential|cookie)s?["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"?|'[^']*'?|(?:(?:Bearer|Basic)\s+)?[^\s"',;&}]+)/gi;
-const oneLine = (text) => String(text)
-  .replace(/(:\/\/)[^\s/@]+@/g, "$1[redacted]@").replace(/(:\/\/[^\s?#"']+[?#])[^\s"']+/g, "$1[redacted]").replace(SECRET_FIELD, "$1[redacted]")
-  .replace(/\b(Bearer\s+|gh[a-z]_|github_pat_|sk-|eyJ)[\w.-]{8,}/gi, "[redacted]")
-  .replace(/\s+/g, " ").trim().slice(0, 300);
 
 // The provider's error is in the JSON on stdout; other failures are the error
 // line, or else the last line, of stderr once the notices are dropped.
@@ -411,7 +407,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     // Its own process: a long launch pass must never delay an interrupt (#215).
     if (!dryRun) keepQuotaGuard();
     // Its own process too: tells the owner when production web falls behind main.
-    const webLag = () => { if (!dryRun) execFile(process.execPath, [new URL("web-lag.mjs", import.meta.url).pathname, "--alert"], { timeout: 180_000 }, () => {}); };
+    const webLag = () => { if (!dryRun) execFile(process.execPath, [new URL("web-lag.mjs", import.meta.url).pathname, "--alert"], { timeout: 180_000 }, (e, out, err) => { if (err.trim()) console.error(err.trim()); else if (e?.killed) console.error("web-lag: timed out"); }); };
     // Its own process as well: a merge into the preview may install packages for minutes (#188).
     const preview = () => { if (!dryRun) execFile(process.execPath, [new URL("auto-preview.mjs", import.meta.url).pathname], { timeout: 30 * 60_000 }, (e, out, err) => { const text = `${out}${err}`.trim(); if (text) console.log(text); else if (e) console.error(`preview: ${oneLine(e.message)}`); }); };
     for (;;) { webLag(); preview(); try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
