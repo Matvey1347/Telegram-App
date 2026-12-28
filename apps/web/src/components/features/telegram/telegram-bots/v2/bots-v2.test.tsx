@@ -98,7 +98,7 @@ describe("Telegram bots in v2", () => {
     });
   });
 
-  it("routes Russian locale to v2 actions and keeps classic dialogs English", async () => {
+  it("speaks Russian in the actions of both designs", async () => {
     vi.spyOn(telegramBotsApi, "checkRuntime").mockResolvedValue(bot("access", "NONE", "Access bot"));
     const view = renderPage(true);
     await userEvent.click(screen.getByRole("button", { name: "Подключить бота" }));
@@ -110,8 +110,8 @@ describe("Telegram bots in v2", () => {
     view.unmount();
     mode.v2 = false;
     renderPage(true);
-    await userEvent.click(await screen.findByRole("button", { name: "Connect bot" }));
-    expect(await screen.findByText("Connect Telegram bot")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Подключить бота" }));
+    expect(await screen.findByText("Подключить Telegram-бота")).toBeInTheDocument();
   });
 
   it("shows a Russian error when the server rejects a bot connection", async () => {

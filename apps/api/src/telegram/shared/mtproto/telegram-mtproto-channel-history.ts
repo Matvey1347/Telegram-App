@@ -4,8 +4,14 @@ import {
   readTelegramHistoryFromCutoff,
   type TelegramHistoryCutoff,
 } from './telegram-history-cutoff';
-import { withTelegramReadDeadline } from './telegram-publication-deadline';
-import { SHARED_INVITE_READ_WAIT_MS, withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
+import {
+  waitTelegramOperationWithTimeout,
+  withTelegramReadDeadline,
+} from './telegram-publication-deadline';
+import {
+  SHARED_INVITE_READ_WAIT_MS,
+  withSharedTelegramReadDeadline,
+} from './telegram-shared-read-deadline';
 import { BadRequestException } from '@nestjs/common';
 import { Api, TelegramClient } from 'telegram';
 import { HTMLParser } from 'telegram/extensions/html';
@@ -386,6 +392,7 @@ export class TelegramMtprotoChannelHistory {
     messageIds: string[];
     /** Scheduled messages have their own id space; published history must not be read for them. */
     scheduled?: boolean;
+    allowPartial?: boolean;
   }) {
     const uniqueMessageIds = [...new Set(params.messageIds)];
     if (uniqueMessageIds.length > 100)
@@ -393,70 +400,92 @@ export class TelegramMtprotoChannelHistory {
         'Telegram media batch limit is 100 messages.',
       );
     if (!uniqueMessageIds.length) return [];
-    const client = await this.context.createClient(params);
-    try {
-      const resolved = params.channel
-        ? await this.context.resolveStoredChannel(client, params.channel)
-        : null;
-      const entity = resolved
-        ? resolved.entity
-        : await client.getEntity(params.channelRef as string);
-      const media: Array<{
-        messageId: string;
-        buffer: Buffer;
-        mimeType: string;
-      }> = [];
-      for (let offset = 0; offset < uniqueMessageIds.length; offset += 25) {
-        const chunk = uniqueMessageIds.slice(offset, offset + 25);
-        let messages: any[] = [];
-        try {
-          const ids = chunk.map(Number);
-          messages = params.scheduled
-            ? ((
-                (await client.invoke(
-                  new Api.messages.GetScheduledMessages({
-                    peer: resolved ? resolved.peer : entity,
-                    id: ids,
-                  }),
-                )) as { messages?: unknown[] }
-              ).messages ?? [])
-            : ((await client.getMessages(entity, { ids })) as any[]);
-        } catch (error) {
-          this.context.logger.warn(
-            `Telegram media message batch unavailable: count=${chunk.length} reason=${error instanceof Error ? error.message : 'unknown error'}`,
-          );
-          continue;
-        }
-        const byId = new Map(
-          messages
-            .filter((message) => message?.id && message?.media)
-            .map((message) => [String(message.id), message] as const),
-        );
-        for (const messageId of chunk) {
-          const message = byId.get(messageId);
-          if (!message) continue;
-          let downloaded: unknown = null;
+    const media: Array<{
+      messageId: string;
+      buffer: Buffer;
+      mimeType: string;
+    }> = [];
+    const expiresAt = Date.now() + 180_000;
+    return withSharedTelegramReadDeadline({
+      key: params.session,
+      timeoutMs: 180_000,
+      isolated: true,
+      label: 'Telegram media read',
+      create: (signal) => this.context.createClient(params, signal),
+      close: (client) => this.context.closeClient(client),
+      onTimeout: () => {
+        this.context.logger.warn('Telegram media read timed out');
+        return params.allowPartial ? media.slice() : undefined;
+      },
+      run: async (client, ensureActive, signal) => {
+        const resolved = params.channel
+          ? await this.context.resolveStoredChannel(client, params.channel)
+          : null;
+        const entity = resolved
+          ? resolved.entity
+          : await client.getEntity(params.channelRef as string);
+        for (let offset = 0; offset < uniqueMessageIds.length; offset += 25) {
+          ensureActive();
+          const chunk = uniqueMessageIds.slice(offset, offset + 25);
+          let messages: any[] = [];
           try {
-            downloaded = await client.downloadMedia(message, {});
+            const ids = chunk.map(Number);
+            messages = params.scheduled
+              ? ((
+                  (await client.invoke(
+                    new Api.messages.GetScheduledMessages({
+                      peer: resolved ? resolved.peer : entity,
+                      id: ids,
+                    }),
+                  )) as { messages?: unknown[] }
+                ).messages ?? [])
+              : ((await client.getMessages(entity, { ids })) as any[]);
           } catch (error) {
+            ensureActive();
             this.context.logger.warn(
-              `Telegram media unavailable for message=${messageId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+              `Telegram media message batch unavailable: count=${chunk.length}`,
             );
+            if (!params.allowPartial) throw error;
             continue;
           }
-          if (!Buffer.isBuffer(downloaded)) continue;
-          const mimeType = String(
-            message.media?.document?.mimeType ||
-              (String(message.media?.className || '').includes('Photo')
-                ? 'image/jpeg'
-                : 'application/octet-stream'),
+          const byId = new Map(
+            messages
+              .filter((message) => message?.id && message?.media)
+              .map((message) => [String(message.id), message] as const),
           );
-          media.push({ messageId, buffer: downloaded, mimeType });
+          for (const messageId of chunk) {
+            ensureActive();
+            const message = byId.get(messageId);
+            if (!message) continue;
+            let downloaded: unknown = null;
+            try {
+              downloaded = await waitTelegramOperationWithTimeout(
+                client.downloadMedia(message, {}),
+                Math.max(1, Math.min(120_000, expiresAt - Date.now())),
+                'Telegram media download',
+                signal,
+              );
+            } catch (error) {
+              ensureActive();
+              this.context.logger.warn(
+                `Telegram media unavailable for message=${messageId}`,
+              );
+              if (!params.allowPartial) throw error;
+              continue;
+            }
+            ensureActive();
+            if (!Buffer.isBuffer(downloaded)) continue;
+            const mimeType = String(
+              message.media?.document?.mimeType ||
+                (String(message.media?.className || '').includes('Photo')
+                  ? 'image/jpeg'
+                  : 'application/octet-stream'),
+            );
+            media.push({ messageId, buffer: downloaded, mimeType });
+          }
         }
-      }
-      return media;
-    } finally {
-      await this.context.closeClient(client);
-    }
+        return media;
+      },
+    });
   }
 }

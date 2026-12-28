@@ -66,13 +66,15 @@ const en = {
   startTransfer: '↔️ Start transfer',
   manageAccounts: 'Manage accounts',
   aiGate:
-    'AI input requires paid access. Free quick input still works: “250 coffee” or “+3000 salary”.',
-  receiptGate: 'Receipt recognition requires paid access.',
-  unlockPro: '✨ View access',
+    'AI input is available with Plus. Free quick input still works: “250 coffee” or “+3000 salary”.',
+  receiptGate: 'Receipt recognition is available with Plus.',
+  unlockPro: '✨ View Plus',
   proActive: 'Finance paid access is active. Thank you!',
   paymentInvalid: 'This Finance subscription offer is no longer valid.',
   proposalExpired:
     'That proposal is no longer available. Please create a new one and try again.',
+  importInProgress:
+    'A Finance import is in progress. Tap Save again in a minute.',
   flowFailed:
     'I couldn’t complete that step. Your draft is still safe; review the current choices and try again.',
   flowIconInvalid:
@@ -275,13 +277,15 @@ const uk = {
   startTransfer: '↔️ Почати переказ',
   manageAccounts: 'Керувати рахунками',
   aiGate:
-    'AI-ввід потребує платного доступу. Безкоштовний швидкий ввід: «250 кава» або «+3000 зарплата».',
-  receiptGate: 'Розпізнавання чеків потребує платного доступу.',
-  unlockPro: '✨ Переглянути доступ',
+    'AI-ввід доступний із Plus. Безкоштовний швидкий ввід: «250 кава» або «+3000 зарплата».',
+  receiptGate: 'Розпізнавання чеків доступне з Plus.',
+  unlockPro: '✨ Переглянути Plus',
   proActive: 'Платний доступ Finance активний. Дякуємо!',
   paymentInvalid: 'Ця пропозиція підписки Finance більше не дійсна.',
   proposalExpired:
     'Ця пропозиція більше недоступна. Створіть нову й спробуйте ще раз.',
+  importInProgress:
+    'Триває імпорт даних. Натисніть «Зберегти» ще раз за хвилину.',
   flowFailed:
     'Не вдалося завершити цей крок. Чернетка збережена — перевірте доступні варіанти й спробуйте ще раз.',
   flowIconInvalid:
@@ -482,13 +486,15 @@ const ru = {
   startTransfer: '↔️ Начать перевод',
   manageAccounts: 'Управлять счетами',
   aiGate:
-    'AI-ввод требует платного доступа. Бесплатный быстрый ввод: «250 кофе» или «+3000 зарплата».',
-  receiptGate: 'Распознавание чеков требует платного доступа.',
-  unlockPro: '✨ Посмотреть доступ',
+    'AI-ввод доступен с Plus. Бесплатный быстрый ввод: «250 кофе» или «+3000 зарплата».',
+  receiptGate: 'Распознавание чеков доступно с Plus.',
+  unlockPro: '✨ Посмотреть Plus',
   proActive: 'Платный доступ Finance активен. Спасибо!',
   paymentInvalid: 'Это предложение подписки Finance больше недействительно.',
   proposalExpired:
     'Это предложение больше недоступно. Создайте новое и попробуйте ещё раз.',
+  importInProgress:
+    'Идёт импорт данных. Нажмите «Сохранить» ещё раз через минуту.',
   flowFailed:
     'Не удалось завершить этот шаг. Черновик сохранён — проверьте доступные варианты и попробуйте ещё раз.',
   flowIconInvalid:

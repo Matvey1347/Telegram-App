@@ -322,6 +322,7 @@ describe('TelegramAdSalesBotCommandService', () => {
           }),
         ],
       }),
+      { managedPostId: undefined },
     );
   });
 
@@ -348,6 +349,7 @@ describe('TelegramAdSalesBotCommandService', () => {
           expect.objectContaining({ telegramAdProductId: 'product-1' }),
         ],
       }),
+      { managedPostId: undefined },
     );
   });
 

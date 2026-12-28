@@ -27,6 +27,7 @@ import { adSaleCheckoutPayment } from "../ad-sale-checkout-payment";
 import { accountsLoader } from "../deal-expected-account";
 import { useCheckoutRefusal } from "../use-checkout-refusal";
 import type { AdSaleModal } from "../ad-sale-modal";
+import { useUiText } from "@/i18n/ui-text";
 
 type SubmitPayload = Parameters<ComponentProps<typeof AdSaleModal>["onSubmit"]>[0];
 
@@ -37,6 +38,7 @@ export function CrmAdSaleLauncher({
   open: boolean;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const saleAction = useModalAction(), isV2 = useIsV2();
   const refusal = useCheckoutRefusal();
@@ -158,11 +160,11 @@ export function CrmAdSaleLauncher({
       systemBotWorkspaceId={systemBotQuery.data?.currentWorkspaceId}
       submitAdSale={async (payload, workspaceId) => {
         const result = await saleAction.run(() => checkout.mutateAsync({ payload, workspaceId }), {
-          successMessage: `${payload.advertiserName || "Ad sale"}: sale created.`,
+          successMessage: `${payload.advertiserName || tx("Ad sale")}: sale created.`,
           errorMessage: isV2 ? "" : undefined,
           rethrow: true,
         });
-        if (result.status !== "success") throw new Error("Could not create the ad sale.");
+        if (result.status !== "success") throw new Error(tx("Could not create the ad sale."));
         return result.value;
       }}
       submitting={saleAction.pending}

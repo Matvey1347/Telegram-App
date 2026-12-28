@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -22,7 +30,7 @@ class RegisterTelegramChannelInviteLinkDto {
 }
 
 class CreateTelegramChannelInviteLinkDto {
-  @IsString() @MaxLength(32) title!: string;
+  @IsString() @MaxLength(256) title!: string;
   @IsOptional() @IsString() mtprotoAccountId?: string;
   @IsOptional() @IsBoolean() requestNeeded?: boolean;
   @IsOptional() @IsISO8601() expiresAt?: string;
@@ -43,8 +51,16 @@ export class TelegramChannelInviteLinkRegistrationController {
   ) {}
 
   @Get(':id/invite-links/accounts')
-  accounts(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.registration.accounts(user.sub, id);
+  accounts(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query('includeUnavailable') includeUnavailable?: string,
+  ) {
+    return this.registration.accounts(
+      user.sub,
+      id,
+      includeUnavailable === 'true',
+    );
   }
 
   @Post(':id/invite-links/register')

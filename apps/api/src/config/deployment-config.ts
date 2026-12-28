@@ -139,6 +139,7 @@ export function deploymentValue(
   key:
     | 'APP_CONSOLE_LOG_LEVEL'
     | 'APP_LOG_MIN_LEVEL'
+    | 'INTAKE_TEST_SINCE'
     | 'LOCAL_DEV_BOTS_CONTROL_SECRET'
     | 'MEMORY_MONITOR_WARN_RSS_MB',
   environment: DeploymentEnvironment = process.env,

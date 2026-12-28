@@ -29,6 +29,9 @@ these words in tasks, tests and code. Format: `docs/agents/domain.md`.
 - **Канал клиента (client channel)**: a channel the CRM client advertises
   (`TelegramAdvertiserChannel`), mostly private and not ours; any number of
   the client's links lead to it.
+- **Канал залива (placement channel)**: a channel an account or bot of ours
+  administers but that is not one of our channels
+  (`TelegramPlacementChannel`); we only need its invite links.
 - **Groshly**: the consumer finance product (`products/finance`), separate
   from internal Nexeloq finance (`apps/api/src/domains/finance`).
 - **Задача (task)**: a file in `tasks/`, the unit of queued work.

@@ -9,6 +9,7 @@ import {
   type TelegramSystemBotPostImportMode,
   type TelegramSystemBotPostImportStatus,
 } from "@telegram-system/shared";
+import { useUiText } from "@/i18n/ui-text";
 import { telegramSystemBotApi } from "@/lib/api";
 import { useTelegramSystemBotImportConflict } from "@/providers/telegram-system-bot-import-conflict-provider";
 import {
@@ -57,11 +58,20 @@ export function useTelegramSystemBotPostFlow<
   openBotOnStart?: boolean;
 }) {
   const confirmImportReplacement = useTelegramSystemBotImportConflict();
-  const activeError = errorCopy?.active;
-  const readError = errorCopy?.read;
-  const startError = errorCopy?.start;
-  const cancelError = errorCopy?.cancel;
-  const previewError = errorCopy?.preview;
+  const tx = useUiText();
+  const activeError =
+    errorCopy?.active ??
+    tx("Finish or cancel the current bot post import first.");
+  const incompleteError =
+    errorCopy?.read ?? tx("The bot post import did not complete.");
+  const readError =
+    errorCopy?.read ?? tx("Could not load the post from the system bot.");
+  const startError =
+    errorCopy?.start ?? tx("Could not start the bot post import.");
+  const cancelError =
+    errorCopy?.cancel ?? tx("Could not cancel the bot post import.");
+  const previewError =
+    errorCopy?.preview ?? tx("Could not send the post to the bot.");
   const recoveryOwner = recoveryKey?.trim() || undefined;
   const latest = useRef({ mode, onImported, onPreviewSent, previewDraft });
   const pollInstanceId = useRef(Symbol("telegram-post-import-poller"));
@@ -206,7 +216,7 @@ export function useTelegramSystemBotPostFlow<
         setError(
           result.status === "CANCELLED"
             ? ""
-            : (readError ?? "The bot post import did not complete."),
+            : incompleteError,
         );
         return true;
       }
@@ -251,12 +261,12 @@ export function useTelegramSystemBotPostFlow<
         }
       }
       setImportStatus("waiting");
-      setError(readError ?? "Could not load the post from the system bot.");
+      setError(readError);
       return false;
     } finally {
       if (checkingRef.current === checkedWorkflowId) checkingRef.current = "";
     }
-  }, [clearWorkflow, importContext, ownImport, readError]);
+  }, [clearWorkflow, importContext, incompleteError, ownImport, readError]);
 
   useEffect(() => {
     if (!enabled || !workflowId || importStatus === "done") return;
@@ -374,10 +384,7 @@ export function useTelegramSystemBotPostFlow<
           if (start !== startRef.current) return false;
           setImportStatus("idle");
           if (!(await confirmImportReplacement())) {
-            setError(
-              activeError ??
-                "Finish or cancel the current bot post import first.",
-            );
+            setError(activeError);
             return false;
           }
           if (start !== startRef.current) return false;
@@ -422,7 +429,7 @@ export function useTelegramSystemBotPostFlow<
           caught.response?.data?.code ===
             TELEGRAM_SYSTEM_BOT_NOT_LISTENING_ERROR_CODE,
       );
-      setError(startError ?? "Could not start the bot post import.");
+      setError(startError);
       return false;
     }
   }, [
@@ -479,7 +486,7 @@ export function useTelegramSystemBotPostFlow<
         setWorkflowId(current);
         setImportStatus("waiting");
       }
-      setError(cancelError ?? "Could not cancel the bot post import.");
+      setError(cancelError);
     }
   }, [cancelError, clearWorkflow]);
 
@@ -514,7 +521,7 @@ export function useTelegramSystemBotPostFlow<
         setSendStatus("done");
       } catch {
         setSendStatus("idle");
-        setError(previewError ?? "Could not send the post to the bot.");
+        setError(previewError);
       }
     },
     [previewError, sendStatus],

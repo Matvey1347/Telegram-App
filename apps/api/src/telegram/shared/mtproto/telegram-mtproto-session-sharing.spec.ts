@@ -1,8 +1,12 @@
-import { withTelegramPublicationDeadline } from './telegram-publication-deadline';
+import {
+  withTelegramPublicationDeadline,
+  withTelegramReadDeadline,
+} from './telegram-publication-deadline';
 import { withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import { Api, TelegramClient } from 'telegram';
 import { returnBigInt } from 'telegram/Helpers';
 import { TelegramMtprotoClient } from './telegram-mtproto.client';
+import { ChannelAvatarPhotoService } from '../emoji/channel-avatar-photo.service';
 import { TelegramCrmMtprotoAdapter } from './telegram-crm-mtproto.adapter';
 import {
   createTelegramMtprotoSession,
@@ -37,6 +41,7 @@ function fakeClient() {
     },
     getMessages: jest.fn().mockResolvedValue([{ id: 1 }]),
     getEntity: jest.fn(),
+    downloadProfilePhoto: jest.fn(),
     getInputEntity: jest.fn().mockResolvedValue({}),
     invoke: jest.fn(),
     getMe: jest.fn(),
@@ -58,6 +63,142 @@ const config = (session: string) => ({
 });
 
 describe('MTProto factory shared physical connection', () => {
+  it('keeps publication connected when an avatar read expires after a slow connection', async () => {
+    jest.useFakeTimers();
+    try {
+      const physical = fakeClient();
+      const connected = deferred<boolean>();
+      const lookup = deferred<never>();
+      const send = deferred<string>();
+      physical.connect.mockReturnValue(connected.promise);
+      physical.invoke.mockReturnValue(send.promise);
+      physical.downloadProfilePhoto.mockReturnValue(new Promise(() => undefined));
+      jest.mocked(TelegramClient).mockImplementationOnce(() => physical as never);
+      const credentials = config('avatar-read-with-publication');
+      const telegram = new TelegramMtprotoClient();
+      jest.spyOn(telegram, 'resolveStoredChannel').mockReturnValue(lookup.promise);
+      const avatar = new ChannelAvatarPhotoService(telegram).download(credentials, {
+        username: null, telegramChatId: '123', telegramAccessHash: null, inviteLink: null,
+      });
+      const rejected = expect(avatar).rejects.toThrow('timed out');
+      const publisherPromise = createTelegramMtprotoSession(credentials);
+      await jest.advanceTimersByTimeAsync(20_000);
+      connected.resolve(true);
+      const publisher = await publisherPromise;
+      const publishing = publisher.invoke({} as never);
+      await jest.advanceTimersByTimeAsync(35_000);
+      lookup.resolve({ entity: {} } as never);
+      await jest.advanceTimersByTimeAsync(5_001);
+      await rejected;
+      expect(physical.destroy).not.toHaveBeenCalled();
+      send.resolve('published');
+      await expect(publishing).resolves.toBe('published');
+      await closeTelegramMtprotoSession(publisher);
+    } finally { jest.useRealTimers(); }
+  });
+  it('keeps publication connected when a bounded background read times out', async () => {
+    jest.useFakeTimers();
+    try {
+      const physical = fakeClient();
+      const send = deferred<string>();
+      physical.invoke.mockReturnValue(send.promise);
+      jest
+        .mocked(TelegramClient)
+        .mockImplementationOnce(() => physical as never);
+      const credentials = config('bounded-read-with-publication');
+      const publisher = await createTelegramMtprotoSession(credentials);
+      const publishing = publisher.invoke({} as never);
+      const started = deferred<void>();
+      const read = withTelegramReadDeadline({
+        timeoutMs: 1_000,
+        label: 'background read',
+        create: (signal) => createTelegramMtprotoSession(credentials, signal),
+        close: closeTelegramMtprotoSession,
+        run: () => {
+          started.resolve();
+          return new Promise<never>(() => undefined);
+        },
+      });
+      const rejected = expect(read).rejects.toThrow('timed out');
+      await started.promise;
+      await jest.advanceTimersByTimeAsync(1_000);
+      await rejected;
+      expect(physical.destroy).not.toHaveBeenCalled();
+      send.resolve('published');
+      await expect(publishing).resolves.toBe('published');
+      await closeTelegramMtprotoSession(publisher);
+      expect(physical.destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  it('does not occupy or cool down the invite read slot when media stalls', async () => {
+    jest.useFakeTimers();
+    try {
+      const telegram = new TelegramMtprotoClient();
+      jest.spyOn(telegram as never, 'createClient').mockResolvedValue({
+        getEntity: jest.fn().mockResolvedValue({}),
+        getMessages: jest.fn(() => new Promise(() => {})),
+      } as never);
+      jest
+        .spyOn(telegram as never, 'closeClient')
+        .mockResolvedValue(undefined as never);
+      const session = 'isolated-media-invite';
+      const media = telegram.downloadChannelMessagesMedia({
+        ...config(session),
+        channelRef: '@example',
+        messageIds: ['1'],
+        allowPartial: true,
+      });
+      const invite = () =>
+        withSharedTelegramReadDeadline({
+          key: session,
+          timeoutMs: 60_000,
+          label: 'invite read',
+          create: () => Promise.resolve({}),
+          close: () => Promise.resolve(),
+          run: () => Promise.resolve('links'),
+        });
+      await expect(invite()).resolves.toBe('links');
+      await jest.advanceTimersByTimeAsync(180_000);
+      await expect(media).resolves.toEqual([]);
+      await expect(invite()).resolves.toBe('links');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  it('lets a publication finish while a stalled media reader releases its borrower', async () => {
+    jest.useFakeTimers();
+    try {
+      const physical = fakeClient();
+      physical.getEntity.mockResolvedValue({});
+      physical.getMessages.mockReturnValue(new Promise(() => undefined));
+      const send = deferred<string>();
+      physical.invoke.mockReturnValue(send.promise);
+      jest
+        .mocked(TelegramClient)
+        .mockImplementationOnce(() => physical as never);
+      const credentials = config('stalled-media-with-publication');
+      const publisher = await createTelegramMtprotoSession(credentials);
+      const publishing = publisher.invoke({} as never);
+      const read = new TelegramMtprotoClient().downloadChannelMessagesMedia({
+        ...credentials,
+        allowPartial: true,
+        channelRef: '@example',
+        messageIds: ['1'],
+      });
+      await jest.advanceTimersByTimeAsync(180_000);
+      expect(await read).toEqual([]);
+      expect(physical.destroy).not.toHaveBeenCalled();
+      send.resolve('published');
+      await expect(publishing).resolves.toBe('published');
+      await closeTelegramMtprotoSession(publisher);
+      expect(physical.destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('releases a stalled invite discovery borrower when its deadline expires', async () => {
     jest.useFakeTimers();
     const physical = fakeClient();

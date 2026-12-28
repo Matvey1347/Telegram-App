@@ -1,3 +1,4 @@
+import { invalidateSystemBotAccess } from '../invites/telegram-system-bot-access-generation';
 import { Injectable } from '@nestjs/common';
 import { analyticsSourcesReadModel } from './telegram-analytics-sources.read-model';
 import {
@@ -80,7 +81,7 @@ export class TelegramSourceAccessService {
     tx: Pick<PrismaService, 'telegramChannelSourceAccess'> = this.prisma,
     checkedAt = new Date(),
   ) {
-    return tx.telegramChannelSourceAccess.upsert({
+    const saved = await tx.telegramChannelSourceAccess.upsert({
       where: {
         channelId_sourceId_sourceType: {
           channelId: input.channelId,
@@ -105,6 +106,43 @@ export class TelegramSourceAccessService {
         lastCheckedAt: checkedAt,
       },
     });
+    if (input.sourceId === TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID) invalidateSystemBotAccess();
+    return saved;
+  }
+
+  async upsertAccessIfChanged(input: AccessInput, checkedAt = new Date()) {
+    const previous = await this.prisma.telegramChannelSourceAccess.findUnique({
+      where: {
+        channelId_sourceId_sourceType: {
+          channelId: input.channelId,
+          sourceId: input.sourceId,
+          sourceType: input.sourceType,
+        },
+      },
+      select: {
+        role: true,
+        canPostMessages: true,
+        canEditMessages: true,
+        canDeleteMessages: true,
+        canInviteUsers: true,
+        canManageInviteLinks: true,
+        canViewStats: true,
+        lastCheckedAt: true,
+      },
+    });
+    const unchanged =
+      previous?.role === input.role &&
+      (Object.keys(input.permissions) as Array<keyof TelegramSourcePermissions>).every(
+        (key) => previous[key] === input.permissions[key],
+      );
+    // Publishing prechecks use lastCheckedAt; refresh it at most every 30 minutes.
+    if (
+      unchanged &&
+      previous?.lastCheckedAt &&
+      checkedAt.getTime() - previous.lastCheckedAt.getTime() < 30 * 60_000
+    )
+      return;
+    await this.upsertAccess(input, this.prisma, checkedAt);
   }
 
   async recordDataSource(input: AttributionInput) {

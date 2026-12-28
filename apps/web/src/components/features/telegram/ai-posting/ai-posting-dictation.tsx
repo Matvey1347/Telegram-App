@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Mic, Square } from "lucide-react";
 import { Textarea } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 type SpeechResult = { isFinal: boolean; 0: { transcript: string } };
 type SpeechEvent = { resultIndex: number; results: ArrayLike<SpeechResult> };
@@ -100,6 +101,7 @@ export function AiPostingDictation({
   ariaLabel?: string;
   placeholder: string;
 }) {
+  const tx = useUiText();
   const fieldId = useId();
   const recognition = useRef<Recognition | null>(null);
   const callback = useRef(onChange);
@@ -137,7 +139,7 @@ export function AiPostingDictation({
       host.SpeechRecognition ?? host.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       setError(
-        "Диктовка недоступна в этом браузере. Используйте голосовой ввод клавиатуры или введите текст.",
+        tx("This browser does not support dictation. Use the voice input of your keyboard or type the text."),
       );
       return;
     }
@@ -159,7 +161,7 @@ export function AiPostingDictation({
     };
     instance.onerror = () =>
       setError(
-        "Не удалось распознать речь. Проверьте доступ к микрофону и попробуйте снова.",
+        tx("Could not recognize the speech. Check the microphone access and try again."),
       );
     instance.onend = () => {
       if (recognition.current === instance) recognition.current = null;
@@ -171,7 +173,7 @@ export function AiPostingDictation({
     } catch {
       recognition.current = null;
       setRecording(false);
-      setError("Не удалось включить микрофон.");
+      setError(tx("Could not turn on the microphone."));
     }
   };
   return (
@@ -202,10 +204,10 @@ export function AiPostingDictation({
             disabled={disabled}
             onClick={toggle}
             aria-label={
-              recording ? "Остановить диктовку" : "Надиктовать правки"
+              recording ? tx("Stop dictation") : tx("Dictate corrections")
             }
             aria-pressed={recording}
-            title={recording ? "Остановить диктовку" : "Надиктовать правки"}
+            title={recording ? tx("Stop dictation") : tx("Dictate corrections")}
             className="flex h-10 w-10 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-800 text-white hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50"
           >
             {recording ? <Square size={16} /> : <Mic size={18} />}
@@ -214,7 +216,7 @@ export function AiPostingDictation({
       </div>
       {recording && (
         <span className="sr-only" role="status">
-          Идёт диктовка
+          {tx("Dictation is on")}
         </span>
       )}
       {error && (

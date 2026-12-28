@@ -55,6 +55,11 @@ describe("Ad Sale draft normalization", () => {
     expect(normalizeAdSaleModalDraft({ ...baseDraft, leadPrice: "5" })?.leadCurrency).toBe("");
   });
 
+  it("keeps whether a lead price came from a client channel in a draft", () => {
+    expect(normalizeAdSaleModalDraft({ ...baseDraft, leadPrice: "5", leadPriceSource: "channel", leadPriceAdvertiserId: "client" }))
+      .toMatchObject({ leadPriceSource: "channel", leadPriceAdvertiserId: "client" });
+  });
+
   it.each([
     ["no client link", {}],
     ["a client link", { clientLink: { advertiserId: "client-1", linkId: "a", label: "Cooking", own: {} } }],

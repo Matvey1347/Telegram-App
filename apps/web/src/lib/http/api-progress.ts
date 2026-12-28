@@ -6,6 +6,7 @@ import type {
 } from "@telegram-system/shared";
 import { apiBaseUrl, beginApiRequest } from "./api-client";
 import { fetchApiStream } from "./production-confirmation";
+import { currentUiCopy } from "@/lib/ui-i18n";
 
 export type BulkProgressHandler = (
   item: BulkActionResultItem,
@@ -75,7 +76,7 @@ function optionalString(value: unknown) {
 
 async function streamHttpError(response: Response): Promise<ApiStreamError> {
   const body = await response.text();
-  const fallback = `Request failed with status ${response.status}`;
+  const fallback = `${currentUiCopy().requestFailedWithStatus} ${response.status}`;
   let parsed: Record<string, unknown> | null = null;
   try {
     const value: unknown = JSON.parse(body);
@@ -150,7 +151,7 @@ async function streamAction<TResult, TItem = BulkActionResultItem>(
       completed = event.result;
     } else {
       if (typeof event.status === "number") {
-        throw new ApiStreamError(event.message || "Stream action failed", { status: event.status, code: event.code, params: event.params, correlationId: event.correlationId, afterProgress: progressed, answered: true });
+        throw new ApiStreamError(event.message || currentUiCopy().operationFailed, { status: event.status, code: event.code, params: event.params, correlationId: event.correlationId, afterProgress: progressed, answered: true });
       }
       const error = new Error(event.message) as Error & {
         correlationId?: string;

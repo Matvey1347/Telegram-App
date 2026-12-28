@@ -22,7 +22,7 @@ import {
 import { patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
 import { useCrmThreadSend } from "./use-crm-thread-send";
 
-export function useCrmThread(conversation: CrmConversationListItem) {
+export function useCrmThread(conversation: CrmConversationListItem, localManualSend = false) {
   const client = useQueryClient();
   const loadingOlder = useRef(false);
   const attemptedRecent = useRef(false);
@@ -151,7 +151,7 @@ export function useCrmThread(conversation: CrmConversationListItem) {
       void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFolders(), exact: true, refetchType: "active" });
     },
   });
-  const sending = useCrmThreadSend(conversation, query.isSuccess);
+  const sending = useCrmThreadSend(conversation, query.isSuccess, localManualSend);
   return {
     query,
     messages,

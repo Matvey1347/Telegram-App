@@ -9,22 +9,12 @@ import { dayLabel } from "./day-label";
 import { Direction } from "./direction";
 import { FilterChips } from "./filters";
 import { operationCategory, operationTitle } from "./names";
-import { Detail } from "./window";
+import { transactionAvatar } from "../transaction-avatar";
+import { Detail, EntityIcon } from "./window";
 import styles from "./money.module.css";
 import { channelName } from "@/lib/channel-name";
 
 const shown = (t: Transaction) => t.displayAmount ?? { amount: String(t.amount), currency: t.currency };
-
-function Flow({ rows, partial }: { rows: Transaction[]; partial: boolean }) {
-  const { t } = useI18n();
-  const currency = shown(rows[0]).currency;
-  if (rows.some(row => shown(row).currency !== currency || row.displayAmount?.rateUnavailable)) return null;
-  const sum = (type: Transaction["type"]) => rows.reduce((a, row) => a + (row.type === type ? Number(shown(row).amount) : 0), 0);
-  return <p className="my-3 text-sm text-neutral-500">
-    {partial && t("money.onThisPage") + " "}
-    {t("money.received")} <Amount money={{ currency, amount: String(sum("income")) }} />, {t("money.spent")} <Amount money={{ currency, amount: String(sum("expense")) }} />
-  </p>;
-}
 
 function Operation({ item, model: m, onClose }: { item: Transaction; model: FinanceOverview; onClose: () => void }) {
   const i18n = useI18n();
@@ -67,14 +57,17 @@ export function Ledger({ model: m, saleWindow: SaleWindow }: { model: FinanceOve
       query.isLoading || query.isPlaceholderData ? <p role="status">…</p> :
       !query.data?.items.length ? <p className="mt-4">{t("money.noOperations")}</p> :
       <>
-        <Flow rows={rows} partial={query.data.pagination.totalPages > 1} />
         {rows.map(item => {
           const linked = item.adSalePayment;
+          const label = operationTitle(item, t) || operationCategory(item, t);
           return <button type="button" key={item.id} className={styles.row} onClick={e => { opener.current = e.currentTarget; setDetail(item); }}>
-            <Direction kind={item.type} label={t(`money.${item.type}`)} />
+            <span className={styles.avatar}>
+              <EntityIcon icon={transactionAvatar(item)} label={label} />
+              <Direction kind={item.type} label={t(`money.${item.type}`)} />
+            </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-3">
-                <span className="line-clamp-2 min-w-0">{operationTitle(item, t) || operationCategory(item, t)}</span>
+                <span className="line-clamp-2 min-w-0">{label}</span>
                 <span className={"shrink-0 whitespace-nowrap" + (item.type === "income" ? " text-emerald-300" : "")}>
                   {item.type === "income" ? "+" : "−"}<Amount money={shown(item)} /></span>
               </span>

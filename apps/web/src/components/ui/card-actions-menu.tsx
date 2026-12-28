@@ -12,6 +12,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { uiCopy } from "@/lib/ui-i18n";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 
 const ITEM = '[role="menuitem"]:not(:disabled)';
@@ -70,9 +72,9 @@ export function CardActionsMenu({
   triggerClassName = "",
   keyboard = false,
   onEdit,
-  editLabel = "Edit",
+  editLabel,
   onDelete,
-  deleteLabel = "Delete",
+  deleteLabel,
 }: {
   label: string;
   children: ReactNode;
@@ -87,6 +89,7 @@ export function CardActionsMenu({
   onDelete?: () => void;
   deleteLabel?: string;
 }) {
+  const ui = uiCopy(useOptionalI18n()?.locale);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -178,11 +181,11 @@ export function CardActionsMenu({
               }}
             >
               {onEdit ? (
-                <CardMenuAction label={editLabel} icon={<Pencil size={16} />} onClick={onEdit} />
+                <CardMenuAction label={editLabel ?? ui.edit} icon={<Pencil size={16} />} onClick={onEdit} />
               ) : null}
               {children}
               {onDelete ? (
-                <CardMenuAction danger label={deleteLabel} icon={<Trash2 size={16} />} onClick={onDelete} />
+                <CardMenuAction danger label={deleteLabel ?? ui.delete} icon={<Trash2 size={16} />} onClick={onDelete} />
               ) : null}
             </div>,
             document.body,

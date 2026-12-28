@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent, type WheelEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type TouchEvent, type WheelEvent } from "react";
 
 /** The next portion is asked for this far before the very beginning. */
 const START_ZONE = 200;
@@ -46,7 +46,23 @@ export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed
   };
 
   /** The thread moves by itself: such a move must never read as the person's. */
-  const release = useCallback(() => { byPerson.current = false; }, []);
+  const release = useCallback(() => {
+    armed.current = false;
+    byPerson.current = false;
+  }, []);
+  const releaseMouse = useCallback((event: globalThis.PointerEvent) => {
+    if (event.pointerType === "mouse") release();
+  }, [release]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    window.addEventListener("pointerup", releaseMouse);
+    window.addEventListener("pointercancel", releaseMouse);
+    return () => {
+      window.removeEventListener("pointerup", releaseMouse);
+      window.removeEventListener("pointercancel", releaseMouse);
+    };
+  }, [enabled, releaseMouse]);
 
   const first = useRef({ threadId, id: "", top: 0 });
   const added = useRef(0);
@@ -106,7 +122,7 @@ export function useOlderOnScroll({ enabled, element: ref, hasOlder, busy, failed
       load();
     },
     // Dragging the scrollbar: only then the thread itself is pressed.
-    onPointerDown: (event: PointerEvent) => {
+    onPointerDown: (event: ReactPointerEvent) => {
       if (event.target !== event.currentTarget) return;
       byPerson.current = true;
       armed.current = true;
