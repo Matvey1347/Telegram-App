@@ -7,11 +7,12 @@ import type { CrossPromotionTargetInput, TelegramSystemBotPostDraft } from "@tel
 import type { TelegramChannel } from "@/lib/api";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Modal } from "@/components/ui/v2/primitives";
-import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
 import { renderSelectedPromoDraft } from "../../promo-invite-template";
-import type { OwnPost } from "./creative-step";
 import { LinkCreateDialog, LinkPickerDialog } from "./link-dialogs";
-import { PostEditorDialog, PostPreviewDialog, type WizardBot } from "./post-dialogs";
+import type { PostChoiceBot } from "@/components/features/telegram/post-choice/use-post-choice-bot";
+import { hasPost, type PostValue } from "@/components/features/telegram/post-choice/post-value";
+import { OWN_POST } from "./post-answer";
+import { OwnPostDialog, PostPreviewDialog, type OwnPost } from "./post-dialogs";
 import type { TargetSource } from "./target-source";
 import { Avatar, PickRow, RowIcon, useCopy } from "./wizard-parts";
 import styles from "./promotion-wizard.module.css";
@@ -24,7 +25,7 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
   channels: readonly TelegramChannel[];
   sources: Readonly<Record<string, TargetSource>>;
   own: OwnPost;
-  bot: WizardBot;
+  bot: PostChoiceBot;
   linkTitle: () => string;
   onAdd: (channelId: string) => void;
   onRemove: (channelId: string) => void;
@@ -32,7 +33,7 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
   onPromo: (channelId: string, promoId: string) => void;
   onLater: (channelId: string) => void;
   onOwn: () => void;
-  onOwnPost: (post: TelegramSystemBotPostDraft) => void;
+  onOwnPost: (update: (current: PostValue) => PostValue) => void;
 }) {
   const { say } = useCopy();
   const [adding, setAdding] = useState(false);
@@ -44,26 +45,25 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
   const [creating, setCreating] = useState<{ channel: TelegramChannel; key: string }[]>([]);
   const channelOf = (id: string) => channels.find((channel) => channel.id === id);
   const free = channels.filter(({ id }) => !targets.some((target) => target.telegramChannelId === id));
-  const ownReady = own.on && hasCrossPromotionPostContent(own.post);
+  const ownPost = own.on && hasPost(own.value.draft) ? own.value.draft : null, waiting = bot.waitingFor === OWN_POST;
   const change = say("Сменить", "Change"), back = say("Назад", "Back");
   const postChannel = channelOf(posting), linkChannel = channelOf(picking);
   const megaphone = <RowIcon tone="bg-neutral-800"><Megaphone size={20} /></RowIcon>;
 
   return <>
-    {bot.error && <p role="alert" className={styles.warn}>{bot.error}</p>}
     {targets.map((target) => {
       const channel = channelOf(target.telegramChannelId);
       if (!channel) return null;
       const source = sources[channel.id], promo = source?.promos?.find(({ id }) => id === target.promoId), link = source?.link;
-      const full = own.on ? ownReady ? own.post : undefined : source?.promo && renderSelectedPromoDraft(source.promo, link?.url ?? "");
-      const post = own.on ? ownReady ? say("Свой пост", "Own post") : say("Свой пост ещё не написан", "The own post is not written yet")
+      const full = own.on ? ownPost ?? undefined : source?.promo && renderSelectedPromoDraft(source.promo, link?.url ?? "");
+      const post = own.on ? ownPost ? say("Свой пост", "Own post") : say("Свой пост ещё не написан", "The own post is not written yet")
         : promo?.title ?? (target.promoId ? "…" : say("Пост не выбран", "No post chosen"));
       return <section key={channel.id} className={styles.exit}>
         <header><Avatar channel small name={channel.title} photoUrl={channel.photoUrl} /><b>{channelName(channel.title)}</b>
           <button type="button" className={`${styles.link} !text-rose-300`} aria-label={`${say("Убрать", "Remove")}: ${channel.title}`}
             onClick={() => onRemove(channel.id)}>{say("Убрать", "Remove")}</button></header>
         <PickRow left={promo?.iconPresentation ? <IconAvatar icon={promo.iconPresentation} label={promo.title} size="sm" decorative /> : megaphone}
-          title={post} caption={say("пост, который разместит партнёр", "the post the partner publishes")}
+          title={post} caption={waiting ? say("ждём свой пост из бота", "waiting for your own post from the bot") : say("пост, который разместит партнёр", "the post the partner publishes")}
           right={<span className="text-sm text-blue-300">{change}</span>} onClick={() => setPosting(channel.id)} />
         <PickRow left={<RowIcon tone="bg-blue-950 text-blue-300"><Link2 size={20} /></RowIcon>}
           title={link?.name || (target.inviteLinkId ? "…" : say("Выбрать ссылку", "Choose a link"))}
@@ -102,11 +102,8 @@ export function PartnerPromosStep({ targets, channels, sources, own, bot, linkTi
       <PickRow left={<RowIcon tone="bg-neutral-800"><Clock size={20} /></RowIcon>} title={say("Решу позже", "Decide later")}
         caption={say("сохраним черновиком", "saved as a draft")} onClick={() => { onLater(posting); setPosting(""); }} />
     </Modal>}
-    {writing && <PostEditorDialog title={say("Свой пост", "Own post")} post={own.post} channel={channelOf(targets[0]?.telegramChannelId ?? "")}
-      bot={bot} target={own.botTarget} onChange={onOwnPost} onClose={() => setWriting(false)}
-      // Only a written post replaces the chosen promos: opening the editor and going back changes nothing.
-      onDone={() => { if (hasCrossPromotionPostContent(own.post)) onOwn(); setWriting(false); }} />}
-    {preview && <PostPreviewDialog {...preview} bot={bot} onClose={() => setPreview(null)} />}
+    {writing && <OwnPostDialog own={own} channel={channelOf(targets[0]?.telegramChannelId ?? "")} bot={bot} onChange={onOwnPost} onUse={onOwn} onClose={() => setWriting(false)} />}
+    {preview && <PostPreviewDialog {...preview} connected={bot.connected === true} onClose={() => setPreview(null)} />}
     {linkChannel && !creating.length && <LinkPickerDialog channel={linkChannel} value={targets.find((target) => target.telegramChannelId === picking)?.inviteLinkId ?? ""}
       onPick={(chosen) => { onTarget(picking, { inviteLinkId: chosen.id }); setPicking(""); }}
       onCreate={() => setCreating([{ channel: linkChannel, key: picking }])} onClose={() => setPicking("")} />}
