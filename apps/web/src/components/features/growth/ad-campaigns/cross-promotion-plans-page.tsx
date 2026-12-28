@@ -32,6 +32,7 @@ import {
   PageHeader,
 } from "@/components/ui/primitives";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
+import { publicationEditDetails } from "./cross-promotion-edit-changes";
 import { BackgroundModalMount } from "@/providers/background-modal-provider";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
@@ -60,6 +61,14 @@ import { PromotionTypeBadge, type PromotionKind } from "./cross-promotion-create
 import type { PromotionFolderFlow } from "./mutual-promotion/mutual-promotion-folder-modals";
 
 import { PromotionKindWindow, usePromotionPlanWindow } from "./use-promotion-plan-window";
+import { useUiText } from "@/i18n/ui-text";
+
+const EMPTY_TAB: Record<CrossPromotionPlanTab, string> = {
+  DRAFT: "No draft promotions.",
+  ACTIVE: "No active promotions.",
+  SCHEDULED: "No scheduled promotions.",
+  COMPLETED: "No completed promotions.",
+};
 
 const FolderModals = dynamic(() =>
   import("./mutual-promotion/mutual-promotion-folder-modals").then((module) => module.MutualPromotionFolderModals),
@@ -82,6 +91,7 @@ function CrossPromotionPlansContent({
   kind: CrossPromotionPlanKind;
   sectionTabs: ReactNode;
 }) {
+  const tx = useUiText();
   const searchParams = useSearchParams();
   const displayCurrency = useFinanceValuationCurrency();
   const i18n = useOptionalI18n();
@@ -383,39 +393,40 @@ function CrossPromotionPlansContent({
   return (
     <>
       <PageHeader
-        title={header.title}
-        subtitle={header.subtitle}
+        title={tx(header.title)}
+        subtitle={header.subtitle && tx(header.subtitle)}
         action={
           <AdsHeaderActions>
             <Button
               onClick={() => startCreation()}
             >
-              <Plus size={16} /> {header.actionLabel}
+              <Plus size={16} /> {tx(header.actionLabel)}
             </Button>
           </AdsHeaderActions>
         }
       />
       {sectionTabs}
       <CrossPromotionPlanStatusTabs
+        v2={v2}
         plans={plans}
         folderCounts={folderPages[0]?.statusCounts}
         value={planTab}
         onChange={setPlanTab}
-        ariaLabel="Promotion status"
+        ariaLabel={tx("Promotion status")}
       />
       <div className="mt-4">
-        {refreshFolderLinks.isError ? <ErrorState text="Could not refresh the folder invite links." /> : null}
-        {plansQuery.isError ? <ErrorState text="Could not load promotion placements." /> : null}
+        {refreshFolderLinks.isError ? <ErrorState text={tx("Could not refresh the folder invite links.")} /> : null}
+        {plansQuery.isError ? <ErrorState text={tx("Could not load promotion placements.")} /> : null}
         {planTab !== "DRAFT" && foldersQuery.isError ? (
-          <ErrorState text="Could not load promotion folders." />
+          <ErrorState text={tx("Could not load promotion folders.")} />
         ) : null}
         {loading ? <LoadingState /> : null}
         {!entries.length ? (
           !loading && !plansQuery.isError && (planTab === "DRAFT" || !foldersQuery.isError) ? (
             <EmptyState
               text={planTab === "ACTIVE"
-                ? i18n?.t("ads.no_active_promotions") ?? "No active promotions."
-                : `No ${planTab.toLowerCase()} promotions.`}
+                ? i18n?.t("ads.no_active_promotions") ?? tx("No active promotions.")
+                : tx(EMPTY_TAB[planTab])}
             />
           ) : null
         ) : (
@@ -442,6 +453,7 @@ function CrossPromotionPlansContent({
               return (
                 <div key={plan.id} className="mb-3 break-inside-avoid">
                   <CrossPromotionPlanCard
+                    v2={v2}
                     plan={plan}
                     onEdit={(source) => {
                       setEditingPlan(source);
@@ -466,7 +478,7 @@ function CrossPromotionPlansContent({
             disabled={foldersQuery.isFetching}
             onClick={() => void foldersQuery.fetchNextPage()}
           >
-            {i18n?.t("ads.load_more_folders") ?? "Load more folders"}
+            {i18n?.t("ads.load_more_folders") ?? tx("Load more folders")}
           </Button>
         ) : null}
       </div>
@@ -540,14 +552,7 @@ function CrossPromotionPlansContent({
           try {
             // Saved first: the plan refuses other changes while the job runs.
             // Called directly, so a refused job leaves the form open.
-            await crossPromotionPlansApi.updateDetails(editingPlan.id, {
-              title: payload.title,
-              ...(payload.publicationPost.iconId !== editingPlan.publicationPost.iconId ? { iconId: payload.publicationPost.iconId } : {}),
-              advertiserId: payload.advertiserId,
-              partnerTelegramUsername: payload.partnerTelegramUsername,
-              ...(payload.kind === "DIRECT_MUTUAL" && JSON.stringify(editingPlan.targets) !== JSON.stringify(payload.targets)
-                ? { targets: payload.targets } : {}),
-            });
+            await crossPromotionPlansApi.updateDetails(editingPlan.id, publicationEditDetails(editingPlan,payload));
             if (ids.length) await updatePublicationsJob(editingPlan.id, ids, payload);
             setOpen(false);
             setEditingPlan(null);
@@ -560,7 +565,7 @@ function CrossPromotionPlansContent({
       </BackgroundModalMount>
       <PromoFormModal
         open={Boolean(previewPromoQuery.data)}
-        title="Edit Promo"
+        title={tx("Edit Promo")}
         initial={previewPromoQuery.data}
         channels={channelsQuery.data ?? []}
         onClose={() => setPreviewPromoId(null)}
@@ -580,8 +585,8 @@ function CrossPromotionPlansContent({
       <ConfirmDeleteModal
         open={Boolean(deletePlan)}
         onClose={() => setDeletePlan(null)}
-        entityName={deletePlan?.title ?? "mutual promotion"}
-        description="Linked scheduled or published Telegram posts will be removed before this promotion is deleted."
+        entityName={deletePlan?.title ?? tx("mutual promotion")}
+        description={tx("Linked scheduled or published Telegram posts will be removed before this promotion is deleted.")}
         onConfirm={async () => {
           if (!deletePlan) return;
           await deleteAction.run(() => deleteMutation.mutateAsync(deletePlan.id), { rethrow: true });

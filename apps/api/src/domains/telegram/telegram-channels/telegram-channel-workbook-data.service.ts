@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { withOwnPosts } from '../telegram-ad-sales/telegram-ad-sales-own-posts';
 import { TelegramChannelAnalyticsService } from './telegram-channel-analytics.service';
 import { TelegramInvitePersistenceService } from './telegram-invite-persistence.service';
 
@@ -222,7 +223,10 @@ export class TelegramChannelWorkbookDataService {
       promos,
       campaigns,
       mutualPromotionParticipants,
-      adSales,
+      adSales: adSales.map((sale) => ({
+        ...sale,
+        placements: sale.placements.map(withOwnPosts),
+      })),
       transactions,
     };
   }

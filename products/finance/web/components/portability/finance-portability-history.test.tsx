@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FinancePortabilityHistory } from "@consumer-finance/web/components/portability/finance-portability-history";
 
+const pause = vi.hoisted(() => ({ FINANCE_REPLACEMENT_PAUSED: false }));
+vi.mock("@consumer-finance/web/components/portability/finance-replacement-pause", () => pause);
 const api = vi.hoisted(() => ({
   portabilityHistory: vi.fn(),
   rollbackImport: vi.fn(),
@@ -26,7 +28,39 @@ function renderHistory() {
 }
 
 describe("FinancePortabilityHistory", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    pause.FINANCE_REPLACEMENT_PAUSED = false;
+  });
+
+  it("explains the pause and does not start a rollback", async () => {
+    pause.FINANCE_REPLACEMENT_PAUSED = true;
+    api.portabilityHistory.mockResolvedValue({
+      items: [
+        {
+          id: "import-1",
+          operation: "IMPORT",
+          mode: "ADD",
+          sourceFileName: "backup.json",
+          recordCount: 5,
+          counts: { transactions: 5 },
+          createdAt: "2026-09-14T12:00:00.000Z",
+          canRollback: true,
+          rolledBackAt: null,
+          rollbackOfId: null,
+        },
+      ],
+    });
+    renderHistory();
+
+    const action = await screen.findByRole("button", {
+      name: "Roll back import",
+    });
+    expect(action).toBeDisabled();
+    fireEvent.click(action);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText(/temporarily off/)).toBeVisible();
+  });
 
   it("shows both import and export history and rolls an import back after confirmation", async () => {
     api.portabilityHistory.mockResolvedValue({
@@ -105,5 +139,18 @@ describe("FinancePortabilityHistory", () => {
     expect(
       await screen.findByText("No imports or exports yet."),
     ).toBeInTheDocument();
+  });
+
+  it("explains category preference conflicts when rollback fails", async () => {
+    api.portabilityHistory.mockResolvedValue({ items: [{
+      id: "import-1", operation: "IMPORT", mode: "REPLACE", sourceFileName: null,
+      recordCount: 1, counts: {}, createdAt: "2026-09-14T12:00:00.000Z",
+      canRollback: true, rolledBackAt: null, rollbackOfId: null,
+    }] });
+    api.rollbackImport.mockRejectedValue({ response: { data: { code: "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED" } } });
+    renderHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "Roll back import" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Confirm action" })).getByRole("button", { name: "Roll back import" }));
+    expect(await screen.findByText(/unambiguous match for default categories and merchant mappings/i)).toBeVisible();
   });
 });

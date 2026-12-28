@@ -12,6 +12,7 @@ import {
   linkUsage,
 } from './telegram-advertiser-link-usage';
 import {
+  deleteUnusedLinks,
   linkError,
   linkSelect,
   linkValues,
@@ -112,6 +113,16 @@ export class TelegramAdvertiserLinksService {
         data: { archivedAt: null },
       });
     return this.one(workspaceId, advertiserId, linkId);
+  }
+
+  /** Only a link no deal had; the channel stays, even without links. */
+  async remove(userId: string, advertiserId: string, linkId: string) {
+    const workspaceId = await this.client(userId, advertiserId);
+    const count = await this.prisma.$transaction((tx) =>
+      deleteUnusedLinks(tx, { id: linkId, workspaceId, advertiserId }),
+    );
+    if (!count) throw new NotFoundException('Link not found');
+    return { id: linkId };
   }
 
   private async write(

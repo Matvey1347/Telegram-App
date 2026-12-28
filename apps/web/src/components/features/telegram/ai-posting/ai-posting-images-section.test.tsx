@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderInRussian as render } from "@/test/render-with-i18n";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -277,7 +278,7 @@ describe("AiPostingImagesSection", () => {
       { clipboardData: { files: [file] } },
     );
     expect(mocks.pushToast).toHaveBeenCalledWith(
-      "Media files must be 10 MB or smaller.",
+      "Файл должен быть не больше 10 МБ.",
       "error",
     );
     expect(mocks.upload).not.toHaveBeenCalled();

@@ -86,9 +86,10 @@ export function PublicationRows({ exits, modeOf, channels, products, bot, timezo
         </>}
       </section>;
     })}
-    {rows.length > 0 && <PickRow left={<RowIcon tone="bg-neutral-800"><Plus size={20} /></RowIcon>} title={say("Добавить ещё публикацию", "Add one more post")}
-      caption={say("если партнёр просит выйти больше одного раза", "if the partner asks for more than one post")}
-      onClick={() => onExits((current) => addExit(current, nextDay(current), `publisher-${crypto.randomUUID()}`))} />}
+    {rows.length > 0 && <Button className="mt-3 w-full"
+      onClick={() => onExits((current) => addExit(current, nextDay(current), `publisher-${crypto.randomUUID()}`))}>
+      <Plus size={18} aria-hidden />{say("Добавить ещё публикацию", "Add one more post")}
+    </Button>}
   </>;
 }
 

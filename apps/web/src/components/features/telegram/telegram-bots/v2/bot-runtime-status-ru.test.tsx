@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { I18nProvider } from "@/providers/i18n-provider";
 import type { TelegramBotRuntimeSummary } from "@telegram-system/shared";
 import { RuntimeDetails, RuntimeSetupState } from "../bot-card-shell";
 
@@ -38,11 +39,11 @@ describe("bot runtime status block", () => {
   });
 
   it("translates the not-connected state and the purpose badge in Russian v2 only", () => {
-    const setup = render(<RuntimeSetupState environment="LOCAL" onConfigure={() => undefined} ru />);
+    const setup = render(<I18nProvider initialLocale="ru"><RuntimeSetupState environment="LOCAL" onConfigure={() => undefined} /></I18nProvider>);
     expect(screen.getByText("Локальный бот не настроен")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Подключить локального бота" })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/not configured|Connect/);
-    setup.rerender(<RuntimeSetupState environment="PRODUCTION" onConfigure={() => undefined} ru />);
+    setup.rerender(<I18nProvider initialLocale="ru"><RuntimeSetupState environment="PRODUCTION" onConfigure={() => undefined} /></I18nProvider>);
     expect(screen.getByText("Рабочий бот не настроен")).toBeInTheDocument();
     setup.rerender(<RuntimeSetupState environment="PRODUCTION" onConfigure={() => undefined} />);
     expect(screen.getByText("Production bot is not configured")).toBeInTheDocument();

@@ -9,6 +9,7 @@ import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { authKeys, telegramAccountKeys, telegramChannelKeys } from "@/lib/query-keys";
 import { crmPermissions } from "@/components/features/growth/ad-sales/crm/crm-permissions";
+import { useUiText } from "@/i18n/ui-text";
 
 export function TelegramCrmAccountCapabilitiesModal({
   account,
@@ -19,6 +20,7 @@ export function TelegramCrmAccountCapabilitiesModal({
   open: boolean;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const me = useQuery({
     queryKey: authKeys.me(),
@@ -107,24 +109,24 @@ export function TelegramCrmAccountCapabilitiesModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={`Settings · ${accountDisplayName(account)}`}
+      title={tx("Settings · {account}", { account: accountDisplayName(account) })}
       size="md"
       loading={update.isPending || priorityUpdate.isPending}
     >
       {account.status !== "connected" ? (
         <p className="rounded-lg border border-amber-800 bg-amber-950/25 p-3 text-sm text-amber-200">
-          Reconnect this Telegram account before changing its capabilities.
+          {tx("Reconnect this Telegram account before changing its capabilities.")}
         </p>
       ) : !hasCrmView && !canManageAllAccounts && me.isSuccess ? (
         <p className="rounded-lg border border-amber-800 bg-amber-950/25 p-3 text-sm text-amber-200">
-          CRM access is not enabled for your workspace role.
+          {tx("CRM access is not enabled for your workspace role.")}
         </p>
       ) : (
         <div className="space-y-3">
           <ToggleRow
             checked={Boolean(account.isPriorityPublisher)}
-            label="Priority publishing account"
-            description="Use this account first for channel publishing. Other eligible accounts remain available as fallback."
+            label={tx("Priority publishing account")}
+            description={tx("Use this account first for channel publishing. Other eligible accounts remain available as fallback.")}
             disabled={
               !canEditPriority ||
               pending ||
@@ -135,13 +137,13 @@ export function TelegramCrmAccountCapabilitiesModal({
           />
           <ToggleRow
             checked={Boolean(values.isPreferredInviteLinkAccount)}
-            label="Default account for invite links"
+            label={tx("Default account for invite links")}
             disabled={!editable || pending || !account.isActive}
             onChange={(checked) => update.mutate({ isPreferredInviteLinkAccount: checked })}
           />
           {capabilities.error || update.error || priorityUpdate.error ? (
             <p className="text-sm text-rose-300">
-              Account capability could not be saved. Try again.
+              {tx("Account capability could not be saved. Try again.")}
             </p>
           ) : null}
         </div>

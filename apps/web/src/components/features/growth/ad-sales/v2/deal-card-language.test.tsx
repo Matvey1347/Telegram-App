@@ -44,11 +44,13 @@ const openCard = (design: "classic" | "v2", sale = deal) => wrap(<SaleDetailsMod
 />, design);
 
 /** Everything a person can read in the open windows, currency code, time zone and Telegram aside. */
-const latin = () => screen.getAllByRole("dialog", { hidden: true }).flatMap((dialog) => [
+const words = () => screen.getAllByRole("dialog", { hidden: true }).flatMap((dialog) => [
   dialog.textContent ?? "",
   ...[...dialog.querySelectorAll("[aria-label], [placeholder], [title]")].flatMap((node) =>
     ["aria-label", "placeholder", "title"].map((name) => node.getAttribute(name) ?? "")),
 ]).flatMap((text) => text.match(/[A-Za-z]{2,}/g) ?? []).filter((word) => !["USD", "UTC", "Telegram"].includes(word));
+
+const latin = words;
 
 describe("deal card language", () => {
   it("shows no English in the Russian v2 card, its payment, client and placement parts", () => {
@@ -94,17 +96,17 @@ describe("deal card language", () => {
     expect(latin()).toEqual([]);
   });
 
-  it("keeps the classic card in English while the interface is Russian", () => {
+  it("shows no English in the Russian classic card either", () => {
+    // The handle sample and the letters of a channel without a picture are not texts.
+    const latin = () => words().filter((word) => !/^(CH|username)$/.test(word));
     openCard("classic");
-    expect(screen.getByRole("heading", { name: "Deal · Анна Петрова" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Finance transaction" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Edit transaction" }));
-    expect(screen.getByLabelText("Amount (USD)")).toBeInTheDocument();
-    expect(screen.getByText("Revenue allocations · 1 placements")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole("button", { name: "Edit placement Канал" })[0]);
-    expect(screen.getByRole("heading", { name: "Edit placement" })).toBeInTheDocument();
-    expect(screen.getByText("No post linked yet")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Сделка · Анна Петрова" })).toBeInTheDocument();
+    expect(latin()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Изменить оплату" }));
+    expect(screen.getByLabelText("Сумма (USD)")).toBeInTheDocument();
+    expect(latin()).toEqual([]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Изменить размещение: Канал" })[0]);
+    expect(latin()).toEqual([]);
   });
 });
 

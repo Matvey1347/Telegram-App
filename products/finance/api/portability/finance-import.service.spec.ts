@@ -27,7 +27,11 @@ const validDocument = {
 function setup() {
   const tx = {
     $executeRaw: jest.fn(),
-    financeProfile: { update: jest.fn() },
+    financeProfile: {
+      update: jest.fn(),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ defaultExpenseCategoryId: null, defaultIncomeCategoryId: null }),
+    },
+    financeMerchantMapping: { findMany: jest.fn().mockResolvedValue([]) },
     financeDataImportReceipt: {
       findFirst: jest.fn(),
       update: jest.fn(),

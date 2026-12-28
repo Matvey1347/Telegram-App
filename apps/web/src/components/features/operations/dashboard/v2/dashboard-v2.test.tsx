@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDashboardComparison, getDashboardSummary, type DashboardSummary } from "@/lib/api";
 import AnalyticsRoute from "@/app/(internal)/(operations)/analytics/page";
@@ -8,7 +8,9 @@ import { currentCalendarMonthPeriod, currentCalendarWeekPeriod } from "../dashbo
 import { DashboardPage } from "../dashboard-page";
 
 const design = vi.hoisted(() => ({ v2: true }));
+const replace = vi.hoisted(() => vi.fn());
 const day = vi.hoisted(() => ({ failed: false }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => design.v2 }));
 vi.mock("@/components/layout/app-shell", () => ({ AppShell: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => key }), useOptionalI18n: () => null }));
@@ -18,7 +20,6 @@ vi.mock("@/providers/finance-display-provider", () => ({
   useFinanceDisplay: () => ({}),
   useFinanceValuationCurrency: () => undefined,
 }));
-vi.mock("./analytics-tests", () => ({ AnalyticsTests: () => null }));
 // The calendar has its own tests; these are about the money and the moved blocks.
 vi.mock("./use-day-calendar", () => ({
   useDayCalendar: () => ({ now: new Date(), timezone: "UTC", days: ["2026-12-22"], items: [], channels: [], ...day }),
@@ -56,11 +57,13 @@ beforeEach(() => {
 });
 
 describe("v2 Today", () => {
-  it("shows this month's money over the picture, opens Analytics and leaves the heavy blocks there", async () => {
+  it("shows this month's money without links to analytics", async () => {
     show(<DashboardPage />);
-    const hero = await screen.findByRole("link", { name: /Ad revenue this month/ });
-    expect(hero).toHaveAttribute("href", "/analytics");
+    const hero = (await screen.findByText("Ad revenue this month")).parentElement!;
     expect(hero).toHaveTextContent(/3,000(?!\.).*Revenue minus expenses.*1,800(?!\.).*On all accounts.*777/);
+    expect(screen.queryByRole("link", { name: /analytics/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: "Analytics" })).toBeNull();
     expect(getDashboardSummary).toHaveBeenCalledWith(currentCalendarMonthPeriod());
     expect(getDashboardComparison).not.toHaveBeenCalled();
     expect(screen.queryByText("To do")).not.toBeInTheDocument();
@@ -76,18 +79,32 @@ describe("v2 Today", () => {
   it("leaves out the figures a member may not see", async () => {
     vi.mocked(getDashboardSummary).mockResolvedValue({ primaryCurrency: "USD", advertisingRevenueForPeriod: 50 } as DashboardSummary);
     show(<DashboardPage />);
-    const hero = await screen.findByRole("link", { name: /Ad revenue this month/ });
+    const hero = (await screen.findByText("Ad revenue this month")).parentElement!;
     expect(hero).not.toHaveTextContent(/minus|accounts/);
   });
 });
 
-describe("v2 Analytics", () => {
-  it("opens no classic blocks and offers only the period in the menu", async () => {
-    design.v2 = true;
+describe("classic Analytics", () => {
+  it("returns saved new-design users from analytics to Today", () => {
     show(<AnalyticsRoute />);
-    expect(await screen.findByRole("heading", { name: "All spending" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Period" }));
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Current week", "Current month", "Custom period"]);
+    expect(replace).toHaveBeenCalledWith("/");
     expect(screen.queryByText("Tests block")).toBeNull();
+  });
+  it.each(["Current week", "Current month", "Custom period"])("keeps the classic dashboard: %s", async (period) => {
+    design.v2 = false;
+    const classic = show(<DashboardPage />);
+    fireEvent.click(screen.getByRole("button", { name: period }));
+    await waitFor(() => expect(classic.container).toHaveTextContent("777"));
+    await screen.findByText("Could not load period comparison");
+    const blocks = classic.container.lastElementChild!.textContent;
+    classic.unmount();
+
+    design.v2 = false;
+    const analytics = show(<AnalyticsRoute />);
+    fireEvent.click(screen.getByRole("button", { name: period }));
+    await waitFor(() => expect(analytics.container).toHaveTextContent("777"));
+    await screen.findByText("Could not load period comparison");
+    expect(analytics.container.lastElementChild!.textContent).toBe(blocks);
+    expect(blocks).toContain("Tests block");
   });
 });

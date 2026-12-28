@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button, Card, Input, ToggleRow } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 export type AiPostingRule = {
   id: string;
@@ -17,6 +18,7 @@ export function AiPostingRulesSection({
   rules: AiPostingRule[];
   onChange: (rules: AiPostingRule[]) => void;
 }) {
+  const tx = useUiText();
   const [text, setText] = useState("");
   const add = () => {
     const value = text.trim();
@@ -36,9 +38,9 @@ export function AiPostingRulesSection({
   return (
     <Card className="space-y-3 bg-neutral-900/60">
       <div>
-        <h2 className="text-lg font-semibold">Обязательные правила канала</h2>
+        <h2 className="text-lg font-semibold">{tx("Mandatory channel rules")}</h2>
         <p className="mt-1 text-xs text-neutral-500">
-          Активные правила учитываются при планировании, написании и проверке.
+          {tx("Active rules apply to planning, writing and review.")}
         </p>
       </div>
       {rules.map((rule) => (
@@ -52,8 +54,8 @@ export function AiPostingRulesSection({
             </p>
             <span className="text-xs text-neutral-500">
               {rule.source === "feedback"
-                ? "Из правки владельца"
-                : "Добавлено вручную"}
+                ? tx("From the owner's edit")
+                : tx("Added by hand")}
             </span>
             <ToggleRow
               checked={rule.active}
@@ -64,7 +66,7 @@ export function AiPostingRulesSection({
                   ),
                 )
               }
-              label={rule.active ? "Включено" : "Выключено"}
+              label={rule.active ? tx("Rule is on") : tx("Rule is off")}
             />
           </div>
           <Button
@@ -73,14 +75,14 @@ export function AiPostingRulesSection({
             onClick={() =>
               onChange(rules.filter((item) => item.id !== rule.id))
             }
-            aria-label={`Удалить правило: ${rule.text}`}
+            aria-label={tx("Delete rule: {text}", { text: rule.text })}
           >
-            Удалить
+            {tx("Delete")}
           </Button>
         </div>
       ))}
       {!rules.length && (
-        <p className="text-sm text-neutral-500">Правила ещё не добавлены.</p>
+        <p className="text-sm text-neutral-500">{tx("No rules yet.")}</p>
       )}
       <div className="flex gap-2">
         <Input
@@ -92,11 +94,11 @@ export function AiPostingRulesSection({
               add();
             }
           }}
-          placeholder="Например: не используйте кликбейтные заголовки"
-          aria-label="Новое правило канала"
+          placeholder={tx("For example: do not use clickbait headlines")}
+          aria-label={tx("New channel rule")}
         />
         <Button type="button" onClick={add} disabled={!text.trim()}>
-          Добавить
+          {tx("Add")}
         </Button>
       </div>
     </Card>

@@ -47,6 +47,7 @@ import {
   indexPublicationCalendarItems,
   type PublicationCalendarSlotRow,
 } from "./publication-calendar-index";
+import { useUiText } from "@/i18n/ui-text";
 
 export { eventMatchesPublicationSlot } from "./publication-calendar-index";
 
@@ -163,6 +164,7 @@ export function PublicationPlanCalendarPage() {
 }
 
 function PublicationPlanCalendar() {
+  const tx = useUiText();
   const { currency: displayCurrency } = useFinanceDisplay();
   const timezone = useWorkspaceTimezone();
   const workspaceId = useAuth().workspace?.id ?? "";
@@ -343,11 +345,11 @@ function PublicationPlanCalendar() {
 
   return (
     <>
-      <PageTabHead title="Publication calendar" emoji="🗓️" color="#2563eb" />
+      <PageTabHead title={tx("Publication calendar")} emoji="🗓️" color="#2563eb" />
       <PageHeader
-        title="Publication calendar"
+        title={tx("Publication calendar")}
         action={<PublicationSchedulesAction />}
-        subtitle="See advertising and VP occupancy in the selected publication plan."
+        subtitle={tx("See advertising and VP occupancy in the selected publication plan.")}
       />
       <section className="mb-5 overflow-hidden rounded-[18px] border border-neutral-800 bg-[#111111]">
         <div className="flex flex-col gap-3 p-4 xl:flex-row xl:items-center xl:justify-between">
@@ -359,14 +361,14 @@ function PublicationPlanCalendar() {
                 onClick={() => setView(id)}
                 className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3 text-sm transition ${secondaryButton(view === id)}`}
               >
-                <Icon size={15} /> {label}
+                <Icon size={15} /> {tx(label)}
               </button>
             ))}
             <div className="min-w-64">
               <CustomSelect
                 value={selectedScheduleId}
                 onChange={setScheduleId}
-                placeholder="Choose publication plan"
+                placeholder={tx("Choose publication plan")}
                 options={(schedulesQuery.data ?? []).map((schedule) => ({
                   value: schedule.id,
                   label: schedule.name,
@@ -380,7 +382,7 @@ function PublicationPlanCalendar() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                aria-label="Refresh calendar"
+                aria-label={tx("Refresh calendar")}
                 onClick={refresh}
                 className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${secondaryButton()}`}
               >
@@ -388,7 +390,7 @@ function PublicationPlanCalendar() {
               </button>
               <button
                 type="button"
-                aria-label="Previous calendar period"
+                aria-label={tx("Previous calendar period")}
                 onClick={() => shift(-1)}
                 className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${secondaryButton()}`}
               >
@@ -399,11 +401,11 @@ function PublicationPlanCalendar() {
                 onClick={() => setCursor(new Date())}
                 className={`inline-flex h-10 items-center rounded-xl border px-4 text-sm font-medium ${secondaryButton()}`}
               >
-                Today
+                {tx("Today")}
               </button>
               <button
                 type="button"
-                aria-label="Next calendar period"
+                aria-label={tx("Next calendar period")}
                 onClick={() => shift(1)}
                 className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${secondaryButton()}`}
               >
@@ -422,14 +424,14 @@ function PublicationPlanCalendar() {
         </div>
       </section>
       {calendarLoading ? (
-        <LoadingState text="Loading publication occupancy…" />
+        <LoadingState text={tx("Loading publication occupancy…")} />
       ) : null}
       {!schedulesQuery.isLoading && !schedulesQuery.data?.length ? (
-        <EmptyState text="No publication plans yet. Create and assign a publication plan to see its occupancy calendar." />
+        <EmptyState text={tx("No publication plans yet. Create and assign a publication plan to see its occupancy calendar.")} />
       ) : null}
       {calendarQuery.isError ? (
         <ErrorState
-          text="Could not load plan occupancy."
+          text={tx("Could not load plan occupancy.")}
           onRetry={() => void calendarQuery.refetch()}
         />
       ) : null}
@@ -444,7 +446,7 @@ function PublicationPlanCalendar() {
                       key={label}
                       className="border-r border-slate-800/80 px-3 py-2 text-center text-xs font-medium text-neutral-400 last:border-r-0"
                     >
-                      {label}
+                      {tx(label)}
                     </div>
                   ),
                 )}
@@ -503,13 +505,12 @@ function PublicationPlanCalendar() {
                             onClick={() => setConflictEvents(vpConflicts)}
                             className="flex items-center gap-1 rounded border border-rose-700 bg-rose-950/30 px-1 text-[9px] text-rose-100"
                           >
-                            <TriangleAlert size={11} aria-hidden="true" /> VP
-                            conflict
+                            <TriangleAlert size={11} aria-hidden="true" /> {tx("VP conflict")}
                           </button>
                         ) : null}
                         {dayKey === today ? (
                           <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] font-semibold text-white">
-                            Today
+                            {tx("Today")}
                           </span>
                         ) : null}
                       </div>
@@ -636,7 +637,7 @@ function PublicationPlanCalendar() {
                                 <span className="min-w-0 flex-1 truncate">
                                   {events.length === 1 || singleDeal
                                     ? events[0].title
-                                    : "Ad slot"}
+                                    : tx("Ad slot")}
                                 </span>
                                 {events.length ? (
                                   <span className="col-span-2 flex min-w-0 items-center gap-1">
