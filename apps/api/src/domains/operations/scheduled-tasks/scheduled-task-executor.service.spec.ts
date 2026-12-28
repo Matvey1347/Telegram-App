@@ -8,6 +8,7 @@ import { ApplicationLogsService } from '../application-logs/application-logs.ser
 import { CurrenciesService } from '../../finance/currencies/currencies.service';
 import { TelegramAdSalesService } from '../../telegram/telegram-ad-sales/telegram-ad-sales.service';
 import { OperationalHistoryRetentionService } from '../../telegram/telegram-bots/core/operational-history-retention.service';
+import { TelegramEndingLinkCheckService } from '../../telegram/telegram-channels/telegram-ending-link-check.service';
 import { TelegramWorkspaceFullSyncService } from '../../telegram/telegram-sync/telegram-workspace-full-sync.service';
 import { TelegramInviteLinksAutoSyncService } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { ScheduledTaskExecutorService } from './scheduled-task-executor.service';
@@ -110,7 +111,11 @@ describe('scheduled task registry executors', () => {
         .fn()
         .mockResolvedValue({ processed: 3, sent: 4, rejected: 1 }),
     };
+    const endingLinks = {
+      checkWorkspace: jest.fn().mockResolvedValue({ checked: 1, dead: 0 }),
+    };
     const services = new Map<unknown, unknown>([
+      [TelegramEndingLinkCheckService, endingLinks],
       [TelegramWorkspaceFullSyncService, fullSync],
       [TelegramInviteLinksAutoSyncService, inviteLinks],
       [OperationalHistoryRetentionService, retention],
@@ -159,6 +164,7 @@ describe('scheduled task registry executors', () => {
       directPromotion,
       coverage,
       publicationCheck,
+      endingLinks,
     };
   }
 
@@ -184,7 +190,7 @@ describe('scheduled task registry executors', () => {
     ['SCHEDULE', true],
     ['MANUAL', false],
   ] as const)('runs canonical workspace full sync with a scheduled actor (%s)', async (trigger, nightly) => {
-    const { executor, fullSync } = setup();
+    const { executor, fullSync, endingLinks } = setup();
     const wakeKeys: string[] = [];
     const onWake = (key: string) => wakeKeys.push(key);
     scheduledTaskWakeNotifier.on('changed', onWake);
@@ -199,6 +205,7 @@ describe('scheduled task registry executors', () => {
       workspaceId: 'workspace-1',
       actor: { type: 'SCHEDULED_TASK', nightly },
     });
+    expect(endingLinks.checkWorkspace).toHaveBeenCalledWith('workspace-1');
     expect(result).toMatchObject({
       summary: expect.stringContaining('2 successful') as unknown,
     });
@@ -230,6 +237,20 @@ describe('scheduled task registry executors', () => {
       expect(result.summary).toContain('channel-1: invite_links: No connected Telegram account');
     },
   );
+
+  it('keeps a finished full sync when the ending link check breaks', async () => {
+    const { executor, endingLinks } = setup();
+    endingLinks.checkWorkspace.mockRejectedValue(new Error('boom'));
+    await expect(
+      executor.executors['telegram.channels.full_sync']({
+        taskKey: 'telegram.channels.full_sync',
+        workspaceId: 'workspace-1',
+        trigger: 'SCHEDULE',
+      }),
+    ).resolves.toMatchObject({
+      summary: expect.stringContaining('2 successful') as unknown,
+    });
+  });
 
   it('runs the invite-link-only sync for the scheduled workspace', async () => {
     const { executor, inviteLinks, fullSync } = setup();
