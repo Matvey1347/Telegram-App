@@ -23,14 +23,28 @@ describe('Telegram Rich HTML limits', () => {
 });
 
 describe('telegramMarkupToRichHtml line breaks', () => {
+  it('keeps a visible empty line before a long photo post ending', () => {
+    expect(
+      telegramMarkupToRichHtml(
+        'First paragraph\n\n**Second paragraph**\n\n![✨](tg://emoji?id=5213306719215577669) [Ending](https://example.com)',
+      ),
+    ).toBe(
+      '<p>First paragraph</p><p>⠀</p><p><b>Second paragraph</b></p><p>⠀</p><p><tg-emoji emoji-id="5213306719215577669">✨</tg-emoji> <a href="https://example.com/">Ending</a></p>',
+    );
+  });
+  it('keeps blank lines around a quotation and before the ending', () => {
+    expect(telegramMarkupToRichHtml('Start\n\n> Quote\n\nEnd')).toBe(
+      '<p>Start</p><p>⠀</p><blockquote>Quote</blockquote><p>⠀</p><p>End</p>',
+    );
+  });
   it('keeps paragraphs and single line breaks of a long photo post', () => {
     expect(
       telegramMarkupToRichHtml('First\nsecond\n\n**Third**\n\n> a\n> b'),
     ).toBe(
-      '<p>First<br>second</p><p><b>Third</b></p><blockquote>a<br>b</blockquote>',
+      '<p>First<br>second</p><p>⠀</p><p><b>Third</b></p><p>⠀</p><blockquote>a<br>b</blockquote>',
     );
     expect(telegramMarkupToRichHtml('**a\n\nb**')).toBe(
-      '<p><b>a<br><br>b</b></p>',
+      '<p><b>a<br>⠀<br>b</b></p>',
     );
     expect(
       telegramMarkupToRichHtml(Array(500).fill('a').join('\n\n')).match(/<p>/g),
@@ -83,7 +97,7 @@ describe('telegramMarkupToHtml', () => {
       telegramMarkupToRichHtml(
         ':::pullquote\nFirst\n:::\n\n:::pullquote credit="Ada"\nSecond\n:::',
       ),
-    ).toBe('<aside>First</aside>\n\n<aside>Second<cite>Ada</cite></aside>');
+    ).toBe('<aside>First</aside><p>⠀</p><aside>Second<cite>Ada</cite></aside>');
   });
   it('renders editor headings and tables without publishing their source syntax', () => {
     expect(
@@ -100,7 +114,7 @@ describe('telegramMarkupToHtml', () => {
         '# Section\n\n:::table header\n| Header 1 | Header 2 |\n| Cell 1 | Cell 2 |\n:::',
       ),
     ).toBe(
-      '<h1>Section</h1>\n\n<table bordered><tr><th>Header 1</th><th>Header 2</th></tr><tr><td>Cell 1</td><td>Cell 2</td></tr></table>',
+      '<h1>Section</h1><p>⠀</p><table bordered><tr><th>Header 1</th><th>Header 2</th></tr><tr><td>Cell 1</td><td>Cell 2</td></tr></table>',
     );
   });
   it('keeps inline formatting and premium emoji inside native table cells', () => {
@@ -133,7 +147,7 @@ describe('telegramMarkupToHtml', () => {
       'Before image\n\n![Image](https://cdn.example.test/image.png)\n\nAfter image';
     expect(requiresNativeTelegramRichMessage(source)).toBe(true);
     expect(telegramMarkupToRichHtml(source)).toBe(
-      '<p>Before image</p><img src="https://cdn.example.test/image.png"/><p>After image</p>',
+      '<p>Before image</p><p>⠀</p><img src="https://cdn.example.test/image.png"/><p>⠀</p><p>After image</p>',
     );
   });
   it('renders the reported combined rich post without leaking source directives', () => {

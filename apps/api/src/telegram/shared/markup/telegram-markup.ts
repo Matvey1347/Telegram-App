@@ -322,29 +322,40 @@ export function telegramMarkupToRichHtml(raw: string) {
  * explicit `<p>`/`<br>` tags or the post is published as one solid block.
  */
 function toRichParagraphs(html: string) {
-  return html
-    .split(
-      /(<(?:pre|table|aside|blockquote|h[1-6])\b[^>]*>[\s\S]*?<\/(?:pre|table|aside|blockquote|h[1-6])>|<img\b[^>]*\/>)/,
-    )
+  const parts = html.split(
+    /(<(?:pre|table|aside|blockquote|h[1-6])\b[^>]*>[\s\S]*?<\/(?:pre|table|aside|blockquote|h[1-6])>|<img\b[^>]*\/>)/,
+  );
+  const spacer = '<p>⠀</p>';
+  return parts
     .map((part, index) => {
       if (index % 2)
         return part.startsWith('<blockquote')
           ? part.replace(/\n/g, '<br>')
           : part;
-      if (!part.trim()) return part;
-      return paragraphs(part.trim())
-        .map((text) => `<p>${text.replace(/\n/g, '<br>')}</p>`)
-        .join('');
+      const before = index > 0 && /^\n{2,}/.test(part) ? spacer : '';
+      const after =
+        index < parts.length - 1 && /\n{2,}$/.test(part) ? spacer : '';
+      if (!part.trim()) return before || after;
+      const chunks = paragraphs(part.trim());
+      return (
+        before +
+        chunks
+          .map(
+            (text) =>
+              `<p>${text.replace(/\n\n/g, '\n⠀\n').replace(/\n/g, '<br>')}</p>`,
+          )
+          .join(spacer) +
+        after
+      );
     })
     .join('');
 }
 
-/** Splits on blank lines, keeping formatting that spans them in one block. */
+/** Keep formatting spanning blank lines together; avoid exceeding Rich block limits. */
 function paragraphs(text: string) {
   const result: string[] = [];
   let open = 0;
   const chunks = text.split(/\n{2,}/);
-  // Telegram caps a Rich Message at 500 blocks; `<br>` adds none.
   if (chunks.length > 100) return [text];
   for (const chunk of chunks) {
     if (open > 0) result[result.length - 1] += `\n\n${chunk}`;

@@ -207,8 +207,9 @@ export class TelegramManagedPostPremiumEmojiRepairService {
             ...access,
             messageId,
             allowText,
+            includeRichType: true,
           });
-          return message
+          return message && (allowText || !message.isRich)
             ? captionSnapshot(message.text, message.entities)
             : null;
         };
@@ -230,6 +231,10 @@ export class TelegramManagedPostPremiumEmojiRepairService {
               'Telegram did not confirm every premium emoji repair.',
             );
           acceptedEdits += 1;
+          if (params.replacementPhotoUrl && !(await readCaption()))
+            throw new Error(
+              'Telegram did not confirm conversion to a photo caption.',
+            );
           await reportEdit();
         };
         if (expected && !editSent) {

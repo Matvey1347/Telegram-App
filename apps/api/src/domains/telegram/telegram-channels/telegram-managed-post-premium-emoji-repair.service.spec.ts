@@ -66,6 +66,34 @@ describe('TelegramManagedPostPremiumEmojiRepairService', () => {
     textHtmlParts: [],
   };
 
+  it('does not record a photo conversion when Telegram still returns a Rich message', async () => {
+    const { service, mtprotoClient } = setup();
+    const onEdited = jest.fn();
+    mtprotoClient.getPublishedPhotoCaption.mockResolvedValue({
+      ...(() => {
+        const [text, entities] = parseTelegramHtml(params.captionHtml);
+        return { text, entities };
+      })(),
+      isRich: true,
+    });
+    await expect(
+      service.restoreCustomEmojiAfterBotDelivery({
+        ...params,
+        replacementPhotoUrl: 'https://example.test/photo.jpg',
+        onEdited,
+        sources: [
+          {
+            sourceId: 'premium-account',
+            sourceType: TelegramSourceType.MTPROTO,
+            isPremium: true,
+            permissions: { canEditMessages: true },
+          },
+        ],
+      }),
+    ).rejects.toThrow();
+    expect(onEdited).not.toHaveBeenCalled();
+  });
+
   it('repairs custom emoji on the bot-owned message through a premium editor', async () => {
     const { service, mtprotoClient, access } = setup();
 

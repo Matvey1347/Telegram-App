@@ -65,6 +65,7 @@ export class TelegramManagedPostEditTransportService {
         imageUrls: string[];
         mediaItems?: Prisma.JsonValue;
         publishMode: string | null;
+        captionLengthMaxUsed?: number | null;
         sourceId: string | null;
         sourceType: TelegramSourceType | null;
         scheduledAt: Date | null;
@@ -220,10 +221,42 @@ export class TelegramManagedPostEditTransportService {
         'Telegram can replace existing photos, but cannot safely change this post media structure. Republish the post instead.',
       );
     }
-    const useStoredRichMessage =
+    let useStoredRichMessage =
       post.status === TelegramManagedPostStatus.PUBLISHED &&
       post.publishMode === 'RICH_MESSAGE' &&
       source.sourceType === TelegramSourceType.BOT;
+    // Older premium-emoji repairs recorded a photo conversion before verifying
+    // that Telegram really changed the Rich Message into a photo.
+    if (
+      !useStoredRichMessage &&
+      post.status === TelegramManagedPostStatus.PUBLISHED &&
+      post.publishMode === 'MEDIA_WITH_CAPTION' &&
+      post.captionLengthMaxUsed === 4096 &&
+      source.sourceType === TelegramSourceType.BOT &&
+      mediaItems.length === 1 &&
+      mediaItems[0].kind === 'PHOTO' &&
+      effectiveMessageIds.length === 1
+    ) {
+      const reader = sources.find(
+        (item) => item.sourceType === TelegramSourceType.MTPROTO,
+      );
+      if (reader) {
+        const account =
+          await this.telegramChannelAccessService.connectedAccount(
+            workspaceId,
+            channelId,
+            reader.sourceId,
+          );
+        const remote = await this.mtprotoClient.getPublishedPhotoCaption({
+          ...this.telegramChannelAccessService.accountCredentials(account),
+          channel: channelReference,
+          messageId: effectiveMessageIds[0],
+          allowText: true,
+          includeRichType: true,
+        });
+        useStoredRichMessage = remote?.isRich === true;
+      }
+    }
     const rendered =
       this.telegramManagedPostPresentationService.renderManagedPostText(
         resolvedText,
