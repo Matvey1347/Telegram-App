@@ -8,7 +8,7 @@
 // delegate.mjs reports a started thread; repeated attempts and failed starts
 // back off exponentially. State is saved after every launch.
 // Usage: dispatch.mjs [--once|--watch] [--dry-run]
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { BUDGET, STOP_MESSAGE, runStart, staleThreads } from "./thread-budget.mjs";
@@ -402,6 +402,8 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   if (process.argv.includes("--watch")) {
     // Its own process: a long launch pass must never delay an interrupt (#215).
     if (!dryRun) keepQuotaGuard();
-    for (;;) { try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
+    // Its own process too: tells the owner when production web falls behind main.
+    const webLag = () => { if (!dryRun) execFile(process.execPath, [new URL("web-lag.mjs", import.meta.url).pathname, "--alert"], { timeout: 180_000 }, () => {}); };
+    for (;;) { webLag(); try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
   } else await tick({ dryRun });
 }
