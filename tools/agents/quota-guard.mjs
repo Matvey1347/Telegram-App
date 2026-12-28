@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { isProtected, liveQuota, ownerReserveFor, STOP_MARGIN, effectiveWeeklyReserve } from "./limits-policy.mjs";
+import { isProtected, liveQuota, liveWeeklyQuota, ownerReserveFor, STOP_MARGIN, effectiveWeeklyReserve } from "./limits-policy.mjs";
 import { keepNewerReadings, readConfig, readInstanceQuota, readUsageState, STATE_DIR } from "./usage-collect.mjs";
 
 export const INTERVAL_MS = 60_000;
@@ -154,9 +154,15 @@ function stopReason({ instances, accountId, reading, config, misses, now }) {
     misses[accountId] = 0;
     return null;
   }
-  // The owner's own account: a week-only reserve, and a failed read stops nothing.
-  const reserve = effectiveWeeklyReserve({ family: "codex", instance: instances[0], policy: config.accounts?.[accountId], config });
-  return !reading?.error && reading?.weeklyPct >= 100 - reserve - 1 ? "weekly reserve is near" : null;
+  // Unknown plans are treated as Pro, including when a live read fails.
+  const reserve = effectiveWeeklyReserve({ family: "codex", instance: instances[0], policy: config.accounts?.[accountId], config, plan: reading?.plan });
+  if (reading?.denied || reading?.weeklyPct >= 100 - reserve - STOP_MARGIN) return "weekly reserve is near";
+  if (!liveWeeklyQuota(reading, now)) {
+    misses[accountId] = (misses[accountId] ?? 0) + 1;
+    return misses[accountId] >= MAX_MISSES ? "no live reading" : null;
+  }
+  misses[accountId] = 0;
+  return null;
 }
 
 export async function guardPass({ config, read, runs, interrupt, misses, now }) {
