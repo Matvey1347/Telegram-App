@@ -21,7 +21,8 @@ export function useSlidePanel<T extends HTMLElement>(open: boolean, onClose: () 
     panel?.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent) => {
       // A native dialog in the top layer owns focus navigation while it is active.
-      if (event.defaultPrevented || document.activeElement?.closest("dialog[open]")) return;
+      if (event.defaultPrevented || Array.from(document.querySelectorAll("dialog[open]"))
+        .some(dialog => !dialog.contains(panel))) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();

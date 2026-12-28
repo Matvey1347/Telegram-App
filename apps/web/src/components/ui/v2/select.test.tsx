@@ -51,6 +51,20 @@ it("keeps the desktop menu anchored and supports opening with ArrowUp", () => {
   expect(screen.getByRole("option", { name: "Zeta" })).toHaveFocus();
 });
 
+it("keeps the calendar open when Escape reaches a menu after focus leaves it", () => {
+  const closeParent = vi.fn();
+  render(<CalendarSheet onClose={closeParent} />);
+  const trigger = screen.getByRole("button", { name: "Channel" });
+  fireEvent.click(trigger);
+  const sheet = screen.getByRole("dialog", { name: "Channel" });
+  (document.activeElement as HTMLElement).blur();
+  expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+  expect(closeParent).not.toHaveBeenCalled();
+  fireEvent(sheet, new Event("cancel", { bubbles: false, cancelable: true }));
+  expect(screen.queryByRole("dialog", { name: "Channel" })).toBeNull();
+  expect(trigger).toHaveFocus();
+});
+
 it("dismisses a downward swipe and restores focus, but keeps the sheet open on cancel", () => {
   vi.stubGlobal("innerWidth", 390);
   render(<ChannelSelect />);
