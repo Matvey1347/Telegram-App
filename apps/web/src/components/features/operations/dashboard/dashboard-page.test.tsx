@@ -469,6 +469,15 @@ describe("dashboard", () => {
       expect(screen.queryByText(gone)).toBeNull();
     expect(screen.queryByRole("row", { name: /Postcard news Postcards/ })).toBeNull();
   });
+  it("opens the channels, dates and result of an experiment on click", async () => {
+    page();
+    const grid = await screen.findByRole("button", { name: /Postcard grid/ });
+    expect(grid).not.toBeVisible();
+    expect(screen.getByText("Save start")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Dates, result and channels"));
+    expect(grid).toBeVisible();
+    expect(screen.getByText("Save start")).toBeVisible();
+  });
   it("completes the selected experiment", async () => {
     vi.mocked(getDashboardTheories).mockResolvedValue({
       canManage: true,
