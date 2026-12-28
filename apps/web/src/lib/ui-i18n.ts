@@ -88,6 +88,18 @@ const copy = {
     replaceImportText: "An unfinished bot post import already exists. Starting a new import will cancel and delete the previous one. Do you want to continue?",
     cancel: "Cancel",
     replaceImport: "Replace import",
+    requestFailed: "Request failed.",
+    requestFailedWithStatus: "Request failed with status",
+    genericError: "Something went wrong. Please try again.",
+    networkError: "Could not connect to the server. Check your connection and try again.",
+    serverError: "The server could not complete this action. Please try again.",
+    aiRateLimited: "Too many AI requests in a minute. Wait a minute and try again.",
+    aiBudgetExhausted: "The workspace AI budget is used up. Raise it in AI settings or wait for the next period.",
+    inviteLinkCreating: "Creating invite link",
+    inviteLinkCreatingInTelegram: "Creating the invite link in Telegram…",
+    inviteLinkCreated: "Invite link created.",
+    inviteLinkFailed: "Telegram could not create the invite link.",
+    inviteLinkUses: { channel: "Default", public: "Public", bot: "Bot", broadcast: "Broadcast", audienceTransfer: "Audience transfer", folders: "Folders", mutualPromotion: "VP" },
   },
   uk: {
     select: "Оберіть",
@@ -170,6 +182,18 @@ const copy = {
     replaceImportText: "Уже є незавершений імпорт поста з бота. Новий імпорт скасує й видалить попередній. Продовжити?",
     cancel: "Скасувати",
     replaceImport: "Замінити імпорт",
+    requestFailed: "Запит не виконано.",
+    requestFailedWithStatus: "Запит не виконано, код",
+    genericError: "Щось пішло не так. Спробуйте ще раз.",
+    networkError: "Не вдалося зʼєднатися із сервером. Перевірте інтернет і спробуйте ще раз.",
+    serverError: "Сервер не зміг виконати цю дію. Спробуйте ще раз.",
+    aiRateLimited: "Забагато запитів до ШІ за хвилину. Зачекайте хвилину й повторіть.",
+    aiBudgetExhausted: "Бюджет ШІ робочого простору вичерпано. Збільште його в налаштуваннях ШІ або дочекайтеся нового періоду.",
+    inviteLinkCreating: "Створюємо запрошувальне посилання",
+    inviteLinkCreatingInTelegram: "Створюємо запрошувальне посилання в Telegram…",
+    inviteLinkCreated: "Запрошувальне посилання створено.",
+    inviteLinkFailed: "Telegram не зміг створити запрошувальне посилання.",
+    inviteLinkUses: { channel: "Основне", public: "Публічне", bot: "Бот", broadcast: "Розсилка", audienceTransfer: "Перелив аудиторії", folders: "Папки", mutualPromotion: "ВП" },
   },
   ru: {
     select: "Выберите",
@@ -252,11 +276,28 @@ const copy = {
     replaceImportText: "Уже есть незавершённый импорт поста из бота. Новый импорт отменит и удалит предыдущий. Продолжить?",
     cancel: "Отмена",
     replaceImport: "Заменить импорт",
+    requestFailed: "Запрос не выполнен.",
+    requestFailedWithStatus: "Запрос не выполнен, код",
+    genericError: "Что-то пошло не так. Попробуйте ещё раз.",
+    networkError: "Не удалось связаться с сервером. Проверьте интернет и попробуйте ещё раз.",
+    serverError: "Сервер не смог выполнить это действие. Попробуйте ещё раз.",
+    aiRateLimited: "Слишком много запросов к ИИ за минуту. Подождите минуту и повторите.",
+    aiBudgetExhausted: "Бюджет ИИ рабочего пространства исчерпан. Увеличьте его в настройках ИИ или дождитесь нового периода.",
+    inviteLinkCreating: "Создаём пригласительную ссылку",
+    inviteLinkCreatingInTelegram: "Создаём пригласительную ссылку в Telegram…",
+    inviteLinkCreated: "Пригласительная ссылка создана.",
+    inviteLinkFailed: "Telegram не смог создать пригласительную ссылку.",
+    inviteLinkUses: { channel: "Основная", public: "Публичная", bot: "Бот", broadcast: "Рассылка", audienceTransfer: "Перелив аудитории", folders: "Папки", mutualPromotion: "ВП" },
   },
 } as const;
 
 export function uiCopy(locale?: string | null) {
   return copy[normalizeUiLocale(locale)];
+}
+
+/** The same texts for code outside React: the interface keeps its language in `<html lang>`. */
+export function currentUiCopy() {
+  return uiCopy(typeof document === "undefined" ? null : document.documentElement.lang);
 }
 
 const localizedEmojiAliases: Record<

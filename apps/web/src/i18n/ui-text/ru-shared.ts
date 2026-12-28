@@ -6,6 +6,7 @@ const ruShared: Record<string, string> = {
   "Could not start the bot post import.": "Не удалось начать импорт поста из бота.",
   "Could not cancel the bot post import.": "Не удалось отменить импорт поста из бота.",
   "Could not send the post to the bot.": "Не удалось отправить пост в бот.",
+  "Invite link added successfully.": "Пригласительная ссылка добавлена.",
   "Importing Telegram channels": "Импортируем Telegram-каналы",
   "Checking channels: 0 of {total}": "Проверяем каналы: 0 из {total}",
   "Imported {channel}": "Импортирован {channel}",
