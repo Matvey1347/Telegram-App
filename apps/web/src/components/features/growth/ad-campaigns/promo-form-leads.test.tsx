@@ -88,6 +88,15 @@ describe("a leads creative", () => {
     expect(screen.getByText("Types").parentElement).not.toHaveTextContent("*");
   });
 
+  it("keeps the new type label visible while typing in v2", async () => {
+    const user = userEvent.setup();
+    form({ defaultIsLeads: true });
+    const input = screen.getByRole("textbox", { name: "New type" });
+    await user.type(input, "Sport");
+    expect(screen.getByText("New type")).toBeVisible();
+    expect(input).toHaveValue("Sport");
+  });
+
   it("saves with a client and no types", async () => {
     const user = userEvent.setup();
     mocks.searchAdvertisers.mockResolvedValue([{ id: "lead", displayName: "Lead client" }]);
