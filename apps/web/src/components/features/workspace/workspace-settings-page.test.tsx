@@ -48,7 +48,7 @@ describe("WorkspaceSettingsPage in the new design", () => {
       <WorkspaceSettingsPage />
     </QueryClientProvider>);
     const emoji = await screen.findByRole("button", { name: "navigation.emoji" });
-    const name = screen.getByDisplayValue("Business");
+    const name = await screen.findByDisplayValue("Business");
     expect(emoji.closest(".nx-icon-name-field")).toContainElement(name);
     fireEvent.click(emoji);
     fireEvent.click(await screen.findByTitle("grinning face"));

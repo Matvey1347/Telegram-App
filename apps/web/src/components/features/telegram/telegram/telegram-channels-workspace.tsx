@@ -461,6 +461,7 @@ function TelegramChannelsContent() {
         label={tx("Delete")}
       />
       <NetworkFormModal
+        v2={v2}
         open={networkFormOpen}
         network={networks.find((network) => network.id === editingNetwork?.id) ?? editingNetwork}
         channels={ownChannels}
