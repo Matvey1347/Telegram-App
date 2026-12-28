@@ -240,7 +240,9 @@ describe("Telegram channels modals: one save UX", () => {
     fireEvent.change(screen.getAllByRole("textbox")[0], {
       target: { value: "My network" },
     });
-    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Channels" }));
+    fireEvent.click(screen.getByRole("button", { name: /One$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Two$/ }));
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
     await waitFor(() => expect(results).toHaveLength(1));
     await waitFor(() => expect(loader()).toBeNull());
@@ -250,4 +252,15 @@ describe("Telegram channels modals: one save UX", () => {
       expect(screen.queryByDisplayValue("My network")).toBeNull(),
     );
   });
+});
+
+it("network detail editor preserves typed fields when toggling a default", () => {
+  const toggle = vi.fn();
+  view(<TelegramNetworkFormModal network={{ name: "N", channels: [{ id: "c1", title: "One" }, { id: "c2", title: "Two" }], isDefaultForVp: true, isDefaultForLeads: false }} channels={channels} isSubmitting={false} onClose={() => undefined} onSubmit={() => undefined} onDefaultChange={toggle} />);
+  fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "Unsaved" } });
+  fireEvent.click(screen.getByRole("button", { name: "Default network for mutual promotions" }));
+  expect(toggle).toHaveBeenCalledWith("isDefaultForVp", false);
+  expect(screen.getByDisplayValue("Unsaved")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Channels" }));
+  expect(screen.getByPlaceholderText("Search channels...")).toBeVisible();
 });

@@ -1,15 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { LoaderCircle } from "lucide-react";
 import type { TelegramChannelSelectOption } from "@/lib/api";
 import {
   Button,
   FormField,
   Input,
   Modal,
+  MultiSelect,
+  ToggleRow,
   Textarea,
 } from "@/components/ui/primitives";
-import { TelegramEntityAvatar } from "./telegram-entity-avatar";
 import { useUiText } from "@/i18n/ui-text";
 
 type NetworkFormPayload = {
@@ -24,15 +26,21 @@ export function TelegramNetworkFormModal({
   isSubmitting,
   onClose,
   onSubmit,
+  onDefaultChange,
+  pendingDefault,
 }: {
   network: {
     name: string;
     description?: string | null;
-    channels: { id: string }[];
+    channels: { id: string; title?: string }[];
+    isDefaultForVp?: boolean;
+    isDefaultForLeads?: boolean;
   } | null;
   channels: TelegramChannelSelectOption[];
   isSubmitting: boolean;
   onClose: () => void;
+  onDefaultChange?: (field: "isDefaultForVp" | "isDefaultForLeads", value: boolean) => void;
+  pendingDefault?: "isDefaultForVp" | "isDefaultForLeads";
   onSubmit: (payload: NetworkFormPayload) => void;
 }) {
   const tx = useUiText();
@@ -42,15 +50,6 @@ export function TelegramNetworkFormModal({
     network?.channels.map((channel) => channel.id) || [],
   );
   const [error, setError] = useState("");
-  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-
-  const toggleChannel = (channelId: string) => {
-    setSelectedIds((current) =>
-      current.includes(channelId)
-        ? current.filter((item) => item !== channelId)
-        : [...current, channelId],
-    );
-  };
   const submit = () => {
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -69,8 +68,17 @@ export function TelegramNetworkFormModal({
   };
 
   return (
-    <Modal open onClose={onClose} title={tx("Edit network")} loading={isSubmitting}>
+    <Modal open onClose={onClose} title={tx("Edit network")} loading={isSubmitting && !pendingDefault}>
       <div className="space-y-4">
+        {network && onDefaultChange ? ([
+          ["isDefaultForVp", tx("Default network for mutual promotions")],
+          ["isDefaultForLeads", tx("Default network for lead deals")],
+        ] as const).map(([field, label]) => typeof network[field] === "boolean" ? (
+          <div className="relative" key={field}>
+            <ToggleRow label={label} checked={Boolean(network[field])} disabled={isSubmitting} onChange={(value) => onDefaultChange(field, value)} />
+            {isSubmitting && pendingDefault === field ? <LoaderCircle aria-label={tx("Loading…")} className="absolute right-20 top-6 animate-spin text-blue-400" size={16} /> : null}
+          </div>
+        ) : null) : null}
         <FormField label={tx("Name")} required>
           <Input
             value={name}
@@ -85,76 +93,28 @@ export function TelegramNetworkFormModal({
         </FormField>
         <div>
           <p className="mb-2 text-sm font-medium text-slate-200">{tx("Channels")}</p>
-          <div className="max-h-72 space-y-2 overflow-auto rounded-lg border border-slate-800 p-2">
-            {channels.map((channel) => (
-              <ChannelSelectRow
-                key={channel.id}
-                channel={channel}
-                checked={selectedSet.has(channel.id)}
-                onToggle={() => toggleChannel(channel.id)}
-              />
-            ))}
-            {!channels.length ? (
-              <p className="p-2 text-sm text-slate-400">
-                {tx("No own channels available.")}
-              </p>
-            ) : null}
-          </div>
+          <MultiSelect
+            ariaLabel={tx("Channels")}
+            value={selectedIds}
+            onChange={setSelectedIds}
+            options={[
+              ...channels.map((channel) => ({ value: channel.id, label: channel.title, iconUrl: channel.photoUrl || undefined })),
+              ...(network?.channels ?? []).filter((channel) => !channels.some(({ id }) => id === channel.id)).map((channel) => ({ value: channel.id, label: channel.title || channel.id, iconUrl: undefined })),
+            ]}
+            placeholder={tx("Select channels")}
+            searchPlaceholder={tx("Search channels...")}
+          />
           {error ? <p className="mt-2 text-sm text-rose-300">{error}</p> : null}
         </div>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
             {tx("Cancel")}
           </Button>
-          <Button type="button" loading={isSubmitting} onClick={submit}>
+          <Button type="button" loading={isSubmitting && !pendingDefault} disabled={isSubmitting} onClick={submit}>
             {tx("Save")}
           </Button>
         </div>
       </div>
     </Modal>
-  );
-}
-
-function ChannelSelectRow({
-  channel,
-  checked,
-  onToggle,
-}: {
-  channel: TelegramChannelSelectOption;
-  checked: boolean;
-  onToggle: () => void;
-}) {
-  const username = channel.username
-    ? `@${String(channel.username).replace(/^@/, "")}`
-    : "";
-  return (
-    <label
-      className={`flex items-center gap-3 rounded-md border p-2 text-sm transition ${
-        checked
-          ? "border-blue-700 bg-slate-900"
-          : "border-slate-800 bg-slate-900/30 hover:border-slate-700"
-      }`}
-    >
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={onToggle}
-        className="h-4 w-4 shrink-0"
-      />
-      <TelegramEntityAvatar
-        imageUrl={channel.photoUrl}
-        kind="channel"
-        alt={channel.title}
-        size="md"
-      />
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-semibold leading-tight text-slate-100">
-          {channel.title}
-        </p>
-        {username ? (
-          <p className="mt-0.5 truncate text-xs text-slate-400">{username}</p>
-        ) : null}
-      </div>
-    </label>
   );
 }

@@ -33,3 +33,18 @@ it("drops the figures, sources and charts of a network after its channels are sa
   for (const key of keys) expect(client.getQueryState(key)?.isInvalidated, key.join()).toBe(true);
   expect(client.getQueryState(other)?.isInvalidated).toBe(false);
 });
+
+it("updates the default labels immediately from the successful response", async () => {
+  const { telegramChannelNetworksApi } = await import("@/lib/api");
+  vi.mocked(telegramChannelNetworksApi.update).mockResolvedValueOnce({ id: "n1", isDefaultForVp: true, isDefaultForLeads: false } as never);
+  const client = new QueryClient();
+  const key = ["telegram-channel-networks", "UAH"];
+  client.setQueryData(key, [{ id: "n1", isDefaultForVp: false, isDefaultForLeads: false }, { id: "n2", isDefaultForVp: true, isDefaultForLeads: true }]);
+  const noop = vi.fn();
+  const { result } = renderHook(() => useTelegramChannelsWorkspaceMutations({
+    setImportOpen: noop, setAnalysisEditor: noop, setDeletingAnalysis: noop, setDeleting: noop, setNetworkFormOpen: noop,
+    setEditingNetwork: noop, setDeletingNetwork: noop, setSyncTargetChannel: noop, updateTabs: noop,
+  }), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await act(async () => { await result.current.updateNetworkMutation.mutateAsync({ network: { id: "n1", channels: [] } as unknown as TelegramChannelNetwork, payload: { isDefaultForVp: true } }); });
+  expect(client.getQueryData(key)).toEqual([{ id: "n1", isDefaultForVp: true, isDefaultForLeads: false }, { id: "n2", isDefaultForVp: false, isDefaultForLeads: true }]);
+});
