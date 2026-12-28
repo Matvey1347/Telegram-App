@@ -80,13 +80,10 @@ async function loadEffectiveWindows(prisma: PrismaService, filter: Prisma.Sql): 
   `;
 }
 
-/** Use the same placement/start/creation precedence as the dashboard's campaign period. */
-export function loadEffectiveWindowsForPeriod(prisma: PrismaService, workspaceId: string, from: Date, to: Date) {
-  return loadEffectiveWindows(prisma, Prisma.sql`c."workspaceId" = ${workspaceId}
-    AND COALESCE(c."placementDate", c."startedAt", c."createdAt") BETWEEN ${from} AND ${to}`);
-}
-
-/** Load the dashboard's two campaign inputs together, including bots without windows. */
+/**
+ * The dashboard's two campaign inputs in one read, including bots without windows.
+ * The period uses the same placement/start/creation precedence as the dashboard's campaigns.
+ */
 export async function loadDashboardCampaignInputs(prisma: PrismaService, workspaceId: string, from: Date, to: Date) {
   const period = Prisma.sql`c."workspaceId" = ${workspaceId}
     AND COALESCE(c."placementDate", c."startedAt", c."createdAt") BETWEEN ${from} AND ${to}`;

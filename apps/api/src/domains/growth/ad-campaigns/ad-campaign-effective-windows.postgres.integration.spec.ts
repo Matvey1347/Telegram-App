@@ -2,7 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
-import { loadEffectiveWindowIds, loadEffectiveWindowsForPeriod, loadDashboardCampaignInputs } from './ad-campaign-effective-windows';
+import { loadDashboardCampaignInputs, loadEffectiveWindowIds } from './ad-campaign-effective-windows';
 import { ensureDefaultCampaignInviteWindows, loadDueCampaignInviteWindows } from './ad-campaign-invite-window-sync';
 import { replaceCampaignInviteLinks } from './ad-campaign-link-selection';
 import { buildAdCampaignPageIdQuery } from './ad-campaign-list-query';
@@ -118,9 +118,9 @@ integration('campaign invite windows in PostgreSQL', () => {
     await window(included.id, first.id, 1, 'manual');
     await window(outside.id, second.id, 1, 'manual');
 
-    const rows = await loadEffectiveWindowsForPeriod(prisma(), workspaceId,
+    const { windows } = await loadDashboardCampaignInputs(prisma(), workspaceId,
       new Date('2026-12-01T00:00:00Z'), new Date('2026-12-31T23:59:59Z'));
-    expect(rows.map(({ adCampaignId }) => adCampaignId)).toEqual([included.id]);
+    expect(windows.map(({ adCampaignId }) => adCampaignId)).toEqual([included.id]);
   });
 
   it('preloads bot links for campaigns in the dashboard period even without invite windows', async () => {
