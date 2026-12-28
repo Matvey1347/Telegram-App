@@ -73,7 +73,7 @@ const METRICS = [["views", "viewsCount", Eye], ["reactions", "reactionsCount", S
 export function DealActivity({ sale }: { sale: TelegramAdSale }) {
   const { t } = useDealText(), { locale } = useI18n();
   return <section aria-label={t("dealCard.metrics.title")} className="nx-review">
-    <header className="flex-wrap !gap-y-1"><b>{t("dealCard.metrics.title")}</b>
+    <header className="flex-wrap !gap-y-1 !py-1.5"><b>{t("dealCard.metrics.title")}</b>
       <dl className="flex items-center gap-3.5 tabular-nums">{METRICS.map(([key, field, Icon]) => {
         const label = t(`dealCard.metrics.${key}`);
         return <div key={key} title={label} className="flex items-center gap-1">
