@@ -173,6 +173,10 @@ export function CrossPromotionPlanView({
     drafts,
   } = state;
   useSuggestedVpSlot(state, open && kind === "DIRECT_MUTUAL");
+  /** A format leaves the suggested day and time open, a day or time chosen in any post does not. */
+  const stopSuggesting = (before: typeof publisherSettings, next: typeof publisherSettings) => {
+    if (next.dates !== before.dates || next.times !== before.times) closeTime();
+  };
   const publishedPrimaryMediaCount =
     initial?.status === "ACTIVE"
       ? normalizeTelegramPostMediaItems(
@@ -381,8 +385,7 @@ export function CrossPromotionPlanView({
                                 defaultTime={time}
                                 onDefaultDateChange={setDate}
                                 onChange={(next) => {
-                                  // A format leaves the suggested day and time open, a chosen day or time does not.
-                                  if (next.dates !== publisherSettings.dates || next.times !== publisherSettings.times) closeTime();
+                                  stopSuggesting(publisherSettings, next);
                                   setPublisherSettings(next);
                                 }}
                                 showAdSlots
@@ -487,13 +490,14 @@ export function CrossPromotionPlanView({
                                       ),
                                     )
                                   }
-                                  onChange={(settings) =>
+                                  onChange={(settings) => {
+                                    stopSuggesting(publication.settings, settings);
                                     setAdditionalPublisherPosts((current) =>
                                       current.map((item) =>
                                         item.id === publication.id ? { ...item, settings } : item,
                                       ),
-                                    )
-                                  }
+                                    );
+                                  }}
                                   showAdSlots
                                   placementActions={publicationChannelActions(publication.id)}
                                 />

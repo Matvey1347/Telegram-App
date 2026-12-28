@@ -174,4 +174,22 @@ describe("a new mutual promotion in the classic window", () => {
     expect(screen.getByLabelText("Time for all")).toHaveValue("18:10");
     expect(stored()[0]?.form).toMatchObject({ publisherSettings: { times: { a: "18:10" } } });
   });
+
+  it("keeps the day once a time is chosen in the second partner post", async () => {
+    const shared = place(3, "14:10", true);
+    const all = { a: [place(2, "14:10", true), place(2, "18:10", false), shared], b: [shared] };
+    vi.mocked(telegramPublicationSchedulesApi.occurrencesByChannels).mockImplementation(async (ids) =>
+      Object.fromEntries(ids.map((id) => [id, all[id as "a" | "b"]])) as never);
+    openWindow("DIRECT_MUTUAL", null);
+    const user = userEvent.setup(), time = await chooseChannel(user);
+    await waitFor(() => expect(time).toHaveValue("14:10"));
+    await user.click(screen.getByRole("button", { name: /Add partner post/ }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^18:10/ })).toHaveLength(2));
+    await user.click(screen.getAllByRole("button", { name: /^18:10/ })[1]);
+    // Both channels share only the third day, so an open suggestion would move there.
+    await user.click(screen.getAllByText("Channel a")[0]);
+    await user.click(screen.getAllByText("Channel b").at(-1)!);
+    await settle();
+    expect(stored()[0]?.form).toMatchObject({ publisherIds: ["a", "b"], date: place(2, "14:10", true).scheduledAt.slice(0, 10) });
+  });
 });
