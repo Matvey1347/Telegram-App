@@ -39,6 +39,13 @@ test("a live coordinator over the limit is told to hand off, with its size and t
   assert.deepEqual(saved, [{ "handoff:a": now }]);
 });
 
+test("the request names every step that moves the owner to the new thread: pin, owner bot address, unpin, settle (Issue 224)", () => {
+  const { text } = pass({}).sent[0];
+  const steps = ["t3_thread_launch", 'action "pin"', "~/.config/nexeloq-agents/coordinator-thread", 'action "unpin"', 'action "settle"'].map((s) => text.indexOf(s));
+  assert.ok(steps.every((at) => at >= 0), text);
+  assert.deepEqual(steps, steps.toSorted((a, b) => a - b), "the old thread leaves only after the new one is pinned and reachable");
+});
+
 test("an idle thread is never woken: its context costs nothing until someone writes to it", () => {
   for (const extra of [{ status: "completed" }, { status: "limited" }, { settledAt: "2026-12-25T10:00:00Z" }]) {
     const r = pass({ threads: [thread("a", extra)] });

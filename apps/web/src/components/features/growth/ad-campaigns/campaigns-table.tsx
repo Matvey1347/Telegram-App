@@ -461,7 +461,7 @@ export function AdCampaignsTable({
                 onClick={(event) => {
                   if (!isInteractiveClickTarget(event.target)) setHistoryCampaign(row.campaign);
                 }}
-                className={`${campaignTableRowClass(index)} cursor-pointer`}
+                className={`campaign-table-row ${campaignTableRowClass(index)} cursor-pointer`}
               >
                 <td className="px-4 py-4">
                   <div className="min-w-0 space-y-3">
