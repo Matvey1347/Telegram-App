@@ -126,6 +126,7 @@ import { TelegramManagedPostGroupPresentationService } from './telegram-managed-
 import { TelegramManagedPostHistoryService } from './telegram-managed-post-history.service';
 import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
+import { TelegramEndingLinkCheckService } from './telegram-ending-link-check.service';
 import { TelegramManagedPostBrandingService } from './telegram-managed-post-branding.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
@@ -321,6 +322,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
       useFactory: () => telegramLegacyWithdrawalApprovals(),
     },
     TelegramManagedPostBrandingService,
+    TelegramEndingLinkCheckService,
     TelegramManagedPostPublicationService,
     TelegramManagedPostPublisherService,
     TelegramManagedPostDeliveryDispatcherService,

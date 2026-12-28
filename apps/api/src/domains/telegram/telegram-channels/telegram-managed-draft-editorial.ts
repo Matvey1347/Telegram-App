@@ -13,7 +13,7 @@ import {
 type ChannelScope = { workspaceId: string; telegramChannelId: string };
 
 export function organicManagedPostWhere(
-  scope: ChannelScope,
+  scope: Pick<ChannelScope, 'workspaceId'> & Partial<ChannelScope>,
 ): Prisma.TelegramManagedPostWhereInput {
   return {
     ...scope,

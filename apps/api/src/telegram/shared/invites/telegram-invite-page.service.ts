@@ -107,6 +107,28 @@ async function readBytes(
   return Buffer.concat(chunks);
 }
 
+/** The general heading Telegram shows for an invite that no longer works. */
+const DEAD_INVITE =
+  /<meta property="og:title" content="Join group chat on Telegram">/;
+
+/**
+ * Whether people can still open an invite, read from its public page without
+ * an account. Anything but Telegram's own "no such invite" page is not proof.
+ */
+export async function readTelegramInviteState(
+  hash: string,
+): Promise<'ALIVE' | 'DEAD' | 'UNKNOWN'> {
+  const html = await readBytes(
+    `https://t.me/+${encodeURIComponent(hash)}`,
+    /^text\/html\b/i,
+    PAGE_BYTES,
+  ).catch(() => null);
+  if (!html) return 'UNKNOWN';
+  const page = html.toString('utf8');
+  if (parseTelegramInvitePage(page)) return 'ALIVE';
+  return DEAD_INVITE.test(page) ? 'DEAD' : 'UNKNOWN';
+}
+
 /**
  * Read a public channel page, or preview an invite through the configured
  * account when the public page has no data. No membership is requested.
