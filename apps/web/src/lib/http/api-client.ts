@@ -9,6 +9,7 @@ import {
   rememberAuthReturnTo,
 } from "../features/identity/auth";
 import { clearPersistedQueryCache } from "@/providers/query-provider";
+import { setDraftUser } from "@/lib/workspace-modal-drafts";
 import { resolveBrowserApiBase } from "./api-base";
 import { productionActionHeaders } from "./production-confirmation";
 import { createHttpTransport, createRequestCorrelationId } from "./transport";
@@ -269,6 +270,8 @@ api.interceptors.request.use(async (config) => {
 api.interceptors.response.use(
   (response) => {
     if (["/auth/login", "/auth/register", "/auth/me"].includes(response.config.url ?? "")) {
+      // Before markSession: its listeners may render a window that reads drafts.
+      setDraftUser(response.data?.user?.id);
       markSession("active");
     }
     const requestId = (

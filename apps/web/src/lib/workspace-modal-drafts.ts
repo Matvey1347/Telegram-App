@@ -43,18 +43,32 @@ export function selectedWorkspaceDraftScope() {
   return window.localStorage.getItem("selected-workspace-id") || "default";
 }
 
+let draftUserId: string | undefined;
+
+/** Whose drafts this tab reads and writes. The API client sets it from every sign-in answer. */
+export function setDraftUser(userId: string | undefined) {
+  draftUserId = userId;
+}
+
+/** The key all drafts had before they were kept per user. */
+const sharedKey = (namespace: string, workspaceId: string) =>
+  `${namespace}:${workspaceId}`;
+
 export function workspaceModalDraftStorageKey(
   namespace: string,
   workspaceId: string,
 ) {
-  return `${namespace}:${workspaceId}`;
+  const key = sharedKey(namespace, workspaceId);
+  return draftUserId ? `${key}:user:${draftUserId}` : key;
 }
 
 function uniqueKeys<T>(config: WorkspaceDraftStorageConfig<T>) {
   return [
     workspaceModalDraftStorageKey(config.namespace, config.workspaceId),
+    // Shared drafts name no author, so the first user to open the window takes them over.
+    sharedKey(config.namespace, config.workspaceId),
     ...(config.legacyNamespaces ?? []).map((namespace) =>
-      workspaceModalDraftStorageKey(namespace, config.workspaceId),
+      sharedKey(namespace, config.workspaceId),
     ),
     ...(config.legacyKeys ?? []),
   ].filter((key, index, keys) => keys.indexOf(key) === index);
@@ -77,6 +91,18 @@ function safeWrite(storage: Storage, key: string, value: string) {
     // Quota and restricted-mode failures must not break the form.
     return false;
   }
+}
+
+/** Moves drafts to `key`. Nearly full storage may lack room for both copies, so the old ones make way for the new. */
+function moveTo(storage: Storage, key: string, value: string, oldKeys: string[]) {
+  if (safeWrite(storage, key, value)) {
+    oldKeys.forEach((old) => safeRemove(storage, old));
+    return;
+  }
+  const saved = oldKeys.map((old) => [old, storage.getItem(old)] as const);
+  oldKeys.forEach((old) => safeRemove(storage, old));
+  if (safeWrite(storage, key, value)) return;
+  saved.forEach(([old, raw]) => raw !== null && safeWrite(storage, old, raw));
 }
 
 function draftSource(parsed: unknown) {
@@ -171,8 +197,7 @@ export function readWorkspaceModalDrafts<T>(
   const drafts = config.singleDraft
     ? collected.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 1)
     : collected;
-  const migrated = safeWrite(storage, primaryKey, serialize(drafts));
-  if (migrated) migratedKeys.forEach((key) => safeRemove(storage, key));
+  moveTo(storage, primaryKey, serialize(drafts), migratedKeys);
   return drafts;
 }
 
@@ -222,6 +247,8 @@ export function removeWorkspaceModalDraft<T>(
   const drafts = readWorkspaceModalDrafts(storage, config).filter(
     (draft) => draft.id !== draftId,
   );
-  if (!drafts.length) safeRemove(storage, key);
-  else safeWrite(storage, key, serialize(drafts));
+  // Full storage may have kept the drafts under an old key, and a sent one must not come back from there.
+  const keys = uniqueKeys(config);
+  if (!drafts.length) keys.forEach((item) => safeRemove(storage, item));
+  else moveTo(storage, key, serialize(drafts), keys.slice(1));
 }

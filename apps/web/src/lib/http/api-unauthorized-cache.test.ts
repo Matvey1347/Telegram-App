@@ -1,11 +1,12 @@
 import type { InternalAxiosRequestConfig } from "axios";
 import { afterEach, expect, it, vi } from "vitest";
 import { QUERY_PERSIST_STORAGE_KEY } from "@/providers/query-provider";
+import { setDraftUser, workspaceModalDraftStorageKey } from "@/lib/workspace-modal-drafts";
 import { api } from "./api-client";
 
 vi.mock("./production-confirmation", () => ({ productionActionHeaders: async () => undefined }));
 const original = api.defaults.adapter;
-afterEach(() => { api.defaults.adapter = original; localStorage.clear(); });
+afterEach(() => { api.defaults.adapter = original; localStorage.clear(); setDraftUser(undefined); });
 
 it("clears the persisted query cache when the API answers 401", async () => {
   api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
@@ -41,4 +42,14 @@ it("uses cookies for login and session reads without retaining a JWT", async () 
   expect(requests.every((r) => r.withCredentials && !r.headers.has("Authorization"))).toBe(true);
   expect(localStorage.getItem("telegram_system_access_token")).toBeNull();
   expect(Object.values(localStorage)).not.toContain("fixture");
+});
+
+it("keeps modal drafts for the user the server names", async () => {
+  let id = "alice";
+  api.defaults.adapter = async (config) => ({ data: { user: { id } }, status: 200, statusText: "OK", headers: {}, config });
+  await api.get("/auth/me");
+  const alice = workspaceModalDraftStorageKey("form", "w");
+  id = "bob";
+  await api.post("/auth/login", {});
+  expect([alice, workspaceModalDraftStorageKey("form", "w")]).toEqual(["form:w:user:alice", "form:w:user:bob"]);
 });
