@@ -436,6 +436,41 @@ describe('MTProto factory shared physical connection', () => {
     expect(result.links.length).toBeLessThan(10);
     jest.useRealTimers();
   });
+  it('keeps global fallback links when another fallback branch reaches the overall deadline', async () => {
+    jest.useFakeTimers();
+    const physical = fakeClient();
+    const self = new Api.User({ id: returnBigInt(101), self: true });
+    physical.getEntity.mockResolvedValue(new Api.Channel({
+      id: returnBigInt(1), title: 'Channel', photo: new Api.ChatPhotoEmpty(),
+      date: 0, creator: true,
+    }));
+    physical.getMe.mockResolvedValue(self);
+    let page = 0;
+    physical.invoke.mockImplementation((request: unknown) => {
+      if (request instanceof Api.messages.GetAdminsWithInvites)
+        return Promise.resolve({ admins: [{ adminId: '101', invitesCount: 1, revokedInvitesCount: 10 }], users: [self] });
+      if (request instanceof Api.messages.GetExportedChatInvites) {
+        if (!(request.adminId instanceof Api.InputUserEmpty))
+          return Promise.reject(Object.assign(new Error('CHAT_ADMIN_REQUIRED'), { errorMessage: 'CHAT_ADMIN_REQUIRED' }));
+        if (!request.revoked)
+          return Promise.resolve({ invites: [{ link: 'https://t.me/+fallback-kept', adminId: '101', date: 1700000000, usage: 2 }], users: [], count: 1 });
+        const index = ++page;
+        return new Promise((resolve) => setTimeout(() => resolve({
+          invites: [{ link: `https://t.me/+fallback-page-${index}`, adminId: '101', date: 1700000000 - index, usage: 1, revoked: true }], users: [], count: 10,
+        }), 15_000));
+      }
+      return Promise.resolve({ users: [self], participants: [], count: 0 });
+    });
+    jest.mocked(TelegramClient).mockImplementation(() => physical as never);
+    const read = new TelegramMtprotoClient().getAllChannelInviteLinks({
+      ...config('partial-global-fallback'), channelRef: '@example', sharedInviteRead: true,
+    });
+    await jest.advanceTimersByTimeAsync(60_000);
+    const result = await read;
+    expect(result.links.map((link) => link.url)).toContain('https://t.me/+fallback-kept');
+    expect(result.warnings).toContain('INVITE_READ_TIMEOUT');
+    jest.useRealTimers();
+  });
   it('times out a stalled read without interrupting a publication on the same session', async () => {
     jest.useFakeTimers();
     const physical = fakeClient();

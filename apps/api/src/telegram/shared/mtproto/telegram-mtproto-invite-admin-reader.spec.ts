@@ -70,6 +70,8 @@ describe('TelegramMtprotoInviteAdminReader.collectInviteLinksForAdmin', () => {
     expect(profilePhotoDataUrl).toHaveBeenCalledWith(
       expect.anything(),
       knownUsers.get('101'),
+      true,
+      true,
     );
   });
 });
