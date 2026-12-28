@@ -108,7 +108,8 @@ export function PromoFormView(props: {
       titleIcon={featureModalIcon("promo")}
       size="xl"
       loading={Boolean(p.saving) || p.sendStatus === "working"}
-      drafts={p.initial ? [] : p.pendingDrafts}
+      drafts={p.initial ? [] : p.pendingDrafts.map((draft) => v2 && draft.preview?.title === "Untitled promo" ? { ...draft, preview: { ...draft.preview, title: tr("ads.promo_draft_unfinished", "Unfinished promo") } } : draft)}
+      draftPickerRu={v2 && i18n?.locale === "ru"}
       draftTitleFor={(draft) => draft.title.trim() || tr("ads.promo_draft_unfinished", "Unfinished promo")}
       onContinueDraft={p.onContinueDraft}
       onDeleteDraft={p.onDeleteDraft}
@@ -144,7 +145,7 @@ export function PromoFormView(props: {
         ) : null}
         {!p.botAds ? (
           <>
-            <div className="grid gap-3">
+            <div className={leads ? "grid grid-cols-2 items-start gap-3" : "grid gap-3"}>
               {v2 && (p.isClient || p.isLeads) ? (
                 <FormField
                   label={
@@ -218,13 +219,13 @@ export function PromoFormView(props: {
                 <PromoLeadTypesField
                   value={p.leadTypes}
                   onChange={p.onLeadTypesChange}
-                  pinned={Boolean(p.client)}
                 />
               ) : null}
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               <FormField label={tr("ads.promo_field_member", "Member")}>
                 <MemberSelect
+                  unassignedLabel={tr("ads.promo_member_unassigned", "Unassigned")}
                   value={p.assignedMemberId}
                   onChange={p.onMemberChange}
                   defaultToCurrent={!p.initial}

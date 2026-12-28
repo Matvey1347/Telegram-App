@@ -59,6 +59,7 @@ export function AdCampaignsPage({
   filtersOpen: boolean; filterPresentation: ReturnType<typeof useFilterPresentation>;
 }) {
   const { t } = useI18n();
+  const isV2 = useIsV2();
   const displayCurrency = useFinanceValuationCurrency();
   const qc = useQueryClient();
   const searchParams = useSearchParams();
@@ -94,7 +95,6 @@ export function AdCampaignsPage({
         ? "hypotheses"
         : "campaigns";
   const [search, setSearch] = useState("");
-  const isV2 = useIsV2();
   const v2Purchases = isV2 && viewMode === "campaigns";
   const [, toggleFilters] = useAdsFilterVisibility();
   const CampaignList = v2Purchases ? PurchaseRows : AdCampaignsTable;
@@ -549,7 +549,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
 
       <CampaignModal
         open={createOpen}
-        title="Create Campaign"
+        title={isV2 ? t("ads.create_campaign") : "Create Campaign"}
         channels={channels ?? []}
         submitting={campaignAction.pending}
         onClose={() => setCreateOpen(false)}
@@ -564,7 +564,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       />
       <CampaignModal
         open={!!editing}
-        title="Edit Campaign"
+        title={isV2 ? t("ads.edit_campaign") : "Edit Campaign"}
         loading={editingCampaignLoading}
         submitting={campaignAction.pending}
         channels={channels ?? []}

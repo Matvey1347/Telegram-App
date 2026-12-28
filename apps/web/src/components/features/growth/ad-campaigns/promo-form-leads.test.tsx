@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { render as renderRaw, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
+import { I18nProvider } from "@/providers/i18n-provider";
+import ru from "@/i18n/locales/ru/ad-sales/common";
 import { PromoFormModal } from "./promo-form-modal";
 import { promoLibraryFilter } from "./promo-library-tabs";
 
@@ -22,7 +24,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 vi.mock("@/components/features/workspace/member-select", () => ({
-  MemberSelect: () => <button type="button">Select member</button>,
+  MemberSelect: ({ unassignedLabel = "Unassigned" }: { unassignedLabel?: string }) => <button type="button">{unassignedLabel}</button>,
 }));
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({
@@ -30,7 +32,7 @@ vi.mock("@/providers/toast-provider", () => ({
   }),
 }));
 vi.mock("@/components/icons/icon-picker", () => ({
-  IconPicker: () => <button type="button">Add emoji</button>,
+  IconPicker: ({ buttonLabel }: { buttonLabel: string }) => <button type="button">{buttonLabel}</button>,
 }));
 const look = vi.hoisted(() => ({ design: "v2" }));
 vi.mock("@/providers/appearance-provider", () => ({
@@ -65,6 +67,37 @@ beforeEach(() => {
 });
 
 describe("a leads creative", () => {
+  it("localizes the promo title fields in Russian v2", () => {
+    renderRaw(<I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": ru }}>
+      <QueryClientProvider client={new QueryClient()}>
+        <PromoFormModal open title="Промо" channels={[]} onClose={vi.fn()} onSubmit={vi.fn()} defaultIsLeads />
+      </QueryClientProvider>
+    </I18nProvider>);
+    expect(screen.getByText("Внутреннее название")).toBeVisible();
+    expect(screen.getByPlaceholderText("Название промо")).toBeVisible();
+    expect(screen.getByText("Эмодзи")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Добавить эмодзи" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Не назначен" })).toBeVisible();
+  });
+  it("does not mark types as required when no client is selected", () => {
+    form({ defaultIsLeads: true });
+    expect(screen.getByText("Types").parentElement).not.toHaveTextContent("*");
+  });
+
+  it("saves with a client and no types", async () => {
+    const user = userEvent.setup();
+    mocks.searchAdvertisers.mockResolvedValue([{ id: "lead", displayName: "Lead client" }]);
+    const onSubmit = form({ defaultIsLeads: true });
+    await user.type(screen.getByPlaceholderText("Promo title"), "Залив");
+    expect(save()).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "No client" }));
+    await user.click(await screen.findByRole("button", { name: /Lead client/ }));
+    await user.click(save());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      advertiserId: "lead", leadTypes: [], isLeads: true,
+    })));
+  });
+
   it("starts with CRM LEADS, searches other statuses, and can clear the selected client", async () => {
     const user = userEvent.setup();
     mocks.searchAdvertisers.mockImplementation(async ({ manualSalesStatus }) =>
