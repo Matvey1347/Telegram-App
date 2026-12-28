@@ -6,12 +6,14 @@ import { TelegramCrmSalesWorkflowService } from './telegram-crm-sales-workflow.s
 import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
 
-const database = process.env.CRM_TAG_TEST_DATABASE_URL;
+const database =
+  process.env.CRM_TAG_TEST_DATABASE_URL ??
+  process.env.PUBLICATION_TEST_DATABASE_URL;
 if (database) {
   const target = new URL(database);
   if (
     !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) ||
-    !target.pathname.endsWith('_test')
+    !/(_qa_|_test$)/.test(target.pathname)
   ) {
     throw new Error('CRM tag tests require an isolated local test database');
   }

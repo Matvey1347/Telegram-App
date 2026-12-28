@@ -23,13 +23,10 @@ export function isInternalAudienceTag(
   );
 }
 
-type Target = { contactId: string } | { conversationId: string };
-
-/** Call in the status transaction, after locking tag settings and before committing. */
-export async function assignLeadsInternalTag(
+/** Finds, adopts or creates the internal tag. The caller must be in a transaction. */
+async function requireInternalTagId(
   tx: Prisma.TransactionClient,
   workspaceId: string,
-  target: Target,
 ) {
   await lockCrmTagSettings(tx, workspaceId);
   let tag = await tx.telegramAdvertiserTag.findFirst({
@@ -64,36 +61,49 @@ export async function assignLeadsInternalTag(
       where: { workspaceId, audienceKey: 'внут' }, select: { id: true },
     });
   }
-  if ('contactId' in target) {
-    const existing = await tx.telegramAdvertiserTagAssignment.findUnique({
-      where: {
-        advertiserId_tagId: { advertiserId: target.contactId, tagId: tag.id },
-      },
-      select: { tagId: true },
-    });
-    if (existing) return false;
+  return tag.id;
+}
+
+type Target = { contactId: string } | { conversationId: string };
+
+/** Call in the status transaction, before locking contact or conversation rows. */
+export async function assignLeadsInternalTag(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  target: Target,
+) {
+  return assignLeadsInternalTags(
+    tx,
+    workspaceId,
+    'contactId' in target
+      ? { contactIds: [target.contactId], conversationIds: [] }
+      : { contactIds: [], conversationIds: [target.conversationId] },
+  );
+}
+
+/** Same as above for many targets, in a fixed number of queries. */
+export async function assignLeadsInternalTags(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  targets: { contactIds: string[]; conversationIds: string[] },
+) {
+  const { contactIds, conversationIds } = targets;
+  if (!contactIds.length && !conversationIds.length) return false;
+  const tagId = await requireInternalTagId(tx, workspaceId);
+  let created = 0;
+  if (contactIds.length) {
     const result = await tx.telegramAdvertiserTagAssignment.createMany({
-      data: [{ workspaceId, advertiserId: target.contactId, tagId: tag.id }],
+      data: contactIds.map((advertiserId) => ({ workspaceId, advertiserId, tagId })),
       skipDuplicates: true,
     });
-    return result.count > 0;
-  } else {
-    const existing = await tx.telegramCrmConversationTagAssignment.findUnique({
-      where: {
-        conversationId_tagId: {
-          conversationId: target.conversationId,
-          tagId: tag.id,
-        },
-      },
-      select: { tagId: true },
-    });
-    if (existing) return false;
-    const result = await tx.telegramCrmConversationTagAssignment.createMany({
-      data: [
-        { workspaceId, conversationId: target.conversationId, tagId: tag.id },
-      ],
-      skipDuplicates: true,
-    });
-    return result.count > 0;
+    created += result.count;
   }
+  if (conversationIds.length) {
+    const result = await tx.telegramCrmConversationTagAssignment.createMany({
+      data: conversationIds.map((conversationId) => ({ workspaceId, conversationId, tagId })),
+      skipDuplicates: true,
+    });
+    created += result.count;
+  }
+  return created > 0;
 }
