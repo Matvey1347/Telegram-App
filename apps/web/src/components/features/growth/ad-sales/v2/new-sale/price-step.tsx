@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock, Gift } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { DateInput, TimeInput } from "@/components/ui/primitives";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { AccountField as AccountSelect } from "@/components/ui/v2/account-field";
@@ -79,17 +79,69 @@ export function PriceStep({ sale, accounts, channels, timezone, onAccount, onEdi
   </>;
 }
 
-export function LeadStep({ sale, load, children }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>; children?: ReactNode }) {
+type LeadPriceValue = { leadUnitPrice: string | null; leadCurrency: string | null };
+export type ClientChannelPrice = LeadPriceValue & { id: string };
+
+/** Lives with the wizard, including while its lead step is not on screen. */
+export function useChannelLeadPrice({ sale, channelPrices, clientPrice, chosenChannelIds = [], enabled, load }: {
+  sale: NewSale; channelPrices?: ClientChannelPrice[]; chosenChannelIds?: string[]; enabled: boolean;
+  /** `undefined` while it is being read, `null` when the client has none. */
+  clientPrice?: LeadPriceValue | null;
+  load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>;
+}) {
+  const { paymentCurrency: currency, selectedAdvertiserId, setLeadPricing } = sale;
+  const allowAuto = sale.leadPricing.source !== "manual" && (!sale.leadPricing.price || sale.leadPricing.source === "channel");
+  // Ids of channels the chosen links lead to; a link outside the client's channels is "".
+  const chosen = chosenChannelIds.join(",");
+  const loader = useRef(load), canLoad = Boolean(load);
+  useEffect(() => { loader.current = load; });
+  useEffect(() => {
+    if (!enabled || !allowAuto) return;
+    setLeadPricing(previous => {
+      if (previous.source === "channel" && ((previous.sourceAdvertiserId !== undefined && previous.sourceAdvertiserId !== selectedAdvertiserId) || (previous.currency && previous.currency !== currency)))
+        return { ...previous, price: "", currency: "", sourceAdvertiserId: selectedAdvertiserId };
+      return previous;
+    });
+    if (!channelPrices || clientPrice === undefined) return;
+    const apply = (price: string) => setLeadPricing(previous => {
+      if (previous.source === "manual" || previous.price && previous.source !== "channel") return previous;
+      if (previous.price === price && previous.currency === (price ? currency : "") && previous.sourceAdvertiserId === selectedAdvertiserId) return previous;
+      return { ...previous, price, currency: price ? currency : "", source: "channel", sourceAdvertiserId: selectedAdvertiserId };
+    });
+    // With no price set anywhere, the client's last deal is still remembered.
+    if (!clientPrice?.leadUnitPrice && !channelPrices.some(channel => channel.leadUnitPrice)) {
+      if (!canLoad || !selectedAdvertiserId || !currency) return;
+      let active = true;
+      loader.current!(selectedAdvertiserId, currency).then(result => { if (active) apply(result.unitPrice ?? ""); }).catch(() => undefined);
+      return () => { active = false; };
+    }
+    apply(priceFor(channelPrices, clientPrice, chosen ? chosen.split(",") : [], currency));
+  }, [channelPrices, clientPrice, chosen, currency, selectedAdvertiserId, setLeadPricing, enabled, allowAuto, canLoad]);
+}
+
+/** The channel's own price, else the client's, else nothing; currencies are never mixed. */
+function priceFor(channels: ClientChannelPrice[], client: LeadPriceValue | null, chosen: string[], currency: string) {
+  const priced = channels.filter(channel => channel.leadUnitPrice);
+  const own = (value?: LeadPriceValue | null) => value?.leadUnitPrice ? value : null;
+  const effective = (id: string) => own(channels.find(channel => channel.id === id)) ?? own(client);
+  // Without a chosen link the only priced channel speaks for a client with no price, or with that one channel.
+  const unchosen = priced.length === 1 && channels.length === 1 ? priced[0] : own(client) ?? (priced.length === 1 ? priced[0] : null);
+  const found = (chosen.length ? chosen.map(effective) : [unchosen])
+    .map(value => value?.leadCurrency === currency ? value.leadUnitPrice ?? "" : "");
+  return found.every(price => price === found[0]) ? found[0] : "";
+}
+
+export function LeadStep({ sale, load, channelPrices, children }: { sale: NewSale; load?: (advertiserId: string, currency: string) => Promise<{ unitPrice: string | null }>; channelPrices?: ClientChannelPrice[]; children?: ReactNode }) {
   const { t, locale } = useI18n(), currency = sale.paymentCurrency;
   const { draft, change, total } = useAdSaleLeadFields({ leads: true, pricing: sale.leadPricing, setPricing: sale.setLeadPricing,
-    advertiserId: sale.selectedAdvertiserId, currency, load });
+    advertiserId: sale.selectedAdvertiserId, currency, load: channelPrices ? undefined : load });
   const problem = saleProblem(sale, "lead"), wrongCount = problem === "newSale.problem.lead" && !(Number.isInteger(Number(draft.count)) && Number(draft.count) > 0);
   return <>
     <div className="grid grid-cols-2 gap-x-2">
       <StepField label={t("adSale.pricePerLead")} invalid={Boolean(problem) && !(wrongCount && Number(draft.price.replace(",", ".")) > 0)}><CurrencyAmountInput currency={currency} aria-label={t("adSale.pricePerLead")}
-        inputMode="decimal" value={draft.price} onChange={event => change({ ...draft, price: event.target.value })} /></StepField>
+        inputMode="decimal" value={draft.price} onChange={event => channelPrices ? sale.setLeadPricing(previous => ({ ...previous, price: event.target.value, currency: event.target.value.trim() ? currency : "", source: "manual", sourceAdvertiserId: undefined })) : change({ ...draft, price: event.target.value })} /></StepField>
       <StepField label={t("adSale.leadCount")} invalid={wrongCount}><input aria-label={t("adSale.leadCount")} inputMode="numeric" value={draft.count}
-        onChange={event => change({ ...draft, count: event.target.value })} /></StepField>
+        onChange={event => channelPrices ? sale.setLeadPricing(previous => ({ ...previous, count: event.target.value })) : change({ ...draft, count: event.target.value })} /></StepField>
     </div>
     {total && <output className="block text-right text-[17px] font-[640] tabular-nums">{moneyLabel(total, currency, locale)}</output>}
     <StepHint>{t("newSale.leadHint")}</StepHint>

@@ -18,6 +18,7 @@ import { SystemBotProfile } from "../system-bot-profile";
 import { useSystemBot } from "../use-system-bot";
 import { ManagedBotCard, SystemBotCardV2 } from "./bot-card-v2";
 import { SupportInboxV2 } from "./support-inbox-v2";
+import { useUiText } from "@/i18n/ui-text";
 
 export type BotsV2Props = {
   tab: "bots" | "support";
@@ -36,6 +37,7 @@ export type BotsV2Props = {
 
 /** Bots of the v2 design: a card per bot with its figures, versions and support; Groshly opens its panel. */
 export function BotsV2(props: BotsV2Props) {
+  const tx = useUiText();
   const { tab, product, onProduct, supportBots, botsQuery, onConnect } = props;
   const router = useRouter();
   const ru = useOptionalI18n()?.locale === "ru";
@@ -86,7 +88,7 @@ export function BotsV2(props: BotsV2Props) {
             {systemBot ? (
               <SystemBotCardV2 system={system} support={supportOf("NEXELOQ")} onSupport={openSupport} />
             ) : system.overview.isError ? (
-              <ErrorState text="Could not load system bot analytics." onRetry={() => void system.overview.refetch()} />
+              <ErrorState text={tx("Could not load system bot analytics.")} onRetry={() => void system.overview.refetch()} />
             ) : null}
             {!bots.length && !botsQuery.isLoading && !botsQuery.isError ? (
               // Nothing to list: one line, and only once it is known there is no system bot either.
@@ -97,8 +99,8 @@ export function BotsV2(props: BotsV2Props) {
               isLoading={botsQuery.isLoading}
               isError={botsQuery.isError}
               isEmpty={!bots.length}
-              loadingText="Loading bots"
-              errorText="Failed to load Telegram bots."
+              loadingText={tx("Loading bots")}
+              errorText={tx("Failed to load Telegram bots.")}
               emptyText=""
             >
               {bots.map((item) => (

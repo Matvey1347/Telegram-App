@@ -24,6 +24,7 @@ import { telegramChannelKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useWindowText, type WindowText } from "./use-window-text";
+import { useUiText } from "@/i18n/ui-text";
 
 const unverifiedConnection: TelegramChannelSystemBotConnection = {
   connected: false,
@@ -38,6 +39,7 @@ export function ChannelSystemBotBadge({
 }: {
   connection?: TelegramChannelSystemBotConnection;
 }) {
+  const tx = useUiText();
   const status = connection?.status ?? "UNVERIFIED";
   const connected = status === "CONNECTED";
   const unverified = status === "UNVERIFIED";
@@ -57,7 +59,7 @@ export function ChannelSystemBotBadge({
       ) : (
         <ShieldAlert size={11} aria-hidden="true" />
       )}
-      {label}
+      {tx(label)}
     </span>
   );
 }
@@ -73,6 +75,7 @@ export function ChannelStatusBadges({
   statsHealth?: TelegramChannelSourceHealth;
   showBot?: boolean;
 }) {
+  const tx = useUiText();
   const ru = useOptionalI18n()?.locale === "ru";
   return (
     <>
@@ -84,7 +87,7 @@ export function ChannelStatusBadges({
       ) : null}
       {archived ? (
         <span className="inline-flex rounded border border-amber-700/70 bg-amber-950/25 px-2 py-0.5 text-xs text-amber-200">
-          Archived
+          {tx("Archived")}
         </span>
       ) : null}
     </>
@@ -134,6 +137,7 @@ export function ChannelSystemBotAccessModal({
   /** Embedded mode: the parent Modal footer slot that receives the actions. */
   footerContainer?: HTMLElement | null;
 }) {
+  const tx = useUiText();
   const text = useWindowText();
   const { say, locale } = text;
   const queryClient = useQueryClient();
@@ -202,7 +206,7 @@ export function ChannelSystemBotAccessModal({
           <Bot size={21} aria-hidden="true" />
         </div>
         <div className="min-w-0">
-          <p className="font-semibold text-white">Nexeloq Bot</p>
+          <p className="font-semibold text-white">{tx("Nexeloq Bot")}</p>
           <p className="truncate text-sm text-neutral-400">
             {botUsername ? `@${botUsername}` : say("channelWindows.publishingBot")}
           </p>
@@ -258,7 +262,7 @@ export function ChannelSystemBotAccessModal({
               </span>
               <span>
                 {say("channelWindows.connectStep3")}{" "}
-                <strong className="text-white">Post Messages</strong>{say("channelWindows.connectStep3Rest")}
+                <strong className="text-white">{tx("Post Messages")}</strong>{say("channelWindows.connectStep3Rest")}
               </span>
             </li>
           </ol>

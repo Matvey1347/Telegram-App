@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { TelegramBotRuntimeEnvironment } from "@telegram-system/shared";
 import type { TelegramBot } from "@/lib/api";
 import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 export function RuntimeProfileModal({
   ru = false,
@@ -21,6 +22,7 @@ export function RuntimeProfileModal({
   onClose: () => void;
   onSubmit: (input: { name?: string }) => void;
 }) {
+  const tx = useUiText();
   const runtime = config?.bot.runtimes.find(
     (item) => item.environment === config.environment,
   );
@@ -86,7 +88,7 @@ export function RuntimeProfileModal({
           <Input
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder={runtime?.firstName || "Finance Bot"}
+            placeholder={runtime?.firstName || tx("Finance Bot")}
             maxLength={64}
           />
         </FormField>

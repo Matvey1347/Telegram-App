@@ -6,6 +6,7 @@ import { Select } from '@/components/ui/primitives';
 import { workspaceMembersApi } from '@/lib/api';
 import { memberKeys } from '@/lib/query-keys';
 import { useAuth } from '@/hooks/use-auth';
+import { useUiText } from '@/i18n/ui-text';
 
 /** The current user as the server fills them in, while their own row of the list is not known. */
 export const SELF_MEMBER = 'self';
@@ -18,7 +19,7 @@ export function MemberSelect({
   defaultToCurrent = false,
   allowAssignOthers,
   disabled,
-  unassignedLabel = "Unassigned",
+  unassignedLabel,
   selfLabel,
   control: Control = Select,
   ...labels
@@ -38,6 +39,7 @@ export function MemberSelect({
   control?: ComponentType<Omit<ComponentProps<typeof Select>, 'ref'>>;
   'aria-label'?: string;
 }) {
+  const tx = useUiText();
   const { workspace } = useAuth();
   const members = useQuery({
     queryKey: memberKeys.membersSelect(),
@@ -58,9 +60,9 @@ export function MemberSelect({
       onChange={(event) => onChange(event.target.value)}
       disabled={disabled || members.isLoading || !canAssignOthers}
     >
-      {includeAll && <option value="">All</option>}
+      {includeAll && <option value="">{tx("All")}</option>}
       {selfLabel && !current && <option value={SELF_MEMBER}>{selfLabel}</option>}
-      {!includeAll && canAssignOthers && <option value="">{unassignedLabel}</option>}
+      {!includeAll && canAssignOthers && <option value="">{unassignedLabel ?? tx("Unassigned")}</option>}
       {members.data?.map((member) => (
         <option
           key={member.id}

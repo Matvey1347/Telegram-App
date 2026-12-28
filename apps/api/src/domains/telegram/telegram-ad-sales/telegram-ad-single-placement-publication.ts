@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { TelegramAdPlacementStatus, TelegramManagedPostStatus } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
+import { withOwnPosts } from './telegram-ad-sales-own-posts';
 
 export async function loadAdPublicationPlacement(
   prisma: PrismaService, workspaceId: string, saleId: string, placementId: string,
@@ -11,7 +12,7 @@ export async function loadAdPublicationPlacement(
     include: { managedPost: true },
   });
   if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
-  return placement;
+  return withOwnPosts(placement);
 }
 
 export type AdPublicationPlacement = Awaited<ReturnType<typeof loadAdPublicationPlacement>>;

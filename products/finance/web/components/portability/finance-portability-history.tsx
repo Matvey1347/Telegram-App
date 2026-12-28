@@ -10,6 +10,7 @@ import { Button } from "@consumer-finance/web/components/ui";
 import { FinanceConfirmModal } from "@consumer-finance/web/components/shared/finance-confirm-modal";
 import { financeIntlLocale, type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeSettingsCopy } from "@consumer-finance/web/components/i18n/settings";
+import { FINANCE_REPLACEMENT_PAUSED } from "@consumer-finance/web/components/portability/finance-replacement-pause";
 
 function OperationIcon({
   operation,
@@ -31,6 +32,7 @@ export function FinancePortabilityHistory({
   const [selected, setSelected] =
     useState<ConsumerFinancePortabilityHistoryItem | null>(null);
   const [restored, setRestored] = useState(false);
+  const [categoryConflict, setCategoryConflict] = useState(false);
   const history = useQuery({
     queryKey: consumerFinanceKeys.portabilityHistory(botId),
     queryFn: () => consumerFinanceApi.portabilityHistory(botId),
@@ -45,6 +47,13 @@ export function FinancePortabilityHistory({
       await client.invalidateQueries({
         queryKey: consumerFinanceKeys.root(botId),
       });
+    },
+    onError: (error) => {
+      const response = error as { response?: { data?: { code?: string } } };
+      if (response?.response?.data?.code === "FINANCE_IMPORT_CATEGORY_PREFERENCES_UNMATCHED") {
+        setCategoryConflict(true);
+        setSelected(null);
+      }
     },
   });
 
@@ -69,11 +78,15 @@ export function FinancePortabilityHistory({
         </div>
       </div>
 
+      {FINANCE_REPLACEMENT_PAUSED ? (
+        <p className="mt-4 text-sm text-amber-300">{t.replacementPaused}</p>
+      ) : null}
       {restored ? (
         <p className="mt-4 text-sm text-emerald-300" role="status">
           {t.portabilityRollbackSuccess}
         </p>
       ) : null}
+      {categoryConflict ? <p className="mt-4 text-sm text-rose-300" role="alert">{t.importCategoryPreferencesError}</p> : null}
       {history.isPending ? (
         <p className="mt-4 text-sm text-neutral-400" role="status">
           {t.portabilityHistoryLoading}
@@ -122,8 +135,10 @@ export function FinancePortabilityHistory({
                   <Button
                     variant="secondary"
                     className="shrink-0"
+                    disabled={FINANCE_REPLACEMENT_PAUSED}
                     onClick={() => {
                       setRestored(false);
+                      setCategoryConflict(false);
                       setSelected(item);
                     }}
                   >

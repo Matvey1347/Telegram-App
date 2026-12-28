@@ -114,16 +114,17 @@ function PublicationSlotOccurrenceSelectState({
             }}
           />
         </FormField>
-        <FormField label="Publication time">
+        <FormField label={t("telegram.posts.schedules.time")}>
           <TimeInput
             disabled={disabled}
             value={publicationTime}
+            placeholder={t("dealCard.placement.timePlaceholder")}
             onChange={(event) => applyPublicationTime(event.target.value)}
           />
         </FormField>
       </div>
       <p className="text-xs text-neutral-500">
-        Choose any future time, or select a slot below to fill it automatically.
+        {t("telegram.posts.schedules.timeHint")}
       </p>
       <PublicationSlotOptions
         channelId={channelId}
@@ -227,15 +228,15 @@ export function PublicationSlotOptions({
         const optionDisabled = disabled || (!isAvailable && !isSelected);
         const kindLabel =
           item.kind === "AD"
-            ? "📣 Advertising / mutual promotion"
-            : "📝 Regular publication";
+            ? `📣 ${t("telegram.posts.schedules.kind.AD")}`
+            : `📝 ${t("telegram.posts.schedules.kind.CONTENT")}`;
         const stateLabel =
           item.state === "OCCUPIED"
             ? `${t("telegram.posts.schedules.occupied")}${item.postTitle ? `: ${item.postTitle}` : ""}`
             : item.state === "PAST"
               ? t("telegram.posts.schedules.past")
               : t("telegram.posts.schedules.available");
-        const optionalLabel = item.kind === "CONTENT" && item.isOptional ? "Optional — can be skipped on some days" : null;
+        const optionalLabel = item.kind === "CONTENT" && item.isOptional ? t("telegram.posts.schedules.optionalHint") : null;
         const accessibleLabel = `${item.time} · ${kindLabel} · ${item.title} · ${stateLabel}${optionalLabel ? ` · ${optionalLabel}` : ""}`;
         return (
           <button
@@ -257,7 +258,7 @@ export function PublicationSlotOptions({
             <span>{item.time}</span>
             <span aria-hidden="true">·</span>
             <span aria-hidden="true">{item.kind === "AD" ? "📣" : "📝"}</span>
-            {optionalLabel ? <span>Optional</span> : null}
+            {optionalLabel ? <span>{t("telegram.posts.schedules.optional")}</span> : null}
             {!isSelected && item.state === "OCCUPIED" ? (
               <span aria-hidden="true">🔒</span>
             ) : null}

@@ -9,14 +9,14 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 export type MessageTemplateTextKey = keyof typeof messageTemplates;
 
 /**
- * Texts of the saved-message windows, which both designs share. The classic
- * design keeps its English texts; the new design speaks the interface language.
+ * Texts of the saved-message windows, which both designs share. Both speak the
+ * interface language; without a language provider the texts are English.
  */
 export function useMessageTemplateText() {
   const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
-  const t = v2 ? i18n?.t : undefined;
-  const locale = v2 && i18n?.locale === "ru" ? "ru-RU" : "en-US";
+  const t = i18n?.t;
+  const locale = i18n?.locale === "ru" ? "ru-RU" : "en-US";
   return useMemo(() => {
     const say = (key: MessageTemplateTextKey, values?: TranslationValues) =>
       t ? t(key, values) : interpolateTranslation(messageTemplates[key], values);

@@ -12,6 +12,7 @@ import {
   TelegramChannelScopeSelector,
   type TelegramChannelScopeMode,
 } from "./telegram-channel-scope-selector";
+import { useUiText } from "@/i18n/ui-text";
 
 export type TelegramChannelExportSelection = {
   channelIds: string[];
@@ -35,6 +36,7 @@ export function TelegramChannelExportModal({
   onClose: () => void;
   onSubmit: (selection: TelegramChannelExportSelection) => void;
 }) {
+  const tx = useUiText();
   const [mode, setMode] = useState<TelegramChannelScopeMode>("channels");
   const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [selectedChannelIds, setSelectedChannelIds] = useState<string[]>([]);
@@ -72,13 +74,13 @@ export function TelegramChannelExportModal({
     title: string;
     description: string;
   }> = [
-    { id: "channel_profile", title: "Channel profile", description: "Identity, settings, data sources and access." },
-    { id: "ads", title: "Ads", description: "Creatives, ad campaigns and advertising networks." },
-    { id: "crm", title: "CRM", description: "Clients, deals, placement posts and payments for this channel." },
-    { id: "finance", title: "Finance", description: "Every transaction attributed to this channel." },
-    { id: "channel_stats", title: "Channel stats", description: "Posts, post metrics and current calculated channel metrics." },
-    { id: "channel_dynamics", title: "Channel dynamics", description: "Daily, audience and graph history for every available period." },
-    { id: "traffic_attribution", title: "Traffic attribution", description: "Invite links, their source group and historical counters." },
+    { id: "channel_profile", title: tx("Channel profile"), description: tx("Identity, settings, data sources and access.") },
+    { id: "ads", title: tx("Ads"), description: tx("Creatives, ad campaigns and advertising networks.") },
+    { id: "crm", title: "CRM", description: tx("Clients, deals, placement posts and payments for this channel.") },
+    { id: "finance", title: tx("Finance"), description: tx("Every transaction attributed to this channel.") },
+    { id: "channel_stats", title: tx("Channel stats"), description: tx("Posts, post metrics and current calculated channel metrics.") },
+    { id: "channel_dynamics", title: tx("Channel dynamics"), description: tx("Daily, audience and graph history for every available period.") },
+    { id: "traffic_attribution", title: tx("Traffic attribution"), description: tx("Invite links, their source group and historical counters.") },
   ];
 
   const toggleSection = (section: TelegramChannelExportSection) => {
@@ -92,7 +94,7 @@ export function TelegramChannelExportModal({
   const footer = (
     <div className="flex items-center justify-between gap-3">
       <p className="text-sm text-neutral-400">
-        Channels: {resolvedChannelIds.length} · Sections: {sections.length}/{TELEGRAM_CHANNEL_EXPORT_SECTIONS.length}
+        {tx("Channels: {channels} · Sections: {sections}/{total}", { channels: resolvedChannelIds.length, sections: sections.length, total: TELEGRAM_CHANNEL_EXPORT_SECTIONS.length })}
       </p>
       <div className="flex justify-end gap-2">
         <Button
@@ -101,7 +103,7 @@ export function TelegramChannelExportModal({
           disabled={isSubmitting}
           onClick={onClose}
         >
-          Cancel
+          {tx("Cancel")}
         </Button>
         <Button
           type="button"
@@ -109,7 +111,7 @@ export function TelegramChannelExportModal({
           disabled={isSubmitting || !resolvedChannelIds.length || !sections.length}
           onClick={() => onSubmit({ channelIds: resolvedChannelIds, sections })}
         >
-          Export
+          {tx("Export")}
         </Button>
       </div>
     </div>
@@ -119,14 +121,13 @@ export function TelegramChannelExportModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Export channels"
+      title={tx("Export channels")}
       loading={isSubmitting}
       footer={footer}
     >
       <div className="space-y-4">
         <p className="text-sm text-neutral-400">
-          Choose a network or individual channels, then choose exactly which
-          channel data to include. One Excel file is downloaded for each channel.
+          {tx("Choose a network or individual channels, then choose exactly which channel data to include. One Excel file is downloaded for each channel.")}
         </p>
         <TelegramChannelScopeSelector
           mode={mode}
@@ -134,8 +135,8 @@ export function TelegramChannelExportModal({
           selectedChannelIds={selectedChannelIds}
           networks={networks}
           channels={channels}
-          label="Export source"
-          channelsPlaceholder="Choose channels to export"
+          label={tx("Export source")}
+          channelsPlaceholder={tx("Choose channels to export")}
           disabled={isSubmitting}
           onModeChange={setMode}
           onNetworkChange={setSelectedNetworkId}
@@ -144,8 +145,8 @@ export function TelegramChannelExportModal({
         <section className="space-y-3 border-t border-neutral-800 pt-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-white">Data to export</h3>
-              <p className="text-xs text-neutral-400">Select all to export every available channel-data section.</p>
+              <h3 className="text-sm font-semibold text-white">{tx("Data to export")}</h3>
+              <p className="text-xs text-neutral-400">{tx("Select all to export every available channel-data section.")}</p>
             </div>
             <Button
               type="button"
@@ -154,7 +155,7 @@ export function TelegramChannelExportModal({
               disabled={isSubmitting}
               onClick={() => setSections([...TELEGRAM_CHANNEL_EXPORT_SECTIONS])}
             >
-              Select all
+              {tx("Select all")}
             </Button>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useUiText } from "@/i18n/ui-text";
 
 export type AiPostingWatermarkPreviewSettings = {
   enabled: boolean;
@@ -34,6 +35,7 @@ export function AiPostingWatermarkPreview({
   rendering?: boolean;
   settings: AiPostingWatermarkPreviewSettings;
 }) {
+  const tx = useUiText();
   const area = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   // With a real render the badge is part of the picture; the button is then only an invisible handle (visible while dragged).
@@ -54,13 +56,13 @@ export function AiPostingWatermarkPreview({
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={renderedUrl || imageUrl} alt="" className="block h-auto w-full" />
       {rendering && renderedUrl && settings.enabled && (
-        <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] text-white/90">Обновляю знак…</span>
+        <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] text-white/90">{tx("Updating the watermark…")}</span>
       )}
       {!storedImageOnly && settings.enabled && avatarUrl && (
         <div ref={area} className="pointer-events-none absolute inset-[2%] [container-type:size]">
           <button
             type="button"
-            aria-label="Переместить водяной знак"
+            aria-label={tx("Move the watermark")}
             className={`pointer-events-auto absolute aspect-square touch-none cursor-grab rounded-full active:cursor-grabbing ${handleOnly ? (dragging ? "border-2 border-dashed border-white/90 bg-white/10" : "border-0 bg-transparent") : settings.glass === false ? "border-2 border-white" : "border border-white/80 bg-gradient-to-br from-white/30 via-white/5 to-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),inset_0_-1px_2px_rgba(255,255,255,0.5),0_6px_16px_rgba(0,0,0,0.3)]"}`}
             style={{
               "--watermark-size": `${settings.size}cqmin`,

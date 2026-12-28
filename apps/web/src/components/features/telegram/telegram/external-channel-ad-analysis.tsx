@@ -5,6 +5,7 @@ import type { TelegramChannel, TelegramChannelAdAnalysis, TelegramChannelAdAnaly
 import { MemberBadge } from "@/components/features/workspace/member-badge";
 import { Button, IconButton } from "@/components/ui/primitives";
 import { useWindowText } from "./use-window-text";
+import { useUiText } from "@/i18n/ui-text";
 
 const statusLabels = {
   NEW: "channelWindows.statusNew", APPROVED: "channelWindows.statusApproved", REJECTED: "channelWindows.statusRejected",
@@ -25,6 +26,7 @@ export function ExternalChannelAdAnalysis({
   onEdit: (analysis?: TelegramChannelAdAnalysis) => void;
   onDelete: (analysis: TelegramChannelAdAnalysis) => void;
 }) {
+  const tx = useUiText();
   const { say, locale } = useWindowText();
   const summary = channel.preview?.adAnalysis;
   const latest = summary?.latest;
@@ -57,7 +59,7 @@ export function ExternalChannelAdAnalysis({
             {moneyLabel(Number(latest.price), latest.currency, locale)}
           </span>
           <span className={chip}>
-            CPM {latest.cpm == null ? "-" : moneyLabel(Number(latest.cpm), latest.currency, locale)}
+            {tx("CPM")} {latest.cpm == null ? "-" : moneyLabel(Number(latest.cpm), latest.currency, locale)}
           </span>
         </>
       ) : null}

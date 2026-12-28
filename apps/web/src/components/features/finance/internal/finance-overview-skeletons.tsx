@@ -1,4 +1,5 @@
 import { Skeleton } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 function AvatarSkeleton() {
   return <Skeleton className="h-9 w-9 shrink-0 rounded-lg" />;
@@ -14,11 +15,12 @@ function TextSkeleton() {
 }
 
 export function AccountCardsSkeleton({ count }: { count: number }) {
+  const tx = useUiText();
   return (
     <div
       className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
       role="status"
-      aria-label="Loading accounts"
+      aria-label={tx("Loading accounts")}
     >
       {Array.from({ length: count }, (_, index) => (
         <div
@@ -39,11 +41,12 @@ export function AccountCardsSkeleton({ count }: { count: number }) {
 }
 
 export function TransactionRowsSkeleton({ count }: { count: number }) {
+  const tx = useUiText();
   return (
     <div
       className="overflow-hidden rounded-xl border border-neutral-800"
       role="status"
-      aria-label="Loading transactions"
+      aria-label={tx("Loading transactions")}
     >
       {Array.from({ length: count }, (_, index) => (
         <div
@@ -64,11 +67,12 @@ export function TransactionRowsSkeleton({ count }: { count: number }) {
 }
 
 export function CategoryCardsSkeleton({ count }: { count: number }) {
+  const tx = useUiText();
   return (
     <div
       className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4"
       role="status"
-      aria-label="Loading categories"
+      aria-label={tx("Loading categories")}
     >
       {Array.from({ length: count }, (_, index) => (
         <div
@@ -85,8 +89,9 @@ export function CategoryCardsSkeleton({ count }: { count: number }) {
 }
 
 export function TransferRowsSkeleton({ count }: { count: number }) {
+  const tx = useUiText();
   return (
-    <div className="grid gap-2" role="status" aria-label="Loading transfers">
+    <div className="grid gap-2" role="status" aria-label={tx("Loading transfers")}>
       {Array.from({ length: count }, (_, index) => (
         <div
           key={index}

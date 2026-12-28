@@ -39,8 +39,8 @@ node tools/agents/groshly-test-login.mjs
 
 В Playwright: `browser.newContext({ storageState: <путь выше> })` и дальше
 открывать `https://groshly.nexeloq.com/`. Один вход занимает около 15 секунд.
-Переопределений через переменные окружения нет. Нужен Google Chrome и `pnpm install` (зависимость
-`playwright-core`).
+Переопределений через переменные окружения нет. Нужен Google Chrome; `playwright-core`
+берётся из своего worktree или из основной папки.
 
 ## Протухшая сессия или ошибка
 

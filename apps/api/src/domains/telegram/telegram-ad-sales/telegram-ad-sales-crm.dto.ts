@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import { Transform } from 'class-transformer';
 import {
   TelegramAdCrmOwnerMode,
+  TelegramCrmManualSalesStatus,
   TelegramAdvertiserActivityType,
   TelegramAdvertiserContactType,
   TelegramAdvertiserLifecycleStage,
@@ -28,6 +29,9 @@ import { normalizeCurrency } from './telegram-ad-sales-dto-currency';
 
 export class TelegramAdvertiserSearchDto {
   @IsString() q!: string;
+  @IsOptional()
+  @IsEnum(TelegramCrmManualSalesStatus)
+  manualSalesStatus?: TelegramCrmManualSalesStatus;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(20) limit?: number;
 }
 
