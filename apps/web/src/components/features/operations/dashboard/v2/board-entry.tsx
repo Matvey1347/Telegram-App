@@ -56,6 +56,7 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   const leads = ad?.leads;
   const paid = ad?.paid == null || (leads && ad.paid) ? null : ad.paid ? t("оплачено", "paid") : t("ждёт оплату", "unpaid");
   const money = entryMoney(items, ru);
+  const advertised = [...new Set(items.flatMap((row) => row.ad?.leads?.channel ?? []))].join(", ");
   const perRequest = leads?.unitPrice && Number(leads.unitPrice) > 0
     ? new Intl.NumberFormat(ru ? "ru-RU" : "en-US", { style: "currency", currency: leads.currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(leads.unitPrice))
     : null;
@@ -127,6 +128,7 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
         {network ? row(t("Сеть", "Network"), network)
           : row(items.length > 1 ? t("Каналы", "Channels") : t("Канал", "Channel"), items.length > 1 ? `${items.length}: ${titles.join(", ")}` : titles[0])}
         {row(t("Сумма", "Price"), money && [money, paid].filter(Boolean).join(", "))}
+        {advertised && row(t("Рекламируем", "Advertises"), advertised)}
         {leads ? row(t("Заявки", "Requests"), requests) : !money && row(t("Оплата", "Payment"), paid)}
         {row(t("Просмотры", "Views"), views != null && `≈ ${shortCount(views, ru)}`)}
         {row(t("Приход", "Arrivals"), arrivals != null && `+${arrivals}`)}
