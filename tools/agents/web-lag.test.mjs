@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SERVICES, alert, check } from "./web-lag.mjs";
+import { SERVICES, alert, check, withRetry } from "./web-lag.mjs";
 
 const repo = (path) => JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), "utf8"));
 const NOW = 1_800_000_000_000;
@@ -42,4 +42,16 @@ test("the owner is told once per 6 hours, only about a problem", () => {
   assert.equal(alert([{ ok: false, text: "late" }], { stamp, send }), false);
   assert.equal(alert([{ ok: false, text: "late" }], { stamp, send, now: Date.now() + 7 * 3_600_000 }), true);
   assert.equal(sent.length, 2);
+});
+
+test("a single failed read is retried; a lasting one still fails", async () => {
+  let calls = 0;
+  assert.equal(await withRetry(async () => { if (++calls < 2) throw new Error("blip"); return "ok"; }, { pauseMs: 0 }), "ok");
+  await assert.rejects(withRetry(async () => { throw new Error("down"); }, { pauseMs: 0 }));
+});
+
+test("a fetch that keeps failing is reported, not ignored", async () => {
+  const [r] = await check({ run: () => { throw new Error("auth"); }, now: NOW });
+  assert.equal(r.ok, false);
+  assert.match(r.text, /git fetch/);
 });

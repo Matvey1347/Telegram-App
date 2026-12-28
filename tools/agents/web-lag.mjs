@@ -19,15 +19,27 @@ export const SERVICES = [
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const git = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
 
-async function deployedVersion(url) {
+// Three tries, so one network blip is not reported to the owner.
+export async function withRetry(read, { tries = 3, pauseMs = 20_000 } = {}) {
+  for (let left = tries; ; ) {
+    try { return await read(); } catch (e) { if (--left < 1) throw e; }
+    await new Promise((resolve) => setTimeout(resolve, pauseMs));
+  }
+}
+
+async function readVersion(url) {
   const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
   const { version } = await res.json();
   if (!/^[0-9a-f]{40}$/.test(version ?? "")) throw new Error("no version");
   return version;
 }
+const deployedVersion = (url) => withRetry(() => readVersion(url));
 
 export async function check({ services = SERVICES, run = git, version = deployedVersion, now = Date.now(), limit = LIMIT_MINUTES } = {}) {
-  run(["fetch", "--quiet", "origin", "main"]);
+  // A failing fetch must be heard too: against a stale origin/main the web always looks fresh.
+  try { await withRetry(async () => run(["fetch", "--quiet", "origin", "main"]), { pauseMs: 1000 }); } catch {
+    return [{ name: "git", ok: false, text: "Отставание веба не проверяется: git fetch origin main не проходит" }];
+  }
   return Promise.all(services.map(async ({ name, health, config }) => {
     try {
       const sha = await version(health);
