@@ -9,7 +9,7 @@ import ru from "./ui-text/ru";
 const roots = ["components/features/growth/ad-sales", "components/features/growth/ad-campaigns", "components/chat", "components/features/telegram/telegram", "components/features/telegram/telegram-bots"].map((dir) => path.join(__dirname, "..", dir));
 // Advertising screens still without a dictionary. Translate a file, then drop it from here; never add one.
 const notTranslatedYet = /ad-campaigns\/(promo-(form|lead-types|post-editor)-|ads-workspace\.|campaign-(form|invite-links|creative|multi-value)-)/;
-const visibleAttribute = /^(aria-label|title|placeholder|alt|label|subtitle|description|text|emptyText|errorText|message|confirmLabel|cancelLabel|submitLabel|retryLabel|helperText|hint|loadingLabel|actionLabel|buttonLabel|heading|ariaLabel|tip|fieldLabel|allSelectedLabel|editLabel|textPlaceholder|content|channelTitle|value)$/;
+const visibleAttribute = /^(aria-label|title|placeholder|alt|label|subtitle|description|text|emptyText|errorText|message|confirmLabel|cancelLabel|submitLabel|retryLabel|helperText|hint|loadingLabel|loadingText|actionLabel|buttonLabel|heading|ariaLabel|tip|fieldLabel|allSelectedLabel|editLabel|textPlaceholder|content|channelTitle|value)$/;
 const labelProperty = /^(label|compactLabel|title|description|detail|text|message|emptyText)$/;
 const english = /[A-Za-z]{2,}/;
 const cyrillic = /[А-Яа-яЁёІіЇїЄє]{2,}/;

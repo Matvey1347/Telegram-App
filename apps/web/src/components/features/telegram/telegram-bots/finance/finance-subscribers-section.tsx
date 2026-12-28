@@ -350,7 +350,7 @@ export function UserSupportModal({
                     value={locale}
                     onChange={(event) => setLocale(event.target.value)}
                   >
-                    <option value="en">{tx("English")}</option>
+                    <option value="en">English</option>
                     <option value="ru">Русский</option>
                     <option value="uk">Українська</option>
                   </Select>
