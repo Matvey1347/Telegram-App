@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 export type AiPostingFeedbackSuggestion = {
   id: string;
@@ -18,18 +19,19 @@ export function AiPostingFeedbackSuggestion({
   pending: boolean;
   onConfirm: () => void;
 }) {
+  const tx = useUiText();
   const summary =
     item.type === "add_rule"
-      ? `Добавить правило: ${item.text ?? ""}`
+      ? tx("Add rule: {text}", { text: item.text ?? "" })
       : item.type === "append_description"
-        ? `Дополнить описание: ${item.text ?? ""}`
+        ? tx("Add to the description: {text}", { text: item.text ?? "" })
         : item.type === "set_ending"
-          ? `Заменить концовку: ${item.value ?? ""}`
-          : `${item.key ?? "Правка"} → ${item.value ?? item.text ?? ""}`;
+          ? tx("Replace the ending: {text}", { text: item.value ?? "" })
+          : `${item.key ?? tx("Correction")} → ${item.value ?? item.text ?? ""}`;
   return (
     <div className="rounded-lg border border-blue-900/60 bg-blue-950/20 p-3 text-sm">
       <p>
-        <strong>Предложение:</strong> {summary}
+        <strong>{tx("Suggestion:")}</strong> {summary}
       </p>
       <p className="mt-1 text-neutral-300">{item.reason}</p>
       <Button
@@ -38,7 +40,7 @@ export function AiPostingFeedbackSuggestion({
         disabled={pending}
         onClick={onConfirm}
       >
-        Подтвердить и применить
+        {tx("Confirm and apply")}
       </Button>
     </div>
   );

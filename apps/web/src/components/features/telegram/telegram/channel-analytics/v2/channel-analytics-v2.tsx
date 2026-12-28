@@ -29,6 +29,7 @@ import type { useChannelAnalyticsMutations } from "../use-channel-analytics-muta
 import type { useChannelAnalyticsQueries } from "../use-channel-analytics-queries";
 import type { useChannelAnalyticsReport } from "../use-channel-analytics-report";
 import { channelName } from "@/lib/channel-name";
+import { useUiText } from "@/i18n/ui-text";
 
 const TABS = [
   { id: "overview", label: "Overview", opens: [] },
@@ -55,9 +56,10 @@ export function ChannelAnalyticsV2({
   queries: ReturnType<typeof useChannelAnalyticsQueries>;
   report: ReturnType<typeof useChannelAnalyticsReport>;
 } & ReturnType<typeof useChannelAnalyticsMutations>) {
+  const tx = useUiText();
   const [tab, setTab] = useState<Tab["id"]>("overview");
   const { activeChannel, computed, latestSnapshot, isInitialPageLoading, statCards } = report;
-  const title = (!isInitialPageLoading && channelName(activeChannel?.title)) || "Channel analytics";
+  const title = (!isInitialPageLoading && channelName(activeChannel?.title)) || tx("Channel analytics");
 
   // A section fetches its data only once opened, so a tab opens the sections it shows.
   const select = (next: Tab) => {
@@ -73,26 +75,26 @@ export function ChannelAnalyticsV2({
   return (
     <>
       <PageTabHead
-        title={`Analytics · ${title} · Telegram System`}
+        title={tx("Analytics · {title} · Telegram System", { title })}
         iconUrl={activeChannel?.photoUrl || null}
         emoji="📊"
         color="#0f766e"
       />
       <PageHeader
         title={title}
-        subtitle={activeChannel?.archivedAt ? "Archived" : undefined}
+        subtitle={activeChannel?.archivedAt ? tx("Archived") : undefined}
         action={
           <Button loading={syncMutation.isPending} onClick={() => queries.setSyncScopeOpen(true)}>
-            <RefreshCw size={16} aria-hidden /> Sync
+            <RefreshCw size={16} aria-hidden /> {tx("Sync")}
           </Button>
         }
         menu={{
-          label: "Channel actions",
+          label: tx("Channel actions"),
           children: (
             <>
               {settingsAllowed ? (
                 <CardMenuAction
-                  label="Settings"
+                  label={tx("Settings")}
                   icon={<Settings size={17} />}
                   onClick={() => queries.setChannelSettingsOpen(true)}
                 />
@@ -100,8 +102,8 @@ export function ChannelAnalyticsV2({
               <CardMenuAction
                 label={
                   latestSnapshot
-                    ? `Last sync: ${formatDateTime(String(latestSnapshot.syncedAt))}`
-                    : "Sync status"
+                    ? tx("Last sync: {value}", { value: formatDateTime(String(latestSnapshot.syncedAt)) })
+                    : tx("Sync status")
                 }
                 icon={<RefreshCw size={17} />}
                 onClick={() => queries.setSyncStatusOpen(true)}
@@ -119,17 +121,17 @@ export function ChannelAnalyticsV2({
           <ChannelAccessBadge accessMode={activeChannel.accessMode} />
           {activeChannel.acquisitionType === "PURCHASED" ? (
             <span className="inline-flex rounded-full bg-sky-950 px-2 py-1 text-[13px] text-sky-300">
-              Purchased
+              {tx("Purchased")}
             </span>
           ) : null}
         </div>
       ) : null}
       <div className="my-4">
         <SectionTabs
-          label="Channel analytics"
+          label={tx("Channel analytics")}
           tabs={TABS.map((item) => ({
             id: item.id,
-            label: item.label,
+            label: tx(item.label),
             active: tab === item.id,
             onSelect: () => select(item),
           }))}

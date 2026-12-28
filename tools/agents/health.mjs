@@ -17,7 +17,7 @@ const pp = (s) => (s?.claude ?? 0) + (s?.codex ?? 0);
 export const confirmedOverrun = (t) => /^\s*(?:Превышение подтверждено|Overrun confirmed)(?![\p{L}])/imu.test(t.body ?? "");
 
 // activity: Map task id -> ISO time of the last commit, merged PR or status change.
-export function taskHealth({ tasks, perTask, activity = new Map(), now = new Date() }) {
+export function taskHealth({ tasks, perTask, activity = new Map(), now = new Date(), detectStuck = true }) {
   const rows = [];
   for (const t of tasks) {
     const s = spendOf(perTask, t.id);
@@ -32,7 +32,7 @@ export function taskHealth({ tasks, perTask, activity = new Map(), now = new Dat
     if (ratio !== null && ratio > CRITICAL) flags.push(`выше ${CRITICAL}×`);
     else if (ratio !== null && ratio > WARN) flags.push(`выше ${WARN}×`);
     let idleHours = null;
-    if (t.status === "in_progress") {
+    if (detectStuck && t.status === "in_progress") {
       const last = Date.parse(activity.get?.(t.id) ?? s.firstAt);
       const grew = Date.parse(s.lastAt);
       if (Number.isFinite(last) && Number.isFinite(grew) && grew - last >= STUCK_HOURS * HOUR) {
@@ -63,8 +63,8 @@ export function stageHealth(tasks, perTask) {
 export const healthLine = (r) =>
   `#${r.id} ${r.title}: ${r.spent} п.п.${r.estimate ? ` при оценке ${r.estimate}` : ""} — ${r.flags.join(", ")}${r.confirmed ? " (превышение подтверждено)" : ""}.`;
 
-export function summarizeHealth({ tasks, perTask, activity, now }) {
-  const rows = taskHealth({ tasks, perTask, activity, now });
+export function summarizeHealth({ tasks, perTask, activity, now, detectStuck = true }) {
+  const rows = taskHealth({ tasks, perTask, activity, now, detectStuck });
   return { rows, stages: stageHealth(tasks, perTask), lines: rows.map(healthLine) };
 }
 

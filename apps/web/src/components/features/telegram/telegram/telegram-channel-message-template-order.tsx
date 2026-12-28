@@ -8,6 +8,7 @@ import type {
 import { Input, Select } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { useMessageTemplateText } from "./use-message-template-text";
+import { useUiText } from "@/i18n/ui-text";
 
 /** The heading the message itself uses (format.ts), whatever the interface language. */
 const NO_NETWORK_GROUP = "No network";
@@ -35,6 +36,7 @@ export function TelegramChannelMessageTemplateOrder({
   onGroupLabelsChange: (labels: Record<string, string>) => void;
   onGroupHeaderTemplateChange: (value: string) => void;
 }) {
+  const tx = useUiText();
   const { say, v2 } = useMessageTemplateText();
   const networkLabel = (channel: TelegramMessageTemplateChannelSource) =>
     channel.networkGroups[0]?.name || NO_NETWORK_GROUP;
@@ -145,7 +147,7 @@ export function TelegramChannelMessageTemplateOrder({
         </h3>
         {v2 ? null : (
           <p className="text-xs text-neutral-400">
-            Move channels into the order you want in the message.
+            {tx("Move channels into the order you want in the message.")}
           </p>
         )}
       </div>
@@ -233,7 +235,7 @@ export function TelegramChannelMessageTemplateOrder({
           {say("messageTemplates.order.group")}
           {v2 ? null : (
             <span className="block text-xs text-neutral-400">
-              Keep related channels together under a heading.
+              {tx("Keep related channels together under a heading.")}
             </span>
           )}
         </span>

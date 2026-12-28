@@ -66,9 +66,9 @@ it("speaks Russian in integrations and says when the AI key is broken", async ()
   expect(document.body.textContent).not.toMatch(/Not configured|Needs attention|settings/);
 });
 
-it("keeps the classic sections in English", async () => {
+it("speaks Russian in the classic sections too", async () => {
   look.v2 = false;
   open(<><FinanceSubscribersSection botId="fin" /><FinanceIntegrationsSection botId="fin" /></>);
-  expect(await screen.findByText("Subscription · PAST_DUE · onboarding incomplete")).toBeInTheDocument();
-  expect(await screen.findByText("Custom API key · invalid")).toBeInTheDocument();
+  expect(await screen.findByText("Подписка · ждёт оплаты · знакомство не закончено")).toBeInTheDocument();
+  expect(await screen.findByText("Свой ключ API · нужно проверить")).toBeInTheDocument();
 });

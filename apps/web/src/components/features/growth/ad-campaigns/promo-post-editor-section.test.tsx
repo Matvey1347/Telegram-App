@@ -1,3 +1,5 @@
+import { I18nProvider } from "@/providers/i18n-provider";
+import russianAds from "@/i18n/locales/ru/ad-sales/common";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PromoPostEditorSection } from "./promo-post-editor-section";
@@ -16,6 +18,20 @@ const baseProps = {
 };
 
 describe("PromoPostEditorSection", () => {
+  it("shows Russian post actions in a Russian workspace", () => {
+    render(
+      <I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": russianAds }}>
+        <PromoPostEditorSection {...baseProps} hasContent>
+          <div>Post editor</div>
+        </PromoPostEditorSection>
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole("region", { name: "Пост промо" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Импортировать из бота" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Отправить себе в бот" })).toBeEnabled();
+  });
+
   it("keeps the editor collapsed behind manual and bot actions", () => {
     const onImport = vi.fn();
     const onToggleEditor = vi.fn();

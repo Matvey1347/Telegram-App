@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { readCodexQuota } from "./codex-quota-read.mjs";
-import { BOGDAN_RESERVES, DIMA_NIGHT, currentWeeklyReading, effectiveWeeklyReserve, quotaWindowCurrent } from "./limits-policy.mjs";
+import { currentWeeklyReading, effectiveWeeklyReserve, isProtected, ownerReserveFor, quotaWindowCurrent } from "./limits-policy.mjs";
 import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd, priceStatus } from "./pricing.mjs";
 import { readT3Period, reconcileDaily } from "./usage-reconcile.mjs";
 import { quarantineDailyLedger, readDailyLedger, saveDailyLedger } from "./usage-ledger.mjs";
@@ -557,20 +557,11 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
     const weeklyHold = hold && { weeklyPct: hold.weeklyPct, weeklyResetsAt: hold.weeklyResetsAt, observedAt: hold.observedAt };
     const p = policy[id] ?? {};
     latest = withManualQuota(latest, p.manualQuota);
-    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, weeklyHold: weeklyHold ?? null, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
-  }
-  const route = config.temporaryCodexPlus;
-  for (const [role, instance, label] of [
-    ["bogdan", route?.bogdanInstance, "Codex Plus · Богдан"],
-    ["dima", route?.plusInstance, "Codex Plus · Дмитрий"],
-  ]) {
-    const account = instance && out.find((a) => a.id === config.codexInstanceAccounts?.[instance]);
-    if (role === "dima" && !instance) continue;
-    const reserve = role === "bogdan"
-      ? { ...BOGDAN_RESERVES, blocked: !instance || route.bogdanAccessConfirmed !== true }
-      : { minFreeWeeklyPct: 20, evening: DIMA_NIGHT };
-    if (account) Object.assign(account, { label, ...reserve });
-    else if (!out.some((a) => a.label === label)) out.push({ label, provider: "codex", quotaState: "unknown", ...reserve });
+    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config, plan: latest.plan }), ...latest, weeklyHold: weeklyHold ?? null, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
+    if (instances.some((i) => isProtected(i, id, config))) {
+      const reserve = ownerReserveFor(id, config);
+      Object.assign(out.at(-1), { minFreeWeeklyPct: reserve.weeklyPct, minFreeFiveHourPct: reserve.fiveHourPct, evening: undefined });
+    }
   }
   return out;
 }
@@ -702,25 +693,48 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), t3PeriodSummary, dailySpend, observedSessions, dailyTimeZone: timeZone, dailyTimeZoneFinal, dailyLedgerWritable, dailyLedgerSkip: Boolean(base), ledgerIncomplete, preliminaryIncomplete: incomplete, reconciliationError, reconciliation, perTask, coordination, otherProjects, unassignedDev, recent };
 }
 
-// A fresh read is opt-in per exact profile. A failed read is retained as an
+function providerProfiles(t3Home) {
+  try {
+    return JSON.parse(readFileSync(join(t3Home, "userdata", "settings.json"), "utf8")).providerInstances ?? {};
+  } catch {
+    return {};
+  }
+}
+
+// One live app-server read of one exact profile. A failed read is retained as an
 // observation, so cached percentages cannot masquerade as current usage.
+export async function readInstanceQuota(id, { config = readConfig(), t3Home = join(HOME, ".t3"), timeout } = {}) {
+  const { limit, ...reading } = await readCodexQuota({
+    profile: providerProfiles(t3Home)[id], binding: config.codexQuotaBindings?.[id], accountId: config.codexInstanceAccounts?.[id],
+  }, { timeout });
+  return limit ? { ...reading, plan: limit.planType,
+    ...codexWindows(limit.primary, limit.secondary, "usedPercent", "windowDurationMins", "resetsAt") } : reading;
+}
+
+// A fresh read is opt-in per exact profile.
 export async function collectWithQuotaReads(options = {}) {
   const { config = readConfig(), t3Home = join(HOME, ".t3") } = options;
-  let profiles = {};
-  try {
-    profiles = JSON.parse(readFileSync(join(t3Home, "userdata", "settings.json"), "utf8")).providerInstances ?? {};
-  } catch {}
-  const route = config.temporaryCodexPlus;
-  const ids = new Set([route?.bogdanInstance, route?.plusInstance, route?.proInstance,
-    ...Object.keys(config.codexQuotaBindings ?? {})].filter(Boolean));
-  const reads = await Promise.all([...ids].map(async (id) => {
-    const { limit, ...reading } = await readCodexQuota({
-      profile: profiles[id], binding: config.codexQuotaBindings?.[id], accountId: config.codexInstanceAccounts?.[id],
-    });
-    return [id, limit ? { ...reading, plan: limit.planType,
-      ...codexWindows(limit.primary, limit.secondary, "usedPercent", "windowDurationMins", "resetsAt") } : reading];
-  }));
+  const ids = new Set([config.temporaryCodexPlus?.proInstance, ...Object.keys(config.codexQuotaBindings ?? {})].filter(Boolean));
+  const reads = await Promise.all([...ids].map(async (id) => [id, await readInstanceQuota(id, { config, t3Home })]));
   return collect({ ...options, config, t3Home, codexQuotaReads: Object.fromEntries(reads) });
+}
+
+// Writers without a live read (session logs, a typed-in figure) must not replace
+// newer numbers: the owner's bot shows exactly what is saved here.
+const QUOTA_FIELDS = ["weeklyPct", "weeklyResetsAt", "fiveHourPct", "fiveHourResetsAt", "fableWeeklyPct",
+  "fableWeeklyResetsAt", "observedAt", "quotaSource", "quotaState", "plan", "status", "error", "denied", "weeklyHold"];
+const hasNumbers = (a) => Number.isFinite(a?.weeklyPct) || Number.isFinite(a?.fiveHourPct);
+export function keepNewerReadings(prior = [], next = []) {
+  return next.map((account) => {
+    const old = prior.find((a) => a.id && a.id === account.id);
+    if (!hasNumbers(old) || (hasNumbers(account) && !(Date.parse(old.observedAt) > (Date.parse(account.observedAt) || 0)))) return account;
+    const merged = { ...account };
+    for (const key of QUOTA_FIELDS) {
+      if (old[key] === undefined) delete merged[key];
+      else merged[key] = old[key];
+    }
+    return merged;
+  });
 }
 
 export function readUsageState(file = USAGE_FILE) {
@@ -735,6 +749,7 @@ export function readUsageState(file = USAGE_FILE) {
 // for day-over-day deltas; the history keeps the last 500 runs.
 export function saveUsageState(state, dir = STATE_DIR) {
   mkdirSync(dir, { recursive: true });
+  state = { ...state, accounts: keepNewerReadings(readUsageState(join(dir, basename(USAGE_FILE)))?.accounts, state.accounts) };
   if (state.dailyLedgerSkip && state.dailySpend) {
     state = { ...state };
     delete state.dailySpend;

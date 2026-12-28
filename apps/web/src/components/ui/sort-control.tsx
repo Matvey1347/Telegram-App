@@ -2,6 +2,8 @@
 
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { CustomSelect } from "./primitives";
+import { uiCopy } from "@/lib/ui-i18n";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export type SortDirection = "ASC" | "DESC";
 
@@ -16,9 +18,9 @@ export function SortControl<TField extends string>({
   direction,
   onFieldChange,
   onDirectionChange,
-  fieldLabel = "Sort by",
-  ascendingLabel = "Ascending",
-  descendingLabel = "Descending",
+  fieldLabel: givenFieldLabel,
+  ascendingLabel: givenAscendingLabel,
+  descendingLabel: givenDescendingLabel,
   className = "",
 }: {
   field: TField;
@@ -31,6 +33,10 @@ export function SortControl<TField extends string>({
   descendingLabel?: string;
   className?: string;
 }) {
+  const ui = uiCopy(useOptionalI18n()?.locale);
+  const fieldLabel = givenFieldLabel ?? ui.sortBy;
+  const ascendingLabel = givenAscendingLabel ?? ui.ascending;
+  const descendingLabel = givenDescendingLabel ?? ui.descending;
   const nextDirection = direction === "ASC" ? "DESC" : "ASC";
   const currentLabel = direction === "ASC" ? ascendingLabel : descendingLabel;
   const nextLabel = nextDirection === "ASC" ? ascendingLabel : descendingLabel;
@@ -50,8 +56,8 @@ export function SortControl<TField extends string>({
       <button
         type="button"
         className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-200 transition hover:border-neutral-600 hover:bg-neutral-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-        aria-label={`${fieldLabel}: ${currentLabel}. Change to ${nextLabel}`}
-        title={`${currentLabel}; change to ${nextLabel}`}
+        aria-label={`${fieldLabel}: ${currentLabel}. ${ui.changeTo} ${nextLabel}`}
+        title={`${currentLabel}; ${ui.changeTo.toLowerCase()} ${nextLabel}`}
         onClick={() => onDirectionChange(nextDirection)}
       >
         {direction === "ASC" ? (

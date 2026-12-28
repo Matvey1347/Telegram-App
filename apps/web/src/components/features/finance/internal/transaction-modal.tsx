@@ -28,6 +28,9 @@ import {
 } from "@/components/ui/option-icon";
 import { ModalActions } from "./finance-modal-actions";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { useUiText } from "@/i18n/ui-text";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import { categoryNames } from "./v2/names";
 
 export type InternalTransactionValues = {
   accountId: string;
@@ -284,12 +287,15 @@ export function useTransactionForm({ open, initial, initialType, draft, accounts
 }
 
 export function InternalTransactionModal(props: TransactionModalProps) {
+  const tx = useUiText();
   const { open, onClose, onSubmit, title, accounts, members, initial, saving = false } = props;
   const {
     formId, register, handleSubmit, watch, setValue, errors, type, accountId, categoryId, memberId,
     telegramChannelId, availableCategories, isInvestment, requiresMember, ownChannels,
     isChannelAdvertisingRevenue, requiresTelegramChannel, showsTelegramChannel,
   } = useTransactionForm(props);
+  const i18n = useOptionalI18n();
+  const categoryLabel = i18n ? categoryNames(availableCategories, i18n.t) : (category: TransactionCategory) => category.name;
   return (
     <Modal
       open={open}
@@ -315,7 +321,7 @@ export function InternalTransactionModal(props: TransactionModalProps) {
           data-testid="transaction-primary-fields"
         >
           <div data-transaction-field="type">
-            <FormField label="Type">
+            <FormField label={tx("Type")}>
               <Select
                 {...register("type")}
                 value={type}
@@ -330,16 +336,16 @@ export function InternalTransactionModal(props: TransactionModalProps) {
                   )
                 }
               >
-                <option value="income">Income</option>
-                <option value="expense">Expense</option>
+                <option value="income">{tx("Income")}</option>
+                <option value="expense">{tx("Expense")}</option>
               </Select>
             </FormField>
           </div>
           <div data-transaction-field="category">
             <FormField
-              label="Category"
+              label={tx("Category")}
               required
-              error={errors.categoryId ? "Required field" : undefined}
+              error={errors.categoryId ? tx("Required field") : undefined}
             >
               <Select
                 {...register("categoryId", { required: true })}
@@ -352,7 +358,7 @@ export function InternalTransactionModal(props: TransactionModalProps) {
                 }
               >
                 <option value="" disabled hidden>
-                  Select category
+                  {tx("Select category")}
                 </option>
                 {availableCategories.map((category) => (
                   <option
@@ -360,7 +366,7 @@ export function InternalTransactionModal(props: TransactionModalProps) {
                     value={category.id}
                     {...entityOptionIcon(category)}
                   >
-                    {category.name}
+                    {categoryLabel(category)}
                   </option>
                 ))}
               </Select>
@@ -368,9 +374,9 @@ export function InternalTransactionModal(props: TransactionModalProps) {
           </div>
           <div data-transaction-field="account">
             <FormField
-              label="Account"
+              label={tx("Account")}
               required
-              error={errors.accountId ? "Required field" : undefined}
+              error={errors.accountId ? tx("Required field") : undefined}
             >
               <Select
                 {...register("accountId", { required: true })}
@@ -383,7 +389,7 @@ export function InternalTransactionModal(props: TransactionModalProps) {
                 }
               >
                 <option value="" disabled hidden>
-                  Select account
+                  {tx("Select account")}
                 </option>
                 {accounts.map((account) => (
                   <option
@@ -398,7 +404,7 @@ export function InternalTransactionModal(props: TransactionModalProps) {
             </FormField>
           </div>
           <div data-transaction-field="amount">
-            <FormField label="Amount">
+            <FormField label={tx("Amount")}>
               <CurrencyAmountInput
                 type="number"
                 step="0.01"
@@ -410,9 +416,9 @@ export function InternalTransactionModal(props: TransactionModalProps) {
           {requiresMember ? (
             <div className="md:col-span-2" data-transaction-field="member">
               <FormField
-                label={isInvestment ? "Investor" : "Member"}
+                label={isInvestment ? tx("Investor") : tx("Member")}
                 required
-                error={errors.memberId ? "Required field" : undefined}
+                error={errors.memberId ? tx("Required field") : undefined}
               >
                 <Select
                   {...register("memberId", { required: true })}
@@ -425,7 +431,7 @@ export function InternalTransactionModal(props: TransactionModalProps) {
                   }
                 >
                   <option value="" disabled hidden>
-                    {isInvestment ? "Select investor" : "Select member"}
+                    {isInvestment ? tx("Select investor") : tx("Select member")}
                   </option>
                   {members.map((member) => (
                     <option
@@ -444,10 +450,10 @@ export function InternalTransactionModal(props: TransactionModalProps) {
             <div className="md:col-span-2" data-transaction-field="channel">
               <FormField
                 label={
-                  isChannelAdvertisingRevenue ? "Revenue channel" : "Channel"
+                  isChannelAdvertisingRevenue ? tx("Revenue channel") : tx("Channel")
                 }
                 required={requiresTelegramChannel}
-                error={errors.telegramChannelId ? "Required field" : undefined}
+                error={errors.telegramChannelId ? tx("Required field") : undefined}
               >
                 <Select
                   {...register("telegramChannelId", {
@@ -462,7 +468,7 @@ export function InternalTransactionModal(props: TransactionModalProps) {
                     })
                   }
                 >
-                  <option value="">No channel</option>
+                  <option value="">{tx("No channel")}</option>
                   {ownChannels.map((channel) => (
                     <option
                       key={channel.id}
@@ -478,13 +484,13 @@ export function InternalTransactionModal(props: TransactionModalProps) {
             </div>
           ) : null}
         </div>
-        <FormField label="Description">
+        <FormField label={tx("Description")}>
           <Input {...register("description")} />
         </FormField>
         <FormField
-          label="Date"
+          label={tx("Date")}
           required
-          error={errors.date ? "Required field" : undefined}
+          error={errors.date ? tx("Required field") : undefined}
         >
           <DateInput
             {...register("date", { required: true })}

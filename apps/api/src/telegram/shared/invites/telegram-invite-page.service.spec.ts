@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { TelegramInviteExpiredError } from './telegram-invite-preview.service';
 import {
   parseTelegramInvitePage,
   TelegramInvitePageService,
@@ -42,6 +43,14 @@ describe('the public page of an invite', () => {
       photoUrl: 'data:image/webp;base64,abc',
       subscribers: 42,
     });
+  });
+
+  it('passes an expired invite reason to a creating caller without caching it', async () => {
+    request.mockResolvedValue(page(general));
+    const preview = { read: jest.fn().mockRejectedValueOnce(new TelegramInviteExpiredError()).mockResolvedValueOnce({ title: 'Books', photoUrl: null, subscribers: 42 }) };
+    const service = new TelegramInvitePageService(preview as never);
+    await expect(service.read(hash, 'allowed', true)).rejects.toBeInstanceOf(TelegramInviteExpiredError);
+    await expect(service.read(hash, 'allowed', true)).resolves.toMatchObject({ title: 'Books' });
   });
 
   it('fills missing private invite details from the account preview', async () => {

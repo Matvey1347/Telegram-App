@@ -26,6 +26,7 @@ export function AdsFiltersPanel({
   setDateTo,
   sort,
   setSort,
+  showSort = true,
 }: {
   viewMode: AdsViewMode;
   dialog?: boolean;
@@ -43,6 +44,8 @@ export function AdsFiltersPanel({
   setDateTo: (value: string) => void;
   sort: AdCampaignSort;
   setSort: (value: AdCampaignSort) => void;
+  /** Off when the page shows the sorting next to the filters button. */
+  showSort?: boolean;
 }) {
   const { t } = useI18n();
   const Container = dialog ? "div" : Card;
@@ -93,7 +96,7 @@ export function AdsFiltersPanel({
             </FormField>
           </div>
         ) : null}
-        {viewMode === "campaigns" ? (
+        {viewMode === "campaigns" && showSort ? (
           <div className="space-y-1 justify-self-start md:justify-self-end">
             <span className="flex min-h-7 items-center text-sm opacity-0" aria-hidden="true">{t("ads.sort_by")}</span>
             <AdCampaignSortMenu

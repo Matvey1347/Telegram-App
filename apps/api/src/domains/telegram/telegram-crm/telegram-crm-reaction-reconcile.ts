@@ -1,3 +1,4 @@
+import { withTelegramTrackedReadDeadline } from '@api/telegram/shared/mtproto/telegram-operation-signal';
 import { reconcileCrmDeletionHints } from './telegram-crm-deletion-reconcile';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type {
@@ -72,13 +73,13 @@ export async function reconcileCrmReactionHints(
           telegramUserId: hint.telegramUserId,
           telegramAccessHash: conversation.telegramAccessHash,
         }
-      : await handle.resolvePrivatePeer({
-          telegramUserId: hint.telegramUserId,
-        });
-    const message = await handle.chatActions.getMessage({
-      ...peer,
-      telegramMessageId: hint.telegramMessageId,
-    });
+      : await withTelegramTrackedReadDeadline(
+          () => handle.resolvePrivatePeer({ telegramUserId: hint.telegramUserId }), 15_000, 'CRM reaction peer',
+        );
+    const message = await withTelegramTrackedReadDeadline(
+      () => handle.chatActions!.getMessage({ ...peer, telegramMessageId: hint.telegramMessageId }),
+      15_000, 'CRM reaction message',
+    );
     if (message) result.push({ type: 'message.edited', message });
   }
   return result;

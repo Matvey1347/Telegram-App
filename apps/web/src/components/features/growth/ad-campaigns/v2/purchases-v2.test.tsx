@@ -35,6 +35,30 @@ describe("v2 purchases", () => {
     }
   });
 
+  it("labels unsubscribe percentage as an observed, incomplete cohort", () => {
+    const hypothesis = { id: "h", name: "Observed", campaignsCount: 1,
+      summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 80, totalPendingSubscribers: 0,
+        totalAttributedSubscribers: 80, observedMembershipJoined: 10, observedMembershipLeft: 2, membershipIncomplete: true, kpiStatus: "unknown" } };
+    renderWithProviders(<HypothesesSection hypotheses={[hypothesis as never]} loading={false} error={null}
+      moneySettings={{ primaryCurrency: "USD", currencyDisplayMode: "code" } as never}
+      onEdit={vi.fn()} onDelete={vi.fn()} onOpenCampaigns={vi.fn()} onOpenHistory={vi.fn()} onToggleExclude={vi.fn()} />);
+    expect(screen.getByText(/20%/)).toBeVisible();
+    expect(screen.getByText(/incomplete/i)).toBeVisible();
+    expect(screen.getByText(/2 of 10 recorded/i)).toBeVisible();
+  });
+
+  it("leaves unsubscribe percentage unavailable when no cohort is recorded", () => {
+    const hypothesis = { id: "h", name: "No observations", campaignsCount: 1,
+      summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 80, totalPendingSubscribers: 0,
+        totalAttributedSubscribers: 80, observedMembershipJoined: null, observedMembershipLeft: null, membershipIncomplete: true, kpiStatus: "unknown" } };
+    renderWithProviders(<HypothesesSection hypotheses={[hypothesis as never]} loading={false} error={null}
+      moneySettings={{ primaryCurrency: "USD", currencyDisplayMode: "code" } as never}
+      onEdit={vi.fn()} onDelete={vi.fn()} onOpenCampaigns={vi.fn()} onOpenHistory={vi.fn()} onToggleExclude={vi.fn()} />);
+    const row = screen.getByRole("row", { name: /No observations/ });
+    expect(within(row).getAllByRole("cell")[4]).toHaveTextContent("—");
+    expect(within(row).queryByText(/incomplete/i)).not.toBeInTheDocument();
+  });
+
   it("does not calculate hypothesis subscriber cost from incomplete counts", () => {
     const hypothesis = { id: "h", name: "Partial", campaignsCount: 1,
       summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 10, totalPendingSubscribers: 0, totalAttributedSubscribers: 10, avgCpa: null, kpiStatus: "unknown" } };
@@ -137,12 +161,11 @@ describe("v2 purchases", () => {
     expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
   });
 
-  it("puts table, filters, hypotheses and promo under ⋯ and keeps an active filter visible", async () => {
-    const onFilters = vi.fn();
+  it("puts hypotheses and promo under ⋯ and keeps an active filter visible", async () => {
     const clear = vi.fn();
     const onCreate = vi.fn();
     renderWithProviders(<PurchasesHeader title="Ad campaigns" createLabel="Create campaign" onCreate={onCreate}
-      onFilters={onFilters} activeFilter={{ label: "autumn", clear }} />);
+      activeFilter={{ label: "autumn", clear }} />);
     await userEvent.click(screen.getByRole("button", { name: "Create campaign" }));
     expect(onCreate).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "autumn" }));
@@ -151,7 +174,6 @@ describe("v2 purchases", () => {
     expect(screen.getByRole("menuitem", { name: "Hypotheses" })).toHaveAttribute("href", "/ad-campaigns?section=hypotheses");
     expect(screen.getByRole("menuitem", { name: "Promo" })).toHaveAttribute("href", "/ad-campaigns?section=promo");
     expect(screen.queryByRole("menuitem", { name: /table view|row view/i })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("menuitem", { name: "Filters" }));
-    expect(onFilters).toHaveBeenCalled();
+    expect(screen.queryByRole("menuitem", { name: "Filters" })).toBeNull();
   });
 });

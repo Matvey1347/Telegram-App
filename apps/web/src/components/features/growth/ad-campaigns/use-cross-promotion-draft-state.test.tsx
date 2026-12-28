@@ -91,6 +91,20 @@ function wrapper({ children }: PropsWithChildren) {
 describe("useCrossPromotionDraftState", () => {
   beforeEach(() => localStorage.clear());
 
+  it.each([
+    [{}, emptyCrossPromotionPost()],
+    [{ text: "Saved text", imageUrls: ["https://example.com/image.jpg"] },
+      { ...emptyCrossPromotionPost(), text: "Saved text", imageUrls: ["https://example.com/image.jpg"] }],
+  ])("restores a server post with defaults and preserves its content", async (publicationPost, expectedPost) => {
+    const initial = { publicationPost, partnerChannelIds: ["partner-1"] } as unknown as CrossPromotionPlan;
+    const { result } = renderHook(
+      () => useCrossPromotionDraftState({ open: true, initial, kind: "DIRECT_MUTUAL" }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.partnerIds).toEqual(["partner-1"]));
+    expect(result.current.post).toEqual(expectedPost);
+  });
+
   it.each(["DIRECT_MUTUAL", "OWN_CHANNELS"] as const)(
     "restores a %s draft through the shared session",
     async (kind) => {

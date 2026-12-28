@@ -15,12 +15,14 @@ export const STATUSES = {
 };
 export const PRIORITIES = { high: ["Срочно", "b60205"], normal: ["Обычный", "ededed"], low: ["Не срочно", "f9f9f9"] };
 export const COSTS = { "<5": "меньше $5", "5-20": "$5–20", "20-50": "$20–50", ">50": "больше $50" };
+export const SECTIONS = { fix: "Починить то, что сломано", design: "Новый дизайн", feature: "Новый функционал", automation: "Автоматизация" };
 
 export function labelSet() {
   return [
     ...Object.entries(AREAS).map(([k, d]) => ({ name: `area:${k}`, description: d, color: "c2e0c6" })),
     ...Object.entries(STATUSES).map(([k, [d, color]]) => ({ name: `status:${k}`, description: d, color })),
     ...Object.entries(PRIORITIES).map(([k, [d, color]]) => ({ name: `priority:${k}`, description: d, color })),
+    ...Object.entries(SECTIONS).map(([k, description]) => ({ name: `section:${k}`, description, color: "c5def5" })),
     ...Object.entries(COSTS).map(([k, d]) => ({ name: `cost:${k}`, description: `Стоимость: ${d}`, color: "fef2c0" })),
     { name: "queue", description: "Правка из общей очереди", color: "5319e7" },
     { name: "manual", description: "Делает отдельный чат, диспетчер не запускает", color: "f7c6c7" },
@@ -57,7 +59,7 @@ export function prsOf(issues, pulls) {
   const byTask = new Map(issues.map((i) => [taskIdOf(i), { open: [], merged: [] }]));
   for (const pr of pulls) {
     const row = byTask.get(named.get(pr.number) ?? prTaskId({ head: pr.head.ref, title: pr.title }));
-    if (row && (pr.state === "open" || pr.merged_at)) (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha });
+    if (row && (pr.state === "open" || pr.merged_at)) (pr.merged_at ? row.merged : row.open).push({ number: pr.number, sha: pr.merge_commit_sha, ...(pr.merged_at && { at: pr.merged_at }) });
   }
   return byTask;
 }
@@ -69,11 +71,12 @@ export function issueToTask(issue) {
   const ids = (field(issue.body, "depends") ?? "").match(/\d+/g) ?? [];
   const body = (issue.body ?? "").trim();
   return {
-    id: taskIdOf(issue), issue: issue.number, issueRef: `${/github\.com\/([^/]+\/[^/]+)\/issues/.exec(issue.html_url ?? "")?.[1] ?? ""}#${issue.number}`, title: issue.title, area, body,
+    id: taskIdOf(issue), issue: issue.number, issueRef: `${/github\.com\/([^/]+\/[^/]+)\/issues/.exec(issue.html_url ?? "")?.[1] ?? ""}#${issue.number}`, title: issue.title, area, labels: names(issue), body,
     project: area === "groshly" ? "groshly" : "nexeloq", stage: 1,
     order: { high: 0, normal: 1, low: 2 }[labelValue(issue, "priority")] ?? 1,
     // "manual": a separate chat works on it, so the dispatcher leaves it alone.
     status: issue.state === "closed" ? "done" : names(issue).includes("manual") ? "blocked" : TASK_STATUS[status] ?? "blocked",
+    notPlanned: issue.state === "closed" && issue.state_reason === "not_planned",
     // Nothing to verify until the code has reached production.
     waitDeploy: issue.state === "open" && ["merged", "on-localhost"].includes(status),
     depends: ids.map(Number), links: "", estimate: 2, origin: "owner",
@@ -95,11 +98,12 @@ export function mergeQueue(issues, fileTasks) {
 }
 
 // Task id of an open PR: head r<id>-*, v<id>-*, task-<id>-* (optionally under
-// a prefix such as t3/), or a title starting with R<id>/V<id>.
+// a prefix such as t3/), t3/<id>-*, or a title starting with R<id>/V<id>.
 export const TITLE_ID = /^(?:R|V|Task |Задача )(\d+)\b/;
 export function prTaskId(pr) {
   if (pr.taskId) return pr.taskId;
-  const head = /^(?:[\w.-]+\/)?(?:r|v|task-|verify-)(\d+)-/i.exec(pr.head ?? "")?.[1];
+  // t3/<id>-* without a letter is what a thread's own worktree names its branch.
+  const head = /^(?:(?:[\w.-]+\/)?(?:r|v|task-|verify-)|t3\/)(\d+)-/i.exec(pr.head ?? "")?.[1];
   return Number(head ?? TITLE_ID.exec(pr.title ?? "")?.[1]) || null;
 }
 

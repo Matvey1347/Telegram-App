@@ -19,7 +19,7 @@ describe("ChannelPreview", () => {
       </I18nProvider>,
     );
 
-    expect(screen.getByLabelText("Pending join requests").parentElement)
+    expect(screen.getByLabelText("Заявки на вступление").parentElement)
       .toHaveTextContent(new RegExp(`^${label}$`));
   });
 

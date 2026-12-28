@@ -66,6 +66,7 @@ export function TelegramPostDraftEditor({
   mediaMaxItems,
   mediaNotice,
   mediaFooter,
+  afterText,
   titleField = "visible",
   previewFooter,
   previewSide,
@@ -89,6 +90,7 @@ export function TelegramPostDraftEditor({
   mediaMaxItems?: number;
   mediaNotice?: string;
   mediaFooter?: ReactNode;
+  afterText?: ReactNode;
   titleField?: "visible" | "hidden";
   /** Shown right under the preview, in its column. */
   previewFooter?: ReactNode;
@@ -250,6 +252,7 @@ export function TelegramPostDraftEditor({
               placeholder={textPlaceholder ?? say("channelWindows.post.textPlaceholder")}
             />
           </FormField></div>}
+          {afterText}
           {parts && !parts.media ? null : <div data-editor-part="media"><TelegramPostMediaUpload
             {...copy?.media}
             value={mediaItems}

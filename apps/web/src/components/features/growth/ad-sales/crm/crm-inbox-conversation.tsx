@@ -12,6 +12,7 @@ import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { telegramAccountKeys } from "@/lib/query-keys";
 import { useCrmSalesWorkflow } from "@/lib/features/growth/use-crm-sales-workflow";
 import { useCrmSalesCopy } from "./crm-sales-copy";
+import { crmSendBlockedKey } from "./crm-send-blocked";
 import { useCrmConversationActivity } from "./use-crm-conversation-activity";
 import { CrmMessageThread } from "./crm-message-thread";
 import { useUiText } from "@/i18n/ui-text";
@@ -50,7 +51,7 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
   const canSend = Boolean(!doNotContact && !workflow.isLoading && !workflow.error && canSendManual && account?.status === "connected" && account.isActive && (account.crmSendEnabled || account.localCrmManualSend));
   const disabledReason = doNotContact ? t("crmSales.dnc") : workflow.isLoading ? t("crmSales.loading") : workflow.error ? t("crmSales.loadError") : !canSendManual ? tx("You do not have permission to send manual CRM messages.")
     : accounts.error ? tx("Telegram account status could not be loaded. Sending is unavailable.")
-    : accounts.isLoading ? tx("Loading Telegram account…") : tx("The Telegram account is disconnected, inactive or CRM Send is off.");
+    : accounts.isLoading ? tx("Loading Telegram account…") : t(crmSendBlockedKey(account));
   const name = displayName || (selected ? [selected.peer.firstName, selected.peer.lastName].filter(Boolean).join(" ") ||
     (selected.peer.username ? `@${selected.peer.username}` : tx("Telegram contact")) : "Conversation");
   const back = <button type="button" aria-label={tx("Back to inbox")} onClick={onBack}

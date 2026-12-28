@@ -1,3 +1,4 @@
+import type { SortDirection } from "@/components/ui/v2/sort-control";
 import type { TelegramChannel, TelegramChannelNetwork } from "@/lib/api";
 import { getChannelContentHorizonIndicator } from "../channel-booking-indicator";
 import { channelSpend } from "../channel-economics-summary";
@@ -80,7 +81,7 @@ export function channelFigures(channel: TelegramChannel) {
 export type ChannelFigures = ReturnType<typeof channelFigures>;
 export type ChannelSort = "subscribers" | "payback" | "decline" | "content";
 
-export type SortDirection = "asc" | "desc";
+export type { SortDirection };
 /** The order a field opens with: the biggest audience, payback and decline first, the shortest stock of posts first. */
 export const DEFAULT_DIRECTION: Record<ChannelSort, SortDirection> = { subscribers: "desc", payback: "desc", decline: "desc", content: "asc" };
 
