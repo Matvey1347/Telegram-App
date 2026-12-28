@@ -21,6 +21,7 @@ import { keepQuotaGuard } from "./quota-guard.mjs";
 import { join } from "node:path";
 import { cleanupNote, finishedThreads } from "./thread-cleanup.mjs";
 import { TITLE_ID, prTaskId, withNamedTask } from "./issue-queue.mjs";
+import { writeQueueSnapshot } from "./progress-queue.mjs";
 
 export { prTaskId };
 
@@ -345,8 +346,9 @@ async function tickUnlocked({ dryRun = false } = {}) {
   const queue = readConfig().issueQueue ? await import("./issues.mjs") : null;
   let issuesApi;
   let queueError = null;
+  let queueReadAt = null;
   if (queue) {
-    try { issuesApi = queue.client({ dryRun }); tasks = await queue.loadQueue(issuesApi, tasks); } catch (e) { queueError = oneLine(e.message); }
+    try { issuesApi = queue.client({ dryRun }); tasks = await queue.loadQueue(issuesApi, tasks); queueReadAt = new Date(); } catch (e) { queueError = oneLine(e.message); }
   }
   const raw = JSON.parse(sh("t3", ["thread", "list", "--project", PROJECT, "--json"]));
   const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {};
@@ -369,6 +371,12 @@ async function tickUnlocked({ dryRun = false } = {}) {
   try { prs = withNamedTask(await openPullRequests(github()), tasks); } catch (e) {
     console.log(JSON.stringify({ at: new Date().toISOString(), reason: "github", error: String(e.message).slice(0, 120), launched: [] }));
     return;
+  }
+  if (queue && !dryRun) {
+    const activeIssues = new Set(startedIssues({ tasks, threads }));
+    const visibleTasks = withStarted(tasks, state).map((task) => activeIssues.has(task.issue) ? { ...task, status: "in_progress" } : task);
+    try { writeQueueSnapshot({ dir: process.env.NEXELOQ_AGENT_STATE ?? STATE_DIR, tasks: visibleTasks, prs, now: queueReadAt }); }
+    catch { console.error("progress queue snapshot could not be saved"); }
   }
   const verdict = plan({ tasks: withStarted(tasks, state), threads, prs, state, load: loadavg()[0], freeMemPct: freeMemPct() });
   const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();

@@ -34,6 +34,11 @@ Issues лежат в закрытом репозитории `Matvey1347/nexeloq
 Колонки доски (статусы Issue) `sync` держит по меткам: `backlog` → Backlog,
 `new` и `needs-owner` → Todo, `in-progress` → In progress, `merged` и дальше →
 In review, закрытые → Done или Not planned. Открытая колонка закрытому Issue не ставится.
+
+Раздел Progress задаётся одной меткой `section:fix`, `section:design`,
+`section:feature` или `section:automation`. Без единственной известной метки
+задача отображается в «Без раздела»; `area:*` не выбирает раздел.
+
 Новые AI-задачи идут в `backlog` (владелец, 2026-12-26: сначала функционал,
 генерация постов остаётся как есть).
 
