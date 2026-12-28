@@ -393,7 +393,7 @@ async function admit(instance, candidate, config, usage) {
     if (guard?.canInterrupt !== true || !(now.getTime() - Date.parse(guard.at) <= GUARD_MAX_AGE_MS)) return refuse("сторож квот не работает");
     if (!liveWeeklyQuota(reading, now)) return refuse("нет свежего живого чтения недельной квоты");
     const reserve = effectiveWeeklyReserve({ family: "codex", instance, policy: config.accounts?.[accountId], config, plan: reading.plan });
-    if (reading.weeklyPct > 100 - reserve - START_MARGIN.weeklyPct) return refuse("недельный резерв близко");
+    if (reserve === 0 ? reading.weeklyPct >= 100 : reading.weeklyPct > 100 - reserve - START_MARGIN.weeklyPct) return refuse("недельный резерв близко");
   }
   const blocked = checkPolicy({ instance, family: "codex", model: candidate.model, config,
     usage: { ...usage, accounts: [...(usage.accounts ?? []).filter(a => a.id !== accountId), { ...reading, id: accountId }],
