@@ -10,6 +10,3 @@ ALTER TABLE "FinanceDebtSettlementReceipt"
     ADD CONSTRAINT "FinanceDebtSettlementReceipt_profileId_counterDebtId_fkey"
         FOREIGN KEY ("profileId", "counterDebtId")
         REFERENCES "FinanceDebt"("profileId", "id") ON DELETE NO ACTION ON UPDATE NO ACTION;
-
-CREATE INDEX "FinanceDebtSettlementReceipt_profileId_counterDebtId_idx"
-    ON "FinanceDebtSettlementReceipt"("profileId", "counterDebtId");
