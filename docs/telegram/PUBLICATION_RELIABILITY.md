@@ -430,6 +430,18 @@ release. At 100 new schedules that is about 400 database statements with the exi
 request count. Idle compute and the due publication lane do no additional work.
 Only unresolved admissions remain stored until reconciliation.
 
+## Channel ending and watermark (task 240)
+
+Scheduling a draft and "publish now" first give an ordinary post the ending and
+the avatar watermark of its channel (`telegram-managed-post-branding.service.ts`).
+Ads, VP, batch and bot-ad posts are excluded by the query, and a due delivery
+(`managedPostDeliveryContext`) never enters this step. The step is fail-open:
+the watermark has 10 seconds, and any error is logged and the post goes out as
+it is. A photo counts as watermarked only when it is stored under
+`telegram/post-images/`; photos a person uploads go to `telegram/post-uploads/`.
+A closing line that only carries another link of the same channel is replaced by
+the current ending, so an outdated link does not survive scheduling.
+
 ## Moving a scheduled post by intent
 
 A Telegram-native scheduled post is moved level-triggered: the requested time

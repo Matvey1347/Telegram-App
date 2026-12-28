@@ -6,6 +6,76 @@ import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-n
 import { commitManualSchedule } from './telegram-managed-post-schedule-admission';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 
+describe('channel branding before delivery (R240)', () => {
+  const brandedAt = new Date('2026-12-28T10:05:00.000Z');
+  const reviewed = '2026-12-28T10:00:00.000Z';
+  const scheduledAt = '2099-01-01T10:00:00.000Z';
+  function setup() {
+    const order: string[] = [];
+    const publisher = {
+      publishManagedPost: jest.fn(async () => void order.push('publish')),
+    };
+    const branding = {
+      apply: jest.fn(async () => {
+        order.push('brand');
+        return brandedAt;
+      }),
+    };
+    const service = new TelegramManagedPostPublicationService(
+      {
+        telegramManagedPost: { findFirst: jest.fn(), updateMany: jest.fn() },
+        telegramManagedPostSendOperation: { deleteMany: jest.fn() },
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { workspace: async () => 'workspace-1' } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      publisher as never,
+      branding as never,
+    );
+    return { service, publisher, branding, order };
+  }
+
+  it('brands a post before "publish now"', async () => {
+    const { service, branding, order } = setup();
+    await service.publishManagedPostNow('user-1', 'channel-1', 'post-1', {});
+    expect(order).toEqual(['brand', 'publish']);
+    expect(branding.apply).toHaveBeenCalledWith(
+      expect.objectContaining({ postId: 'post-1', actorUserId: 'user-1' }),
+    );
+  });
+
+  it('keeps a reviewed draft valid after branding it for a schedule', async () => {
+    const { service, publisher, order } = setup();
+    await service.scheduleManagedPost('user-1', 'channel-1', 'post-1', {
+      scheduledAt,
+      reviewedDraftUpdatedAt: reviewed,
+    } as never);
+    expect(order).toEqual(['brand', 'publish']);
+    expect((publisher.publishManagedPost.mock.calls[0] as unknown[])[9]).toEqual(
+      expect.objectContaining({ reviewedUpdatedAt: brandedAt }),
+    );
+  });
+
+  it('brands a post on the autopilot bot path too', async () => {
+    const { service, order } = setup();
+    await service.scheduleManagedPost(
+      'user-1',
+      'channel-1',
+      'post-1',
+      { scheduledAt } as never,
+      undefined,
+      true,
+    );
+    expect(order).toEqual(['brand', 'publish']);
+  });
+});
+
 describe('TelegramManagedPostPublicationService failure persistence', () => {
   it('requires the publisher to create a real Telegram native schedule', async () => {
     const scheduled = { id: 'post-1', scheduleMode: 'TELEGRAM_NATIVE' };

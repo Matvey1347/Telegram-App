@@ -68,6 +68,7 @@ import { TelegramManagedPostImportParserService } from '../telegram-managed-post
 import { TelegramManagedPostIdentityService } from '../telegram-managed-post-identity.service';
 import { TelegramManagedPostMoveService } from '../telegram-managed-post-move.service';
 import { TelegramManagedPostPresentationService } from '../telegram-managed-post-presentation.service';
+import { TelegramManagedPostBrandingService } from '../telegram-managed-post-branding.service';
 import { TelegramManagedPostPublicationService } from '../telegram-managed-post-publication.service';
 import { TelegramManagedPostPublisherService } from '../telegram-managed-post-publisher.service';
 import { TelegramManagedPostPremiumEmojiRepairService } from '../telegram-managed-post-premium-emoji-repair.service';
@@ -203,6 +204,7 @@ export function createTelegramChannelsTestHarness(
   const instances = new Map<unknown, unknown>([
     [PrismaService, prisma],
     [TelegramBotInviteCountersService, undefined],
+    [TelegramManagedPostBrandingService, undefined],
     [ChannelAvatarEmojiService, { enqueue: jest.fn().mockResolvedValue(undefined), enqueueInitial: jest.fn().mockResolvedValue(undefined) }],
     [
       TelegramManagedPostDeliveryDispatcherService,

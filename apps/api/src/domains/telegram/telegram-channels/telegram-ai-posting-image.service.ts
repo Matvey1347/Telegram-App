@@ -176,7 +176,7 @@ export class TelegramAiPostingImageService {
   }) {
     const avatar = await this.prepareChannelAvatar(avatarUrl);
     if (!avatar) throw new BadGatewayException('AI_POSTING_IMAGE_AVATAR_UNAVAILABLE');
-    const original = await this.sources.downloadImage(url);
+    const original = await this.sources.downloadImage(url, 10 * 1024 * 1024);
     const bytes = await addTelegramAiPostingAvatarWatermark(
       original, avatar, settings.size, settings.opacity, settings.x, settings.y, settings.glass,
       normalizeTelegramAiPostingWatermarkLook(settings.look),
