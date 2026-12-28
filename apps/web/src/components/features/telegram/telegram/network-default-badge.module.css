@@ -1,0 +1,5 @@
+/* In v2 the create menu's paid action uses these theme tokens; classic uses emerald. */
+:global(html[data-design="v2"]) .leads {
+  background: var(--color-blue-950);
+  color: var(--color-blue-300);
+}

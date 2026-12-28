@@ -219,8 +219,12 @@ it("shows both default labels on the network card and brief row", async () => {
   const net = network("1", channels.slice(0, 2), { isDefaultForVp: true, isDefaultForLeads: true });
   show([net]);
   expect(within(screen.getByRole("article")).getByText("MP")).toBeVisible();
+  expect(within(screen.getByRole("article")).getByText("MP")).toHaveClass("bg-violet-950", "text-violet-300");
+  expect(within(screen.getByRole("article")).getByText("MP").querySelector("svg.lucide-handshake")).not.toBeNull();
   expect(screen.getByRole("button", { name: "Network 1" }).parentElement).toContainElement(within(screen.getByRole("article")).getByText("MP"));
   expect(within(screen.getByRole("article")).getByText("Leads")).toBeVisible();
+  expect(within(screen.getByRole("article")).getByText("Leads")).toHaveClass("bg-emerald-950", "text-emerald-300");
+  expect(within(screen.getByRole("article")).getByText("Leads").querySelector("svg.lucide-wallet")).not.toBeNull();
   await click("Brief");
   expect(screen.getByText("MP")).toBeVisible();
   expect(screen.getByText("Leads")).toBeVisible();
