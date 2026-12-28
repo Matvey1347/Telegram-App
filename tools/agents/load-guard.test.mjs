@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LIMITS, governorPlan, heavyPids, levelOf } from "./load-guard.mjs";
+import { LIMITS, heavyPids, levelOf } from "./load-guard.mjs";
 
 test("level follows load and free memory, critical wins over busy", () => {
   assert.equal(levelOf({ load1: 4, freeMemPct: 40 }), "ok");
@@ -26,9 +26,8 @@ test("matches dev checks, never agents, apps or editors", () => {
   assert.deepEqual(heavyPids(lines), [11, 12, 13, 14, 15]);
 });
 
-test("critical demotes new heavy processes once, ok restores them, busy keeps the state", () => {
-  const demoted = new Set([1]);
-  assert.deepEqual(governorPlan({ level: "critical", heavy: [1, 2], demoted }), { demote: [2], promote: [] });
-  assert.deepEqual(governorPlan({ level: "busy", heavy: [1, 2], demoted }), { demote: [], promote: [] });
-  assert.deepEqual(governorPlan({ level: "ok", heavy: [2], demoted }), { demote: [], promote: [] });
+test("a 14-core Mac accepts moderate load while retaining memory protection", () => {
+  assert.equal(levelOf({ load1: 12, freeMemPct: 40 }), "ok");
+  assert.equal(levelOf({ load1: 15, freeMemPct: 40 }), "busy");
+  assert.equal(levelOf({ load1: 12, freeMemPct: 10 }), "critical");
 });

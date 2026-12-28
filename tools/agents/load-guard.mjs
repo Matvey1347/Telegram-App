@@ -2,12 +2,9 @@
 // Development-only machine load guard for the owner's Mac (M4 Pro, 14 cores, 24 GB).
 // One source of truth for "how loaded is the laptop": it samples load and free
 // memory, writes the level to load-level.json, and
-//   - busy:     heavy.sh waits before starting a check, the dispatcher starts nobody;
-//   - critical: tsc/vitest/jest/eslint already running drop to background priority
-//               (efficiency cores, low IO), so the cursor and the apps stay responsive;
-//   - ok again: those processes get their normal priority back.
-// Nothing is ever stopped or killed, and a dead or stale guard means "ok": it can
-// slow development checks but never block work or the publication lane.
+//   - busy or critical: heavy.sh waits before starting a check, up to 20 minutes.
+// Checks started through heavy.sh run at utility priority; already running processes
+// are never changed. A dead or stale guard means "ok" and cannot block work.
 // Usage: load-guard.mjs status | watch | install
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
@@ -15,7 +12,7 @@ import { homedir, loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const LIMITS = { busyLoad: 10, criticalLoad: 18, busyFreeMemPct: 25, criticalFreeMemPct: 12, pollMs: 10_000 };
+export const LIMITS = { busyLoad: 14, criticalLoad: 18, busyFreeMemPct: 25, criticalFreeMemPct: 12, pollMs: 10_000 };
 export const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 export const LEVEL_FILE = join(STATE_DIR, "load-level.json");
 
@@ -25,9 +22,9 @@ export function levelOf({ load1, freeMemPct }, limits = LIMITS) {
   return "ok";
 }
 
-// Only dev checks: node running tsc, vitest, jest, eslint, playwright or the Next
+// Only dev checks: node running tsc, vitest, jest, eslint or the Next
 // type checker. The agents' own node processes and the apps are never matched.
-const HEAVY = /\/typescript\/bin\/tsc\b|\/vitest(?:\.mjs)?\b|\/jest(?:\/bin\/jest|-worker)|\/eslint\b|fork-ts-checker|\/playwright\b/;
+const HEAVY = /\/typescript\/bin\/tsc\b|\/vitest(?:\.mjs)?\b|\/jest(?:\/bin\/jest|-worker)|\/eslint\b|fork-ts-checker/;
 const AGENT = /delegate\.mjs|dispatch\.mjs|load-guard\.mjs/;
 export function heavyPids(psLines) {
   const out = [];
@@ -38,21 +35,12 @@ export function heavyPids(psLines) {
   return out;
 }
 
-// Critical: demote every heavy process not yet demoted. Back to ok: restore all.
-// Busy: leave things as they are, so a check does not flap between policies.
-export function governorPlan({ level, heavy, demoted }) {
-  if (level === "critical") return { demote: heavy.filter((p) => !demoted.has(p)), promote: [] };
-  if (level === "ok") return { demote: [], promote: heavy.filter((p) => demoted.has(p)) };
-  return { demote: [], promote: [] };
-}
-
 export function readSample() {
   const free = Number(execFileSync("sysctl", ["-n", "kern.memorystatus_level"], { encoding: "utf8" }));
   return { load1: Number(loadavg()[0].toFixed(1)), freeMemPct: Number.isFinite(free) ? free : 100 };
 }
 
 const psLines = () => execFileSync("ps", ["-Ao", "pid=,args="], { encoding: "utf8", maxBuffer: 32 << 20 }).split("\n");
-const setPolicy = (flag, pid) => { try { execFileSync("taskpolicy", [flag, "-p", String(pid)], { stdio: "ignore" }); } catch {} };
 
 function writeLevel(data, file = LEVEL_FILE) {
   mkdirSync(dirname(file), { recursive: true });
@@ -61,17 +49,12 @@ function writeLevel(data, file = LEVEL_FILE) {
 }
 
 function watch() {
-  const demoted = new Set();
   let last = "";
   const tick = () => {
     const sample = readSample();
     const level = levelOf(sample);
     const heavy = heavyPids(psLines());
-    for (const pid of demoted) if (!heavy.includes(pid)) demoted.delete(pid);
-    const { demote, promote } = governorPlan({ level, heavy, demoted });
-    for (const pid of demote) { setPolicy("-b", pid); demoted.add(pid); }
-    for (const pid of promote) { setPolicy("-B", pid); demoted.delete(pid); }
-    writeLevel({ level, ...sample, heavy: heavy.length, demoted: demoted.size, at: new Date().toISOString() });
+    writeLevel({ level, ...sample, heavy: heavy.length, at: new Date().toISOString() });
     if (level !== last) { console.log(`${new Date().toISOString()} ${level} load=${sample.load1} free=${sample.freeMemPct}% heavy=${heavy.length}`); last = level; }
   };
   tick();
