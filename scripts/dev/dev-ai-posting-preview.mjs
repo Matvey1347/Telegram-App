@@ -259,7 +259,7 @@ async function main() {
           state.refs[index] = markConflict(state.refs[index], result.conflicts);
           writeState(STATE_FILE, state);
         }
-        throw new Error(`${targetLabel(target)} не влилась: конфликт в ${result.conflicts.join(", ") || "файлах"}. Превью не изменено (merge отменён). Влей в ветку свежий origin/main, разреши конфликт и повтори${index >= 0 ? " (ветка в списке, обновление повторит и само)" : ""}`);
+        throw Object.assign(new Error(`${targetLabel(target)} не влилась: конфликт в ${result.conflicts.join(", ") || "файлах"}. Превью не изменено (merge отменён). Влей в ветку свежий origin/main, разреши конфликт и повтори${index >= 0 ? " (ветка в списке, обновление повторит и само)" : ""}`), { conflicts: result.conflicts });
       }
       if (index >= 0) state.refs[index] = target;
       else state.refs.push(target);
@@ -276,5 +276,7 @@ async function main() {
 
 main().catch((error) => {
   console.error(`[preview] ${error instanceof Error ? error.message : String(error)}`);
+  // For auto-preview.mjs: the files of a refused merge, apart from any other failure.
+  if (error?.conflicts) console.error(`[preview-conflicts] ${JSON.stringify(error.conflicts)}`);
   process.exit(1);
 });
