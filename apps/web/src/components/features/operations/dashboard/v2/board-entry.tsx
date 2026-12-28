@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { chosenFormat, duration, formatCheck, shortFormat, type DayItem } from "./day-calendar-model";
@@ -141,10 +142,10 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
           if (index === worst || other?.state !== "bad") return null;
           const otherAd = items[index].ad;
           const covering = otherAd?.reason === "TOP_SHORT" && otherAd.coveredBy;
-          return <span key={items[index].id}>
+          return <Fragment key={items[index].id}>
             {row(t("Нарушение", "Violation"), [titles[index], other.text].filter(Boolean).join(": "), true)}
             {covering && row(t("Перекроет", "Covered by"), [titles[index], `${channelLocalTime(covering.at, timezone)}, ${kindOfNext(covering.kind)}`, covering.title].filter(Boolean).join(": "), true)}
-          </span>;
+          </Fragment>;
         })}
         {covers && row(t("Внимание", "Attention"), t("перекрывает топ рекламы", "covers an ad on top"), true)}
       </span>
