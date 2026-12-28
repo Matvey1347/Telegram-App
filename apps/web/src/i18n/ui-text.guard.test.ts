@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import ru from "./ui-text/ru";
 
 /** Owner: «в CRM есть моменты без переводов». Every CRM and chat text goes through a dictionary. */
-const roots = ["components/features/growth/ad-sales", "components/features/growth/ad-campaigns", "components/chat", "components/features/telegram/telegram", "components/features/telegram/telegram-bots", "components/features/finance/internal", "components/features/operations/scheduled-tasks", "components/features/operations/trash", "components/features/telegram/publication-plan-calendar"].map((dir) => path.join(__dirname, "..", dir));
+const roots = ["components/features/growth/ad-sales", "components/features/growth/ad-campaigns", "components/chat", "components/features/telegram/telegram", "components/features/telegram/telegram-bots", "components/features/finance/internal", "components/features/operations/scheduled-tasks", "components/features/operations/trash", "components/features/telegram/publication-plan-calendar", "components/features/operations/notifications"].map((dir) => path.join(__dirname, "..", dir));
 // Advertising screens still without a dictionary. Translate a file, then drop it from here; never add one.
 const notTranslatedYet = /ad-campaigns\/(promo-(form|lead-types|post-editor)-|ads-workspace\.|campaign-(form|invite-links|creative|multi-value)-)/;
 const visibleAttribute = /^(aria-label|title|placeholder|alt|label|subtitle|description|text|emptyText|errorText|message|confirmLabel|cancelLabel|submitLabel|retryLabel|helperText|hint|loadingLabel|loadingText|actionLabel|buttonLabel|heading|ariaLabel|tip|fieldLabel|allSelectedLabel|editLabel|textPlaceholder|content|channelTitle|value)$/;
@@ -16,8 +16,8 @@ const cyrillic = /[А-Яа-яЁёІіЇїЄє]{2,}/;
 // Addresses, handles, identifiers and dictionary keys are the same in every language.
 const notAText = /^([a-zA-Z]+(\.\w+)+|https?:\/\/\S*|@\S*|policy:\S*|[a-z0-9_.:/-]+|[A-Z0-9_]+)$/;
 
-// A language is named in that language.
-const languageNames = new Set(["English", "Русский", "Українська"]);
+// A language is named in that language; a bot command is typed as is.
+const sameInEveryLanguage = new Set(["English", "Русский", "Українська", "/connect_workspace@"]);
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -76,7 +76,7 @@ function scan() {
       if (ts.isPropertyAssignment(node) && node.name.getText() === "importContext" && /\btx\(/.test(node.initializer.getText())) {
         translatedIds.push(at(node, node.getText()));
       }
-      if (ts.isJsxText(node) && !chosenByLanguage(node) && !languageNames.has(node.text.trim()) && (english.test(node.text) || cyrillic.test(node.text))) bare.push(at(node, node.text));
+      if (ts.isJsxText(node) && !chosenByLanguage(node) && !sameInEveryLanguage.has(node.text.trim()) && (english.test(node.text) || cyrillic.test(node.text))) bare.push(at(node, node.text));
       if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
         const text = node.text;
         const parent = node.parent;

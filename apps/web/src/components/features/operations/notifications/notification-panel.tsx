@@ -46,7 +46,7 @@ export function NotificationPanel({
   const titleId = useId();
   const copy = notificationCopy(russian);
   const i18n = useOptionalI18n();
-  const settings = useIsV2() && i18n ? i18n.t("navigation.notifications.settings") : "Настройки уведомлений";
+  const settings = i18n?.t("navigation.notifications.settings") ?? "Notification settings";
 
   useEffect(() => {
     if (!open) return;
