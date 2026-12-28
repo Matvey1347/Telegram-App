@@ -158,10 +158,10 @@ const duplicate = () =>
 function sameSecondWhere(
   post: Pick<Schedule, 'workspaceId' | 'telegramChannelId'>,
   scheduledAt: Date,
-  exceptIds: string[],
+  id: Prisma.StringFilter,
 ) {
   return {
-    id: { notIn: exceptIds },
+    id,
     workspaceId: post.workspaceId,
     telegramChannelId: post.telegramChannelId,
     scheduledAt: { gte: scheduledAt, lt: new Date(+scheduledAt + 1_000) },
@@ -186,7 +186,7 @@ export async function assertNoIdenticalSchedule(
   const scheduledAt = new Date(Math.floor(+scheduleAt / 1_000) * 1_000);
   const payloadHash = storedContentHash(post);
   const scheduled = await db.telegramManagedPost.findMany({
-    where: sameSecondWhere(post, scheduledAt, replacedPostIds),
+    where: sameSecondWhere(post, scheduledAt, { notIn: replacedPostIds }),
     select: contentFields,
   });
   if (scheduled.some((item) => storedContentHash(item) === payloadHash))
@@ -309,7 +309,7 @@ export async function admitManagedPostSchedule(
     );
 
   const scheduled = await tx.telegramManagedPost.findMany({
-    where: sameSecondWhere(post, scheduledAt, [post.id]),
+    where: sameSecondWhere(post, scheduledAt, { not: post.id }),
     select: {
       ...contentFields,
       richSchedulePhotoIdentity: true,
