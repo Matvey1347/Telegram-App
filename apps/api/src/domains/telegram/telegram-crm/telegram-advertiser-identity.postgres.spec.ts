@@ -259,7 +259,7 @@ integration('CRM advertiser identity on PostgreSQL', () => {
                       findMany: async (args: never) => {
                         const result =
                           await inner.telegramCrmPeer.findMany(args);
-                        if (++reads === 2) {
+                        if (++reads === 1) {
                           pause();
                           await proceed;
                         }
