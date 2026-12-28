@@ -370,6 +370,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramBotInviteCreatorService,
     TelegramAiPostingContentModelService,
     TelegramInviteMembershipService,
+    TelegramChannelsSupportService,
     ChannelAvatarEmojiProcessorService,
     TelegramChannelRemindersDueService,
     TelegramOverduePostAlertService,
