@@ -11,8 +11,9 @@ import aiPosting from "./ru-ai-posting";
 import aiPostingRuns from "./ru-ai-posting-runs";
 import notifications from "./ru-notifications";
 import folders from "./ru-folders";
+import shared from "./ru-shared";
 import promotion from "./ru-promotion";
 
-const ru: Record<string, string> = { ...part1, ...part2, ...part3, ...ads, ...bots, ...finance, ...channels, ...telegram, ...operations, ...notifications, ...aiPosting, ...aiPostingRuns, ...folders, ...promotion };
+const ru: Record<string, string> = { ...part1, ...part2, ...part3, ...ads, ...bots, ...finance, ...channels, ...telegram, ...operations, ...notifications, ...aiPosting, ...aiPostingRuns, ...folders, ...shared, ...promotion };
 
 export default ru;
