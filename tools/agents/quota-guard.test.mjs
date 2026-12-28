@@ -94,6 +94,13 @@ async function pass(readings, { misses = {}, cfg = config } = {}) {
   return { stopped: stopped.sort(), report };
 }
 
+test("zero reserve Pro is stopped only at full weekly usage", async () => {
+  const cfg = { ...config, accounts: { ...config.accounts, [PRO]: { minFreeWeeklyPct: 0 } } };
+  const readings = { codex_2: live(0, 0), codex_4: live(0, 0), codex_pro: live(0, 99, { plan: "pro" }) };
+  assert.deepEqual((await pass(readings, { cfg })).stopped, []);
+  assert.deepEqual((await pass({ ...readings, codex_pro: live(0, 100, { plan: "pro" }) }, { cfg })).stopped, ["run-codex_pro"]);
+});
+
 test("the watchdog interrupts agent runs of an account that nears its reserve", async () => {
   const calm = { codex_2: live(64, 0), codex_4: live(0, 64), codex_pro: live(undefined, 79) };
   assert.deepEqual((await pass(calm)).stopped, []);
