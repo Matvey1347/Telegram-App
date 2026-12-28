@@ -25,6 +25,8 @@ import {
   summarizeRole,
 } from "./role-copy";
 import { useWorkspaceText } from "../use-workspace-text";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 
 type Props = {
   open: boolean;
@@ -90,9 +92,11 @@ export function RoleEditor({
   onSave,
 }: Props) {
   const formId = useId();
+  const isV2 = useIsV2();
   const { text, roleName, roleAbout } = useWorkspaceText();
   const [name, setName] = useState("");
   const [iconId, setIconId] = useState<string | null>(null);
+  const [iconPending, setIconPending] = useState(false);
   const [description, setDescription] = useState("");
   // Until typed into, a field shows the translation of the stored value and saves the stored one.
   const [typed, setTyped] = useState({ name: false, description: false });
@@ -106,6 +110,7 @@ export function RoleEditor({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setName(role?.name ?? "");
     setIconId(role?.iconId ?? null);
+    setIconPending(false);
     setDescription(role?.description ?? "");
     setMode(role?.mode ?? "ALLOWLIST");
     setKeys(new Set(role?.permissionKeys ?? []));
@@ -175,7 +180,7 @@ export function RoleEditor({
           <Button type="button" variant="secondary" onClick={onClose}>
             {text("common.roles.cancel")}
           </Button>
-          <Button type="submit" form={formId} loading={saving} disabled={!name.trim()}>
+          <Button type="submit" form={formId} loading={saving} disabled={!name.trim() || iconPending}>
             {text("common.roles.save")}
           </Button>
         </div>
@@ -188,6 +193,7 @@ export function RoleEditor({
         className="space-y-5"
         onSubmit={(event) => {
           event.preventDefault();
+          if (iconPending || saving || !name.trim()) return;
           onSave({
             name: name.trim(),
             iconId,
@@ -214,7 +220,11 @@ export function RoleEditor({
             ))}
           </div>
         )}
-        <div className="grid gap-3 sm:grid-cols-[44px_1fr]">
+        {isV2 ? <IconNameField
+          label={text("common.roles.name")}
+          picker={{ iconId, icon: iconId === role?.iconId ? role?.iconPresentation : null, onChange: setIconId, onPendingChange: setIconPending, disabled: iconPending, ariaLabel: text("common.roles.chooseIcon") }}
+          input={{ value: typed.name ? name : roleName(name), maxLength: 80, required: true, onChange: (event) => { setName(event.target.value); setTyped((current) => ({ ...current, name: true })); } }}
+        /> : <div className="grid gap-3 sm:grid-cols-[44px_1fr]">
           <FormField label={text("common.roles.icon")}>
             <IconPicker
               compact
@@ -236,7 +246,7 @@ export function RoleEditor({
               }}
             />
           </FormField>
-        </div>
+        </div>}
         <FormField label={text("common.roles.purpose")}>
           <Textarea
             value={typed.description ? description : roleAbout(role?.name ?? "", description)}
