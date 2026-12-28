@@ -6,6 +6,7 @@ import { CardMenuAction } from "@/components/ui/card-actions-menu";
 import { Button, Card, Modal, PageHeader, Row, StatusPill } from "@/components/ui/v2/primitives";
 import type { ScheduledTaskView } from "@/lib/api";
 import { formatDateTime } from "@/lib/date-format";
+import { useUiText } from "@/i18n/ui-text";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { formatSchedule, taskText } from "../scheduled-task-group";
 
@@ -53,6 +54,7 @@ export function ScheduledTasksV2({ tasks, runningTaskKey, onRun, onEdit, onHisto
   onHistory: (task: ScheduledTaskView) => void;
 }) {
   const { i18n, t } = useTaskText();
+  const tx = useUiText();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const open = tasks.find((task) => task.key === openKey);
   const failed = (task: ScheduledTaskView) => task.enabled && task.lastRun?.status === "FAILED";
@@ -76,11 +78,11 @@ export function ScheduledTasksV2({ tasks, runningTaskKey, onRun, onEdit, onHisto
                 className="block w-full border-b border-neutral-800 text-left last:border-0">
                 <Row
                   avatar={<span className="grid size-10 place-items-center rounded-xl bg-neutral-800"><Clock size={18} aria-hidden /></span>}
-                  title={taskText(task, i18n).name}
+                  title={taskText(task, i18n, tx).name}
                   caption={
                     <>
                       {failed(task) && <span className="block text-rose-300">{task.lastRun?.error}</span>}
-                      {formatSchedule(task.schedule)}
+                      {formatSchedule(task.schedule, tx)}
                     </>
                   }
                   status={<TaskStatus task={task} />}
@@ -91,10 +93,10 @@ export function ScheduledTasksV2({ tasks, runningTaskKey, onRun, onEdit, onHisto
         </section>
       ))}
       {open && (
-        <Modal open onClose={() => setOpenKey(null)} title={taskText(open, i18n).name} closeLabel={t("Close", "Закрыть")}>
-          <p className="text-[13px] text-neutral-500">{taskText(open, i18n).description}</p>
-          <Row title={t("Schedule", "Сейчас")} amount={formatSchedule(open.schedule)} status={<span className="text-[13px] text-neutral-500">{open.schedule.timezone}</span>} />
-          <Row title={t("Next run", "Следующий запуск")} amount={open.nextRunAt ? formatDateTime(open.nextRunAt) : t("Disabled", "выключена")} />
+        <Modal open onClose={() => setOpenKey(null)} title={taskText(open, i18n, tx).name} closeLabel={t("Close", "Закрыть")}>
+          <p className="text-[13px] text-neutral-500">{taskText(open, i18n, tx).description}</p>
+          <Row title={t("Schedule", "Сейчас")} amount={formatSchedule(open.schedule, tx)} status={<span className="text-[13px] text-neutral-500">{open.schedule.timezone}</span>} />
+          <Row title={t("Next run", "Следующий запуск")} amount={open.nextRunAt ? formatDateTime(open.nextRunAt, i18n?.locale) : t("Disabled", "выключена")} />
           <Row
             title={t("Last run", "Последний раз")}
             caption={open.lastRun && (
@@ -103,7 +105,7 @@ export function ScheduledTasksV2({ tasks, runningTaskKey, onRun, onEdit, onHisto
                 {open.lastRun.error && <span className="block text-rose-300">{open.lastRun.error}</span>}
               </>
             )}
-            amount={open.lastRun ? formatDateTime(open.lastRun.startedAt) : "—"}
+            amount={open.lastRun ? formatDateTime(open.lastRun.startedAt, i18n?.locale) : "—"}
             status={open.lastRun && <TaskStatus task={open} run />}
           />
           <div className="mt-3 grid gap-2">

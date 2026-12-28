@@ -371,6 +371,7 @@ jest.setTimeout(30_000);
       ).agents.map((agent) => agent.key);
     expect(await seen(true)).toContain(secret);
     expect(await seen(false)).toEqual([key]);
+    expect((await control.overview(workspaceId, { canManage: true, isOwner: false })).anyActive).toBe(false);
     expect(() =>
       control.assertVisible(secret, { canManage: true, isOwner: false }),
     ).toThrow('AGENT_NOT_FOUND');
@@ -381,6 +382,9 @@ jest.setTimeout(30_000);
     });
     bot.sendToWorkspaceAccount.mockResolvedValue({ status: 'SENT' });
     await control.setEnabled(workspaceId, secret, true, 'owner');
+    const masked = await control.overview(workspaceId, { canManage: true, isOwner: false });
+    expect(masked.agents.map((agent) => agent.key)).toEqual([key]);
+    expect(masked.anyActive).toBe(true);
     await runtime.processDue();
     expect(bot.sendToWorkspace).not.toHaveBeenCalled();
     expect(bot.sendToWorkspaceAccount).toHaveBeenCalledTimes(1);

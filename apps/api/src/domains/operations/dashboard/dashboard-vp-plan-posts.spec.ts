@@ -296,12 +296,35 @@ describe('VP period views from cross-promotion plans', () => {
     });
   });
 
-  it('says the post is unavailable when a published plan post has no Telegram post', async () => {
+  it('sums the post with views and counts one without a Telegram post only in the total', async () => {
+    const t = build(
+      [
+        plan('postcard', [
+          ['ok', 'partner'],
+          ['gone', 'partner'],
+        ]),
+      ],
+      [managed('ok', at(13), 'tp-ok'), managed('gone', at(14), null)],
+      [{ telegramPostId: 'tp-ok', collectedAt: to, viewsCount: 70 }],
+    );
+    await expect(t.run()).resolves.toMatchObject({
+      views: 70,
+      postsCounted: 1,
+      postsTotal: 2,
+    });
+  });
+
+  it('counts a plan post without a Telegram post in the total only', async () => {
     const t = build(
       [plan('postcard', [['mp', 'partner']])],
       [managed('mp', at(13), null)],
       [],
     );
-    await expect(t.run()).resolves.toMatchObject({ reason: 'missing_post' });
+    await expect(t.run()).resolves.toMatchObject({
+      views: null,
+      reason: 'missing_snapshots',
+      postsCounted: 0,
+      postsTotal: 1,
+    });
   });
 });

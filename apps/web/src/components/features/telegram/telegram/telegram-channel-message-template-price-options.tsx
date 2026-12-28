@@ -7,6 +7,7 @@ import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import type { TelegramChannelMessageTemplatePriceMode } from "./telegram-channel-message-template-format";
 import { TelegramTextEditor } from "./telegram-text-editor";
 import { useMessageTemplateText } from "./use-message-template-text";
+import { useUiText } from "@/i18n/ui-text";
 
 export function TelegramChannelMessageTemplatePriceOptions({
   productNames,
@@ -47,6 +48,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
   onBundleBasePriceOverridesChange: (value: Record<string, string>) => void;
   onBundleOfferTemplateChange: (value: string) => void;
 }) {
+  const tx = useUiText();
   const { say, v2 } = useMessageTemplateText();
   const roundingOptions = [
     { value: "NONE", label: say("messageTemplates.prices.exact") },
@@ -103,7 +105,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
           </legend>
           {v2 ? null : (
             <p className="mt-0.5 text-xs text-neutral-400">
-              Uncheck a format to hide it in every channel.
+              {tx("Uncheck a format to hide it in every channel.")}
             </p>
           )}
           <div className="mt-3 space-y-2">
@@ -190,8 +192,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
               />
               {v2 ? null : (
                 <p className="mt-1.5 text-xs text-neutral-400">
-                  Internal CPM uses the calculated internal placement price.
-                  Missing internal prices are shown as an em dash.
+                  {tx("Internal CPM uses the calculated internal placement price. Missing internal prices are shown as an em dash.")}
                 </p>
               )}
             </FormField>
@@ -208,8 +209,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
               />
               {v2 ? null : (
                 <p className="mt-1.5 text-xs text-neutral-400">
-                  Applies only to the generated message; saved channel prices
-                  stay unchanged.
+                  {tx("Applies only to the generated message; saved channel prices stay unchanged.")}
                 </p>
               )}
             </FormField>
@@ -229,7 +229,7 @@ export function TelegramChannelMessageTemplatePriceOptions({
                 </span>
                 {v2 ? null : (
                   <span className="block text-xs text-neutral-400">
-                    Show totals and a discount for placement in every channel.
+                    {tx("Show totals and a discount for placement in every channel.")}
                   </span>
                 )}
               </span>
@@ -263,19 +263,13 @@ export function TelegramChannelMessageTemplatePriceOptions({
                     "{{bundle_rows}}, {{format}}, {{price}}, {{original_price}}, {{currency}}, {{channel_count}}, {{discount_percent}}",
                 })
               ) : (
-                <>
-                  Use {"{{bundle_rows}}"} for all formats, or {"{{format}}"},{" "}
-                  {"{{price}}"}, {"{{currency}}"} and {"{{original_price}}"} for
-                  one format. {"{{channel_count}}"} and{" "}
-                  {"{{discount_percent}}"} are also available.
-                </>
+                tx("Use {{bundle_rows}} for all formats, or {{format}}, {{price}}, {{currency}} and {{original_price}} for one format. {{channel_count}} and {{discount_percent}} are also available.")
               )}
             </p>
           </FormField>
           {v2 ? null : (
             <p className="text-xs text-neutral-500 lg:col-span-2">
-              Package totals are summed automatically. Enter a value beside a
-              format only when you want to set its original total manually.
+              {tx("Package totals are summed automatically. Enter a value beside a format only when you want to set its original total manually.")}
             </p>
           )}
         </div>

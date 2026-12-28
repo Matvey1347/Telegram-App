@@ -1,11 +1,12 @@
 import type { CreateCrossPromotionPlanPayload, CrossPromotionPlan } from "@telegram-system/shared";
 import { BackgroundModalMount, BackgroundModalProvider } from "@/providers/background-modal-provider";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { keepPreviousData, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import "@/components/ui/v2/dialog-test";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { telegramAdSalesApi } from "@/lib/api";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
 
 const appearance = vi.hoisted(() => ({ v2: false }));
@@ -518,6 +519,50 @@ it.each([["classic form", false], ["calendar editor", true]])(
       fireEvent.click(submitButton());
       expect(onSubmit).toHaveBeenCalledTimes(1);
     });
+  },
+);
+
+it.each([["classic", false], ["v2", true]] as const)(
+  "9995: the %s started-plan editor refuses an update until formats load",
+  async (_design, v2) => {
+    appearance.v2 = v2;
+    vi.mocked(telegramAdSalesApi.listProductsByChannels).mockReturnValueOnce(new Promise(() => {}));
+    const updateDetails = vi.fn();
+    const { onSubmit } = await renderSavedPlan({
+      ...savedPlan,
+      status: "ACTIVE",
+      publisherChannelIds: ["own-1"],
+      publicationPost: { ...post, formDraft: { ...formDraft, publisherIds: ["own-1"] } },
+    } as never, updateDetails);
+    fireEvent.click(await screen.findByRole("button", { name: v2 ? "Save changes" : "Update" }));
+    expect(await screen.findByText(/channel formats are still loading/i)).toBeVisible();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(updateDetails).not.toHaveBeenCalled();
+  },
+);
+
+it.each([["classic", false], ["v2", true]] as const)(
+  "9995: the %s editor refuses formats left over from a previous channel",
+  async (_design, v2) => {
+    appearance.v2 = v2;
+    vi.mocked(telegramAdSalesApi.listProductsByChannels).mockReturnValue(new Promise(() => {}));
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false, placeholderData: keepPreviousData } } });
+    client.setQueryData(telegramAdSalesKeys.productsByChannels(["own-1"]), { "own-1": [{ id: "f1", name: "24 hours", deleteAfterHours: 24 }] });
+    const onSubmit = vi.fn();
+    const onUpdateDetails = vi.fn();
+    const tree = (id: string) => <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal open kind="DIRECT_MUTUAL" mode="edit" initial={{ ...savedPlan, status: "ACTIVE", publisherChannelIds: [id], publicationPost: { ...post, formDraft: { ...formDraft, publisherIds: [id] } } } as never}
+        channels={[{ id: "own-1", title: "First" } as never, { id: "own-2", title: "Second" } as never]} networks={[]} loading={false} saving={false}
+        onClose={vi.fn()} onSubmit={onSubmit} onSaveDraft={vi.fn()} onUpdateDetails={onUpdateDetails} />
+    </QueryClientProvider>;
+    const view = render(tree("own-1"));
+    await act(async () => {});
+    view.rerender(tree("own-2"));
+    await act(async () => {});
+    fireEvent.click(await screen.findByRole("button", { name: v2 ? "Save changes" : "Update" }));
+    expect(await screen.findByText(/channel formats are still loading/i)).toBeVisible();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onUpdateDetails).not.toHaveBeenCalled();
   },
 );
 

@@ -39,10 +39,15 @@ const en: typeof ru = {
   TELEGRAM_PRIVATE: "Personal", TELEGRAM_GROUP: "Group", DISABLED: "Off", IN_APP: "In app",
 };
 
-const classic = { ...ru, TELEGRAM_PRIVATE: "Лично через системного бота", TELEGRAM_GROUP: "В Telegram-группу" };
+/** The classic page has room for the full name of each destination. */
+const classic = {
+  ru: { ...ru, TELEGRAM_PRIVATE: "Лично через системного бота", TELEGRAM_GROUP: "В Telegram-группу" },
+  en: { ...en, TELEGRAM_PRIVATE: "Personal, by the system bot", TELEGRAM_GROUP: "To the Telegram group" },
+};
 
 export function useDeliveryCopy() {
   const v2 = useIsV2();
   const locale = useOptionalI18n()?.locale;
-  return v2 ? (locale === "en" ? en : ru) : classic;
+  if (!v2) return locale === "en" ? classic.en : classic.ru;
+  return locale === "en" ? en : ru;
 }

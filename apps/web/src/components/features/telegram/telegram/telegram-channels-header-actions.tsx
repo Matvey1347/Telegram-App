@@ -3,6 +3,7 @@
 import { Download, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import type { TelegramChannelsTab } from "./telegram-channels-route-state";
+import { useUiText } from "@/i18n/ui-text";
 
 export function TelegramChannelsHeaderActions({
   tab,
@@ -26,13 +27,14 @@ export function TelegramChannelsHeaderActions({
   onExport: () => void;
   onImport: () => void;
 }) {
+  const tx = useUiText();
   if (tab === "networks") {
-    return canCreateChannels ? <Button onClick={onCreateNetwork}>Create network</Button> : null;
+    return canCreateChannels ? <Button onClick={onCreateNetwork}>{tx("Create network")}</Button> : null;
   }
   if (tab === "accounts") {
     return (
       <Button disabled={!canConnectAccount} onClick={onConnectAccount}>
-        Connect account
+        {tx("Connect account")}
       </Button>
     );
   }
@@ -44,7 +46,7 @@ export function TelegramChannelsHeaderActions({
         className="inline-flex items-center gap-2"
       >
         <RefreshCw size={16} />
-        Sync all channels
+        {tx("Sync all channels")}
       </Button>
       <Button
         type="button"
@@ -53,9 +55,9 @@ export function TelegramChannelsHeaderActions({
         className="inline-flex items-center gap-2"
       >
         <Download size={16} />
-        Export
+        {tx("Export")}
       </Button>
-      {canCreateChannels ? <Button onClick={onImport}>Import</Button> : null}
+      {canCreateChannels ? <Button onClick={onImport}>{tx("Import")}</Button> : null}
     </div>
   );
 }

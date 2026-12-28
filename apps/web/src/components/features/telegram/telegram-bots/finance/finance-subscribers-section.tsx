@@ -23,6 +23,7 @@ import { formatAiCost, formatBillingDate } from "./finance-billing-format";
 import { financeAdminTimezoneOptions } from "@/lib/features/finance/finance-admin-timezones";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { useBotFinanceText } from "./use-bot-finance-text";
+import { useUiText } from "@/i18n/ui-text";
 
 type FinanceUser = BotBillingUserPage["items"][number];
 
@@ -127,6 +128,7 @@ function UserCard({
   user: FinanceUser;
   onManage: () => void;
 }) {
+  const tx = useUiText();
   const { say, locale } = useBotFinanceText();
   const name = user.username
     ? `@${user.username}`
@@ -152,7 +154,7 @@ function UserCard({
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium text-white">{name}</p>
         <p className="truncate text-xs text-neutral-500">
-          ID {user.telegramUserId} ·{" "}
+          {tx("ID")} {user.telegramUserId} ·{" "}
           {user.profile?.locale.toUpperCase() ?? say("botFinance.noProfile")} ·{" "}
           {say("botFinance.seen", { date: formatBillingDate(user.lastInteractionAt, locale) })}
         </p>
@@ -192,6 +194,7 @@ export function UserSupportModal({
   user: FinanceUser | null;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const { say } = useBotFinanceText();
   const client = useQueryClient();
   const lifetimeGift = user?.lifetimeGift;

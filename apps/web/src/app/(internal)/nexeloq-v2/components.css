@@ -22,7 +22,7 @@ html[data-design="v2"] .nx-field { width: 100%; padding: 10px 12px; font-size: 1
 html[data-design="v2"] :is(.nx-field, [data-field]):not(textarea, .nx-box *) { box-sizing: border-box; min-height: 46px; }
 html[data-design="v2"] .nx-field[aria-invalid="true"] { border-color: var(--color-rose-400); }
 html[data-design="v2"] .nx-more svg { rotate: 90deg; }
-html[data-design="v2"] .nx-tabs { display: flex; overflow: auto; border-bottom: 1px solid var(--nx-line); }
+html[data-design="v2"] .nx-tabs { display: flex; width: max-content; max-width: 100%; overflow: auto; border-bottom: 1px solid var(--nx-line); }
 /* A tab keeps its label width: the row scrolls sideways instead of squeezing labels into each other. */
 html[data-design="v2"] .nx-tabs button { flex: none; white-space: nowrap; border-radius: 0; color: var(--text-muted); }
 html[data-design="v2"] .nx-tabs [aria-pressed="true"] { color: var(--nx-ink); box-shadow: inset 0 -2px; }

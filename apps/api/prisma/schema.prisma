@@ -1051,6 +1051,7 @@ model Workspace {
   dashboardTheoryTests DashboardTheoryTest[]
   botRequestDays                DashboardBotRequestDay[]
   avatarIconId                    String?
+  defaultVpNetworkId             String?
   systemNetworkExcludedChannelIds String[]            @default([])
   publicationNotificationsEnabled          Boolean  @default(false)
   publicationNotificationExcludedChannelIds String[] @default([])
@@ -1894,6 +1895,7 @@ model TelegramChannel {
   aiPostingRubrics               TelegramAiPostingRubric[]
   adProducts                    TelegramAdProduct[]
   admissionBatches              AdCampaignAdmissionBatch[]
+  inviteMemberships             TelegramInviteLinkMember[]
   admissionBackfillStates       AdCampaignAdmissionBackfillState[]
   adSchedulePolicy              TelegramAdSchedulePolicy?
   adPriceSnapshots              TelegramAdPriceSnapshot[]
@@ -3030,6 +3032,9 @@ model TelegramAdvertiser {
   firstPurchaseAt                    DateTime?
   repeatCustomerAt                   DateTime?
   replyAlertMutedAt                  DateTime?
+  /// The client's price per lead; a channel without its own uses it.
+  leadUnitPrice                      Decimal?                       @db.Decimal(24, 8)
+  leadCurrency                       String?                        @db.VarChar(3)
   archivedAt                         DateTime?
   createdAt                          DateTime                       @default(now())
   updatedAt                          DateTime                       @updatedAt
@@ -3095,6 +3100,8 @@ model TelegramAdvertiserChannel {
   workspaceId       String
   advertiserId      String
   title             String    @db.VarChar(160)
+  leadUnitPrice     Decimal?  @db.Decimal(24, 8)
+  leadCurrency      String?   @db.VarChar(3)
   photoUrl          String?
   /// Known only when an account of ours is in the channel.
   telegramChatId    String?
@@ -3386,6 +3393,8 @@ model TelegramCrmConversation {
   state                           TelegramCrmConversationState @default(ACTIVE)
   manualSalesStatus               TelegramCrmManualSalesStatus?
   salesStatusChangedAt            DateTime?
+  /// NULL: never assessed; true: in the leads folder; false: subsequently left it.
+  leadsFolderProcessed            Boolean?
   historyDeletedThroughMessageId  Int?
   /// A chat allowed again after removal never takes back messages sent before this moment.
   messagesHiddenBefore            DateTime?
@@ -4408,14 +4417,16 @@ model TelegramInviteLinkMember {
   id                String    @id @default(cuid())
   workspaceId       String
   telegramChannelId String
-  inviteLinkId      String
+  inviteLinkId      String?
+  joinSource        String?
   telegramUserId    String
   joinEventId       BigInt
   joinedAt          DateTime
   leftEventId       BigInt?
   leftAt            DateTime?
 
-  inviteLink TelegramInviteLink @relation(fields: [inviteLinkId], references: [id], onDelete: Cascade)
+  inviteLink TelegramInviteLink? @relation(fields: [inviteLinkId], references: [id], onDelete: Cascade)
+  telegramChannel TelegramChannel @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
 

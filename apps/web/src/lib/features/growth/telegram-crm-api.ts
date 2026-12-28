@@ -286,6 +286,10 @@ export const telegramCrmApi = {
         payload,
       )
     ).data,
+  sendLocalChatMessage: async (
+    conversationId: string,
+    payload: { text: string; clientIdempotencyKey: string; replyToMessageId?: string } & Partial<CrmCopilotSendApproval>,
+  ) => (await api.post<CrmManualMessageResult>(`/telegram-crm/conversations/${conversationId}/local-chat-messages`, payload)).data,
   getManualSendReceipt: async (conversationId: string, clientIdempotencyKey: string) =>
     (await api.get<CrmManualMessageResult | null>(`/telegram-crm/conversations/${conversationId}/manual-send-receipt`, { params: { clientIdempotencyKey } })).data,
   markConversationRead: async (conversationId: string, maxTelegramMessageId?: number, signal?: AbortSignal) =>

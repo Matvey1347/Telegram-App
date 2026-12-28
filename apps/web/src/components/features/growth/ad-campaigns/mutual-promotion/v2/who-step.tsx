@@ -27,7 +27,7 @@ export function WhoStep({ contact, advertiserId, plans, channels, onType, onPick
   channels: readonly TelegramChannel[];
   onType: (contact: string) => void;
   onPick: (partner: Partner) => void;
-  onRepeat: (plan: CrossPromotionPlan) => void;
+  onRepeat?: (plan: CrossPromotionPlan) => void;
 }) {
   const { say } = useCopy();
   const typed = contact.trim();
@@ -53,7 +53,7 @@ export function WhoStep({ contact, advertiserId, plans, channels, onType, onPick
   return <>
     <LabelledInput label={say("Партнёр", "Partner")} placeholder={say("@username или имя", "@username or name")} value={contact}
       onChange={(event) => onType(event.target.value)} />
-    {last && <div className={styles.group}>
+    {last && onRepeat && <div className={styles.group}>
       <PickRow left={<RowIcon tone="bg-violet-950 text-violet-300"><RefreshCw size={20} /></RowIcon>}
         title={say("Повторить прошлое ВП", "Repeat the last promotion")}
         caption={`${[promotionPartner(last)?.name, ...titles.slice(0, 2)].join(", ")}${titles.length > 2 ? ` ${say("и ещё", "and")} ${titles.length - 2}${say("", " more")}` : ""}`}

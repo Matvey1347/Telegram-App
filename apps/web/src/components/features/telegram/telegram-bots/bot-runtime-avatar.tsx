@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiText } from "@/i18n/ui-text";
 import { useEffect, useState } from "react";
 import { Bot, Headphones, Wallet } from "lucide-react";
 import type { TelegramBotApplicationType } from "@telegram-system/shared";
@@ -28,6 +29,7 @@ export function BotRuntimeAvatar({
   avatarUrl?: string | null;
   refreshKey?: number;
 }) {
+  const tx = useUiText();
   const sourceKey = `${avatarUrl ?? ""}:${refreshKey ?? ""}`;
   const [loadedSourceKey, setLoadedSourceKey] = useState<string | null>(null);
   const cachedAvatarUrl = avatarCache.get(sourceKey);
@@ -62,7 +64,7 @@ export function BotRuntimeAvatar({
   return (
     <div
       role="img"
-      aria-label={label}
+      aria-label={tx(label)}
       className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-transparent"
     >
       {isBundledBrandAsset ? (

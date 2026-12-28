@@ -424,7 +424,7 @@ describe("ToastProvider", () => {
     fireEvent.click(screen.getByRole("button", { name: "Legacy mixed complete" }));
 
     expect(await screen.findByText("Channel sync completed")).toBeInTheDocument();
-    expect(screen.getByText("8 success · 1 failed · 0 skipped")).toBeInTheDocument();
+    expect(screen.getByText("8 successful · 1 failed · 0 skipped")).toBeInTheDocument();
     expect(screen.getByText("1 failed")).toBeInTheDocument();
     expect(screen.queryByText("2/4")).not.toBeInTheDocument();
   });

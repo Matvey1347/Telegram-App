@@ -12,6 +12,7 @@ import {
 import { Button, Modal } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
 import { useAppToast } from "@/providers/toast-provider";
+import { useUiText } from "@/i18n/ui-text";
 import { useI18n } from "@/providers/i18n-provider";
 import { parseUnifiedImportManifest } from "./unified-import-model";
 import { ManagedPostsImportSource } from "./managed-posts-import-source";
@@ -49,6 +50,7 @@ export function UnifiedImportModal({
 }) {
   const { pushToast } = useAppToast();
   const { t } = useI18n();
+  const tx = useUiText();
   const [raw, setRaw] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [preview, setPreview] = useState<TelegramUnifiedImportPreview | null>(
@@ -79,7 +81,7 @@ export function UnifiedImportModal({
   const parsed = useMemo(() => {
     if (!raw.trim()) return { manifest: null, error: "" };
     try {
-      return { manifest: parseUnifiedImportManifest(raw), error: "" };
+      return { manifest: parseUnifiedImportManifest(raw, tx), error: "" };
     } catch (error) {
       return {
         manifest: null,
@@ -89,7 +91,7 @@ export function UnifiedImportModal({
             : t("telegram.posts.import.invalidFile"),
       };
     }
-  }, [raw, t]);
+  }, [raw, t, tx]);
   const resetPreview = () => {
     previewRequestId.current += 1;
     setPreview(null);

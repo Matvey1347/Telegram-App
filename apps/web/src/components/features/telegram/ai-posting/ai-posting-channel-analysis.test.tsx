@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderInRussian as render } from "@/test/render-with-i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { AiPostingChannelAnalysis } from "./ai-posting-channel-analysis";
@@ -50,7 +51,7 @@ describe("AI Posting channel analysis", () => {
     </QueryClientProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Детальный анализ канала" }));
     fireEvent.click(screen.getByRole("button", { name: "Запустить анализ" }));
-    const loader = await screen.findByRole("status", { name: "Processing" });
+    const loader = await screen.findByRole("status", { name: "Выполняется" });
     expect(loader).toHaveAttribute("data-modal-loader", "true");
     expect(screen.getByRole("button", { name: "Запустить анализ" })).toBeDisabled();
     expect(screen.queryByText("Анализируем…")).toBeNull();
@@ -72,7 +73,7 @@ describe("AI Posting channel analysis", () => {
     fireEvent.click(screen.getByRole("button", { name: "Детальный анализ канала" }));
     fireEvent.click(screen.getByRole("button", { name: "Запустить анализ" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("В истории канала пока нет");
-    await waitFor(() => expect(screen.queryByRole("status", { name: "Processing" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Выполняется" })).toBeNull());
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Запустить анализ" })).toBeEnabled();
   });
