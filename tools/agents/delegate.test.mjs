@@ -5,12 +5,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   attempt,
+  WORKFLOW,
   extractVerifyBrief,
   parseArgs,
   plannedCandidates,
   routeCandidates,
   withVerifyBrief,
 } from "./delegate.mjs";
+
+test("executor workflow authorizes choosing test seams without asking for confirmation", () => {
+  assert.match(WORKFLOW, /Точки тестов \(швы\) согласованы заранее: выбирай сам, подтверждения не спрашивай, ход на этом не заканчивай/);
+});
 
 test("plan survives a separate checkout and restricts execution to cheap Claude models", () => {
   const dir = mkdtempSync(join(tmpdir(), "delegate-plan-"));
