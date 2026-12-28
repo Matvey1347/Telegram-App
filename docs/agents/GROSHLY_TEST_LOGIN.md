@@ -42,6 +42,82 @@ node tools/agents/groshly-test-login.mjs
 Переопределений через переменные окружения нет. Нужен Google Chrome; `playwright-core`
 берётся из своего worktree или из основной папки.
 
+## Вход в preview-браузер T3
+
+Сохранённый `storageState` не подключается к preview. Открой вкладку
+incognito на `https://groshly.nexeloq.com/login`: её сессия может быть общей с
+другими вкладками incognito. Если вместо формы открывается
+уже вошедший аккаунт, не используй его: сначала установи, что это тестовый
+админ; личный профиль владельца не используй. Не снимай snapshot формы входа:
+ссылка в ней содержит одноразовый токен.
+
+Запусти `node tools/agents/groshly-test-login.mjs --preview-bridge` и оставь
+команду работать. Она печатает локальный порт и путь к временному ключу (0600),
+закрывается через две минуты и принимает один запрос только с этим ключом от
+origin Groshly. В `preview_evaluate` запусти выражение ниже, заменив `PORT` на
+напечатанный номер. Содержимое ключа не читай и не выводи; секреты остаются в
+браузере и теле локального запроса, не в аргументах, URL или выводе.
+
+```js
+(() => {
+  if (location.origin !== 'https://groshly.nexeloq.com' || location.pathname !== '/login') return 'wrong page';
+  const link = document.querySelector('a.groshly-login-button');
+  const paths = performance.getEntriesByType('resource').map(e => new URL(e.name))
+    .filter(u => u.origin === location.origin && u.pathname.endsWith('/auth/session'));
+  const challenge = link?.href.match(/^https:\/\/t\.me\/Groshly_bot\?start=finlogin_([\w-]+)$/i);
+  if (!challenge || !paths.length) return 'challenge unavailable';
+  sessionStorage.setItem('test-admin-session-path', paths[0].pathname);
+  const input = document.createElement('input'); input.type = 'file'; input.id = 'test-admin-bridge-file'; document.body.append(input);
+  window.testAdminBridge = 'waiting';
+  input.onchange = async () => {
+    try {
+      const key = await input.files[0].text(); input.remove();
+      const response = await fetch('http://127.0.0.1:PORT/', {
+        method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ token: challenge[1], key })
+      });
+      window.testAdminBridge = response.ok ? 'sent and cleaned' : 'bridge failed';
+    } catch { input.remove(); window.testAdminBridge = 'bridge unavailable'; }
+  };
+  return 'ready';
+})()
+```
+
+Вызови `preview_act` с `action: "upload"`, `selector:
+"#test-admin-bridge-file"` и `paths: [<напечатанный путь>]`. Результат смотри
+выражением `window.testAdminBridge`. Только после `sent and cleaned` выполни в
+той же вкладке:
+
+```js
+(() => {
+  const link = document.querySelector('a.groshly-login-button');
+  if (!link) return 'challenge unavailable';
+  link.addEventListener('click', event => event.preventDefault(), { once: true });
+  setTimeout(() => link.click(), 50);
+  return 'waiting';
+})()
+```
+
+После перехода в приложение проверь через `preview_evaluate` только результат
+следующего выражения; до `test admin verified` ничего не создавай и не меняй:
+
+```js
+(async () => {
+  try {
+    const path = sessionStorage.getItem('test-admin-session-path');
+    if (!/^\/api\/finance-bots\/[\w-]+\/auth\/session$/.test(path || '')) return 'session check unavailable';
+    const response = await fetch(path, { credentials: 'include' });
+    const session = await response.json();
+    return response.ok && session.authenticated && session.profile?.telegramUser?.username?.toLowerCase() === 'tgmanage770'
+      ? 'test admin verified' : 'wrong account';
+  } catch { return 'session check failed'; }
+})()
+```
+
+Останови мост через SIGINT: временный ключ будет удалён. Если процесс убит
+принудительно, удали напечатанную временную папку вручную. При `bridge failed` остановись: если команда
+сообщила `CLEANUP FAILED`, запиши ID и удали сообщение в CRM workspace Test.
+Не выводи ссылку, токен, cookie или ответы API.
+
 ## Протухшая сессия или ошибка
 
 - Страница снова показывает вход или запросы дают 401: просто запустите скрипт

@@ -6,23 +6,27 @@
 // message is then deleted through the CRM so the token does not stay in history.
 // Credentials come from .env.users inside this process. Every printed error is
 // one of our own fixed messages: raw API/library errors are never shown.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   closeSync,
   existsSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   unlinkSync,
   writeSync,
+  writeFileSync,
   chmodSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir } from "node:os";
+import { createServer } from "node:http";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -308,10 +312,82 @@ export async function finalize({ closeBrowser, cleanup }) {
   return problems;
 }
 
+/** One-use local bridge: accepts only the trusted site's challenge, never returns it. */
+export async function createPreviewBridge({ send, cleanup, onCleanupFailure = () => {} }) {
+  let used = false;
+  const key = randomBytes(32).toString("hex");
+  const dir = mkdtempSync(join(tmpdir(), "groshly-preview-"));
+  const tokenFile = join(dir, "bridge-key");
+  try { writeFileSync(tokenFile, key, { flag: "wx", mode: 0o600 }); }
+  catch (e) { rmSync(dir, { recursive: true, force: true }); throw e; }
+  const server = createServer(async (req, res) => {
+    const reply = (status, text) => { res.writeHead(status); res.end(text); };
+    if (req.headers.origin !== TRUSTED.site || req.method !== "POST" || req.url !== "/")
+      return reply(403, "refused");
+    res.setHeader("Access-Control-Allow-Origin", TRUSTED.site);
+    if (used) return reply(409, "already used");
+    let body = "";
+    try {
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 4096) return reply(400, "invalid challenge");
+      }
+      const payload = JSON.parse(body);
+      const provided = typeof payload.key === "string" ? Buffer.from(payload.key) : Buffer.alloc(0);
+      const expected = Buffer.from(key);
+      if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) return reply(403, "refused");
+      if (typeof payload.token !== "string" || !/^[\w-]{1,512}$/.test(payload.token)) return reply(400, "invalid challenge");
+      const challenge = { token: payload.token };
+      if (used) return reply(409, "already used");
+      used = true;
+      unlinkSync(tokenFile);
+      const state = {};
+      try {
+        await send(challenge, state);
+      } finally {
+        try { await cleanup(state); } catch (e) { onCleanupFailure(state); throw e; }
+      }
+      reply(200, "ok");
+    } catch {
+      reply(used ? 500 : 400, used ? "login or cleanup failed" : "invalid challenge");
+    }
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+  } catch (e) { rmSync(dir, { recursive: true, force: true }); throw e; }
+  return {
+    port: server.address().port,
+    tokenFile,
+    close: () => {
+      rmSync(dir, { recursive: true, force: true });
+      return new Promise((resolve, reject) => server.close((e) => e ? reject(e) : resolve()));
+    },
+  };
+}
+
 async function main() {
   const envFile = ROOTS.map((r) => join(r, ".env.users")).find(existsSync);
   if (!envFile) throw bad(".env.users not found");
   const env = parseTestEnv(readFileSync(envFile, "utf8"));
+  if (process.argv[2] === "--preview-bridge") {
+    const bridge = await createPreviewBridge({
+      send: (challenge, state) => sendStart(fetch, env, challenge, state),
+      cleanup: (state) => cleanupSent(fetch, env, state),
+      onCleanupFailure: (state) => {
+        const safeId = (id) => typeof id === "string" && /^[\w-]{1,100}$/.test(id) ? id : "unknown";
+        console.error(`CLEANUP FAILED: conversation ${safeId(state.conversationId)}, message ${safeId(state.messageId)}; inspect Test CRM`);
+      },
+    });
+    console.log(`Groshly preview bridge on port ${bridge.port}; upload ${bridge.tokenFile} (expires in 2 minutes)`);
+    const close = () => { void bridge.close().finally(() => process.exit(0)); };
+    process.once("SIGINT", close);
+    process.once("SIGTERM", close);
+    setTimeout(close, 120_000);
+    return;
+  }
   const chromium = await loadChromium();
   const browser = await chromium.launch({ channel: "chrome", headless: true }); // fresh profile, removed on close
   const sent = {};

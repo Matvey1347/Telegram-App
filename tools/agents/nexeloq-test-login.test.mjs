@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { brief } from "./dispatch.mjs";
 import { publicMessage } from "./groshly-test-login.mjs";
 import {
@@ -10,6 +11,7 @@ import {
   assertTestAgent,
   openTestAgent,
   readSavedState,
+  createPreviewLoginFile,
 } from "./nexeloq-test-login.mjs";
 
 const env = { email: "agent@x", password: "SECRET-PASSWORD" };
@@ -119,4 +121,68 @@ test("both verifier briefs name the login command", () => {
   for (const title of ["Иконки категорий в UI", "Публикация ВП по расписанию"])
     assert.match(brief("verify", { id: 5, title, body: "x" }, "abc"), /nexeloq-test-login\.mjs/);
   assert.match(readFileSync("docs/agents/MULTI_AGENT.md", "utf8").split("verify-brief:start")[1], /nexeloq-test-login\.mjs/);
+});
+
+test("preview login preparation creates a private, removable file containing only test credentials", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-preview-"));
+  const prepared = createPreviewLoginFile({ env, dir });
+  assert.equal(statSync(prepared.file).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(readFileSync(prepared.file, "utf8")), env);
+  prepared.cleanup();
+  assert.equal(existsSync(prepared.file), false);
+});
+
+test("both verifier briefs explain how to sign into their own browser", () => {
+  for (const title of ["Иконки категорий в UI", "Публикация ВП по расписанию"]) {
+    const text = brief("verify", { id: 5, title, body: "x" }, "abc");
+    assert.match(text, /--preview-file/);
+    assert.match(text, /NEXELOQ_TEST_LOGIN\.md/);
+    assert.match(text, /--preview-bridge/);
+    assert.match(text, /GROSHLY_TEST_LOGIN\.md/);
+  }
+});
+
+test("the documented preview login never replaces another account's session", async () => {
+  const docs = readFileSync("docs/agents/NEXELOQ_TEST_LOGIN.md", "utf8");
+  const source = docs.match(/В `preview_evaluate` запусти выражение:\n\n```js\n([\s\S]*?)\n```/)[1];
+  const input = { files: [{ text: async () => JSON.stringify(env) }], remove() {} };
+  const requests = [];
+  const window = {};
+  const context = {
+    location: { origin: TRUSTED.site }, window,
+    document: { createElement: () => input, body: { append() {} } },
+    localStorage: { setItem() {} },
+    fetch: async (url, options) => {
+      requests.push([url, options.method ?? "GET"]);
+      return { ok: true, status: 200, json: async () => url.endsWith("/auth/me") ? { user: { email: "owner@example.test" } } : onlyTest };
+    },
+  };
+  runInNewContext(source, context);
+  await input.onchange();
+  assert.equal(window.testAgentLogin, "failed");
+  assert.ok(!requests.some(([url, method]) => url.endsWith("/auth/login") && method === "POST"));
+});
+
+test("the documented preview login signs in only after an unauthenticated response", async () => {
+  const docs = readFileSync("docs/agents/NEXELOQ_TEST_LOGIN.md", "utf8");
+  const source = docs.match(/В `preview_evaluate` запусти выражение:\n\n```js\n([\s\S]*?)\n```/)[1];
+  const input = { files: [{ text: async () => JSON.stringify(env) }], remove() {} };
+  const calls = [];
+  const storage = {};
+  const window = {};
+  let checks = 0;
+  runInNewContext(source, {
+    location: { origin: TRUSTED.site }, window,
+    document: { createElement: () => input, body: { append() {} } },
+    localStorage: { setItem: (key, value) => { storage[key] = value; } },
+    fetch: async (url, options) => {
+      calls.push([url.slice(TRUSTED.api.length), options.method ?? "GET"]);
+      if (url.endsWith("/auth/me") && !checks++) return { ok: false, status: 401 };
+      return { ok: true, status: 200, json: async () => url.endsWith("/workspaces") ? onlyTest : me };
+    },
+  });
+  await input.onchange();
+  assert.equal(window.testAgentLogin, "ok");
+  assert.deepEqual(calls, [["/auth/me", "GET"], ["/auth/login", "POST"], ["/auth/me", "GET"], ["/workspaces", "GET"]]);
+  assert.equal(storage["selected-workspace-id"], TRUSTED.workspaceId);
 });

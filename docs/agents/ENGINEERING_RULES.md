@@ -252,6 +252,9 @@ data stay untouched. API base
 `x-workspace-id` header (the id is noted in `.env.users`, comment «test workspace
 Nexeloq»). Read credentials inside the executing process, never in argv. For a signed-in
 prod browser run `tools/agents/nexeloq-test-login.mjs`: [NEXELOQ_TEST_LOGIN.md](NEXELOQ_TEST_LOGIN.md). The
+T3 preview browser has a separate profile: use `--preview-file` and the preview
+instructions in that document to sign in as Test Agent, then remove the temporary
+file. Never print its contents or put credentials in argv or URLs. The
 test MTProto account (@tgManage770) must be connected in `Test`; if it is not,
 request the phone and login code from the owner via `request_secret`.
 
@@ -284,6 +287,8 @@ in the owner's personal Groshly account: they distort the owner's real balances
 and debts. If a test record ever lands there, delete it by marker (`ZZ-*`)
 through the app, record the IDs and check that balances and debts reconcile.
 Agents sign in to prod Groshly as that account with `tools/agents/groshly-test-login.mjs`: [GROSHLY_TEST_LOGIN.md](GROSHLY_TEST_LOGIN.md).
+For T3 preview use `--preview-bridge` and the preview instructions there; verify
+the test admin and confirm the login message was removed before testing.
 
 ## Runtime cost efficiency
 
