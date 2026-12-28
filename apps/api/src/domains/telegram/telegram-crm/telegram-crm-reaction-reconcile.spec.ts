@@ -1,8 +1,29 @@
 const containing = (value: Record<string, unknown>): unknown =>
   expect.objectContaining(value);
+import { reconcileCrmDeletionHints } from './telegram-crm-deletion-reconcile';
 import { reconcileCrmReactionHints } from './telegram-crm-reaction-reconcile';
 const account = { id: 'account', workspaceId: 'workspace' };
 describe('reaction hints', () => {
+  it.each(['reaction', 'deletion'])('times out a stalled %s read', async (kind) => {
+    jest.useFakeTimers();
+    try {
+      const prisma = { telegramCrmConversation: { findMany: jest.fn().mockResolvedValue([
+        { telegramAccessHash: '456', peer: { telegramUserId: '123' } },
+      ]) } };
+      const stuck = jest.fn().mockReturnValue(new Promise(() => undefined));
+      const handle = { chatActions: { getMessage: stuck, getReadState: stuck } };
+      const result = kind === 'reaction'
+        ? reconcileCrmReactionHints(prisma as never, account, handle as never, [
+            { type: 'message.reactions', telegramUserId: '123', telegramMessageId: 7, reactions: [] },
+          ])
+        : reconcileCrmDeletionHints(prisma as never, account, handle as never, [
+            { type: 'message.deleted', telegramMessageIds: [7] } as never,
+          ]);
+      const rejected = expect(result).rejects.toThrow('timed out');
+      await jest.advanceTimersByTimeAsync(15_001);
+      await rejected;
+    } finally { jest.useRealTimers(); }
+  });
   it('idle batch performs no query or Telegram call', async () => {
     const findMany = jest.fn();
     await expect(

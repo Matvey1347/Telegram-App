@@ -22,6 +22,33 @@ const report: Report = {
 };
 
 describe("theory period report", () => {
+  it("shows the postcard network, requests and missing VPs without prices", () => {
+    const postcard: Report = {
+      ...report,
+      postcardResult: {
+        startedOn: "2026-12-12", waiting: 91, beforeStart: 33, missingPromotions: 0,
+        channels: [
+          { id: "a", title: "Канал A", startCount: 2726, startDate: "2026-12-12", currentCount: 2681 },
+          { id: "b", title: "Канал B", startCount: 8602, startDate: "2026-12-11", currentCount: 8517 },
+        ],
+      },
+    };
+    const { rerender } = render(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={postcard} ru />);
+    expect(screen.getByText("Листівки")).toBeInTheDocument();
+    expect(screen.getByText("Канал A")).toBeInTheDocument();
+    expect(screen.getByText(/2\s?726 → 2\s?681/)).toBeInTheDocument();
+    expect(screen.getByText("11 дек → сейчас")).toBeInTheDocument();
+    expect(screen.getByText("Сейчас ждут заявок по ссылкам ВП")).toBeInTheDocument();
+    expect(screen.getByText("91")).toBeInTheDocument();
+    expect(screen.getByText("до 12 дек уже ждали 33")).toBeInTheDocument();
+    expect(screen.getByText("ВП, по которым пока нет данных")).toBeInTheDocument();
+    expect(screen.queryByText("Потрачено")).not.toBeInTheDocument();
+    expect(screen.queryByText("Отписались")).not.toBeInTheDocument();
+    rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={{ ...postcard, postcardResult: { ...postcard.postcardResult!, beforeStart: null } }} ru />);
+    expect(screen.queryByText(/уже ждали/)).not.toBeInTheDocument();
+    rerender(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={report} ru />);
+    expect(screen.getByText("Потрачено")).toBeInTheDocument();
+  });
   it("shows the ongoing period, VP metrics, prices and estimate reason", () => {
     render(
       <TheoryPeriodReport

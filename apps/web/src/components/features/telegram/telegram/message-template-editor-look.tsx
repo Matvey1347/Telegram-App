@@ -1,3 +1,4 @@
+import { useUiText } from "@/i18n/ui-text";
 import { withCurrency } from "@/lib/features/finance/currency-label";
 import type { ComponentType, ReactNode } from "react";
 import type { TelegramChannelMessageTemplateLayout } from "./telegram-channel-message-template-format";
@@ -30,57 +31,53 @@ export type MessageTemplateEditorLook = {
 export const displayEmoji = (value: string) =>
   value.match(/^!\[([^\]\n]*)\]\(tg:\/\/emoji\?id=\d+\)$/)?.[1] || value;
 
-export const classicMessageTemplateEditorLook: MessageTemplateEditorLook = {
-  nameRowClassName: "sm:grid-cols-[40px_minmax(0,1fr)]",
-  beforePlaceholder:
-    "Optional opening text for the whole message. Use {{total_subscribers}} for the rounded channel total.",
-  beforeHint: (
-    <>
-      {"{{total_subscribers}}"} is the total number of readers across all
-      selected channels, rounded down to hundreds. This text touches the channel
-      list by default; add line breaks here when you want space before the first
-      channel.
-    </>
-  ),
-  afterPlaceholder: "Optional closing text for the whole message",
-  afterHint: (
-    <p className="mt-1.5 text-xs text-neutral-400">
-      Add line breaks here when you want space after the list or package offer.
-    </p>
-  ),
-  blankLineHint: (
-    <span className="block text-xs text-neutral-400">
-      Turn this off to render channel entries without an extra gap.
-    </span>
-  ),
-  includeHeadingClassName: "",
-  includeHint: (
-    <p className="mb-3 mt-0.5 text-xs text-neutral-400">
-      Build every channel heading with switches instead of template code.
-    </p>
-  ),
-  LayoutOptions: TelegramChannelMessageTemplateLayoutOptions,
-  ownLinksHint: (
-    <span className="block text-xs text-neutral-400">
-      By default, templates use each channel’s public invite link.
-    </span>
-  ),
-  totalViewsHint: (
-    <span className="block text-xs text-neutral-400">
-      Show estimated totals for each selected format below the channel list.
-    </span>
-  ),
-  viewsRowClassName: "grid gap-3 sm:grid-cols-2",
-  viewsSign: (value) => displayEmoji(value || "👁"),
-  formatsHint: (
-    <p className="mt-0.5 text-xs text-neutral-400">
-      Select formats to show their estimated views independently from prices.
-    </p>
-  ),
-  targetTotalHint: (total, currency) => (
-    <p className="mt-1 text-xs text-neutral-400">
-      Prices are proportionally adjusted in the preview; actual total:{" "}
-      {withCurrency(total || "channel prices", currency || "UAH")}.
-    </p>
-  ),
-};
+export function useClassicMessageTemplateEditorLook(): MessageTemplateEditorLook {
+  const tx = useUiText();
+  return {
+    nameRowClassName: "sm:grid-cols-[40px_minmax(0,1fr)]",
+    beforePlaceholder: tx("Optional opening text for the whole message. Use {{total_subscribers}} for the rounded channel total."),
+    beforeHint: tx("{{total_subscribers}} is the total number of readers across all selected channels, rounded down to hundreds. This text touches the channel list by default; add line breaks here when you want space before the first channel."),
+    afterPlaceholder: tx("Optional closing text for the whole message"),
+    afterHint: (
+      <p className="mt-1.5 text-xs text-neutral-400">
+        {tx("Add line breaks here when you want space after the list or package offer.")}
+      </p>
+    ),
+    blankLineHint: (
+      <span className="block text-xs text-neutral-400">
+        {tx("Turn this off to render channel entries without an extra gap.")}
+      </span>
+    ),
+    includeHeadingClassName: "",
+    includeHint: (
+      <p className="mb-3 mt-0.5 text-xs text-neutral-400">
+        {tx("Build every channel heading with switches instead of template code.")}
+      </p>
+    ),
+    LayoutOptions: TelegramChannelMessageTemplateLayoutOptions,
+    ownLinksHint: (
+      <span className="block text-xs text-neutral-400">
+        {tx("By default, templates use each channel’s public invite link.")}
+      </span>
+    ),
+    totalViewsHint: (
+      <span className="block text-xs text-neutral-400">
+        {tx("Show estimated totals for each selected format below the channel list.")}
+      </span>
+    ),
+    viewsRowClassName: "grid gap-3 sm:grid-cols-2",
+    viewsSign: (value) => displayEmoji(value || "👁"),
+    formatsHint: (
+      <p className="mt-0.5 text-xs text-neutral-400">
+        {tx("Select formats to show their estimated views independently from prices.")}
+      </p>
+    ),
+    targetTotalHint: (total, currency) => (
+      <p className="mt-1 text-xs text-neutral-400">
+        {tx("Prices are proportionally adjusted in the preview; actual total: {total}.", {
+          total: withCurrency(total || tx("channel prices"), currency || "UAH"),
+        })}
+      </p>
+    ),
+  };
+}

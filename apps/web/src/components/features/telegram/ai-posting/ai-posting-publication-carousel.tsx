@@ -39,13 +39,14 @@ import {
 } from "./ai-posting-test-console-model";
 
 import { AiPostingPublicationCosts } from "./ai-posting-publication-costs";
+import { useUiText } from "@/i18n/ui-text";
 
 const v2MediaFailureMessage: Record<string, string> = {
-  AI_BUDGET_RATE_LIMITED: "Слишком много AI-запросов за минуту.",
-  AI_POSTING_IMAGE_REFERENCE_UNAVAILABLE: "Не удалось загрузить референсы выбранного предпочтения.",
-  AI_POSTING_IMAGE_AVATAR_UNAVAILABLE: "Не удалось загрузить аватар канала для изображения.",
-  AI_POSTING_IMAGE_DUPLICATE: "Это изображение уже использовалось в канале.",
-  AI_POSTING_IMAGE_STORAGE_UPLOAD_FAILED: "Не удалось загрузить изображение в хранилище B2.",
+  AI_BUDGET_RATE_LIMITED: "Too many AI requests in a minute.",
+  AI_POSTING_IMAGE_REFERENCE_UNAVAILABLE: "Could not load the references of the chosen preference.",
+  AI_POSTING_IMAGE_AVATAR_UNAVAILABLE: "Could not load the channel picture for the image.",
+  AI_POSTING_IMAGE_DUPLICATE: "The channel has already used this image.",
+  AI_POSTING_IMAGE_STORAGE_UPLOAD_FAILED: "Could not upload the image to the B2 storage.",
 };
 
 type ReviewAction =
@@ -118,6 +119,7 @@ export function AiPostingPublicationCarousel({
   }) => void;
   onRememberImageRule?: (value: string) => Promise<void>;
 }) {
+  const tx = useUiText();
   const [imageRuleError, setImageRuleError] = useState("");
   // The new design only shows the post and sends it to the bot.
   const v2 = useAppearance().appearance.design === "v2";
@@ -159,14 +161,14 @@ export function AiPostingPublicationCarousel({
   if (!slots.length) return null;
   const navigation = (
     <div className="flex items-center justify-between gap-2">
-      <Button variant="secondary" aria-label="Предыдущая публикация" disabled={navigationIndex === 0}
+      <Button variant="secondary" aria-label={tx("Previous post")} disabled={navigationIndex === 0}
         onClick={() => setNavigationIndex(navigationIndex - 1)}>
         <ChevronLeft size={16} />
       </Button>
       <span className="text-sm font-medium text-neutral-300" aria-live="polite">
-        Публикация {navigationIndex + 1} из {navigationCount}
+        {tx("Post {number} of {total}", { number: navigationIndex + 1, total: navigationCount })}
       </span>
-      <Button variant="secondary" aria-label="Следующая публикация" disabled={navigationIndex >= navigationCount - 1}
+      <Button variant="secondary" aria-label={tx("Next post")} disabled={navigationIndex >= navigationCount - 1}
         onClick={() => setNavigationIndex(navigationIndex + 1)}>
         <ChevronRight size={16} />
       </Button>
@@ -180,30 +182,30 @@ export function AiPostingPublicationCarousel({
     const canRetryText = Boolean(failure?.topic && canRetryTelegramAiPostingText(failure));
     const attemptCost = failure ? failedPublicationCost(run, currentSlot) : undefined;
     return (
-      <section aria-label="Предпросмотр публикаций" className="space-y-3">
+      <section aria-label={tx("Preview of the posts")} className="space-y-3">
         {navigation}
         <div className={waiting
           ? "rounded-md border border-neutral-800 p-3 text-sm text-neutral-300"
           : "rounded-md border border-rose-900/70 bg-rose-950/20 p-3 text-sm text-rose-200"}>
           <p className="font-medium">
-            {waiting ? "Публикация ещё обрабатывается" :
-              failure?.topic ? `Не создана публикация «${failure.topic}»` : "Публикация не создана"}
+            {waiting ? tx("The post is still in progress") :
+              failure?.topic ? tx("The post “{name}” was not created", { name: failure.topic }) : tx("The post was not created")}
           </p>
           {failure && slot.failureIndex !== undefined && (
             <>
-              <p className="mt-1 text-xs">Этап: {failureStageLabel(failure.code)}</p>
+              <p className="mt-1 text-xs">{tx("Stage: {name}", { name: tx(failureStageLabel(failure.code)) })}</p>
               <p className="mt-1">
-                {emptyText ? "Текст пустой." : failure.reasons?.length ? failure.reasons.join("; ") :
-                  (failureMessage[failure.code] ?? `Не удалось подготовить публикацию (${failure.code}).`)}
+                {emptyText ? tx("The text is empty.") : failure.reasons?.length ? failure.reasons.join("; ") :
+                  (failureMessage[failure.code] ? tx(failureMessage[failure.code]) : tx("Could not prepare the post ({code}).", { code: failure.code }))}
               </p>
               {attemptCost !== undefined && (
                 <p className="mt-2 text-xs text-neutral-300">
-                  Расходы на попытки: {attemptCost === null ? "есть неподтверждённые расходы" : money(attemptCost)}
+                  {tx("Cost of the attempts:")} {attemptCost === null ? tx("some costs are not confirmed") : money(attemptCost)}
                 </p>
               )}
               <Button variant="primary" className="mt-3" disabled={retryPending || run.status === "RUNNING"}
                 onClick={() => onRegenerateFailure(run, slot.failureIndex!)}>
-                <RotateCcw size={15} /> {interrupted ? "Повторить эту публикацию" : canRetryText ? "Пересоздать текст" : "Повторить генерацию (новый запуск)"}
+                <RotateCcw size={15} /> {interrupted ? tx("Repeat this post") : canRetryText ? tx("Write the text again") : tx("Generate again (new run)")}
               </Button>
             </>
           )}
@@ -213,6 +215,7 @@ export function AiPostingPublicationCarousel({
   }
 
   const mediaReady = mediaReadiness(post) === "READY";
+  const mediaMessage = (code: string) => tx((v2 && v2MediaFailureMessage[code]) || failureMessage[code] || "");
 
   const rememberAndRegenerateMedia = async () => {
     const correction = (imageFeedback[key] ?? "").trim();
@@ -223,13 +226,13 @@ export function AiPostingPublicationCarousel({
       onAction({ run, index, action: "regenerate-image", value: correction });
     } catch {
       setImageRuleError(
-        "Не удалось сохранить правило для медиа. Попробуйте ещё раз.",
+        tx("Could not save the media rule. Try again."),
       );
     }
   };
 
   return (
-    <section aria-label="Предпросмотр публикаций" className="space-y-3">
+    <section aria-label={tx("Preview of the posts")} className="space-y-3">
       {navigation}
 
       <div className="grid min-w-0 gap-4 border-t border-neutral-800 pt-4">
@@ -260,46 +263,46 @@ export function AiPostingPublicationCarousel({
             }
             />
           </div>
-          {!v2 && <p className="mt-2 text-xs text-neutral-400">Идея: {post.topic}</p>}
+          {!v2 && <p className="mt-2 text-xs text-neutral-400">{tx("Idea: {name}", { name: post.topic })}</p>}
         </div>
         <div className="space-y-3">
-          <div className="flex flex-wrap gap-2 text-xs" aria-label="Редакционная структура публикации">
+          <div className="flex flex-wrap gap-2 text-xs" aria-label={tx("Editorial structure of the post")}>
             {!v2 && <>
               {post.mediaPreference && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-blue-900/70 bg-blue-950/40 px-2 py-1 text-blue-200">
                   <IconAvatar icon={preferenceIcons?.[post.mediaPreference.id] ?? { type: "unicode", value: "🎨" }} size="xs" bordered={false} />
-                  Предпочтение: {post.mediaPreference.name}
+                  {tx("Preference: {name}", { name: post.mediaPreference.name })}
                 </span>
               )}
               <span className="inline-flex items-center gap-1 rounded-full border border-violet-900/70 bg-violet-950/40 px-2 py-1 text-violet-200">
                 <IconAvatar icon={categoryIcons?.[post.category] ?? { type: "unicode", value: post.editorialMetadata?.rubric?.emoji || "💡" }} size="xs" bordered={false} />
-                Рубрика: {post.editorialMetadata?.rubric?.name ?? post.category}
+                {tx("Rubric: {name}", { name: post.editorialMetadata?.rubric?.name ?? post.category })}
               </span>
               {post.editorialMetadata?.length && (
                 <span className="rounded-full border border-neutral-700 bg-neutral-800 px-2 py-1 text-neutral-200">
-                  Длина: {post.editorialMetadata.length.name}
+                  {tx("Length: {name}", { name: post.editorialMetadata.length.name })}
                   {post.editorialMetadata.length.minCharacters !== undefined &&
                     ` · ${post.editorialMetadata.length.minCharacters}–${post.editorialMetadata.length.maxCharacters ?? "∞"}`}
                 </span>
               )}
             </>}
             <span className="px-2 py-1 text-neutral-400">
-              {telegramPreviewPlainText(edits[key] ?? post.text).trim().length} символов в публикации
+              {tx("{count} characters in the post", { count: telegramPreviewPlainText(edits[key] ?? post.text).trim().length })}
             </span>
           </div>
           {!v2 && post.imageUrl && (
             <p className="text-xs text-neutral-400">
-              Источник медиа:{" "}
+              {tx("Media source:")}{" "}
               {post.imageSourceId === "openai-image-generation"
-                ? "создано с помощью AI"
+                ? tx("created with AI")
                 : post.imageSourceId
-                  ? "найденное изображение"
-                  : "неизвестен"}
+                  ? tx("found image")
+                  : tx("not known")}
             </p>
           )}
           {mediaReadiness(post) === "READY" && post.mediaFailureCode && (
             <p className="rounded-md border border-amber-900/70 bg-amber-950/20 p-2 text-sm text-amber-200">
-              Новое медиа не подготовлено; предыдущее вложение сохранено.
+              {tx("The new media was not prepared. The previous attachment is kept.")}
             </p>
           )}
           {mediaReadiness(post) !== "READY" && (
@@ -308,11 +311,11 @@ export function AiPostingPublicationCarousel({
             >
               {mediaReadiness(post) === "FAILED"
                 ? (post.imageCostUnknown
-                    ? "AI-провайдер не подтвердил результат подготовки медиа. Текст сохранён."
-                    : (post.mediaFailureCode && ((v2 && v2MediaFailureMessage[post.mediaFailureCode]) || failureMessage[post.mediaFailureCode])) ||
-                      "Текст сохранён. Не удалось подготовить медиа.")
-                : (v2 && v2MediaFailureMessage[post.mediaFailureCode ?? ""]) || failureMessage[post.mediaFailureCode ?? ""] || failureMessage.AI_POSTING_IMAGE_SEARCH_EXHAUSTED}
-              {v2 ? " В бота уйдёт только текст." : " Для одобрения, сохранения черновика и отправки нужно изображение."}
+                    ? tx("The AI provider did not confirm the media result. The text is saved.")
+                    : (post.mediaFailureCode && mediaMessage(post.mediaFailureCode)) ||
+                      tx("The text is saved. Could not prepare the media."))
+                : mediaMessage(post.mediaFailureCode ?? "") || tx(failureMessage.AI_POSTING_IMAGE_SEARCH_EXHAUSTED)}
+              {" "}{v2 ? tx("Only the text goes to the bot.") : tx("Approving, saving a draft and sending need an image.")}
             </p>
           )}
 
@@ -324,7 +327,7 @@ export function AiPostingPublicationCarousel({
                 onAction({ run, index, action: "regenerate-image" })
               }
             >
-              Повторить создание медиа
+              {tx("Create media again")}
             </Button>
           )}
           <AiPostingPublicationCosts post={post} />
@@ -336,7 +339,7 @@ export function AiPostingPublicationCarousel({
               disabled={disabled || !mediaReady || changedText || post.status === "REJECTED"}
               onClick={() => onAction({ run, index, action: "approve" })}
             >
-              <ThumbsUp size={15} /> Одобрить
+              <ThumbsUp size={15} /> {" "}{tx("Approve")}
             </Button>}
             <TelegramPostSendToBotButton
               recoveryKey={`ai-posting-preview:${run.id}:${index}`}
@@ -345,7 +348,7 @@ export function AiPostingPublicationCarousel({
               draft={botDraft}
               prepareDraft={channelId && post.imageUrl && watermarkPreview && !textOnly && !(v2 && !post.imagePreviewUrl) ? async () => {
                 if (!post.imagePreviewUrl)
-                  throw new Error("У этого фото нет оригинала без водяного знака. Обновите медиа, чтобы отправить его с новым знаком.");
+                  throw new Error(tx("This photo has no original without the watermark. Create new media to send it with the new watermark."));
                 const { enabled, size, opacity, x, y, glass, look } = watermarkPreview;
                 try {
                   const { data } = await api.post<{ imageUrl: string }>(
@@ -354,7 +357,7 @@ export function AiPostingPublicationCarousel({
                   );
                   return { ...botDraft, imageUrls: [data.imageUrl] };
                 } catch {
-                  throw new Error("Не удалось подготовить изображение с текущим водяным знаком.");
+                  throw new Error(tx("Could not prepare the image with the current watermark."));
                 }
               } : undefined}
               disabled={processing || pending || (!v2 && !mediaReady)}
@@ -367,7 +370,7 @@ export function AiPostingPublicationCarousel({
               aria-expanded={editsOpen}
               onClick={onToggleEdits}
             >
-              Написать правки
+              {tx("Write corrections")}
             </Button>}
           </div>
           {!v2 && <div className="flex flex-wrap gap-2">
@@ -383,26 +386,26 @@ export function AiPostingPublicationCarousel({
                 })
               }
             >
-              <Check size={15} /> Сохранить текст
+              <Check size={15} /> {" "}{tx("Save text")}
             </Button>
             <Button
               variant="secondary"
               disabled={disabled || !mediaReady || changedText || post.status !== "APPROVED"}
               onClick={() => onAction({ run, index, action: "save" })}
             >
-              <Save size={15} /> Сохранить черновик
+              <Save size={15} /> {" "}{tx("Save draft")}
             </Button>
           </div>}
           {!v2 && editsOpen && !processing && (
             <div className="space-y-3">
               <div className="space-y-2 rounded-lg border border-neutral-800 p-3">
                 <AiPostingDictation
-                  label="Правка текста или причина отклонения"
-                  ariaLabel="Правка текста"
+                  label={tx("Text correction or reason for rejection")}
+                  ariaLabel={tx("Text correction")}
                   value={textFeedback[key] ?? ""}
                   disabled={saved || pending}
                   onChange={(text) => onTextFeedbackChange(key, text)}
-                  placeholder="Например: сохраните смысл, но напишите по-украински и добавьте практический пример"
+                  placeholder={tx("For example: keep the meaning, but write in Ukrainian and add a practical example")}
                 />
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -417,7 +420,7 @@ export function AiPostingPublicationCarousel({
                       })
                     }
                   >
-                    <WandSparkles size={15} /> Перегенерировать текст
+                    <WandSparkles size={15} /> {" "}{tx("Generate the text again")}
                   </Button>
                   <Button
                     variant="secondary"
@@ -435,19 +438,19 @@ export function AiPostingPublicationCarousel({
                       })
                     }
                   >
-                    <ThumbsDown size={15} /> Отклонить
+                    <ThumbsDown size={15} /> {" "}{tx("Reject")}
                   </Button>
                 </div>
               </div>
 
               <div className="space-y-2 rounded-lg border border-neutral-800 p-3">
                 <AiPostingDictation
-                  label="Правка медиа и правила генерации изображений"
-                  ariaLabel="Правка медиа"
+                  label={tx("Media correction and image rules")}
+                  ariaLabel={tx("Media correction")}
                   value={imageFeedback[key] ?? ""}
                   disabled={saved || pending}
                   onChange={(text) => onImageFeedbackChange(key, text)}
-                  placeholder="Например: больше лаконичной редакционной иллюстрации, без диаграмм и мелких деталей"
+                  placeholder={tx("For example: more simple editorial illustration, no diagrams or small details")}
                 />
                 <Button
                   variant="secondary"
@@ -466,15 +469,14 @@ export function AiPostingPublicationCarousel({
                   ) : (
                     <ImagePlus size={15} />
                   )}
-                  Сохранить правило и обновить медиа
+                  {tx("Save the rule and update the media")}
                 </Button>
                 {pending &&
                   pendingAction?.runId === run.id &&
                   pendingAction.index === index &&
                   pendingAction.action === "regenerate-image" && (
                     <p role="status" className="text-sm text-blue-300">
-                      Публикация 0 из 1 · Медиа: в процессе. Текст остаётся в
-                      этой публикации.
+                      {tx("Post 0 of 1 · Media: in progress. The text stays in this post.")}
                     </p>
                   )}
                 <Button
@@ -488,10 +490,10 @@ export function AiPostingPublicationCarousel({
                   pendingAction?.runId === run.id &&
                   pendingAction.index === index &&
                   pendingAction.action === "regenerate-image"
-                    ? "Готовим медиа…"
+                    ? tx("Preparing media…")
                     : mediaReadiness(post) === "READY"
-                      ? "Новое медиа"
-                      : "Повторить создание медиа"}
+                      ? tx("New media")
+                      : tx("Create media again")}
                 </Button>
                 {imageRuleError && (
                   <p role="alert" className="text-sm text-rose-300">
@@ -503,7 +505,7 @@ export function AiPostingPublicationCarousel({
           )}
           {post.rejectionReason && (
             <p className="text-xs text-amber-300">
-              Причина: {post.rejectionReason}
+              {tx("Reason: {text}", { text: post.rejectionReason })}
             </p>
           )}
         </div>

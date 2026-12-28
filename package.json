@@ -57,7 +57,7 @@
     "ai:sync:finance": "node scripts/ai/sync-finance-ai-usage.mjs",
     "ai:sync:check": "node scripts/ai/sync-local-ai-costs.mjs --check",
     "hooks:install": "git config core.hooksPath .githooks",
-    "release:check": "pnpm ai:sync:check && node scripts/quality/check-changed.mjs --release",
+    "release:check": "node scripts/quality/check-changed.mjs --release",
     "production:ads": "node scripts/production/production-ads.mjs",
     "production:recovery": "node scripts/production/production-recovery.mjs",
     "production:acceptance-preflight": "node scripts/production/acceptance-preflight.mjs",

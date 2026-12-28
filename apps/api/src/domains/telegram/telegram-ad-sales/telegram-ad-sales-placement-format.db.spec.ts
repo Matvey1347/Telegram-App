@@ -408,7 +408,7 @@ run('format of an unpublished placement (real Postgres)', () => {
     },
   );
 
-  it('keeps the removal time of posts that are already out when a link changes', async () => {
+  it('moves the sold removal time to the newly linked post and leaves the old post alone', async () => {
     const out = {
       status: 'PUBLISHED' as const,
       publishedAt: new Date(),
@@ -419,7 +419,10 @@ run('format of an unpublished placement (real Postgres)', () => {
     const { placement } = await scheduled({}, sold24);
     const { post } = await scheduled(out);
     await edit(placement.id, { managedPostId: post.id });
-    await expect(stored(post.id)).resolves.toEqual(post);
+    await expect(stored(post.id)).resolves.toMatchObject({
+      deleteAfterHours: 24,
+      deleteAt: new Date(post.publishedAt!.getTime() + 24 * 3_600_000),
+    });
     // The ad is out, and its link is corrected.
     const { post: old, placement: publishedPlacement } = await scheduled(out, {
       ...sold24,
@@ -429,7 +432,7 @@ run('format of an unpublished placement (real Postgres)', () => {
     const { post: other } = await scheduled({ deleteAfterHours: 48 });
     await edit(publishedPlacement.id, { managedPostId: other.id });
     await expect(stored(old.id)).resolves.toEqual(old);
-    await expect(stored(other.id)).resolves.toEqual(other);
+    await expect(stored(other.id)).resolves.toMatchObject({ deleteAfterHours: 24 });
     await expect(linked(publishedPlacement.id)).resolves.toMatchObject({
       managedPostId: other.id,
     });
@@ -463,7 +466,7 @@ run('format of an unpublished placement (real Postgres)', () => {
             undefined,
             schedule,
           ),
-        ).rejects.toThrow('before the ad is published');
+        ).rejects.toHaveProperty('status', 409);
       expect(schedule).not.toHaveBeenCalled();
       await expect(stored(old.id)).resolves.toEqual(old);
       await expect(stored(post.id)).resolves.toEqual(post);

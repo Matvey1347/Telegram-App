@@ -15,6 +15,7 @@ import {
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { leadKeys } from "@/lib/features/growth/lead-discovery-query";
 import { LeadChannelPicker } from "./lead-channel-picker";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadSourceForm({
   workspace,
   onClose,
@@ -22,6 +23,7 @@ export function LeadSourceForm({
   workspace: string;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const t = useLeadText();
   const client = useQueryClient();
   const [value, setValue] = useState<LeadSourceInput>({
@@ -45,9 +47,9 @@ export function LeadSourceForm({
         });
       },
       {
-        successMessage: t("Source added for review."),
+        successMessage: t(tx("Source added for review.")),
         errorMessage: t(
-          "Source could not be added. Check reference, grants and access.",
+          tx("Source could not be added. Check reference, grants and access."),
         ),
       },
     );
@@ -61,7 +63,7 @@ export function LeadSourceForm({
   return (
     <Modal
       open
-      title={t("Add lead source")}
+      title={t(tx("Add lead source"))}
       onClose={onClose}
       loading={action.pending}
       footer={
@@ -71,7 +73,7 @@ export function LeadSourceForm({
           loading={action.pending}
           onClick={() => void submit()}
         >
-          {t("Add source for review")}
+          {t(tx("Add source for review"))}
         </Button>
       }
     >
@@ -84,12 +86,12 @@ export function LeadSourceForm({
       >
         <p className="text-sm text-neutral-400">
           {t(
-            "New sources are reviewed and validated before monitoring. No automatic channel join or AI analysis.",
+            tx("New sources are reviewed and validated before monitoring. No automatic channel join or AI analysis."),
           )}
         </p>
-        <FormField label={t("Source type")}>
+        <FormField label={t(tx("Source type"))}>
           <Select
-            aria-label={t("Source type")}
+            aria-label={t(tx("Source type"))}
             value={value.type}
             onChange={(e) =>
               setValue({
@@ -100,49 +102,49 @@ export function LeadSourceForm({
           >
             <option
               value="TELEGRAM_CHANNEL"
-              {...presentationOptionIcon(t("Telegram channel"), {
+              {...presentationOptionIcon(t(tx("Telegram channel")), {
                 type: "unicode",
                 value: "📣",
               })}
             >
-              {t("Telegram channel")}
+              {t(tx("Telegram channel"))}
             </option>
             <option
               value="MANUAL_IMPORT"
-              {...presentationOptionIcon(t("Manual material source"), {
+              {...presentationOptionIcon(t(tx("Manual material source")), {
                 type: "unicode",
                 value: "📥",
               })}
             >
-              {t("Manual material source")}
+              {t(tx("Manual material source"))}
             </option>
           </Select>
         </FormField>
         <FormField
           label={
             value.type === "MANUAL_IMPORT"
-              ? t("Manual source label")
-              : t("Username, Telegram link or supported identifier")
+              ? t(tx("Manual source label"))
+              : t(tx("Username, Telegram link or supported identifier"))
           }
         >
           <Input
-            aria-label={t("Username, Telegram link or supported identifier")}
+            aria-label={t(tx("Username, Telegram link or supported identifier"))}
             value={value.reference}
             maxLength={value.type === "MANUAL_IMPORT" ? 100 : 200}
             onChange={(e) => setValue({ ...value, reference: e.target.value })}
           />
         </FormField>
-        <FormField label={t("Source title")}>
+        <FormField label={t(tx("Source title"))}>
           <Input
-            aria-label={t("Source title")}
+            aria-label={t(tx("Source title"))}
             value={value.title}
             maxLength={160}
             onChange={(e) => setValue({ ...value, title: e.target.value })}
           />
         </FormField>
-        <FormField label={t("Approved processing reference")}>
+        <FormField label={t(tx("Approved processing reference"))}>
           <Input
-            aria-label={t("Approved processing reference")}
+            aria-label={t(tx("Approved processing reference"))}
             placeholder="policy:approved-source-record"
             value={value.processingReference}
             maxLength={90}

@@ -27,7 +27,7 @@ type Options = {
 export class TelegramBotInviteCreatorService {
   private readonly permissionsCache = new Map<
     string,
-    { expiresAt: number; canCreate: boolean }
+    { expiresAt: number; canCreate: boolean; unavailableCode?: 'permission' | 'botMissing' | 'checkFailed' }
   >();
   private permissionsGeneration = 0;
   constructor(
@@ -44,7 +44,6 @@ export class TelegramBotInviteCreatorService {
   async account(workspaceId: string, channel: Channel) {
     const key = `${workspaceId}:${channel.id}`;
     let cached = this.permissionsCache.get(key);
-    let unavailableReason: string | undefined;
     if (!cached || cached.expiresAt <= Date.now()) {
       try {
         for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -53,6 +52,7 @@ export class TelegramBotInviteCreatorService {
           cached = {
             canCreate: checked.canCreate,
             expiresAt: Date.now() + 30_000,
+            unavailableCode: checked.botMissing ? 'botMissing' : 'permission',
           };
           if (generation !== this.permissionsGeneration) continue;
           if (this.permissionsCache.size >= 500) {
@@ -64,9 +64,11 @@ export class TelegramBotInviteCreatorService {
           this.permissionsCache.set(key, cached);
           break;
         }
-      } catch {
-        cached = { canCreate: false, expiresAt: 0 };
-        unavailableReason = 'Could not check Nexeloq permissions. Try again.';
+      } catch (error) {
+        const missing = error instanceof TelegramBotApiError && error.explicitRejected &&
+          (error.errorCode === 400 || error.errorCode === 403) &&
+          /chat not found|bot (?:was kicked|is not a member)/i.test(error.message);
+        cached = { canCreate: false, expiresAt: 0, unavailableCode: missing ? 'botMissing' : 'checkFailed' };
       }
     }
     cached ??= { canCreate: false, expiresAt: 0 };
@@ -78,9 +80,12 @@ export class TelegramBotInviteCreatorService {
       canCreate: cached.canCreate,
       ...(!cached.canCreate
         ? {
-            unavailableReason:
-              unavailableReason ??
-              'Give Nexeloq the Add Users permission in the channel.',
+            unavailableCode: cached.unavailableCode ?? 'permission',
+            unavailableReason: cached.unavailableCode === 'botMissing'
+              ? 'Add Nexeloq as a channel administrator with permission to add users.'
+              : cached.unavailableCode === 'checkFailed'
+                ? 'Could not check Nexeloq permissions. Try again.'
+                : 'Give Nexeloq the Add Users permission in the channel.',
           }
         : {}),
     };
@@ -117,6 +122,7 @@ export class TelegramBotInviteCreatorService {
       token,
       chatId,
       bot,
+      botMissing: raw.status === 'left' || raw.status === 'kicked',
       canCreate:
         raw.status === 'creator' ||
         (raw.status === 'administrator' && raw.can_invite_users === true),

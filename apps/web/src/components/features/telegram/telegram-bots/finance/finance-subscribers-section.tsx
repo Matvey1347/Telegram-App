@@ -23,6 +23,7 @@ import { formatAiCost, formatBillingDate } from "./finance-billing-format";
 import { financeAdminTimezoneOptions } from "@/lib/features/finance/finance-admin-timezones";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { useBotFinanceText } from "./use-bot-finance-text";
+import { useUiText } from "@/i18n/ui-text";
 
 type FinanceUser = BotBillingUserPage["items"][number];
 
@@ -127,6 +128,7 @@ function UserCard({
   user: FinanceUser;
   onManage: () => void;
 }) {
+  const tx = useUiText();
   const { say, locale } = useBotFinanceText();
   const name = user.username
     ? `@${user.username}`
@@ -152,7 +154,7 @@ function UserCard({
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium text-white">{name}</p>
         <p className="truncate text-xs text-neutral-500">
-          ID {user.telegramUserId} ·{" "}
+          {tx("ID")} {user.telegramUserId} ·{" "}
           {user.profile?.locale.toUpperCase() ?? say("botFinance.noProfile")} ·{" "}
           {say("botFinance.seen", { date: formatBillingDate(user.lastInteractionAt, locale) })}
         </p>
@@ -192,8 +194,11 @@ export function UserSupportModal({
   user: FinanceUser | null;
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const { say } = useBotFinanceText();
   const client = useQueryClient();
+  const lifetimeGift = user?.lifetimeGift;
+  const [giftConflict, setGiftConflict] = useState(false);
   const [planId, setPlanId] = useState("");
   const [duration, setDuration] = useState("30");
   const [locale, setLocale] = useState(user?.profile?.locale ?? "en");
@@ -231,6 +236,13 @@ export function UserSupportModal({
       await refresh();
       onClose();
     },
+    onError: (error) => {
+      const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code;
+      if (code === "LIFETIME_GIFT_EXISTS") {
+        setGiftConflict(true);
+        void refresh();
+      }
+    },
   });
   const repair = useMutation({
     mutationFn: ({ resetOnboarding }: { resetOnboarding: boolean }) => {
@@ -261,7 +273,7 @@ export function UserSupportModal({
           <Button variant="secondary" onClick={onClose}>
             {say("botFinance.close")}
           </Button>
-          <Button loading={grant.isPending} disabled={!planId} onClick={() => grant.mutate()}>
+          <Button loading={grant.isPending} disabled={!planId || Boolean(lifetimeGift) || giftConflict} onClick={() => grant.mutate()}>
             {say("botFinance.giftAccess")}
           </Button>
           {user?.profile ? (
@@ -286,6 +298,7 @@ export function UserSupportModal({
     >
       <div className="space-y-5">
         <section>
+          {lifetimeGift && <p className="mb-3 text-sm">{say("botFinance.lifetimeGift", { plan: lifetimeGift.plan?.name ?? say("botFinance.subscription") })}</p>}
           <div className="mb-2 flex items-center gap-2">
             <Gift size={17} className="text-sky-300" />
             <h3 className="font-medium">{say("botFinance.giftTitle")}</h3>
@@ -320,7 +333,7 @@ export function UserSupportModal({
           </div>
           {grant.isError ? (
             <p className="mt-2 text-sm text-rose-300">
-              {say("botFinance.grantFailed")}
+              {say(giftConflict ? "botFinance.lifetimeGiftConflict" : "botFinance.grantFailed")}
             </p>
           ) : null}
         </section>

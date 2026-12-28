@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { PlacementPostComposer } from "./placement-post-composer";
 
 vi.mock(
@@ -87,6 +88,14 @@ describe("PlacementPostComposer", () => {
       draft: expect.objectContaining({ title: "Advertising post", text: "" }),
       telegramPostId: null,
     });
+  });
+
+  it("saves the same default title in the Russian interface", () => {
+    const onChange = vi.fn();
+    render(<I18nProvider initialLocale="ru"><PlacementPostComposer channelTitle="Test channel" draft={null} existingPostId={null}
+      publishedPosts={[]} postsLoading={false} canCreate autoCreate onLoadPublishedPosts={vi.fn()} onChange={onChange} /></I18nProvider>);
+
+    expect(onChange).toHaveBeenCalledWith({ draft: expect.objectContaining({ title: "Advertising post" }), telegramPostId: null });
   });
 
   it("hides the per-channel toggle while editing a locked shared copy", () => {

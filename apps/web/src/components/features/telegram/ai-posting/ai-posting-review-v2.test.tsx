@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppearanceProvider } from "@/providers/appearance-provider";
 import { ToastProvider } from "@/providers/toast-provider";
-import { TestI18nProvider } from "@/test/render-with-i18n";
+import { RussianI18nProvider } from "@/test/render-with-i18n";
 import { AiPostingSettingsTabs } from "./ai-posting-settings-tabs";
 import { AiPostingTestRunCard } from "./ai-posting-test-run-card";
 import type { TestRun } from "./ai-posting-test-console-model";
@@ -37,7 +37,7 @@ const run = (mediaReadiness: "READY" | "FAILED" | "MISSING" = "FAILED"): TestRun
 
 function renderCard(design: "v2" | "classic", value = run()) {
   return render(
-    <AppearanceProvider initialAppearance={{ design, theme: "light" }}><TestI18nProvider>
+    <AppearanceProvider initialAppearance={{ design, theme: "light" }}><RussianI18nProvider>
       <QueryClientProvider client={new QueryClient()}><ToastProvider>
         <AiPostingTestRunCard
           run={value} channelId="channel-1" channelTitle="Channel"
@@ -48,7 +48,7 @@ function renderCard(design: "v2" | "classic", value = run()) {
           onRuleFeedbackChange={vi.fn()} onSuggestRule={vi.fn()} onConfirmSuggestion={vi.fn()}
         />
       </ToastProvider></QueryClientProvider>
-    </TestI18nProvider></AppearanceProvider>,
+    </RussianI18nProvider></AppearanceProvider>,
   );
 }
 
@@ -134,9 +134,9 @@ describe("AI Posting review in the new design", () => {
 
   it.each([["v2", 4], ["classic", 5]] as const)("%s shows %i settings tabs", (design, count) => {
     render(
-      <AppearanceProvider initialAppearance={{ design, theme: "light" }}><TestI18nProvider>
+      <AppearanceProvider initialAppearance={{ design, theme: "light" }}><RussianI18nProvider>
         <AiPostingSettingsTabs value="autopilot" onChange={vi.fn()} />
-      </TestI18nProvider></AppearanceProvider>,
+      </RussianI18nProvider></AppearanceProvider>,
     );
 
     expect(screen.getAllByRole("link")).toHaveLength(count);

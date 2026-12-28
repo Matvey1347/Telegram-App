@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -28,7 +28,24 @@ test("reads the first remaining receipt after a full batch is acknowledged", asy
   assert.deepEqual(rest.map(({ id }) => id), ["100", "101"]);
 });
 
-test("protected release push is blocked by failed AI reconciliation; feature pushes do not run it", () => {
+test("release check runs the changed-file release checks without AI reconciliation", () => {
+  const directory = mkdtempSync(join(tmpdir(), "release-check-"));
+  try {
+    writeFileSync(join(directory, "node"), '#!/bin/sh\nprintf "%s\\n" "$@" > "$RELEASE_CHECK_ARGS"\n', { mode: 0o700 });
+    writeFileSync(join(directory, "pnpm"), "#!/bin/sh\nexit 9\n", { mode: 0o700 });
+    const command = JSON.parse(readFileSync("package.json", "utf8")).scripts["release:check"];
+    const argsFile = join(directory, "args");
+    const result = spawnSync("sh", ["-c", command], {
+      env: { ...process.env, PATH: `${directory}:${process.env.PATH}`, RELEASE_CHECK_ARGS: argsFile },
+    });
+    assert.equal(result.status, 0);
+    assert.equal(readFileSync(argsFile, "utf8"), "scripts/quality/check-changed.mjs\n--release\n");
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("release pushes do not require local AI reconciliation", () => {
   const directory = mkdtempSync(join(tmpdir(), "ai-sync-hook-"));
   try {
     writeFileSync(
@@ -41,20 +58,15 @@ test("protected release push is blocked by failed AI reconciliation; feature pus
       encoding: "utf8",
     };
     const hook = resolve(".githooks/pre-push");
-    assert.equal(
-      spawnSync("sh", [hook], {
-        ...options,
-        input: "refs/heads/main a refs/heads/main b\n",
-      }).status,
-      1,
-    );
-    assert.equal(
-      spawnSync("sh", [hook], {
-        ...options,
-        input: "refs/heads/feature a refs/heads/feature b\n",
-      }).status,
-      0,
-    );
+    for (const branch of ["main", "master", "production", "feature"]) {
+      assert.equal(
+        spawnSync("sh", [hook], {
+          ...options,
+          input: `refs/heads/${branch} a refs/heads/${branch} b\n`,
+        }).status,
+        0,
+      );
+    }
   } finally {
     rmSync(directory, { recursive: true });
   }
