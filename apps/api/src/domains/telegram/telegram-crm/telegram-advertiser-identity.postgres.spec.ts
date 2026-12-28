@@ -259,7 +259,7 @@ integration('CRM advertiser identity on PostgreSQL', () => {
                       findMany: async (args: never) => {
                         const result =
                           await inner.telegramCrmPeer.findMany(args);
-                        if (++reads === 1) {
+                        if (++reads === 3) {
                           pause();
                           await proceed;
                         }
@@ -306,13 +306,19 @@ integration('CRM advertiser identity on PostgreSQL', () => {
       prisma as never,
       { require: jest.fn().mockResolvedValue({ workspaceId }) } as never,
     );
-    await service.upsert(
+    let attached = false;
+    const attaching = service.upsert(
       userId,
       { telegramUserId: '81', contactId: target.id },
       { manualAttach: true },
-    );
-    resume();
-    await importing;
+    ).then(() => { attached = true; });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(attached).toBe(false);
+    } finally {
+      resume();
+    }
+    await Promise.all([importing, attaching]);
     const conversation = await prisma.telegramCrmConversation.findFirstOrThrow({
       where: { workspaceId, telegramCrmPeerId: peer.id },
     });
