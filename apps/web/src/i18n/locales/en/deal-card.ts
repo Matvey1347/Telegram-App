@@ -243,6 +243,7 @@ const dealCard = {
   "dealCard.placement.cancelPosted": "It has a post: delete the post on the channel's posts page first.",
   "dealCard.placement.cancelText": "The placement in {channel} will be cancelled.",
   "dealCard.placement.overlap": "Time on top overlaps",
+  "dealCard.placement.timeTaken": "This time is already taken",
   "dealCard.placement.overlapWith": "{channel}, {time}: {title}",
   "dealCard.placement.overlapOwn": "another placement of this deal",
   "dealCard.placement.overlapCarried": "{channel}: an earlier ad stays on top until {time}",

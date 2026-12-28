@@ -4,7 +4,7 @@ import type { TelegramAdSale, TelegramDashboardCalendar } from "@telegram-system
  * `own` is another placement of the same deal: it has no title of its own. `carried` is an ad that went out before
  * the days read: only the end of its time on top is known.
  */
-export type BusyTime = { channelId: string; at: number; until: number; title: string; own?: boolean; carried?: boolean };
+export type BusyTime = { channelId: string; at: number; until: number; title: string; own?: boolean; carried?: boolean; /** Goes out in the same minute. */ same?: boolean };
 export type CalendarWindow = { from: string; to: string };
 /** A placement of the deal at the time and with the format typed in the card. */
 export type DealTime = { id: string; channelId: string; at: number; topMinutes: number | null; ahead: boolean };
@@ -14,6 +14,7 @@ const MAX_WINDOW = 60 * DAY;
 
 /** What else goes out in these channels: other deals' ads with their time on top, and single posts. `from` is where the days read begin. */
 export function busyTimes(calendar: Pick<TelegramDashboardCalendar, "placements" | "publications" | "carriedTops">, sale: TelegramAdSale, from: string): BusyTime[] {
+  const ads = new Set(calendar.placements.map((item) => item.id));
   const ownPosts = new Set(sale.placements.map((placement) => placement.managedPostId).filter(Boolean));
   return [
     // An API deployed a moment later than the web app does not send them yet.
@@ -24,8 +25,8 @@ export function busyTimes(calendar: Pick<TelegramDashboardCalendar, "placements"
       const at = Date.parse(item.publishedAt ?? item.scheduledAt);
       return { channelId: item.channelId, at, until: at + (item.topMinutes ?? 0) * MINUTE, title: item.title };
     }),
-    // An advertising post is already here as its placement, with the time it stays on top.
-    ...calendar.publications.filter((item) => item.kind !== "AD" && !ownPosts.has(item.managedPostId)).map((item) => {
+    // The post of a sold ad is already here as its placement, with the time it stays on top; one without a deal is not.
+    ...calendar.publications.filter((item) => !(item.kind === "AD" && ads.has(item.id)) && !ownPosts.has(item.managedPostId)).map((item) => {
       const at = Date.parse(item.at);
       return { channelId: item.channelId, at, until: at, title: item.title };
     }),
@@ -47,10 +48,12 @@ export function calendarWindows(moments: number[]): CalendarWindow[] {
   return windows.map(({ from, to }) => ({ from: new Date(from).toISOString(), to: new Date(to).toISOString() }));
 }
 
-/** The first thing that shares the time on top with this placement. */
+/** What shares the time on top with this placement: a post of the same minute (`same`), else the first one. */
 export function placementOverlap(placement: { channelId: string; at: number; topMinutes: number | null }, busy: BusyTime[]) {
   const until = placement.at + (placement.topMinutes ?? 0) * MINUTE;
-  return busy.filter((item) => item.channelId === placement.channelId && (item.at === placement.at ||
+  const minute = Math.floor(placement.at / MINUTE);
+  return busy.map((item) => ({ ...item, same: !item.carried && Math.floor(item.at / MINUTE) === minute }))
+    .filter((item) => item.channelId === placement.channelId && (item.same ||
     (item.at > placement.at && item.at < until) || (placement.at > item.at && placement.at < item.until)))
-    .sort((a, b) => a.at - b.at)[0];
+    .sort((a, b) => Number(b.same) - Number(a.same) || a.at - b.at)[0];
 }

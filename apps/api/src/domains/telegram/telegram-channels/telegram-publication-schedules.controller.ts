@@ -82,11 +82,21 @@ export class TelegramPublicationSchedulesController {
     );
   }
   /** A read; the list of placements does not fit a query string. */
-  @Post('posts-under-tops') postsUnderTops(
+  @Post('posts-under-tops') async postsUnderTops(
     @CurrentUser() user: JwtUser,
     @Body() dto: TelegramPublicationPostsUnderTopsDto,
   ) {
-    return this.service.postsUnderTops(user.sub, dto.ads);
+    const context = await this.authorization.context(user.sub);
+    const access = dashboardReadAccess(
+      context.featureIds,
+      context.permissionKeys,
+      context.isOwner,
+    );
+    return this.service.postsUnderTops(
+      user.sub,
+      dto.ads,
+      access.sales === true && access.traffic === true,
+    );
   }
   @Post() async create(
     @CurrentUser() user: JwtUser,
