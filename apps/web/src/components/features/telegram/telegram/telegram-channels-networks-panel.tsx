@@ -49,14 +49,15 @@ export function TelegramNetworksSection({
   onEdit: (network: TelegramChannelNetwork) => void;
   onDelete: (network: TelegramChannelNetwork) => void;
 }) {
+  const tx = useUiText();
   return (
     <>
       {loading ? <LoadingState /> : null}
       {error ? (
-        <ErrorState text="Failed to load networks." />
+        <ErrorState text={tx("Failed to load networks.")} />
       ) : null}
       {!loading && !error && !networks.length ? (
-        <EmptyState text="No channel networks yet." />
+        <EmptyState text={tx("No channel networks yet.")} />
       ) : null}
       {networks.length ? (
         <TelegramNetworkCards
@@ -92,6 +93,7 @@ export function NetworkFormModal({
     excludedTelegramChannelIds?: string[];
   }) => void;
 }) {
+  const tx = useUiText();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [iconId, setIconId] = useState<string | null>(null);
@@ -126,11 +128,11 @@ export function NetworkFormModal({
     }
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setError("Name is required.");
+      setError(tx("Name is required."));
       return;
     }
     if (selectedIds.length < 2) {
-      setError("Network must contain at least 2 channels.");
+      setError(tx("Network must contain at least 2 channels."));
       return;
     }
     onSubmit({
@@ -147,32 +149,32 @@ export function NetworkFormModal({
       onClose={onClose}
       title={
         network?.isSystem
-          ? "Configure All network"
+          ? tx("Configure All network")
           : network
-            ? "Edit network"
-            : "Create network"
+            ? tx("Edit network")
+            : tx("Create network")
       }
       loading={isSubmitting}
     >
       <div className="space-y-4">
         {!network?.isSystem ? (
           <>
-            <FormField label="Emoji">
+            <FormField label={tx("Emoji")}>
               <IconPicker
                 iconId={iconId}
                 icon={network?.iconPresentation}
                 onChange={setIconId}
                 allowImages={false}
-                buttonLabel="Choose network emoji"
+                buttonLabel={tx("Choose network emoji")}
               />
             </FormField>
-            <FormField label="Name" required>
+            <FormField label={tx("Name")} required>
               <Input
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
             </FormField>
-            <FormField label="Description">
+            <FormField label={tx("Description")}>
               <Textarea
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
@@ -181,13 +183,12 @@ export function NetworkFormModal({
           </>
         ) : (
           <p className="text-sm text-neutral-400">
-            Select test or internal channels that must not be included in the
-            All network or its aggregated analytics.
+            {tx("Select test or internal channels that must not be included in the All network or its aggregated analytics.")}
           </p>
         )}
         <div>
           <p className="mb-2 text-sm font-medium text-slate-200">
-            {network?.isSystem ? "Channels excluded from All" : "Channels"}
+            {network?.isSystem ? tx("Channels excluded from All") : tx("Channels")}
           </p>
           {network?.isSystem ? (
             <MultiSelect
@@ -200,9 +201,9 @@ export function NetworkFormModal({
                 iconUrl: channel.photoUrl || undefined,
                 iconFallback: channel.title.slice(0, 1).toUpperCase(),
               }))}
-              placeholder="No channels excluded"
-              searchPlaceholder="Search channels..."
-              allSelectedLabel="All channels excluded"
+              placeholder={tx("No channels excluded")}
+              searchPlaceholder={tx("Search channels...")}
+              allSelectedLabel={tx("All channels excluded")}
             />
           ) : (
             <div className="max-h-72 space-y-2 overflow-auto rounded-lg border border-slate-800 p-2">
@@ -216,7 +217,7 @@ export function NetworkFormModal({
               ))}
               {!channels.length ? (
                 <p className="p-2 text-sm text-slate-400">
-                  No own channels available.
+                  {tx("No own channels available.")}
                 </p>
               ) : null}
             </div>
@@ -225,10 +226,10 @@ export function NetworkFormModal({
         </div>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button type="button" loading={isSubmitting} onClick={submit}>
-            Save
+            {tx("Save")}
           </Button>
         </div>
       </div>

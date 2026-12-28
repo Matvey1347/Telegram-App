@@ -10,6 +10,7 @@ import {
   Textarea,
 } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
+import { useUiText } from "@/i18n/ui-text";
 
 type NetworkFormPayload = {
   name: string;
@@ -34,6 +35,7 @@ export function TelegramNetworkFormModal({
   onClose: () => void;
   onSubmit: (payload: NetworkFormPayload) => void;
 }) {
+  const tx = useUiText();
   const [name, setName] = useState(network?.name || "");
   const [description, setDescription] = useState(network?.description || "");
   const [selectedIds, setSelectedIds] = useState<string[]>(
@@ -52,11 +54,11 @@ export function TelegramNetworkFormModal({
   const submit = () => {
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setError("Name is required.");
+      setError(tx("Name is required."));
       return;
     }
     if (selectedIds.length < 2) {
-      setError("Network must contain at least 2 channels.");
+      setError(tx("Network must contain at least 2 channels."));
       return;
     }
     onSubmit({
@@ -67,22 +69,22 @@ export function TelegramNetworkFormModal({
   };
 
   return (
-    <Modal open onClose={onClose} title="Edit network" loading={isSubmitting}>
+    <Modal open onClose={onClose} title={tx("Edit network")} loading={isSubmitting}>
       <div className="space-y-4">
-        <FormField label="Name" required>
+        <FormField label={tx("Name")} required>
           <Input
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
         </FormField>
-        <FormField label="Description">
+        <FormField label={tx("Description")}>
           <Textarea
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
         </FormField>
         <div>
-          <p className="mb-2 text-sm font-medium text-slate-200">Channels</p>
+          <p className="mb-2 text-sm font-medium text-slate-200">{tx("Channels")}</p>
           <div className="max-h-72 space-y-2 overflow-auto rounded-lg border border-slate-800 p-2">
             {channels.map((channel) => (
               <ChannelSelectRow
@@ -94,7 +96,7 @@ export function TelegramNetworkFormModal({
             ))}
             {!channels.length ? (
               <p className="p-2 text-sm text-slate-400">
-                No own channels available.
+                {tx("No own channels available.")}
               </p>
             ) : null}
           </div>
@@ -102,10 +104,10 @@ export function TelegramNetworkFormModal({
         </div>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button type="button" loading={isSubmitting} onClick={submit}>
-            Save
+            {tx("Save")}
           </Button>
         </div>
       </div>

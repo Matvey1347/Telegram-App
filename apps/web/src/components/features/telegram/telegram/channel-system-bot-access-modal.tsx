@@ -137,6 +137,7 @@ export function ChannelSystemBotAccessModal({
   /** Embedded mode: the parent Modal footer slot that receives the actions. */
   footerContainer?: HTMLElement | null;
 }) {
+  const tx = useUiText();
   const text = useWindowText();
   const { say, locale } = text;
   const queryClient = useQueryClient();
@@ -205,7 +206,7 @@ export function ChannelSystemBotAccessModal({
           <Bot size={21} aria-hidden="true" />
         </div>
         <div className="min-w-0">
-          <p className="font-semibold text-white">Nexeloq Bot</p>
+          <p className="font-semibold text-white">{tx("Nexeloq Bot")}</p>
           <p className="truncate text-sm text-neutral-400">
             {botUsername ? `@${botUsername}` : say("channelWindows.publishingBot")}
           </p>
@@ -261,7 +262,7 @@ export function ChannelSystemBotAccessModal({
               </span>
               <span>
                 {say("channelWindows.connectStep3")}{" "}
-                <strong className="text-white">Post Messages</strong>{say("channelWindows.connectStep3Rest")}
+                <strong className="text-white">{tx("Post Messages")}</strong>{say("channelWindows.connectStep3Rest")}
               </span>
             </li>
           </ol>

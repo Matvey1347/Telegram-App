@@ -80,7 +80,7 @@ function PaidCpaKpiTooltip({ channel }: { channel: TelegramChannel }) {
 
   return (
     <div className="w-72 space-y-2">
-      <div className="font-semibold text-white">KPI ({currencyLabel(currency)})</div>
+      <div className="font-semibold text-white">{tx("KPI ({unit})", { unit: currencyLabel(currency) })}</div>
       <div className="flex flex-wrap gap-1.5">
         <KpiRangeChip
           tone="target"

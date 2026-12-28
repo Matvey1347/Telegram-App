@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import ru from "./ui-text/ru";
 
 /** Owner: «в CRM есть моменты без переводов». Every CRM and chat text goes through a dictionary. */
-const roots = ["components/features/growth/ad-sales", "components/features/growth/ad-campaigns", "components/chat", "components/features/telegram/telegram/channel-analytics"].map((dir) => path.join(__dirname, "..", dir));
+const roots = ["components/features/growth/ad-sales", "components/features/growth/ad-campaigns", "components/chat", "components/features/telegram/telegram"].map((dir) => path.join(__dirname, "..", dir));
 // Advertising screens still without a dictionary. Translate a file, then drop it from here; never add one.
 const notTranslatedYet = /ad-campaigns\/(promo-(form|lead-types|post-editor)-|ads-workspace\.|campaign-(form|invite-links|creative|multi-value)-)/;
 const visibleAttribute = /^(aria-label|title|placeholder|alt|label|subtitle|description|text|emptyText|errorText|message|confirmLabel|cancelLabel|submitLabel|retryLabel|helperText|hint|loadingLabel|actionLabel|buttonLabel|heading|ariaLabel|tip|fieldLabel|allSelectedLabel|editLabel|textPlaceholder|content|channelTitle|value)$/;
@@ -31,7 +31,7 @@ function sources(dir: string): string[] {
 /** `ru ? "…" : "…"` is already bilingual. */
 function chosenByLanguage(node: ts.Node) {
   for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
-    if (ts.isConditionalExpression(parent) && parent.condition !== child && /\b(ru|isRu|russian|locale)\b/i.test(parent.condition.getText())) return true;
+    if (ts.isConditionalExpression(parent) && parent.condition !== child && /\b(ru|isRu|isRussian|russian|locale)\b/i.test(parent.condition.getText())) return true;
   }
   return false;
 }

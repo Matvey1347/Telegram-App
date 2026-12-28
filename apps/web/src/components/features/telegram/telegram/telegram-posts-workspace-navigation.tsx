@@ -6,6 +6,7 @@ import { PageTabHead } from "@/components/layout/page-tab-head";
 import { SectionTabs, useIsV2 } from "@/components/layout/v2/section-tabs";
 import { PUBLICATION_SUMMARY_PATH } from "@/lib/features/telegram/telegram-posts-url";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export type TelegramPostsPageView = "editor" | "calendar" | "ai-posting";
 
@@ -23,13 +24,14 @@ export function TelegramPostsPageTabHead({
     calendar: string;
   };
 }) {
+  const tx = useUiText();
   const title = postView === "ai-posting" ? "AI Posting" : labels[postView];
   const emoji = postView === "ai-posting" ? "✨" : postView === "calendar" ? "🗓️" : "✈️";
   const color = postView === "calendar" ? "#7c2d12" : "#2563eb";
 
   return (
     <PageTabHead
-      title={`${title} · ${channelTitle} · Telegram System`}
+      title={tx("{title} · {channelTitle} · Telegram System", { title, channelTitle })}
       iconUrl={channelPhotoUrl || null}
       emoji={emoji}
       color={color}
@@ -46,6 +48,7 @@ export function TelegramPostsViewNavigation({
   onViewChange: (view: TelegramPostsPageView) => void;
   labels: Record<TelegramPostsPageView, string> & { summary?: string };
 }) {
+  const tx = useUiText();
   const v2 = useIsV2();
   const i18n = useOptionalI18n();
   const tabs = [
@@ -56,7 +59,7 @@ export function TelegramPostsViewNavigation({
 
   if (v2) return (
     <SectionTabs
-      label={i18n?.t("telegram.posts.channelViews") ?? "Публикации канала"}
+      label={i18n?.t("telegram.posts.channelViews") ?? tx("Channel publications")}
       tabs={[
         { id: "summary", label: labels.summary ?? "Summary", active: view === "summary", href: PUBLICATION_SUMMARY_PATH },
         ...tabs.map((tab) => ({ id: tab.view, label: labels[tab.view], active: tab.view === view, onSelect: () => onViewChange(tab.view) })),
@@ -66,7 +69,7 @@ export function TelegramPostsViewNavigation({
   return (
     <div
       role="tablist"
-      aria-label={i18n?.t("telegram.posts.channelViews") ?? "Публикации канала"}
+      aria-label={i18n?.t("telegram.posts.channelViews") ?? tx("Channel publications")}
       className="inline-flex max-w-full flex-wrap rounded-lg border border-neutral-800 bg-neutral-950 p-1"
     >
       {tabs.map(({ view: value, icon: Icon }) => (
