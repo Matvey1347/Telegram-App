@@ -197,7 +197,10 @@ export function CampaignModal({
 }) {
   const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
-  const tr = (key: TranslationKey, fallback: string) => (v2 ? i18n?.t(key) : undefined) ?? fallback;
+  const tr = (key: TranslationKey, fallback: string) => {
+    const message = i18n?.t(key);
+    return message && message !== key ? message : fallback;
+  };
   const {
     register,
     handleSubmit,
@@ -324,8 +327,8 @@ export function CampaignModal({
       {loading ? <AdFormSkeleton /> : null}
       {!loading && !initial && campaignDrafts.pendingDrafts.length ? (
         <ModalDraftPicker
-          drafts={campaignDrafts.pendingDrafts.map((draft) => v2 && draft.preview?.title === "Unfinished ad campaign" ? { ...draft, preview: { ...draft.preview, title: tr("ads.unfinished_campaign", "Unfinished ad campaign") } } : draft)}
-          ru={v2 && i18n?.locale === "ru"}
+          drafts={campaignDrafts.pendingDrafts.map((draft) => draft.preview?.title === "Unfinished ad campaign" ? { ...draft, preview: { ...draft.preview, title: tr("ads.unfinished_campaign", "Unfinished ad campaign") } } : draft)}
+          ru={i18n?.locale === "ru"}
           titleFor={(draft) =>
             draft.customTitle?.trim() || tr("ads.unfinished_campaign", "Unfinished ad campaign")
           }

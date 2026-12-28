@@ -94,7 +94,7 @@ export function PromoFormView(props: {
   const i18n = useOptionalI18n();
   const tr = (key: TranslationKey, fallback: string) =>
     {
-    const message = v2 ? i18n?.t(key) : undefined;
+    const message = i18n?.t(key);
     return message && message !== key ? message : fallback;
   };
   const leads = v2 && !p.botAds && p.isLeads;
@@ -108,8 +108,8 @@ export function PromoFormView(props: {
       titleIcon={featureModalIcon("promo")}
       size="xl"
       loading={Boolean(p.saving) || p.sendStatus === "working"}
-      drafts={p.initial ? [] : p.pendingDrafts.map((draft) => v2 && draft.preview?.title === "Untitled promo" ? { ...draft, preview: { ...draft.preview, title: tr("ads.promo_draft_unfinished", "Unfinished promo") } } : draft)}
-      draftPickerRu={v2 && i18n?.locale === "ru"}
+      drafts={p.initial ? [] : p.pendingDrafts.map((draft) => draft.preview?.title === "Untitled promo" ? { ...draft, preview: { ...draft.preview, title: tr("ads.promo_draft_unfinished", "Unfinished promo") } } : draft)}
+      draftPickerRu={i18n?.locale === "ru"}
       draftTitleFor={(draft) => draft.title.trim() || tr("ads.promo_draft_unfinished", "Unfinished promo")}
       onContinueDraft={p.onContinueDraft}
       onDeleteDraft={p.onDeleteDraft}

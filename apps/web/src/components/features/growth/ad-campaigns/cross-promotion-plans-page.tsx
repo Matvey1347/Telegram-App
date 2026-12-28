@@ -119,11 +119,6 @@ function CrossPromotionPlansContent({
   // Undefined lets the window offer its unfinished drafts itself.
   const [initialDraftId, setInitialDraftId] = useState<string | null | undefined>(null);
   const v2 = useIsV2();
-  const classicPromoEditTitle = "Edit Promo";
-  const ensureNamespaces = i18n?.ensureNamespaces;
-  useEffect(() => {
-    if (v2) void ensureNamespaces?.(["ad-sales/common"]);
-  }, [v2, ensureNamespaces]);
   const [open, setOpen] = useState(false);
   const [modalKind, setModalKind] = useState(kind);
   const [editingPlan, setEditingPlan] = useState<CrossPromotionPlan | null>(null);
@@ -570,7 +565,7 @@ function CrossPromotionPlansContent({
       </BackgroundModalMount>
       <PromoFormModal
         open={Boolean(previewPromoQuery.data)}
-        title={v2 && i18n?.hasNamespaces?.(["ad-sales/common"]) !== false ? i18n?.t("ads.edit_promo_modal") ?? classicPromoEditTitle : classicPromoEditTitle}
+        title={tx("Edit Promo")}
         initial={previewPromoQuery.data}
         channels={channelsQuery.data ?? []}
         onClose={() => setPreviewPromoId(null)}

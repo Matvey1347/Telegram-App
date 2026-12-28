@@ -615,7 +615,6 @@ const messages = {
   "ads.promo_edit_title": "Редактировать промо",
   "ads.promo_created_by": "Создал",
   "ads.post_title": "Пост промо",
-  "ads.edit_promo_modal": "Редактировать промо",
   "ads.save_promo": "Сохранить промо",
   "ads.unfinished_promo": "Промо без названия",
   "ads.unfinished_campaign": "Кампания без названия",

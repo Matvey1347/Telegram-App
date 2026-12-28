@@ -134,13 +134,13 @@ describe("CrossPromotionPlansPage query loading", () => {
 
   it.each([
     [true, "ru", "Редактировать промо"],
-    [true, "en", "Edit promo"],
-    [false, "ru", "Edit Promo"],
+    [true, "en", "Edit Promo"],
+    [false, "ru", "Редактировать промо"],
   ] as const)("shows the promo window title for v2=%s and locale=%s", async (v2, locale, title) => {
     vi.spyOn(sectionTabs, "useIsV2").mockReturnValue(v2);
     vi.spyOn(i18nProvider, "useOptionalI18n").mockReturnValue({
       locale,
-      t: (key: string) => key === "ads.edit_promo_modal" ? (locale === "ru" ? "Редактировать промо" : "Edit promo") : key,
+      t: (key: string) => key,
       setLocale: async () => {}, ensureNamespaces: async () => {}, hasNamespaces: () => true,
     } as ReturnType<typeof i18nProvider.useOptionalI18n>);
     vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([{ id: "plan-1", kind: "DIRECT_MUTUAL", status: "ACTIVE" } as CrossPromotionPlan]);

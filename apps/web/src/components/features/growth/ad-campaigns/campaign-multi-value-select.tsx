@@ -71,7 +71,10 @@ export function CampaignMultiValueSelect({
 }) {
   const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
-  const tr = (key: TranslationKey, fallback: string) => (v2 ? i18n?.t(key) : undefined) ?? fallback;
+  const tr = (key: TranslationKey, fallback: string) => {
+    const message = i18n?.t(key);
+    return message && message !== key ? message : fallback;
+  };
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
