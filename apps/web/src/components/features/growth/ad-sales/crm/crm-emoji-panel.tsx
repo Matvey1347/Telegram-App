@@ -7,6 +7,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { telegramChannelsApi } from "@/lib/api";
 import { workspaceKeys } from "@/lib/query-keys";
+import { composerPickerIcon } from "./crm-composer-control";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { useUiText } from "@/i18n/ui-text";
 
@@ -27,7 +28,7 @@ export function CrmEmojiPicker({ onSelect, onOpenChange, onDismiss, reaction = f
     <IconPicker bare iconOnly defaultOpen={reaction || autoOpen} disabled={disabled} anchor={anchor}
       allowImages={false} buttonLabel={label} onOpenChange={onOpenChange} onDismiss={onDismiss}
       triggerContent={<Smile size={18} />}
-      className="h-10 w-10 shrink-0 rounded-full hover:bg-neutral-800"
+      className={`h-10 w-10 shrink-0 rounded-full ${composerPickerIcon}`}
       removeLabel={reaction ? t("crmThread.removeReaction") : null}
       onEmojiChange={(emoji) => onSelect(emoji ? { emoji } : null)}
       onChange={(_, icon) => {

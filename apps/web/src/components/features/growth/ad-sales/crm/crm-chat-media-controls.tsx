@@ -6,6 +6,7 @@ import { Mic, Paperclip, Square } from "lucide-react";
 import { Button, Input, Modal, FormField } from "@/components/ui/primitives";
 import type { CrmChatCapabilities } from "@telegram-system/shared";
 import { useUiText } from "@/i18n/ui-text";
+import { composerButton, composerIcon } from "./crm-composer-control";
 
 export function CrmChatMediaControls({ capabilities, disabled, onUpload, showVoice = true }: {
   capabilities?: CrmChatCapabilities;
@@ -80,8 +81,8 @@ export function CrmChatMediaControls({ capabilities, disabled, onUpload, showVoi
   if (!capabilities?.canUpload) return null;
   return <>
     <input ref={input} type="file" className="sr-only" aria-label={tx("Choose attachment")} onChange={(event) => { choose(event.target.files?.[0] ?? null); event.target.value = ""; }} />
-    <button type="button" className="order-none inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-300 hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-40" disabled={disabled} onClick={() => input.current?.click()} aria-label={tx("Attach file")} title={tx("Attach file")}><Paperclip size={19} /></button>
-    {showVoice ? <button type="button" className="order-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-neutral-200 hover:bg-neutral-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-40" disabled={disabled} onClick={() => setRecordDialog(true)} aria-label={tx("Record audio")} title={tx("Record audio")}><Mic size={19} /></button> : null}
+    <button type="button" className={`order-none ${composerButton} ${composerIcon}`} disabled={disabled} onClick={() => input.current?.click()} aria-label={tx("Attach file")} title={tx("Attach file")}><Paperclip size={19} /></button>
+    {showVoice ? <button type="button" className={`order-3 ${composerButton} ${composerIcon}`} disabled={disabled} onClick={() => setRecordDialog(true)} aria-label={tx("Record audio")} title={tx("Record audio")}><Mic size={19} /></button> : null}
     {error ? <p role="alert" className="basis-full text-xs text-rose-300">{error}</p> : null}
     <Modal open={recordDialog} onClose={cancelRecording} title={tx("Record audio")} size="sm">
       <p className="mb-3 text-sm text-neutral-300">{tx("Record up to 60 seconds, then listen before sending.")}</p>

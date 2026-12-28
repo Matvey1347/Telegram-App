@@ -178,7 +178,7 @@ export const CrmMessageComposer = forwardRef<
           disabled={sending || disabled} onClose={() => setEditorOpen(false)} />
       </div>
       {value.ai ? (
-        <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs text-blue-200">
+        <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs text-[color:var(--chat-source)]">
           <span>
             {value.ai.requiresApproval
               ? crmCopy("crmThread.reviewAiDraft")
