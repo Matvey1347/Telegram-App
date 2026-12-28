@@ -1,5 +1,6 @@
 "use client";
 
+import { FormField } from "@/components/ui/primitives";
 import { useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -154,7 +155,7 @@ export function MoveDialog({ p, event, initial, zone, close, done }: Props) {
       <div className="nx-chips">{times.map(t=>
         <button key={t} aria-pressed={t===time} onClick={()=>setTime(t)}>{t}</button>)}</div>
       {(occupancy.some(q=>q.isError) || plan.isError) && <p role="alert">{ru?"Не удалось проверить свободное время":"Could not check availability"}</p>}
-      <label>{ru?"Своё время":"Custom time"}<TimeInput value={time} onChange={e=>setTime(e.target.value)}/></label>
+      <FormField as="label" label={ru?"Своё время":"Custom time"}><TimeInput value={time} onChange={e=>setTime(e.target.value)}/></FormField>
       <p className="text-sm text-neutral-500">{times.length ? (ru?"Показано свободное время. Своё можно поставить любое.":"Free time is shown. You can set any time of your own.") :
         (ru?"Свободных мест в этот день нет. Поставь своё время или выбери другой день.":"No free places on this day. Set your own time or choose another day.")}</p>
       {adWarning && <p role="alert" className="text-amber-300">{adWarning}</p>}

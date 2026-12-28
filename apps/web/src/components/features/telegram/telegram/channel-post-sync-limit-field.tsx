@@ -1,7 +1,7 @@
 "use client";
 
 import { MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT } from "@telegram-system/shared";
-import { Input } from "@/components/ui/primitives";
+import { Input, FormField } from "@/components/ui/primitives";
 import { useWindowText } from "./use-window-text";
 
 export function ChannelPostSyncLimitField({
@@ -15,10 +15,7 @@ export function ChannelPostSyncLimitField({
 }) {
   const { say, locale } = useWindowText();
   return (
-    <label className={`block text-xs text-neutral-400 ${className}`}>
-      <span className="mb-1.5 block font-medium text-neutral-300">
-        {say("channelWindows.postsToSync")}
-      </span>
+    <FormField as="label" className={className} label={say("channelWindows.postsToSync")}>
       <Input
         aria-label={say("channelWindows.postsToSync")}
         type="number"
@@ -38,9 +35,9 @@ export function ChannelPostSyncLimitField({
           )
         }
       />
-      <span className="mt-1.5 block text-neutral-500">
+      <span className="mt-1.5 block text-xs text-neutral-500">
         {say("channelWindows.syncLimitHint", { max: MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT.toLocaleString(locale) })}
       </span>
-    </label>
+    </FormField>
   );
 }

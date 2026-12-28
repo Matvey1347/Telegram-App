@@ -11,7 +11,7 @@ const channels: Channel[] = [
 describe("channel break-even", () => {
   it("uses the entered price and clips surplus joins per channel before comparing total revenue", () => {
     const { rerender } = render(<DashboardChannelBreakEven channels={channels} currency="USD" />);
-    const price = screen.getByRole("textbox", { name: "Cost per request (USD)" });
+    const price = screen.getByRole("textbox", { name: "Cost per request" });
     fireEvent.change(price, { target: { value: "2,5" } });
 
     const news = within(screen.getByRole("row", { name: /News/ }));

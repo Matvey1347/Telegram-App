@@ -12,6 +12,7 @@ import {
   CustomSelect,
   CurrencySelect,
   EditDeleteActions,
+  FormField,
   IconButton,
   DateInput,
   DateRangeInput,
@@ -722,6 +723,14 @@ describe("CurrencySelect", () => {
     await user.click(screen.getByRole("button", { name: "Currency" }));
     await user.type(screen.getByRole("textbox"), `${word}{Enter}`);
     expect(onChange).toHaveBeenCalledWith(code);
+  });
+});
+
+describe("FormField", () => {
+  it("names a text field and moves the focus into it as a label", async () => {
+    render(<FormField as="label" label="Name"><Input /></FormField>);
+    await userEvent.click(screen.getByText("Name"));
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
   });
 });
 

@@ -5,7 +5,7 @@ import { useId, useRef, useState } from "react";
 import type { DashboardChannelBreakEven as Channel, DashboardRequestPrice } from "@telegram-system/shared";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
-import { Card } from "@/components/ui/primitives";
+import { Card, FormField } from "@/components/ui/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 import { DashboardBreakEvenTable, type BreakEvenSort } from "./dashboard-break-even-table";
@@ -100,9 +100,7 @@ export function DashboardChannelBreakEven({
           </div>
           {rows.length > 0 && (
             <div className="w-full sm:w-52">
-              <label htmlFor={inputId} className="mb-1 block text-sm text-neutral-300">
-                {t("Cost per request", "Цена заявки")} ({currencyLabel(currency)})
-              </label>
+              <FormField label={<label htmlFor={inputId}>{t("Cost per request", "Цена заявки")}</label>}>
               <CurrencyAmountInput
                 currency={currency}
                 id={inputId}
@@ -120,6 +118,7 @@ export function DashboardChannelBreakEven({
                 aria-invalid={input !== "" && !validPrice}
                 aria-describedby={input && !validPrice ? inputId + "-error" : undefined}
               />
+              </FormField>
               {input && !validPrice && (
                 <p id={inputId + "-error"} className="mt-1 text-xs text-rose-300">
                   {t("Enter a non-negative number with up to 6 decimal places.", "Введите число от нуля с точностью до 6 знаков.")}
