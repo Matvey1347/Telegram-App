@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { adCampaignKeys, telegramChannelKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export type CampaignInviteLinkRefreshState = {
   campaignId: string;
@@ -18,6 +19,7 @@ export type CampaignInviteLinkRefreshState = {
 };
 
 export function useCampaignInviteLinkRefresh() {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const [progress, setProgress] =
@@ -36,8 +38,8 @@ export function useCampaignInviteLinkRefresh() {
       const failed = result.failedLinks.length + result.failedWindows.length;
       pushToast(
         failed
-          ? `Updated ${result.refreshedLinks} of ${result.totalLinks} invite links. ${failed} failed: ${result.failedLinks[0]?.message ?? "Telegram data unavailable. Last confirmed window metrics are retained"}`
-          : `Updated ${result.refreshedLinks} of ${result.totalLinks} invite links.`,
+          ? tx("Updated {refreshedLinks} of {totalLinks} invite links. {failed} failed: {message}", { refreshedLinks: result.refreshedLinks, totalLinks: result.totalLinks, failed, message: result.failedLinks[0]?.message ?? tx("Telegram data unavailable. Last confirmed window metrics are retained") })
+          : tx("Updated {refreshedLinks} of {totalLinks} invite links.", { refreshedLinks: result.refreshedLinks, totalLinks: result.totalLinks }),
         failed ? "info" : "success",
       );
     },
@@ -45,7 +47,7 @@ export function useCampaignInviteLinkRefresh() {
       pushToast(
         error instanceof Error && error.message
           ? error.message
-          : "Failed to refresh invite-link data.",
+          : tx("Failed to refresh invite-link data."),
         "error",
       ),
     onSettled: async (_result, _error, campaign) => {

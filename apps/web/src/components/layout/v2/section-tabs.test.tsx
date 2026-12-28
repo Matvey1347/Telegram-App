@@ -53,6 +53,33 @@ describe("section tabs", () => {
     expect(v2Tabs()).not.toHaveAttribute("data-action");
   });
 
+  it("draws the baseline on the content-width tab group inside the scrolling navigation", () => {
+    render(<SectionTabs label="Resources" tabs={[{ id: "channels", label: "Channels", active: true }]} />);
+    const navigation = screen.getByRole("navigation", { name: "Resources" });
+    const currentTab = screen.getByRole("button", { current: "page" });
+    expect(currentTab.parentElement).not.toBe(navigation);
+    expect(currentTab.parentElement?.parentElement).toBe(navigation);
+    const css = readFileSync(resolve(__dirname, "section-tabs.module.css"), "utf8");
+    expect(css).toMatch(/\.track \{[^}]*width: max-content;[^}]*box-shadow: inset 0 -1px var\(--nx-line\);/);
+    expect(css).not.toMatch(/\.row \{[^}]*box-shadow:/);
+  });
+
+  it("keeps channel tab spacing and padding on the tabs rather than the baseline", () => {
+    const style = document.createElement("style");
+    style.textContent = readFileSync(resolve(__dirname, "../../features/telegram/telegram/v2/channels-v2.module.css"), "utf8");
+    document.head.appendChild(style);
+    try {
+      render(<div className="page"><SectionTabs label="Channels" tabs={[{ id: "channels", label: "Channels", active: true }, { id: "networks", label: "Networks", active: false }]} /></div>);
+      const tab = screen.getByRole("button", { name: "Channels" });
+      const track = tab.parentElement!;
+      expect(getComputedStyle(track).gap).toBe("4px");
+      expect(getComputedStyle(track).paddingInline).not.toBe("12px");
+      expect(getComputedStyle(tab).paddingInline).toBe("12px");
+    } finally {
+      style.remove();
+    }
+  });
+
   it("brings the current tab back into view when the loaded font makes the tabs wider", () => {
     let grow = () => {};
     const disconnect = vi.fn();

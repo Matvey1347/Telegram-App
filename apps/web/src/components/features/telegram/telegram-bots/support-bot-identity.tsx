@@ -1,5 +1,6 @@
 import type { SupportBotView, SupportProduct } from "@telegram-system/shared";
 import { BotRuntimeAvatar } from "./bot-runtime-avatar";
+import { useUiText } from "@/i18n/ui-text";
 
 const profiles = {
   NEXELOQ: { name: "Nexeloq Support", avatar: "/brand/nexeloq-support.png" },
@@ -13,6 +14,7 @@ export function SupportBotIdentity({
   product: SupportProduct;
   bot?: SupportBotView;
 }) {
+  const tx = useUiText();
   const profile = profiles[product];
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -25,8 +27,8 @@ export function SupportBotIdentity({
           {bot?.configured && bot.username
             ? `@${bot.username.replace(/^@/, "")}`
             : bot?.configured === false
-              ? "Support bot is not configured"
-              : "Telegram username unavailable"}
+              ? tx("Support bot is not configured")
+              : tx("Telegram username unavailable")}
         </p>
       </div>
     </div>

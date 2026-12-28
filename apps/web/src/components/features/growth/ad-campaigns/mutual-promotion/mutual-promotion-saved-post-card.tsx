@@ -22,6 +22,7 @@ import {
   TimeInput,
 } from "@/components/ui/primitives";
 import { MutualPromotionPostComposer } from "./mutual-promotion-post-composer";
+import { useUiText } from "@/i18n/ui-text";
 
 export function MutualPromotionSavedPostCard({
   post,
@@ -53,6 +54,7 @@ export function MutualPromotionSavedPostCard({
   ) => Promise<void>;
   onRemove: (postId: string) => Promise<void>;
 }) {
+  const tx = useUiText();
   const [editing, setEditing] = useState(false);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -78,7 +80,7 @@ export function MutualPromotionSavedPostCard({
       instant >= Date.parse(endsAt)
     ) {
       setError(
-        "The publication time must be inside the folder activity period.",
+        tx("The publication time must be inside the folder activity period."),
       );
       return;
     }
@@ -87,7 +89,7 @@ export function MutualPromotionSavedPostCard({
       (!draft.text.trim() &&
         !(draft.mediaItems?.length || draft.imageUrls.length))
     ) {
-      setError("Add a title and publishable text or an image.");
+      setError(tx("Add a title and publishable text or an image."));
       return;
     }
     setError(null);
@@ -98,7 +100,7 @@ export function MutualPromotionSavedPostCard({
       });
       setEditing(false);
     } catch {
-      setError("Could not update the publication.");
+      setError(tx("Could not update the publication."));
     }
   };
 
@@ -107,7 +109,7 @@ export function MutualPromotionSavedPostCard({
       <div className="flex items-center justify-between gap-3 p-3">
         <div className="min-w-0">
           <p className="truncate font-medium text-white">
-            {index + 1}. {post.title || "Imported publication"}
+            {index + 1}. {post.title || tx("Imported publication")}
           </p>
           <p className="mt-1 text-sm text-neutral-400">
             {formatDateTime(post.scheduledAt, undefined, timezone)}
@@ -117,7 +119,7 @@ export function MutualPromotionSavedPostCard({
           <div className="flex shrink-0 items-center gap-2">
             <IconButton
               size="sm"
-              aria-label={`Edit publication ${index + 1}`}
+              aria-label={tx("Edit publication {index}", { index: index + 1 })}
               onClick={beginEditing}
               disabled={saving || editing}
             />
@@ -125,7 +127,7 @@ export function MutualPromotionSavedPostCard({
               <IconButton
                 kind="delete"
                 size="sm"
-                aria-label={`Remove publication ${index + 1}`}
+                aria-label={tx("Remove publication {index}", { index: index + 1 })}
                 onClick={() => void onRemove(post.id).catch(() => undefined)}
                 disabled={saving}
               />
@@ -137,17 +139,17 @@ export function MutualPromotionSavedPostCard({
       {editing ? (
         <div className="space-y-4 border-t border-neutral-800 p-3">
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_140px]">
-            <FormField label="Publication date" required>
+            <FormField label={tx("Publication date")} required>
               <DateInput
-                aria-label="Publication date"
+                aria-label={tx("Publication date")}
                 value={date}
                 onChange={(event) => setDate(event.target.value)}
                 disabled={!removable}
               />
             </FormField>
-            <FormField label="Time" required>
+            <FormField label={tx("Time")} required>
               <TimeInput
-                aria-label="Time"
+                aria-label={tx("Time")}
                 value={time}
                 onChange={(event) => setTime(event.target.value)}
                 disabled={!removable}
@@ -168,10 +170,10 @@ export function MutualPromotionSavedPostCard({
               onClick={() => setEditing(false)}
               disabled={saving}
             >
-              Cancel
+              {tx("Cancel")}
             </Button>
             <Button type="button" onClick={() => void save()} disabled={saving}>
-              {saving ? "Saving…" : "Save publication"}
+              {saving ? tx("Saving…") : tx("Save publication")}
             </Button>
           </div>
         </div>

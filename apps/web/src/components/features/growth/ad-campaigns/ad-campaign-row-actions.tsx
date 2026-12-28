@@ -7,6 +7,7 @@ import {
   CardMenuAction,
 } from "@/components/ui/card-actions-menu";
 import type { AdCampaign } from "@/lib/api";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AdCampaignRowActions({
   campaign,
@@ -19,10 +20,11 @@ export function AdCampaignRowActions({
   onDelete?: (campaign: AdCampaign) => void;
   onToggleExclude?: (campaign: AdCampaign, excluded: boolean) => void;
 }) {
+  const tx = useUiText();
   const t = useCampaignText();
   if (!onEdit && !onToggleExclude && !onDelete) return null;
   return (
-    <CardActionsMenu label={`Actions for ${campaign.title}`}>
+    <CardActionsMenu label={tx("Actions for {title}", { title: campaign.title })}>
       {onEdit ? (
         <CardMenuAction
           label={t("Edit campaign")}

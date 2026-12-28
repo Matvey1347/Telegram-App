@@ -39,7 +39,7 @@ describe("publication navigation", () => {
       labels={{ "ai-posting": "AI Posting", calendar: "Calendar", editor: "Editor", summary: "Summary" }}
       onViewChange={vi.fn()}
     />);
-    const navigation = screen.getByRole("navigation", { name: "Публикации канала" });
+    const navigation = screen.getByRole("navigation", { name: "Channel publications" });
     expect(navigation.firstElementChild).toHaveTextContent("Summary");
     expect(screen.getByRole("link", { name: "Summary" })).toHaveAttribute("href", "/telegram-posts/summary");
     appearance.design = "classic";

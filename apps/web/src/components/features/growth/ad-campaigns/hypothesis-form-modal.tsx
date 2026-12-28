@@ -32,6 +32,7 @@ import {
 } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import { AdFormSkeleton } from "./ad-form-skeleton";
+import { useUiText } from "@/i18n/ui-text";
 
 export type HypothesisDraftValues = {
   iconId: string | null;
@@ -82,6 +83,7 @@ export function HypothesisFormModal({
     onToggle: () => void,
   ) => ReactNode;
 }) {
+  const tx = useUiText();
   const [iconId, setIconId] = useState<string | null>(null);
   const [draftIconPresentation, setDraftIconPresentation] =
     useState<ResolvedEmoji | null>(null);
@@ -165,7 +167,7 @@ export function HypothesisFormModal({
     enabled: !hypothesis,
     value: draftValue,
     preview: {
-      title: name || "Untitled hypothesis",
+      title: name || tx("Untitled hypothesis"),
       icon: draftIconPresentation,
     },
     createInitialValue: () => ({
@@ -211,10 +213,10 @@ export function HypothesisFormModal({
     );
   const submit = async () => {
     const trimmedName = name.trim();
-    if (!trimmedName) return setError("Name is required.");
-    if (!telegramChannelId) return setError("Telegram channel is required.");
+    if (!trimmedName) return setError(tx("Name is required."));
+    if (!telegramChannelId) return setError(tx("Telegram channel is required."));
     if (!selectedIds.length)
-      return setError("Hypothesis must contain at least 1 campaign.");
+      return setError(tx("Hypothesis must contain at least 1 campaign."));
     try {
       await onSubmit({
         name: trimmedName,
@@ -226,7 +228,7 @@ export function HypothesisFormModal({
       });
       drafts.clearCurrentDraft();
     } catch {
-      setError("Could not save the hypothesis. Your draft is still available.");
+      setError(tx("Could not save the hypothesis. Your draft is still available."));
     }
   };
 
@@ -234,11 +236,11 @@ export function HypothesisFormModal({
     <DraftModalScaffold
       open={open}
       onClose={onClose}
-      title={hypothesis ? "Edit hypothesis" : "Create hypothesis"}
+      title={hypothesis ? tx("Edit hypothesis") : tx("Create hypothesis")}
       titleIcon={featureModalIcon("hypothesis")}
       loading={isSubmitting}
       drafts={loading || hypothesis ? [] : drafts.pendingDrafts}
-      draftTitleFor={(draft) => draft.name.trim() || "Unfinished hypothesis"}
+      draftTitleFor={(draft) => draft.name.trim() || tx("Unfinished hypothesis")}
       onContinueDraft={drafts.continueDraft}
       onDeleteDraft={drafts.deleteDraft}
       onCreateDraft={drafts.createNewDraft}
@@ -248,7 +250,7 @@ export function HypothesisFormModal({
       ) : (
         <div className="space-y-4">
           <div className="grid gap-3 md:grid-cols-[auto_minmax(0,1fr)]">
-            <FormField label="Emoji">
+            <FormField label={tx("Emoji")}>
               <IconPicker
                 compact
                 iconId={iconId}
@@ -257,11 +259,11 @@ export function HypothesisFormModal({
                   setIconId(value);
                   setDraftIconPresentation(presentation ?? null);
                 }}
-                buttonLabel="Add emoji"
+                buttonLabel={tx("Add emoji")}
                 iconOnly
               />
             </FormField>
-            <FormField label="Member">
+            <FormField label={tx("Member")}>
               <MemberSelect
                 value={assignedMemberId}
                 onChange={(value) => setAssignedMemberId(value || null)}
@@ -269,7 +271,7 @@ export function HypothesisFormModal({
               />
             </FormField>
           </div>
-          <FormField label="Own Telegram Channel" required>
+          <FormField label={tx("Own Telegram Channel")} required>
             <CustomSelect
               value={telegramChannelId}
               onChange={(value) => {
@@ -279,7 +281,7 @@ export function HypothesisFormModal({
                 campaignPagination.resetPage();
                 setError("");
               }}
-              placeholder="Select channel"
+              placeholder={tx("Select channel")}
               options={channels.map((channel) => ({
                 value: channel.id,
                 label: channel.title,
@@ -288,13 +290,13 @@ export function HypothesisFormModal({
               }))}
             />
           </FormField>
-          <FormField label="Name" required>
+          <FormField label={tx("Name")} required>
             <Input
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
           </FormField>
-          <FormField label="Description">
+          <FormField label={tx("Description")}>
             <Textarea
               value={description}
               onChange={(event) => setDescription(event.target.value)}
@@ -302,9 +304,9 @@ export function HypothesisFormModal({
           </FormField>
           <div>
             <div className="mb-2 flex items-center justify-between gap-3">
-              <p className="text-sm font-medium text-slate-200">Campaigns</p>
+              <p className="text-sm font-medium text-slate-200">{tx("Campaigns")}</p>
               <span className="text-xs text-slate-400">
-                {selectedIds.length} selected
+                {tx("Selected: {count}", { count: selectedIds.length })}
               </span>
             </div>
             <Input
@@ -313,17 +315,17 @@ export function HypothesisFormModal({
                 setCampaignSearch(event.target.value);
                 campaignPagination.resetPage();
               }}
-              placeholder="Search campaigns"
+              placeholder={tx("Search campaigns")}
               disabled={!telegramChannelId}
               className="mb-2"
             />
             <div className="max-h-72 space-y-2 overflow-auto rounded-lg border border-slate-800 p-2">
               {campaignsQuery.isLoading && telegramChannelId ? (
-                <p className="p-2 text-sm text-slate-400">Loading campaigns…</p>
+                <p className="p-2 text-sm text-slate-400">{tx("Loading campaigns…")}</p>
               ) : null}
               {!telegramChannelId ? (
                 <p className="p-2 text-sm text-slate-400">
-                  Select a channel to load campaigns.
+                  {tx("Select a channel to load campaigns.")}
                 </p>
               ) : null}
               {visibleCampaigns.map((campaign) => (
@@ -337,7 +339,7 @@ export function HypothesisFormModal({
               !campaignsQuery.isLoading &&
               !visibleCampaigns.length ? (
                 <p className="p-2 text-sm text-slate-400">
-                  No campaigns available for this channel.
+                  {tx("No campaigns available for this channel.")}
                 </p>
               ) : null}
             </div>
@@ -355,10 +357,10 @@ export function HypothesisFormModal({
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" disabled={isSubmitting} onClick={onClose}>
-              Cancel
+              {tx("Cancel")}
             </Button>
             <Button type="button" loading={isSubmitting} onClick={submit}>
-              Save
+              {tx("Save")}
             </Button>
           </div>
         </div>

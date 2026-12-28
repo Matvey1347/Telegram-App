@@ -61,6 +61,13 @@ const safeErrorCodes = new Set([
   'FLOOD_WAIT',
 ]);
 
+export class TelegramInviteExpiredError extends Error {
+  constructor() {
+    super('Invite expired');
+    this.name = 'TelegramInviteExpiredError';
+  }
+}
+
 export class TelegramInvitePreviewService {
   constructor(
     private readonly credentials: (
@@ -73,6 +80,7 @@ export class TelegramInvitePreviewService {
   async read(
     lead: string,
     workspaceId?: string,
+    signalExpired = false,
   ): Promise<TelegramInvitePage | null> {
     if (!/^\+[\w-]{8,64}$/.test(lead)) return null;
     let stage = 'credentials';
@@ -186,6 +194,7 @@ export class TelegramInvitePreviewService {
           ? value
           : 'UNKNOWN';
       logger.warn(`Preview failed: stage=${stage} code=${code}`);
+      if (signalExpired && code === 'INVITE_HASH_EXPIRED') throw new TelegramInviteExpiredError();
       return null;
     }
   }

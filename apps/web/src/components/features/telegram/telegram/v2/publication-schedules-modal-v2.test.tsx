@@ -59,11 +59,11 @@ it("does not save an untouched new schedule as a draft when the interface langua
   await waitFor(() => expect(JSON.stringify({ ...localStorage })).toContain("Plan B"));
 });
 
-it("leaves the classic window as it was", async () => {
+it("speaks Russian in the classic window too", async () => {
   appearance.design = "classic";
   show();
   expect(await screen.findByText("План")).toBeVisible();
-  expect(screen.getByText("Workspace plans")).toBeVisible();
-  expect(screen.getByText("2 slots · 9 channels")).toBeVisible();
-  expect(screen.getAllByRole("button", { name: "New schedule" })).toHaveLength(1);
+  expect(screen.getByText("Планы рабочего пространства")).toBeVisible();
+  expect(screen.getByText("Слотов: 2 · Каналов: 9")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: "Новое расписание" })).toHaveLength(1);
 });

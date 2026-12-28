@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from "react";
 import type { SupportProduct } from "@telegram-system/shared";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export const supportCopyEn = {
   open: "Open", closed: "Closed", allApplications: "All applications", application: "Application",
@@ -23,6 +24,28 @@ export const supportCopyEn = {
 
 export type SupportCopy = typeof supportCopyEn;
 
+const supportCopyRu: SupportCopy = {
+  open: "Открытые", closed: "Закрытые", allApplications: "Все приложения", application: "Приложение",
+  tickets: "Обращения в поддержку", loading: "Загружаем обращения…", loadError: "Не удалось загрузить обращения.",
+  noOpen: "Открытых обращений нет.", noClosed: "Закрытых обращений нет.", needsReply: "Ждёт ответа", more: "Ещё обращения",
+  select: "Выберите обращение, чтобы открыть переписку.",
+  support: "Поддержка", sending: "Отправляется…", sent: "Отправлено", sendFailed: "Не отправлено",
+  deleted: "Сообщение удалено", earlier: "Более раннее сообщение из Telegram",
+  automatic: "Автоответ", archived: "Автоответ · из архива", unconfirmed: "Доставка не подтверждена",
+  back: "К обращениям", close: "Закрыть обращение", reopen: "Открыть снова",
+  lastMessage: "Последнее сообщение пользователя", reopenError: "Не удалось открыть обращение снова.", closeError: "Не удалось закрыть обращение.",
+  replyError: "Ответ не подтверждён. Повторите — проверим ту же отправку.",
+  replyRejected: "Telegram отклонил ответ. Исправьте текст и отправьте снова.",
+  replyingTo: "Ответ для", cancelReply: "Отменить ответ",
+  deleteTitle: "Удалить сообщение?", editTitle: "Изменить сообщение", cancel: "Отмена", deleteMessage: "Удалить сообщение",
+  save: "Сохранить", deleteHint: "Сообщение будет удалено из переписки в Telegram.",
+  editLabel: "Текст сообщения", changeError: "Telegram не подтвердил изменение. Повторите.",
+};
+
+export function useSupportCopy(): SupportCopy {
+  return useOptionalI18n()?.locale === "ru" ? supportCopyRu : supportCopyEn;
+}
+
 export const supportNames: Record<SupportProduct, string> = {
   NEXELOQ: "Nexeloq",
   GROSHLY: "Groshly",
@@ -30,13 +53,16 @@ export const supportNames: Record<SupportProduct, string> = {
 
 export type SupportPresentation = { copy: SupportCopy; icons: Record<SupportProduct, string> };
 
-/** How the inbox speaks and looks. The default is the classic design; v2 provides its own. */
-export const SupportPresentationContext = createContext<SupportPresentation>({
-  copy: supportCopyEn,
-  icons: { NEXELOQ: "/brand/nexeloq-pwa-192.png", GROSHLY: "/brand/groshly-icon.png" },
-});
+const classicIcons: SupportPresentation["icons"] = { NEXELOQ: "/brand/nexeloq-pwa-192.png", GROSHLY: "/brand/groshly-icon.png" };
 
-export const useSupportPresentation = () => useContext(SupportPresentationContext);
+/** How the inbox speaks and looks. Without a provider it is the classic design; v2 provides its own. */
+export const SupportPresentationContext = createContext<SupportPresentation | null>(null);
+
+export function useSupportPresentation(): SupportPresentation {
+  const provided = useContext(SupportPresentationContext);
+  const copy = useSupportCopy();
+  return provided ?? { copy, icons: classicIcons };
+}
 
 export function supportProductIcon(product: SupportProduct, icons: SupportPresentation["icons"]) {
   return { type: "image" as const, id: product, url: icons[product], name: supportNames[product] };

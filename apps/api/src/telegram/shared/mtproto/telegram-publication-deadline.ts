@@ -1,4 +1,7 @@
-import { telegramOperationSignal } from './telegram-operation-signal';
+import {
+  telegramOperationSignal,
+  telegramReadSignals,
+} from './telegram-operation-signal';
 
 /** Cancels transport work and leaves session ownership with the transport during cleanup. */
 export async function withTelegramPublicationDeadline<TClient, TResult>(input: {
@@ -116,6 +119,7 @@ export async function withTelegramReadDeadline<TClient, TResult>(input: {
 }) {
   const callerSignal = input.signal ?? telegramOperationSignal.getStore();
   const controller = new AbortController();
+  telegramReadSignals.add(controller.signal);
   let client: TClient | undefined;
   let closePromise: Promise<void> | undefined;
   const closeOnce = () =>

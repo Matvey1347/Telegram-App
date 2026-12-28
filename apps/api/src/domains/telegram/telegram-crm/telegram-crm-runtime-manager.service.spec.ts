@@ -55,6 +55,31 @@ describe('TelegramCrmRuntimeManager', () => {
     jest.restoreAllMocks();
   });
 
+  it('does not abort an established connection when recovery exceeds the connect deadline', async () => {
+    jest.useFakeTimers();
+    let finishRecovery!: (value: unknown) => void;
+    const recoveryResult = new Promise((resolve) => { finishRecovery = resolve; });
+    const sessions = {
+      startupAccounts: jest.fn().mockResolvedValue([account]),
+      credentials: jest.fn().mockReturnValue({ apiId: '1', apiHash: 'hash', session: 'session' }),
+    };
+    const handle = { onUpdate: jest.fn().mockReturnValue(jest.fn()), close: jest.fn().mockResolvedValue(undefined) };
+    const adapter = { open: jest.fn((_credentials: unknown, _signal?: AbortSignal) => Promise.resolve(handle)) };
+    const recovery = { recover: jest.fn().mockReturnValue(recoveryResult) };
+    const manager = new TelegramCrmRuntimeManager(
+      { telegramUserAccountIntegration: { updateMany: jest.fn() } } as never,
+      sessions as never, adapter as never, {} as never,
+      new TelegramAccountRuntimeNotifier(), recovery as never,
+    );
+    const startup = manager.onApplicationBootstrap();
+    await jest.advanceTimersByTimeAsync(15_001);
+    expect(recovery.recover).toHaveBeenCalled();
+    expect((adapter.open.mock.calls[0][1] as AbortSignal).aborted).toBe(false);
+    finishRecovery({ outcome: 'SUCCESS', checkpoint: { pts: 1, qts: 0, date: 2, seq: 3 } });
+    await startup;
+    await manager.onApplicationShutdown();
+  });
+
   it('uses one bounded startup query, deduplicates wakes, and closes on OFF', async () => {
     const disabled = { ...account, crmSyncEnabled: false };
     const sessions = {

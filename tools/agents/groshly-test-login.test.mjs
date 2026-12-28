@@ -19,6 +19,7 @@ import {
   botFromLoginUrl,
   cleanupSent,
   finalize,
+  loadChromium,
   parseTestEnv,
   persistIfTestAdmin,
   pickChat,
@@ -318,4 +319,14 @@ test("browser close failure does not skip the cleanup; both problems are reporte
   });
   assert.equal(both.length, 2);
   assert.equal(both.join().includes("SECRET"), false);
+});
+
+test("playwright-core is taken from the main checkout when the worktree has no node_modules", async () => {
+  const worktree = mkdtempSync(join(tmpdir(), "no-modules-"));
+  const main = mkdtempSync(join(tmpdir(), "main-"));
+  const pkg = join(main, "node_modules/playwright-core");
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(join(pkg, "index.js"), 'module.exports = { chromium: "from-main" };');
+  assert.equal(await loadChromium([worktree, main]), "from-main");
+  await assert.rejects(loadChromium([worktree]), /playwright-core not found/);
 });

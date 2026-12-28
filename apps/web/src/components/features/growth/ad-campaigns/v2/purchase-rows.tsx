@@ -11,6 +11,7 @@ import type { AdCampaignsTable } from "../campaigns-table";
 import { displayCampaignTitleWithDate } from "../campaign-display-title";
 import { campaignRowNumbers, subscriberPrice } from "../campaign-row-numbers";
 import { useCampaignText } from "../use-campaign-text";
+import { useUiText } from "@/i18n/ui-text";
 
 const CampaignInviteLinkHistoryModal = dynamic(
   () => import("../campaign-invite-link-history-modal").then((m) => m.CampaignInviteLinkHistoryModal),
@@ -29,6 +30,7 @@ type Props = Pick<ComponentProps<typeof AdCampaignsTable>,
 
 /** Campaigns as rows: what one subscriber cost on the right, every action under "⋯". */
 export function PurchaseRows({ campaigns, rates, onEdit, onDelete, onToggleExclude }: Partial<Props> & { campaigns: AdCampaign[] }) {
+  const tx = useUiText();
   const t = useCampaignText();
   const i18n = useOptionalI18n();
   const [history, setHistory] = useState<AdCampaign | null>(null);
@@ -93,9 +95,9 @@ export function PurchaseRows({ campaigns, rates, onEdit, onDelete, onToggleExclu
                 <th className="text-left">{t("Campaign")}</th>
                 <th>{t("Spend")}</th>
                 <th>{t("Attributed")}</th>
-                <th>{i18n?.t("ads.per_request") ?? "Per request"}</th>
-                <th>{i18n?.t("ads.per_subscriber") ?? "Per subscriber"}</th>
-                <th>{i18n?.t("ads.unsubscribed_share") ?? "Unsubscribed"}</th>
+                <th>{i18n?.t("ads.per_request") ?? tx("Per request")}</th>
+                <th>{i18n?.t("ads.per_subscriber") ?? tx("Per subscriber")}</th>
+                <th>{i18n?.t("ads.unsubscribed_share") ?? tx("Unsubscribed")}</th>
                 <th><span className="sr-only">{t("Actions")}</span></th>
               </tr>
             </thead>

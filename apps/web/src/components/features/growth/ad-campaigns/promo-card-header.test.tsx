@@ -188,7 +188,7 @@ describe("outside the new promo section", () => {
       />,
     );
 
-  it("keeps the classic card, grid and English tabs", () => {
+  it("keeps the classic card and grid, with tabs in the interface language", () => {
     look.design = "classic";
     const { container } = section();
     expect(screen.getByTitle("Created by Матвей")).toBeInTheDocument();
@@ -196,9 +196,9 @@ describe("outside the new promo section", () => {
     expect(container.querySelector(".grid")?.className).not.toContain("@4xl");
     ru(<PromoLibraryTabs value="active" onChange={vi.fn()} />);
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Active",
-      "Client",
-      "Archive",
+      "Активные",
+      "Клиенты",
+      "Архив",
     ]);
   });
 

@@ -4,6 +4,7 @@ import type { Account } from "@/lib/api";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { CustomSelect, FormField } from "@/components/ui/primitives";
 import type { BulkExpenseDraft } from "./mutual-promotion-form-types";
+import { useUiText } from "@/i18n/ui-text";
 
 export function MutualPromotionBulkExpenseControls({
   value,
@@ -16,6 +17,7 @@ export function MutualPromotionBulkExpenseControls({
   accounts: Account[];
   onChange: (value: BulkExpenseDraft) => void;
 }) {
+  const tx = useUiText();
   if (!channelCount) return null;
   return (
     <section className="rounded-xl border border-amber-800/60 bg-amber-950/20 p-3">
@@ -30,21 +32,20 @@ export function MutualPromotionBulkExpenseControls({
         />
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-amber-100">
-            All selected channels are paid
+            {tx("All selected channels are paid")}
           </span>
           <span className="block text-xs text-amber-200/60">
-            Choose one Finance account and split the total exactly across {" "}
-            {channelCount} channels.
+            {tx("Choose one Finance account and split the total exactly across {count} channels.", { count: channelCount })}
           </span>
         </span>
       </label>
       {value.enabled ? (
         <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
-          <FormField label="Finance account" required>
+          <FormField label={tx("Finance account")} required>
             <CustomSelect
               value={value.accountId}
               onChange={(accountId) => onChange({ ...value, accountId })}
-              placeholder="Select expense account"
+              placeholder={tx("Select expense account")}
               options={accounts.map((account) => ({
                 value: account.id,
                 label: account.name,
@@ -54,7 +55,7 @@ export function MutualPromotionBulkExpenseControls({
               }))}
             />
           </FormField>
-          <FormField label="Total expense" required>
+          <FormField label={tx("Total expense")} required>
             <CurrencyAmountInput
               type="number"
               currency={

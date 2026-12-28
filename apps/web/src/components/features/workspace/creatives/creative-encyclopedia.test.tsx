@@ -274,7 +274,7 @@ describe("creative encyclopedia", () => {
     await user.click(screen.getByRole("button", { name: locale.add }));
     await user.click(
       await screen.findByRole("button", {
-        name: `Continue draft ${draftTitle}`,
+        name: `Продолжить черновик ${draftTitle}`,
       }),
     );
     expect(screen.getByLabelText(locale.entryTitle)).toHaveValue(draftTitle);
