@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useId, useRef, useState } from "react";
 import type { DashboardChannelBreakEven as Channel, DashboardRequestPrice } from "@telegram-system/shared";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
@@ -100,23 +101,24 @@ export function DashboardChannelBreakEven({
           {rows.length > 0 && (
             <div className="w-full sm:w-52">
               <FormField label={<label htmlFor={inputId}>{t("Cost per request", "Цена заявки")}</label>}>
-              <CurrencyAmountInput
-                currency={currency}
-                id={inputId}
-                inputMode="decimal"
-                value={input}
-                readOnly={canEditPrice === false || saveStatus === "saving"}
-                onChange={(event) => {
-                  setDraft(event.target.value);
-                  setSaveStatus(null);
-                }}
-                onBlur={() => void savePrice()}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.currentTarget.blur();
-                }}
-                aria-invalid={input !== "" && !validPrice}
-                aria-describedby={input && !validPrice ? inputId + "-error" : undefined}
-              />
+                <CurrencyAmountInput
+                  currency={currency}
+                  id={inputId}
+                  aria-label={`${t("Cost per request", "Цена заявки")} (${currencyLabel(currency)})`}
+                  inputMode="decimal"
+                  value={input}
+                  readOnly={canEditPrice === false || saveStatus === "saving"}
+                  onChange={(event) => {
+                    setDraft(event.target.value);
+                    setSaveStatus(null);
+                  }}
+                  onBlur={() => void savePrice()}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                  }}
+                  aria-invalid={input !== "" && !validPrice}
+                  aria-describedby={input && !validPrice ? inputId + "-error" : undefined}
+                />
               </FormField>
               {input && !validPrice && (
                 <p id={inputId + "-error"} className="mt-1 text-xs text-rose-300">
