@@ -1,0 +1,6 @@
+/* The square buttons and the "Sorting" button above a list, the same on every page. */
+/* A narrow row moves the two buttons down together. */
+.pair { display: flex; flex: none; align-items: center; gap: 8px; }
+.sort:global(.nx-select):global(.nx-field):global(.nx-field) { width: auto; gap: 8px; border-color: var(--nx-line); font-size: 14px; font-weight: 560; }
+.square { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border: 1px solid var(--nx-line); border-radius: 12px; color: var(--nx-ink); }
+.square:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

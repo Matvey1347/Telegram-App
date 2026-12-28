@@ -7,6 +7,7 @@ import botPanel from "./bot-panel";
 import botsV2 from "./bots-v2";
 import channelsV2 from "./channels-v2";
 import crmClients from "./crm-clients";
+import listSorting from "./list-sorting";
 import messageTemplates from "./message-templates";
 import publicationSchedules from "./publication-schedules";
 import en from "@/i18n/locales/en/common";
@@ -211,6 +212,7 @@ const common = {
   "aiSection.agents": "Агенты",
   ...moneyForms,
   ...crmClients,
+  ...listSorting,
   ...messageTemplates,
   ...publicationSchedules,
   "crmSales.status.needsReply": "Требует ответа",
