@@ -21,11 +21,13 @@ export function AdsChannelScopeFilter({
   channels,
   onChange,
   state,
+  floatingLabel = false,
 }: {
   networks: TelegramChannelNetwork[];
   channels: TelegramChannel[];
   onChange: (channelIds: string[]) => void;
   state: ReturnType<typeof useAdsChannelScopeState>;
+  floatingLabel?: boolean;
 }) {
   const { t } = useI18n();
   const { mode, setMode, selectedNetworkId, setSelectedNetworkId, selectedChannelIds, setSelectedChannelIds } = state;
@@ -64,6 +66,7 @@ export function AdsChannelScopeFilter({
         emit(mode, selectedNetworkId, channelIds);
       }}
       label={t("ads.channel_source")}
+      floatingLabel={floatingLabel}
       channelsPlaceholder={t("ads.all_channels")}
       networkLabel={t("ads.network")}
       channelsLabel={t("ads.channels")}

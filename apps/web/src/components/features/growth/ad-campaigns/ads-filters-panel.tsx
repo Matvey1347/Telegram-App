@@ -57,6 +57,7 @@ export function AdsFiltersPanel({
             networks={networks}
             channels={channels}
             state={channelScopeState}
+            floatingLabel={dialog}
             onChange={(channelIds) => {
               onChannelScopeChange(channelIds);
               resetPage();
