@@ -26,7 +26,7 @@ const ru: Record<string, string> = {
   "Connect group": "Подключить группу",
   "Disconnect group": "Отключить группу",
   "Could not load the group. Refresh the status.": "Не удалось загрузить группу. Обновите статус.",
-  "Add the bots of both environments to the group if it should receive messages from dev and production. Send the connect command to the bot of this environment:": "Добавьте в нужную группу ботов обоих окружений, если она должна получать сообщения и из dev, и из production. Команду привязки отправьте от бота текущего окружения:",
+  "Add the bots of both environments to the group if it should receive messages from dev and production. Then send this command in the group:": "Добавьте в нужную группу ботов обоих окружений, если она должна получать сообщения и из dev, и из production. Затем отправьте в группе эту команду:",
   "Could not change the notification group. Check that the bot is available and try again.": "Не удалось изменить группу уведомлений. Проверьте доступность бота и повторите попытку.",
   "Set up how notifications are delivered and connect recipients in Telegram.": "Настройте доставку уведомлений и подключите получателей в Telegram.",
   "Could not load the workspace settings.": "Не удалось загрузить настройки рабочего пространства.",

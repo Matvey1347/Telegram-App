@@ -16,6 +16,7 @@ import * as Slider from "@radix-ui/react-slider";
 import { Blend, Images, WandSparkles } from "lucide-react";
 import { AiPostingMediaPreferenceEditor } from "./ai-posting-media-preference-editor";
 import type { AiPostingMediaPreference } from "./ai-posting-media-preferences";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AiPostingImagesSection({
   channelId,
@@ -70,27 +71,28 @@ export function AiPostingImagesSection({
   onWatermarkSize?: (value: number) => void;
   onWatermarkOpacity?: (value: number) => void;
 }) {
+  const tx = useUiText();
   return (
     <Card className="space-y-4 bg-neutral-900/60">
-      <h2 className="text-lg font-semibold">Медиа</h2>
-      <FormField label="Медиа для публикаций">
+      <h2 className="text-lg font-semibold">{tx("Media")}</h2>
+      <FormField label={tx("Media for posts")}>
         <CustomSelect
           value={mode}
           onChange={onMode}
           options={[
             {
               value: "found",
-              label: "Сначала поиск",
+              label: tx("Search first"),
               icon: <Images size={16} />,
             },
             {
               value: "ai",
-              label: "AI-генерация для каждой публикации",
+              label: tx("AI generation for every post"),
               icon: <WandSparkles size={16} />,
             },
             {
               value: "hybrid",
-              label: "Гибридный режим",
+              label: tx("Hybrid mode"),
               icon: <Blend size={16} />,
             },
           ]}
@@ -98,72 +100,72 @@ export function AiPostingImagesSection({
       </FormField>
       <p className="text-xs text-neutral-400">
         {mode === "ai"
-          ? "Каждая новая публикация получает новое AI-медиа. Кнопка «Новое медиа» меняет только открытую публикацию; прежнее визуальное направление запоминается и исключается из будущих запросов."
+          ? tx("Every new post gets new AI media. “New media” changes only the open post. Its previous visual direction is remembered and left out of future requests.")
           : mode === "hybrid"
-            ? "Доли задают начальный способ подбора. Если ни один кадр не подходит, AI создаст изображение по теме публикации."
-            : "Сначала ищем во включённых источниках и открытых каталогах. Если подходящего изображения нет, AI создаёт его."}
+            ? tx("The shares set how the search starts. If no picture fits, AI creates one on the topic of the post.")
+            : tx("First we search the enabled sources and open catalogs. If no picture fits, AI creates one.")}
       </p>
       {mode !== "ai" && onImageSearchSources && (
-        <FormField label="Источники поиска">
+        <FormField label={tx("Where to search")}>
           <Textarea
-            aria-label="Источники поиска"
+            aria-label={tx("Where to search")}
             rows={3}
             value={(imageSearchSources ?? DEFAULT_TELEGRAM_AI_POSTING_IMAGE_URLS).join("\n")}
             onChange={(event) => onImageSearchSources(event.target.value.split("\n"))}
             onBlur={(event) => onImageSearchSources(event.target.value.split("\n").map((url) => url.trim()).filter(Boolean))}
             placeholder="https://www.pinterest.com/"
           />
-          <p className="text-xs text-neutral-400">Одна ссылка на сайт в каждой строке. Поиск идёт в указанном порядке.</p>
+          <p className="text-xs text-neutral-400">{tx("One website link per line. The search follows this order.")}</p>
         </FormField>
       )}
       {mode === "hybrid" && (
         <div className="rounded-lg border border-neutral-800 p-3">
           <MediaPercentSlider
-            label="Поиск изображений"
+            label={tx("Image search")}
             value={hybridSearchPercent}
             min={0}
             max={100}
             step={1}
             onChange={onHybridSearchPercent}
-            complement="AI-генерация"
+            complement={tx("AI generation")}
           />
         </div>
       )}
       <ToggleRow
         checked={useChannelAvatarInMedia}
         onChange={onUseChannelAvatarInMedia}
-        label="Добавлять аватар канала на медиа"
+        label={tx("Add the channel picture to media")}
         className="min-h-12 min-w-0 px-3 py-1.5 text-sm"
       />
       {!channelAvatarUrl && useChannelAvatarInMedia ? (
         <p className="text-xs text-amber-300">
-          У канала пока нет загруженного аватара.
+          {tx("The channel has no uploaded picture yet.")}
         </p>
       ) : null}
       <p className="-mt-2 text-xs text-neutral-400">
-        Перетащите водяной знак на фото в превью, чтобы изменить его положение.
+        {tx("Drag the watermark on the preview photo to move it.")}
       </p>
       {useChannelAvatarInMedia ? (
         <div className="grid grid-cols-2 gap-3 rounded-lg border border-blue-900/70 bg-blue-950/20 p-3">
-          <MediaPercentSlider label="Размер водяного знака" value={watermarkSize} min={5} max={30} step={1} onChange={onWatermarkSize} />
-          <MediaPercentSlider label="Непрозрачность водяного знака" value={watermarkOpacity} min={10} max={100} step={5} onChange={onWatermarkOpacity} />
+          <MediaPercentSlider label={tx("Watermark size")} value={watermarkSize} min={5} max={30} step={1} onChange={onWatermarkSize} />
+          <MediaPercentSlider label={tx("Watermark opacity")} value={watermarkOpacity} min={10} max={100} step={5} onChange={onWatermarkOpacity} />
           <ToggleRow
             checked={watermarkGlass}
             onChange={(value) => onWatermarkGlass?.(value)}
             label="Liquid Glass"
-            description="Прозрачное стеклянное оформление знака, как кнопки в iOS"
+            description={tx("A clear glass look, like the buttons in iOS")}
             className="col-span-2 min-h-12 min-w-0 px-3 py-1.5 text-sm"
           />
           {watermarkGlass ? (
-            <div className="col-span-2"><FormField label="Вид знака в стекле">
+            <div className="col-span-2"><FormField label={tx("Watermark look in glass")}>
               <CustomSelect
                 value={watermarkLook}
                 onChange={(value) => onWatermarkLook?.(value)}
                 options={[
-                  { value: "auto", label: "Авто: подстраивается под фото" },
-                  { value: "light", label: "Всегда светлый знак (для аватара, который сливается с фоном)" },
-                  { value: "glass", label: "Стеклянный шар: рисунок внутри прозрачного стекла, свои цвета" },
-                  { value: "badge", label: "Аватар на весь круг, стекло сверху" },
+                  { value: "auto", label: tx("Auto: adapts to the photo") },
+                  { value: "light", label: tx("Always light (for a picture that blends into the background)") },
+                  { value: "glass", label: tx("Glass ball: the picture inside clear glass, in its own colors") },
+                  { value: "badge", label: tx("Picture fills the circle, glass on top") },
                 ]}
               />
             </FormField></div>
@@ -198,8 +200,7 @@ export function AiPostingImagesSection({
             {tx("Avoid in future media ({count})", { count: avoidances.length })}
           </summary>
           <p className="mt-2 text-xs text-neutral-400">
-            Когда вы нажимаете «Новое медиа», прежнее направление добавляется
-            сюда. Оно учитывается при следующих генерациях.
+            {tx("When you press “New media”, the previous direction is added here. Future generations take it into account.")}
           </p>
           <ul className="mt-2 space-y-2">
             {avoidances.map((avoidance, index) => (
@@ -211,8 +212,8 @@ export function AiPostingImagesSection({
                 <IconButton
                   type="button"
                   kind="delete"
-                  aria-label={`Удалить нежелательное направление ${index + 1}`}
-                  title="Перестать избегать"
+                  aria-label={tx("Delete unwanted direction {number}", { number: index + 1 })}
+                  title={tx("Stop avoiding")}
                   onClick={() =>
                     onAvoidances(avoidances.filter((_, i) => i !== index))
                   }
@@ -226,7 +227,7 @@ export function AiPostingImagesSection({
             className="mt-2"
             onClick={() => onAvoidances([])}
           >
-            Очистить список
+            {tx("Clear the list")}
           </Button>
         </details>
       )}

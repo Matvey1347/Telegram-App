@@ -295,7 +295,7 @@ export function NotificationSettingsPage() {
       {groupLink ? (
         <div className="space-y-2 rounded-lg border border-blue-900/70 bg-blue-950/20 p-3">
           <p className="text-sm text-neutral-200">
-            {tx("Add the bots of both environments to the group if it should receive messages from dev and production. Send the connect command to the bot of this environment:")}
+            {tx("Add the bots of both environments to the group if it should receive messages from dev and production. Then send this command in the group:")}
           </p>
           <p className="text-xs text-neutral-400">
             {groupLink.botRuntimes

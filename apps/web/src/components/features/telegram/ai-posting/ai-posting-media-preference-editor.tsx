@@ -30,6 +30,7 @@ import {
   settingsCardTitle,
 } from "./ai-posting-settings-card-layout";
 import type { AiPostingMediaPreference } from "./ai-posting-media-preferences";
+import { useUiText } from "@/i18n/ui-text";
 
 function newId() {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -57,6 +58,7 @@ export function AiPostingMediaPreferenceEditor({
   preferences: AiPostingMediaPreference[];
   onChange: (value: AiPostingMediaPreference[]) => void;
 }) {
+  const tx = useUiText();
   const [draft, setDraft] = useState<AiPostingMediaPreference | null>(null);
   const [guidanceTab, setGuidanceTab] = useState<
     keyof TelegramAiPostingMediaGuidance
@@ -115,10 +117,10 @@ export function AiPostingMediaPreferenceEditor({
   };
 
   return (
-    <section className="space-y-3" aria-label="Предпочтения к медиа">
+    <section className="space-y-3" aria-label={tx("Media preferences")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h3 className="text-sm font-medium">Предпочтения к медиа</h3>
+          <h3 className="text-sm font-medium">{tx("Media preferences")}</h3>
         </div>
         <Button
           type="button"
@@ -127,7 +129,7 @@ export function AiPostingMediaPreferenceEditor({
           }
           onClick={() => open(blankPreference())}
         >
-          <Plus size={15} /> Добавить предпочтение
+          <Plus size={15} /> {" "}{tx("Add preference")}
         </Button>
       </div>
 
@@ -138,7 +140,7 @@ export function AiPostingMediaPreferenceEditor({
       ) : null}
       {!preferences.length ? (
         <p className="rounded-lg border border-dashed border-neutral-800 p-4 text-sm text-neutral-500">
-          Предпочтения ещё не добавлены.
+          {tx("No preferences yet.")}
         </p>
       ) : (
         <div className={settingsCardGrid}>
@@ -167,8 +169,8 @@ export function AiPostingMediaPreferenceEditor({
                         ),
                       )
                     }
-                    buttonLabel="Эмодзи предпочтения"
-                    ariaLabel={`Эмодзи предпочтения ${index + 1}`}
+                    buttonLabel={tx("Preference emoji")}
+                    ariaLabel={tx("Emoji of preference {number}", { number: index + 1 })}
                     allowImages
                     compact
                     className="!h-9 !w-9 !min-w-9 !rounded-lg !bg-neutral-800 !p-0.5"
@@ -187,10 +189,10 @@ export function AiPostingMediaPreferenceEditor({
                   <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="inline-flex rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-300">
                       {preference.purpose === "SEARCH"
-                        ? "Для поиска"
+                        ? tx("For search")
                         : preference.purpose === "GENERATION"
-                          ? "Для генерации"
-                          : "Поиск и генерация"}
+                          ? tx("For generation")
+                          : tx("Search and generation")}
                     </span>
                     <span
                       className="shrink-0 text-[10px] text-neutral-500"
@@ -202,10 +204,10 @@ export function AiPostingMediaPreferenceEditor({
                 </div>
               </div>
               <AiPostingSettingsCardActions
-                editLabel={`Редактировать предпочтение ${index + 1}`}
+                editLabel={tx("Edit preference {number}", { number: index + 1 })}
                 onEdit={() => open({ ...preference })}
-                deleteLabel={`Удалить предпочтение ${index + 1}`}
-                deleteTitle="Удалить предпочтение"
+                deleteLabel={tx("Delete preference {number}", { number: index + 1 })}
+                deleteTitle={tx("Delete preference")}
                 onDelete={() =>
                   onChange(
                     preferences.filter((item) => item.id !== preference.id),
@@ -224,9 +226,9 @@ export function AiPostingMediaPreferenceEditor({
             if (!uploading) open(null);
           }}
           title={
-            isEditing ? "Редактировать предпочтение" : "Добавить предпочтение"
+            isEditing ? tx("Edit preference") : tx("Add preference")
           }
-          closeLabel="Закрыть"
+          closeLabel={tx("Close")}
           footer={
             <div className="flex flex-wrap justify-end gap-2">
               <Button
@@ -235,14 +237,14 @@ export function AiPostingMediaPreferenceEditor({
                 disabled={uploading}
                 onClick={() => open(null)}
               >
-                Отмена
+                {tx("Cancel")}
               </Button>
               <Button
                 type="button"
                 disabled={!draft.name.trim() || uploading || analyzing}
                 onClick={save}
               >
-                {isEditing ? "Сохранить" : "Добавить"}
+                {isEditing ? tx("Save") : tx("Add")}
               </Button>
             </div>
           }
@@ -251,7 +253,7 @@ export function AiPostingMediaPreferenceEditor({
             <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
               <div>
                 <label className="mb-1 block text-sm text-neutral-300">
-                  Эмодзи
+                  {tx("Emoji")}
                 </label>
                 <IconPicker
                   iconId={draft.emojiIconId}
@@ -269,28 +271,28 @@ export function AiPostingMediaPreferenceEditor({
                           : "🎨",
                     })
                   }
-                  buttonLabel="Выбрать эмодзи"
-                  ariaLabel="Выбрать эмодзи предпочтения"
+                  buttonLabel={tx("Choose an emoji")}
+                  ariaLabel={tx("Choose an emoji for the preference")}
                   allowImages
                   compact
                 />
               </div>
-              <FormField label="Название предпочтения">
+              <FormField label={tx("Preference name")}>
                 <Input
-                  aria-label="Название предпочтения"
+                  aria-label={tx("Preference name")}
                   disabled={uploading || analyzing}
                   value={draft.name}
                   onChange={(event) =>
                     updateDraft({ name: event.target.value })
                   }
                   maxLength={80}
-                  placeholder="Например: рисованные бизнес-схемы"
+                  placeholder={tx("For example: hand-drawn business diagrams")}
                 />
               </FormField>
             </div>
-            <FormField label="Общая концепция">
+            <FormField label={tx("General concept")}>
               <Textarea
-                aria-label="Общая концепция"
+                aria-label={tx("General concept")}
                 disabled={uploading || analyzing}
                 value={draft.description}
                 onChange={(event) =>
@@ -298,31 +300,31 @@ export function AiPostingMediaPreferenceEditor({
                 }
                 maxLength={500}
                 rows={3}
-                placeholder="Какие сюжеты и настроение подходят этому предпочтению"
+                placeholder={tx("Which scenes and mood fit this preference")}
               />
             </FormField>
             <div className="space-y-2">
               <SegmentedControl
-                ariaLabel="Описания для медиа"
+                ariaLabel={tx("Media descriptions")}
                 value={guidanceTab}
                 options={[
-                  { value: "generationDescription", label: "Генерация" },
-                  { value: "searchDescription", label: "Поиск" },
+                  { value: "generationDescription", label: tx("Generation") },
+                  { value: "searchDescription", label: tx("Search") },
                 ]}
                 onChange={setGuidanceTab}
               />
               <FormField
                 label={
                   guidanceTab === "generationDescription"
-                    ? "Для генерации"
-                    : "Для поиска"
+                    ? tx("For generation")
+                    : tx("For search")
                 }
               >
                 <Textarea
                   aria-label={
                     guidanceTab === "generationDescription"
-                      ? "Для генерации"
-                      : "Для поиска"
+                      ? tx("For generation")
+                      : tx("For search")
                   }
                   disabled={uploading || analyzing}
                   value={draft[guidanceTab] ?? ""}
@@ -333,19 +335,19 @@ export function AiPostingMediaPreferenceEditor({
                   rows={4}
                   placeholder={
                     guidanceTab === "generationDescription"
-                      ? "Как использовать референсы, выбрать ракурс, свет и фактуру"
-                      : "Как выглядит подходящее фото, что отсеять и какие запросы попробовать"
+                      ? tx("How to use the references and choose the angle, light and texture")
+                      : tx("What a good photo looks like, what to leave out and which queries to try")
                   }
                 />
               </FormField>
             </div>
-            <FormField label="Использовать предпочтение для">
+            <FormField label={tx("Use the preference for")}>
               <div className="grid grid-cols-3 gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1">
                 {(
                   [
-                    ["SEARCH", "Поиска"],
-                    ["GENERATION", "Генерации"],
-                    ["BOTH", "Обоих"],
+                    ["SEARCH", "Searching"],
+                    ["GENERATION", "Generating"],
+                    ["BOTH", "Both"],
                   ] as const
                 ).map(([purpose, label]) => (
                   <button
@@ -359,7 +361,7 @@ export function AiPostingMediaPreferenceEditor({
                         : "text-neutral-400 hover:bg-neutral-800 hover:text-white"
                     }`}
                   >
-                    {label}
+                    {tx(label)}
                   </button>
                 ))}
               </div>
@@ -390,12 +392,12 @@ export function AiPostingMediaPreferenceEditor({
                 allowedKinds={["PHOTO"]}
                 maxItems={TELEGRAM_AI_POSTING_MAX_MEDIA_REFERENCES}
                 maxFileSizeBytes={TELEGRAM_AI_POSTING_MAX_REFERENCE_IMAGE_BYTES}
-                label="Добавить референсы"
-                dropAreaLabel="Область референсов для предпочтения"
-                dropPrompt="Перетащите изображение сюда или вставьте через ⌘/Ctrl+V"
-                browseLabel="Выбрать файлы"
-                sizeHint={`JPEG, PNG или WebP до 10 МБ · до ${TELEGRAM_AI_POSTING_MAX_MEDIA_REFERENCES} изображений`}
-                removeLabel="Удалить референс"
+                label={tx("Add references")}
+                dropAreaLabel={tx("Reference area of the preference")}
+                dropPrompt={tx("Drop an image here or paste it with ⌘/Ctrl+V")}
+                browseLabel={tx("Choose files")}
+                sizeHint={tx("JPEG, PNG or WebP up to 10 MB · up to {count} images", { count: TELEGRAM_AI_POSTING_MAX_MEDIA_REFERENCES })}
+                removeLabel={tx("Delete reference")}
                 showUrlInput={false}
               />
               {analysisStatus !== "idle" && (
@@ -408,10 +410,10 @@ export function AiPostingMediaPreferenceEditor({
                   }
                 >
                   {analyzing
-                    ? "ИИ анализирует референсы…"
+                    ? tx("AI is studying the references…")
                     : analysisStatus === "complete"
-                      ? "ИИ обновил описания для генерации и поиска."
-                      : "Анализ не завершился. Референсы и прежние описания сохранены в форме."}
+                      ? tx("AI updated the descriptions for generation and search.")
+                      : tx("The analysis did not finish. The references and previous descriptions are still in the form.")}
                 </p>
               )}
               {channelId && draft.references.length > 0 && !analyzing && (
@@ -422,8 +424,8 @@ export function AiPostingMediaPreferenceEditor({
                   onClick={() => void analyze(draft)}
                 >
                   {analysisStatus === "failed"
-                    ? "Повторить анализ"
-                    : "Обновить описания по референсам"}
+                    ? tx("Repeat the analysis")
+                    : tx("Update descriptions from the references")}
                 </Button>
               )}
             </div>

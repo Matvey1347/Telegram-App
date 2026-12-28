@@ -14,6 +14,7 @@ import {
   settingsCardRow,
   settingsCardTitle,
 } from "./ai-posting-settings-card-layout";
+import { useUiText } from "@/i18n/ui-text";
 
 const id = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -38,6 +39,7 @@ export function AiPostingLengthEditor({
   /** Called after a length is deleted so the parent can drop its id from rubrics. */
   onLengthRemoved: (lengthId: string) => void;
 }) {
+  const tx = useUiText();
   const [draft, setDraft] = useState<LengthDraft | null>(null);
   const saveLength = () => {
     if (!draft || !draft.name.trim() || draft.min === "") return;
@@ -74,9 +76,9 @@ export function AiPostingLengthEditor({
   return (
     <Card className="space-y-3 bg-neutral-900/60">
       <div>
-        <h3 className="font-semibold">Длины публикаций</h3>
+        <h3 className="font-semibold">{tx("Post lengths")}</h3>
         <p className="text-xs text-neutral-400">
-          Настройте допустимые диапазоны длины.
+          {tx("Set the allowed length ranges.")}
         </p>
       </div>
       <ul className={settingsCardGrid}>
@@ -99,10 +101,10 @@ export function AiPostingLengthEditor({
               </span>
             </div>
             <AiPostingSettingsCardActions
-              editLabel={`Редактировать длину ${length.name}`}
+              editLabel={tx("Edit length {name}", { name: length.name })}
               onEdit={() => startLengthEdit(length)}
-              deleteLabel={`Удалить длину ${length.name}`}
-              deleteTitle="Удалить длину"
+              deleteLabel={tx("Delete length {name}", { name: length.name })}
+              deleteTitle={tx("Delete length")}
               onDelete={() => {
                 onLengths(lengths.filter((item) => item.id !== length.id));
                 onLengthRemoved(length.id);
@@ -114,7 +116,7 @@ export function AiPostingLengthEditor({
       </ul>
       {draft ? (
         <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-2">
-          <FormField label="Эмодзи">
+          <FormField label={tx("Emoji")}>
             <IconPicker
               compact
               allowImages={false}
@@ -123,24 +125,24 @@ export function AiPostingLengthEditor({
                 setDraft({ ...draft, emoji: emoji ?? "✍️" })
               }
               buttonLabel={draft.emoji}
-              ariaLabel="Выбрать эмодзи длины"
+              ariaLabel={tx("Choose an emoji for the length")}
               className="!h-10 !w-12 !min-w-12"
             />
           </FormField>
-          <FormField label="Название">
+          <FormField label={tx("Name")}>
             <Input
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             />
           </FormField>
-          <FormField label="От символов">
+          <FormField label={tx("From, characters")}>
             <IntegerInput
               min="0"
               value={draft.min}
               onChange={(e) => setDraft({ ...draft, min: e.target.value })}
             />
           </FormField>
-          <FormField label="До (пусто = ∞)">
+          <FormField label={tx("To (empty = ∞)")}>
             <IntegerInput
               min={draft.min || 0}
               value={draft.max}
@@ -152,14 +154,14 @@ export function AiPostingLengthEditor({
             onClick={saveLength}
             disabled={!draft.name.trim() || draft.min === ""}
           >
-            Сохранить
+            {tx("Save")}
           </Button>
           <Button
             type="button"
             variant="secondary"
             onClick={() => setDraft(null)}
           >
-            Отмена
+            {tx("Cancel")}
           </Button>
         </div>
       ) : (
@@ -169,7 +171,7 @@ export function AiPostingLengthEditor({
             setDraft({ id: "", name: "", emoji: "✍️", min: "", max: "" })
           }
         >
-          <Plus size={14} /> Добавить длину
+          <Plus size={14} /> {" "}{tx("Add length")}
         </Button>
       )}
     </Card>

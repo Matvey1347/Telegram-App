@@ -1,7 +1,6 @@
 "use client";
 
 import type { OperationsNotificationItem } from "@telegram-system/shared";
-import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import Link from "@/components/navigation/link";
 import { Bell, Settings, X } from "lucide-react";

@@ -36,6 +36,7 @@ import {
   settingsCardTitle,
 } from "./ai-posting-settings-card-layout";
 import { AiPostingLengthEditor } from "./ai-posting-length-editor";
+import { useUiText } from "@/i18n/ui-text";
 
 const id = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -62,6 +63,7 @@ export function AiPostingTaxonomyEditor({
   onRubrics: (value: AiPostingRubric[]) => void;
   onLengths: (value: AiPostingLength[]) => void;
 }) {
+  const tx = useUiText();
   const [section, setSection] = useState<Section>("spheres");
   const [expanded, setExpanded] = useState<string[]>([]);
   const [editingSphereId, setEditingSphereId] = useState<string | null>(null);
@@ -143,7 +145,7 @@ export function AiPostingTaxonomyEditor({
     <div className="min-w-0 space-y-3">
       <div
         role="tablist"
-        aria-label="Настройка контента"
+        aria-label={tx("Content settings")}
         className="flex w-full flex-wrap gap-1 rounded-lg border border-neutral-800 bg-neutral-950 p-1"
       >
         {(
@@ -171,18 +173,17 @@ export function AiPostingTaxonomyEditor({
         <Card className="space-y-3 bg-neutral-900/60">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 className="font-semibold">Сферы и подсферы</h3>
+              <h3 className="font-semibold">{tx("Topic areas and subareas")}</h3>
               <p className="text-xs text-neutral-400">
-                Откройте сферу, чтобы увидеть подсферы. Каждую запись можно
-                редактировать отдельно.
+                {tx("Open an area to see its subareas. You can edit each one separately.")}
               </p>
             </div>
             <Button type="button" onClick={() => addSphere()}>
-              <Plus size={15} /> Добавить сферу
+              <Plus size={15} /> {" "}{tx("Add area")}
             </Button>
           </div>
           {!roots.length ? (
-            <p className="text-sm text-neutral-500">Сферы пока не добавлены.</p>
+            <p className="text-sm text-neutral-500">{tx("No topic areas yet.")}</p>
           ) : (
             <div className={settingsCardGrid}>
               {roots.map((sphere) => {
@@ -222,12 +223,12 @@ export function AiPostingTaxonomyEditor({
                         )}
                         <span className="min-w-0 flex-1">
                           <span className={settingsCardTitle} title={sphere.name}>
-                            {sphere.name || "Новая сфера"}
+                            {sphere.name || tx("New area")}
                           </span>
                           <span className={settingsCardDetails}>
                             {sphere.tier === "PRIMARY"
-                              ? "Основная"
-                              : "Второстепенная"}{" "}
+                              ? tx("Primary")
+                              : tx("Secondary")}{" "}
                             · {tx("{count} subareas", { count: children.length })}
                           </span>
                         </span>
@@ -240,7 +241,7 @@ export function AiPostingTaxonomyEditor({
                         editLabel={tx("Edit area {name}", { name: sphere.name || tx("without a name") })}
                         onEdit={() => setEditingSphereId(sphere.id)}
                         deleteLabel={tx("Delete area {name} and its subareas", { name: sphere.name || tx("without a name") })}
-                        deleteTitle="Удалить сферу вместе с подсферами"
+                        deleteTitle={tx("Delete the area with its subareas")}
                         onDelete={() => deleteSphere(sphere.id)}
                       />
                     </div>
@@ -265,8 +266,8 @@ export function AiPostingTaxonomyEditor({
                                 </span>
                               )}
                               <div className="min-w-0 flex-1">
-                                <p className={`text-sm ${settingsCardTitle}`} title={child.name}>{child.name || "Новая подсфера"}</p>
-                                <p className={`line-clamp-2 ${settingsCardDetails}`}>{child.description || "Без описания"}</p>
+                                <p className={`text-sm ${settingsCardTitle}`} title={child.name}>{child.name || tx("New subarea")}</p>
+                                <p className={`line-clamp-2 ${settingsCardDetails}`}>{child.description || tx("No description")}</p>
                               </div>
                             </div>
                             <AiPostingSettingsCardActions
@@ -278,7 +279,7 @@ export function AiPostingTaxonomyEditor({
                           </div>
                         ))}
                         <Button type="button" className="h-9 px-3 text-sm" onClick={() => addSphere(sphere.id)}>
-                          <Plus size={14} /> Добавить подсферу
+                          <Plus size={14} /> {" "}{tx("Add subarea")}
                         </Button>
                       </div>
                     ) : null}
@@ -294,17 +295,17 @@ export function AiPostingTaxonomyEditor({
         <Card className="space-y-3 bg-neutral-900/60">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 className="font-semibold">Рубрики</h3>
+              <h3 className="font-semibold">{tx("Rubrics")}</h3>
               <p className="text-xs text-neutral-400">
-                Рубрики компактно сгруппированы; подробные поля открываются при редактировании.
+                {tx("Rubrics are shown in short form. Open one for editing to see all its fields.")}
               </p>
             </div>
             <Button type="button" onClick={addRubric}>
-              <Plus size={15} /> Добавить рубрику
+              <Plus size={15} /> {" "}{tx("Add rubric")}
             </Button>
           </div>
           {!rubrics.length ? (
-            <p className="text-sm text-neutral-500">Рубрики пока не добавлены.</p>
+            <p className="text-sm text-neutral-500">{tx("No rubrics yet.")}</p>
           ) : (
             <div className={settingsCardGrid}>
               {rubrics.map((rubric) => {
@@ -320,14 +321,14 @@ export function AiPostingTaxonomyEditor({
                         </span>
                       )}
                       <span className="min-w-0 flex-1">
-                        <span className={`text-sm ${settingsCardTitle}`} title={rubric.name}>{rubric.name || "Новая рубрика"}</span>
+                        <span className={`text-sm ${settingsCardTitle}`} title={rubric.name}>{rubric.name || tx("New rubric")}</span>
                         <span className={settingsCardDetails}>
-                          {sphere ? `${sphere.emoji} ${sphere.name}` : "Любая сфера"} · {tx("{count} lengths", { count: rubric.lengthIds.length })}
+                          {sphere ? `${sphere.emoji} ${sphere.name}` : tx("Any area")} · {tx("{count} lengths", { count: rubric.lengthIds.length })}
                         </span>
                       </span>
                     </div>
                     <AiPostingSettingsCardActions
-                      editLabel={`Редактировать рубрику ${rubric.name}`}
+                      editLabel={tx("Edit rubric {name}", { name: rubric.name })}
                       onEdit={() => setEditingRubricId(rubric.id)}
                     />
                   </div>
@@ -362,8 +363,8 @@ export function AiPostingTaxonomyEditor({
         }
         title={
           editingSphere?.parentId
-            ? "Редактировать подсферу"
-            : "Редактировать сферу"
+            ? tx("Edit subarea")
+            : tx("Edit area")
         }
         size="md"
         footer={
@@ -385,7 +386,7 @@ export function AiPostingTaxonomyEditor({
                   : setEditingSphereId(null)
               }
             >
-              Готово
+              {tx("Done")}
             </Button>
           </div>
         }
@@ -393,7 +394,7 @@ export function AiPostingTaxonomyEditor({
         {editingSphere ? (
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)]">
-              <FormField label="Эмодзи / иконка">
+              <FormField label={tx("Emoji or icon")}>
                 <IconPicker
                   iconId={editingSphere.emojiIconId}
                   icon={
@@ -411,19 +412,19 @@ export function AiPostingTaxonomyEditor({
                     })
                   }
                   buttonLabel={editingSphere.emoji || "✨"}
-                  ariaLabel="Выбрать эмодзи сферы"
+                  ariaLabel={tx("Choose an emoji for the area")}
                   allowImages
                   className="!h-11 !w-14 !min-w-14"
                 />
                 <span className="mt-1 block text-xs text-neutral-500">
-                  Можно выбрать эмодзи или загрузить изображение.
+                  {tx("Choose an emoji or upload an image.")}
                 </span>
               </FormField>
               <FormField
                 label={
                   editingSphere.parentId
-                    ? "Название подсферы"
-                    : "Название сферы"
+                    ? tx("Subarea name")
+                    : tx("Area name")
                 }
               >
                 <Input
@@ -432,12 +433,12 @@ export function AiPostingTaxonomyEditor({
                   onChange={(event) =>
                     patchSphere(editingSphere.id, { name: event.target.value })
                   }
-                  placeholder="Название"
+                  placeholder={tx("Name")}
                 />
               </FormField>
             </div>
             {!editingSphere.parentId ? (
-              <FormField label="Приоритет">
+              <FormField label={tx("Priority")}>
                 <CustomSelect
                   value={editingSphere.tier}
                   onChange={(tier) =>
@@ -448,19 +449,19 @@ export function AiPostingTaxonomyEditor({
                   options={[
                     {
                       value: "PRIMARY",
-                      label: "Основная",
+                      label: tx("Primary"),
                       icon: <Target size={15} className="text-emerald-300" />,
                     },
                     {
                       value: "SECONDARY",
-                      label: "Второстепенная",
+                      label: tx("Secondary"),
                       icon: <Layers3 size={15} className="text-sky-300" />,
                     },
                   ]}
                 />
               </FormField>
             ) : null}
-            <FormField label="Описание">
+            <FormField label={tx("Description")}>
               <Textarea
                 rows={3}
                 value={editingSphere.description}
@@ -471,7 +472,7 @@ export function AiPostingTaxonomyEditor({
                 }
               />
             </FormField>
-            <FormField label="Источники (по одному URL на строку, необязательно)">
+            <FormField label={tx("Sources (one URL per line, optional)")}>
               <Textarea
                 rows={3}
                 value={sourceText(editingSphere)}
@@ -481,7 +482,7 @@ export function AiPostingTaxonomyEditor({
                 placeholder="https://example.com/news"
               />
             </FormField>
-            <FormField label="Предпочтение к медиа">
+            <FormField label={tx("Media preference")}>
               <CustomSelect
                 value={editingSphere.mediaPreferenceId ?? ""}
                 onChange={(mediaPreferenceId) =>
@@ -490,7 +491,7 @@ export function AiPostingTaxonomyEditor({
                   })
                 }
                 options={[
-                  { value: "", label: "Любое предпочтение" },
+                  { value: "", label: tx("Any preference") },
                   ...mediaPreferences.map((item) => ({
                     value: item.id,
                     label: `${item.emoji} ${item.name}`,
@@ -505,7 +506,7 @@ export function AiPostingTaxonomyEditor({
       <Modal
         open={Boolean(editingRubric)}
         onClose={() => setEditingRubricId(null)}
-        title="Редактировать рубрику"
+        title={tx("Edit rubric")}
         size="md"
         footer={
           <div className="flex flex-wrap justify-between gap-2">
@@ -520,11 +521,11 @@ export function AiPostingTaxonomyEditor({
                   setEditingRubricId(null);
                 }}
               >
-                <Trash2 size={15} /> Удалить рубрику
+                <Trash2 size={15} /> {" "}{tx("Delete rubric")}
               </Button>
             ) : null}
             <Button type="button" onClick={() => setEditingRubricId(null)}>
-              Готово
+              {tx("Done")}
             </Button>
           </div>
         }
@@ -550,30 +551,30 @@ export function AiPostingTaxonomyEditor({
                     })
                   }
                   buttonLabel={editingRubric.emoji || "📝"}
-                  ariaLabel="Эмодзи рубрики"
+                  ariaLabel={tx("Rubric emoji")}
                   allowImages
                   className="!h-10 !w-12 !min-w-12"
                 />
               </div>
-              <FormField label="Название">
+              <FormField label={tx("Name")}>
                 <Input
                   autoFocus
                   value={editingRubric.name}
                   onChange={(event) =>
                     patchRubric(editingRubric.id, { name: event.target.value })
                   }
-                  placeholder="Название рубрики"
+                  placeholder={tx("Rubric name")}
                 />
               </FormField>
             </div>
-            <FormField label="Сфера">
+            <FormField label={tx("Topic area")}>
               <CustomSelect
                 value={editingRubric.sphereId ?? ""}
                 onChange={(sphereId) =>
                   patchRubric(editingRubric.id, { sphereId: sphereId || null })
                 }
                 options={[
-                  { value: "", label: "Любая сфера" },
+                  { value: "", label: tx("Any area") },
                   ...spheres.map((item) => ({
                     value: item.id,
                     label: `${item.emoji} ${item.name || tx("Untitled")}`,
@@ -581,7 +582,7 @@ export function AiPostingTaxonomyEditor({
                 ]}
               />
             </FormField>
-            <FormField label="Описание">
+            <FormField label={tx("Description")}>
               <Textarea
                 rows={2}
                 value={editingRubric.description}
@@ -590,21 +591,21 @@ export function AiPostingTaxonomyEditor({
                     description: event.target.value,
                   })
                 }
-                placeholder="О чём эта рубрика"
+                placeholder={tx("What the rubric is about")}
               />
             </FormField>
-            <FormField label="Цель">
+            <FormField label={tx("Goal")}>
               <Input
                 value={editingRubric.goal}
                 onChange={(event) =>
                   patchRubric(editingRubric.id, { goal: event.target.value })
                 }
-                placeholder="Например, пригласить читателя оставить комментарий"
+                placeholder={tx("For example, invite the reader to leave a comment")}
               />
             </FormField>
             <fieldset className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2">
               <legend className="mb-1 text-xs text-neutral-400">
-                Доступные длины
+                {tx("Available lengths")}
               </legend>
               {lengths.map((length) => (
                 <label

@@ -1,6 +1,7 @@
 import { ArrowLeftRight, CalendarClock, Film, PenLine, Sparkles } from "lucide-react";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export type AiPostingSettingsTab =
   | "idea"
@@ -26,12 +27,13 @@ export function AiPostingSettingsTabs({
   onChange: (tab: AiPostingSettingsTab) => void;
   hrefForTab?: (tab: AiPostingSettingsTab) => string;
 }) {
+  const tx = useUiText();
   const { t } = useI18n();
   const v2 = useAppearance().appearance.design === "v2";
   return (
     <div
       role="group"
-      aria-label="Разделы AI Posting"
+      aria-label={tx("AI Posting sections")}
       className={`flex w-fit min-w-0 max-w-full flex-wrap gap-1 @min-[54rem]:flex-nowrap @min-[54rem]:overflow-x-auto rounded-md border border-neutral-700 bg-neutral-950 p-1 ${v2 ? "@min-[54rem]:ml-auto" : ""}`}
     >
       {options.filter(({ value: tab }) => !(v2 && tab === "transfer")).map(({ value: tab, icon: Icon, ...option }) => (
