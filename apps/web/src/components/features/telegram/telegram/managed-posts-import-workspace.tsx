@@ -1,5 +1,7 @@
 "use client";
 
+import { SwitchInput } from "@/components/ui/buttons";
+
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ListChecks, Trash2 } from "lucide-react";
 import { IconPicker } from "@/components/icons/icon-picker";
@@ -224,8 +226,8 @@ export function ManagedPostsImportWorkspace({
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
               <label className="flex items-center gap-2 text-sm text-neutral-200">
-                <input
-                  type="checkbox"
+                <SwitchInput
+
                   checked={selectedRow.approved}
                   disabled={disabled}
                   onChange={(event) =>
@@ -237,8 +239,8 @@ export function ManagedPostsImportWorkspace({
                 {t("telegram.posts.import.approved")}
               </label>
               <label className="flex items-center gap-2 text-sm text-neutral-200">
-                <input
-                  type="checkbox"
+                <SwitchInput
+
                   checked={selectedRow.imported}
                   disabled={disabled}
                   onChange={(event) =>
