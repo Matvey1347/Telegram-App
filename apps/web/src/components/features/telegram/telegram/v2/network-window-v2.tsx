@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { LoaderCircle } from "lucide-react";
 import type { TelegramChannel, TelegramChannelNetwork, UpdateTelegramChannelNetworkPayload } from "@/lib/api";
-import { MultiSelect } from "@/components/ui/primitives";
+import { MultiSelect, ToggleRow } from "@/components/ui/primitives";
 import { Button, Modal } from "@/components/ui/v2/primitives";
 import { storedChannelIds } from "../network-membership";
 import { ChannelRowV2 } from "./channel-card-v2";
@@ -84,15 +83,9 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
           ["isDefaultForVp", t("Сеть по умолчанию для ВП", "Default network for mutual promotions")],
           ["isDefaultForLeads", t("Сеть по умолчанию для заливов", "Default network for lead deals")],
         ] as const).map(([field, label]) => typeof network[field] === "boolean" ? (
-          <div className={styles.defaultSwitchRow} key={field}>
-            <span>{label}</span>
-            <div className={styles.defaultSwitchControls}>
-              {saving && pendingDefault === field ? <LoaderCircle size={16} className="animate-spin" /> : null}
-              <button type="button" role="switch" aria-label={label} aria-checked={network[field]} aria-busy={saving && pendingDefault === field}
-                disabled={saving} className={styles.defaultSwitch} data-checked={network[field]}
-                onClick={() => onSave(network, { [field]: !network[field] })}><span /></button>
-            </div>
-          </div>
+          <ToggleRow key={field} compact switchRole label={label} checked={Boolean(network[field])}
+            disabled={saving} loading={saving && pendingDefault === field}
+            onChange={(value) => onSave(network, { [field]: value })} />
         ) : null)}
         <h3 className={styles.heading}>{t("Каналы сети", "Network channels")}</h3>
         {network.channels.map((member) => {

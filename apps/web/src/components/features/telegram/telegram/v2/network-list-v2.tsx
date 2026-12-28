@@ -39,8 +39,8 @@ function Mosaic({ channels }: { channels: TelegramChannelNetwork["channels"] }) 
 function DefaultLabels({ network }: { network: TelegramChannelNetwork }) {
   const { t } = useChannelText();
   return <>
-    {network.isDefaultForVp ? <span className={styles.defaultLabel}>{t("По умолчанию для ВП", "Default for mutual promotions")}</span> : null}
-    {network.isDefaultForLeads ? <span className={styles.defaultLabel}>{t("По умолчанию для заливов", "Default for lead deals")}</span> : null}
+    {network.isDefaultForVp ? <span className={styles.requests} title={t("По умолчанию для ВП", "Default for mutual promotions")} aria-label={t("По умолчанию для ВП", "Default for mutual promotions")}>{t("ВП", "MP")}</span> : null}
+    {network.isDefaultForLeads ? <span className={styles.requests} title={t("По умолчанию для заливов", "Default for lead deals")} aria-label={t("По умолчанию для заливов", "Default for lead deals")}>{t("Залив", "Leads")}</span> : null}
   </>;
 }
 
@@ -55,14 +55,13 @@ function NetworkRowV2({ network, onOpen }: { network: TelegramChannelNetwork; on
       <NetworkPreview network={network} />
       <span className={styles.grow}>
         <span className={styles.line}>
-          <span className={styles.name}>
-            {networkName(network, text)}
+          <span className={styles.networkTitle}>
+            <span className={styles.name}>{networkName(network, text)}</span><DefaultLabels network={network} />
           </span>
           <b>{num(summary.totalSubscribers)}</b>
         </span>
         <span className={styles.line}>
           <span className={styles.facts} data-wrap>
-            <DefaultLabels network={network} />
             {!network.iconPresentation && <span>{channels(summary.channelsCount)}</span>}
             <MonthChange month={summary.audienceTrend?.metrics.subscribers ?? null} text={text} />
             {traffic ? <span>{t("ушло", "lost")} {num(traffic.unsubscribed)}{periodSay(traffic.attributionPeriod?.startsAt, traffic.attributionPeriod?.endsAt, text)}</span> : null}
@@ -97,9 +96,10 @@ function NetworkCardV2({ network, onOpen }: { network: TelegramChannelNetwork; o
       <div className={styles.top}>
         <NetworkPreview network={network} />
         <div className={styles.grow}>
-          <button type="button" title={name} className={`${styles.name} ${styles.open}`} onClick={onOpen}>
-            {name}
-          </button>
+          <div className={styles.networkTitle}>
+            <button type="button" title={name} className={`${styles.name} ${styles.open}`} onClick={onOpen}>{name}</button>
+            <DefaultLabels network={network} />
+          </div>
           <small className={styles.figures}>
             <span>{num(summary.totalSubscribers)}</span>
             {pending == null ? null : (
@@ -111,7 +111,6 @@ function NetworkCardV2({ network, onOpen }: { network: TelegramChannelNetwork; o
           </small>
         </div>
       </div>
-      <div className={styles.facts} data-wrap><DefaultLabels network={network} /></div>
       <small className={`${styles.figures} ${styles.activity}`}>
         <MonthChange month={summary.audienceTrend?.metrics.subscribers ?? null} text={text} />
         {rates.map(([Icon, label, value]) => (value == null ? null : (

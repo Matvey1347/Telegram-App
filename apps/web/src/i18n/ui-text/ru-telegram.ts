@@ -1,4 +1,5 @@
 const ru: Record<string, string> = {
+  "MP": "ВП",
   "Default network for mutual promotions": "Сеть по умолчанию для ВП",
   "Default network for lead deals": "Сеть по умолчанию для заливов",
   "Default for mutual promotions": "По умолчанию для ВП",

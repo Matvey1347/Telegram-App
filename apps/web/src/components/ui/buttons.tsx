@@ -35,13 +35,8 @@ export function Button({
   );
 }
 export function ToggleRow({
-  checked,
-  onChange,
-  label,
-  description,
-  disabled = false,
-  className = "",
-  activeTone = "emerald",
+  checked, onChange, label, description, disabled = false, className = "",
+  compact = false, loading = false, switchRole = false,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -49,38 +44,27 @@ export function ToggleRow({
   description?: string;
   disabled?: boolean;
   className?: string;
+  /** Retained for existing callers; switches use the shared green action colour. */
   activeTone?: "blue" | "emerald";
+  compact?: boolean;
+  loading?: boolean;
+  switchRole?: boolean;
 }) {
-  const activeClass =
-    activeTone === "blue"
-      ? "border-blue-500/70 bg-blue-500/20"
-      : "border-emerald-500/70 bg-emerald-500/20";
   return (
-    <div
-      className={`flex items-center justify-between gap-3 rounded-lg border border-neutral-800 bg-neutral-950/40 p-3 ${className}`}
-    >
+    <div className={`flex min-h-11 items-center justify-between gap-3 ${compact ? "py-1" : "rounded-lg border border-neutral-800 bg-neutral-950/40 p-3"} ${className}`}>
       <div className="min-w-0">
         <p className="text-sm font-medium text-white">{label}</p>
-        {description ? (
-          <p className="mt-1 text-sm text-neutral-400">{description}</p>
-        ) : null}
+        {description ? <p className="mt-1 text-sm text-neutral-400">{description}</p> : null}
       </div>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] disabled:opacity-50 ${
-          checked ? activeClass : "border-neutral-700 bg-neutral-900"
-        }`}
-        aria-pressed={checked}
-        aria-label={label}
-      >
-        <span
-          className={`absolute h-6 w-6 rounded-full bg-white transition ${
-            checked ? "left-7" : "left-1"
-          }`}
-        />
-      </button>
+      <div className="flex shrink-0 items-center gap-2">
+        {loading ? <LoaderCircle aria-hidden="true" size={16} className="animate-spin text-emerald-500" /> : null}
+        <button type="button" disabled={disabled || loading} onClick={() => onChange(!checked)}
+          role={switchRole ? "switch" : undefined} aria-checked={switchRole ? checked : undefined}
+          aria-pressed={switchRole ? undefined : checked} aria-busy={loading || undefined} aria-label={label}
+          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:opacity-60 ${checked ? "bg-emerald-600" : "bg-neutral-600"}`}>
+          <span className={`absolute h-5 w-5 rounded-full bg-[#fff] shadow-sm transition-all ${checked ? "left-[25px]" : "left-[3px]"}`} />
+        </button>
+      </div>
     </div>
   );
 }
