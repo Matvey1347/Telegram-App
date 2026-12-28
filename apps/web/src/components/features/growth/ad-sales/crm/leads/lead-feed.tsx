@@ -1,5 +1,6 @@
 "use client";
 import { useLeadText } from "./lead-copy";
+import { useQualificationText } from "./qualification-copy";
 import { useRef, useState } from "react";
 import {
   useInfiniteQuery,
@@ -32,6 +33,7 @@ export function LeadFeed({
 }) {
   const tx = useUiText();
   const t = useLeadText();
+  const riskText = useQualificationText();
   const client = useQueryClient();
   const [filter, setFilter] = useState<LeadFeedFilter>({ limit: 50 });
   const [draftFilter, setDraftFilter] = useState({
@@ -134,7 +136,7 @@ export function LeadFeed({
             <option value="">{t(tx("All risk states"))}</option>
             {["NEEDS_REVIEW", "ACCEPTABLE", "SUSPICIOUS", "REJECTED"].map(
               (v) => (
-                <option key={v}>{v}</option>
+                <option key={v} value={v}>{riskText(v)}</option>
               ),
             )}
           </Select>
