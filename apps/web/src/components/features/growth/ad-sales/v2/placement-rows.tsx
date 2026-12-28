@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { StatusPill } from "@/components/ui/v2/primitives";
 import { StepAvatar } from "@/components/ui/v2/step-parts";
 import type { TelegramAdSale } from "@telegram-system/shared";
+import { useI18n } from "@/providers/i18n-provider";
 import { useDealText } from "../../use-deal-text";
 import { hasLinkedPlacementPost, placementFormatLabel } from "../ad-placement-lifecycle";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
@@ -36,6 +37,7 @@ export function useMinuteClock(sale: TelegramAdSale) {
 export function PlacementRows({ sale, drafts, freeDeal, channels, productsByChannelId, onPlacement }: Pick<DealOverviewProps,
   "sale" | "drafts" | "freeDeal" | "channels" | "productsByChannelId" | "onPlacement">) {
   const { t, locale } = useDealText();
+  const { t: say } = useI18n();
   const format = useDealMoney();
   const now = useMinuteClock(sale);
   return <section>
@@ -51,6 +53,7 @@ export function PlacementRows({ sale, drafts, freeDeal, channels, productsByChan
       const noPost = stage !== "cancelled" && stage !== "completed" && !hasLinkedPlacementPost(placement);
       // Without a post nothing is about to go out, so there is nothing to count down to.
       const timer = stage === "cancelled" || noPost ? "" : placementStateText(placement, now, locale === "ru");
+      const plan = noPost && placement.postPlan && say(placement.postPlan === "NONE" ? "postChoice.none" : "postChoice.later");
       return <button key={placement.id} type="button" onClick={() => onPlacement(placement.id)}
         className="nx-line flex min-h-16 w-full items-center gap-3 border-b border-neutral-800 py-2.5 text-left last:border-0">
         <span aria-hidden className="contents"><StepAvatar channel name={name} url={channel?.photoUrl} /></span>
@@ -62,7 +65,7 @@ export function PlacementRows({ sale, drafts, freeDeal, channels, productsByChan
           <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] text-neutral-500">
             <span className="min-w-0 flex-1 basis-36">
               {placementDateText(placement.publishedAt ?? placement.scheduledAt, placement.timezone, locale)}
-              {[formatName, timer].filter(Boolean).map((fact) => ` · ${fact}`)}
+              {[formatName, timer, plan].filter(Boolean).map((fact) => ` · ${fact}`)}
             </span>
             {/* «Забронировано» is what every placement is until something happens to it, so it is not said (owner, 24.12). */}
             {stage !== "booked" && <StatusPill tone={stageTone[stage]} value={t(`dealCard.placements.${stage}`)} />}

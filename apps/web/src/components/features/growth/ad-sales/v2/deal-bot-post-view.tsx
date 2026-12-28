@@ -1,47 +1,50 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/v2/primitives";
+import type { TelegramAdPlacementPostPlan } from "@telegram-system/shared";
+import { PostChoice } from "@/components/features/telegram/post-choice/post-choice";
+import { SendPostButton } from "@/components/features/telegram/post-choice/send-post-button";
+import type { PostSource } from "@/components/features/telegram/post-choice/post-value";
 import { StepHint } from "@/components/ui/v2/step-parts";
 import { useDealText } from "../../use-deal-text";
-import { AdSalePlacementBotActions } from "../ad-sale-placement-bot-actions";
+import { renderAdSaleBotPreview } from "../ad-sale-invite-template";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import { hasLinkedPlacementPost } from "../ad-placement-lifecycle";
-import { PlacementPostComposer, type PlacementManagedPostDraft } from "../placement-post/placement-post-composer";
-import { hasPlacementPostContent } from "../placement-post/placement-post-content";
+import type { PlacementManagedPostDraft } from "../placement-post/placement-post-composer";
 import { canCancelPlacement } from "./placement-stage";
+import { storedPost, useDealPost } from "./use-deal-post";
 import { usePending } from "./use-pending";
+import { ViewFooter } from "./view-footer";
 
 export type DealBot = { connected?: boolean; username?: string | null; workspaceId?: string | null };
 
-/** Placements still ahead that have no post: only they receive the one from the bot. */
-export const placementsWithoutPost = (sale: DealOverviewProps["sale"], now: number) => sale.placements.filter((placement) =>
-  canCancelPlacement(placement) && !hasLinkedPlacementPost(placement) && Date.parse(placement.scheduledAt) > now);
+const SOURCES: readonly PostSource[] = ["bot", "write", "later", "none"];
 
-/** One post from the bot for every placement that has none; it is shown before it is saved. */
+/** Placements still ahead that wait for a post. One left without a post on purpose does not. */
+export const placementsWithoutPost = (sale: DealOverviewProps["sale"], now: number) => sale.placements.filter((placement) =>
+  canCancelPlacement(placement) && !hasLinkedPlacementPost(placement) && placement.postPlan !== "NONE" && Date.parse(placement.scheduledAt) > now);
+
+/** «Где пост?» asked once for every placement that has none. */
 export function DealBotPostView({ overview, bot, onSave, onPending }: {
-  overview: DealOverviewProps; bot: DealBot; onSave: (placementIds: string[], draft: PlacementManagedPostDraft) => Promise<void>;
+  overview: DealOverviewProps; bot: DealBot; onSave: (placementIds: string[], draft?: PlacementManagedPostDraft, plan?: TelegramAdPlacementPostPlan) => Promise<boolean>;
   onPending?: (pending: boolean) => void;
 }) {
   const { t } = useDealText();
   const { sale, channels, saving } = overview;
-  const [draft, setDraft] = useState<PlacementManagedPostDraft | null>(null);
-  usePending(draft !== null, onPending);
   const [now] = useState(() => Date.now());
   const targets = placementsWithoutPost(sale, now);
   const names = targets.map((placement) => channels.get(placement.telegramChannelId)?.title ?? t("dealCard.channelFallback"));
+  const post = useDealPost({ owner: `deal-${sale.id}`, bot, context: `Ad sale · ${names[0] ?? ""}`,
+    stored: () => storedPost(null, targets.length > 0 && targets.every((placement) => placement.postPlan === "LATER") ? "LATER" : null) });
+  const { value } = post, answer = post.answer();
+  usePending(post.touched, onPending);
   return <>
     <StepHint>{t("dealCard.bot.sharedHint", { channels: [...new Set(names)].join(", ") })}</StepHint>
-    <div className="grid gap-2 py-3">
-      <AdSalePlacementBotActions placementKey={`deal-${sale.id}`} channelTitle={names[0] ?? ""} workspaceId={bot.workspaceId}
-        systemBotUsername={bot.username} systemBotConnected={bot.connected} draft={draft} onImported={setDraft} />
-    </div>
-    {draft && <>
-      <PlacementPostComposer channelTitle={names[0] ?? ""} channelPhotoUrl={channels.get(targets[0]?.telegramChannelId)?.photoUrl} draft={draft}
-        publishedPosts={[]} postsLoading={false} canCreate autoCreate={false} lockToDraft onLoadPublishedPosts={() => undefined}
-        onChange={(next) => { if (next.draft) setDraft(next.draft); }} />
-      <Button className="mt-4 w-full" loading={saving} disabled={!targets.length || !hasPlacementPostContent(draft)}
-        onClick={() => void onSave(targets.map((placement) => placement.id), draft)}>{t("dealCard.bot.sharedSave", { count: targets.length })}</Button>
-    </>}
+    <PostChoice owner={post.owner} bot={post.bot} sources={SOURCES} value={value} workspaceId={bot.workspaceId} onChange={post.change}
+      channel={{ title: names[0] ?? "", photoUrl: channels.get(targets[0]?.telegramChannelId)?.photoUrl }}
+      underPreview={value.draft && <SendPostButton connected={bot.connected === true} draft={renderAdSaleBotPreview(value.draft)} />} />
+    <ViewFooter error={overview.error} loading={saving} disabled={!targets.length || !answer.draft && !answer.plan}
+      onClick={() => void onSave(targets.map((placement) => placement.id), answer.draft, answer.plan).then((done) => { if (done) post.saved(); })}>
+      {t("dealCard.bot.sharedSave", { count: targets.length })}</ViewFooter>
   </>;
 }

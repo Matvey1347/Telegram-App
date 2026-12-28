@@ -13,9 +13,9 @@ const { overlaps } = vi.hoisted(() => ({ overlaps: new Map<string, object>() }))
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales" }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: { isOwner: true, permissionKeys: [] } } }) }));
 vi.mock("./use-deal-overlaps", () => ({ useDealOverlaps: () => overlaps }));
-vi.mock("../ad-sale-placement-bot-actions", () => ({ AdSalePlacementBotActions: ({ onImported }: { onImported: (draft: object) => void }) =>
-  <button type="button" onClick={() => onImported({ title: "Bot", text: "Hello", imageUrls: [], buttonRows: [] })}>Receive</button> }));
-vi.mock("../placement-post/placement-post-composer", () => ({ PlacementPostComposer: ({ draft }: { draft: { text: string } }) => <p>Post: {draft.text}</p> }));
+vi.mock("@/components/features/telegram/post-choice/use-post-choice-bot", () => ({ usePostChoiceBot: ({ wholeRow, onImported }: { wholeRow: string; onImported: (owner: string, draft: object) => void }) => ({
+  connected: true, username: "bot", waitingFor: "", cancel: () => undefined, status: () => ({ state: "idle", failed: false, notListening: false }),
+  take: () => onImported(wholeRow, { title: "Bot", text: "Hello", imageUrls: [], buttonRows: [] }) }) }));
 
 type Props = React.ComponentProps<typeof SaleDetailsModal>;
 const placement = (id: string, extra = {}) => ({ id, telegramChannelId: id, scheduledAt: "2030-03-01T10:00:00.000Z", timezone: "UTC", updatedAt: "1",
@@ -88,32 +88,44 @@ describe("placements of the v2 deal card", () => {
   it("shows the bot's post first and then sets it only where there is none", async () => {
     open(deal([placement("news"), placement("city"), placement("third", { managedPostId: "m" }), placement("past", { scheduledAt: "2020-01-01T10:00:00.000Z" }), placement("off", { status: "CANCELLED" })]));
     edit("Post");
-    fireEvent.click(button("One post for all: from the bot"));
-    fireEvent.click(button("Receive"));
-    expect(screen.getByText("Post: Hello")).toBeInTheDocument();
+    fireEvent.click(button("One post for all"));
+    fireEvent.click(button("Get the post from the bot"));
+    expect(screen.getByText("Hello")).toBeInTheDocument();
     expect(props.onSave).not.toHaveBeenCalled();
-    fireEvent.click(button("Set in placements: 2"));
+    fireEvent.click(button("Save for placements: 2"));
     const text = expect.objectContaining({ text: "Hello" });
     await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(props.sale, expect.objectContaining({ placements: [
       expect.objectContaining({ id: "news", managedPostDraft: text }), expect.objectContaining({ id: "city", managedPostDraft: text })] })));
   });
 
+  it("says once for all that the post comes later, and leaves out the placement that goes without one on purpose", async () => {
+    open(deal([placement("news"), placement("city"), placement("third", { postPlan: "NONE" })]));
+    fireEvent.click(button("One post for all"));
+    expect(screen.getAllByRole("radio").map((item) => item.textContent)).toEqual(["From the bot", "Write here", "Add later", "No post"].map((name) => expect.stringContaining(name)));
+    expect(button("Save for placements: 2")).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: /^Add later/ }));
+    fireEvent.click(button("Save for placements: 2"));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith(props.sale, expect.objectContaining({ placements: [
+      expect.objectContaining({ id: "news", postPlan: "LATER" }), expect.objectContaining({ id: "city", postPlan: "LATER" })] })));
+  });
+
   it("opens the bot post directly from the card and returns to the card", () => {
     open(deal([placement("news"), placement("city")]));
-    fireEvent.click(button("One post for all: from the bot"));
-    expect(screen.getByRole("heading", { name: "Post from the bot" })).toBeInTheDocument();
+    fireEvent.click(button("One post for all"));
+    expect(screen.getByRole("heading", { name: /post/i })).toBeInTheDocument();
     fireEvent.click(button("Back"));
     expect(button("Edit: Where")).toBeVisible();
     fireEvent.click(button("Add: Post"));
-    fireEvent.click(button("One post for all: from the bot"));
+    fireEvent.click(button("One post for all"));
     fireEvent.click(button("Back"));
     expect(screen.getByRole("heading", { name: /post/i })).toBeVisible();
   });
 
-  it("offers the bot for one future placement without a post", () => {
+  it("opens the post of the only placement without one", () => {
     open(deal([placement("news")]));
-    fireEvent.click(button("Add post from the bot"));
-    expect(screen.getByRole("heading", { name: "Post from the bot" })).toBeInTheDocument();
+    fireEvent.click(button("Add post"));
+    expect(screen.getByRole("radio", { name: /^Published post/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /post/i })).toBeInTheDocument();
     fireEvent.click(button("Back"));
     expect(button("Edit: Where")).toBeVisible();
   });
@@ -121,7 +133,7 @@ describe("placements of the v2 deal card", () => {
   it("does not show an empty footer when no payment or post action is available", () => {
     open(deal([placement("news", { status: "PUBLISHED", publishedAt: "2020-01-01T10:00:00.000Z", managedPostId: "m" })],
       { totalPaidAmount: "20", outstandingAmount: "0" }));
-    expect(screen.queryByRole("button", { name: /from the bot/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add post" })).toBeNull();
     expect(screen.getByRole("dialog").querySelector(".nx-footer")).toBeNull();
   });
 

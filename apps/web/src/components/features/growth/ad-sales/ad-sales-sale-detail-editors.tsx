@@ -3,6 +3,7 @@
 import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useMemo } from "react";
 import type {
+  TelegramAdPlacementPostPlan,
   TelegramAdProduct,
   TelegramAdSale,
 } from "@telegram-system/shared";
@@ -78,6 +79,8 @@ export type PlacementEditorProps = {
   onSave: (
     draft?: PlacementManagedPostDraft,
     attachment?: { telegramPostUrl?: string; telegramPostId?: string },
+    /** Why there is no post, instead of one. */
+    postPlan?: TelegramAdPlacementPostPlan,
   ) => Promise<boolean | void>;
   saving: boolean;
   error: string;
