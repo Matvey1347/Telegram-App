@@ -68,15 +68,27 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
     enabled: formOpen,
   });
   const updateMutation = useMutation({
-    mutationFn: (payload: {
-      name: string;
-      description?: string | null;
-      telegramChannelIds: string[];
-    }) => telegramChannelNetworksApi.update(id, payload),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(networkKeys.detail(id), updated);
+    mutationFn: (payload: import("@/lib/api").UpdateTelegramChannelNetworkPayload) => telegramChannelNetworksApi.update(id, payload),
+    onSuccess: (updated, payload) => {
+      const flags = ["isDefaultForVp", "isDefaultForLeads"] as const;
+      const defaultOnly = flags.some((flag) => payload[flag] !== undefined);
+      if (defaultOnly) {
+        queryClient.setQueriesData<import("@/lib/api").TelegramChannelNetwork[]>({ queryKey: networkKeys.list(), predicate: (query) => query.queryKey[1] !== "options" }, (items) =>
+          Array.isArray(items) ? items.map((item) => {
+            const next = { ...item };
+            for (const flag of flags) {
+              if (payload[flag] === undefined || typeof updated[flag] !== "boolean") continue;
+              if (item.id === id) next[flag] = updated[flag];
+              else if (updated[flag]) next[flag] = false;
+            }
+            return next;
+          }) : items);
+        queryClient.setQueryData(networkKeys.detail(id, displayCurrency), (current: typeof network) => current ? { ...current, isDefaultForVp: updated.isDefaultForVp, isDefaultForLeads: updated.isDefaultForLeads } : current);
+      } else {
+        queryClient.setQueryData(networkKeys.detail(id), updated);
+        setFormOpen(false);
+      }
       invalidateTelegramNetworkReads(queryClient, id);
-      setFormOpen(false);
       pushToast(tx("Network updated."), "success");
     },
     onError: () => pushToast(tx("Failed to update network."), "error"),
@@ -218,6 +230,8 @@ function TelegramNetworkDetailContent({ id }: { id: string }) {
           network={network ?? null}
           channels={ownChannels}
           isSubmitting={updateMutation.isPending}
+          pendingDefault={updateMutation.isPending ? (updateMutation.variables?.isDefaultForVp !== undefined ? "isDefaultForVp" : updateMutation.variables?.isDefaultForLeads !== undefined ? "isDefaultForLeads" : undefined) : undefined}
+          onDefaultChange={(field, value) => updateMutation.mutate({ [field]: value })}
           onClose={() => setFormOpen(false)}
           onSubmit={(payload) => updateMutation.mutate(payload)}
         />

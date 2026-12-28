@@ -235,6 +235,10 @@ export function TelegramNetworkCard({
               </span>
             ) : null}
           </div>
+          <div className="flex flex-wrap gap-1">
+            {network.isDefaultForVp ? <span className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200">{tx("Default for mutual promotions")}</span> : null}
+            {network.isDefaultForLeads ? <span className="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200">{tx("Default for lead deals")}</span> : null}
+          </div>
           <div className="mt-0.5 flex flex-wrap items-start gap-1 text-xs text-neutral-400">
             <span className="grid grid-cols-[max-content_14px] items-center gap-x-1.5 gap-y-1">
               <span>{number(summary.totalSubscribers)}</span>

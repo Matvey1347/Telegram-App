@@ -123,3 +123,11 @@ img.emoji { width: 18px; height: 18px; }
   .row:hover { background: var(--color-neutral-950); }
 }
 @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+
+.defaultLabel { display: inline-block; padding: 2px 6px; border-radius: 6px; background: var(--surface-2, #283241); color: var(--text-secondary, #bac6d6); font-size: 11px; }
+.defaultSwitchRow { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.defaultSwitch { width: 44px; height: 26px; border-radius: 20px; background: #4b5563; display: flex; align-items: center; padding: 3px; justify-content: flex-start; }
+.defaultSwitch[data-checked="true"] { background: #2563eb; justify-content: flex-end; }
+.defaultSwitch span { width: 20px; height: 20px; border-radius: 50%; background: white; }
+.defaultSwitch:disabled { opacity: .7; }
+.defaultSwitch:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
