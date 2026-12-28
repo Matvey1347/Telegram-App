@@ -98,12 +98,12 @@ describe("ChannelAutoSyncToggle", () => {
     expect(screen.getByRole("button", { name: "Auto sync" })).toBeDisabled();
   });
 
-  it("anchors the enabled thumb to the right inset", () => {
+  it("uses the shared green track when auto sync is enabled", () => {
     render(<ChannelAutoSyncToggle channelId="channel-1" enabled />);
 
     expect(
-      screen.getByRole("button", { name: "Auto sync" }).firstElementChild,
-    ).toHaveClass("inset-y-0.5", "right-0.5");
+      screen.getByRole("button", { name: "Auto sync" }).querySelector("[data-shared-switch]"),
+    ).toHaveClass("bg-emerald-600");
   });
 
   it("anchors its tooltip to the toggle button rather than the label", () => {

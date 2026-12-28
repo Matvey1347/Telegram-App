@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { SwitchTrack } from "@/components/ui/buttons";
 import type { TelegramChannelMessageTemplateLayout } from "./telegram-channel-message-template-format";
 import { MessageTemplateTitleLinkStyle } from "./message-template-title-link-style";
 import {
@@ -56,19 +56,11 @@ export function TelegramChannelMessageTemplateLayoutOptions({
             onClick={() => onChange({ ...value, [option.id]: !selected })}
             className={`flex min-h-16 items-start gap-3 rounded-lg border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${
               selected
-                ? "border-blue-500/70 bg-blue-500/10"
+                ? "border-emerald-500/70 bg-emerald-500/10"
                 : "border-neutral-800 bg-neutral-950/50 hover:border-neutral-700"
             }`}
           >
-            <span
-              className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
-                selected
-                  ? "border-blue-500 bg-blue-600 text-white"
-                  : "border-neutral-600 text-transparent"
-              }`}
-            >
-              <Check size={13} strokeWidth={3} aria-hidden="true" />
-            </span>
+            <SwitchTrack checked={Boolean(selected)} />
             <span>
               <span className="block text-sm font-medium text-white">
                 {say(option.label)}

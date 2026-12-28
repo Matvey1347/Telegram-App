@@ -112,6 +112,8 @@ it("shows and saves the expenses a classic draft has per channel", async () => {
   expect(screen.getByText(/differs per channel/)).toBeInTheDocument();
   await press("Next: 2 channels");
   expect(screen.getByRole("switch", { name: /Paid participation/ })).toBeChecked();
+  expect(screen.getByRole("switch", { name: /Paid participation/ }).querySelector("[data-shared-switch]"))
+    .toHaveClass("bg-emerald-600");
   const amount = screen.getByLabelText("Channel a, USD");
   await user.clear(amount);
   await press("Next");

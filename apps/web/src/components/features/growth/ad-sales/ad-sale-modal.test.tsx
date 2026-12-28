@@ -354,6 +354,8 @@ describe("AdSaleModal", () => {
     expect(save.closest("footer")).toContainElement(create);
     expect(save.parentElement).toBe(create.parentElement);
     expect(screen.getByRole("switch", { name: "Advertising post" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("switch", { name: "Advertising post" }).querySelector("[data-shared-switch]"))
+      .toHaveClass("bg-emerald-600");
   });
 
   it("switches to an existing repeat client when their username is entered", async () => {

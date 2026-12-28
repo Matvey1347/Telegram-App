@@ -9,6 +9,7 @@ import { telegramChannelNetworksApi, type TelegramChannel } from "@/lib/api";
 import { networkKeys } from "@/lib/query-keys";
 import { DateInput } from "@/components/ui/date-inputs";
 import { TimeInput } from "@/components/ui/time-input";
+import { SwitchTrack } from "@/components/ui/buttons";
 import { SegmentedControl, Select } from "@/components/ui/v2/primitives";
 import { StepWindow, type WindowStep } from "@/components/ui/v2/step-window";
 import { placementLinkName } from "../../placement-link-name";
@@ -146,7 +147,7 @@ export function FolderWizard({ initialDraftId, timezone, channels, accounts, res
       validate: checkMoney,
       content: <>
         <PickRow role="switch" aria-checked={recorded} title={say("Платное участие", "Paid participation")} caption={say("записать расход", "record an expense")}
-          right={<span className={styles.switch} />} onClick={recorded ? dropExpenses : shareExpense} />
+          right={<SwitchTrack checked={recorded} />} onClick={recorded ? dropExpenses : shareExpense} />
         {paid && <>
           <LabelledInput label={`${say("Сумма", "Amount")}${account ? `, ${currencyLabel(account.currency)}` : ""}`} inputMode="decimal" placeholder={say("на всех", "for all")} value={totalAmount}
             onChange={(event) => edit({ bulkExpense: { ...draft.bulkExpense, totalAmount: event.target.value.replace(",", ".") } })} />

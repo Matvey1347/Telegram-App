@@ -27,6 +27,8 @@ describe("DealFinanceTransactionDeleteModal", () => {
   it("passes the checked option", async () => {
     const onConfirm = vi.fn().mockResolvedValue(undefined);
     renderWithProviders(<Harness onConfirm={onConfirm} />);
+    expect(screen.getByLabelText("Also clear the deal value").parentElement?.querySelector("[data-shared-switch]"))
+      .toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Also clear the deal value"));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(onConfirm).toHaveBeenCalledWith(true));

@@ -34,6 +34,20 @@ export function Button({
     </button>
   );
 }
+/** Shared visual track; also used inside rows that already act as the switch. */
+export function SwitchTrack({ checked }: { checked: boolean }) {
+  return <span aria-hidden="true" data-shared-switch className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${checked ? "bg-emerald-600" : "bg-neutral-600"}`}>
+    <span className={`absolute h-5 w-5 rounded-full bg-[#fff] shadow-sm transition-all ${checked ? "left-[25px]" : "left-[3px]"}`} />
+  </span>;
+}
+/** Native checkbox semantics for settings already wrapped by a label. */
+export function SwitchInput({ checked = false, disabled, ...props }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type">) {
+  return <span className={`relative inline-flex shrink-0 ${disabled ? "opacity-60" : ""}`}>
+    <input {...props} type="checkbox" checked={checked} disabled={disabled}
+      className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed forced-colors:opacity-100" />
+    <span className="rounded-full peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-emerald-500"><SwitchTrack checked={checked} /></span>
+  </span>;
+}
 export function ToggleRow({
   checked, onChange, label, description, disabled = false, className = "",
   compact = false, loading = false, switchRole = false,
@@ -61,8 +75,8 @@ export function ToggleRow({
         <button type="button" disabled={disabled || loading} onClick={() => onChange(!checked)}
           role={switchRole ? "switch" : undefined} aria-checked={switchRole ? checked : undefined}
           aria-pressed={switchRole ? undefined : checked} aria-busy={loading || undefined} aria-label={label}
-          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:opacity-60 ${checked ? "bg-emerald-600" : "bg-neutral-600"}`}>
-          <span className={`absolute h-5 w-5 rounded-full bg-[#fff] shadow-sm transition-all ${checked ? "left-[25px]" : "left-[3px]"}`} />
+          className="relative inline-flex shrink-0 items-center rounded-full after:absolute after:inset-x-0 after:-inset-y-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:opacity-60">
+          <SwitchTrack checked={checked} />
         </button>
       </div>
     </div>

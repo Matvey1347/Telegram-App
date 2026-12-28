@@ -68,6 +68,8 @@ describe("ManagedPostsImportWorkspace", () => {
     );
 
     expect(screen.getByRole("checkbox", { name: "Approved" })).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "Approved" }).parentElement?.querySelector("[data-shared-switch]"))
+      .toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Imported" })).toBeVisible();
     expect(
       screen

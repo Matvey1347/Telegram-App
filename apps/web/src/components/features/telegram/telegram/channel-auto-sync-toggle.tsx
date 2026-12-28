@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Tooltip } from "@/components/ui/primitives";
+import { SwitchTrack } from "@/components/ui/buttons";
 import { telegramChannelsApi } from "@/lib/api";
 import {
   cancelTelegramChannelCacheUpdates,
@@ -63,17 +64,9 @@ export function ChannelAutoSyncToggle({
           aria-pressed={enabled}
           disabled={disabled || mutation.isPending}
           onClick={() => mutation.mutate(!enabled)}
-          className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition disabled:opacity-50 ${
-            enabled
-              ? "border-emerald-500/70 bg-emerald-500/20"
-              : "border-neutral-700 bg-neutral-900"
-          }`}
+          className="relative inline-flex shrink-0 rounded-full disabled:opacity-50"
         >
-          <span
-            className={`absolute inset-y-0.5 aspect-square rounded-full bg-white transition ${
-              enabled ? "right-0.5" : "left-0.5"
-            }`}
-          />
+          <SwitchTrack checked={enabled} />
         </button>
       </Tooltip>
     </span>

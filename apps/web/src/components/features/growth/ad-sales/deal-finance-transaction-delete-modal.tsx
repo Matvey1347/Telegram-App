@@ -3,6 +3,7 @@
 import { moneyLabel } from "@/lib/features/finance/currency-label";
 import { useState } from "react";
 import { Button, Modal } from "@/components/ui/primitives";
+import { SwitchInput } from "@/components/ui/buttons";
 import { Button as ButtonV2, Modal as ModalV2 } from "@/components/ui/v2/primitives";
 import { StepHint, StepSwitch } from "@/components/ui/v2/step-parts";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
@@ -64,12 +65,10 @@ export function DealFinanceTransactionDeleteModal({
         {t("dealCard.finance.deleteText")}
       </p>
       <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-800 bg-neutral-950 p-3.5">
-        <input
-          type="checkbox"
+        <SwitchInput
           aria-label={t("dealCard.finance.clearValue")}
           checked={clearDealAmount}
           onChange={(event) => setClearDealAmount(event.target.checked)}
-          className="mt-0.5 h-4 w-4 accent-blue-500"
         />
         <span>
           <span className="block text-sm font-medium text-white">

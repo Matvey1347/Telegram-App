@@ -1,10 +1,21 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { CurrencyAmountInput } from "../currency-amount-input";
 import { TimeInput } from "../time-input";
-import { StepField, StepFold, StepRefusal } from "./step-parts";
+import { StepField, StepFold, StepRefusal, StepSwitch } from "./step-parts";
+
+it("uses the shared green switch and toggles from the entire row", () => {
+  const onChange = vi.fn();
+  const { rerender } = render(<StepSwitch label="Free" checked={false} onChange={onChange} />);
+  const row = screen.getByRole("switch", { name: "Free" });
+  expect(row.querySelector('[data-shared-switch]')).toHaveClass("bg-neutral-600");
+  fireEvent.click(row);
+  expect(onChange).toHaveBeenCalledWith(true);
+  rerender(<StepSwitch label="Free" checked onChange={onChange} />);
+  expect(row.querySelector('[data-shared-switch]')).toHaveClass("bg-emerald-600");
+});
 
 it("names the control by the label in the border and says it only once", () => {
   const { container } = render(<StepField label="Client" hint="As in Telegram"><input /></StepField>);
