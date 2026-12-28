@@ -842,6 +842,7 @@ transaction that proves the placement is unpaid and unpublished, takes the post 
 sets `CANCELLED`. The mark refuses payments and new links to that post; publication never reads it.
 After an error `settleNativeCancellation` decides: an untouched or still queued post keeps the
 placement ready; a message absent from the original sender's queue and from the complete channel
-history finishes the cancellation; anything else leaves the mark, tells the user, and the next
+history finishes the cancellation, but only when the queue was read at least 15 seconds before the
+planned time (later it may be going out); anything else leaves the mark, tells the user, and the next
 attempt settles it. Regressions: `telegram-ad-placement-cancellation.postgres.integration.spec.ts`
 and `telegram-managed-post-cancellation-outcome.spec.ts`.

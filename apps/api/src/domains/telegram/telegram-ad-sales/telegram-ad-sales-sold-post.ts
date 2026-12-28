@@ -73,8 +73,9 @@ const beingRemoved = () =>
     lastDeletionAttemptAt: { gt: new Date(Date.now() - REMOVAL_HOLD_MS) },
   }) satisfies Prisma.TelegramAdSalePlacementWhereInput;
 
-/** Its cancellation is taking the post off, whatever its deal says. */
+/** Its cancellation is taking the post off, whatever its deal says. An ad that went out after all keeps no such hold. */
 const BEING_CANCELLED = {
+  publishedAt: null,
   cancellation: { isNot: null },
 } satisfies Prisma.TelegramAdSalePlacementWhereInput;
 
