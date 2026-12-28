@@ -77,7 +77,7 @@ export function AiPostingChannelAnalysis({
         {analysis.isError && <p role="alert" className="text-rose-300">
           {code === "AI_POSTING_CHANNEL_HISTORY_EMPTY"
             ? "В истории канала пока нет редакционных постов с текстом."
-            : `Не удалось завершить анализ.${typeof code === "string" ? ` ${code}` : ""}`}
+            : `${tx("Could not finish the analysis.")}${typeof code === "string" ? ` ${code}` : ""}`}
         </p>}
         {proposal && <>
           <dl className="grid grid-cols-2 gap-3 rounded-lg border border-neutral-800 p-3 sm:grid-cols-4">
@@ -89,7 +89,7 @@ export function AiPostingChannelAnalysis({
             ].map(([label, value]) => <div key={label}><dt className="text-neutral-400">{label}</dt><dd>{value}</dd></div>)}
           </dl>
           <p className="text-neutral-400">
-            {proposal.coverage.firstPost.slice(0, 10)} — {proposal.coverage.lastPost.slice(0, 10)}. Из редакционной выборки исключено {proposal.coverage.excludedPosts} постов. Для весов сфер классифицировано {proposal.coverage.classifiedPosts}.
+            {proposal.coverage.firstPost.slice(0, 10)} — {proposal.coverage.lastPost.slice(0, 10)}. {tx("Posts left out of the sample: {excluded}. Posts sorted by topic area for the weights: {classified}.", { excluded: proposal.coverage.excludedPosts, classified: proposal.coverage.classifiedPosts })}
           </p>
           <p className="whitespace-pre-wrap break-words">{proposal.findings}</p>
           {proposal.performanceExamples && proposal.coverage.scoredPosts > 0 && <details>
@@ -100,8 +100,8 @@ export function AiPostingChannelAnalysis({
                 <ul className="mt-1 text-neutral-300">
                   {proposal.performanceExamples[group].map(({ messageId, score24h, engagementPer1k24h }) =>
                     <li key={messageId} className="tabular-nums">
-                      #{messageId} · {score24h.toFixed(2)}× нормы
-                      {engagementPer1k24h != null && ` · ${engagementPer1k24h.toFixed(1)} действий / 1000`}
+                      #{messageId} · {tx("{score}× of the usual", { score: score24h.toFixed(2) })}
+                      {engagementPer1k24h != null && ` · ${tx("{count} actions per 1,000", { count: engagementPer1k24h.toFixed(1) })}`}
                     </li>,
                   )}
                 </ul>

@@ -253,7 +253,7 @@ export function AiPostingPage({
   const effectiveEnding = config.ending.trim() || baseEnding;
   const endingPreview =
     config.hashtags === "ending_inline" && effectiveEnding
-      ? `${effectiveEnding} | #хэштег`
+      ? `${effectiveEnding} | #${tx("hashtag")}`
       : effectiveEnding;
   const endingEmojiPacks = useQuery({
     queryKey: workspaceKeys.telegramCustomEmojiPacks(),
@@ -421,7 +421,7 @@ export function AiPostingPage({
                       options={[
                         {
                           value: "",
-                          label: `Автоопределение · ${({ ru: "🇷🇺 Русский", en: "🇬🇧 English", uk: "🇺🇦 Українська", de: "🇩🇪 Deutsch", es: "🇪🇸 Español" } as Record<string, string>)[settings.data?.detectedLanguage ?? ""] || "выберите язык вручную"}`,
+                          label: `${tx("Detected")} · ${({ ru: "🇷🇺 Русский", en: "🇬🇧 English", uk: "🇺🇦 Українська", de: "🇩🇪 Deutsch", es: "🇪🇸 Español" } as Record<string, string>)[settings.data?.detectedLanguage ?? ""] || tx("choose the language yourself")}`,
                         },
                         { value: "ru", label: "Русский", iconEmoji: "🇷🇺" },
                         { value: "en", label: "English", iconEmoji: "🇬🇧" },

@@ -133,8 +133,7 @@ export function AiPostingMediaPreferenceEditor({
 
       {preferences.length >= TELEGRAM_AI_POSTING_MAX_MEDIA_PREFERENCES ? (
         <p className="text-xs text-neutral-400">
-          Достигнут лимит в {TELEGRAM_AI_POSTING_MAX_MEDIA_PREFERENCES}{" "}
-          предпочтений.
+          {tx("You have reached the limit of {count} preferences.", { count: TELEGRAM_AI_POSTING_MAX_MEDIA_PREFERENCES })}
         </p>
       ) : null}
       {!preferences.length ? (
@@ -195,9 +194,9 @@ export function AiPostingMediaPreferenceEditor({
                     </span>
                     <span
                       className="shrink-0 text-[10px] text-neutral-500"
-                      aria-label={`${preference.references.length} референсов`}
+                      aria-label={tx("References: {count}", { count: preference.references.length })}
                     >
-                      {preference.references.length} реф.
+                      {tx("{count} ref.", { count: preference.references.length })}
                     </span>
                   </div>
                 </div>
@@ -367,8 +366,7 @@ export function AiPostingMediaPreferenceEditor({
             </FormField>
             <div>
               <p className="mb-1 text-sm font-medium text-neutral-200">
-                Визуальные референсы · до{" "}
-                {TELEGRAM_AI_POSTING_MAX_MEDIA_REFERENCES}
+                {tx("Visual references · up to {count}", { count: TELEGRAM_AI_POSTING_MAX_MEDIA_REFERENCES })}
               </p>
               <TelegramPostMediaUpload
                 value={draft.references.map((url) => ({

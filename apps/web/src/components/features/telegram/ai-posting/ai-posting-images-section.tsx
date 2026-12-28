@@ -195,7 +195,7 @@ export function AiPostingImagesSection({
       {avoidances.length > 0 && (
         <details className="rounded-md border border-neutral-800 p-3">
           <summary className="cursor-pointer text-sm text-neutral-200">
-            Избегать в будущем медиа ({avoidances.length})
+            {tx("Avoid in future media ({count})", { count: avoidances.length })}
           </summary>
           <p className="mt-2 text-xs text-neutral-400">
             Когда вы нажимаете «Новое медиа», прежнее направление добавляется

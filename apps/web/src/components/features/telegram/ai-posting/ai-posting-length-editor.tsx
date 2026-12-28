@@ -94,7 +94,7 @@ export function AiPostingLengthEditor({
                   {length.name}
                 </span>
                 <span className={settingsCardDetails}>
-                  {length.minCharacters}–{length.maxCharacters ?? "∞"} символов
+                  {tx("{range} characters", { range: `${length.minCharacters}–${length.maxCharacters ?? "∞"}` })}
                 </span>
               </span>
             </div>

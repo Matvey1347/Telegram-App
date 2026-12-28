@@ -148,9 +148,9 @@ export function AiPostingTaxonomyEditor({
       >
         {(
           [
-            ["spheres", "Сферы", Layers3],
-            ["rubrics", "Рубрики", Target],
-            ["lengths", "Длины", null],
+            ["spheres", "Topic areas", Layers3],
+            ["rubrics", "Rubrics", Target],
+            ["lengths", "Lengths", null],
           ] as const
         ).map(([key, label, Icon]) => (
           <button
@@ -162,7 +162,7 @@ export function AiPostingTaxonomyEditor({
             className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm ${section === key ? "bg-blue-600 text-white" : "text-neutral-400 hover:bg-neutral-800"}`}
           >
             {Icon ? <Icon size={15} aria-hidden="true" /> : null}
-            {label}
+            {tx(label)}
           </button>
         ))}
       </div>
@@ -228,7 +228,7 @@ export function AiPostingTaxonomyEditor({
                             {sphere.tier === "PRIMARY"
                               ? "Основная"
                               : "Второстепенная"}{" "}
-                            · {children.length} подсфер
+                            · {tx("{count} subareas", { count: children.length })}
                           </span>
                         </span>
                         <ChevronDown
@@ -237,9 +237,9 @@ export function AiPostingTaxonomyEditor({
                         />
                       </button>
                       <AiPostingSettingsCardActions
-                        editLabel={`Редактировать сферу ${sphere.name || "без названия"}`}
+                        editLabel={tx("Edit area {name}", { name: sphere.name || tx("without a name") })}
                         onEdit={() => setEditingSphereId(sphere.id)}
-                        deleteLabel={`Удалить сферу ${sphere.name || "без названия"} и подсферы`}
+                        deleteLabel={tx("Delete area {name} and its subareas", { name: sphere.name || tx("without a name") })}
                         deleteTitle="Удалить сферу вместе с подсферами"
                         onDelete={() => deleteSphere(sphere.id)}
                       />
@@ -270,9 +270,9 @@ export function AiPostingTaxonomyEditor({
                               </div>
                             </div>
                             <AiPostingSettingsCardActions
-                              editLabel={`Редактировать подсферу ${child.name || "без названия"}`}
+                              editLabel={tx("Edit subarea {name}", { name: child.name || tx("without a name") })}
                               onEdit={() => setEditingSphereId(child.id)}
-                              deleteLabel={`Удалить подсферу ${child.name || "без названия"}`}
+                              deleteLabel={tx("Delete subarea {name}", { name: child.name || tx("without a name") })}
                               onDelete={() => deleteSphere(child.id)}
                             />
                           </div>
@@ -322,7 +322,7 @@ export function AiPostingTaxonomyEditor({
                       <span className="min-w-0 flex-1">
                         <span className={`text-sm ${settingsCardTitle}`} title={rubric.name}>{rubric.name || "Новая рубрика"}</span>
                         <span className={settingsCardDetails}>
-                          {sphere ? `${sphere.emoji} ${sphere.name}` : "Любая сфера"} · {rubric.lengthIds.length} длин
+                          {sphere ? `${sphere.emoji} ${sphere.name}` : "Любая сфера"} · {tx("{count} lengths", { count: rubric.lengthIds.length })}
                         </span>
                       </span>
                     </div>
@@ -374,8 +374,7 @@ export function AiPostingTaxonomyEditor({
                 variant="danger"
                 onClick={() => deleteSphere(editingSphere.id)}
               >
-                <Trash2 size={15} /> Удалить
-                {editingSphere.parentId ? " подсферу" : " сферу и подсферы"}
+                <Trash2 size={15} /> {editingSphere.parentId ? tx("Delete the subarea") : tx("Delete the area and its subareas")}
               </Button>
             ) : null}
             <Button
@@ -577,7 +576,7 @@ export function AiPostingTaxonomyEditor({
                   { value: "", label: "Любая сфера" },
                   ...spheres.map((item) => ({
                     value: item.id,
-                    label: `${item.emoji} ${item.name || "Без названия"}`,
+                    label: `${item.emoji} ${item.name || tx("Untitled")}`,
                   })),
                 ]}
               />

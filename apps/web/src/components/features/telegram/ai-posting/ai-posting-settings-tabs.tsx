@@ -11,9 +11,9 @@ export type AiPostingSettingsTab =
 
 const options = [
   { value: "autopilot", icon: CalendarClock },
-  { value: "idea", label: "Идея канала", icon: Sparkles },
-  { value: "writing", label: "Как писать", icon: PenLine },
-  { value: "images", label: "Медиа", icon: Film },
+  { value: "idea", label: "Channel idea", icon: Sparkles },
+  { value: "writing", label: "How to write", icon: PenLine },
+  { value: "images", label: "Media", icon: Film },
   { value: "transfer", icon: ArrowLeftRight },
 ] as const;
 
@@ -51,7 +51,7 @@ export function AiPostingSettingsTabs({
           }`}
         >
           <Icon size={13} aria-hidden="true" />
-          <span>{"label" in option ? option.label : t(tab === "autopilot" ? "telegram.posts.aiPostingAutopilot.tab" : "telegram.posts.aiPostingTransfer.tab")}</span>
+          <span>{"label" in option ? tx(option.label) : t(tab === "autopilot" ? "telegram.posts.aiPostingAutopilot.tab" : "telegram.posts.aiPostingTransfer.tab")}</span>
         </a>
       ))}
     </div>

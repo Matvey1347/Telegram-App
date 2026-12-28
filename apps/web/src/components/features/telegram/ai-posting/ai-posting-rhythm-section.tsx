@@ -50,8 +50,8 @@ export function AiPostingRhythmSection({
       <div>
         <h3 className="font-medium">Предложение по ритму</h3>
         <p className="mt-1 text-sm text-neutral-400">
-          Расчёт по последним 28 дням без рекламы. {query.data
-            ? `${query.data.samplePosts} публикаций, реклама — ${Math.round(query.data.advertisingShare * 100)}%.`
+          {tx("Based on the last 28 days without advertising.")} {query.data
+            ? tx("Posts: {count}, advertising: {share}%.", { count: query.data.samplePosts, share: Math.round(query.data.advertisingShare * 100) })
             : ""}
         </p>
       </div>
@@ -66,7 +66,7 @@ export function AiPostingRhythmSection({
       ) : query.data ? (
         <>
           <p className="text-sm text-neutral-200">
-            {query.data.postsPerDay} поста в день · {query.data.slots.join(", ")} ·{" "}
+            {tx("Posts per day: {count}", { count: query.data.postsPerDay })} · {query.data.slots.join(", ")} ·{" "}
             {query.data.timezone}
           </p>
           <Button
