@@ -137,7 +137,9 @@ describe('AdHypothesesService', () => {
     }];
     // Raw reads: which windows are effective, then the peaks of campaigns without one.
     queryRaw.mockImplementation((query: TemplateStringsArray | { sql: string }) =>
-      Promise.resolve('sql' in query ? peaks : windowed ? ['cheap-1', 'cheap-2', 'expensive'].map((id) => ({ id })) : []));
+      Promise.resolve('sql' in query ? peaks : windowed ? [['cheap-1', 1], ['cheap-2', 1], ['expensive', 10]].map(([id, joinedCount]) => ({
+        adCampaignId: id, inviteLinkId: `${id}-link`, joinedCount, pendingCount: 0, fromDate: null, currentRequests: false, timezone: 'UTC',
+      })) : []));
     windowFindMany.mockResolvedValue([['cheap-1', 1], ['cheap-2', 1], ['expensive', 10]].map(([id, joinedCount]) => ({
       adCampaignId: id, inviteLinkId: `${id}-link`, joinedCount, pendingCount: 0, inviteLink: { memberLimit: null },
     })));
@@ -354,12 +356,11 @@ describe('AdHypothesesService', () => {
     channelFindMany.mockResolvedValue([channel]);
     campaignFindMany.mockResolvedValue([{ id: 'campaign', title: 'Campaign', currency: 'USD',
       telegramChannel: channel, inviteLinks: [{ id: 'link', joinedCount: 8, requestedCount: 0, joinedObserved: true, requestedObserved: true }] }]);
-    queryRaw.mockResolvedValue([{ id: 'window' }]);
+    queryRaw.mockResolvedValue([{ adCampaignId: 'campaign', inviteLinkId: 'link', joinedCount: 8, pendingCount: 0, fromDate: null, currentRequests: false, timezone: 'UTC' }]);
     membershipGroupBy.mockResolvedValue([
       { inviteLinkId: 'link', leftAt: null, _count: { _all: 8 } },
       { inviteLinkId: 'link', leftAt: new Date(), _count: { _all: 2 } },
     ]);
-    windowFindMany.mockResolvedValue([{ adCampaignId: 'campaign', inviteLinkId: 'link', joinedCount: 8, pendingCount: 0 }]);
     findMany.mockResolvedValue([]);
     count.mockResolvedValue(0);
     const result = await service.list('user-1', { pageSize: 20 });

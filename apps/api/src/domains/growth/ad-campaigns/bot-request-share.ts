@@ -44,7 +44,7 @@ export async function campaignBotRequestShares(
   prisma: PrismaService,
   workspaceId: string,
   campaignIds: string[],
-  options: { now?: Date; readPeriod?: PeriodReader } = {},
+  options: { now?: Date; readPeriod?: PeriodReader; linkIds?: string[] } = {},
 ): Promise<Map<string, number>> {
   const shares = new Map<string, number>();
   if (!campaignIds.length) return shares;
@@ -53,11 +53,11 @@ export async function campaignBotRequestShares(
     options.readPeriod ??
     ((ws, ids, from, to) =>
       readInviteLinkPeriodActivity(prisma, ws, ids, from, to));
-  const own = await prisma.adCampaignBotInviteLink.findMany({
+  const own = options.linkIds === undefined ? await prisma.adCampaignBotInviteLink.findMany({
     where: { adCampaignId: { in: campaignIds }, adCampaign: { workspaceId } },
     select: { inviteLinkId: true },
-  });
-  const linkIds = [...new Set(own.map((row) => row.inviteLinkId))];
+  }) : [];
+  const linkIds = options.linkIds ?? [...new Set(own.map((row) => row.inviteLinkId))];
   if (!linkIds.length) return shares;
   const rows = await prisma.adCampaignBotInviteLink.findMany({
     where: {
