@@ -26,13 +26,13 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-function show(text = "", props: Partial<PostChoiceBot> = {}) {
+function show(text = "", props: Partial<PostChoiceBot> = {}, planned = false) {
   const spies = { onExits: vi.fn() };
   const post = { ...emptyCrossPromotionPost(), text }, format = (id: string, name: string) => ({ id, name }) as TelegramAdProduct;
   const exits: Exits = { publisherIds: ["a"], date: "2030-01-11", time: "10:00", post, publisherSettings: settings("2030-01-11"),
     additionalPublisherPosts: [{ id: "second", post: emptyCrossPromotionPost(), settings: settings("2030-01-13") }] };
   renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <PublicationRows exits={exits} channels={[channel]} products={{ a: [format("a24", "1/24"), format("a72", "1/72")] }} bot={{ ...bot, ...props }} timezone="UTC" {...spies} />
+    <PublicationRows exits={exits} channels={[channel]} products={{ a: [format("a24", "1/24"), format("a72", "1/72")] }} bot={{ ...bot, ...props }} timezone="UTC" planned={planned} {...spies} />
   </QueryClientProvider>);
   return { ...spies, exits, applied: () => spies.onExits.mock.lastCall![0](exits) as Exits };
 }
@@ -100,4 +100,11 @@ it("says which publication waits for the bot, also after it was left for later",
   show("", { waitingFor: "second" });
   expect(row(1).getByRole("button", { name: /^Add the post/ })).toHaveTextContent("no post yet");
   expect(row(2).getByRole("button", { name: /^Add the post/ })).toHaveTextContent("waiting for the bot");
+});
+
+it("does not offer to leave a post of a planned promotion for later", async () => {
+  const user = userEvent.setup();
+  show("Text", {}, true);
+  await user.click(row(1).getByRole("button", { name: /^The partner post/ }));
+  expect(row(1).getAllByRole("radio").map((option) => option.textContent)).toEqual([expect.stringContaining("From the bot"), expect.stringContaining("Write here")]);
 });

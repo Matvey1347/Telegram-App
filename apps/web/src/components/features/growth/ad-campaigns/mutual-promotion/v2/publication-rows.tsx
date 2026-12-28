@@ -23,6 +23,8 @@ import styles from "./promotion-wizard.module.css";
 
 /** "No post" is not offered: a promotion has nowhere to save it yet. */
 const SOURCES: readonly PostSource[] = ["bot", "write", "later"];
+/** A planned promotion is not saved without a post, so none of its posts is left for later. */
+const PLANNED_SOURCES: readonly PostSource[] = ["bot", "write"];
 export const publicationName = ({ say }: Pick<Copy, "say">, index: number) => `${say("Публикация", "Publication")} ${index + 1}`;
 
 /** When a publication goes out, "Вс 27 дек. 14:10 · 1/72", with the channels it is true for: one line while they agree. */
@@ -45,12 +47,14 @@ export function publicationPost({ say }: Pick<Copy, "say">, publication: Publica
 }
 
 /** Every chosen day as a row of its own. One tap opens its day, time and format, another one its post. */
-export function PublicationRows({ exits, channels, products, bot, timezone, onExits }: {
+export function PublicationRows({ exits, channels, products, bot, timezone, planned, onExits }: {
   exits: Exits;
   channels: readonly TelegramChannel[];
   products: Readonly<Record<string, readonly TelegramAdProduct[]>>;
   bot: PostChoiceBot;
   timezone: string;
+  /** The promotion is already in the schedule. */
+  planned?: boolean;
   /** Applied to the answers as they are now: an upload finishing late must not bring an old schedule back. */
   onExits: (change: (current: Exits) => Exits) => void;
 }) {
@@ -83,7 +87,7 @@ export function PublicationRows({ exits, channels, products, bot, timezone, onEx
           {!ready && from >= 0 && <Button variant="secondary" className="mb-3 w-full"
             onClick={() => { bot.cancel(item.id); onExits((current) => changePost(current, item.id, (value) => withPost(withSource(value, "write"), rows[from].post))); }}>
             {say("Взять пост", "Take the post")}: {publicationName(copy, from)}</Button>}
-          <PostChoice owner={item.id} bot={bot} sources={SOURCES} channel={channel ?? {}} channelId={channel?.id}
+          <PostChoice owner={item.id} bot={bot} sources={planned ? PLANNED_SOURCES : SOURCES} channel={channel ?? {}} channelId={channel?.id}
             // Any other answer ends the wait: while it goes on, the bot is the one chosen last.
             value={waiting ? withSource(postValue(item), "bot") : postValue(item)}
             onChange={(update) => onExits((current) => changePost(current, item.id, update))}

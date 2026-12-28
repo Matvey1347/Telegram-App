@@ -216,7 +216,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     content: <>
       <PublisherChannels channels={channels} networks={networks} value={exits.publisherIds} onChange={setPublishers} />
       {whenStep}
-      <PublicationRows exits={exits} channels={channels} products={products} bot={askingBot} timezone={timezone} onExits={editExits} />
+      <PublicationRows exits={exits} channels={channels} products={products} bot={askingBot} timezone={timezone} planned={editingPlan} onExits={editExits} />
     </>,
     validate: () => needChannel(exits.publisherIds.length) ?? checkWhen() ?? checkPosts(),
   };
