@@ -263,7 +263,7 @@ export function CrmClientField(props: {
   return (
     <div className="min-w-0 space-y-1 text-sm">
       <div
-        className={existingOnly ? "hidden" : "flex h-7 items-center gap-2"}
+        className={existingOnly ? "hidden" : "flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [&_[role=group]]:max-w-full [&_[role=group]]:shrink [&_[role=group]>button]:min-w-0 [&_[role=group]>button]:whitespace-normal"}
       >
         <span className="text-sm text-neutral-300">{t("dealCard.client.title")}</span>
         <SegmentedControl
