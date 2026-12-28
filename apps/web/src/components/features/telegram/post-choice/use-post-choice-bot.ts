@@ -59,6 +59,15 @@ export function usePostChoiceBot({ workspaceId, botUsername, connected, scope, w
       if (owner) onImported(owner, draft);
     },
   });
+  // The bot gave the wait up: the row goes back to its own answer, and only says that nothing came.
+  const { terminalStatus } = flow;
+  useEffect(() => {
+    if (!waiting || !terminalStatus || terminalStatus === "COMPLETED") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLast(waiting);
+    forget();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the wait ends: another draft may already wait for its own post
+  }, [terminalStatus]);
   const take = async (owner: string) => {
     setStarting(owner); setLast(owner);
     // Asks before it replaces the post that another row waits for.

@@ -1,5 +1,5 @@
 import type { TelegramAdProduct, TelegramSystemBotPostDraft } from "@telegram-system/shared";
-import { emptyCrossPromotionPost, type AdditionalCrossPromotionPublisherPost, type CrossPromotionModalDraft, type MainPublication } from "../../cross-promotion-plan-draft";
+import { emptyCrossPromotionPost, type AdditionalCrossPromotionPublisherPost, type CrossPromotionModalDraft, type MainPublication, type PostAnswer } from "../../cross-promotion-plan-draft";
 import { hasCrossPromotionPostContent } from "../../cross-promotion-submit-validation";
 import type { CrossPromotionPlacementSettingsValue } from "../../cross-promotion-placement-settings";
 
@@ -30,12 +30,12 @@ export function publications(exits: Exits): [Publication, ...Publication[]] {
 export const orderedPublications = (exits: Exits) => publications(exits).sort((left, right) => `${left.date || "9"} ${left.time}`.localeCompare(`${right.date || "9"} ${right.time}`));
 
 function withPublications(exits: Exits, [first, ...rest]: readonly Publication[]): Exits {
-  const { id, timeChosen, formatChosen } = first;
+  const { id, timeChosen, formatChosen, answer } = first;
   return {
     ...exits,
-    main: id === "main" && !timeChosen && !formatChosen ? undefined : { id, timeChosen, formatChosen },
+    main: id === "main" && !timeChosen && !formatChosen && !answer ? undefined : { id, timeChosen, formatChosen, answer },
     post: first.post, date: first.date, time: first.time, publisherSettings: first.settings,
-    additionalPublisherPosts: rest.map(({ id: restId, post, settings, timeChosen: byHand, formatChosen: format }) => ({ id: restId, post, settings, timeChosen: byHand, formatChosen: format })),
+    additionalPublisherPosts: rest.map(({ id: restId, post, settings, timeChosen: byHand, formatChosen: format, answer: from }) => ({ id: restId, post, settings, timeChosen: byHand, formatChosen: format, answer: from })),
   };
 }
 
@@ -165,11 +165,12 @@ const exitDate = (item: AdditionalCrossPromotionPublisherPost) => first(item.set
 const exitTime = (item: AdditionalCrossPromotionPublisherPost) => first(item.settings.times);
 
 /** Changes one publication and nothing else. An unknown id, such as a removed one an upload was made for, changes nothing. */
-export function changePublication(exits: Exits, id: string, patch: { date?: string; time?: string; formatIds?: Record<string, string>; post?: TelegramSystemBotPostDraft }): Exits {
-  const { date, time, formatIds, post } = patch;
+export function changePublication(exits: Exits, id: string, patch: { date?: string; time?: string; formatIds?: Record<string, string>; post?: TelegramSystemBotPostDraft; answer?: PostAnswer }): Exits {
+  const { date, time, formatIds, post, answer } = patch;
   return withPublications(exits, withOwnTimes(exits).map((item) => item.id !== id ? item : {
     ...item,
     ...(post && { post }),
+    ...(answer && { answer }),
     ...(date !== undefined && { date }),
     ...(time !== undefined && { time, timeChosen: true }),
     ...(formatIds && { formatChosen: true }),
@@ -201,7 +202,7 @@ export function removePublication(exits: Exits, id: string): Exits {
 export function dayHoldsWork(exits: Exits, date: string) {
   const all = publications(exits), open = new Set(withoutOwnTime(exits).map(({ id }) => id));
   return all.length > 1 && all.some((item) => item.date === date && (!open.has(item.id) || item.formatChosen
-    || hasCrossPromotionPostContent(item.post) || new Set(Object.values(item.settings.dates ?? {})).size > 1));
+    || hasCrossPromotionPostContent(item.post) || Object.values(item.answer?.kept ?? {}).some((kept) => hasCrossPromotionPostContent(kept.draft)) || new Set(Object.values(item.settings.dates ?? {})).size > 1));
 }
 
 /** A day chip: puts one more publication on the day, or takes off every publication that stands there. */

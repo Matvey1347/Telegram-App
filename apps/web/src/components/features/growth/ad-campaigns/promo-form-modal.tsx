@@ -32,6 +32,7 @@ import {
 } from "./promo-invite-template";
 import { PromoFormView } from "./promo-form-view";
 import { PromoLinkReplace } from "./promo-link-replace";
+import { hasPost } from "@/components/features/telegram/post-choice/post-value";
 import { PromoPostChoice } from "./promo-post-choice";
 
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -343,10 +344,13 @@ export function PromoFormModal({
   /** The server refuses a promo of a bot without a post; a saved post would be erased. */
   const postNeeded =
     Boolean(botAdsScope) ||
-    Boolean(initial && hasPromoPostContent(postFromPromo(initial)));
+    Boolean(
+      initial &&
+      hasPost(promoPostValue(postFromPromo(initial), promoPostAnswer(initial)).draft),
+    );
   const submit = async () => {
     if (saving || !titleValue.trim()) return;
-    if (v2 && postNeeded && !hasPromoPostContent(post)) {
+    if (v2 && postNeeded && !hasPost(promoPostValue(post, answer).draft)) {
       setError(t?.("postChoice.empty") ?? "Add text, a photo or a video.");
       return;
     }
@@ -385,6 +389,19 @@ export function PromoFormModal({
           "Could not save the promo. Your draft is still available.",
       );
     }
+  };
+
+  const close = () => {
+    // Closing the form ends the wait, so a draft kept only for that post is empty again.
+    if (
+      answer.asked &&
+      !isMeaningfulPromoModalDraft({
+        ...draftValue,
+        postChoice: { ...answer, asked: false },
+      })
+    )
+      drafts.clearCurrentDraft();
+    onClose();
   };
 
   return (
@@ -432,6 +449,12 @@ export function PromoFormModal({
                   ),
                 )
               }
+              onAsk={() =>
+                setPostAnswer((current) => ({
+                  ...current,
+                  answer: { ...current.answer, asked: true },
+                }))
+              }
               onBotTitle={(imported) =>
                 setTitleValue((current) => current.trim() || imported)
               }
@@ -459,7 +482,7 @@ export function PromoFormModal({
         botError={botFlow.error || undefined}
         error={error}
         titleValue={titleValue}
-        onClose={onClose}
+        onClose={close}
         onContinueDraft={(draft) => {
           drafts.continueDraft(draft);
           setPostEditorExpanded(false);

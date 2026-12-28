@@ -46,7 +46,10 @@ export type PromoModalDraft = {
   postChoice?: PromoPostAnswer;
 };
 
-export type PromoPostAnswer = Pick<PostValue, "source" | "kept">;
+export type PromoPostAnswer = Pick<PostValue, "source" | "kept"> & {
+  /** The bot was asked and nothing has come yet: an otherwise empty draft is kept for the post. */
+  asked?: boolean;
+};
 
 /** The bot is where a post usually comes from; a promo saved without a post is still waiting for one. */
 export const promoPostAnswer = (promo?: Promo): PromoPostAnswer => ({
@@ -105,7 +108,8 @@ export function isMeaningfulPromoModalDraft(draft: PromoModalDraft) {
     draft.client ||
     draft.leadTypes?.length ||
     hasPromoPostContent(draft.post) ||
-    Object.keys(draft.postChoice?.kept ?? {}).length,
+    Object.keys(draft.postChoice?.kept ?? {}).length ||
+    draft.postChoice?.asked,
   );
 }
 

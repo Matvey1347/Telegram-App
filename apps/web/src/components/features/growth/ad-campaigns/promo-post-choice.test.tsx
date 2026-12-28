@@ -33,7 +33,10 @@ const submit = (name: RegExp) => act(async () => { fireEvent.click(screen.getByR
 const ask = async () => {
   let come!: (value: string) => void;
   api.readPostImport.mockReset().mockImplementation(() => new Promise(resolve => { come = value => resolve({ status: "COMPLETED", ready: true, drafts: [{ title: "Forwarded", text: value, imageUrls: [], buttonRows: [] }] }); }));
-  fireEvent.click(await screen.findByRole("button", { name: "Get the post from the bot" }));
+  await screen.findByRole("button", { name: "Get the post from the bot" });
+  // The flow looks for a stored wait right after the bot is known; no person presses the button before that.
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Get the post from the bot" }));
   await waitFor(() => expect(api.readPostImport).toHaveBeenCalled(), { timeout: 3_000 });
   return (value: string) => act(async () => come(value));
 };
@@ -139,6 +142,30 @@ it("gives a promo saved without a post the one asked for before a reload", async
   await act(async () => come());
   expect(screen.getByText("Asked for")).toBeInTheDocument();
 }, 10_000);
+
+it("keeps an otherwise empty new promo while the bot is asked for its post, and only then", async () => {
+  api.startPostImport.mockResolvedValue({ workflowId: "blank" });
+  const drafts = () => Object.entries(localStorage).filter(([key, value]) => key.includes("promo:draft") && String(value).includes('"asked":true'));
+  const view = render(form());
+  await ask();
+  await waitFor(() => expect(drafts()).toHaveLength(1));
+  const stored = Object.fromEntries(Object.keys(localStorage).map(key => [key, localStorage.getItem(key)!.replace(/^blank$/, "blank-reloaded")]));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(drafts()).toHaveLength(0);
+  view.unmount();
+  for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value);
+  render(form());
+  fireEvent.click(await screen.findByRole("button", { name: /Continue|Untitled promo/ }));
+  expect(await screen.findByRole("button", { name: "Stop waiting" })).toBeInTheDocument();
+}, 10_000);
+
+it("does not take buttons alone for a post", async () => {
+  render(form({ ...promo("Old text"), buttonRows: [[{ text: "Go", url: "https://example.com" }]] } as unknown as Promo));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  write("");
+  await submit(/^Save promo/);
+  expect(onSubmit).not.toHaveBeenCalled();
+});
 
 it("shows a promo saved without a post as one that still waits for it", () => {
   render(form(promo("")));

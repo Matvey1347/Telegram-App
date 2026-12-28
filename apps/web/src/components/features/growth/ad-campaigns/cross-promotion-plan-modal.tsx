@@ -34,6 +34,7 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type { StepProblem } from "@/components/ui/v2/step-window";
 import { canSaveCrossPromotionDraft, isLegacyCrossPromotionDraft } from "./cross-promotion-plan-actions";
 import { importCrossPromotionPost } from "./cross-promotion-bot-flow-status";
+import { draftToSave } from "./mutual-promotion/v2/post-answer";
 import { promotionForm } from "./mutual-promotion/v2/promotion-form";
 import { PromotionWizard } from "./mutual-promotion/v2/promotion-wizard";
 import { editSourceMessage, editSourceProblem, type EditSource } from "./mutual-promotion/v2/edit-source-validation";
@@ -234,14 +235,14 @@ export function CrossPromotionPlanModal({
     importContext: "Cross-promotion plan",
     workspaceId: botQuery.data?.currentWorkspaceId,
     botUsername: botQuery.data?.botUsername,
-    enabled: open,
+    // The new window waits for its posts itself.
+    enabled: open && !wizard,
     onImported: (draft) => {
       const storedTarget = botTargetStorageKey
         ? window.localStorage.getItem(botTargetStorageKey)
         : null;
       const target = storedTarget ?? botFlowTarget;
-      if (wizard) wizardForm.takeImported(target, draft);
-      else if (target === "outbound") setOutboundPost(draft);
+      if (target === "outbound") setOutboundPost(draft);
       else if (target.startsWith("publisher:")) {
         const publicationId = target.slice("publisher:".length);
         state.setAdditionalPublisherPosts((current) =>
@@ -575,7 +576,7 @@ export function CrossPromotionPlanModal({
       // draft. Saving an active/scheduled plan creates a separate editable
       // draft instead of attempting an invalid draft update.
       await onSaveDraft(
-        { ...draftValue, title: effectiveTitle } as unknown as Record<string, unknown>,
+        { ...draftToSave(draftValue), title: effectiveTitle } as unknown as Record<string, unknown>,
         initial?.status === "DRAFT" ? initial.id : undefined,
       );
       drafts.clearCurrentDraft();
@@ -604,15 +605,7 @@ export function CrossPromotionPlanModal({
         networks={ownNetworks}
         products={productsByChannelId}
         productsReady={!placementChannelIds.length || (productsQuery.isSuccess && !productsQuery.isPlaceholderData)}
-        bot={{
-          connected: Boolean(botQuery.data?.connected),
-          importStatus: (target) => target === botFlowTarget ? botFlow.importStatus : "idle",
-          sendStatus: botFlow.sendStatus,
-          error: botFlow.error ?? "",
-          take: (target) => void importCrossPromotionPost({ flow: botFlow, target, previousTarget: botFlowTarget, setTarget: setBotFlowTarget, storageKey: botTargetStorageKey }),
-          cancel: () => void botFlow.cancelImport(),
-          send: (draft) => void botFlow.send(draft),
-        }}
+        connection={botQuery.data}
         onKind={initial ? undefined : onKind}
         onClose={background ? background.close : onClose}
         onSaveDraft={saveDraft}
