@@ -3021,6 +3021,8 @@ model TelegramAdvertiser {
   website                            String?
   description                        String?
   source                             String?
+  isAutoCreated                      Boolean                        @default(false)
+  isManuallyModified                 Boolean                        @default(false)
   stage                              TelegramCrmContactStage        @default(NEW)
   manualSalesStatus                  TelegramCrmManualSalesStatus?
   salesStatusChangedAt               DateTime?

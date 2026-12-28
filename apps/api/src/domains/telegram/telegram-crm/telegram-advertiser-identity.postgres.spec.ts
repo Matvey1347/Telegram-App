@@ -64,6 +64,24 @@ integration('CRM advertiser identity on PostgreSQL', () => {
     await prisma.$disconnect();
   });
 
+  it('defaults new contact tracking flags to false and persists updates', async () => {
+    const card = await prisma.telegramAdvertiser.create({
+      data: { workspaceId, displayName: 'Flags' },
+    });
+    const read = () => prisma.$queryRaw<
+      Array<{ isAutoCreated: boolean; isManuallyModified: boolean }>
+    >`
+      SELECT "isAutoCreated", "isManuallyModified" FROM "TelegramAdvertiser" WHERE id = ${card.id}
+    `;
+    expect(await read()).toEqual([
+      { isAutoCreated: false, isManuallyModified: false },
+    ]);
+    await prisma.$executeRaw`UPDATE "TelegramAdvertiser" SET "isAutoCreated" = true, "isManuallyModified" = true WHERE id = ${card.id}`;
+    expect(await read()).toEqual([
+      { isAutoCreated: true, isManuallyModified: true },
+    ]);
+  });
+
   it('prefers the matching Telegram user ID over an unrelated popular username card', async () => {
     const linked = await prisma.telegramAdvertiser.create({
       data: { workspaceId, displayName: 'Linked' },
