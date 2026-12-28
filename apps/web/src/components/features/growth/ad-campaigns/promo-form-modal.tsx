@@ -344,7 +344,10 @@ export function PromoFormModal({
   /** The server refuses a promo of a bot without a post; a saved post would be erased. */
   const postNeeded =
     Boolean(botAdsScope) ||
-    Boolean(initial && hasPromoPostContent(postFromPromo(initial)));
+    Boolean(
+      initial &&
+      hasPost(promoPostValue(postFromPromo(initial), promoPostAnswer(initial)).draft),
+    );
   const submit = async () => {
     if (saving || !titleValue.trim()) return;
     if (v2 && postNeeded && !hasPost(promoPostValue(post, answer).draft)) {
