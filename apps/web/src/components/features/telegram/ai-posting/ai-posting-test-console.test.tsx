@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, streamProgressAction } from "@/lib/api";
 import { renderWithProviders as renderWithClient } from "@/test/render-with-providers";
-import { RussianI18nProvider } from "@/test/render-with-i18n";
+import { RussianI18nProvider, TestI18nProvider } from "@/test/render-with-i18n";
 import { ToastProvider } from "@/providers/toast-provider";
 import type { TestRun } from "./ai-posting-test-console-model";
 import { AiPostingTestConsole } from "./ai-posting-test-console";
@@ -317,8 +317,8 @@ describe("AiPostingTestConsole", () => {
       <AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />,
     );
 
-    const badge = await screen.findByText("Completed");
-    const date = screen.getByText(new Date(run.createdAt).toLocaleString());
+    const badge = await screen.findByText("Завершено");
+    const date = screen.getByText(new Date(run.createdAt).toLocaleString("ru-RU"));
     expect(badge).toHaveClass("bg-emerald-950", "text-emerald-300");
     expect(badge.querySelector(".lucide-circle-check")).toBeInTheDocument();
     expect(date.parentElement?.nextElementSibling).toBe(badge);
@@ -645,7 +645,7 @@ describe("AiPostingTestConsole", () => {
 
       await act(() => vi.advanceTimersByTimeAsync(5_100));
       await act(() => vi.advanceTimersByTimeAsync(50));
-      expect(screen.getByText("Completed")).toBeInTheDocument();
+      expect(screen.getByText("Завершено")).toBeInTheDocument();
       expect(screen.getByRole("textbox", { name: "Редактировать текст публикации" })).toHaveValue("Post text");
       expect(screen.queryByText(/Публикация 1 из 2 · Подбираю медиа/)).not.toBeInTheDocument();
       await act(() => vi.advanceTimersByTimeAsync(15_000));
@@ -675,7 +675,7 @@ describe("AiPostingTestConsole", () => {
       expect(screen.getByText("В процессе")).toBeInTheDocument();
       expect(progressReads).toBe(1);
       await act(() => vi.advanceTimersByTimeAsync(5_100));
-      expect(screen.getByText("Completed")).toBeInTheDocument();
+      expect(screen.getByText("Завершено")).toBeInTheDocument();
       expect(screen.getByRole("textbox", { name: "Редактировать текст публикации" })).toHaveValue("Post text");
     } finally {
       vi.useRealTimers();
@@ -1245,6 +1245,29 @@ describe("AiPostingTestConsole", () => {
       ),
     );
   });
+  it("speaks English about a run, its costs and its failures", async () => {
+    const base = previewRun();
+    const operation = { stage: "image", mediaStep: "GENERATE" as const, attempt: 1, model: "gpt-image", provider: "chatgpt", actualCost: "0.01", inputTokens: 10, outputTokens: 5, status: "SUCCEEDED" };
+    vi.mocked(api.get).mockResolvedValue({ data: [{
+      ...base,
+      requestedCount: 2,
+      status: "PARTIAL",
+      publications: [{ ...base.publications[0], operations: [operation], mediaReadiness: "FAILED", imageUrl: null, mediaFailureCode: "AI_POSTING_IMAGE_PROVIDER_FAILED" }],
+      failures: [{ topic: "Text 2", code: "AI_POSTING_REVIEW_REJECTED" }],
+    }] });
+    const { container } = renderWithClient(<TestI18nProvider><AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady /></TestI18nProvider>);
+    expect(await screen.findByText("Partial")).toBeInTheDocument();
+    expect(screen.getByText(/The AI provider could not create the media\./)).toBeInTheDocument();
+    expect(screen.getByText(/Image generation · attempt 1 · gpt-image · subscription/)).toBeInTheDocument();
+    // The send button is a stand-in from this file.
+    const words = () => (container.textContent ?? "").replaceAll("Отправить в Telegram-бота", "");
+    fireEvent.click(screen.getByRole("button", { name: "Write corrections" }));
+    expect(words()).not.toMatch(/[А-Яа-яЁё]/);
+    fireEvent.click(screen.getByRole("button", { name: "Next post" }));
+    expect(screen.getByText("The post “Text 2” was not created")).toBeInTheDocument();
+    expect(screen.getByText("Stage: text review")).toBeInTheDocument();
+    expect(words()).not.toMatch(/[А-Яа-яЁё]/);
+  });
   it("shows all four positions in a legacy partial run, including media and text failures", async () => {
     const base = previewRun();
     const draft = base.publications[0];
@@ -1264,7 +1287,7 @@ describe("AiPostingTestConsole", () => {
       ],
     }] });
     renderWithProviders(<AiPostingTestConsole channelId="channel-1" channelTitle="Channel" settingsReady />);
-    expect(await screen.findByText("Partial")).toHaveClass("text-rose-300");
+    expect(await screen.findByText("Частично")).toHaveClass("text-rose-300");
     expect(await screen.findByText("Публикация 1 из 4")).toBeInTheDocument();
     expect(screen.getByText(/Хранилище было перегружено/)).toBeInTheDocument();
     const next = screen.getByRole("button", { name: "Следующая публикация" });
