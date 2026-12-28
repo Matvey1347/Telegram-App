@@ -225,6 +225,8 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
 
   async function save() {
     if (editingPlan) return onSchedule(sources);
+    // The wait belongs to this draft of the browser and would end with it: the post would come to nobody.
+    if (bot.waitingFor === OWN_POST) return { stepId: "creative", message: say("Свой пост из бота ещё не пришёл. Дождись его или останови ожидание.", "Your own post has not come from the bot yet. Wait for it or stop waiting.") };
     if (missing.length) return onSaveDraft();
     const used = targetIds.map((id) => sources[id]);
     if (used.some((source) => !source || source.loading)) return { message: say("Посты и ссылки ещё загружаются. Нажми ещё раз через пару секунд.", "Posts and links are still loading. Try again in a few seconds.") };

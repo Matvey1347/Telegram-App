@@ -36,6 +36,8 @@ it("starts with the bot, and reads an older saved draft without a post as one le
   const empty = emptyCrossPromotionPost();
   expect(postValue({ post: empty }).source).toBe("bot");
   expect(postValue({ post: text("Old") }).source).toBe("write");
+  // Written in the classic window after it was left for later.
+  expect(postValue({ post: text("Old"), answer: { source: "later" } })).toMatchObject({ source: "write", draft: { text: "Old" } });
   const old = withSavedAnswers({ post: empty, additionalPublisherPosts: [{ id: "second", post: text("Old"), settings: settings("") }] } as unknown as CrossPromotionModalDraft);
   expect(old.mainPublication).toEqual({ id: "main", answer: { source: "later" } });
   expect(old.additionalPublisherPosts?.[0].answer).toBeUndefined();

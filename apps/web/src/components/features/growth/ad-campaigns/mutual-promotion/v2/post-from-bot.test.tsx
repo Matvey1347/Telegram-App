@@ -46,9 +46,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+const onSaveDraft = vi.fn();
 const open = (initial: CrossPromotionPlan | null = null) => renderWithI18n(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
   <CrossPromotionPlanModal open kind="DIRECT_MUTUAL" initial={initial} mode={initial ? "edit" : "create"} channels={channels} networks={[]} loading={false} saving={false}
-    onSubmit={vi.fn()} onSaveDraft={vi.fn()} onClose={vi.fn()} onKind={vi.fn()} />
+    onSubmit={vi.fn()} onSaveDraft={onSaveDraft} onClose={vi.fn()} onKind={vi.fn()} />
 </QueryClientProvider>);
 const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 const pass = () => act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
@@ -110,6 +111,25 @@ it("takes a promo instead of the own post still on its way", async () => {
   await choose();
   await person.click(await screen.findByRole("radio", { name: "Promo b" }));
   await waitFor(() => expect(cancelled).toHaveBeenCalledWith("wf"));
+});
+
+it("does not save the draft away from under the own post still on its way", async () => {
+  const person = user();
+  open();
+  await repeat(person);
+  await openRow(person, 1);
+  await person.click(screen.getByRole("radio", { name: /Add later/ }));
+  await person.click(screen.getByRole("button", { name: "Back" }));
+  await person.click(await screen.findByRole("button", { name: /the post the partner publishes/ }));
+  await person.click(screen.getByRole("button", { name: /Create a post/ }));
+  await person.click(screen.getByRole("button", { name: "Get the post from the bot" }));
+  await pass();
+  await person.click(screen.getByRole("button", { name: "Done" }));
+  await person.click(screen.getByRole("button", { name: "Next" }));
+  await person.click(screen.getByRole("button", { name: "Next" }));
+  await person.click(await screen.findByRole("button", { name: "Save as a draft" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Your own post has not come from the bot yet.");
+  expect(onSaveDraft).not.toHaveBeenCalled();
 });
 
 it("a saved draft left for later still gets the post asked for before the window was closed", async () => {

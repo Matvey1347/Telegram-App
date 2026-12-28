@@ -9,9 +9,12 @@ export const OWN_POST = "own";
 /** Whose wait for the bot it is: a draft in this browser or a saved plan. */
 export const promotionImportOwner = (id: string) => `promotion:${id}`;
 
-/** The post and where it comes from, as the shared choice reads them. Nothing answered yet: the usual way is the bot. */
+/**
+ * The post and where it comes from, as the shared choice reads them. Nothing answered yet: the usual way is the bot.
+ * The classic window writes a post without touching the answer, so a post that is there is never "later".
+ */
 export const postValue = ({ post, answer }: Answered): PostValue => {
-  const source = answer?.source ?? (hasPost(post) ? "write" : "bot");
+  const given = hasPost(post), source = answer && !(given && answer.source === "later") ? answer.source : given ? "write" : "bot";
   return { source, draft: source === "later" ? null : post, kept: answer?.kept };
 };
 export const answeredPost = ({ source, draft, kept }: PostValue): Required<Answered> =>
