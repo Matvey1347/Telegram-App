@@ -359,6 +359,7 @@ const common = {
   "crmSales.send.inactive": "The Telegram account is inactive. Turn it on in Telegram settings.",
   "crmSales.send.off": "CRM sending is off for this account. Turn it on in the Telegram account settings.",
   "crmSales.send.localhost": "The account is connected, but sending is unavailable for this account on this server.",
+  "crmSales.send.transportClosed": "This server cannot connect or send messages for this Telegram account.",
   "crmSales.inactive": "Sales actions are unavailable for an inactive conversation or closed client.",
   "crmSales.loading": "Loading sales workflow…",
   "crmSales.loadError": "Sales workflow could not be loaded.",

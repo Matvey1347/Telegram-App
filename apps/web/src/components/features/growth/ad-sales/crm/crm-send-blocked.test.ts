@@ -15,7 +15,8 @@ it("names the actual reason instead of listing every possible one", () => {
 it("uses the account's transport state to explain local sending restrictions", () => {
   expect(crmSendBlockedKey(connected)).toBe("crmSales.send.off");
   expect(crmSendBlockedKey({ ...connected, localStandLogin: true })).toBe("crmSales.send.localhost");
-  expect(crmSendBlockedKey({ ...connected, loginClosedReason: "transport_closed" })).toBe("crmSales.send.localhost");
+  expect(crmSendBlockedKey({ ...connected, loginClosedReason: "transport_closed" })).toBe("crmSales.send.transportClosed");
+  expect(crmSendBlockedKey({ ...connected, status: "disabled", isActive: false, loginClosedReason: "transport_closed" })).toBe("crmSales.send.transportClosed");
   expect(crmSendBlockedKey({ ...connected, status: "needs_code" })).toBe("crmSales.send.disconnected");
 });
 
