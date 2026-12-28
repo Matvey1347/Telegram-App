@@ -33,8 +33,7 @@ export function WorkspaceSelectorSettings() {
   return (
     <>
       <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-[12rem] flex-1">
-          <span className="mb-1 block text-sm text-neutral-300">{t("navigation.workspace")}</span>
+        <FormField className="min-w-[12rem] flex-1" label={t("navigation.workspace")}>
           <CustomSelect
             ariaLabel={t("navigation.selectWorkspace")}
             value={workspace.workspaceId}
@@ -46,7 +45,7 @@ export function WorkspaceSelectorSettings() {
               iconPresentation: avatarPresentation ?? undefined,
             }))}
           />
-        </div>
+        </FormField>
         <Button type="button" onClick={() => setOpen(true)}>
           <Plus size={16} aria-hidden="true" /> {title}
         </Button>
