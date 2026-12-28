@@ -1,4 +1,5 @@
 import { CreditCard, UsersRound, type LucideIcon } from "lucide-react";
+import { useUiText } from "@/i18n/ui-text";
 
 export function BotAudienceMetrics({
   label,
@@ -11,6 +12,7 @@ export function BotAudienceMetrics({
   active?: number;
   paid?: { total?: number; active?: number };
 }) {
+  const tx = useUiText();
   return (
     <div
       className={`grid gap-2 ${paid ? "grid-cols-2" : "grid-cols-1"}`}
@@ -18,14 +20,14 @@ export function BotAudienceMetrics({
     >
       <AudienceMetric
         icon={UsersRound}
-        label="Registered"
+        label={tx("Registered")}
         total={registered}
         active={active}
       />
       {paid && (
         <AudienceMetric
           icon={CreditCard}
-          label="Paid"
+          label={tx("Paying")}
           total={paid.total}
           active={paid.active}
         />
@@ -45,6 +47,7 @@ function AudienceMetric({
   total?: number;
   active?: number;
 }) {
+  const tx = useUiText();
   return (
     <div className="rounded-lg border border-neutral-800 p-3">
       <p className="flex items-center gap-2 text-sm text-neutral-400">
@@ -54,7 +57,7 @@ function AudienceMetric({
         {total?.toLocaleString() ?? "—"}
       </p>
       <p className="text-xs text-neutral-400">
-        {active?.toLocaleString() ?? "—"} active in 30 days
+        {tx("{count} active in 30 days", { count: active?.toLocaleString() ?? "—" })}
       </p>
     </div>
   );

@@ -17,6 +17,7 @@ import {
   preparationFixture,
   qualificationFixture,
 } from "./qualification-fixtures.test-support";
+import { AppearanceProvider } from "@/providers/appearance-provider";
 import { LeadCandidates } from "./lead-candidates";
 import { LeadPreparation } from "./lead-preparation";
 import { LeadContactPreparations } from "./lead-contact-preparations";
@@ -95,6 +96,20 @@ describe("candidate qualification and approved preparation", () => {
     expect(leadPreparationApi.qualify).not.toHaveBeenCalled();
     expect(leadPreparationApi.generate).not.toHaveBeenCalled();
     expect(leadPreparationApi.products).not.toHaveBeenCalled();
+  });
+  it("turns the order around with the shared v2 sorting button", async () => {
+    mount(
+      <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}>
+        <LeadCandidates workspace="workspace-one" canReview />
+      </AppearanceProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^(Order: descending|Порядок: по убыванию)/ }));
+    await waitFor(() =>
+      expect(leadPreparationApi.queue).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sortDirection: "asc", page: 1 }),
+        expect.anything(),
+      ),
+    );
   });
   it("requests source filters on the server before page-based pagination", async () => {
     mount(<LeadCandidates workspace="workspace-one" canReview />);

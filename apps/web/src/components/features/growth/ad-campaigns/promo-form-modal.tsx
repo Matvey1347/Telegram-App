@@ -32,9 +32,8 @@ import {
 } from "./promo-invite-template";
 import { PromoFormView } from "./promo-form-view";
 
-import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import type { TranslationKey } from "@/i18n/catalog";
+import { useAppearance } from "@/providers/appearance-provider";
 import {
   emptyPromoPost as emptyPost,
   emptyPromoModalDraft,
@@ -72,6 +71,13 @@ export function PromoFormModal({
   defaultIsClient?: boolean;
   defaultIsLeads?: boolean;
 }) {
+  const v2 = useAppearance().appearance.design === "v2";
+  const i18n = useOptionalI18n();
+  const t = i18n?.hasNamespaces?.(["ad-sales/common"]) === false ? undefined : i18n?.t;
+  const ensureNamespaces = i18n?.ensureNamespaces;
+  useEffect(() => {
+    if (open) void ensureNamespaces?.(["ad-sales/common"]);
+  }, [open, ensureNamespaces]);
   const [iconId, setIconId] = useState<string | null>(null);
   const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
   const [channelId, setChannelId] = useState("");
@@ -80,9 +86,6 @@ export function PromoFormModal({
   const [isLeads, setIsLeads] = useState(defaultIsLeads);
   const [leadTypes, setLeadTypes] = useState<string[]>([]);
   // Picking a client belongs to the new design; the classic window stays as it was.
-  const v2 = useAppearance().appearance.design === "v2";
-  const i18n = useOptionalI18n();
-  const tr = (key: TranslationKey, fallback: string) => (v2 ? i18n?.t(key) : undefined) ?? fallback;
   const [titleValue, setTitleValue] = useState("");
   const [post, setPost] = useState<ReusablePromoPost>(emptyPost);
   const [error, setError] = useState("");
@@ -144,7 +147,7 @@ export function PromoFormModal({
   );
   const draftPreview = useMemo(
     () => ({
-      title: titleValue || "Untitled promo",
+      title: titleValue || (t?.("ads.promo_draft_untitled") ?? "Untitled promo"),
       icon:
         draftIconPresentation ??
         iconToResolvedEmoji(autoIcon) ??
@@ -160,6 +163,7 @@ export function PromoFormModal({
       initial?.iconId,
       initial?.iconPresentation,
       titleValue,
+      t,
     ],
   );
   const restoreDraft = useCallback(
@@ -255,8 +259,12 @@ export function PromoFormModal({
       formattedHtml: postWithLegacyLink.formattedHtml ?? undefined,
     },
     errorCopy: {
-      read: tr("ads.promo_import_error", "Could not load the forwarded promo from the bot. Finish any active import and try again."),
-      preview: tr("ads.promo_send_error", "Could not send the promo to the system bot."),
+      start: t?.("ads.promo_error_import"),
+      active: t?.("ads.promo_error_active"),
+      cancel: t?.("ads.promo_error_cancel"),
+      read: t?.("ads.promo_error_read") ??
+        "Could not load the forwarded promo from the bot. Finish any active import and try again.",
+      preview: t?.("ads.promo_error_send") ?? "Could not send the promo to the system bot.",
     },
   });
   const resetBotFlow = botFlow.reset;
@@ -334,7 +342,10 @@ export function PromoFormModal({
       });
       drafts.clearCurrentDraft();
     } catch {
-      setError(tr("ads.promo_save_error", "Could not save the promo. Your draft is still available."));
+      setError(
+        t?.("ads.promo_error_save") ??
+          "Could not save the promo. Your draft is still available.",
+      );
     }
   };
 

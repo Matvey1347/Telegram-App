@@ -29,9 +29,11 @@ import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
 import {
   PublicationScheduleEditor,
+  publicationSlotPurpose,
   sortPublicationSlots,
 } from "./publication-schedule-editor";
 import { usePublicationScheduleText } from "./use-publication-schedule-text";
+import { useUiText } from "@/i18n/ui-text";
 
 const emptyDraft = (title: string): TelegramPublicationScheduleInput => ({
   name: "",
@@ -44,6 +46,7 @@ export function PublicationSchedulesModal({
 }: {
   onClose: () => void;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const timezone = useWorkspaceTimezone();
   const { pushToast } = useAppToast();
@@ -111,7 +114,7 @@ export function PublicationSchedulesModal({
       iconId: schedule.iconId,
       isDefault: schedule.isDefault,
       slots: sortPublicationSlots(schedule.slots).map(
-        ({ id, title, kind, time, position, isActive, isOptional }) => ({
+        ({ id, title, kind, time, position, isActive, isOptional, isForVp }) => ({
           id,
           title,
           kind,
@@ -119,6 +122,7 @@ export function PublicationSchedulesModal({
           position,
           isActive,
           isOptional,
+          isForVp,
         }),
       ),
     });
@@ -272,7 +276,7 @@ export function PublicationSchedulesModal({
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         entityName={deleteTarget?.name ?? "schedule"}
-        description="The schedule and its channel assignments will be permanently removed."
+        description={tx("The schedule and its channel assignments will be permanently removed.")}
         autoCloseOnConfirm={false}
         pending={remove.isPending}
         onConfirm={() =>
@@ -301,19 +305,19 @@ function ScheduleOverview({
   onDelete: (schedule: TelegramPublicationSchedule) => void;
   deletingId: string | null;
 }) {
+  const tx = useUiText();
   const { say } = usePublicationScheduleText();
   return (
     <section className="space-y-4">
       {onCreate ? <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-semibold text-neutral-100">Workspace plans</h3>
+          <h3 className="font-semibold text-neutral-100">{tx("Workspace plans")}</h3>
           <p className="text-sm text-neutral-400">
-            Create reusable daily slot plans, then select the slots needed by
-            each channel.
+            {tx("Create reusable daily slot plans, then select the slots needed by each channel.")}
           </p>
         </div>
         <Button type="button" onClick={onCreate}>
-          <Plus size={16} /> New schedule
+          <Plus size={16} /> {tx("New schedule")}
         </Button>
       </div> : null}
       {loading ? (
@@ -363,7 +367,7 @@ function ScheduleOverview({
                     (timezone) => timezone.value === schedule.timezone,
                   )?.flag ?? "🌐"}{" "}
                   {schedule.timezone} · {slot.time} ·{" "}
-                  {say(`publicationSchedules.kind.${slot.kind}`)}
+                  {say(`publicationSchedules.kind.${publicationSlotPurpose(slot)}`)}
                 </span>
               ))}
             </div>

@@ -17,6 +17,7 @@ import {
   MutualPromotionImportedPostCard,
   type MutualPromotionImportedPostItem,
 } from "./mutual-promotion-imported-post-card";
+import { useUiText } from "@/i18n/ui-text";
 
 function importedItems(
   workflowId: string,
@@ -64,6 +65,7 @@ export function MutualPromotionPostImport({
   saving: boolean;
   onAddPost: (payload: CreateMutualPromotionPostPayload) => Promise<void>;
 }) {
+  const tx = useUiText();
   const [importedWorkflowId, setImportedWorkflowId] = useState<string | null>(
     null,
   );
@@ -81,10 +83,10 @@ export function MutualPromotionPostImport({
       setItems(importedItems(workflowId, drafts, startsAt, endsAt, timezone));
     },
     errorCopy: {
-      read: "Could not read the forwarded posts from the system bot.",
+      read: tx("Could not read the forwarded posts from the system bot."),
       active:
-        "Finish the current post import in the bot before starting a new one.",
-      start: "Could not start the post import.",
+        tx("Finish the current post import in the bot before starting a new one."),
+      start: tx("Could not start the post import."),
     },
   });
 
@@ -115,7 +117,7 @@ export function MutualPromotionPostImport({
     });
     if (invalid) {
       setError(
-        "Every publication time must be inside the folder activity period.",
+        tx("Every publication time must be inside the folder activity period."),
       );
       return;
     }
@@ -127,7 +129,7 @@ export function MutualPromotionPostImport({
       setHasAddedPosts(true);
       void botFlow.reset();
     } catch {
-      setError("Could not add the imported posts to this folder.");
+      setError(tx("Could not add the imported posts to this folder."));
     }
   };
 
@@ -136,12 +138,10 @@ export function MutualPromotionPostImport({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h4 className="font-semibold text-white">
-            Forward and schedule publications
+            {tx("Forward and schedule publications")}
           </h4>
           <p className="mt-1 max-w-4xl text-sm text-neutral-400">
-            Forward all required posts to the system bot in one batch. Finish
-            the import in Telegram, then set an individual date and time for
-            every post here.
+            {tx("Forward all required posts to the system bot in one batch. Finish the import in Telegram, then set an individual date and time for every post here.")}
           </p>
         </div>
         <Button
@@ -155,30 +155,30 @@ export function MutualPromotionPostImport({
           }
           aria-label={
             botFlow.importStatus === "working"
-              ? "Sending to bot"
+              ? tx("Sending to bot")
               : botFlow.importStatus === "waiting" ||
                   botFlow.importStatus === "done"
-                ? "Sent to bot"
+                ? tx("Sent to bot")
                 : hasAddedPosts
-                  ? "Add another post"
-                  : "Forward posts via bot"
+                  ? tx("Add another post")
+                  : tx("Forward posts via bot")
           }
         >
           {botFlow.importStatus === "working" ? (
             <span className="inline-flex min-w-[7rem] items-center justify-center">
-              Sending{".".repeat(botFlow.dots)}
+              {tx("Sending")}{".".repeat(botFlow.dots)}
             </span>
           ) : botFlow.importStatus === "waiting" ? (
-            <span className="text-blue-100">Waiting for bot…</span>
+            <span className="text-blue-100">{tx("Waiting for bot…")}</span>
           ) : botFlow.importStatus === "done" ? (
-            <span className="text-emerald-100">✅ Sent to bot</span>
+            <span className="text-emerald-100">{tx("✅ Sent to bot")}</span>
           ) : hasAddedPosts ? (
             <>
-              <Plus size={16} /> Add another post
+              <Plus size={16} /> {tx("Add another post")}
             </>
           ) : (
             <>
-              <Forward size={16} /> Forward posts via bot
+              <Forward size={16} /> {tx("Forward posts via bot")}
             </>
           )}
         </Button>
@@ -186,14 +186,13 @@ export function MutualPromotionPostImport({
 
       {!botConnected ? (
         <p className="text-sm text-amber-300">
-          Connect the workspace system bot before importing publications.
+          {tx("Connect the workspace system bot before importing publications.")}
         </p>
       ) : null}
       {botFlow.workflowId ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-900/60 bg-blue-950/20 p-3 text-sm text-blue-100">
           <span>
-            Forward several posts in Telegram, press “Finish import”, then
-            return here.
+            {tx("Forward several posts in Telegram, press “Finish import”, then return here.")}
           </span>
           <div className="flex items-center gap-2">
             <Button
@@ -204,8 +203,8 @@ export function MutualPromotionPostImport({
               disabled={botFlow.importStatus === "working"}
             >
               {botFlow.importStatus === "working"
-                ? "Checking…"
-                : "Check forwarded posts"}
+                ? tx("Checking…")
+                : tx("Check forwarded posts")}
             </Button>
             {botUsername ? (
               <a
@@ -214,7 +213,7 @@ export function MutualPromotionPostImport({
                 target="_blank"
                 rel="noreferrer"
               >
-                Open bot <ExternalLink size={14} />
+                {tx("Open bot")} <ExternalLink size={14} />
               </a>
             ) : null}
           </div>
@@ -223,8 +222,7 @@ export function MutualPromotionPostImport({
 
       {botFlow.importStatus === "done" && !items.length ? (
         <p className="rounded-lg border border-neutral-800 bg-neutral-950/50 p-3 text-sm text-neutral-400">
-          No imported posts are selected. Start a new import to forward another
-          batch.
+          {tx("No imported posts are selected. Start a new import to forward another batch.")}
         </p>
       ) : null}
 
@@ -232,7 +230,7 @@ export function MutualPromotionPostImport({
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm font-medium text-emerald-200">
-              Imported posts: {items.length}
+              {tx("Imported posts:")} {items.length}
             </p>
             <Button
               type="button"
@@ -247,7 +245,7 @@ export function MutualPromotionPostImport({
                 )
               }
             >
-              {saving ? "Adding…" : `Add ${items.length} post(s) to folder`}
+              {saving ? tx("Adding…") : tx("Add {count} post(s) to folder", { count: items.length })}
             </Button>
           </div>
           {items.map((item, index) => (

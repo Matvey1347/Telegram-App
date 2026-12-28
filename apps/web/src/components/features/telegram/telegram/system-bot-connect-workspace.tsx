@@ -11,8 +11,10 @@ import {
 } from "@/components/ui/primitives";
 import { telegramSystemBotApi } from "@/lib/api";
 import { telegramSystemBotKeys } from "@/lib/query-keys";
+import { useUiText } from "@/i18n/ui-text";
 
 export function SystemBotConnectWorkspace() {
+  const tx = useUiText();
   const token = useSearchParams().get("token") ?? "";
   const queryClient = useQueryClient();
   const preview = useQuery({
@@ -32,42 +34,42 @@ export function SystemBotConnectWorkspace() {
   return (
     <AppShell>
       <PageHeader
-        title="Connect Telegram System"
-        subtitle="Confirm this account before enabling Telegram System Bot access."
+        title={tx("Connect Telegram System")}
+        subtitle={tx("Confirm this account before enabling Telegram System Bot access.")}
       />
       <Card className="max-w-xl">
         {preview.isLoading ? <LoadingState /> : null}
         {preview.isError ? (
           <p className="text-sm text-rose-300">
-            This connection link is invalid, expired, or already used.
+            {tx("This connection link is invalid, expired, or already used.")}
           </p>
         ) : null}
         {preview.data ? (
           <div className="space-y-4">
             <div>
               <p className="font-medium text-white">
-                {preview.data.telegramFirstName ?? "Telegram account"}
+                {preview.data.telegramFirstName ?? tx("Telegram account")}
               </p>
               <p className="text-sm text-neutral-400">
                 {preview.data.telegramUsername
                   ? `@${preview.data.telegramUsername}`
-                  : "Telegram identity ready to connect"}
+                  : tx("Telegram identity ready to connect")}
               </p>
             </div>
             <Button
               onClick={() => connect.mutate()}
               disabled={connect.isPending}
             >
-              {connect.isPending ? "Connecting..." : "Confirm connection"}
+              {connect.isPending ? tx("Connecting...") : tx("Confirm connection")}
             </Button>
             {connect.isError ? (
               <p className="text-sm text-rose-300">
-                Could not connect this Telegram account.
+                {tx("Could not connect this Telegram account.")}
               </p>
             ) : null}
             {connect.isSuccess ? (
               <p className="text-sm text-emerald-300">
-                Telegram System Bot is connected.
+                {tx("Telegram System Bot is connected.")}
               </p>
             ) : null}
           </div>

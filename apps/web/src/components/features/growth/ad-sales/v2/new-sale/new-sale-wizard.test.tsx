@@ -123,6 +123,13 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   await waitFor(() => expect(button("Sold by")).toHaveTextContent("Sam"));
   expect(button("Origin")).toHaveTextContent("Repeat");
   expect(button("What was sold")).toHaveTextContent("My channels");
+  const clientRow = screen.getByRole("textbox", { name: /Client/ }).closest(".grid");
+  expect(clientRow).toContainElement(button("What was sold"));
+  expect(clientRow).not.toContainElement(button("Sold by"));
+  expect(clientRow).toHaveClass("grid-cols-2");
+  const originRow = button("Origin").closest(".grid");
+  expect(originRow).toHaveClass("grid-cols-2");
+  expect(originRow).toContainElement(button("Sold by"));
   // The number of past deals is in the list, not said twice.
   expect(screen.queryByText(/Bought before/)).toBeNull();
   await next();
@@ -748,6 +755,9 @@ it("asks only for this sale: no mutual promotion and no paid join requests, whic
   fireEvent.click(screen.getByText("Leads", { selector: "button" }));
   expect(screen.queryByRole("button", { name: /^Leads paid/ })).toBeNull();
   expect(button("Sold by")).toBeVisible();
+  const clientRow = screen.getByRole("textbox", { name: /Client/ }).closest(".grid");
+  expect(clientRow).toHaveClass("grid-cols-2");
+  expect(clientRow).toContainElement(button("Sold by"));
   expect(screen.queryByRole("button", { name: "Origin" })).toBeNull();
 });
 
@@ -2251,6 +2261,32 @@ it("does not record a suggested slot sold in the meantime, and offers the next o
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0].scheduledAt).toBe("2026-06-15T18:10:00.000Z");
+});
+
+it.each([
+  ["the same day", "2026-06-15T18:10", "Today"],
+  ["the next day", "2026-06-16T18:10", expect.stringMatching(/16/)],
+])("never shows a sold suggestion with the warning when the next slot is on %s", async (_, nextSlot, day) => {
+  schedule.occurrencesByChannels.mockResolvedValue(today("14:00", "18:10"));
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  await toReview();
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("14:00"), ad(nextSlot)] });
+  const states: string[][] = [];
+  const observer = new MutationObserver(() => {
+    if (screen.queryByRole("alert")?.textContent?.includes("The suggested time has passed or was taken")) states.push(chosen());
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+  try {
+    await next("Record the sale");
+    await question("When and for how long?");
+    expect(screen.getByRole("alert")).toHaveTextContent("The suggested time has passed or was taken");
+    await waitFor(() => expect(chosen()).toEqual([day, "18:10", "1/24"]));
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.every(state => state[1] !== "14:00")).toBe(true);
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  } finally {
+    observer.disconnect();
+  }
 });
 
 it.each([

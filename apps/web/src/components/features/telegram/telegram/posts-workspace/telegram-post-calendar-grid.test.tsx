@@ -40,7 +40,15 @@ describe("TelegramPostCalendarGrid", () => {
     const model = {
       calendarMonth: day,
       locale: "en",
-      t: (key: string) => key,
+      t: (key: string, values?: { date?: string }) => {
+        if (key === "telegram.posts.calendar.scheduledThrough") {
+          return `Запланировано до ${values?.date ?? ""}`;
+        }
+        if (key === "telegram.posts.calendar.noScheduled") {
+          return "Нет запланированных публикаций";
+        }
+        return key;
+      },
       calendarData: calendarQuery.getCurrentResult(),
       setCalendarMonth: vi.fn(),
       setSelectedCalendarDate: vi.fn(),
@@ -60,6 +68,8 @@ describe("TelegramPostCalendarGrid", () => {
     const empty = screen.getByRole("button", { name: "25" });
     expect(within(populated).queryByText("Test")).toBeNull();
     expect(within(empty).queryByText("Test")).toBeNull();
+    expect(screen.getByText("Нет запланированных публикаций")).toBeInTheDocument();
+    expect(screen.queryByText("Запланировано до Нет запланированных публикаций")).toBeNull();
     for (const name of ["common.previousMonth", "common.nextMonth"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }

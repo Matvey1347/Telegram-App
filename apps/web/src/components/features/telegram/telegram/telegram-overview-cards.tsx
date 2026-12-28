@@ -12,6 +12,7 @@ import { MasonryGrid } from "@/components/ui/primitives";
 import { useAppToast } from "@/providers/toast-provider";
 import { networkKeys } from "@/lib/query-keys";
 import { TelegramNetworkCard } from "./telegram-network-card";
+import { useUiText } from "@/i18n/ui-text";
 
 export function sortNetworksBySize(
   networks: TelegramChannelNetwork[],
@@ -46,6 +47,7 @@ export function TelegramNetworkCards({
   onEdit: (network: TelegramChannelNetwork) => void;
   onDelete: (network: TelegramChannelNetwork) => void;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
   const sortedNetworks = useMemo(
@@ -72,14 +74,14 @@ export function TelegramNetworkCards({
           ),
       );
       void queryClient.invalidateQueries({ queryKey: networkKeys.detail(updated.id) });
-      pushToast("Network emoji updated.", "success");
+      pushToast(tx("Network emoji updated."), "success");
     },
     onError: (_error, variables) => {
       setPickerGeneration((current) => ({
         ...current,
         [variables.network.id]: (current[variables.network.id] || 0) + 1,
       }));
-      pushToast("Failed to update network emoji.", "error");
+      pushToast(tx("Failed to update network emoji."), "error");
     },
   });
 

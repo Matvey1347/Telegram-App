@@ -27,6 +27,7 @@ import {
   type FinanceFlowResult,
 } from '@consumer-finance/api/chat-flows/finance-chat-flow.service';
 import { FinanceChatFlowPresenterService } from '@consumer-finance/api/chat-flows/finance-chat-flow-presenter.service';
+import { isFinanceImportInProgress } from '@consumer-finance/api/portability/finance-portability-settlements';
 import { FinanceBotFlowMessenger } from '@consumer-finance/bot/finance-bot-flow-messenger';
 import {
   parseFinanceChatCommand,
@@ -299,9 +300,14 @@ export class FinanceBotService {
             telegramBotUserId: user.id,
             profile: { ...profile, workspaceId: context.bot.workspaceId },
           });
-        } catch {
+        } catch (error) {
           await this.interactive.send(context.token, chatId, {
-            text: t(locale, 'proposalExpired'),
+            text: t(
+              locale,
+              isFinanceImportInProgress(error)
+                ? 'importInProgress'
+                : 'proposalExpired',
+            ),
           });
           return;
         }

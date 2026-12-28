@@ -347,6 +347,8 @@ export class TelegramCrmRuntimeManager
         timeout.unref?.();
       });
       const handle = await Promise.race([opening, timedOut]);
+      if (timeout) clearTimeout(timeout);
+      timeout = undefined;
       if (
         this.shuttingDown ||
         managed.generation !== generation ||

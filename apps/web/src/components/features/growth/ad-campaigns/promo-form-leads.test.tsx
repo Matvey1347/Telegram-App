@@ -67,14 +67,19 @@ beforeEach(() => {
 });
 
 describe("a leads creative", () => {
-  it("localizes the promo title fields in Russian v2", () => {
+  it.each(["v2", "classic"])("localizes the promo title fields in Russian (%s)", (design) => {
+    look.design = design;
     renderRaw(<I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": ru }}>
       <QueryClientProvider client={new QueryClient()}>
         <PromoFormModal open title="Промо" channels={[]} onClose={vi.fn()} onSubmit={vi.fn()} defaultIsLeads />
       </QueryClientProvider>
     </I18nProvider>);
     expect(screen.getByText("Внутреннее название")).toBeVisible();
-    expect(screen.getByRole("textbox", { name: /Внутреннее название/ })).toBeVisible();
+    if (design === "v2") expect(screen.getByRole("textbox", { name: /Внутреннее название/ })).toBeVisible();
+    else {
+      expect(screen.getByPlaceholderText("Название промо")).toBeVisible();
+      expect(screen.getByText("Эмодзи")).toBeVisible();
+    }
     expect(screen.getByRole("button", { name: "Добавить эмодзи" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Не назначен" })).toBeVisible();
   });
@@ -132,7 +137,7 @@ describe("a leads creative", () => {
   it("is saved with the types picked from the list and written in", async () => {
     const user = userEvent.setup();
     const onSubmit = form({ defaultIsLeads: true });
-    await user.type(screen.getByRole("textbox", { name: "Internal title" }), "Залив");
+    await user.type(screen.getByRole("textbox", { name: /Internal title/ }), "Залив");
     expect(save()).toBeDisabled();
     await user.click(await screen.findByRole("button", { name: "Кулинария" }));
     await user.type(screen.getByRole("textbox", { name: /new type/i }), "Спорт{Enter}");
@@ -148,7 +153,7 @@ describe("a leads creative", () => {
   it("leaves the other promos exactly as they were", async () => {
     const user = userEvent.setup();
     const onSubmit = form();
-    await user.type(screen.getByRole("textbox", { name: "Internal title" }), "Usual");
+    await user.type(screen.getByRole("textbox", { name: /Internal title/ }), "Usual");
     await user.click(save());
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("isLeads");

@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/primitives";
 import { publicationNotificationsApi } from "@/lib/features/operations/publication-notifications-api";
 import { publicationNotificationKeys } from "@/lib/query-keys";
+import { useUiText } from "@/i18n/ui-text";
 
 type Destination = PublicationNotificationDestination | PublicationConfirmationDestination;
 
@@ -119,6 +120,7 @@ export function PublicationNotificationSettings({
   accountName?: string | null;
   groupName?: string | null;
 }) {
+  const tx = useUiText();
   const client = useQueryClient();
   const [draft, setDraft] = useState<Settings | null>(null);
   const v2 = useIsV2();
@@ -174,7 +176,7 @@ export function PublicationNotificationSettings({
       <header className="flex flex-wrap items-center justify-between gap-3">
         {!v2 && <div>
           <h2 className="text-lg font-semibold text-white">
-            Уведомления о публикациях
+            {tx("Publication notifications")}
           </h2>
           <p className="mt-1 text-sm text-neutral-400">{copy.hint}</p>
         </div>}
@@ -262,15 +264,15 @@ export function PublicationNotificationSettings({
                     <details className="rounded-lg border border-neutral-800 p-3">
                       <summary className="cursor-pointer text-sm font-medium text-neutral-200">
                         {value.excludedChannelIds.length
-                          ? `Исключено каналов: ${value.excludedChannelIds.length}`
-                          : "Все активные каналы"}
+                          ? tx("Channels excluded: {count}", { count: value.excludedChannelIds.length })
+                          : tx("All active channels")}
                       </summary>
                       <fieldset
                         className="mt-3 grid max-h-64 gap-1 overflow-auto sm:grid-cols-2"
                         disabled={save.isPending}
                       >
                         <legend className="mb-2 text-sm text-neutral-400">
-                          Снимите отметки у каналов, которые хотите исключить.
+                          {tx("Clear the check marks of the channels you want to exclude.")}
                         </legend>
                         {channels.map(({ id, title, iconPresentation }) => (
                           <label

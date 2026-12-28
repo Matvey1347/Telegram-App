@@ -6,6 +6,7 @@ import type { TelegramSystemBotPostDraft } from "@telegram-system/shared";
 import type { TelegramChannel } from "@/lib/api";
 import { Button } from "@/components/ui/primitives";
 import { MutualPromotionPostComposer } from "./mutual-promotion/mutual-promotion-post-composer";
+import { useUiText } from "@/i18n/ui-text";
 
 type FlowStatus = "idle" | "working" | "waiting" | "done";
 
@@ -47,6 +48,7 @@ export function CrossPromotionPublicationPostEditor({
   revealToken?: number;
   error?: string;
 }) {
+  const tx = useUiText();
   const hasPost = Boolean(
     post.text.trim() || post.imageUrls.length || post.mediaItems?.length,
   );
@@ -76,8 +78,8 @@ export function CrossPromotionPublicationPostEditor({
           <div>
             <h3 className="font-semibold text-white">
               {title ?? (directMutual
-                ? "Partner post I publish"
-                : "Post published in my channels")}
+                ? tx("Partner post I publish")
+                : tx("Post published in my channels"))}
             </h3>
           </div>
         ) : null}
@@ -91,11 +93,11 @@ export function CrossPromotionPublicationPostEditor({
                   setOpened(true);
                 }}
               >
-                <Pencil size={15} /> {hasPost ? "Edit post" : "Write manually"}
+                <Pencil size={15} /> {hasPost ? tx("Edit post") : tx("Write manually")}
               </Button>
               {onClear && hasPost ? (
                 <Button type="button" variant="danger" onClick={onClear}>
-                  <Trash2 size={15} /> Clear post
+                  <Trash2 size={15} /> {tx("Clear post")}
                 </Button>
               ) : null}
               <Button
@@ -113,12 +115,12 @@ export function CrossPromotionPublicationPostEditor({
               >
                 <Bot size={15} />{" "}
                 {importStatus === "working"
-                  ? `Loading${".".repeat(dots)}`
+                  ? tx("Loading{dots}", { dots: ".".repeat(dots) })
                   : importStatus === "waiting"
-                    ? `Waiting for bot${".".repeat(dots)}`
+                    ? tx("Waiting for bot{dots}", { dots: ".".repeat(dots) })
                     : importStatus === "done"
-                      ? "✅ Imported from bot"
-                      : "Import through bot"}
+                      ? tx("✅ Imported from bot")
+                      : tx("Import through bot")}
               </Button>
             </>
           ) : (
@@ -134,19 +136,19 @@ export function CrossPromotionPublicationPostEditor({
               >
                 <Bot size={15} />{" "}
                 {importStatus === "working"
-                  ? `Loading${".".repeat(dots)}`
+                  ? tx("Loading{dots}", { dots: ".".repeat(dots) })
                   : importStatus === "waiting"
-                    ? `Waiting for bot${".".repeat(dots)}`
+                    ? tx("Waiting for bot{dots}", { dots: ".".repeat(dots) })
                     : importStatus === "done"
-                      ? "✅ Imported from bot"
-                      : "Import through bot"}
+                      ? tx("✅ Imported from bot")
+                      : tx("Import through bot")}
               </Button>
               <Button
                 type="button"
                 variant="secondary"
                 onClick={onUseSelectedPromo}
               >
-                <UsersRound size={15} /> Use selected promo
+                <UsersRound size={15} /> {tx("Use selected promo")}
               </Button>
             </>
           )}
@@ -159,10 +161,10 @@ export function CrossPromotionPublicationPostEditor({
             >
               <Send size={15} />{" "}
               {sendStatus === "working"
-                ? "Sending…"
+                ? tx("Sending…")
                 : sendStatus === "done"
-                  ? "✅ Sent to bot"
-                  : "Send preview to bot"}
+                  ? tx("✅ Sent to bot")
+                  : tx("Send preview to bot")}
             </Button>
           ) : null}
         </div>
@@ -170,7 +172,7 @@ export function CrossPromotionPublicationPostEditor({
           <button
             type="button"
             aria-label={
-              expanded ? "Collapse partner post editor" : "Expand partner post editor"
+              expanded ? tx("Collapse partner post editor") : tx("Expand partner post editor")
             }
             className="absolute right-0 top-0 rounded-md p-2 text-neutral-400 hover:bg-neutral-800 hover:text-white"
             onClick={() => setManuallyCollapsed((current) => !current)}
@@ -185,14 +187,14 @@ export function CrossPromotionPublicationPostEditor({
       {expanded ? (
         <MutualPromotionPostComposer
           draft={post}
-          channelTitle={publishingChannel?.title ?? "Publishing channel"}
+          channelTitle={publishingChannel?.title ?? tx("Publishing channel")}
           channelPhotoUrl={publishingChannel?.photoUrl}
           channelId={publishingChannel?.id}
           mediaMaxItems={publishedMediaCount}
           mediaNotice={
             publishedMediaCount === undefined
               ? undefined
-              : "Replace existing photos only. Keep the same number of photos; video and GIF media cannot be changed after sending or scheduling."
+              : tx("Replace existing photos only. Keep the same number of photos; video and GIF media cannot be changed after sending or scheduling.")
           }
           onChange={onChange}
         />

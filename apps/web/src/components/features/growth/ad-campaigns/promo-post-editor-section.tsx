@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
-import { Bot, ChevronUp, PencilLine, Send } from "lucide-react";
+import { Bot, ChevronUp, PencilLine } from "lucide-react";
 import { Button, FormError } from "@/components/ui/primitives";
-import { useAppearance } from "@/providers/appearance-provider";
+
+import { PostBotAction, PromotionPostEntry } from "./promotion-post-entry";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 
@@ -34,17 +35,16 @@ export function PromoPostEditorSection({
   onToggleEditor: () => void;
   children: ReactNode;
 }) {
-  const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
   const ensureNamespaces = i18n?.ensureNamespaces;
-  useEffect(() => { if (v2 && ensureNamespaces) void ensureNamespaces(["ad-sales/common"]); }, [v2, ensureNamespaces]);
+  useEffect(() => { if (ensureNamespaces) void ensureNamespaces(["ad-sales/common"]); }, [ensureNamespaces]);
   const tr = (key: TranslationKey, fallback: string) => {
-    const translated = v2 ? i18n?.t(key) : undefined;
-    return translated && translated !== key ? translated : fallback;
+    const message = i18n?.t(key);
+    return message && message !== key ? message : fallback;
   };
   return (
     <section
-      aria-label={tr("ads.post_title", "Promo post")}
+      aria-label={tr("ads.promo_post", "Promo post")}
       className="rounded-xl border border-blue-900/70 bg-blue-950/20 p-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -53,22 +53,21 @@ export function PromoPostEditorSection({
             <Bot size={18} />
           </span>
           <div className="min-w-0">
-            <h3 className="text-sm font-medium text-white">{tr("ads.post_title", "Promo post")}</h3>
+            <h3 className="text-sm font-medium text-white">{tr("ads.promo_post", "Promo post")}</h3>
             <p className="mt-0.5 text-xs text-neutral-400">
               {importStatus === "working"
-                ? `${tr("ads.post_preparing_bot", "Preparing the bot")}${".".repeat(dots)}`
+                ? `${tr("ads.promo_post_preparing", "Preparing the bot")}${".".repeat(dots)}`
                 : importStatus === "waiting"
-                  ? `${tr("ads.post_waiting_forward", "Waiting for your forwarded post")}${".".repeat(dots)}`
+                  ? `${tr("ads.promo_post_waiting_hint", "Waiting for your forwarded post")}${".".repeat(dots)}`
                   : hasContent
-                    ? tr("ads.post_edit_existing", "Edit the current post manually or replace it with one forwarded through the bot.")
-                    : tr("ads.post_edit_new", "Edit the post manually or forward an existing Telegram post through the bot.")}
+                    ? tr("ads.promo_post_replace_hint", "Edit the current post manually or replace it with one forwarded through the bot.")
+                    : tr("ads.promo_post_import_hint", "Edit the post manually or forward an existing Telegram post through the bot.")}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="secondary"
+          <PromotionPostEntry
+            mode="import"
             className="h-8 px-3 text-xs"
             disabled={
               !connected ||
@@ -78,21 +77,19 @@ export function PromoPostEditorSection({
             }
             onClick={onImport}
           >
-            <Bot size={15} />
             {importStatus === "working"
-              ? `${tr("ads.post_preparing", "Preparing")}${".".repeat(dots)}`
+              ? `${tr("ads.promo_import_preparing", "Preparing")}${".".repeat(dots)}`
               : importStatus === "waiting"
-                ? tr("ads.post_waiting_bot", "Waiting for bot…")
+                ? tr("ads.promo_import_waiting", "Waiting for bot…")
                 : importStatus === "done"
-                  ? tr("ads.post_imported", "✅ Imported from bot")
+                  ? tr("ads.promo_import_done", "✅ Imported from bot")
                   : error
-                    ? tr("ads.post_retry", "Try again")
-                    : tr("ads.post_import", "Import from bot")}
-          </Button>
+                    ? tr("ads.promo_import_retry", "Try again")
+                    : tr("ads.promo_import", "Import from bot")}
+          </PromotionPostEntry>
           {!expanded ? (
-            <Button
-              type="button"
-              variant="secondary"
+            <PostBotAction
+              action="send"
               className="h-8 px-3 text-xs"
               disabled={
                 !connected ||
@@ -102,13 +99,12 @@ export function PromoPostEditorSection({
               }
               onClick={onSend}
             >
-              <Send size={15} />
               {sendStatus === "working"
-                ? `${tr("ads.post_sending", "Sending")}${".".repeat(dots)}`
+                ? `${tr("ads.promo_send_progress", "Sending")}${".".repeat(dots)}`
                 : sendStatus === "done"
-                  ? tr("ads.post_sent", "✅ Sent to bot")
-                  : tr("ads.post_send", "Send to bot")}
-            </Button>
+                  ? tr("ads.promo_send_done", "✅ Sent to bot")
+                  : tr("ads.promo_send", "Send to bot")}
+            </PostBotAction>
           ) : null}
           <Button
             type="button"
@@ -118,10 +114,10 @@ export function PromoPostEditorSection({
           >
             {expanded ? <ChevronUp size={15} /> : <PencilLine size={15} />}
             {expanded
-              ? tr("ads.post_hide_editor", "Hide editor")
+              ? tr("ads.promo_hide_editor", "Hide editor")
               : hasContent
-                ? `✅ ${tr("ads.post_edit", "Edit manually")}`
-                : tr("ads.post_edit", "Edit manually")}
+                ? tr("ads.promo_edit_ready", "✅ Edit manually")
+                : tr("ads.promo_edit_manually", "Edit manually")}
           </Button>
         </div>
       </div>
@@ -132,7 +128,7 @@ export function PromoPostEditorSection({
       ) : null}
       {!connectionLoading && !connected ? (
         <p className="mt-2 text-xs text-amber-300">
-          {tr("ads.post_connect_bot", "Connect the workspace system bot to use post forwarding.")}
+          {tr("ads.promo_bot_connect", "Connect the workspace system bot to use post forwarding.")}
         </p>
       ) : null}
       {expanded ? <div className="mt-3">{children}</div> : null}

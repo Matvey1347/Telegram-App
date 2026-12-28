@@ -12,6 +12,7 @@ import {
 import { botBillingKeys } from "@/lib/query-keys";
 import { formatBillingMoney } from "./finance-billing-format";
 import { useBotFinanceText } from "./use-bot-finance-text";
+import { useUiText } from "@/i18n/ui-text";
 
 export function FinanceMonetizationSection({ botId }: { botId: string }) {
   const { say } = useBotFinanceText();
@@ -51,6 +52,7 @@ function Monetization({
   plans: BotBillingPlanView[];
   coupons: BotBillingCouponView[];
 }) {
+  const tx = useUiText();
   const { say, v2 } = useBotFinanceText();
   const [tab, setTab] = useState<"plans" | "coupons">("plans");
   const plus = plans.find((plan) => plan.code === "PRO");
@@ -67,7 +69,7 @@ function Monetization({
           ]}
         />
       ) : (
-      <div className="flex gap-2" aria-label="Monetization">
+      <div className="flex gap-2" aria-label={tx("Monetization")}>
         <Button
           variant={tab === "plans" ? undefined : "secondary"}
           onClick={() => setTab("plans")}
@@ -84,7 +86,7 @@ function Monetization({
       )}
       {tab === "plans" ? (
         <Card>
-          <h2 className="font-semibold">Groshly PLUS</h2>
+          <h2 className="font-semibold">{tx("Groshly PLUS")}</h2>
           <p className="mt-1 text-sm text-neutral-400">
             {say("botFinance.plansHint")}
           </p>

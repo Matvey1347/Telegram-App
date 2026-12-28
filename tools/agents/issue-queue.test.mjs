@@ -3,12 +3,16 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { costLabel, costLine, costOf, deployTargets, issueToTask, mergeQueue, nextStatus, prsOf, reportBody, toArchive, withLabel, withNamedTask } from "./issue-queue.mjs";
+import { costLabel, costLine, costOf, deployTargets, issueToTask, labelSet, mergeQueue, nextStatus, prsOf, reportBody, toArchive, withLabel, withNamedTask } from "./issue-queue.mjs";
 import { plan } from "./dispatch.mjs";
 import { advance, markStarted, writeCost } from "./issues.mjs";
 import { classifyCwd, withIssueIds } from "./usage-collect.mjs";
 
 const issue = (number, status, extra = {}) => ({ number, title: `edit ${number}`, author_association: "OWNER", body: "", state: "open", labels: ["queue", `status:${status}`, "area:crm"], ...extra });
+
+test("queue label catalog contains the four explicit Progress sections", () => {
+  assert.deepEqual(labelSet().filter((label) => label.name.startsWith("section:")).map((label) => label.name).sort(), ["section:automation", "section:design", "section:feature", "section:fix"]);
+});
 
 test("an Issue made from a task file keeps the task id, a new one never repeats an old id", () => {
   assert.equal(issueToTask(issue(2700, "new", { body: "<!-- task: 10060 -->\ntext" })).id, 10060);
@@ -168,7 +172,7 @@ test("a PR belongs to an Issue by the pr marker, then by its task id", () => {
     pull(2628, "t3/filter", { state: "closed" }), pull(9, "t3/other"),
   ]);
   assert.deepEqual(got.get(10069), { open: [{ number: 2602, sha: "s2602" }], merged: [] });
-  assert.deepEqual(got.get(20002), { open: [], merged: [{ number: 2624, sha: "s2624" }] });
+  assert.deepEqual(got.get(20002), { open: [], merged: [{ number: 2624, sha: "s2624", at: "2026-12-26T10:00:00Z" }] });
 });
 
 test("an open PR named by an Issue keeps the dispatcher from building it again", () => {
@@ -177,4 +181,9 @@ test("an open PR named by an Issue keeps the dispatcher from building it again",
   const builds = (prs) => plan({ tasks, threads: [], prs }).launch.filter((l) => l.lane === "build").map((l) => l.task.id);
   assert.deepEqual(builds([pull]), [20005]);
   assert.deepEqual(builds(withNamedTask([pull], tasks)), []);
+});
+
+test("a t3/<id>- branch belongs to the task without a letter", () => {
+  const got = prsOf([{ number: 134, body: "<!-- task: 9857 -->" }], [{ number: 2157, title: "fix", head: { ref: "t3/9857-dev-bot" }, state: "closed", merged_at: "2026-12-25T00:00:00Z", merge_commit_sha: "a" }]);
+  assert.deepEqual(got.get(9857).merged.map((p) => p.number), [2157]);
 });

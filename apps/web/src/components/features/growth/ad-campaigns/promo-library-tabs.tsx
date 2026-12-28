@@ -4,6 +4,7 @@ import { Archive, BriefcaseBusiness, CheckCircle2, UserPlus } from "lucide-react
 import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 const tabs = [
   { id: "active", label: "Active", key: "ads.promo_tab_active", Icon: CheckCircle2 },
@@ -41,14 +42,14 @@ export function PromoLibraryTabs({
   value: PromoLibraryTab;
   onChange: (tab: PromoLibraryTab) => void;
 }) {
-  const provided = useOptionalI18n();
+  const tx = useUiText();
+  const i18n = useOptionalI18n();
   const v2 = useAppearance().appearance.design === "v2";
-  const i18n = v2 ? provided : null;
   return (
     <div
       className="mb-4 flex flex-wrap gap-2"
       role="tablist"
-      aria-label={i18n?.t("ads.promo_library") ?? "Promo library"}
+      aria-label={i18n?.t("ads.promo_library") ?? tx("Promo library")}
     >
       {tabs.filter((tab) => v2 || tab.id !== "leads").map(({ id, label, key, Icon }) => (
         <button
@@ -60,7 +61,7 @@ export function PromoLibraryTabs({
           className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm ${value === id ? "bg-blue-600 text-white" : "border border-neutral-700 text-neutral-300"}`}
         >
           <Icon size={16} aria-hidden="true" />
-          {i18n?.t(key) ?? label}
+          {i18n?.t(key) ?? tx(label)}
         </button>
       ))}
     </div>

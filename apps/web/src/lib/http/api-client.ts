@@ -12,6 +12,7 @@ import { clearPersistedQueryCache } from "@/providers/query-provider";
 import { resolveBrowserApiBase } from "./api-base";
 import { productionActionHeaders } from "./production-confirmation";
 import { createHttpTransport, createRequestCorrelationId } from "./transport";
+import { currentUiCopy } from "@/lib/ui-i18n";
 
 export const apiBaseUrl = resolveBrowserApiBase(publicWebEnvironment.apiUrl);
 export const api = createHttpTransport({ baseURL: apiBaseUrl });
@@ -111,7 +112,7 @@ function extractStructuredApiError(
       ? payload.message
       : undefined;
   return {
-    message: message || "Request failed.",
+    message: message || currentUiCopy().requestFailed,
     details: payload.details ?? undefined,
     ...(typeof payload.code === "string" ? { code: payload.code } : {}),
     statusCode:
@@ -126,10 +127,10 @@ function extractStructuredApiError(
 
 function defaultErrorMessage(error: unknown) {
   if (!axios.isAxiosError(error)) {
-    return "Something went wrong. Please try again.";
+    return currentUiCopy().genericError;
   }
   if (!error.response) {
-    return "Could not connect to the server. Check your connection and try again.";
+    return currentUiCopy().networkError;
   }
   const raw = error.response.data?.message;
   const message = Array.isArray(raw)
@@ -140,21 +141,22 @@ function defaultErrorMessage(error: unknown) {
     /internal server error/i.test(message) ||
     /^error$/i.test(message)
   ) {
-    return "The server could not complete this action. Please try again.";
+    return currentUiCopy().serverError;
   }
   return message;
 }
 
-const AI_LIMIT_MESSAGES: Record<string, string> = {
-  AI_BUDGET_RATE_LIMITED: "Too many AI requests in a minute. Wait a minute and try again.",
-  AI_BUDGET_EXHAUSTED: "The workspace AI budget is used up. Raise it in AI settings or wait for the next period.",
-};
+function aiLimitMessage(raw: string) {
+  if (raw === "AI_BUDGET_RATE_LIMITED") return currentUiCopy().aiRateLimited;
+  if (raw === "AI_BUDGET_EXHAUSTED") return currentUiCopy().aiBudgetExhausted;
+  return raw;
+}
 
 function errorFeedback(error: unknown, fallback?: string) {
   const structured = extractStructuredApiError(error);
   const raw = structured?.message?.trim();
   const message =
-    (raw && (AI_LIMIT_MESSAGES[raw] ?? raw)) || fallback || defaultErrorMessage(error);
+    (raw && aiLimitMessage(raw)) || fallback || defaultErrorMessage(error);
   const details =
     typeof structured?.details === "string" ? structured.details : undefined;
   const code =
@@ -256,7 +258,7 @@ api.interceptors.request.use(async (config) => {
       id: requestId,
       phase: "start",
       title: feedback?.title,
-      message: feedback?.loadingMessage || "Waiting for the server…",
+      message: feedback?.loadingMessage || currentUiCopy().waitingForServer,
       icon: feedback?.icon,
       mode,
     });

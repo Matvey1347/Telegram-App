@@ -33,6 +33,8 @@ import { BotRuntimeAvatar } from "./bot-runtime-avatar";
 import { BotRuntimeEnvironmentTabs } from "./bot-runtime-environment-tabs";
 import { BotSupportPanel } from "./telegram-support-inbox";
 import { SupportBotIdentity } from "./support-bot-identity";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 export function BotCardShell({
   bot,
@@ -55,6 +57,8 @@ export function BotCardShell({
   support?: SupportBotView;
   children: ReactNode;
 }) {
+  const tx = useUiText();
+  const ru = useOptionalI18n()?.locale === "ru";
   const hasSingleRuntime = bot.runtimes.length === 1;
   const [environment, setEnvironment] = useState<TelegramBotRuntimeEnvironment>(
     () => bot.runtimes[0]?.environment ?? "PRODUCTION",
@@ -94,24 +98,24 @@ export function BotCardShell({
                 {runtime?.username
                   ? `@${runtime.username.replace(/^@/, "")}`
                   : runtime
-                    ? "No public username"
-                    : "Local test bot is not configured"}
+                    ? tx("No public username")
+                    : tx("Local test bot is not configured")}
               </p>
             </div>
           </div>
         )}
         <div className="flex shrink-0 items-center gap-2">
-          {appType === "FINANCE" && <span className="rounded-full border border-sky-800 bg-sky-950 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">ENV</span>}
+          {appType === "FINANCE" && <span className="rounded-full border border-sky-800 bg-sky-950 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">{tx("ENV")}</span>}
           <TelegramCardActionsMenu
-            label={`Actions for ${runtime?.firstName || bot.label}`}
+            label={tx("Actions for {firstName}", { firstName: runtime?.firstName || bot.label })}
           >
             {configureHref ? (
               <TelegramCardMenuLink
                 href={configureHref}
                 label={
                   appType === "FINANCE"
-                    ? "Dashboard"
-                    : `View ${currentApp?.label || applicationLabel(appType)}`
+                    ? tx("Dashboard")
+                    : tx("View {label}", { label: currentApp?.label || applicationLabel(appType, ru) })
                 }
                 icon={
                   appType === "FINANCE" ? (
@@ -129,7 +133,7 @@ export function BotCardShell({
               <>
                 <TelegramCardMenuAction
                   label={
-                    checkingEnvironment === environment ? "Refreshing" : "Refresh"
+                    checkingEnvironment === environment ? tx("Refreshing") : tx("Refresh")
                   }
                   icon={
                     checkingEnvironment === environment ? (
@@ -142,25 +146,25 @@ export function BotCardShell({
                   onClick={() => onCheck(environment)}
                 />
                 <TelegramCardMenuAction
-                  label={runtime ? "Edit token" : "Add token"}
+                  label={runtime ? tx("Edit token") : tx("Add token")}
                   icon={<Pencil size={17} />}
                   onClick={() => onConfigureRuntime(environment)}
                 />
                 {hasSingleRuntime ? (
                   <TelegramCardMenuAction
-                    label={`Add ${additionalEnvironment === "LOCAL" ? "local" : "production"} version`}
+                    label={additionalEnvironment === "LOCAL" ? tx("Add local version") : tx("Add production version")}
                     icon={<Server size={17} />}
                     onClick={() => onConfigureRuntime(additionalEnvironment)}
                   />
                 ) : null}
                 <TelegramCardMenuAction
-                  label="Edit bot"
+                  label={tx("Edit bot")}
                   icon={<UserRoundPen size={17} />}
                   disabled={!runtime}
                   onClick={() => onEditProfile?.(environment)}
                 />
                 <TelegramCardMenuAction
-                  label="Change app"
+                  label={tx("Change app")}
                   icon={
                     <ArrowLeftRight data-testid="change-bot-app-icon" size={17} />
                   }
@@ -168,7 +172,7 @@ export function BotCardShell({
                 />
                 <div className="my-1 border-t border-neutral-800" />
                 <TelegramCardMenuAction
-                  label="Delete bot"
+                  label={tx("Delete bot")}
                   icon={<Trash2 size={17} />}
                   danger
                   onClick={() => onRequestDelete(environment)}
@@ -202,6 +206,7 @@ export function BotCardShell({
         <>
           {runtime ? (
             <RuntimeDetails
+              ru={ru}
               runtime={runtime}
               appType={appType}
               botId={bot.id}
@@ -227,24 +232,22 @@ export function BotCardShell({
 export function RuntimeSetupState({
   environment,
   onConfigure,
-  ru = false,
 }: {
   environment: TelegramBotRuntimeEnvironment;
   onConfigure: () => void;
-  /** Russian v2 copy; classic keeps its English labels. */
-  ru?: boolean;
 }) {
-  const copy = (ru ? RU_SETUP : EN_SETUP)[environment];
+  const tx = useUiText();
+  const copy = SETUP[environment];
   return (
     <div className="mt-2 rounded-lg border border-dashed border-neutral-700 bg-neutral-900/60 p-2.5">
       <p className="text-sm font-medium text-neutral-100">
-        {copy.title}
+        {tx(copy.title)}
       </p>
       <p className="mt-1 text-xs text-neutral-400">
-        {copy.hint}
+        {tx(copy.hint)}
       </p>
       <Button className="mt-2" onClick={onConfigure}>
-        {copy.action}
+        {tx(copy.action)}
       </Button>
     </div>
   );
@@ -260,7 +263,6 @@ export function RuntimeDetails({
   appType: TelegramBotApplicationType;
   botId: string;
   hideEnvironmentLabel: boolean;
-  /** Russian v2 copy; classic keeps its English labels. */
   ru?: boolean;
 }) {
   const statusLabel = runtimeStatusLabel(runtime);
@@ -450,7 +452,7 @@ function runtimeStatusTooltip(runtime: TelegramBotRuntimeSummary, ru: boolean) {
   if (label === "ERROR") return "Runtime stopped because of an error.";
   return "Runtime or its webhook is stopped.";
 }
-const EN_SETUP: Record<TelegramBotRuntimeEnvironment, { title: string; hint: string; action: string }> = {
+const SETUP: Record<TelegramBotRuntimeEnvironment, { title: string; hint: string; action: string }> = {
   LOCAL: {
     title: "Local bot is not configured",
     hint: "Connect a separate BotFather test token for this machine. It is kept separate from production.",
@@ -462,19 +464,7 @@ const EN_SETUP: Record<TelegramBotRuntimeEnvironment, { title: string; hint: str
     action: "Connect production bot",
   },
 };
-const RU_SETUP: typeof EN_SETUP = {
-  LOCAL: {
-    title: "Локальный бот не настроен",
-    hint: "Подключите для этого компьютера отдельный тестовый токен BotFather. Он хранится отдельно от рабочего.",
-    action: "Подключить локального бота",
-  },
-  PRODUCTION: {
-    title: "Рабочий бот не настроен",
-    hint: "Подключите рабочий токен BotFather, чтобы бот заработал.",
-    action: "Подключить рабочего бота",
-  },
-};
-function applicationLabel(type: TelegramBotApplicationType, ru = false) {
+function applicationLabel(type: TelegramBotApplicationType, ru: boolean) {
   if (type === "FINANCE") return "Finance";
   return ru ? "Доступ" : "Access";
 }

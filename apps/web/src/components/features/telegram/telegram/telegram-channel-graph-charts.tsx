@@ -16,6 +16,7 @@ import {
   formatLocalDateTime,
   type TelegramGraphChartData,
 } from "./telegram-channel-graphs";
+import { useUiText } from "@/i18n/ui-text";
 
 function toChartTimestamp(value: unknown) {
   if (value == null) return null;
@@ -32,6 +33,7 @@ export function TelegramChannelAudienceChart({
 }: {
   snapshots: TelegramChannelAudienceSnapshot[];
 }) {
+  const tx = useUiText();
   const chartRows = snapshots
     .map((snapshot) => ({
       timestamp: toChartTimestamp(snapshot.collectedAt),
@@ -47,7 +49,7 @@ export function TelegramChannelAudienceChart({
 
   return (
     <section className="rounded-lg border border-slate-700 bg-slate-950/20 p-3">
-      <h3 className="mb-2.5 text-base font-semibold">Audience chart</h3>
+      <h3 className="mb-2.5 text-base font-semibold">{tx("Audience chart")}</h3>
       <div className="h-64 rounded-lg bg-slate-900/40 p-2">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
