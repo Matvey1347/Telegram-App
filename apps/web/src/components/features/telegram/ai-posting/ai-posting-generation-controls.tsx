@@ -8,6 +8,7 @@ import { IntegerInput } from "@/components/ui/integer-input";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
+import { StepField } from "@/components/ui/v2/step-parts";
 
 export function AiPostingGenerationControls({
   requestedCount,
@@ -28,8 +29,15 @@ export function AiPostingGenerationControls({
 }) {
   const tx = useUiText();
   const { t } = useI18n();
-  // The new design shows only the field; its name is still read aloud.
   const v2 = useAppearance().appearance.design === "v2";
+  const countInput = <IntegerInput
+    aria-label={t("telegram.posts.aiPosting.requestedCount")}
+    min={1}
+    max={MAX_TELEGRAM_AI_POSTING_BATCH_SIZE}
+    value={requestedCount}
+    disabled={pending || busy}
+    onChange={(event) => onCountChange(event.target.value)}
+  />;
   return (
     <>
       <Card className="@container flex flex-wrap items-center justify-between gap-3 bg-neutral-900/60">
@@ -39,17 +47,8 @@ export function AiPostingGenerationControls({
           </h2>
         </div>
         <div className={`flex w-full flex-nowrap gap-2 ${v2 ? "items-center" : "items-end"}`}>
-          <label className="w-16 min-w-0 shrink-0 text-xs text-neutral-400">
-            {v2 ? null : tx("Number of posts")}
-            <IntegerInput
-              aria-label={t("telegram.posts.aiPosting.requestedCount")}
-              min={1}
-              max={MAX_TELEGRAM_AI_POSTING_BATCH_SIZE}
-              value={requestedCount}
-              disabled={pending || busy}
-              onChange={(event) => onCountChange(event.target.value)}
-            />
-          </label>
+          {v2 ? <div className="w-40 min-w-0 shrink"><StepField label={t("telegram.posts.aiPosting.requestedCount")}>{countInput}</StepField></div> :
+            <label className="w-16 min-w-0 shrink-0 text-xs text-neutral-400">{tx("Number of posts")}{countInput}</label>}
           <Button
             className="!px-3 shrink-0"
             onClick={onGenerate}
