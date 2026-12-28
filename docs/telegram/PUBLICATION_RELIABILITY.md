@@ -74,7 +74,7 @@ write. The per-post claim stays atomic; nothing waits or queues.
 `assertReplaceable` runs before the old post is removed and before the plan is
 claimed. It refuses an old post whose send is `STARTED`/`UNKNOWN` (409
 `TELEGRAM_POST_SEND_UNCONFIRMED`, the post and its journal stay) and a new post
-without content, with a dead link or identical to one already scheduled at that
+without content, with unusable media or a dead link, or identical to one already scheduled at that
 time. The row delete repeats the send condition (`onlySettled`), so a send that
 became uncertain meanwhile also keeps the post.
 

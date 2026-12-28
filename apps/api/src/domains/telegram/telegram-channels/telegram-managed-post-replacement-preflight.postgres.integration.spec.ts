@@ -175,6 +175,23 @@ integration('Replacing a managed post (PostgreSQL)', () => {
     ).rejects.toMatchObject(refused('TELEGRAM_POST_PUBLISH_FAILED'));
   });
 
+  it('refuses media the new post could not be stored with', async () => {
+    const { check } = await world();
+    const photo = { kind: 'PHOTO', url: 'https://example.com/a.jpg' };
+    const gif = { kind: 'ANIMATION', url: 'https://example.com/b.gif' };
+    await expect(
+      check({ post: { text: 'New text', mediaItems: [photo] } }),
+    ).resolves.toBeUndefined();
+    await expect(
+      check({ post: { text: 'New text', mediaItems: [photo, gif] } }),
+    ).rejects.toMatchObject(refused('TELEGRAM_POST_MEDIA_ALBUM_INVALID'));
+    await expect(
+      check({
+        post: { text: 'New text', imageUrls: ['http://localhost/a.jpg'] },
+      }),
+    ).rejects.toMatchObject(refused('TELEGRAM_POST_MEDIA_URL_INVALID'));
+  });
+
   it('refuses a time that already holds the same post, but not the replaced one', async () => {
     const scheduled = {
       status: 'SCHEDULED',

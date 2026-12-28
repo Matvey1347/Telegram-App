@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
-import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { assertScheduleLinks } from './telegram-managed-post-link-guard';
+import { validPostMediaUrls } from './telegram-managed-post-media-storage.service';
 import { assertNoIdenticalSchedule } from './telegram-managed-post-schedule-admission';
 import {
   telegramPostsBadRequest,
@@ -59,8 +59,9 @@ export type ReplacementPost = {
 };
 
 /**
- * Everything that can refuse a replacement is asked before the old posts are
- * removed: a refusal afterwards would leave the channel without either post.
+ * The known refusals of the new post (content, media, links, an identical
+ * schedule) are asked before the old posts are removed: a refusal afterwards
+ * would leave the channel without either post.
  */
 export async function assertReplaceable(
   prisma: PrismaService,
@@ -70,17 +71,14 @@ export async function assertReplaceable(
 ) {
   await assertSettledSends(prisma, workspaceId, replacedPostIds);
   for (const { telegramChannelId, scheduledAt, post } of replacements) {
+    const media = validPostMediaUrls(post.mediaItems, post.imageUrls);
     const content = {
       text: post.text ?? null,
-      imageUrls: post.imageUrls ?? [],
-      mediaItems: (post.mediaItems ?? []) as Prisma.JsonValue,
+      imageUrls: media.imageUrls,
+      mediaItems: media.mediaItems as unknown as Prisma.JsonValue,
       buttonRows: (post.buttonRows ?? []) as Prisma.JsonValue,
     };
-    if (
-      !content.text?.trim() &&
-      !normalizeTelegramPostMediaItems(content.mediaItems, content.imageUrls)
-        .length
-    )
+    if (!content.text?.trim() && !media.mediaItems.length)
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_CONTENT_REQUIRED',
         'Text or at least one image is required',
