@@ -74,6 +74,7 @@ describe("post editor language", () => {
 
   it("shows the whole editor in Russian", async () => {
     renderIn("ru");
+    expect(screen.getByRole("textbox", { name: /Внутреннее название/ })).toBeRequired();
     expect(await screen.findByRole("button", { name: /23:50 · .*Необязательный/ })).toBeInTheDocument();
     expect(screen.getAllByText("Не удалять автоматически").length).toBeGreaterThan(0);
     expect(screen.getByText("Медиа (фото, видео, GIF)")).toBeInTheDocument();
@@ -85,6 +86,7 @@ describe("post editor language", () => {
 
   it("keeps the English texts for the English interface", async () => {
     renderIn("en");
+    expect(screen.getByRole("textbox", { name: /Internal title/ })).toBeRequired();
     expect(await screen.findByRole("button", {
       name: "23:50 · 📝 Regular publication · Вечер · Available · Optional — can be skipped on some days",
     })).toBeInTheDocument();
