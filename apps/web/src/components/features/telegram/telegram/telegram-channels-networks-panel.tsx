@@ -107,6 +107,7 @@ export function NetworkFormModal({
   const [iconPending, setIconPending] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [nameError, setNameError] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -122,6 +123,7 @@ export function NetworkFormModal({
         : network?.channels.map((channel) => channel.id) || [],
     );
     setError("");
+    setNameError(false);
   }, [network?.id, open]);
 
   const submit = () => {
@@ -134,9 +136,11 @@ export function NetworkFormModal({
     }
     const trimmedName = name.trim();
     if (!trimmedName) {
+      setNameError(true);
       setError(tx("Name is required."));
       return;
     }
+    setNameError(false);
     if (selectedIds.length < 2) {
       setError(tx("Network must contain at least 2 channels."));
       return;
@@ -191,6 +195,7 @@ export function NetworkFormModal({
           <>
             {v2 ? <IconNameField
               label={tx("Name")}
+              error={nameError ? error : undefined}
               picker={{ iconId, icon: iconId === network?.iconId ? network?.iconPresentation : null, onChange: setIconId, onPendingChange: setIconPending, disabled: iconPending, allowImages: false, ariaLabel: tx("Choose network emoji") }}
               input={{ value: name, required: true, onChange: (event) => setName(event.target.value) }}
             /> : <>
@@ -227,7 +232,7 @@ export function NetworkFormModal({
             <p className="mb-2 text-sm font-medium text-slate-200">{channelsLabel}</p>
             {channelsSelect}
           </>}
-          {error ? <p className="mt-2 text-sm text-rose-300">{error}</p> : null}
+          {error && (!v2 || !nameError) ? <p role="alert" className="mt-2 text-sm text-rose-300">{error}</p> : null}
         </div>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
