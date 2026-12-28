@@ -19,6 +19,9 @@ import type {
   ScheduledTaskView,
   UpdateScheduledTaskPayload,
 } from "@/lib/api";
+import { useUiText } from "@/i18n/ui-text";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import { taskText } from "./scheduled-task-group";
 
 const TIMEZONES = [
   "Europe/Warsaw",
@@ -41,20 +44,22 @@ export function EditTaskModal({
   onClose: () => void;
   onSave: (payload: UpdateScheduledTaskPayload) => void;
 }) {
+  const tx = useUiText();
+  const i18n = useOptionalI18n();
   return (
     <Modal
       open={Boolean(task)}
       onClose={onClose}
-      title={task?.name ?? "Edit task"}
+      title={task ? taskText(task, i18n, tx).name : tx("Edit task")}
       loading={saving}
       footer={
         task ? (
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>
-              Cancel
+              {tx("Cancel")}
             </Button>
             <Button type="submit" form="edit-task-form" loading={saving}>
-              Save
+              {tx("Save")}
             </Button>
           </div>
         ) : undefined
@@ -81,6 +86,7 @@ function EditTaskForm({
   onClose: () => void;
   onSave: (payload: UpdateScheduledTaskPayload) => void;
 }) {
+  const tx = useUiText();
   const [enabled, setEnabled] = useState(task.enabled);
   const [schedule, setSchedule] = useState<ScheduledTaskSchedule>(
     task.schedule,
@@ -115,9 +121,9 @@ function EditTaskForm({
           checked={enabled}
           onChange={(event) => setEnabled(event.target.checked)}
         />
-        Enabled
+        {tx("Enabled")}
       </label>
-      <FormField label="Frequency">
+      <FormField label={tx("Frequency")}>
         <Select
           value={schedule.frequency}
           onChange={(event) => {
@@ -136,13 +142,13 @@ function EditTaskForm({
         >
           {task.supportedFrequencies.map((frequency) => (
             <option key={frequency} value={frequency}>
-              {frequency}
+              {tx(frequency)}
             </option>
           ))}
         </Select>
       </FormField>
       {schedule.frequency === "DAILY" ? (
-        <FormField label="Time">
+        <FormField label={tx("Time")}>
           <TimeInput
             value={schedule.time}
             onChange={(event) =>
@@ -151,7 +157,7 @@ function EditTaskForm({
           />
         </FormField>
       ) : (
-        <FormField label="Interval minutes">
+        <FormField label={tx("Interval minutes")}>
           <IntegerInput
             min={1}
             max={1440}
@@ -165,7 +171,7 @@ function EditTaskForm({
           />
         </FormField>
       )}
-      <FormField label="Timezone">
+      <FormField label={tx("Timezone")}>
         <Select
           value={schedule.timezone}
           onChange={(event) =>
@@ -181,11 +187,10 @@ function EditTaskForm({
       </FormField>
       <fieldset className="space-y-2 rounded-lg border border-neutral-800 p-3">
         <legend className="px-1 text-sm font-medium text-neutral-200">
-          Execution-wide notification delivery
+          {tx("Execution-wide notification delivery")}
         </legend>
         <p className="text-xs text-neutral-500">
-          These settings enable delivery for the task. Each user manages their
-          own recipient preferences separately.
+          {tx("These settings enable delivery for the task. Each user manages their own recipient preferences separately.")}
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="flex items-center gap-2 text-sm text-neutral-200">
@@ -194,7 +199,7 @@ function EditTaskForm({
               checked={notifyOnSuccess}
               onChange={(event) => setNotifyOnSuccess(event.target.checked)}
             />
-            Deliver success notifications
+            {tx("Deliver success notifications")}
           </label>
           <label className="flex items-center gap-2 text-sm text-neutral-200">
             <input
@@ -202,7 +207,7 @@ function EditTaskForm({
               checked={notifyOnFailure}
               onChange={(event) => setNotifyOnFailure(event.target.checked)}
             />
-            Deliver failure notifications
+            {tx("Deliver failure notifications")}
           </label>
         </div>
       </fieldset>
@@ -221,16 +226,18 @@ export function HistoryModal({
   loading: boolean;
   onClose: () => void;
 }) {
+  const tx = useUiText();
+  const i18n = useOptionalI18n();
   const compactRuns = useMemo(() => runs.filter(Boolean), [runs]);
   return (
     <Modal
       open={Boolean(task)}
       onClose={onClose}
-      title={`${task?.name ?? "Task"} history`}
+      title={tx("{name} history", { name: task ? taskText(task, i18n, tx).name : tx("Task") })}
     >
-      {loading ? <LoadingState text="Loading task history" /> : null}
+      {loading ? <LoadingState text={tx("Loading task history")} /> : null}
       {!loading && !compactRuns.length ? (
-        <p className="text-sm text-neutral-400">No runs recorded yet.</p>
+        <p className="text-sm text-neutral-400">{tx("No runs recorded yet.")}</p>
       ) : null}
       <div className="space-y-2">
         {compactRuns.map((run) => (
@@ -241,7 +248,7 @@ export function HistoryModal({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <RunBadge status={run.status} />
               <span className="text-xs text-neutral-500">
-                {run.trigger} · {formatDateTime(run.startedAt)}
+                {tx(run.trigger)} · {formatDateTime(run.startedAt)}
               </span>
             </div>
             {run.resultSummary ? (
@@ -258,6 +265,7 @@ export function HistoryModal({
 }
 
 function RunBadge({ status }: { status: string }) {
+  const tx = useUiText();
   const cls =
     status === "FAILED"
       ? "border-rose-500/30 bg-rose-500/10 text-rose-200"
@@ -268,7 +276,7 @@ function RunBadge({ status }: { status: string }) {
           : "border-sky-500/30 bg-sky-500/10 text-sky-200";
   return (
     <span className={`inline-flex rounded border px-2 py-0.5 text-xs ${cls}`}>
-      {status}
+      {tx(status)}
     </span>
   );
 }

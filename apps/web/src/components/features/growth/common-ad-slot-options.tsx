@@ -137,8 +137,7 @@ export function CommonAdSlotOptions({
   displayTimezone?: string;
 }) {
   const i18n = useOptionalI18n();
-  // The classic design keeps its English texts.
-  const t = useIsV2() ? i18n?.t : undefined;
+  const t = i18n?.t;
   const ids = useMemo(() => [...new Set(channelIds)].sort(), [channelIds]);
   const selectedDates = useMemo(
     () => [...new Set(dates ?? (date ? [date] : []))].sort(),

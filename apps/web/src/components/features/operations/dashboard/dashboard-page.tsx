@@ -32,6 +32,7 @@ import { DashboardFinanceRings } from "./dashboard-insights";
 import { DashboardTheories } from "./dashboard-theories";
 import { type DashboardPeriodState, useDashboardComparison, useDashboardPeriod, useDashboardSummary } from "./use-dashboard-summary";
 import { TodayV2 } from "./v2/today-v2";
+import { useUiText } from "@/i18n/ui-text";
 
 export function DashboardPage() {
   const v2 = useIsV2();
@@ -238,10 +239,11 @@ function DashboardMetrics({ data, comparison, comparisonCurrency }: { data: Dash
 }
 
 function DashboardSkeleton() {
+  const tx = useUiText();
   return (
     <div
       className="mt-6 space-y-6"
-      aria-label="Loading dashboard"
+      aria-label={tx("Loading dashboard")}
       role="status"
     >
       <Card>
@@ -254,7 +256,7 @@ function DashboardSkeleton() {
         <Skeleton className="h-12 w-full" />
         <Skeleton className="h-12 w-full" />
       </Card>
-      <span className="sr-only">Loading dashboard</span>
+      <span className="sr-only">{tx("Loading dashboard")}</span>
     </div>
   );
 }
