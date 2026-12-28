@@ -512,6 +512,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       {viewMode === "promos" ? (
         <PromoLibraryTabs
           value={promoTab}
+          canCreateType={canCreateCampaign}
           onChange={(tab) => {
             setPromoTab(tab);
             promosPagination.resetPage();
