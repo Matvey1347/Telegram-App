@@ -78,7 +78,9 @@ export function financeSettlementValuations(
     document.version === 2 ? (document.data.debtSettlementHistory ?? []) : [];
   return new Map(
     entries.flatMap(({ transactionRef, valuation }) =>
-      valuation ? [[transactionRef, valuation] as const] : [],
+      valuation && transactionRef
+        ? [[transactionRef, valuation] as const]
+        : [],
     ),
   );
 }
@@ -94,6 +96,7 @@ export async function readFinanceSettlementHistory(
       id: true,
       debtId: true,
       transactionId: true,
+      counterDebtId: true,
       amount: true,
       currency: true,
       balanceBefore: true,
@@ -118,6 +121,7 @@ export async function readFinanceSettlementHistory(
     ref: row.id,
     debtRef: row.debtId,
     transactionRef: row.transactionId,
+    ...(row.counterDebtId ? { counterDebtRef: row.counterDebtId } : {}),
     amount: row.amount.toString(),
     currency: row.currency,
     balanceBefore: row.balanceBefore.toString(),
@@ -125,19 +129,26 @@ export async function readFinanceSettlementHistory(
     ...(row.debtVersion == null ? {} : { debtVersion: row.debtVersion }),
     occurredAt: row.occurredAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
-    valuation: {
-      amountInDefaultCurrency:
-        row.transaction.amountInDefaultCurrency.toString(),
-      exchangeRateToDefault: row.transaction.exchangeRateToDefault.toString(),
-      valuationCurrency: row.transaction.valuationCurrency,
-      amountInValuationCurrency:
-        row.transaction.amountInValuationCurrency?.toString() ?? null,
-      economicAmountInValuationCurrency:
-        row.transaction.economicAmountInValuationCurrency?.toString() ?? null,
-      exchangeRateToValuation:
-        row.transaction.exchangeRateToValuation?.toString() ?? null,
-      valuationRateAt: row.transaction.valuationRateAt?.toISOString() ?? null,
-    },
+    ...(row.transaction
+      ? {
+          valuation: {
+            amountInDefaultCurrency:
+              row.transaction.amountInDefaultCurrency.toString(),
+            exchangeRateToDefault:
+              row.transaction.exchangeRateToDefault.toString(),
+            valuationCurrency: row.transaction.valuationCurrency,
+            amountInValuationCurrency:
+              row.transaction.amountInValuationCurrency?.toString() ?? null,
+            economicAmountInValuationCurrency:
+              row.transaction.economicAmountInValuationCurrency?.toString() ??
+              null,
+            exchangeRateToValuation:
+              row.transaction.exchangeRateToValuation?.toString() ?? null,
+            valuationRateAt:
+              row.transaction.valuationRateAt?.toISOString() ?? null,
+          },
+        }
+      : {}),
   }));
 }
 
@@ -177,7 +188,9 @@ export async function writeFinanceSettlementHistory(input: {
       const proof = proofById.get(entry.ref);
       const id = randomUUID();
       const debtId = input.debtIds.get(entry.debtRef)!;
-      const transactionId = input.transactionIds.get(entry.transactionRef)!;
+      const transactionId = entry.transactionRef
+        ? input.transactionIds.get(entry.transactionRef)!
+        : null;
       const saved = proof?.response as
         | ConsumerFinanceDebtSettlement
         | null
@@ -221,6 +234,9 @@ export async function writeFinanceSettlementHistory(input: {
         profileId: input.profileId,
         debtId,
         transactionId,
+        counterDebtId: entry.counterDebtRef
+          ? input.debtIds.get(entry.counterDebtRef)!
+          : null,
         clientCommandId:
           proof?.clientCommandId ??
           `${IMPORTED_SETTLEMENT_COMMAND_PREFIX}${id}`,

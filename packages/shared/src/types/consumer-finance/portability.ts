@@ -274,7 +274,9 @@ export type ConsumerFinanceImportDocumentV1 = {
 
 export type ConsumerFinanceImportDebtSettlement = RefRow & {
   debtRef: string;
-  transactionRef: string;
+  /** Null for a non-cash offset, which names the opposite debt instead. */
+  transactionRef: string | null;
+  counterDebtRef?: string;
   amount: string;
   currency: string;
   balanceBefore: string;

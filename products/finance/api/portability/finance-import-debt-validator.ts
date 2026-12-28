@@ -252,7 +252,16 @@ export function validateFinanceImportDebts(input: {
       typeof row.settlementTransactionRef === 'string'
         ? row.settlementTransactionRef
         : null;
-    if (status === 'SETTLED' && (!settlementRef || !row.settledAt))
+    // A debt closed by an offset has no final transaction; its history proves it.
+    const closedByOffset =
+      settlementRef === null &&
+      settlements.some(
+        (entry) => entry.debtRef === row.ref && entry.counterDebtRef != null,
+      );
+    if (
+      status === 'SETTLED' &&
+      ((!settlementRef && !closedByOffset) || !row.settledAt)
+    )
       fail(
         path,
         'A settled debt requires settledAt and settlementTransactionRef',
@@ -373,33 +382,83 @@ export function validateFinanceImportDebts(input: {
     allocated.set(transactionRef, share);
   });
   const settlementTransactions = new Set<string>();
+  // Both debts of an offset carry a receipt with the same amount and time.
+  const offsetKey = (row: AnyRow, debt: unknown, counter: unknown) =>
+    JSON.stringify([
+      debt,
+      counter,
+      storedDecimal(row.amount, 'data.debtSettlementHistory').toFixed(),
+      Date.parse(String(row.occurredAt)),
+    ]);
+  const offsetCounts = new Map<string, number>();
+  for (const row of settlements) {
+    if (row.counterDebtRef == null) continue;
+    const key = offsetKey(row, row.debtRef, row.counterDebtRef);
+    offsetCounts.set(key, (offsetCounts.get(key) ?? 0) + 1);
+  }
+  const validateOffset = (row: AnyRow, path: string, debt: ValidatedDebt) => {
+    requireRef(row.counterDebtRef, `${path}.counterDebtRef`, debtRefs);
+    const counter = debtsByRef.get(String(row.counterDebtRef))!;
+    if (
+      row.transactionRef != null ||
+      row.valuation !== undefined ||
+      row.debtVersion === undefined
+    )
+      fail(path, 'An offset has a debt version and no cash transaction');
+    if (
+      counter.row.direction === debt.row.direction ||
+      accountByRef.get(String(counter.row.accountRef))?.currency !==
+        row.currency ||
+      offsetCounts.get(offsetKey(row, row.debtRef, row.counterDebtRef)) !==
+        offsetCounts.get(offsetKey(row, row.counterDebtRef, row.debtRef))
+    )
+      fail(
+        `${path}.counterDebtRef`,
+        'An offset must be recorded on both opposite debts in one currency',
+      );
+    if (
+      storedDecimal(row.amount, `${path}.amount`).gt(
+        storedDecimal(row.balanceBefore, `${path}.balanceBefore`),
+      )
+    )
+      fail(`${path}.amount`, 'An offset cannot exceed the remaining debt');
+  };
   const historyByDebt = new Map<string, DebtImportSettlement[]>();
   settlements.forEach((row, index) => {
     const path = `data.debtSettlementHistory[${index}]`;
     requireRef(row.debtRef, `${path}.debtRef`, debtRefs);
-    requireRef(row.transactionRef, `${path}.transactionRef`, transactionRefs);
     const debtRef = String(row.debtRef);
-    const transactionRef = String(row.transactionRef);
     const debt = debtsByRef.get(debtRef)!;
-    const transaction = transactionByRef.get(transactionRef)!;
-    const linkedDebt = finalDebtsByTransaction.get(transactionRef);
+    const isOffset = row.counterDebtRef != null;
+    if (isOffset) validateOffset(row, path, debt);
+    else
+      requireRef(row.transactionRef, `${path}.transactionRef`, transactionRefs);
+    const transactionRef = isOffset ? null : String(row.transactionRef);
+    const transaction =
+      transactionRef === null ? null : transactionByRef.get(transactionRef)!;
+    const linkedDebt =
+      transactionRef === null
+        ? undefined
+        : finalDebtsByTransaction.get(transactionRef);
     if (
-      settlementTransactions.has(transactionRef) ||
-      originTransactions.has(transactionRef) ||
-      (linkedDebt !== undefined && linkedDebt !== debtRef)
+      transactionRef !== null &&
+      (settlementTransactions.has(transactionRef) ||
+        originTransactions.has(transactionRef) ||
+        (linkedDebt !== undefined && linkedDebt !== debtRef))
     )
       fail(
         `${path}.transactionRef`,
         'Settlement transaction already belongs to another record',
       );
-    settlementTransactions.add(transactionRef);
+    if (transactionRef !== null) settlementTransactions.add(transactionRef);
 
     currency(row.currency, `${path}.currency`);
     if (
       row.currency !==
         accountByRef.get(String(debt.row.accountRef))!.currency ||
-      row.currency !==
-        accountByRef.get(String(transaction.accountRef))!.currency
+      (transaction !== null &&
+        row.currency !==
+          accountByRef.get(String(transaction.accountRef))!.currency)
     )
       fail(
         `${path}.currency`,
@@ -425,12 +484,13 @@ export function validateFinanceImportDebts(input: {
     const occurredAt = Date.parse(String(row.occurredAt));
     const outgoing = debt.row.direction === 'I_OWE';
     if (
-      transaction.type !== (outgoing ? 'EXPENSE' : 'INCOME') ||
+      transaction !== null &&
+      (transaction.type !== (outgoing ? 'EXPENSE' : 'INCOME') ||
       transaction.purpose !== (outgoing ? 'DEBT_REPAYMENT' : 'REIMBURSEMENT') ||
       transaction.recurringPaymentRef != null ||
       (Array.isArray(transaction.items) && transaction.items.length > 0) ||
       Date.parse(String(transaction.occurredAt)) !== occurredAt ||
-      !storedDecimal(transaction.amount, `${path}.transactionRef`).eq(amount)
+      !storedDecimal(transaction.amount, `${path}.transactionRef`).eq(amount))
     )
       fail(
         `${path}.transactionRef`,
@@ -489,7 +549,7 @@ export function validateFinanceImportDebts(input: {
     if (
       debt.row.status === 'SETTLED' &&
       (!final.balanceAfter.isZero() ||
-        transactionRef !== final.transactionRef ||
+        (transactionRef ?? null) !== final.transactionRef ||
         Date.parse(String(debt.row.settledAt)) !== final.occurredAt)
     )
       fail(

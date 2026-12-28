@@ -89,3 +89,68 @@ describe("Groshly debt settlement", () => {
     expect(screen.queryByRole("button", { name: "Check / retry repayment" })).not.toBeInTheDocument();
   });
 });
+
+describe("Groshly debt offset", () => {
+  const setup = (counterCurrency = "UAH") => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const data = initial();
+    data.onboarded = true;
+    data.lang = "en";
+    const base = { accountId: "a1", currency: "UAH", due: "2027-01-01", notes: "", repayments: [] };
+    const debts = [
+      { ...base, id: "mine", version: 3, name: "My debt", emoji: "🤝", direction: "owe", amount: 900, remaining: 900 },
+      { ...base, id: "theirs", version: 5, name: "Their debt", emoji: "🤝", direction: "owed", amount: 250, remaining: 250, currency: counterCurrency },
+    ];
+    const settle = vi.fn().mockResolvedValue({ ...data, debts });
+    render(<TestApp initialData={{ ...data, debts } as never} financeBotId="bot" assistantProfileId="profile" previewScreen="debts" onSettleDebt={settle} />);
+    return settle;
+  };
+  const openRepayment = (direction: string) => {
+    fireEvent.click(screen.getByRole("button", { name: direction }));
+    fireEvent.click(screen.getByRole("button", { name: "Record repayment" }));
+  };
+
+  it("offsets the smaller balance by default and accepts a part of it", async () => {
+    const settle = setup();
+    openRepayment("I owe");
+    fireEvent.click(screen.getByRole("button", { name: "With a debt owed to me" }));
+    const amount = screen.getByRole("textbox", { name: "REPAYMENT AMOUNT" });
+    expect(amount).toHaveValue("250");
+    fireEvent.change(amount, { target: { value: "251" } });
+    expect(screen.getByRole("button", { name: "Save repayment" })).toBeDisabled();
+    fireEvent.change(amount, { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save repayment" }));
+    await waitFor(() => expect(settle).toHaveBeenCalledOnce());
+    expect(settle.mock.calls[0][0]).toEqual({
+      id: "mine",
+      amount: "100",
+      offset: { counterDebtId: "theirs", debtVersion: 3, counterDebtVersion: 5 },
+      settlementDate: expect.any(String),
+      clientCommandId: expect.any(String),
+    });
+  });
+
+  it.each([
+    ["the opposite debt is in another currency", "USD", "I owe"],
+    ["the debt is owed to me", "UAH", "Owed to me"],
+  ])("keeps the account-only form when %s", (_, currency, direction) => {
+    setup(currency);
+    openRepayment(direction);
+    expect(screen.queryByRole("button", { name: "With a debt owed to me" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "REPAYMENT AMOUNT" })).toHaveValue("");
+  });
+
+  it("shows the offset in the history of a settled debt", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const data = initial();
+    data.onboarded = true;
+    data.lang = "en";
+    const settledDebts = [{ id: "closed", name: "Closed debt", direction: "owed", settled: true, amount: 0, remaining: 0,
+      accountId: "a1", currency: "UAH", due: "2027-01-01", hasSettlementHistory: true,
+      settlements: [{ id: "s1", amount: 250, date: "2026-12-28", counterDebtName: "My debt" }] }];
+    render(<TestApp initialData={{ ...data, debts: [], settledDebts } as never} previewScreen="debts" />);
+    fireEvent.click(screen.getByText("Settled"));
+    fireEvent.click(screen.getByRole("button", { name: /Closed debt/ }));
+    expect(screen.getByText("2026-12-28 · Offset: My debt")).toBeInTheDocument();
+  });
+});
