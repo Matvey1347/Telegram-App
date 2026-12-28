@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { TelegramAdvertiser } from "@telegram-system/shared";
 import { CustomSelect, Input } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { uiCopy } from "@/lib/ui-i18n";
-import { StepAvatar } from "@/components/ui/v2/step-parts";
+import { StepAvatar, StepField } from "@/components/ui/v2/step-parts";
 import { useDealText } from "../use-deal-text";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+
+function ClientSelectFrame({ label, children }: { label?: string; children: ReactNode }) {
+  return label ? <StepField label={label} plain>{children}</StepField> : children;
+}
 
 /** A client without a photo: initials in v2, the shared person placeholder in the classic design. */
 function ClientAvatar({ name, url }: { name: string; url?: string | null }) {
@@ -81,6 +85,7 @@ export function CrmClientField(props: {
    */
   existingOnly?: {
     emptyLabel: string;
+    fieldLabel?: string;
     searchPlaceholder?: string;
     hint?: string;
     searchingLabel?: string;
@@ -296,8 +301,9 @@ export function CrmClientField(props: {
             placeholder={props.allowOtherContactMethods ? t("dealCard.client.contactPlaceholder") : t("dealCard.client.usernamePlaceholder")}
           />
         ) : (
-          <CustomSelect
+          <ClientSelectFrame label={existingOnly?.fieldLabel}><CustomSelect
             value={props.selectedAdvertiserId ?? ""}
+            ariaLabel={existingOnly?.fieldLabel ? `${existingOnly.fieldLabel}: ${clientOptions.find((option) => option.value === (props.selectedAdvertiserId ?? ""))?.label ?? existingOnly.emptyLabel}` : undefined}
             placeholder={
               existingOnly
                 ? existingOnly.emptyLabel
@@ -344,7 +350,7 @@ export function CrmClientField(props: {
                 canonicalTelegramUsername(advertiser.telegramUsername ?? ""),
               );
             }}
-          />
+          /></ClientSelectFrame>
         )}
       </div>
       {existingOnly?.hint ? (

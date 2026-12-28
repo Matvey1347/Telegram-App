@@ -155,15 +155,11 @@ export function PromoFormView(props: {
           <>
             <div className={leads ? "grid grid-cols-2 items-start gap-3" : "grid gap-3"}>
               {v2 && (p.isClient || p.isLeads) ? (
-                <FormField
-                  label={
-                    p.isLeads
-                      ? tr("ads.promo_pinned_client", "Only for one client")
-                      : tr("ads.promo_field_client", "Client")
-                  }
-                >
                   <CrmClientField
                     existingOnly={{
+                      fieldLabel: p.isLeads
+                        ? tr("ads.promo_pinned_client", "Only for one client")
+                        : tr("ads.promo_field_client", "Client"),
                       emptyLabel: tr("ads.promo_no_client", "No client"),
                       loadDefaultClients: p.isLeads ? loadLeadClients : undefined,
                       searchPlaceholder: tr(
@@ -201,7 +197,6 @@ export function PromoFormView(props: {
                       )
                     }
                   />
-                </FormField>
               ) : (
                 <FormField label={tr("ads.promo_field_channel", "Channel")}>
                   <CustomSelect
