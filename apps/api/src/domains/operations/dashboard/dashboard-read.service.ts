@@ -3,7 +3,7 @@ import type { DashboardRequestPrice } from '@telegram-system/shared';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma, TransactionType } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
-import { COUNTED_LINK_SELECT, countCampaignLinks } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
+import { COUNTED_LINK_SELECT, countCampaignLinks, loadDashboardCampaignInputs } from '../../growth/ad-campaigns/ad-campaign-effective-windows';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import {
@@ -19,6 +19,21 @@ import {
 
 const dec = (value: unknown) => Number(value ?? 0);
 const REVENUE_CATEGORY_KEY = 'channel_advertising_revenue';
+
+/** Stored per-campaign analytics the dashboard neither counts nor shows; reading it costs several ms per few hundred rows. */
+const CAMPAIGN_ANALYTICS_OMIT = {
+  cpm: true, subscribersBefore: true, avgViewsBefore: true, avgReactionsBefore: true,
+  subscribersAfter24h: true, subscribersAfter48h: true, subscribersAfter72h: true, subscribersAfter7d: true,
+  subscribersAfter30d: true, avgViewsAfter: true, avgReactionsAfter: true, clicksAfter: true,
+  newSubscribers: true, activeSubscribersFromAd: true, activeCpa: true, activeRate: true,
+  rawActiveSubscribersFromAd: true, rawViewRateAfter: true, cappedActiveSubscribersFromAd: true,
+  cappedActiveRate: true, cappedActiveCpa: true, cappedViewRateAfter: true, adDataQuality: true,
+  adDataQualityReason: true, hasViewAnomaly: true, hasSubscriberBasePollution: true, unsub24h: true,
+  unsub48h: true, unsub72h: true, unsub7d: true, unsub30d: true, retention24h: true, retention48h: true,
+  retention72h: true, retention7d: true, retention30d: true, cpaStatus: true, activeCpaStatus: true,
+  retentionStatus: true, decisionText: true, analyticsNotes: true, analyticsLastCalculatedAt: true,
+  analyticsLastAutoSyncedAt: true, analyticsLastManualSyncedAt: true,
+} as const satisfies Prisma.AdCampaignOmit;
 
 function normalizedCategory(value: string | null | undefined) {
   return String(value ?? '')
@@ -89,6 +104,41 @@ export class DashboardReadService {
     return price;
   }
 
+  /**
+   * Independent of the other dashboard reads, so `load` runs it alongside all of them.
+   * Its two reads can briefly disagree if campaigns or windows change concurrently.
+   */
+  private async loadPeriodCampaigns(workspaceId: string, from: Date, to: Date) {
+    // The slowest dashboard read: it is sent first, before the other queries are prepared.
+    const [inputs, campaigns] = await Promise.all([
+      loadDashboardCampaignInputs(this.prisma, workspaceId, from, to),
+      this.prisma.adCampaign.findMany({
+        where: campaignPeriodWhere(workspaceId, from, to),
+        omit: CAMPAIGN_ANALYTICS_OMIT,
+        include: {
+          inviteLinks: { select: COUNTED_LINK_SELECT },
+          telegramChannel: {
+            select: {
+              id: true,
+              title: true,
+              username: true,
+              photoUrl: true,
+              kpiCurrency: true,
+              targetCpaFrom: true,
+              targetCpa: true,
+              acceptableCpaFrom: true,
+              acceptableCpa: true,
+              stopCpaFrom: true,
+              stopCpa: true,
+            },
+          },
+          promo: { select: { title: true } },
+        },
+      }),
+    ]);
+    return countCampaignLinks(this.prisma, workspaceId, campaigns, inputs.windows, inputs.botLinkIds);
+  }
+
   async load(
     workspaceId: string,
     from: Date,
@@ -123,10 +173,14 @@ export class DashboardReadService {
           dashboardRequestPriceCurrency: null,
         };
     const period = dashboardRecognitionRange(from, to, workspace.timezone);
+    const periodCampaigns = access.advertising
+      ? this.loadPeriodCampaigns(workspaceId, period.gte, period.lte)
+      : Promise.resolve([]);
+    // Awaited last; another read failing first must not leave this rejection unhandled.
+    periodCampaigns.catch(() => undefined);
     const [
       accounts,
       periodTransactions,
-      periodCampaigns,
       campaignStatuses,
       channels,
       hypothesisStatuses,
@@ -227,32 +281,6 @@ export class DashboardReadService {
               },
             },
           })
-        : Promise.resolve([]),
-      access.advertising
-        ? this.prisma.adCampaign.findMany({
-            where: campaignPeriodWhere(workspaceId, period.gte, period.lte),
-            include: {
-              inviteLinks: {
-                select: COUNTED_LINK_SELECT,
-              },
-              telegramChannel: {
-                select: {
-                  id: true,
-                  title: true,
-                  username: true,
-                  photoUrl: true,
-                  kpiCurrency: true,
-                  targetCpaFrom: true,
-                  targetCpa: true,
-                  acceptableCpaFrom: true,
-                  acceptableCpa: true,
-                  stopCpaFrom: true,
-                  stopCpa: true,
-                },
-              },
-              promo: { select: { title: true } },
-            },
-          }).then((rows) => countCampaignLinks(this.prisma, workspaceId, rows))
         : Promise.resolve([]),
       access.advertising
         ? this.prisma.adCampaign.groupBy({
@@ -540,7 +568,7 @@ export class DashboardReadService {
       period,
       periodTransactions: [...periodTransactions],
       linkedReceiptValuations: linked.valuations,
-      periodCampaigns: [...periodCampaigns],
+      periodCampaigns: await periodCampaigns,
       channels: [...channels],
       members,
       accountRows,
