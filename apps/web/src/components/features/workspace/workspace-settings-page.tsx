@@ -11,6 +11,7 @@ import {
   Input,
   LoadingState,
   PageHeader,
+  FormField,
 } from "@/components/ui/primitives";
 import { TimezoneSelect } from "@/components/ui/timezone-select";
 import { accountApi, authApi, workspacesApi } from "@/lib/api";
@@ -126,24 +127,20 @@ function WorkspaceSettings() {
             />
           </div>
           <div className="min-w-0 flex-1">
-            <label className="mb-1 block text-sm text-neutral-300">
-              {text("common.workspace.name")}
-            </label>
-            <Input
-              value={workspaceName}
-              onChange={(e) => setWorkspaceName(e.target.value)}
-            />
+            <FormField as="label" label={text("common.workspace.name")}>
+              <Input
+                value={workspaceName}
+                onChange={(e) => setWorkspaceName(e.target.value)}
+              />
+            </FormField>
           </div>
         </div>
-        <div>
-          <label className="mb-1 block text-sm text-neutral-300">
-            {text("common.workspace.timezone")}
-          </label>
+        <FormField label={text("common.workspace.timezone")}>
           <TimezoneSelect
             value={workspaceTimezone}
             onChange={setWorkspaceTimezone}
           />
-        </div>
+        </FormField>
         <div className="flex justify-end gap-3">
           <div className="flex items-center gap-2">
             <Button
