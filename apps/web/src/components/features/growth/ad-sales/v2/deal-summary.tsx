@@ -1,6 +1,6 @@
 "use client";
 
-import { Banknote, CalendarCheck, CalendarClock, Eye, FileText, Forward, Gift, Megaphone, MessageCircle, Smile, Tag, UserPlus, UserRound, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Banknote, CalendarCheck, CalendarClock, FileText, Gift, Megaphone, Tag, UserPlus, UserRound, Users, Wallet, type LucideIcon } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
@@ -12,18 +12,18 @@ import { useI18n } from "@/providers/i18n-provider";
 import { canonicalTelegramUsername } from "../../crm/crm-client-field";
 import { useDealText } from "../../use-deal-text";
 import { hasLinkedPlacementPost, placementFormatLabel } from "../ad-placement-lifecycle";
-import { sumAdSalePostMetric } from "../ad-sale-post-metrics";
 import type { DealOverviewProps } from "../ad-sales-deal-overview";
 import { usableExpectedAccount } from "../deal-expected-account";
 import type { PaymentDraft } from "../ad-sales-sale-detail-editors";
 import { storedClientName } from "../ad-sale-buyer";
 import { advertiserAvatarUrl } from "../ad-sales-sales-tab";
 import type { DealFigures } from "./deal-figures";
+import { advertisedBy, AdvertisedChannels, DealActivity, DealChannels, DealPosts } from "./deal-summary-values";
 import type { DealView } from "./deal-view";
 import { MoreActions } from "./more-actions";
 import { originIcon } from "./new-sale/sale-summary";
 import { counted, dayLabel } from "./new-sale/shared";
-import { SummaryAvatar, SummaryChannels, SummaryEmoji, SummaryIcon, SummaryValue } from "./new-sale/summary-value";
+import { SummaryAvatar, SummaryEmoji, SummaryIcon, SummaryValue } from "./new-sale/summary-value";
 import { PaymentStatus } from "./payment-status";
 import { withDraftFormat, withDraftTime } from "./placement-draft";
 import { useMinuteClock } from "./placement-rows";
@@ -69,7 +69,6 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   const origin = originIcon(props.origin);
 
   const sold = [...new Set(shown.map((placement) => placement.telegramChannelId))].map((id) => channels.get(id) ?? { id, title: d("dealCard.channelFallback"), photoUrl: null });
-  const titles = sold.map((channel) => channel.title);
   // What has happened to several placements, or to a cancelled deal. «Booked» is not said: nothing has happened yet.
   const states = shown.flatMap((placement) => {
     const stage = placementStage(placement);
@@ -86,7 +85,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   }))];
 
   const { leads, total, received, foreign, outstanding, free } = figures;
-  const advertised = leads ? [...new Set(shown.flatMap((placement) => placement.advertisedChannel ?? []))].join(", ") : "";
+  const advertised = leads ? advertisedBy(sale, shown) : [];
   const currency = sale.settlementCurrency;
   const account = (payment: PaymentDraft) => accounts.find((item) => item.id === payment.accountId);
   const paidAt = (payment: PaymentDraft) => `${dayLabel(i18n, payment.paidDate, channelLocalDateKey(new Date(now), paymentTimezone))} ${payment.paidTime}`;
@@ -107,7 +106,6 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   const withPost = shown.filter(hasLinkedPlacementPost);
   const withoutPost = shown.length > 0 && shown.every((placement) => !hasLinkedPlacementPost(placement) && placement.postPlan === "NONE");
   const published = sale.placements.some((placement) => placement.telegramPost);
-  const metric = (Icon: LucideIcon, key: Parameters<typeof sumAdSalePostMetric>[1]) => withIcon(Icon, sumAdSalePostMetric(sale, key).toLocaleString(i18n.locale));
   const overlapped = sale.placements.find((placement) => overlaps.has(placement.id));
   const edit = d("dealCard.summary.edit");
   const opens = (view: DealView) => onView && (() => onView(view));
@@ -130,9 +128,8 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       [t("newSale.owner"), <SummaryValue key="owner" icon={<SummaryAvatar channel name={sale.externalChannelOwner} />}>{sale.externalChannelOwner}</SummaryValue>]]} />}
     {shown.length > 0 && <>
       <ReviewCard title={t("newSale.card.where")} action={edit} onOpen={opens("where")} rows={[
-        [t("newSale.channelsLabel"), <SummaryValue key="channels" icon={<SummaryChannels channels={sold} />}>
-          {titles.length > 3 ? t("newSale.andMore", { names: titles.slice(0, 2).join(", "), count: titles.length - 2 }) : titles.join(", ")}</SummaryValue>],
-        ...(advertised ? [[d("dealCard.summary.advertises"), withIcon(Megaphone, advertised)] as const] : []),
+        [t("newSale.channelsLabel"), <DealChannels key="channels" sold={sold} knownIds={[...channels.keys()]} />],
+        ...(advertised.length ? [[d("dealCard.summary.advertises"), <AdvertisedChannels key="advertised" channels={advertised} />] as const] : []),
       ]} />
       <ReviewCard title={t("newSale.card.when")} action={edit} onOpen={opens("when")} rows={[
         [t("newSale.outings"), outings.length > 4 ? withIcon(CalendarClock, counted(i18n, "placements", shown.length)) : lines(outings.map((item) => withIcon(CalendarClock, item, item)))],
@@ -157,11 +154,8 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
     ]} />
     {/* Without a post the card is its name and «Add»: that there is none needs no words. */}
     {shown.length > 0 && (withPost.length > 0 || withoutPost || onView) && <ReviewCard title={t("newSale.card.post")} action={withPost.length || withoutPost ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={withoutPost ? [[t("newSale.post"), withIcon(FileText, t("postChoice.none"))]] : !withPost.length ? [] : [
-      [t("newSale.post"), withIcon(FileText, withPost.length < shown.length ? t("newSale.ofTotal", { count: withPost.length, total: shown.length })
-          : shown.length === 1 && shown[0].managedPost?.title || t("newSale.postReady"))]]} />}
-    {published && <ReviewCard title={d("dealCard.metrics.title")} rows={[
-      [d("dealCard.metrics.views"), metric(Eye, "viewsCount")], [d("dealCard.metrics.reactions"), metric(Smile, "reactionsCount")],
-      [d("dealCard.metrics.comments"), metric(MessageCircle, "commentsCount")], [d("dealCard.metrics.forwards"), metric(Forward, "forwardsCount")]]} />}
+      [t("newSale.post"), <DealPosts key="posts" shown={shown} />]]} />}
+    {published && <DealActivity sale={sale} />}
     <MoreActions overview={props} canEdit={Boolean(onView)} />
   </>;
 }

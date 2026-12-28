@@ -1,11 +1,19 @@
-import { readAdvertisedChannels } from './telegram-advertised-channel';
+import {
+  readAdvertisedChannels,
+  readDealAdvertisedChannels,
+} from './telegram-advertised-channel';
 
-const link = (id: string, url: string, title: string, advertiserId = 'client') => ({
+const link = (
+  id: string,
+  url: string,
+  title: string,
+  advertiserId = 'client',
+) => ({
   id,
   advertiserId,
   normalizedUrl: url,
   channelName: 'old name',
-  channel: { title },
+  channel: { id: `channel-${id}`, title },
 });
 const placement = (over: object) => ({
   id: 'p',
@@ -36,7 +44,11 @@ describe('the channel a deal per request advertises (#228)', () => {
   it.each([
     [
       'a button',
-      { managedPost: post('Look', [[{ text: '1', url: 'https://t.me/+AbC_1-x' }]]) },
+      {
+        managedPost: post('Look', [
+          [{ text: '1', url: 'https://t.me/+AbC_1-x' }],
+        ]),
+      },
     ],
     ['a text link', { managedPost: post('[here](https://t.me/+AbC_1-x).') }],
     ['a bare link', { managedPost: post('go t.me/joinchat/AbC_1-x now') }],
@@ -71,14 +83,80 @@ describe('the channel a deal per request advertises (#228)', () => {
         }),
       ),
     ).toBeUndefined();
-    expect(await read(placement({ managedPost: post('t.me/+abc_1-x') }))).toBeUndefined();
+    expect(
+      await read(placement({ managedPost: post('t.me/+abc_1-x') })),
+    ).toBeUndefined();
     expect(
       await read(placement({ managedPost }), [
         link('1', 't.me/+AbC_1-x', 'Mirror', 'other'),
       ]),
     ).toBeUndefined();
     expect(
-      await read(placement({ managedPost: { ...managedPost, workspaceId: 'x' } })),
+      await read(
+        placement({ managedPost: { ...managedPost, workspaceId: 'x' } }),
+      ),
     ).toBeUndefined();
+  });
+});
+
+describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', () => {
+  const list = (
+    photo: object,
+    links = [link('1', 't.me/+AbC_1-x', 'Mirror')],
+  ) => {
+    const findPhotos = jest.fn(() =>
+      Promise.resolve([
+        { id: 'channel-1', photoUrl: null, telegramChannel: null, ...photo },
+      ]),
+    );
+    const rows = ['p1', 'p2'].map((id) =>
+      placement({ id, advertiserLinkId: '1' }),
+    );
+    const db = {
+      telegramAdSalePlacement: { findMany: () => Promise.resolve(rows) },
+      telegramAdvertiserLink: { findMany: () => Promise.resolve(links) },
+      telegramAdvertiserChannel: { findMany: findPhotos },
+    };
+    return {
+      findPhotos,
+      result: readDealAdvertisedChannels(db as never, 'ws', ['p1', 'p2']),
+    };
+  };
+
+  it.each([
+    ['its saved picture', { photoUrl: 'saved' }, 'saved'],
+    [
+      'ours when it is our channel',
+      { telegramChannel: { workspaceId: 'ws', photoUrl: 'own' } },
+      'own',
+    ],
+    [
+      'nothing of another workspace',
+      { telegramChannel: { workspaceId: 'x', photoUrl: 'own' } },
+      null,
+    ],
+  ])(
+    'lists a channel once for all its placements with %s',
+    async (_, photo, photoUrl) => {
+      const { result, findPhotos } = list(photo);
+      expect(await result).toEqual([
+        { title: 'Mirror', photoUrl, placementIds: ['p1', 'p2'] },
+      ]);
+      expect(findPhotos).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { workspaceId: 'ws', id: { in: ['channel-1'] } },
+        }),
+      );
+    },
+  );
+
+  it('keeps the name of a link saved before channels, without a picture', async () => {
+    const { result, findPhotos } = list({}, [
+      { ...link('1', 't.me/+AbC_1-x', ''), channel: null as never },
+    ]);
+    expect(await result).toEqual([
+      { title: 'old name', photoUrl: null, placementIds: ['p1', 'p2'] },
+    ]);
+    expect(findPhotos).not.toHaveBeenCalled();
   });
 });
