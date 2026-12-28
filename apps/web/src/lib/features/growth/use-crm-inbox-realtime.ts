@@ -95,9 +95,13 @@ export function useCrmInboxRealtime(workspaceId: string | undefined, active: boo
         return;
       }
       if (event.type === "conversation.metadataChanged") {
-        if (event.contactReassigned) {
+        if (event.tagsChanged || event.contactReassigned) {
           void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations(), refetchType: "active" });
           void client.invalidateQueries({ queryKey: telegramCrmKeys.contactLists(), refetchType: "active" });
+          if (event.tagsChanged) {
+            void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets(), refetchType: "active" });
+            void client.invalidateQueries({ queryKey: telegramCrmKeys.tags(), refetchType: "active" });
+          }
         }
         if (event.historyDeleted && event.state) {
           refreshController.current?.abort();
@@ -180,6 +184,11 @@ export function useCrmInboxRealtime(workspaceId: string | undefined, active: boo
         const current = findInboxConversation(client, event.conversation.id);
         if (current) patchInboxConversation(client, event.conversation.id, { state: event.conversation.state });
       } else if (event.type === "contact.updated") {
+        if (event.tagsChanged) {
+          void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations(), refetchType: "active" });
+          void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets(), refetchType: "active" });
+          void client.invalidateQueries({ queryKey: telegramCrmKeys.tags(), refetchType: "active" });
+        }
         if (event.manualSalesStatus !== undefined || event.salesScheduleChanged) reconcileStatuses();
         if (event.salesScheduleChanged) reconcileLists();
         const facts = { ...(event.salesStatusChangedAt ? { salesStatusChangedAt: event.salesStatusChangedAt } : {}), ...(event.manualSalesStatus !== undefined ? { manualSalesStatus: event.manualSalesStatus } : {}),
@@ -193,8 +202,8 @@ export function useCrmInboxRealtime(workspaceId: string | undefined, active: boo
             void client.invalidateQueries({ queryKey: key, exact: true, refetchType: "active" });
           }
         }
-        void client.invalidateQueries({ queryKey: telegramCrmKeys.contactDetail(event.contactId), refetchType: "none" });
-        void client.invalidateQueries({ queryKey: telegramCrmKeys.contactLists(), refetchType: event.salesScheduleChanged ? "active" : "none" });
+        void client.invalidateQueries({ queryKey: telegramCrmKeys.contactDetail(event.contactId), refetchType: event.tagsChanged ? "active" : "none" });
+        void client.invalidateQueries({ queryKey: telegramCrmKeys.contactLists(), refetchType: event.salesScheduleChanged || event.tagsChanged ? "active" : "none" });
       }
     },
     onReconnect: () => {

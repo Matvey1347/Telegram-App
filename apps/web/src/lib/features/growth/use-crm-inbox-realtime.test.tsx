@@ -119,6 +119,23 @@ describe("CRM realtime integration", () => {
     expect(client.getQueryData<CrmInboxData>(key)?.pages[0].items).toEqual([]);
     expect(client.getQueryData(telegramCrmKeys.unread())).toEqual({ total: 4, inbox: 4, contacts: 0 });
   });
+  it("refreshes visible tags when an automatic lead tag changes", () => {
+    const { client } = setup();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    act(() => handlers.onEvent({ type: "contact.updated", workspaceId: "workspace-a", occurredAt: message.sentAt, contactId: "client-a", ownerMemberId: null, tagsChanged: true }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.contactDetail("client-a"), refetchType: "active" });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.contactLists(), refetchType: "active" });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.inboxConversations(), refetchType: "active" });
+  });
+
+  it("refreshes the unlinked conversation after its automatic tag changes", () => {
+    const { client } = setup();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    act(() => handlers.onEvent({ type: "conversation.metadataChanged", workspaceId: "workspace-a", occurredAt: message.sentAt, conversationId: row.id, ownerMemberId: null, tagsChanged: true }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.conversationDetail(row.id) });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.inboxConversations(), refetchType: "active" });
+  });
+
   it("patches edits/reactions without advancing unread, timestamps or attention", () => {
     const { client, key } = setup();
     const original = { ...row, lastMessage: message, attentionStatus: "NEEDS_REPLY" as const };

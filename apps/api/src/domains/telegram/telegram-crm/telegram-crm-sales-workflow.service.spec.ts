@@ -67,8 +67,11 @@ function setup(manualStatus: CrmManualSalesStatus | null = null, own = false) {
         ),
     },
     telegramAdvertiserActivity: { create: jest.fn().mockResolvedValue({}) },
-    telegramAdvertiserTagAssignment: { findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn() },
+    telegramAdvertiserTag: { findFirst: jest.fn().mockResolvedValue({ id: 'internal-tag' }), findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'internal-tag' }), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    telegramAdvertiserTagAssignment: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    telegramCrmConversationTagAssignment: { findUnique: jest.fn().mockResolvedValue(null), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
     telegramAdvertiserContact: { updateMany: jest.fn() },
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
   };
@@ -243,6 +246,46 @@ describe('TelegramCrmSalesWorkflowService', () => {
     expect(prisma.telegramAdvertiser.update).not.toHaveBeenCalled();
   });
 
+  it('assigns the internal tag when a linked conversation enters leads', async () => {
+    const { service, prisma } = setup();
+    await service.setStatus('user-current', 'conversation-current', { manualStatus: 'LEADS' });
+    expect(prisma.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith({
+      data: [{ workspaceId: 'workspace-current', advertiserId: 'contact-current', tagId: 'internal-tag' }], skipDuplicates: true,
+    });
+  });
+
+  it('does not use an external audience tag renamed to the internal tag name', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramAdvertiserTag.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    await service.setStatus('user-current', 'conversation-current', { manualStatus: 'LEADS' });
+    expect(prisma.telegramAdvertiserTag.findFirst).toHaveBeenNthCalledWith(2, {
+      where: { workspaceId: 'workspace-current', name: 'внут', systemKey: null, audienceKey: null }, select: { id: true },
+    });
+  });
+
+  it('creates the missing internal tag and leaves other tag assignments alone', async () => {
+    const { service, prisma } = setup();
+    prisma.telegramAdvertiserTag.findFirst.mockResolvedValue(null);
+    await service.setStatus('user-current', 'conversation-current', { manualStatus: 'LEADS' });
+    expect(prisma.telegramAdvertiserTag.createMany).toHaveBeenCalledWith({ data: [{ workspaceId: 'workspace-current', name: 'внут', audienceKey: 'внут', color: '#a78bfa', position: 41 }], skipDuplicates: true });
+    expect(prisma.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('assigns the internal tag to an unlinked conversation entering leads', async () => {
+    const { service, prisma, row } = setup();
+    prisma.telegramCrmConversation.findFirst.mockResolvedValue({ ...row, contactId: null, contact: null });
+    prisma.$queryRaw.mockResolvedValue([{ manualSalesStatus: null }]);
+    prisma.telegramCrmConversation.update.mockImplementation(async ({ data }) => {
+      const unlinked = { ...row, contactId: null, contact: null, ...data };
+      prisma.telegramCrmConversation.findFirst.mockResolvedValue(unlinked);
+      return unlinked;
+    });
+    await service.setStatus('user-current', row.id, { manualStatus: 'LEADS' });
+    expect(prisma.telegramCrmConversationTagAssignment.createMany).toHaveBeenCalledWith({
+      data: [{ workspaceId: 'workspace-current', conversationId: row.id, tagId: 'internal-tag' }], skipDuplicates: true,
+    });
+  });
+
   it('requires an explicit choice before changing a shared contact status', async () => {
     const { service, prisma, row } = setup();
     prisma.telegramCrmPeer.findMany.mockResolvedValue([{ id: 'peer-a' }, { id: 'peer-b' }, { id: 'peer-c' }]);
@@ -282,8 +325,10 @@ describe('TelegramCrmSalesWorkflowService', () => {
     expect(prisma.telegramCrmPeer.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'peer-a', contactId: contact.id }), data: { contactId: 'new-contact' } }));
     expect(prisma.telegramCrmConversation.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ telegramCrmPeerId: 'peer-a', contactId: contact.id }), data: { contactId: 'new-contact' } }));
     expect(prisma.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith(expect.objectContaining({ data: [expect.objectContaining({ tagId: 'tag-1', advertiserId: 'new-contact' })] }));
+    expect(prisma.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith({ data: [{ workspaceId: 'workspace-current', advertiserId: 'new-contact', tagId: 'internal-tag' }], skipDuplicates: true });
     expect(events.emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'conversation.metadataChanged', conversationId: 'conversation-other-account', contactReassigned: true }));
     expect(events.emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'folders.updated' }));
+
   });
 
   it('writes one meaningful manual decision and event with exact workspace ownership', async () => {
