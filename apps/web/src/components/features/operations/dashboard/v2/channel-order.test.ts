@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { orderChannels } from "./channel-order";
+import { networkName, orderChannels } from "./channel-order";
 
 const channel = (id: string, currentSubscribersCount?: number) => ({ id, currentSubscribersCount });
 const network = (id: string, ...ids: string[]) => ({ id, channels: ids.map((channelId) => ({ id: channelId })) });
@@ -34,4 +34,12 @@ describe("board channel order", () => {
     expect(ids(orderChannels([channel("a", 10), channel("b", 20)], [network("system-all", "a", "b")]))).toEqual(["b", "a"]);
     expect(orderChannels([], [])).toEqual([]);
   });
+});
+
+it("names the network made of exactly the channels of a deal", () => {
+  const net = (id: string, name: string, ids: string[]) => ({ id, name, channels: ids.map((channel) => ({ id: channel, title: channel })) });
+  const networks = [net("system-all", "All", ["a", "b"]), net("n1", "Залив", ["a", "b", "test"]), net("n2", "Small", ["a"])];
+  expect(networkName(["b", "a"], ["a", "b", "c"], networks)).toBe("Залив");
+  expect(networkName(["a", "c"], ["a", "b", "c"], networks)).toBeUndefined();
+  expect(networkName(["a"], ["a", "b"], networks)).toBeUndefined();
 });

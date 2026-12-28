@@ -27,7 +27,7 @@ export function useDayCalendar(skip = 0) {
   const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
   // Nobody sells a place in a test channel, so the board neither shows nor counts it.
   const sold = useMemo(() => owned.filter((channel) => !channel.isTest), [owned]);
-  const { channels, settling } = useChannelOrder(sold);
+  const { channels, settling, networks } = useChannelOrder(sold);
   // Not the board's order: that one changes when the networks arrive and would read the calendar twice.
   const channelIds = useMemo(() => sold.map((channel) => channel.id), [sold]);
   const calendar = useDashboardCalendar(workspace?.id ?? "", channelIds, range);
@@ -40,7 +40,7 @@ export function useDayCalendar(skip = 0) {
   }, [calendar.data, now]);
   useWakeAt(nextSlot, refreshNow);
   return {
-    now, refreshNow, timezone, days, channels, items,
+    now, refreshNow, timezone, days, channels, items, networks,
     postableChannels: saleableChannels,
     slots: calendar.data?.adSlotsByChannel,
     carriedTops: calendar.data?.carriedTops,
