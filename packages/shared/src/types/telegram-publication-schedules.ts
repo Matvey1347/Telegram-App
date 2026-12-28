@@ -14,6 +14,8 @@ export type TelegramPublicationScheduleSlot = {
   position: number;
   isActive: boolean;
   isOptional: boolean;
+  /** An advertising slot kept for mutual promotion. */
+  isForVp?: boolean;
   iconPresentation: ResolvedEmoji | null;
 };
 
@@ -54,6 +56,7 @@ export type TelegramPublicationScheduleInput = {
     position?: number;
     isActive?: boolean;
     isOptional?: boolean;
+    isForVp?: boolean;
     iconId?: string | null;
   }>;
 };
@@ -77,6 +80,8 @@ export type TelegramPublicationSlotOccurrence = {
   postTitle?: string | null;
   /** An ad is sold for this time. `state` knows only about posts, and a sold ad may have none yet. */
   adSold?: boolean;
+  /** An advertising slot kept for mutual promotion. */
+  forVp?: boolean;
 };
 
 export type TelegramPublicationSlotOccurrencesByChannel = Record<

@@ -8,6 +8,7 @@ import type {
 import { mutualPromotionFoldersApi } from "@/lib/features/growth/mutual-promotion-folders-api";
 import { mutualPromotionFolderKeys } from "@/lib/query-keys";
 import { MutualPromotionInviteLinksModal } from "./mutual-promotion-invite-links-modal";
+import { useUiText } from "@/i18n/ui-text";
 
 export function MutualPromotionInviteLinksEditor({
   folder,
@@ -20,6 +21,7 @@ export function MutualPromotionInviteLinksEditor({
   onClose: () => void;
   onSaved: (folder: MutualPromotionFolderDetail) => Promise<void>;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: (payload: UpdateMutualPromotionInviteLinksPayload) =>
@@ -42,7 +44,7 @@ export function MutualPromotionInviteLinksEditor({
       saving={mutation.isPending}
       error={
         mutation.isError
-          ? "Could not replace the invite links. Check availability and try again."
+          ? tx("Could not replace the invite links. Check availability and try again.")
           : null
       }
       onClose={onClose}

@@ -1,7 +1,9 @@
 import { Card, Skeleton } from "@/components/ui/primitives";
 import { useMessageTemplateText } from "./use-message-template-text";
+import { useUiText } from "@/i18n/ui-text";
 
 export function TelegramChannelMessageTemplatePreviewSkeleton() {
+  const tx = useUiText();
   const { say, v2 } = useMessageTemplateText();
   return (
     <div role="status" aria-label={say("messageTemplates.editor.previewLoading")}>
@@ -22,7 +24,7 @@ export function TelegramChannelMessageTemplatePreviewSkeleton() {
           <Skeleton className="h-3 w-1/2" />
         </div>
         {v2 ? null : (
-          <span className="sr-only">Loading channel data and prices…</span>
+          <span className="sr-only">{tx("Loading channel data and prices…")}</span>
         )}
       </Card>
     </div>

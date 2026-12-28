@@ -67,7 +67,7 @@ export function DashboardBreakEvenTable({ rows, currency, sort, onSortChange }: 
     { key: "mutualPromotionArrivals", label: t("Cross-promotion arrivals", "Пришли через ВП"), icon: Repeat2, tone: "text-emerald-300" },
     { key: "replacementCount", label: t("To replace", "Нужно восполнить"), icon: UserPlus },
     { key: "cost", label: t("Estimated cost", "Расчётный расход"), icon: Receipt, tone: "text-rose-300" },
-    { key: "delta", label: "Delta", icon: Scale },
+    { key: "delta", label: t("Delta", "Разница"), icon: Scale },
   ];
 
   const changeSort = (column: SortColumn) => onSortChange({

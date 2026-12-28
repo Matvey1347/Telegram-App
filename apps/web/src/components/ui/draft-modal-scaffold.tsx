@@ -16,6 +16,7 @@ export function DraftModalScaffold<T>({
   onContinueDraft,
   onDeleteDraft,
   onCreateDraft,
+  draftPickerRu,
   children,
   ...modalProps
 }: ComponentProps<typeof Modal> & {
@@ -24,12 +25,14 @@ export function DraftModalScaffold<T>({
   onContinueDraft: (draft: WorkspaceFormDraft<T>) => void;
   onDeleteDraft: (draft: WorkspaceFormDraft<T>) => void;
   onCreateDraft: () => void;
+  draftPickerRu?: boolean;
 }) {
   return (
     <Modal {...modalProps}>
       {drafts.length ? (
         <ModalDraftPicker
           drafts={drafts}
+          ru={draftPickerRu}
           titleFor={draftTitleFor}
           onContinue={onContinueDraft}
           onDelete={onDeleteDraft}

@@ -85,6 +85,7 @@ export const CLIENT_CHANNEL_TAKEN = "The client already has this channel";
 
 /** Sent as `code` of the 422 answer: Telegram shows no channel by this link, so the person has to name it. */
 export const CLIENT_CHANNEL_NAME_REQUIRED = "CHANNEL_NAME_REQUIRED";
+export const CLIENT_INVITE_LINK_EXPIRED = "INVITE_LINK_EXPIRED";
 
 /** A channel is saved together with its first link. */
 export type TelegramAdvertiserChannelInput = {

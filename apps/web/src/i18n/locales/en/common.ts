@@ -3,6 +3,7 @@ import workspaceRoles from "./workspace-roles";
 import type { TranslationCatalog } from "@/i18n/types";
 import moneyForms from "./money-forms";
 import crmClients from "./crm-clients";
+import listSorting from "./list-sorting";
 import messageTemplates from "./message-templates";
 import publicationSchedules from "./publication-schedules";
 import actions from "./common-actions";
@@ -220,6 +221,7 @@ const common = {
   "aiSection.agents": "Agents",
   ...moneyForms,
   ...crmClients,
+  ...listSorting,
   ...messageTemplates,
   ...publicationSchedules,
   "crmSales.status.needsReply": "Needs reply",
@@ -354,6 +356,12 @@ const common = {
   "crmSales.scheduled": "Scheduled",
   "crmSales.manualHint": "Manual decisions stay until you change them. Unread counts are independent of reply status.",
   "crmSales.dnc": "Do not contact is active. Manual sending is blocked until a manager clears this status.",
+  "crmSales.send.noAccount": "The Telegram account of this chat is not available to you. Sending is unavailable.",
+  "crmSales.send.disconnected": "The Telegram account is disconnected. Sign in to it again in Telegram settings.",
+  "crmSales.send.inactive": "The Telegram account is inactive. Turn it on in Telegram settings.",
+  "crmSales.send.off": "CRM sending is off for this account. Turn it on in the Telegram account settings.",
+  "crmSales.send.localhost": "The account is connected, but sending is unavailable for this account on this server.",
+  "crmSales.send.transportClosed": "This server cannot connect or send messages for this Telegram account.",
   "crmSales.inactive": "Sales actions are unavailable for an inactive conversation or closed client.",
   "crmSales.loading": "Loading sales workflow…",
   "crmSales.loadError": "Sales workflow could not be loaded.",

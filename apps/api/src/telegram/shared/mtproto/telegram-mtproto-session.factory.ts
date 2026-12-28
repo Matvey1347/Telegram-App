@@ -9,6 +9,7 @@ import {
   type TelegramMtprotoLocalStandUse,
 } from './telegram-mtproto-local-readonly';
 import { acquireTelegramMtprotoSessionLease } from './telegram-mtproto-session-lease';
+import { telegramReadSignals } from './telegram-operation-signal';
 import {
   TelegramMtprotoSessionPool,
   TelegramOperatorSessionHandoff,
@@ -177,6 +178,7 @@ export async function createTelegramMtprotoSession(
   signal?: AbortSignal,
   singleRequestAttempt = false,
   handoff?: 'operator-withdrawal',
+  cancelBorrowerOnly = false,
 ) {
   telegramMtprotoLocalStandAccess(credentials.localStandUse);
   // An operation requiring a single attempt cannot borrow a client with normal retries.
@@ -192,5 +194,10 @@ export async function createTelegramMtprotoSession(
     digest(`${credentials.apiId}:${credentials.apiHash}`),
     (connectSignal) => openPhysical(credentials, connectSignal),
     signal,
+    cancelBorrowerOnly
+      ? 'borrower'
+      : signal !== undefined && telegramReadSignals.has(signal)
+        ? 'read'
+        : 'transport',
   );
 }

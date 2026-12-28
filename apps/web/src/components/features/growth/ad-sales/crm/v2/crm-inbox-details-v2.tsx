@@ -63,7 +63,7 @@ export function CrmInboxDetailsV2({ conversation, item, canManage, canEditOwn, c
       {contact.data ? <div className="divide-y divide-neutral-800 border-t border-neutral-800">
         {(item?.state ?? conversation.state) !== "ARCHIVED" && <StatusRow conversationId={conversation.id} contact={contact.data} item={item} canEdit={canEdit} peerName={[peer.firstName, peer.lastName].filter(Boolean).join(" ") || peer.username || "Telegram"} />}
         <TagsRow conversationId={conversation.id} contact={contact.data} canEdit={canEdit} />
-        <div className="py-2 empty:hidden"><ClientLeadPrice advertiserId={contactId} canEdit={canEdit} /></div>
+        <div className="py-2 empty:hidden"><ClientLeadPrice advertiserId={contactId} canEdit={canEdit} compact /></div>
         <ChannelsRow contactId={contactId} name={name} canEdit={canEdit} />
       </div> : !contact.isError && <p role="status" className="text-xs text-neutral-400">{t("crmDetails.loading")}</p>}
       {canViewSales && <CrmInboxPurchases contactId={contactId} conversationId={conversation.id} workspaceId={conversation.workspaceId} />}
@@ -147,7 +147,7 @@ function ChannelsRow({ contactId, name, canEdit }: { contactId: string; name: st
         : channels.isError ? <Failure text={t("crmDetails.channelsFailed")} onRetry={() => void channels.refetch()} />
         : <span className="text-neutral-500">{t(channels.isPending ? "crmDetails.loading" : "crmDetails.noChannels")}</span>} />
     {open && <Modal open size="sm" title={`${label} · ${name}`} onClose={() => setOpen(false)}>
-      <div className="[&>section]:border-0 [&>section]:pt-0"><CrmClientLinks advertiserId={contactId} canEdit={canEdit} /></div>
+      <div className="[&>section]:border-0 [&>section]:pt-0"><CrmClientLinks advertiserId={contactId} canEdit={canEdit} compact /></div>
     </Modal>}
   </>;
 }

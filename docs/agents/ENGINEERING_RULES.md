@@ -74,6 +74,12 @@ apply to every agent (Claude, Codex, others) and to humans.
   public. Only a PR where **every commit**, not just the final diff, touches
   nothing but `tasks/` and `docs/` is exempt: Railway looks at all pushed commits,
   so an already merged code commit left in a task-card branch still restarts the API.
+- Web hosting: `www.nexeloq.com` and `groshly.nexeloq.com` run on Railway and
+  deploy from `main` by themselves. Vercel only keeps the `nexeloq.com` redirect;
+  its automatic deployments are off (`vercel.json`, hobby limit of 100 a day), so
+  do not turn them on. Lag check: `node tools/agents/web-lag.mjs` (the dispatcher
+  runs it and messages the owner after 60 minutes). Urgent manual deploy: deploy
+  the latest commit of the web service in Railway.
 - Rollback: redeploy the previous successful deployment in Railway, then revert
   the PR on `main`. Record the incident in the task's issue.
 
@@ -151,7 +157,9 @@ rules: `docs/agents/MULTI_AGENT.md`.
   out of usage.
 - A handed-off task is self-contained: goal, files, acceptance scenario, tests.
   One task = one branch = one PR. Review comes from the other provider than the
-  author.
+  author; with `claudeReviewOnly: true` in `~/.config/nexeloq-agents/config.json`
+  (owner 2026-12-27, while Claude has more limit than Codex) it is always a fresh
+  Claude thread, also for work written by Claude.
 - When the owner sends any short "go" message («продолжай», «начинай»,
   «приступай», "go"), act as coordinator: take the whole pool of ready tasks in
   `tasks/`, launch every independent one in parallel through
@@ -242,7 +250,8 @@ Never sign in as `Main Account Matvii` for tests: the owner's own sessions and
 data stay untouched. API base
 `https://telegram-system-api.up.railway.app/api`; select the workspace with the
 `x-workspace-id` header (the id is noted in `.env.users`, comment «test workspace
-Nexeloq»). Read credentials inside the executing process, never in argv. The
+Nexeloq»). Read credentials inside the executing process, never in argv. For a signed-in
+prod browser run `tools/agents/nexeloq-test-login.mjs`: [NEXELOQ_TEST_LOGIN.md](NEXELOQ_TEST_LOGIN.md). The
 test MTProto account (@tgManage770) must be connected in `Test`; if it is not,
 request the phone and login code from the owner via `request_secret`.
 

@@ -7,8 +7,10 @@ import { Card } from "@/components/ui/primitives";
 import { QueryContentState } from "@/components/ui/query-content-state";
 import { botBillingApi } from "@/lib/features/finance/bot-billing-api";
 import { botBillingKeys } from "@/lib/query-keys";
+import { useUiText } from "@/i18n/ui-text";
 
 export function BotBillingMetricsSection({ botId }: { botId: string }) {
+  const tx = useUiText();
   const analytics = useQuery({
     queryKey: botBillingKeys.analytics(botId),
     queryFn: () => botBillingApi.analytics(botId),
@@ -18,9 +20,9 @@ export function BotBillingMetricsSection({ botId }: { botId: string }) {
       isLoading={analytics.isLoading}
       isError={analytics.isError}
       isEmpty={!analytics.data}
-      loadingText="Loading billing statistics"
-      errorText="Failed to load billing statistics."
-      emptyText="Billing statistics are unavailable"
+      loadingText={tx("Loading billing statistics")}
+      errorText={tx("Failed to load billing statistics.")}
+      emptyText={tx("Billing statistics are unavailable")}
       onRetry={() => void analytics.refetch()}
     >
       {analytics.data ? <BillingMetrics data={analytics.data} /> : null}
@@ -29,6 +31,7 @@ export function BotBillingMetricsSection({ botId }: { botId: string }) {
 }
 
 export function BillingMetrics({ data }: { data: BotBillingAnalyticsView }) {
+  const tx = useUiText();
   const counts = [
     ["Users", data.registeredUsers],
     ["Free users", data.freeUsers],
@@ -42,7 +45,7 @@ export function BillingMetrics({ data }: { data: BotBillingAnalyticsView }) {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {counts.map(([label, value]) => (
           <Card key={label}>
-            <p className="text-xs uppercase text-neutral-500">{label}</p>
+            <p className="text-xs uppercase text-neutral-500">{tx(label)}</p>
             <p className="mt-2 text-2xl font-semibold text-white">
               {value.toLocaleString()}
             </p>
@@ -52,12 +55,12 @@ export function BillingMetrics({ data }: { data: BotBillingAnalyticsView }) {
       <div className="grid gap-4 xl:grid-cols-2">
         <MoneyCard
           title="MRR"
-          description="Contracted monthly recurring revenue"
+          description={tx("Contracted monthly recurring revenue")}
           rows={data.mrr}
         />
         <MoneyCard
-          title="Revenue"
-          description="Successfully collected payments"
+          title={tx("Revenue")}
+          description={tx("Successfully collected payments")}
           rows={data.collectedRevenue}
         />
       </div>
@@ -74,6 +77,7 @@ function MoneyCard({
   description: string;
   rows: Array<{ currency: string | null; amountMinor: number }>;
 }) {
+  const tx = useUiText();
   return (
     <Card>
       <h3 className="font-semibold text-white">{title}</h3>
@@ -86,7 +90,7 @@ function MoneyCard({
               className="flex items-center justify-between gap-3 border-b border-neutral-800 pb-2 last:border-0"
             >
               <span className="text-sm text-neutral-400">
-                {row.currency || "Unknown currency"}
+                {row.currency || tx("Unknown currency")}
               </span>
               <span className="font-medium text-white">
                 {formatMinor(row.amountMinor, row.currency)}
@@ -95,7 +99,7 @@ function MoneyCard({
           ))}
         </div>
       ) : (
-        <p className="mt-4 text-sm text-neutral-400">No payments yet.</p>
+        <p className="mt-4 text-sm text-neutral-400">{tx("No payments yet.")}</p>
       )}
     </Card>
   );

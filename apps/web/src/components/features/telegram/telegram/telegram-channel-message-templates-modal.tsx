@@ -19,6 +19,7 @@ import { TelegramChannelMessageTemplateEditor } from "./telegram-channel-message
 import { TelegramChannelAvatarList } from "./telegram-channel-avatar-list";
 import { useMessageTemplatesWindow } from "./use-message-templates-window";
 import { MessageTemplatesModalV2 } from "./v2/message-templates-modal-v2";
+import { useUiText } from "@/i18n/ui-text";
 
 type TemplateScope = {
   scopeMode: TelegramMessageTemplateScopeMode;
@@ -48,6 +49,7 @@ function MessageTemplatesModalClassic({
   networks,
   onClose,
 }: MessageTemplatesModalProps) {
+  const tx = useUiText();
   const state = useMessageTemplatesWindow();
   const { templates } = state;
   return (
@@ -62,26 +64,24 @@ function MessageTemplatesModalClassic({
         <div className="space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <p className="max-w-2xl text-sm leading-5 text-neutral-400">
-              Create reusable Telegram channel lists from live links, TgStat
-              settings and product prices. Saved templates are shared in this
-              workspace; unfinished drafts stay on this device.
+              {tx("Create reusable Telegram channel lists from live links, TgStat settings and product prices. Saved templates are shared in this workspace; unfinished drafts stay on this device.")}
             </p>
             <Button type="button" onClick={state.draftPicker.onCreateNew}>
-              <Plus size={16} /> New template
+              <Plus size={16} /> {tx("New template")}
             </Button>
           </div>
           <ModalDraftPicker {...state.draftPicker} />
           <section>
             <h3 className="mb-2 text-sm font-semibold text-neutral-200">
-              Saved templates
+              {tx("Saved templates")}
             </h3>
             {templates.isLoading ? <LoadingState /> : null}
             {templates.isError ? (
-              <ErrorState text="Could not load message templates." />
+              <ErrorState text={tx("Could not load message templates.")} />
             ) : null}
             {!templates.isLoading && !templates.data?.length ? (
               <Card className="text-sm text-neutral-400">
-                No saved templates yet. Create one or continue a local draft.
+                {tx("No saved templates yet. Create one or continue a local draft.")}
               </Card>
             ) : null}
             <div className="grid gap-2 md:grid-cols-2">
@@ -92,7 +92,7 @@ function MessageTemplatesModalClassic({
                       template.iconPresentation ||
                       DEFAULT_TELEGRAM_MESSAGE_TEMPLATE_ICON
                     }
-                    label={template.title || "Untitled template"}
+                    label={template.title || tx("Untitled template")}
                     size="sm"
                     decorative
                   />
@@ -103,7 +103,7 @@ function MessageTemplatesModalClassic({
                       onClick={() => state.openTemplate(template)}
                     >
                       <span className="block truncate font-medium text-white">
-                        {template.title || "Untitled template"}
+                        {template.title || tx("Untitled template")}
                       </span>
                     </button>
                     <TemplateScopeSummary
@@ -137,6 +137,7 @@ function TemplateScopeSummary({
   channels: TelegramChannel[];
   networks: TelegramChannelNetwork[];
 }) {
+  const tx = useUiText();
   const network =
     scope.scopeMode === "NETWORK"
       ? scope.networkId
@@ -159,13 +160,13 @@ function TemplateScopeSummary({
             size="xs"
             decorative
           />
-          <span className="max-w-36 truncate">{network.name} network</span>
+          <span className="max-w-36 truncate">{tx("{name} network", { name: network.name })}</span>
         </span>
       ) : null}
       {network ? null : (
         <TelegramChannelAvatarList
           channels={scopedChannels}
-          ariaLabel={`Show ${scopedChannels.length} template channels`}
+          ariaLabel={tx("Show {count} template channels", { count: scopedChannels.length })}
         />
       )}
     </div>

@@ -22,7 +22,7 @@
 
 .telegram-preview-date { background: rgb(52 122 67 / 82%); color: #fff; }
 
-/* Bubble column + the round "forward" control beside it. */
+/* Keep the bubble and its inline keyboard in the same column. */
 .telegram-message {
   --tg-text: #000;
   --tg-link: #0a5bb5;
@@ -36,14 +36,12 @@
   --tg-cell-line: #c3d2de;
   --tg-spoiler: 90 104 116;
   display: grid;
-  grid-template-columns: minmax(0, auto) 32px;
-  column-gap: 8px;
+  grid-template-columns: minmax(0, auto);
   row-gap: 4px;
   justify-content: start;
-  align-items: end;
 }
 
-.telegram-message[data-wide="true"] { grid-template-columns: minmax(0, 1fr) 32px; }
+.telegram-message[data-wide="true"] { grid-template-columns: minmax(0, 1fr); }
 
 /* No `filter` here: it would re-anchor the fixed table editor opened from the text. */
 .telegram-message-shell { position: relative; min-width: 0; }
@@ -71,17 +69,6 @@
 .telegram-message-meta { color: var(--tg-muted); }
 
 .telegram-message-comment { border-top: 1px solid var(--tg-line); color: var(--tg-link); }
-
-.telegram-message-forward {
-  display: flex;
-  width: 32px;
-  height: 32px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: rgb(52 122 67 / 62%);
-  color: #fff;
-}
 
 .telegram-inline-button {
   position: relative;
