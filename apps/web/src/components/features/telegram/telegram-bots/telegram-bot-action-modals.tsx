@@ -212,6 +212,8 @@ function CreateBotModal({
           error={errors.botToken ? (ru ? "Обязательное поле" : "Required field") : undefined}
         >
           <Input
+            type="password"
+            autoComplete="off"
             placeholder={tx("123456:ABC...")}
             {...register("botToken", { required: true })}
           />

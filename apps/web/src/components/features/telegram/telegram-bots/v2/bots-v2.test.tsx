@@ -114,6 +114,18 @@ describe("Telegram bots in v2", () => {
     expect(await screen.findByText("Подключить Telegram-бота")).toBeInTheDocument();
   });
 
+  it.each([["new", true], ["old", false]])("hides the bot token until asked in the %s design", async (_design, v2) => {
+    mode.v2 = v2;
+    renderPage(true);
+    await userEvent.click(await screen.findByRole("button", { name: "Подключить бота" }));
+    const token = await screen.findByPlaceholderText("123456:ABC...");
+    await userEvent.type(token, "123456:example");
+    expect(token).toHaveAttribute("type", "password");
+    await userEvent.click(screen.getByRole("button", { name: "Показать пароль" }));
+    expect(token).toHaveAttribute("type", "text");
+    expect(token).toHaveValue("123456:example");
+  });
+
   it("shows a Russian error when the server rejects a bot connection", async () => {
     vi.spyOn(telegramBotsApi, "create").mockRejectedValue({ response: { data: { message: "This Telegram bot is already connected to this workspace" } } });
     renderPage(true);
