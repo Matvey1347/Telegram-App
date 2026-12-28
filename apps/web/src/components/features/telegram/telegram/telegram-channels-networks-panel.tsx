@@ -2,7 +2,6 @@
 
 import { useUiText } from "@/i18n/ui-text";
 import { useEffect, useState } from "react";
-import { LoaderCircle } from "lucide-react";
 import { TelegramNetworkCards } from "@/components/features/telegram/telegram/telegram-overview-cards";
 import {
   type CurrencySettings,
@@ -159,10 +158,9 @@ export function NetworkFormModal({
           ["isDefaultForVp", tx("Default network for mutual promotions")],
           ["isDefaultForLeads", tx("Default network for lead deals")],
         ] as const).map(([field, label]) => typeof network[field] === "boolean" ? (
-          <div className="relative" key={field}>
-            <ToggleRow label={label} checked={Boolean(network[field])} disabled={isSubmitting} onChange={(value) => onDefaultChange(field, value)} />
-            {isSubmitting && pendingDefault === field ? <LoaderCircle aria-label={tx("Loading…")} className="absolute right-20 top-6 animate-spin text-blue-400" size={16} /> : null}
-          </div>
+          <ToggleRow key={field} compact label={label} checked={Boolean(network[field])}
+            disabled={isSubmitting} loading={isSubmitting && pendingDefault === field}
+            onChange={(value) => onDefaultChange(field, value)} />
         ) : null) : null}
         {!network?.isSystem ? (
           <>

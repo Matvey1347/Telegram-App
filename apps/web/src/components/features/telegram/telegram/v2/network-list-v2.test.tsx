@@ -218,11 +218,12 @@ it("has no change of join requests to report when there is nothing to compare wi
 it("shows both default labels on the network card and brief row", async () => {
   const net = network("1", channels.slice(0, 2), { isDefaultForVp: true, isDefaultForLeads: true });
   show([net]);
-  expect(within(screen.getByRole("article")).getByText("Default for mutual promotions")).toBeVisible();
-  expect(within(screen.getByRole("article")).getByText("Default for lead deals")).toBeVisible();
+  expect(within(screen.getByRole("article")).getByText("MP")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Network 1" }).parentElement).toContainElement(within(screen.getByRole("article")).getByText("MP"));
+  expect(within(screen.getByRole("article")).getByText("Leads")).toBeVisible();
   await click("Brief");
-  expect(screen.getByText("Default for mutual promotions")).toBeVisible();
-  expect(screen.getByText("Default for lead deals")).toBeVisible();
+  expect(screen.getByText("MP")).toBeVisible();
+  expect(screen.getByText("Leads")).toBeVisible();
 });
 
 it("shows only the changed default switch as busy and can turn defaults off", async () => {
