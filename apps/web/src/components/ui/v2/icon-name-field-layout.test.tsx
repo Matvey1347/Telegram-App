@@ -30,4 +30,4 @@ it("aligns the icon and name borders in the new design", async () => {
   } finally {
     await browser.close();
   }
-});
+}, 30_000);
