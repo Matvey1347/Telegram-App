@@ -81,17 +81,20 @@ it('edits the long caption of a published Rich Message in place', async () => {
 });
 
 it.each([
-  [true, 'RICH_MESSAGE', 'editMessageText'],
-  [false, 'MEDIA_WITH_CAPTION', 'editMessageCaption'],
+  [true, 'MEDIA_WITH_CAPTION', 'RICH_MESSAGE', 'editMessageText'],
+  [false, 'MEDIA_WITH_CAPTION', 'MEDIA_WITH_CAPTION', 'editMessageCaption'],
+  [false, 'RICH_MESSAGE', 'MEDIA_WITH_CAPTION', 'editMessageCaption'],
 ])(
   'uses the verified remote Rich state (%s) for a premium photo',
-  async (isRich, expectedMode, expectedMethod) => {
+  async (isRich, storedMode, expectedMode, expectedMethod) => {
     const botCall = jest.fn().mockResolvedValue({ ok: true });
     const photo = 'https://cdn.example.com/photo.jpg';
     const caption = 'Text '.repeat(300);
     const service = new TelegramManagedPostEditTransportService(
       {
-        getPublishedPhotoCaption: jest.fn().mockResolvedValue({ isRich }),
+        getPublishedPhotoCaption: jest
+          .fn()
+          .mockResolvedValue({ isRich, isPhoto: !isRich }),
       } as never,
       {
         sourcesForChannel: jest.fn().mockResolvedValue([
@@ -131,7 +134,7 @@ it.each([
           status: TelegramManagedPostStatus.PUBLISHED,
           text: caption,
           imageUrls: [photo],
-          publishMode: 'MEDIA_WITH_CAPTION',
+          publishMode: storedMode,
           captionLengthMaxUsed: 4096,
           sourceId: 'bot',
           sourceType: TelegramSourceType.BOT,

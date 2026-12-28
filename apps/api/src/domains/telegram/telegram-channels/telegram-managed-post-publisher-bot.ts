@@ -66,6 +66,7 @@ interface PublisherBotInput {
     ReturnType<TelegramManagedPostPresentationService['renderManagedPostText']>,
     'richHtml' | 'captionHtml' | 'followupHtmlParts' | 'textHtmlParts'
   >;
+  legacyRichHtml?: string | null;
   hasAcknowledgedActor: boolean;
   isOperatorRequest: boolean;
   repairOrganicPhotoEmoji?: boolean;
@@ -84,6 +85,7 @@ export async function publishManagedPostViaBot({
   buttonRows,
   mediaItems,
   render: { richHtml, captionHtml, followupHtmlParts, textHtmlParts },
+  legacyRichHtml,
   hasAcknowledgedActor,
   isOperatorRequest,
   repairOrganicPhotoEmoji,
@@ -240,6 +242,23 @@ export async function publishManagedPostViaBot({
           return result.ack;
         },
         (result) => operation.messageIds(result),
+        operation.method === 'sendRichMessage' && legacyRichHtml
+          ? {
+              payload: {
+                method: operation.method,
+                body: {
+                  chat_id: chatId,
+                  ...operation.body,
+                  rich_message: { html: legacyRichHtml },
+                },
+              },
+              call: () =>
+                call(operation.method, {
+                  ...operation.body,
+                  rich_message: { html: legacyRichHtml },
+                }),
+            }
+          : undefined,
       ),
     journaledMessageIds,
     call,

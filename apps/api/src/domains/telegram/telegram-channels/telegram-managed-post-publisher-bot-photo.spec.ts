@@ -92,6 +92,35 @@ afterEach(() => {
   download.mockReset();
 });
 
+it('sends the legacy Rich payload when the journal identifies an earlier attempt', async () => {
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(ack());
+  const { input, sendOperation } = fixture();
+  const text = 'First\n\nSecond';
+  input.render = input.presentation.renderManagedPostText(
+    text,
+    input.mediaItems,
+    undefined,
+    undefined,
+    true,
+  );
+  const legacyRichHtml = input.presentation.renderManagedPostText(
+    text,
+    input.mediaItems,
+    undefined,
+    undefined,
+    true,
+    true,
+  ).richHtml;
+  (sendOperation as jest.Mock).mockImplementation(
+    async (_ordinal, _payload, _send, extract, legacy) =>
+      extract(await legacy.call()),
+  );
+  await publishManagedPostViaBot({ ...input, legacyRichHtml });
+  const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+  expect(body.rich_message.html).toBe(legacyRichHtml);
+  expect(body.rich_message.html).toContain('<p>First</p><p>Second</p>');
+});
+
 it('sends an old avatar token with its Telegram sticker ALT and leaves a complete ACK alone', async () => {
   const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(ack());
   const { input, sendOperation, update } = fixture();
@@ -238,7 +267,11 @@ describe('photo Telegram cannot take by link', () => {
         .spyOn(globalThis, 'fetch')
         .mockResolvedValueOnce(refusal(linkFailed))
         .mockResolvedValueOnce(ack());
-      download.mockResolvedValue({ status: 200, headers: {}, body: Buffer.from('jpeg') });
+      download.mockResolvedValue({
+        status: 200,
+        headers: {},
+        body: Buffer.from('jpeg'),
+      });
       const { input, sendOperation } = fixture('📣');
       await expect(
         publishManagedPostViaBot({ ...input, repairOrganicPhotoEmoji }),
@@ -248,16 +281,27 @@ describe('photo Telegram cannot take by link', () => {
       expect(form.get('photo')).toBeInstanceOf(Blob);
       expect(form.get('chat_id')).toBe('-100123');
       expect(form.get('caption')).toBe('Hi 📣');
-      expect(JSON.parse(String(form.get('caption_entities')))).toEqual([bold, emoji]);
+      expect(JSON.parse(String(form.get('caption_entities')))).toEqual([
+        bold,
+        emoji,
+      ]);
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(sendOperation).toHaveBeenCalledTimes(1);
     },
   );
 
   it('keeps the reason from Telegram when the photo is gone', async () => {
-    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(refusal(linkFailed));
-    download.mockResolvedValue({ status: 404, headers: {}, body: Buffer.from('x') });
-    await expect(publishManagedPostViaBot(fixture().input)).rejects.toThrow(linkFailed);
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(refusal(linkFailed));
+    download.mockResolvedValue({
+      status: 404,
+      headers: {},
+      body: Buffer.from('x'),
+    });
+    await expect(publishManagedPostViaBot(fixture().input)).rejects.toThrow(
+      linkFailed,
+    );
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -265,8 +309,12 @@ describe('photo Telegram cannot take by link', () => {
     ['another refusal', 'Bad Request: message caption is too long', 400],
     ['an ambiguous gateway answer', linkFailed, 502],
   ])('does not send again after %s', async (_, description, status) => {
-    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(refusal(description, status));
-    await expect(publishManagedPostViaBot(fixture().input)).rejects.toThrow(description);
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(refusal(description, status));
+    await expect(publishManagedPostViaBot(fixture().input)).rejects.toThrow(
+      description,
+    );
     expect(download).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -276,8 +324,14 @@ describe('photo Telegram cannot take by link', () => {
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(refusal(linkFailed))
       .mockRejectedValue(new Error('response lost'));
-    download.mockResolvedValue({ status: 200, headers: {}, body: Buffer.from('jpeg') });
-    await expect(publishManagedPostViaBot(fixture().input)).rejects.toThrow('response lost');
+    download.mockResolvedValue({
+      status: 200,
+      headers: {},
+      body: Buffer.from('jpeg'),
+    });
+    await expect(publishManagedPostViaBot(fixture().input)).rejects.toThrow(
+      'response lost',
+    );
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

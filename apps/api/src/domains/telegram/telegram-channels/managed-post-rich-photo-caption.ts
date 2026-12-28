@@ -64,7 +64,7 @@ export function richPhotoCaptionRepair(input: {
       textHtmlParts: [],
       onEdited: () =>
         input.prisma.telegramManagedPost.updateMany({
-          where: { id: input.postId, publishMode: 'RICH_MESSAGE' },
+          where: { id: input.postId, publishMode: 'RICH_MESSAGE', text: input.text },
           data: {
             publishMode: 'MEDIA_WITH_CAPTION',
             captionLengthMaxUsed: PREMIUM_CAPTION_LIMIT,

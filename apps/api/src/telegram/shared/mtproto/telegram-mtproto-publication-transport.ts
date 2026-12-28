@@ -425,7 +425,16 @@ export class TelegramMtprotoPublicationTransport {
         const [message] = await client.getMessages(entity, { ids: [id] });
         if (message?.id !== id || !(params.allowText || message.media instanceof Api.MessageMediaPhoto))
           return null;
-        return { text: message.message, entities: message.entities ?? [], ...(params.includeRichType ? { isRich: Boolean(message.richMessage) } : {}) };
+        return {
+          text: message.message,
+          entities: message.entities ?? [],
+          ...(params.includeRichType
+            ? {
+                isRich: Boolean(message.richMessage),
+                isPhoto: message.media instanceof Api.MessageMediaPhoto,
+              }
+            : {}),
+        };
       },
     });
   }

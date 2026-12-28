@@ -5,6 +5,7 @@ import {
   requiresNativeTelegramRichMessage,
   telegramMarkupToHtml,
   telegramMarkupToRichHtml,
+  telegramMarkupToLegacyRichHtml,
 } from '@api/telegram/shared/markup/telegram-markup';
 import {
   BotMessageEntity,
@@ -49,6 +50,7 @@ export class TelegramManagedPostPresentationService {
     },
     longTextMode: 'IMAGES_THEN_TEXT' | 'CAPTION_THEN_TEXT' = 'IMAGES_THEN_TEXT',
     forceRichMessage = false,
+    legacyRichMessage = false,
   ): ManagedPostPublishRender {
     const mediaItems =
       mediaInput.length && typeof mediaInput[0] === 'string'
@@ -71,7 +73,9 @@ export class TelegramManagedPostPresentationService {
                   .replace(/</g, '&lt;')
                   .replace(/>/g, '&gt;')}"/>`,
             ),
-            telegramMarkupToRichHtml(text),
+            (legacyRichMessage
+              ? telegramMarkupToLegacyRichHtml
+              : telegramMarkupToRichHtml)(text),
           ].join('\n')
         : null;
     const [plainText] = parseTelegramHtml(html);

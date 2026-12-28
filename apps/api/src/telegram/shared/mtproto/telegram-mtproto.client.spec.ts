@@ -51,11 +51,18 @@ describe('TelegramMtprotoClient import resolution', () => {
 
   it('distinguishes a Rich Message from an ordinary caption when requested', async () => {
     const channel = { telegramChatId: '42' };
-    jest.spyOn(client, 'resolveStoredChannel').mockResolvedValue({ entity: {} } as never);
-    fakeClient.getMessages.mockResolvedValue([{ id: 11, message: '', entities: [], richMessage: {} }]);
-    await expect(client.getPublishedPhotoCaption({
-      apiId: '1', apiHash: 'test', session: 'test', channel, messageId: '11', allowText: true, includeRichType: true,
-    })).resolves.toEqual({ text: '', entities: [], isRich: true });
+    jest
+      .spyOn(client, 'resolveStoredChannel')
+      .mockResolvedValue({ entity: {} } as never);
+    fakeClient.getMessages.mockResolvedValue([
+      { id: 11, message: '', entities: [], richMessage: {} },
+    ]);
+    await expect(
+      client.getPublishedPhotoCaption({
+        apiId: '1', apiHash: 'test', session: 'test', channel,
+        messageId: '11', allowText: true, includeRichType: true,
+      }),
+    ).resolves.toEqual({ text: '', entities: [], isRich: true, isPhoto: false });
   });
 
   it('re-resolves the same channel after an explicit invalid peer rejection during deletion', async () => {

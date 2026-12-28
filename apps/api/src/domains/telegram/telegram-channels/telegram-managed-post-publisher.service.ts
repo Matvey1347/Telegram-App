@@ -249,9 +249,17 @@ export class TelegramManagedPostPublisherService {
       );
     const [photo] = mediaItems;
     const canPrepareRichPhoto =
-      autopilotBotSchedule && !botAdLink && mediaItems.length === 1 && photo.kind === 'PHOTO';
-    const resolveScheduledLinks = (at: Date) => this.telegramManagedPostPresentationService
-      .resolveInternalPostLinksForPublish(workspaceId, post.id, post.text ?? '', at);
+      autopilotBotSchedule &&
+      !botAdLink &&
+      mediaItems.length === 1 &&
+      photo.kind === 'PHOTO';
+    const resolveScheduledLinks = (at: Date) =>
+      this.telegramManagedPostPresentationService.resolveInternalPostLinksForPublish(
+        workspaceId,
+        post.id,
+        post.text ?? '',
+        at,
+      );
     // Automatic fill can skip this rejection because no revision, media or slot has been written.
     const autopilotText =
       scheduleAt && canPrepareRichPhoto && !autopilotBotSchedule.exactSlot
@@ -300,7 +308,10 @@ export class TelegramManagedPostPublisherService {
         );
       }
       const richPhoto = canPrepareRichPhoto
-        ? await this.prepareScheduledRichPhoto(autopilotText ?? (await resolveScheduledLinks(scheduleAt)), photo)
+        ? await this.prepareScheduledRichPhoto(
+            autopilotText ?? (await resolveScheduledLinks(scheduleAt)),
+            photo,
+          )
         : undefined;
       const scheduled = await persistLocalManagedPostSchedule(
         this.prisma,
@@ -540,6 +551,19 @@ export class TelegramManagedPostPublisherService {
           buttonRows,
           mediaItems,
           render,
+          legacyRichHtml: render.richHtml
+            ? this.telegramManagedPostPresentationService.renderManagedPostText(
+                resolvedText,
+                mediaItems,
+                renderLimits,
+                post.scheduleMode === 'LOCAL' &&
+                  post.publishMode === 'CAPTION_THEN_TEXT'
+                  ? 'CAPTION_THEN_TEXT'
+                  : longTextMode,
+                useStoredRichMessage,
+                true,
+              ).richHtml
+            : null,
           hasAcknowledgedActor: Boolean(actor),
           isOperatorRequest: Boolean(operator),
           repairOrganicPhotoEmoji:

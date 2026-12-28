@@ -231,10 +231,13 @@ export class TelegramManagedPostPremiumEmojiRepairService {
               'Telegram did not confirm every premium emoji repair.',
             );
           acceptedEdits += 1;
-          if (params.replacementPhotoUrl && !(await readCaption()))
-            throw new Error(
-              'Telegram did not confirm conversion to a photo caption.',
-            );
+          if (params.replacementPhotoUrl && !(await readCaption())) {
+            await this.waitBeforeConfirmation();
+            if (!(await readCaption()))
+              throw new Error(
+                'Telegram did not confirm conversion to a photo caption.',
+              );
+          }
           await reportEdit();
         };
         if (expected && !editSent) {
@@ -337,6 +340,9 @@ export class TelegramManagedPostPremiumEmojiRepairService {
         }
       } catch (error) {
         lastError = error;
+        // An accepted conversion may have raced a later edit. Never send the
+        // publication snapshot again through another account.
+        if (params.replacementPhotoUrl && acceptedEdits > 0) break;
       }
     }
     Logger.warn(

@@ -8,6 +8,7 @@ import {
   telegramHtmlToMtprotoHtml,
   telegramMarkupToHtml,
   telegramMarkupToRichHtml,
+  telegramMarkupToLegacyRichHtml,
   requiresNativeTelegramRichMessage,
 } from '@api/telegram/shared/markup/telegram-markup';
 
@@ -23,6 +24,13 @@ describe('Telegram Rich HTML limits', () => {
 });
 
 describe('telegramMarkupToRichHtml line breaks', () => {
+  it('reconstructs the previous renderer exactly for an existing send journal', () => {
+    expect(
+      telegramMarkupToLegacyRichHtml('First\nsecond\n\n**Third**\n\n> a\n> b'),
+    ).toBe(
+      '<p>First<br>second</p><p><b>Third</b></p><blockquote>a<br>b</blockquote>',
+    );
+  });
   it('keeps a visible empty line before a long photo post ending', () => {
     expect(
       telegramMarkupToRichHtml(

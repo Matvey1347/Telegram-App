@@ -317,6 +317,25 @@ export function telegramMarkupToRichHtml(raw: string) {
   return toRichParagraphs(telegramMarkupToHtml(raw, true));
 }
 
+/** Preserve the exact pre-spacing payload for operations already in the send journal. */
+export function telegramMarkupToLegacyRichHtml(raw: string) {
+  return telegramMarkupToHtml(raw, true)
+    .split(
+      /(<(?:pre|table|aside|blockquote|h[1-6])\b[^>]*>[\s\S]*?<\/(?:pre|table|aside|blockquote|h[1-6])>|<img\b[^>]*\/>)/,
+    )
+    .map((part, index) => {
+      if (index % 2)
+        return part.startsWith('<blockquote')
+          ? part.replace(/\n/g, '<br>')
+          : part;
+      if (!part.trim()) return part;
+      return paragraphs(part.trim())
+        .map((text) => `<p>${text.replace(/\n/g, '<br>')}</p>`)
+        .join('');
+    })
+    .join('');
+}
+
 /**
  * Rich HTML collapses newlines like a web page does, so text lines need
  * explicit `<p>`/`<br>` tags or the post is published as one solid block.

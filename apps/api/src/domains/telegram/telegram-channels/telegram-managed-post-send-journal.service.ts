@@ -130,11 +130,16 @@ export class TelegramManagedPostSendJournalService {
       payload: unknown,
       call: () => Promise<T>,
       extract: (result: T) => string[],
+      legacy?: { payload: unknown; call: () => Promise<T> },
     ) =>
       this.runOperation(
         { ...input, ordinal, payloadHash: managedPostSendPayloadHash(payload) },
         call,
         extract,
+        legacy && {
+          payloadHash: managedPostSendPayloadHash(legacy.payload),
+          call: legacy.call,
+        },
       );
   }
 
@@ -188,7 +193,7 @@ export class TelegramManagedPostSendJournalService {
     });
   }
 
-  async begin(input: ManagedPostSendInput) {
+  async begin(input: ManagedPostSendInput, legacyHash?: string) {
     if (
       !Number.isInteger(input.ordinal) ||
       input.ordinal < 0 ||
@@ -217,6 +222,13 @@ export class TelegramManagedPostSendJournalService {
       await this.prisma.telegramManagedPostSendOperation.findUniqueOrThrow({
         where,
       });
+    const usedLegacy = Boolean(
+      legacyHash &&
+      row.payloadHash === legacyHash &&
+      row.workspaceId === input.workspaceId &&
+      row.channelId === input.channelId,
+    );
+    if (usedLegacy) input = { ...input, payloadHash: legacyHash! };
     // The sender whose 429 pause this attempt goes around, if it does.
     let paused: PausedOperation | undefined;
     const sameChannel =
@@ -232,7 +244,12 @@ export class TelegramManagedPostSendJournalService {
       // An acknowledged part is never sent again, whoever sent it; the rest of
       // the post continues with the next sender.
       if (row.status === 'ACKED' && samePayload)
-        return { key: row.id, acknowledged: true, messageIds: row.messageIds };
+        return {
+          key: row.id,
+          acknowledged: true,
+          messageIds: row.messageIds,
+          usedLegacy,
+        };
       // A definite sender refusal hands the operation over, under the claim.
       // READY was never started, so a claim interrupted right after a switch
       // may continue with whichever sender the next attempt selects.
@@ -286,7 +303,12 @@ export class TelegramManagedPostSendJournalService {
       throw new AmbiguousManagedPostSendError(row.id);
     }
     if (row.status === 'ACKED')
-      return { key: row.id, acknowledged: true, messageIds: row.messageIds };
+      return {
+        key: row.id,
+        acknowledged: true,
+        messageIds: row.messageIds,
+        usedLegacy,
+      };
     if (row.status === 'BLOCKED' || row.status === 'SENDER_REFUSED')
       throw new DeferredManagedPostSendError(row.id, null);
     const now = new Date();
@@ -320,6 +342,7 @@ export class TelegramManagedPostSendJournalService {
       acknowledged: false,
       messageIds: [] as string[],
       paused,
+      usedLegacy,
     };
   }
 
@@ -553,13 +576,20 @@ export class TelegramManagedPostSendJournalService {
     input: ManagedPostSendInput,
     call: () => Promise<T>,
     extract: (result: T) => string[],
+    legacy?: { payloadHash: string; call: () => Promise<T> },
   ) {
     const operator = productionOperatorRequest.getStore();
     if (operator?.acknowledgedActor) {
       await assertManagedPostDeliveryActive(this.prisma, input.postId);
       const receipt =
         await this.prisma.telegramManagedPostSendOperation.findFirst({
-          where: { ...input, status: 'ACKED' },
+          where: {
+            ...input,
+            payloadHash: {
+              in: [input.payloadHash, ...(legacy ? [legacy.payloadHash] : [])],
+            },
+            status: 'ACKED',
+          },
           select: { messageIds: true },
         });
       if (!receipt || !operator.remainingAckOrdinals?.delete(input.ordinal))
@@ -568,7 +598,7 @@ export class TelegramManagedPostSendJournalService {
         );
       return receipt.messageIds;
     }
-    const attempt = await this.begin(input);
+    const attempt = await this.begin(input, legacy?.payloadHash);
     if (attempt.acknowledged) return attempt.messageIds;
     // A failed fence before invoking the transport is a definite non-send.
     try {
@@ -591,8 +621,14 @@ export class TelegramManagedPostSendJournalService {
     }
     try {
       const response = await journaledTelegramSend.run(
-        { operationId: attempt.key, input },
-        call,
+        {
+          operationId: attempt.key,
+          input:
+            attempt.usedLegacy && legacy
+              ? { ...input, payloadHash: legacy.payloadHash }
+              : input,
+        },
+        attempt.usedLegacy && legacy ? legacy.call : call,
       );
       const ids = extract(response);
       const telegramPublishedAt =
