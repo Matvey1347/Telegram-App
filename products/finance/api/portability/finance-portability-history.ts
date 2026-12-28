@@ -7,6 +7,7 @@ import type {
   ConsumerFinanceImportSection,
 } from '@telegram-system/shared';
 import type { FinanceSettlementCommandProof } from '@consumer-finance/api/portability/finance-portability-settlements';
+import type { FinanceCategoryPreferences } from '@consumer-finance/api/portability/finance-import-category-preferences';
 
 const IMPORT_SECTIONS = [
   'accounts',
@@ -62,9 +63,12 @@ export function financeDocumentRecordCount(
 export async function encodeFinanceRollbackSnapshot(
   document: ConsumerFinanceImportDocument,
   commandProof?: FinanceSettlementCommandProof[],
+  categoryPreferences?: FinanceCategoryPreferences,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const contents =
-    commandProof === undefined ? document : { document, commandProof };
+    commandProof === undefined && categoryPreferences === undefined
+      ? document
+      : { document, commandProof: commandProof ?? [], ...(categoryPreferences === undefined ? {} : { categoryPreferences }) };
   return Uint8Array.from(
     await gzipAsync(Buffer.from(JSON.stringify(contents), 'utf8')),
   );
@@ -77,6 +81,7 @@ export async function decodeFinanceRollbackSnapshot(snapshot: Uint8Array) {
 export function financeRollbackContents(value: unknown): {
   document: unknown;
   commandProof?: FinanceSettlementCommandProof[];
+  categoryPreferences?: FinanceCategoryPreferences;
 } {
   if (typeof value !== 'object' || value === null || !('document' in value)) {
     return { document: value };
@@ -84,9 +89,21 @@ export function financeRollbackContents(value: unknown): {
   if (!('commandProof' in value) || !Array.isArray(value.commandProof)) {
     throw new Error('Invalid stored Finance rollback snapshot');
   }
+  let categoryPreferences: FinanceCategoryPreferences | undefined;
+  if ('categoryPreferences' in value) {
+    const prefs = value.categoryPreferences;
+    if (!prefs || typeof prefs !== 'object' || !('mappings' in prefs) || !Array.isArray(prefs.mappings) ||
+      !('defaultExpenseCategoryId' in prefs) || !('defaultIncomeCategoryId' in prefs) ||
+      ![prefs.defaultExpenseCategoryId, prefs.defaultIncomeCategoryId].every((id) => id === null || typeof id === 'string') ||
+      !prefs.mappings.every((row: unknown) => row && typeof row === 'object' && 'merchantNormalized' in row && typeof row.merchantNormalized === 'string' && 'categoryId' in row && typeof row.categoryId === 'string')) {
+      throw new Error('Invalid stored Finance rollback snapshot');
+    }
+    categoryPreferences = prefs as FinanceCategoryPreferences;
+  }
   return {
     document: value.document,
     commandProof: value.commandProof as FinanceSettlementCommandProof[],
+    ...(categoryPreferences ? { categoryPreferences } : {}),
   };
 }
 

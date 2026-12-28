@@ -9,7 +9,7 @@ const providerMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./appearance-provider", () => ({ AppearanceProvider: passthrough }));
-vi.mock("./i18n-provider", () => ({ I18nProvider: passthrough }));
+vi.mock("./i18n-provider", () => ({ I18nProvider: passthrough, useOptionalI18n: () => null }));
 vi.mock("./query-provider", () => ({ QueryProvider: passthrough }));
 vi.mock("./notification-service-worker-provider", () => ({ NotificationServiceWorkerProvider: passthrough }));
 vi.mock("./toast-provider", () => ({

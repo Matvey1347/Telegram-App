@@ -36,6 +36,7 @@ import {
   type MainPublication,
 } from "./cross-promotion-plan-draft";
 import type { CrossPromotionPlacementSettingsValue } from "./cross-promotion-placement-settings";
+import { useUiText } from "@/i18n/ui-text";
 
 type CrossPromotionDefaults = Required<Pick<CrossPromotionModalDraft, "targets" | "publisherSettings" | "additionalPublisherPosts">>;
 
@@ -65,6 +66,7 @@ export function useCrossPromotionDraftState({
   /** The channel and time, or only the day, a new promotion starts with. */
   slot?: CreateSlot | null;
 }) {
+  const tx = useUiText();
   const [iconId, setIconId] = useState<string | null>(null);
   const [iconPresentation, setIconPresentation] =
     useState<ResolvedEmoji | null>(null);
@@ -96,6 +98,8 @@ export function useCrossPromotionDraftState({
   const [time, setTime] = useState("10:00");
   /** A form started from nothing: its time is a placeholder until a person chooses one. Never true for anything saved. */
   const [timeOpen, setTimeOpen] = useState(false);
+  /** The same for the day; a day the window was opened with is already chosen. */
+  const [dayOpen, setDayOpen] = useState(false);
   const [publisherSettings, setPublisherSettings] = useState(emptySettings);
   const [partnerSettings, setPartnerSettings] = useState(emptySettings);
   const [outboundMode, setOutboundMode] = useState<"PROMO" | "CUSTOM">("PROMO");
@@ -117,7 +121,7 @@ export function useCrossPromotionDraftState({
     openedWith?: CrossPromotionModalDraft["openedWith"];
     filled: Partial<CrossPromotionDefaults>;
   }>({ filled: {} });
-  const exactSlot = Boolean(slot?.channelId);
+  const exactSlot = Boolean(slot?.channelId), fromSlot = Boolean(slot);
   const restoreDraft = useCallback(
     (
       draft: CrossPromotionModalDraft,
@@ -141,6 +145,7 @@ export function useCrossPromotionDraftState({
       setPartnerDate(draft.partnerDate ?? draft.date);
       setTime(draft.time);
       setTimeOpen(!stored && !exactSlot);
+      setDayOpen(!stored && !fromSlot);
       setPublisherSettings(draft.publisherSettings ?? emptySettings());
       setPartnerSettings(draft.partnerSettings ?? emptySettings());
       setOutboundMode(draft.outboundMode ?? "PROMO");
@@ -149,7 +154,7 @@ export function useCrossPromotionDraftState({
       setOpened(({ filled }) => ({ openedWith: draft.openedWith, filled }));
       setError("");
     },
-    [exactSlot],
+    [exactSlot, fromSlot],
   );
   useEffect(() => {
     if (!open || !initial) return;
@@ -173,7 +178,7 @@ export function useCrossPromotionDraftState({
       const partnerPlacements = initialPost?.partnerPlacements ?? [];
       const firstScheduledAt =
         publisherPlacements[0]?.scheduledAt ??
-        partnerPlacements[0]?.scheduledAt;
+        partnerPlacements[0]?.scheduledAt ?? initial.scheduledAt;
       const instant = firstScheduledAt
         ? new Date(firstScheduledAt)
         : new Date(Date.now() + 86_400_000);
@@ -221,7 +226,7 @@ export function useCrossPromotionDraftState({
       } else setTargets(initialTargets);
       const storedPublications = initialPost?.publisherPublications ?? [];
       setPost(
-        initialPost?.ownSourcePost ?? storedPublications[0]?.post ?? initial?.publicationPost ?? emptyPost(),
+        { ...emptyPost(), ...(initialPost?.ownSourcePost ?? storedPublications[0]?.post ?? initial?.publicationPost) },
       );
       setAdditionalPublisherPosts(
         (kind === "OWN_CHANNELS" ? [] : storedPublications.slice(1)).map((publication) => ({
@@ -380,7 +385,7 @@ export function useCrossPromotionDraftState({
     open: open && !meQuery.isLoading && !publisherDefaults?.loading && (!refreshingDefault || initialDraftId === undefined),
     enabled: !initial,
     value: storedValue,
-    preview: { title: title || "Untitled placement", icon: iconPresentation },
+    preview: { title: title || tx("Untitled placement"), icon: iconPresentation },
     createInitialValue: emptyDraft,
     normalize: normalizeCrossPromotionModalDraft,
     onRestore: (draft, stored) => {
@@ -457,6 +462,8 @@ export function useCrossPromotionDraftState({
     setTime,
     timeOpen: timeOpen && !initial,
     closeTime: () => setTimeOpen(false),
+    dayOpen: dayOpen && !initial,
+    closeDay: () => setDayOpen(false),
     publisherSettings,
     setPublisherSettings,
     partnerSettings,

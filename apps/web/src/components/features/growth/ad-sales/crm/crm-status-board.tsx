@@ -17,10 +17,11 @@ import { patchCrmContactCaches, telegramCrmKeys } from "@/lib/features/growth/te
 const isManual = (value: string): value is CrmBoardManualStatus =>
   CRM_BOARD_MANUAL_STATUSES.some((status) => status === value);
 
-export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = "board" }: {
+export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = "board", incomplete = false }: {
   contacts: CrmContactListItem[];
   view?: "board" | "cards";
   canSend: boolean;
+  incomplete?: boolean;
   renderCard: (contact: CrmContactListItem, move?: (status: CrmBoardManualStatus | null) => void) => ReactNode;
   canMove: (contact: CrmContactListItem) => boolean;
 }) {
@@ -68,7 +69,7 @@ export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = 
     : undefined;
   return (
     <>
-      {move.isError && <ErrorState text={t("crmClients.status.moveFailed")} />}
+      {move.isError && <ErrorState text={t((move.error as { response?: { data?: { code?: string } } })?.response?.data?.code === "CRM_SHARED_CONTACT" ? "crmDetails.sharedBoardBlocked" : "crmClients.status.moveFailed")} />}
       {view === "cards" ? <div data-crm-list className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {contacts.map((contact) => <div key={contact.id}>{renderCard(contact, requestMove(contact))}</div>)}
       </div> : <div className="grid snap-x auto-cols-[min(85vw,19rem)] grid-flow-col gap-3 overflow-x-auto pb-3">
@@ -95,7 +96,7 @@ export function CrmStatusBoard({ contacts, renderCard, canMove, canSend, view = 
               <h2 className="flex items-center gap-2 px-1 py-2 text-sm font-medium text-white">
                 <Icon size={16} aria-hidden="true" className={`shrink-0 ${iconClass}`} />
                 {label}
-                <span className="ml-auto text-xs text-neutral-400">{items.length}</span>
+                <span className="ml-auto text-xs text-neutral-400">{incomplete ? "≥" : ""}{items.length}</span>
               </h2>
               {key === "NO_REPLY" && canSend && contacts.length ? <CrmUnansweredFollowUp workspaceId={contacts[0].workspaceId} /> : null}
               <div className="space-y-2">

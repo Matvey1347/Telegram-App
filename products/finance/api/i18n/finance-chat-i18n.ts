@@ -73,6 +73,8 @@ const en = {
   paymentInvalid: 'This Finance subscription offer is no longer valid.',
   proposalExpired:
     'That proposal is no longer available. Please create a new one and try again.',
+  importInProgress:
+    'A Finance import is in progress. Tap Save again in a minute.',
   flowFailed:
     'I couldn’t complete that step. Your draft is still safe; review the current choices and try again.',
   flowIconInvalid:
@@ -282,6 +284,8 @@ const uk = {
   paymentInvalid: 'Ця пропозиція підписки Finance більше не дійсна.',
   proposalExpired:
     'Ця пропозиція більше недоступна. Створіть нову й спробуйте ще раз.',
+  importInProgress:
+    'Триває імпорт даних. Натисніть «Зберегти» ще раз за хвилину.',
   flowFailed:
     'Не вдалося завершити цей крок. Чернетка збережена — перевірте доступні варіанти й спробуйте ще раз.',
   flowIconInvalid:
@@ -489,6 +493,8 @@ const ru = {
   paymentInvalid: 'Это предложение подписки Finance больше недействительно.',
   proposalExpired:
     'Это предложение больше недоступно. Создайте новое и попробуйте ещё раз.',
+  importInProgress:
+    'Идёт импорт данных. Нажмите «Сохранить» ещё раз через минуту.',
   flowFailed:
     'Не удалось завершить этот шаг. Черновик сохранён — проверьте доступные варианты и попробуйте ещё раз.',
   flowIconInvalid:

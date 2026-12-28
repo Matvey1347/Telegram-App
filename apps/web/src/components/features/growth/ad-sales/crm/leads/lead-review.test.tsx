@@ -9,6 +9,10 @@ import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { LeadCandidates } from "./lead-candidates";
 import { LeadCandidateDetails } from "./lead-candidate-details";
 import { candidateFixture } from "./lead-fixtures.test-support";
+import { I18nProvider } from "@/providers/i18n-provider";
+import ru from "@/i18n/locales/ru/ad-sales/common";
+import en from "@/i18n/locales/en/ad-sales/common";
+import { LeadCandidateActions } from "./lead-candidate-actions";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/ad-sales/leads",
@@ -74,6 +78,18 @@ beforeEach(() => {
   } as never);
 });
 describe("candidate human review and CRM boundaries", () => {
+  it.each([["ru", ru, ["Нужна проверка", "Допустимый риск", "Есть риски", "Отклонены"]], ["en", en, ["Needs review", "Acceptable risk", "Suspicious", "Rejected"]]] as const)("shows risk labels in %s", async (locale, catalog, labels) => {
+    mount(<I18nProvider initialLocale={locale} preloadedCatalogs={{ "ad-sales/common": catalog }}><LeadCandidateActions candidate={candidateFixture()} /></I18nProvider>);
+    fireEvent.click(screen.getByRole("button", { name: /risk status|статус риска/i }));
+    for (const label of labels) expect(await screen.findByRole("option", { name: label })).toBeVisible();
+    for (const code of ["NEEDS_REVIEW", "ACCEPTABLE", "SUSPICIOUS", "REJECTED"]) expect(screen.queryByRole("option", { name: code })).toBeNull();
+  });
+  it.each([["ru", ru, "Допустимый риск"], ["en", en, "Acceptable risk"]] as const)("shows the risk status in candidate details in %s", async (locale, catalog, label) => {
+    vi.mocked(leadDiscoveryApi.candidate).mockResolvedValue({ ...candidateFixture(), riskStatus: "ACCEPTABLE" });
+    mount(<I18nProvider initialLocale={locale} preloadedCatalogs={{ "ad-sales/common": catalog }}><LeadCandidateDetails workspace="workspace-one" id="candidate-1" canReview={false} onClose={() => {}} /></I18nProvider>);
+    expect(await screen.findByText(new RegExp(label))).toBeVisible();
+    expect(screen.queryByText(/ACCEPTABLE/)).toBeNull();
+  });
   it("does not fetch detailed evidence or create/link clients on queue open", async () => {
     mount(<LeadCandidates workspace="workspace-one" canReview />);
     await screen.findByRole("button", { name: "Advertiser project 1" });
@@ -308,10 +324,10 @@ describe("lead discovery contact workflow", () => {
     ];
     vi.spyOn(leadDiscoveryApi, "candidate").mockResolvedValue(candidate);
     mount(<LeadCandidateDetails workspace="workspace-one" id={candidate.id} canReview onClose={() => {}} />);
-    expect(await screen.findByText(/Контакт для рекламы · @ads_contact · Требует ручной проверки/)).toBeTruthy();
-    expect(screen.getByText(/Ссылка на проект, не бизнес-контакт/)).toBeTruthy();
-    expect(screen.getAllByRole("link", { name: "Открыть публичную ссылку" }).some((link) => link.getAttribute("href") === "https://t.me/ads_contact")).toBe(true);
-    expect(screen.getAllByText("Открыть источник контакта")).toHaveLength(2);
+    expect(await screen.findByText(/Advertising contact · @ads_contact · Needs manual check/)).toBeTruthy();
+    expect(screen.getByText(/Project link, not a business contact/)).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "Open public link" }).some((link) => link.getAttribute("href") === "https://t.me/ads_contact")).toBe(true);
+    expect(screen.getAllByText("Open contact source")).toHaveLength(2);
   });
   it("searches candidates on the server without fetching details", async () => {
     mount(<LeadCandidates workspace="workspace-one" canReview />);

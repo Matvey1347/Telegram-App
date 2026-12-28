@@ -3,13 +3,15 @@
 //   labels              create or update the labels
 //   status <n> <status> set the status label (executors use this)
 //   close <n>           write the cost and close a checked Issue
-//   sync                deploy statuses, costs, archive and the report Issue
+//   comment <n> <text>  add a comment (executors and verifiers)
+//   sync                statuses, board columns, costs, archive and the report Issue
 // Add --dry-run to print the writes instead of sending them.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { STATUSES, costLabel, costLine, costOf, deployTargets, inQueue, labelSet, labelValue, mergeQueue, nextStatus, prsOf, reportBody, taskIdOf, toArchive, when, withLabel } from "./issue-queue.mjs";
+import { boardMove, isLed, liveThreads, manualAbandoned, mergeFinished, prCode } from "./issue-lifecycle.mjs";
 import { readConfig } from "./usage-collect.mjs";
 
 const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents");
@@ -18,6 +20,7 @@ export const QUEUE_FILE = join(STATE_DIR, "issue-queue.json");
 const STAND = join(STATE_DIR, "local-preview", "worktree");
 const HEALTH = { api: "https://api.nexeloq.com/api/health", web: "https://www.nexeloq.com/health", groshly: "https://groshly.nexeloq.com/health" };
 const ROOT = new URL("../..", import.meta.url).pathname;
+const T3_PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const REPORT_TITLE = "Отчёт: что на localhost и на проде";
 
 const git = (args, cwd = ROOT, opts = {}) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], ...opts });
@@ -37,7 +40,7 @@ export function client({ dryRun = false } = {}) {
   // pull requests are always read from the code repository.
   const issuesRepo = readConfig().issuesRepo ?? repo;
   const call = async (path, { method = "GET", body, code = false } = {}) => {
-    if (dryRun && method !== "GET") { console.log(method, path, JSON.stringify(body).slice(0, 200)); return {}; }
+    if (dryRun && method !== "GET") { console.log(method, path, String(JSON.stringify(body)).slice(0, 200)); return {}; }
     const r = await fetch(`https://api.github.com/repos/${code || path.startsWith("/pulls") ? repo : issuesRepo}${path}`, { method, headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" }, body: body && JSON.stringify(body) });
     if (!r.ok) throw Object.assign(new Error(`GitHub ${r.status} ${method} ${path}`), { status: r.status });
     return r.status === 204 ? null : r.json();
@@ -50,7 +53,14 @@ export function client({ dryRun = false } = {}) {
       if (rows.length < 100) return out;
     }
   };
-  return { repo: issuesRepo, call, all };
+  const graphql = async (query, variables) => {
+    if (dryRun && query.startsWith("mutation")) { console.log("graphql", JSON.stringify(variables)); return {}; }
+    const r = await fetch("https://api.github.com/graphql", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ query, variables }) });
+    const { data, errors } = r.ok ? await r.json() : {};
+    if (!data || errors) throw new Error(`GitHub GraphQL ${r.status}: ${errors?.[0]?.message ?? "no data"}`);
+    return data;
+  };
+  return { repo: issuesRepo, call, all, graphql };
 }
 
 export const queueIssues = (gh) => gh.all("/issues?state=all&labels=queue");
@@ -156,6 +166,59 @@ export async function loadQueue(gh, fileTasks) {
   return mergeQueue(await queueIssues(gh), fileTasks).tasks;
 }
 
+// null when T3 cannot be asked: then nothing is moved on "no thread works on it".
+function listThreads() {
+  try {
+    const out = execFileSync("t3", ["thread", "list", "--project", T3_PROJECT, "--json"], { encoding: "utf8", maxBuffer: 64 << 20, env: { ...process.env, PATH: `${homedir()}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` } });
+    return liveThreads(JSON.parse(out));
+  } catch (e) { console.error(`threads not read: ${e.message.slice(0, 100)}`); return null; }
+}
+
+// Drops an abandoned "manual" and moves finished work from in-progress to merged.
+export async function unstick(gh, issues, pulls, threads, now = Date.now()) {
+  if (!threads) return;
+  const open = issues.filter((i) => inQueue(i) && i.state === "open");
+  const prs = prsOf(open, pulls);
+  for (const issue of open) {
+    const { open: openPrs, merged } = prs.get(taskIdOf(issue));
+    const led = isLed(issue, threads, [...openPrs, ...merged].map((pr) => pr.number));
+    try {
+      if (manualAbandoned({ issue, led, now })) {
+        await gh.call(`/issues/${issue.number}/labels/manual`, { method: "DELETE" });
+        issue.labels = issue.labels.filter((l) => (l.name ?? l) !== "manual");
+      }
+      if (!mergeFinished({ issue, open: openPrs, merged, comments: [], led, now })) continue;
+      const comments = await gh.all(`/issues/${issue.number}/comments`);
+      if (!mergeFinished({ issue, open: openPrs, merged, comments, led, now })) continue;
+      const code = prCode(merged);
+      // The status goes first: the mark means "moved once", so a failed move must leave none.
+      await setStatus(gh, issue, "merged");
+      await commentOnce(gh, issue.number, `auto-merged:${code}`, `Все PR влиты (${code}), открытых нет, задачу никто не ведёт: статус «влито». Дальше прод и проверка.`);
+      issue.labels = withLabel(issue, "status", "merged").map((name) => ({ name }));
+    } catch (e) { console.error(`issue ${issue.number}: ${e.message}`); }
+  }
+}
+
+// Keeps the columns of the GitHub board equal to the status labels.
+export async function syncBoard(gh, issues) {
+  const [owner, name] = gh.repo.split("/");
+  const current = new Map();
+  let columns;
+  for (let after = null; ;) {
+    const { repository } = await gh.graphql("query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){planningStatuses(first:20){nodes{id name}} issues(first:100,after:$after,labels:[\"queue\"]){pageInfo{hasNextPage endCursor} nodes{id number status{name}}}}}", { owner, name, after });
+    columns ??= new Map(repository.planningStatuses.nodes.map((c) => [c.name, c.id]));
+    for (const row of repository.issues.nodes) current.set(row.number, row);
+    if (!repository.issues.pageInfo.hasNextPage) break;
+    after = repository.issues.pageInfo.endCursor;
+  }
+  for (const issue of issues.filter(inQueue)) {
+    const row = current.get(issue.number);
+    const column = row && boardMove(issue, row.status?.name ?? null);
+    if (!column || !columns.has(column)) continue;
+    try { await gh.graphql("mutation($input:SetIssueStatusInput!){setIssueStatus(input:$input){clientMutationId}}", { input: { issueId: row.id, statusId: columns.get(column) } }); } catch (e) { console.error(`board ${issue.number}: ${e.message}`); }
+  }
+}
+
 export async function sync(gh, { dryRun = false } = {}) {
   const { loadMainTasks } = await import("./progress.mjs");
   try { git(["fetch", "--quiet", "origin", "main"]); } catch {}
@@ -165,9 +228,13 @@ export async function sync(gh, { dryRun = false } = {}) {
   const { tasks, missing } = mergeQueue(issues, loadMainTasks());
   if (!dryRun) write(QUEUE_FILE, tasks.filter((t) => t.issue).map((t) => t.id));
 
+  const stuck = issues.some((i) => i.state === "open" && (labelValue(i, "status") === "in-progress" || i.labels.some((l) => l.name === "manual")));
+  let pulls = stuck ? await gh.all("/pulls?state=all") : null;
+  if (stuck) await unstick(gh, issues, pulls, listThreads());
+
   const waiting = issues.filter((i) => i.state === "open" && ["merged", "on-localhost"].includes(labelValue(i, "status")));
   const uncosted = issues.filter((i) => i.state === "closed" && i.state_reason !== "not_planned" && !(state.costs[i.number]?.written && state.costs[i.number].closedAt === i.closed_at) && Date.now() - Date.parse(i.closed_at) < COST_TRY_MS);
-  const prs = waiting.length || uncosted.length ? prsOf([...waiting, ...uncosted], await gh.all("/pulls?state=all")) : new Map();
+  const prs = waiting.length || uncosted.length ? prsOf([...waiting, ...uncosted], pulls ?? await gh.all("/pulls?state=all")) : new Map();
   const contains = containsIn(waiting.length ? await runningVersions() : {});
   for (const issue of waiting) {
     const { open = [], merged = [] } = prs.get(taskIdOf(issue)) ?? {};
@@ -186,7 +253,9 @@ export async function sync(gh, { dryRun = false } = {}) {
   for (const issue of toArchive(issues)) await gh.call(`/issues/${issue.number}/labels`, { method: "POST", body: { labels: ["archived"] } });
 
   if (!dryRun) issues = await queueIssues(gh);
-  const body = reportBody({ issues, times: state.times, costs: state.costs, missing, repo: gh.repo });
+  try { await syncBoard(gh, issues); } catch (e) { console.error(`board: ${e.message}`); }
+  const migrations = read(join(STATE_DIR, "auto-preview.json"), {}).migrations ?? [];
+  const body = reportBody({ issues, times: state.times, costs: state.costs, missing, migrations, repo: gh.repo });
   const report = (await gh.all("/issues?state=open&labels=report"))[0];
   if (!report) await gh.call("/issues", { method: "POST", body: { title: REPORT_TITLE, body, labels: ["report"] } });
   // The first line is the time; the report is rewritten only when something else changed.
@@ -199,9 +268,13 @@ async function main([command, number, value]) {
   const gh = client({ dryRun });
   if (command === "labels") return labels(gh);
   if (command === "sync") return sync(gh, { dryRun });
-  if (command !== "status" && command !== "close") throw new Error("usage: issues.mjs labels | sync | status <issue> <status> | close <issue>");
+  if (!["status", "close", "comment"].includes(command)) throw new Error("usage: issues.mjs labels | sync | status <issue> <status> | close <issue> | comment <issue> <text>");
   const issue = await gh.call(`/issues/${Number(number)}`);
   if (!inQueue(issue)) throw new Error(`Issue ${number} is not in the queue`);
+  if (command === "comment") {
+    if (!value?.trim()) throw new Error("empty comment");
+    return gh.call(`/issues/${issue.number}/comments`, { method: "POST", body: { body: value } });
+  }
   if (command === "status") return setStatus(gh, issue, value);
   if (labelValue(issue, "status") !== "on-prod") throw new Error(`Issue ${number} is not on production yet`);
   return gh.call(`/issues/${issue.number}`, { method: "PATCH", body: { state: "closed", state_reason: "completed" } });

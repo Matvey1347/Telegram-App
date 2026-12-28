@@ -23,7 +23,7 @@ import {
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useAppToast } from "@/providers/toast-provider";
 import { useDealText } from "../use-deal-text";
-import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
+import { hasLivePlacementPost } from "./ad-placement-lifecycle";
 import { savedBuyer } from "./ad-sale-buyer";
 import { SaleDetailsModal, SavedInPartError } from "./ad-sales-sale-details-modal";
 
@@ -308,11 +308,10 @@ export function AdSalesSaleDetailsDialog({
             const channelIds = sale.placements.map((item) => item.telegramChannelId);
             let refused = "";
             try {
-              // The server cancels the placement and leaves its post in Telegram's queue, so one that got a post
-              // while the deal was open is not cancelled. The moment between the two requests is closed by 9862.
+              // The server takes the waiting post off with the placement, so it must be the post that was on screen.
               const fresh = (await telegramAdSalesApi.getSale(sale.id)).placements.find((item) => item.id === placementId);
-              if (!fresh) refused = t("dealCard.error.stalePublications");
-              else if (hasLinkedPlacementPost(fresh)) refused = t("dealCard.placement.cancelPosted");
+              if (!fresh || (fresh.managedPostId ?? null) !== (placement.managedPostId ?? null)) refused = t("dealCard.error.stalePublications");
+              else if (hasLivePlacementPost(fresh)) refused = t("dealCard.placement.cancelPosted");
               if (refused) throw new Error(refused);
               await telegramAdSalesApi.cancelPlacement(sale.id, placementId, {}, true);
               pushToast(t("dealCard.placement.cancelled"), "success");

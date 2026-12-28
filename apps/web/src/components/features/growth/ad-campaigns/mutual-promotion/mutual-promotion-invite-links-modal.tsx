@@ -23,6 +23,7 @@ import { telegramInviteLinkOptionLabel } from "@/lib/features/telegram/telegram-
 import { TelegramInviteLinkOptionLabel } from "@/components/features/telegram/telegram/telegram-invite-link-option-label";
 import { TelegramInviteLinkCreateInline } from "@/components/features/telegram/telegram/telegram-invite-link-create-inline";
 import { mutualPromotionFolderKeys } from "@/lib/query-keys";
+import { useUiText } from "@/i18n/ui-text";
 
 type LinkDraft =
   UpdateMutualPromotionInviteLinksPayload["participants"][number];
@@ -42,6 +43,7 @@ export function MutualPromotionInviteLinksModal({
   onClose: () => void;
   onSubmit: (payload: UpdateMutualPromotionInviteLinksPayload) => Promise<void>;
 }) {
+  const tx = useUiText();
   const queryClient = useQueryClient();
   const [drafts, setDrafts] = useState<LinkDraft[]>(() =>
     folder.participants.map((participant) => ({
@@ -117,7 +119,7 @@ export function MutualPromotionInviteLinksModal({
         ? responseMessage.join(" ")
         : typeof responseMessage === "string"
           ? responseMessage
-          : "Telegram could not verify this invite link.";
+          : tx("Telegram could not verify this invite link.");
       setImportErrors((current) => ({ ...current, [participantId]: message }));
     } finally {
       setImportingParticipantId(null);
@@ -148,12 +150,10 @@ export function MutualPromotionInviteLinksModal({
     return initial?.inviteLinkId !== draft.inviteLinkId;
   });
   return (
-    <Modal open={open} onClose={onClose} title="Edit invite links" size="md" loading={saving}>
+    <Modal open={open} onClose={onClose} title={tx("Edit invite links")} size="md" loading={saving}>
       <div className="space-y-4">
         <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-100">
-          Replacing a link in an active folder restarts attribution for that
-          channel from its current cached counters. Existing publications and
-          expenses are not changed.
+          {tx("Replacing a link in an active folder restarts attribution for that channel from its current cached counters. Existing publications and expenses are not changed.")}
         </p>
         <div className="flex justify-end">
           <Button
@@ -163,8 +163,8 @@ export function MutualPromotionInviteLinksModal({
             onClick={() => void refreshSelectedLinks()}
           >
             {refreshingSelected
-              ? "Refreshing selected links…"
-              : "Refresh selected links from Telegram"}
+              ? tx("Refreshing selected links…")
+              : tx("Refresh selected links from Telegram")}
           </Button>
         </div>
         {folder.participants.map((participant) => {
@@ -217,13 +217,13 @@ export function MutualPromotionInviteLinksModal({
                     {participant.channel.title}
                   </p>
                   <p className="text-xs text-neutral-500">
-                    Current: {participant.inviteLink.name}
+                    {tx("Current:")} {participant.inviteLink.name}
                   </p>
                 </div>
               </div>
               <div>
                 {creatingParticipantId !== participant.id ? (
-                <FormField label="Invite link" required>
+                <FormField label={tx("Invite link")} required>
                   <CustomSelect
                     value={draft.inviteLinkId}
                     onChange={(inviteLinkId) =>
@@ -235,7 +235,7 @@ export function MutualPromotionInviteLinksModal({
                           link.url.toLowerCase() === search.toLowerCase(),
                       )
                     }
-                    createOptionLabel={() => "Verify and add this invite link"}
+                    createOptionLabel={() => tx("Verify and add this invite link")}
                     onCreateOption={(url) =>
                       importInviteLink(
                         participant.id,
@@ -248,13 +248,13 @@ export function MutualPromotionInviteLinksModal({
                       importingParticipantId === participant.id
                     }
                     placeholder={
-                      inviteLinks.isFetching ? "Loading links…" : "Select link"
+                      inviteLinks.isFetching ? tx("Loading links…") : tx("Select link")
                     }
                     options={selectOptions}
                   />
                   {importingParticipantId === participant.id ? (
                     <p className="mt-1 text-xs text-blue-300">
-                      Checking the link with Telegram…
+                      {tx("Checking the link with Telegram…")}
                     </p>
                   ) : null}
                   <FormError
@@ -270,7 +270,7 @@ export function MutualPromotionInviteLinksModal({
                       className="w-full"
                       onClick={() => setCreatingParticipantId(participant.id)}
                     >
-                      Create a new invite link
+                      {tx("Create a new invite link")}
                     </Button>
                   ) : null}
                   <TelegramInviteLinkCreateInline
@@ -313,7 +313,7 @@ export function MutualPromotionInviteLinksModal({
           );
         })}
         {inviteLinks.isError ? (
-          <FormError message="Could not load available invite links." />
+          <FormError message={tx("Could not load available invite links.")} />
         ) : null}
         <FormError message={error ?? undefined} />
         <div className="flex justify-end gap-2">
@@ -323,7 +323,7 @@ export function MutualPromotionInviteLinksModal({
             onClick={onClose}
             disabled={saving}
           >
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button
             type="button"
@@ -333,7 +333,7 @@ export function MutualPromotionInviteLinksModal({
               void onSubmit({ participants: drafts }).catch(() => undefined)
             }
           >
-            Save invite links
+            {tx("Save invite links")}
           </Button>
         </div>
       </div>

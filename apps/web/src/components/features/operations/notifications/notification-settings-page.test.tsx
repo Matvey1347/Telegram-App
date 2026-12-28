@@ -33,7 +33,7 @@ function renderPage(english = false) {
   });
   return render(
     <QueryClientProvider client={client}>
-      {english ? <I18nProvider initialLocale="en"><NotificationSettingsPage /></I18nProvider> : <NotificationSettingsPage />}
+      <I18nProvider initialLocale={english ? "en" : "ru"}><NotificationSettingsPage /></I18nProvider>
     </QueryClientProvider>,
   );
 }
@@ -192,6 +192,15 @@ describe("NotificationSettingsPage", () => {
     );
   });
 
+  it("speaks English in the classic design too", async () => {
+    vi.mocked(telegramSystemBotApi.notificationGroup).mockResolvedValue({ connected: false, chatTitle: null, botUsername: "prod_bot" });
+    vi.mocked(telegramSystemBotApi.notificationAccount).mockResolvedValue({ connected: false, telegramUsername: null, displayName: null, botUsername: "prod_bot" });
+    const { container } = renderPage(true);
+    expect(await screen.findByText("No group connected")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Notifications" })).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/[А-Яа-яЁё]/);
+  });
+
   it("previews the selected event in English without loading previews up front", async () => {
     design.v2 = true;
     vi.mocked(publicationNotificationsApi.settings).mockResolvedValue({
@@ -233,7 +242,7 @@ describe("NotificationSettingsPage", () => {
     expect(scheduled).toHaveTextContent("Operations alerts");
     fireEvent.click(screen.getByRole("button", { name: "Подключения Telegram" }));
     expect(screen.getByRole("button", { name: "Действия с группой уведомлений" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
 
     const exclusions = screen.getByRole("button", { name: "Исключить каналы" });
     expect(exclusions).toHaveTextContent("Tech");

@@ -22,6 +22,10 @@ import {
 } from './dto';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { TelegramInviteLinkRegistrationService } from '../../telegram/telegram-channels/telegram-invite-link-registration.service';
+import {
+  assertReplaceable,
+  type ReplacementPost,
+} from '../../telegram/telegram-channels/telegram-managed-post-replacement-preflight';
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
 import {
   publisherPlacements,
@@ -213,6 +217,15 @@ export class CrossPromotionPlansService {
       });
     });
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
+    return this.readService.shape(workspaceId, row);
+  }
+
+  async get(userId: string, id: string) {
+    const workspaceId = await this.workspace(userId);
+    const row = await this.prisma.crossPromotionPlan.findFirst({
+      where: { id, workspaceId },
+    });
+    if (!row) throw new NotFoundException('Cross-promotion plan not found');
     return this.readService.shape(workspaceId, row);
   }
 
@@ -472,6 +485,17 @@ export class CrossPromotionPlansService {
   ) {
     await this.placements.writeChannelReplacement(
       await this.workspace(userId), id, publicationId, channelId, dto, replacement, 'RESCHEDULING', claimToken,
+    );
+  }
+
+  /** Refuses a replacement while the old posts are still in place. */
+  async assertReplaceable(
+    userId: string,
+    replacedPostIds: string[],
+    replacements: ReplacementPost[],
+  ) {
+    await assertReplaceable(
+      this.prisma, await this.workspace(userId), replacedPostIds, replacements,
     );
   }
 

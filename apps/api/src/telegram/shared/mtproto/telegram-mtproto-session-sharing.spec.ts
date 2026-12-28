@@ -1,8 +1,12 @@
-import { withTelegramPublicationDeadline } from './telegram-publication-deadline';
+import {
+  withTelegramPublicationDeadline,
+  withTelegramReadDeadline,
+} from './telegram-publication-deadline';
 import { withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
 import { Api, TelegramClient } from 'telegram';
 import { returnBigInt } from 'telegram/Helpers';
 import { TelegramMtprotoClient } from './telegram-mtproto.client';
+import { ChannelAvatarPhotoService } from '../emoji/channel-avatar-photo.service';
 import { TelegramCrmMtprotoAdapter } from './telegram-crm-mtproto.adapter';
 import {
   createTelegramMtprotoSession,
@@ -37,6 +41,7 @@ function fakeClient() {
     },
     getMessages: jest.fn().mockResolvedValue([{ id: 1 }]),
     getEntity: jest.fn(),
+    downloadProfilePhoto: jest.fn(),
     getInputEntity: jest.fn().mockResolvedValue({}),
     invoke: jest.fn(),
     getMe: jest.fn(),
@@ -58,6 +63,75 @@ const config = (session: string) => ({
 });
 
 describe('MTProto factory shared physical connection', () => {
+  it('keeps publication connected when an avatar read expires after a slow connection', async () => {
+    jest.useFakeTimers();
+    try {
+      const physical = fakeClient();
+      const connected = deferred<boolean>();
+      const lookup = deferred<never>();
+      const send = deferred<string>();
+      physical.connect.mockReturnValue(connected.promise);
+      physical.invoke.mockReturnValue(send.promise);
+      physical.downloadProfilePhoto.mockReturnValue(new Promise(() => undefined));
+      jest.mocked(TelegramClient).mockImplementationOnce(() => physical as never);
+      const credentials = config('avatar-read-with-publication');
+      const telegram = new TelegramMtprotoClient();
+      jest.spyOn(telegram, 'resolveStoredChannel').mockReturnValue(lookup.promise);
+      const avatar = new ChannelAvatarPhotoService(telegram).download(credentials, {
+        username: null, telegramChatId: '123', telegramAccessHash: null, inviteLink: null,
+      });
+      const rejected = expect(avatar).rejects.toThrow('timed out');
+      const publisherPromise = createTelegramMtprotoSession(credentials);
+      await jest.advanceTimersByTimeAsync(20_000);
+      connected.resolve(true);
+      const publisher = await publisherPromise;
+      const publishing = publisher.invoke({} as never);
+      await jest.advanceTimersByTimeAsync(35_000);
+      lookup.resolve({ entity: {} } as never);
+      await jest.advanceTimersByTimeAsync(5_001);
+      await rejected;
+      expect(physical.destroy).not.toHaveBeenCalled();
+      send.resolve('published');
+      await expect(publishing).resolves.toBe('published');
+      await closeTelegramMtprotoSession(publisher);
+    } finally { jest.useRealTimers(); }
+  });
+  it('keeps publication connected when a bounded background read times out', async () => {
+    jest.useFakeTimers();
+    try {
+      const physical = fakeClient();
+      const send = deferred<string>();
+      physical.invoke.mockReturnValue(send.promise);
+      jest
+        .mocked(TelegramClient)
+        .mockImplementationOnce(() => physical as never);
+      const credentials = config('bounded-read-with-publication');
+      const publisher = await createTelegramMtprotoSession(credentials);
+      const publishing = publisher.invoke({} as never);
+      const started = deferred<void>();
+      const read = withTelegramReadDeadline({
+        timeoutMs: 1_000,
+        label: 'background read',
+        create: (signal) => createTelegramMtprotoSession(credentials, signal),
+        close: closeTelegramMtprotoSession,
+        run: () => {
+          started.resolve();
+          return new Promise<never>(() => undefined);
+        },
+      });
+      const rejected = expect(read).rejects.toThrow('timed out');
+      await started.promise;
+      await jest.advanceTimersByTimeAsync(1_000);
+      await rejected;
+      expect(physical.destroy).not.toHaveBeenCalled();
+      send.resolve('published');
+      await expect(publishing).resolves.toBe('published');
+      await closeTelegramMtprotoSession(publisher);
+      expect(physical.destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
   it('does not occupy or cool down the invite read slot when media stalls', async () => {
     jest.useFakeTimers();
     try {
@@ -360,6 +434,41 @@ describe('MTProto factory shared physical connection', () => {
     expect(result.links.length).toBeGreaterThan(0);
     await jest.advanceTimersByTimeAsync(11_000);
     expect(result.links.length).toBeLessThan(10);
+    jest.useRealTimers();
+  });
+  it('keeps global fallback links when another fallback branch reaches the overall deadline', async () => {
+    jest.useFakeTimers();
+    const physical = fakeClient();
+    const self = new Api.User({ id: returnBigInt(101), self: true });
+    physical.getEntity.mockResolvedValue(new Api.Channel({
+      id: returnBigInt(1), title: 'Channel', photo: new Api.ChatPhotoEmpty(),
+      date: 0, creator: true,
+    }));
+    physical.getMe.mockResolvedValue(self);
+    let page = 0;
+    physical.invoke.mockImplementation((request: unknown) => {
+      if (request instanceof Api.messages.GetAdminsWithInvites)
+        return Promise.resolve({ admins: [{ adminId: '101', invitesCount: 1, revokedInvitesCount: 10 }], users: [self] });
+      if (request instanceof Api.messages.GetExportedChatInvites) {
+        if (!(request.adminId instanceof Api.InputUserEmpty))
+          return Promise.reject(Object.assign(new Error('CHAT_ADMIN_REQUIRED'), { errorMessage: 'CHAT_ADMIN_REQUIRED' }));
+        if (!request.revoked)
+          return Promise.resolve({ invites: [{ link: 'https://t.me/+fallback-kept', adminId: '101', date: 1700000000, usage: 2 }], users: [], count: 1 });
+        const index = ++page;
+        return new Promise((resolve) => setTimeout(() => resolve({
+          invites: [{ link: `https://t.me/+fallback-page-${index}`, adminId: '101', date: 1700000000 - index, usage: 1, revoked: true }], users: [], count: 10,
+        }), 15_000));
+      }
+      return Promise.resolve({ users: [self], participants: [], count: 0 });
+    });
+    jest.mocked(TelegramClient).mockImplementation(() => physical as never);
+    const read = new TelegramMtprotoClient().getAllChannelInviteLinks({
+      ...config('partial-global-fallback'), channelRef: '@example', sharedInviteRead: true,
+    });
+    await jest.advanceTimersByTimeAsync(60_000);
+    const result = await read;
+    expect(result.links.map((link) => link.url)).toContain('https://t.me/+fallback-kept');
+    expect(result.warnings).toContain('INVITE_READ_TIMEOUT');
     jest.useRealTimers();
   });
   it('times out a stalled read without interrupting a publication on the same session', async () => {

@@ -86,6 +86,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   }))];
 
   const { leads, total, received, foreign, outstanding, free } = figures;
+  const advertised = leads ? [...new Set(shown.flatMap((placement) => placement.advertisedChannel ?? []))].join(", ") : "";
   const currency = sale.settlementCurrency;
   const account = (payment: PaymentDraft) => accounts.find((item) => item.id === payment.accountId);
   const paidAt = (payment: PaymentDraft) => `${dayLabel(i18n, payment.paidDate, channelLocalDateKey(new Date(now), paymentTimezone))} ${payment.paidTime}`;
@@ -130,6 +131,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       <ReviewCard title={t("newSale.card.where")} action={edit} onOpen={opens("where")} rows={[
         [t("newSale.channelsLabel"), <SummaryValue key="channels" icon={<SummaryChannels channels={sold} />}>
           {titles.length > 3 ? t("newSale.andMore", { names: titles.slice(0, 2).join(", "), count: titles.length - 2 }) : titles.join(", ")}</SummaryValue>],
+        ...(advertised ? [[d("dealCard.summary.advertises"), withIcon(Megaphone, advertised)] as const] : []),
       ]} />
       <ReviewCard title={t("newSale.card.when")} action={edit} onOpen={opens("when")} rows={[
         [t("newSale.outings"), outings.length > 4 ? withIcon(CalendarClock, counted(i18n, "placements", shown.length)) : lines(outings.map((item) => withIcon(CalendarClock, item, item)))],

@@ -12,6 +12,7 @@ import {
   CustomSelect,
   CurrencySelect,
   EditDeleteActions,
+  FormField,
   IconButton,
   DateInput,
   DateRangeInput,
@@ -725,6 +726,14 @@ describe("CurrencySelect", () => {
   });
 });
 
+describe("FormField", () => {
+  it("names a text field and moves the focus into it as a label", async () => {
+    render(<FormField as="label" label="Name"><Input /></FormField>);
+    await userEvent.click(screen.getByText("Name"));
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+  });
+});
+
 describe("Tooltip", () => {
   it("renders content through a portal and closes on Escape", async () => {
     const user = userEvent.setup();
@@ -882,5 +891,15 @@ describe("EditDeleteActions", () => {
   it("keeps IconButton edit blue by default", () => {
     render(<IconButton aria-label="edit" />);
     expect(screen.getByRole("button", { name: "edit" })).toHaveClass("bg-blue-600");
+  });
+});
+
+describe("IconButton kinds", () => {
+  it.each(["edit", "delete", "archive", "restore"] as const)("draws %s as a named square button", (kind) => {
+    render(<IconButton kind={kind} size="sm" aria-label={kind} />);
+    const button = screen.getByRole("button", { name: kind });
+    expect(button).toHaveAttribute("type", "button");
+    expect(button).toHaveClass("h-8", "w-8", "rounded-lg");
+    expect(button.querySelector("svg")).not.toBeNull();
   });
 });

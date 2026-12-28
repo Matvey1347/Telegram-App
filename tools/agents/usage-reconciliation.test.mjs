@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
+import { loadRates, resetRatesForTests } from "./pricing.mjs";
 import { buildSnapshot } from "./snapshot.mjs";
 import { collect, saveUsageState } from "./usage-collect.mjs";
 
@@ -399,4 +400,59 @@ test("Claude usage without a stable message identifier makes the reconciliation 
   assert.equal(reconciliation.incomplete, true);
   assert.equal(reconciliation.models["claude-opus-5-5"].uncertain, true);
   assert.equal(reconciliation.uncertainTokens, 110);
+});
+
+const DAY = 86_400_000;
+const shift = (day, offset) => new Date(Date.parse(day) + offset * DAY).toISOString().slice(0, 10);
+const t3Entry = (untilDay, days, readAt, extra = {}) => ({ summary: { sinceDay: shift(untilDay, 1 - days), untilDay, readAt, timeZone: "UTC",
+  buckets: [{ day: untilDay, model: "claude-opus-5-6", provider: "claude", costUsd: 5 }], ...extra } });
+
+test("a hourly cache write and a long Haiku request cost what T3 charges", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-hourly-cache-"));
+  const dir = join(home, ".claude", "projects", "project"), t3 = join(home, ".t3", "userdata");
+  mkdirSync(dir, { recursive: true }); mkdirSync(t3, { recursive: true });
+  const rates = join(t3, "usage-model-rates.json");
+  writeFileSync(rates, JSON.stringify({ document: {
+    "claude-opus-5-6": { input_cost_per_token: 4e-6, output_cost_per_token: 2e-5, cache_read_input_token_cost: 2e-7, cache_creation_input_token_cost: 5e-6, cache_creation_input_token_cost_above_1hr: 8e-6 },
+    "claude-haiku-5-5": { input_cost_per_token: 1e-7, output_cost_per_token: 5e-7, cache_read_input_token_cost: 1e-8, cache_creation_input_token_cost: 1.25e-7, cache_creation_input_token_cost_above_1hr: 2e-7,
+      input_cost_per_token_above_100k_tokens: 5e-7, output_cost_per_token_above_100k_tokens: 2.5e-6, cache_read_input_token_cost_above_100k_tokens: 5e-8,
+      cache_creation_input_token_cost_above_100k_tokens: 6.25e-7, cache_creation_input_token_cost_above_1hr_above_100k_tokens: 1e-6 },
+  } }));
+  const line = (id, model, usage) => JSON.stringify({ type: "assistant", timestamp: "2026-12-11T09:00:00Z", cwd: "/w/Telegram-App", message: { id, model, usage } });
+  writeFileSync(join(dir, "session.jsonl"), [
+    // 600k hourly and 400k five-minute tokens: 4.8 + 2.
+    line("a", "claude-opus-5-6", { cache_creation_input_tokens: 1_000_000, cache_creation: { ephemeral_1h_input_tokens: 600_000, ephemeral_5m_input_tokens: 400_000 } }),
+    // No split in the log: the five-minute price, 5.
+    line("b", "claude-opus-5-6", { cache_creation_input_tokens: 1_000_000 }),
+    // Exactly 100k is the base tier, 0.02; above it everything is on the long tier, 0.2 + 0.05.
+    line("c", "claude-haiku-5-5", { cache_creation_input_tokens: 100_000, cache_creation: { ephemeral_1h_input_tokens: 100_000 } }),
+    line("d", "claude-haiku-5-5", { cache_creation_input_tokens: 200_000, cache_read_input_tokens: 1_000_000, cache_creation: { ephemeral_1h_input_tokens: 200_000 } }),
+  ].join("\n"));
+  try {
+    resetRatesForTests();
+    loadRates(rates);
+    const { coordination, dailySpend } = collect({ home, config, now: Date.parse("2026-12-12T00:00:00Z") });
+    const usd = (model) => dailySpend.filter((row) => row.model === model).reduce((sum, row) => sum + row.usd, 0);
+    assert.ok(Math.abs(usd("claude-opus-5-6") - 11.8) < 1e-9);
+    assert.ok(Math.abs(usd("claude-haiku-5-5") - 0.27) < 1e-9);
+    assert.ok(Math.abs(coordination.usd - 12.07) < 1e-9);
+    assert.equal(dailySpend.reduce((sum, row) => sum + row.tokens, 0), 3_300_000);
+  } finally { resetRatesForTests(); }
+});
+
+test("without a 90-day T3 report the longest one from a week up is reconciled with its own dates", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-short-period-")), t3 = join(home, ".t3", "userdata");
+  mkdirSync(t3, { recursive: true });
+  const read = (...entries) => {
+    writeFileSync(join(t3, "usage-summary-cache-v1.json"), JSON.stringify({ entries }));
+    return collect({ home, config, now: Date.parse("2026-12-12T13:00:00Z") });
+  };
+  const week = t3Entry("2026-12-12", 7, "2026-12-12T12:00:00Z"), month = t3Entry("2026-12-11", 30, "2026-12-11T12:00:00Z");
+  assert.equal(read(week).reconciliationError, null);
+  assert.equal(read(week).reconciliation.sinceDay, "2026-12-06");
+  assert.equal(read(week, month).reconciliation.sinceDay, "2026-11-12");
+  assert.equal(read(week, month, t3Entry("2026-12-10", 120, "2026-12-10T12:00:00Z")).reconciliation.sinceDay, "2026-09-12");
+  const day = read(t3Entry("2026-12-12", 1, "2026-12-12T12:00:00Z"));
+  assert.equal(day.reconciliation, null);
+  assert.match(day.reconciliationError, /Нет сводки T3/);
 });

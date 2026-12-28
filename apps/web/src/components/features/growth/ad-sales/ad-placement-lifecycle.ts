@@ -16,6 +16,11 @@ export function hasLinkedPlacementPost(placement: LifecyclePlacement) {
   );
 }
 
+/** The server takes a waiting post off together with its placement; a message that is out it leaves alone. */
+export function hasLivePlacementPost(placement: LifecyclePlacement) {
+  return Boolean(placement.telegramPostId || placement.publishedAt);
+}
+
 function durationLabel(remaining: number, t: DealText) {
   const seconds = Math.floor(remaining / 1_000);
   const days = Math.floor(seconds / 86_400);
@@ -114,13 +119,14 @@ export function placementFormatLabel(placement: LifecyclePlacement, t: DealText 
 export function placementProductLabel(
   placement: LifecyclePlacement & { telegramAdProductId?: string | null },
   product: { id: string; name: string },
+  permanentLabel = "No auto-delete",
 ) {
   if (
     product.id !== placement.telegramAdProductId ||
     !["1/48", "1/72"].includes(product.name.trim())
   )
     return product.name;
-  if (placement.isPermanentSnapshot) return "No auto-delete";
+  if (placement.isPermanentSnapshot) return permanentLabel;
   const sold =
     placement.topDurationMinutesSnapshot != null &&
     placement.feedDurationHoursSnapshot != null;

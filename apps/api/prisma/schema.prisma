@@ -1052,6 +1052,7 @@ model Workspace {
   botRequestDays                DashboardBotRequestDay[]
   avatarIconId                    String?
   defaultVpNetworkId             String?
+  defaultLeadsNetworkId          String?
   systemNetworkExcludedChannelIds String[]            @default([])
   publicationNotificationsEnabled          Boolean  @default(false)
   publicationNotificationExcludedChannelIds String[] @default([])
@@ -1178,6 +1179,7 @@ model Workspace {
   telegramPostBatchPosts                 TelegramPostBatchPost[]
   telegramPostBatchDeliveries            TelegramPostBatchDelivery[]
   promos                                 Promo[]
+  promoLeadTypes                         PromoLeadType[]
   advertisingSources                     AdvertisingSource[]
   adCampaigns                            AdCampaign[]
   mutualPromotionFolders                 MutualPromotionFolder[]
@@ -2350,6 +2352,8 @@ model TelegramPublicationScheduleSlot {
   position     Int                                              @default(0)
   isActive     Boolean                                          @default(true)
   isOptional   Boolean                                          @default(false)
+  /// An advertising slot kept for mutual promotion: a new VP takes the nearest free one.
+  isForVp      Boolean                                          @default(false)
   iconId       String?
   schedule     TelegramPublicationSchedule                      @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
   icon         Icon?                                            @relation("TelegramPublicationScheduleSlotIcon", fields: [iconId], references: [id], onDelete: SetNull)
@@ -2973,6 +2977,7 @@ model TelegramAdSalePlacement {
   tasks                TelegramAdvertiserTask[]
   advertiserResult     TelegramAdPlacementAdvertiserResult?
   automationExecutions TelegramAdvertiserAutomationExecution[]
+  cancellation         TelegramAdPlacementCancellation?
 
   @@unique([id, workspaceId])
   @@unique([workspaceId, telegramChannelId, inventoryOpportunityKey], map: "TelegramAdSalePlacement_workspaceId_telegramChannelId_inventory")
@@ -2994,6 +2999,18 @@ model TelegramAdSalePlacement {
   @@index([workspaceId, plannedDeleteAt, deletedAt], map: "TelegramAdSalePlacement_workspaceId_plannedDeleteAt_deletedAt_i")
 }
 
+/// A cancellation in progress: the placement keeps its status while its post is
+/// taken off, and payments and new links to that post wait. Publication never reads it.
+model TelegramAdPlacementCancellation {
+  placementId String   @id
+  owner       String
+  /// Another attempt may take the cancellation over from this moment.
+  retryAfter  DateTime
+  createdAt   DateTime @default(now())
+
+  placement TelegramAdSalePlacement @relation(fields: [placementId], references: [id], onDelete: Cascade)
+}
+
 model TelegramAdvertiser {
   id                                 String                         @id @default(cuid())
   workspaceId                        String
@@ -3005,6 +3022,8 @@ model TelegramAdvertiser {
   website                            String?
   description                        String?
   source                             String?
+  isAutoCreated                      Boolean                        @default(false)
+  isManuallyModified                 Boolean                        @default(false)
   stage                              TelegramCrmContactStage        @default(NEW)
   manualSalesStatus                  TelegramCrmManualSalesStatus?
   salesStatusChangedAt               DateTime?
@@ -3363,6 +3382,7 @@ model TelegramCrmPeer {
   id             String   @id @default(cuid())
   workspaceId    String
   telegramUserId String
+  isBot          Boolean?
   contactId      String?
   username       String?
   firstName      String?
@@ -3391,6 +3411,8 @@ model TelegramCrmConversation {
   state                           TelegramCrmConversationState @default(ACTIVE)
   manualSalesStatus               TelegramCrmManualSalesStatus?
   salesStatusChangedAt            DateTime?
+  /// NULL: never assessed; true: in the leads folder; false: subsequently left it.
+  leadsFolderProcessed            Boolean?
   historyDeletedThroughMessageId  Int?
   /// A chat allowed again after removal never takes back messages sent before this moment.
   messagesHiddenBefore            DateTime?
@@ -3714,6 +3736,20 @@ model TelegramChannelMessageTemplate {
   @@index([workspaceId, updatedAt])
   @@index([iconId])
   @@index([networkId])
+}
+
+model PromoLeadType {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  nameKey     String
+  iconId      String?
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  icon        Icon?     @relation(fields: [iconId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, nameKey])
+  @@index([iconId])
 }
 
 model Promo {
@@ -7168,6 +7204,7 @@ model Icon {
   transactions                     Transaction[]
   transactionCategories            TransactionCategory[]
   promos                           Promo[]
+  promoLeadTypes                   PromoLeadType[]
   adHypotheses                     AdHypothesis[]
   telegramChannelTimePosts         TelegramChannelTimePost[]
   telegramChannelNetworks          TelegramChannelNetwork[]

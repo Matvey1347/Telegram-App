@@ -1,5 +1,6 @@
 "use client";
 
+import { FormField } from "@/components/ui/primitives";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
@@ -117,8 +118,8 @@ export function PostWindow({ item, channel, timezone, now, ru, close }: {
         text={post.data.text ?? ""} imageUrls={post.data.imageUrls ?? []} mediaItems={post.data.mediaItems} buttonRows={post.data.buttonRows ?? undefined} />}
       {movable && action("time", CalendarClock, t("Изменить время", "Change time"))}
       {open === "time" && movable && <fieldset className={styles.when} disabled={busy}>
-        <label>{t("День", "Day")}<DateInput value={day} min={channelLocalDateKey(now, timezone)} onChange={(event) => setDay(event.target.value)} /></label>
-        <label>{t("Время", "Time")}<TimeInput value={time} onChange={(event) => setTime(event.target.value)} /></label>
+        <FormField as="label" label={t("День", "Day")}><DateInput value={day} min={channelLocalDateKey(now, timezone)} onChange={(event) => setDay(event.target.value)} /></FormField>
+        <FormField as="label" label={t("Время", "Time")}><TimeInput value={time} onChange={(event) => setTime(event.target.value)} /></FormField>
         <Button loading={move.isPending} disabled={!target || same || Date.parse(target) <= now.getTime()} onClick={() => move.mutate(Date.now())}>
           {t("Перенести", "Move")}
         </Button>

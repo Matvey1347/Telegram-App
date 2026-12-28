@@ -17,7 +17,9 @@ import { LeadCandidates } from "./lead-candidates";
 import { LeadQueryState } from "./lead-query-state";
 import { LeadSourceForm } from "./lead-source-form";
 import { Button } from "@/components/ui/primitives";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadDiscoveryPage() {
+  const tx = useUiText();
   const t = useLeadText();
   const ru = useOptionalI18n()?.locale === "ru";
   const [tab, setTab] = useState<"sources" | "candidates">("sources");
@@ -38,9 +40,9 @@ export function LeadDiscoveryPage() {
   return (
       <div className="min-w-0 space-y-4">
         {me.isLoading ? (
-          <p role="status">{t("Loading workspace access…")}</p>
+          <p role="status">{t(tx("Loading workspace access…"))}</p>
         ) : !access.view ? (
-          <p role="alert">{t("Lead Discovery view permission is required.")}</p>
+          <p role="alert">{t(tx("Lead Discovery view permission is required."))}</p>
         ) : (
           <>
             <LeadQueryState
@@ -52,14 +54,14 @@ export function LeadDiscoveryPage() {
             {config.data ? (
               <>
                 {!config.data.enabled ? <div role="status" className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-4 text-sm text-amber-100">
-                  Search is currently disabled. Add your sources to prepare the list; collection and analysis require the deployment and workspace permissions to be enabled.
+                  {tx("Search is currently disabled. Add your sources to prepare the list; collection and analysis require the deployment and workspace permissions to be enabled.")}
                 </div> : null}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800">
-                  <div role="tablist" aria-label="Lead Discovery" className="flex gap-1">
+                  <div role="tablist" aria-label={tx("Lead Discovery")} className="flex gap-1">
                     <button role="tab" aria-selected={tab === "sources"} onClick={() => setTab("sources")} className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-sm font-medium ${tab === "sources" ? "border-blue-500 text-white" : "border-transparent text-neutral-400 hover:text-white"}`}><Radio size={16} aria-hidden="true" />{t("Sources")}</button>
-                    <button role="tab" aria-selected={tab === "candidates"} onClick={() => setTab("candidates")} className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-sm font-medium ${tab === "candidates" ? "border-blue-500 text-white" : "border-transparent text-neutral-400 hover:text-white"}`}><Users size={16} aria-hidden="true" />{ru ? "Кандидаты" : "Candidates"}</button>
+                    <button role="tab" aria-selected={tab === "candidates"} onClick={() => setTab("candidates")} className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-sm font-medium ${tab === "candidates" ? "border-blue-500 text-white" : "border-transparent text-neutral-400 hover:text-white"}`}><Users size={16} aria-hidden="true" />{ru ? "Кандидаты" : tx("Candidates")}</button>
                   </div>
-                  {tab === "sources" && config.data.canManage ? <Button type="button" onClick={() => setAddSource(true)}>{ru ? "Добавить источник" : "Add source"}</Button> : null}
+                  {tab === "sources" && config.data.canManage ? <Button type="button" onClick={() => setAddSource(true)}>{ru ? "Добавить источник" : tx("Add source")}</Button> : null}
                 </div>
                 {addSource ? <LeadSourceForm workspace={workspace} onClose={() => setAddSource(false)} /> : null}
                 {tab === "sources" ? <LeadSources key={workspace} workspace={workspace} config={config.data} /> : <>

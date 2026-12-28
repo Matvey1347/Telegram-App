@@ -2,6 +2,8 @@
 
 import type { InputHTMLAttributes } from "react";
 import { Clock3 } from "lucide-react";
+import { uiCopy } from "@/lib/ui-i18n";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export function normalizeTimeInputValue(value: string) {
   const sanitized = value.replace(/[^\d:.\s]/g, "").replace(/\s+/g, "");
@@ -42,6 +44,7 @@ export function localDateTimeInputToIso(date: string, time: string) {
 
 export function TimeInput(props: InputHTMLAttributes<HTMLInputElement> & { noIcon?: boolean }) {
   const { noIcon, className, onBlur, onChange, placeholder, ...restProps } = props;
+  const ui = uiCopy(useOptionalI18n()?.locale);
   return (
     <div className="relative">
       <input
@@ -50,7 +53,7 @@ export function TimeInput(props: InputHTMLAttributes<HTMLInputElement> & { noIco
         type="text"
         inputMode="numeric"
         maxLength={5}
-        placeholder={placeholder ?? "HH:MM"}
+        placeholder={placeholder ?? ui.timeFormat}
         onChange={(event) => {
           event.target.value = normalizeTimeInputValue(event.target.value);
           onChange?.(event);

@@ -30,5 +30,5 @@ export function useChannelOrder<T extends { id: string; currentSubscribersCount?
   }, [channels, networks.data, shown]);
   const added = settling ? [] : ordered.filter(({ id }) => !shown.includes(id));
   if (added.length) setShown([...shown, ...added.map(({ id }) => id)]);
-  return { channels: ordered, settling };
+  return { channels: ordered, settling, networks: networks.data };
 }

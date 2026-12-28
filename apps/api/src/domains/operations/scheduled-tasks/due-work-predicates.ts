@@ -127,14 +127,22 @@ export function managedPostIdentityReadyWhere(
   };
 }
 
-export function adDeletionReadyWhere(
-  now: Date,
-): Prisma.TelegramAdSalePlacementWhereInput {
+/** The ad has to go now, whether or not somebody is already removing it. */
+export function adRemovalDueWhere(now: Date) {
   return {
     status: TelegramAdPlacementStatus.PUBLISHED,
     plannedDeleteAt: { lte: now },
     deletedAt: null,
     isPermanentSnapshot: false,
+  } satisfies Prisma.TelegramAdSalePlacementWhereInput;
+}
+
+/** Such an ad that nobody tried to remove in the last minutes. */
+export function adDeletionReadyWhere(
+  now: Date,
+): Prisma.TelegramAdSalePlacementWhereInput {
+  return {
+    ...adRemovalDueWhere(now),
     OR: [
       { lastDeletionAttemptAt: null },
       {

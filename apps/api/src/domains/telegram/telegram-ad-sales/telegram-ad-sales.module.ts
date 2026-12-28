@@ -44,6 +44,10 @@ import { TelegramAdSalesDraftsController } from './telegram-ad-sales-drafts.cont
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
 import { TelegramInvitePageService } from '@api/telegram/shared/invites/telegram-invite-page.service';
+import { TelegramInvitePreviewService } from '@api/telegram/shared/invites/telegram-invite-preview.service';
+import { TelegramInvitePreviewLease } from '@api/telegram/shared/invites/telegram-invite-preview-lease';
+import { ScheduledTaskLockService } from '../../operations/scheduled-tasks/scheduled-task-lock.service';
+import { telegramInvitePreviewConfig } from '../../../config/telegram-invite-preview-config';
 import { TelegramAdvertiserChannelChoiceService } from './telegram-advertiser-channel-choice.service';
 import {
   TelegramAdvertiserChannelsController,
@@ -109,6 +113,24 @@ import { TelegramAdvertiserLinksService } from './telegram-advertiser-links.serv
     TelegramAdvertiserChannelChoiceService,
     TelegramAdvertiserChannelsService,
     TelegramInvitePageService,
+    ScheduledTaskLockService,
+    {
+      provide: TelegramInvitePreviewService,
+      inject: [ScheduledTaskLockService],
+      useFactory: (locks: ScheduledTaskLockService) => {
+        const config = telegramInvitePreviewConfig();
+        return new TelegramInvitePreviewService(
+          (workspaceId) =>
+            Promise.resolve(
+              workspaceId && config?.workspaces.has(workspaceId)
+                ? config.credentials
+                : null,
+            ),
+          new TelegramInvitePreviewLease(locks),
+          'dedicated',
+        );
+      },
+    },
   ],
   exports: [
     TelegramAdSalesService,

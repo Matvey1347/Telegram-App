@@ -683,6 +683,7 @@ describe('PromosService.update', () => {
         findMany: jest.fn().mockResolvedValue([]),
         update,
       },
+      promoLeadType: { findMany: jest.fn().mockResolvedValue([]) },
       $queryRaw: jest.fn(),
       $transaction: (run: (tx: unknown) => unknown) => run(prisma),
     };

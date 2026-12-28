@@ -8,6 +8,7 @@ import { Check, ChevronDown, LoaderCircle } from "lucide-react";
 import { createPortal } from "react-dom";
 import { type ResolvedEmoji } from "@telegram-system/shared";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { uiCopy } from "@/lib/ui-i18n";
 
 type MultiSelectOption = {
   editLabel?: string;
@@ -46,7 +47,7 @@ export function MultiSelect({
   onCreateOption,
   creatingOption = false,
   loading = false,
-  loadingLabel = "Loading options…",
+  loadingLabel,
   onOpen,
   ariaLabel,
 }: {
@@ -74,6 +75,7 @@ export function MultiSelect({
   ariaLabel?: string;
 }) {
   const i18n = useOptionalI18n();
+  const ui = uiCopy(i18n?.locale);
   const resolvedPlaceholder =
     placeholder ?? i18n?.t("common.select") ?? "Select";
   const resolvedSearchPlaceholder =
@@ -131,7 +133,7 @@ export function MultiSelect({
     (canCreateOption?.(normalizedSearch) ?? true),
   );
   const resolvedCreateOptionLabel =
-    createOptionLabel?.(normalizedSearch) ?? `Add ${normalizedSearch}`;
+    createOptionLabel?.(normalizedSearch) ?? `${ui.add} ${normalizedSearch}`;
   const toggleValue = (nextValue: string) => {
     onChange(
       selectedSet.has(nextValue)
@@ -161,14 +163,14 @@ export function MultiSelect({
           {loading && !selectedOptions.length ? (
             <span className="inline-flex items-center gap-2 text-neutral-400">
               <LoaderCircle size={15} className="animate-spin" />
-              {loadingLabel}
+              {loadingLabel ?? ui.loadingOptions}
             </span>
           ) : selectedOptions.length ? (
             compactSelectedAfter != null &&
             selectedOptions.length > compactSelectedAfter ? (
               <span
                 className="flex items-center -space-x-1"
-                aria-label={`${selectedOptions.length} options selected`}
+                aria-label={i18n?.locale === "ru" ? `${ui.optionsSelected}: ${selectedOptions.length}` : `${selectedOptions.length} ${ui.optionsSelected}`}
               >
                 {selectedOptions.slice(0, 8).map((option) => (
                   <span
@@ -246,7 +248,7 @@ export function MultiSelect({
                     className="flex items-center justify-center gap-2 px-3 py-4 text-sm text-neutral-400"
                   >
                     <LoaderCircle size={15} className="animate-spin" />
-                    {loadingLabel}
+                    {loadingLabel ?? ui.loadingOptions}
                   </div>
                 ) : null}
                 {!loading &&
@@ -256,6 +258,7 @@ export function MultiSelect({
                       <button
                         key={option.value}
                         type="button"
+                        aria-pressed={checked}
                         onClick={() => toggleValue(option.value)}
                         className="flex w-full min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm text-neutral-200 hover:bg-neutral-800"
                       >
@@ -303,10 +306,10 @@ export function MultiSelect({
                     disabled={creatingOption}
                     aria-label={
                       creatingOption
-                        ? "Adding channel…"
+                        ? ui.addingChannel
                         : typeof resolvedCreateOptionLabel === "string"
                           ? resolvedCreateOptionLabel
-                          : `Add ${normalizedSearch}`
+                          : `${ui.add} ${normalizedSearch}`
                     }
                     onClick={() => {
                       if (!onCreateOption) return;
@@ -320,13 +323,13 @@ export function MultiSelect({
                       +
                     </span>
                     {creatingOption
-                      ? "Adding channel…"
+                      ? ui.addingChannel
                       : resolvedCreateOptionLabel}
                   </button>
                 ) : null}
                 {!loading && !filteredOptions.length && !showCreateOption ? (
                   <p className="px-3 py-3 text-center text-sm text-neutral-500">
-                    No options found
+                    {ui.noOptions}
                   </p>
                 ) : null}
               </div>

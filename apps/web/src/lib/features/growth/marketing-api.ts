@@ -26,7 +26,10 @@ import type {
   PaginationParams,
   Promo,
   UpdateAdHypothesisPayload,
+  ResolvedEmoji,
 } from "../../api-types";
+
+export type PromoLeadType = { name: string; iconId: string | null; iconPresentation: ResolvedEmoji | null };
 
 type PaginatedGetter = <T>(
   path: string,
@@ -60,6 +63,10 @@ export function createMarketingApi({
 }) {
   const promoCrud = quietCrud<Promo>("/promos");
   const promosApi = {
+    leadTypeCatalog: async () =>
+      (await api.get<PromoLeadType[]>("/promos/lead-type-catalog")).data,
+    createLeadType: async (payload: { name: string; iconId: string | null }) =>
+      (await api.post("/promos/lead-types", payload)).data,
     leadTypes: async () =>
       (await api.get<string[]>("/promos/lead-types")).data,
     get: promoCrud.get,
@@ -77,6 +84,8 @@ export function createMarketingApi({
         isClient?: boolean;
         isLeads?: boolean;
         forAdvertiserId?: string;
+        advertiserId?: string;
+        leadType?: string;
       },
     ) => getPaginated<Promo>("/promos", params),
     uploadImage: async (file: File) => {

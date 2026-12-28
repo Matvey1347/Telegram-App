@@ -14,6 +14,8 @@ export type TelegramPublicationScheduleSlot = {
   position: number;
   isActive: boolean;
   isOptional: boolean;
+  /** An advertising slot kept for mutual promotion. */
+  isForVp?: boolean;
   iconPresentation: ResolvedEmoji | null;
 };
 
@@ -54,6 +56,7 @@ export type TelegramPublicationScheduleInput = {
     position?: number;
     isActive?: boolean;
     isOptional?: boolean;
+    isForVp?: boolean;
     iconId?: string | null;
   }>;
 };
@@ -77,6 +80,8 @@ export type TelegramPublicationSlotOccurrence = {
   postTitle?: string | null;
   /** An ad is sold for this time. `state` knows only about posts, and a sold ad may have none yet. */
   adSold?: boolean;
+  /** An advertising slot kept for mutual promotion. */
+  forVp?: boolean;
 };
 
 export type TelegramPublicationSlotOccurrencesByChannel = Record<
@@ -162,6 +167,8 @@ export type DashboardAdPlacement = {
   /** Whole deal: received at least the agreed sum, or agreed as free. */
   paid: boolean | null;
   hasPost: boolean;
+  /** A deal paid per join request; `count` and `unitPrice` are null while not agreed. Null for a placement deal. */
+  leads?: { count: number | null; unitPrice: string | null; currency: string; channel?: string | null } | null;
   /** The agreed price of this placement. */
   price?: string | null;
   currency?: string | null;

@@ -22,6 +22,7 @@ import { MutualPromotionParticipantsEditor } from "./mutual-promotion-participan
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { useMutualPromotionFolderForm } from "./use-mutual-promotion-folder-form";
 import { MutualPromotionFolderDetails } from "./mutual-promotion-folder-details";
+import { useUiText } from "@/i18n/ui-text";
 
 function validateDraft(draft: FolderDraft, timezone: string) {
   if (!draft.title.trim()) return "Enter a folder title.";
@@ -129,6 +130,7 @@ export function MutualPromotionFolderFormModal({
   onClose: () => void;
   onSubmit: (payload: CreateMutualPromotionFolderPayload) => Promise<void>;
 }) {
+  const tx = useUiText();
   const {
     draft,
     updateDraft,
@@ -147,7 +149,8 @@ export function MutualPromotionFolderFormModal({
   } = useMutualPromotionFolderForm({ open, folder, timezone, initialDraftId });
 
   const submit = async () => {
-    const validationError = validateDraft(resolvedDraft, timezone);
+    const problem = validateDraft(resolvedDraft, timezone);
+    const validationError = problem && tx(problem);
     if (validationError) {
       setError(validationError);
       return;
@@ -158,7 +161,7 @@ export function MutualPromotionFolderFormModal({
       modalDrafts.clearCurrentDraft();
     } catch {
       setError(
-        "Could not save the folder. Check the selected links and dates.",
+        tx("Could not save the folder. Check the selected links and dates."),
       );
     }
   };
@@ -168,11 +171,11 @@ export function MutualPromotionFolderFormModal({
       open={open}
       onClose={onClose}
       title={
-        folder ? "Edit mutual-promotion folder" : "New mutual-promotion folder"
+        folder ? tx("Edit mutual-promotion folder") : tx("New mutual-promotion folder")
       }
       leadingHeaderAction={
         onBack && !saving ? (
-          <ModalBackButton label="Back to promotion types" onClick={onBack} />
+          <ModalBackButton label={tx("Back to promotion types")} onClick={onBack} />
         ) : null
       }
       size="xl"
@@ -198,7 +201,7 @@ export function MutualPromotionFolderFormModal({
                 }
                 className="w-full sm:w-auto"
               >
-                {folder ? "Cancel" : "Save draft"}
+                {folder ? tx("Cancel") : tx("Save draft")}
               </Button>
               <Button
                 type="button"
@@ -208,10 +211,10 @@ export function MutualPromotionFolderFormModal({
                 className="w-full sm:w-auto"
               >
                 {folder
-                  ? "Save changes"
+                  ? tx("Save changes")
                   : allPaid
-                    ? "Create folder"
-                    : "Create folder & add posts"}
+                    ? tx("Create folder")
+                    : tx("Create folder & add posts")}
               </Button>
             </div>
           </div>
@@ -222,7 +225,7 @@ export function MutualPromotionFolderFormModal({
         <ModalDraftPicker
           drafts={modalDrafts.pendingDrafts}
           titleFor={(form) =>
-            form.title.trim() || "Unfinished mutual-promotion draft"
+            form.title.trim() || tx("Unfinished mutual-promotion draft")
           }
           onContinue={modalDrafts.continueDraft}
           onDelete={modalDrafts.deleteDraft}
@@ -239,9 +242,9 @@ export function MutualPromotionFolderFormModal({
               onChange={updateDraft}
             />
             {resourcesLoading ? (
-              <LoadingState text="Loading channels and accounts…" />
+              <LoadingState text={tx("Loading channels and accounts…")} />
             ) : resourcesError ? (
-              <ErrorState text="Could not load channels or finance accounts." />
+              <ErrorState text={tx("Could not load channels or finance accounts.")} />
             ) : (
               <MutualPromotionParticipantsEditor
                 channels={channels}
@@ -277,7 +280,7 @@ export function MutualPromotionFolderFormModal({
             )}
           </div>
           {inviteLinksQuery.isError ? (
-            <FormError message="Could not load available invite links." />
+            <FormError message={tx("Could not load available invite links.")} />
           ) : null}
         </>
       )}

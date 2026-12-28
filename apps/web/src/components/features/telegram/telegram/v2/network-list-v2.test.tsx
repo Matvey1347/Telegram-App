@@ -37,7 +37,8 @@ const show = (networks: TelegramChannelNetwork[], openId?: string, loaded = chan
 const text = (element: HTMLElement) => element.textContent!.replace(/\s/g, " ");
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
 /** The channel in the list to choose from, not its row above. */
-const choice = (name: string) => screen.getAllByRole("button", { name }).find((button) => button.hasAttribute("aria-pressed"))!;
+const choice = (name: string) => screen.getAllByRole("button", { name: new RegExp(`${name}$`) }).at(-1)!;
+const openMembers = () => click("Network membership");
 beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
 
 const rows = () => screen.getAllByRole("button").filter((button) => button.textContent!.includes("Network"));
@@ -58,21 +59,24 @@ it("uses the network emoji in its preview and offers a default toggle", async ()
   const net = network("1", channels.slice(0, 2), {
     iconPresentation: { type: "unicode", value: "🛰️", name: "Satellite" },
     isDefaultForVp: false,
+    isDefaultForLeads: false,
   });
   show([net], "1");
   const card = within(screen.getByRole("article"));
   expect(card.getByText("🛰️")).toHaveClass("h-12", "w-12");
   expect(card.queryByText("2 channels")).toBeNull();
-  const toggle = screen.getByRole("button", { name: "Default network for mutual promotions" });
-  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  const toggle = screen.getByRole("switch", { name: "Default network for mutual promotions" });
+  expect(toggle).toHaveAttribute("aria-checked", "false");
   await userEvent.click(toggle);
   expect(actions.onSave).toHaveBeenCalledWith(net, { isDefaultForVp: true });
+  await userEvent.click(screen.getByRole("switch", { name: "Default network for lead deals" }));
+  expect(actions.onSave).toHaveBeenCalledWith(net, { isDefaultForLeads: true });
 });
 
 it("hides the default toggle when the API omits the setting", () => {
   show([network("1", channels.slice(0, 2))], "1");
-  expect(screen.queryByRole("button", { name: "Default network for mutual promotions" })).toBeNull();
-  expect(screen.getByText("Change channels")).toBeVisible();
+  expect(screen.queryByRole("switch", { name: "Default network for mutual promotions" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Network membership" })).toBeVisible();
 });
 
 it("says the full card in Russian, with no untranslated key", () => {
@@ -123,6 +127,7 @@ it("changes the channels of a network, but never leaves fewer than two", async (
   const net = network("1", channels.slice(0, 2));
   show([net], "1");
   expect(screen.queryByRole("button", { name: "Save channels" })).toBeNull();
+  await openMembers();
   await userEvent.click(choice("Channel 2"));
   expect(screen.getByText("A network needs at least two channels")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Save channels" })).toBeNull();
@@ -136,6 +141,7 @@ it("offers the network candidates, not what the Channels tab happens to list", a
   // Channel 2 was archived after it joined: still a member, so it can be taken out.
   show([network("1", channels.slice(0, 2))], "1", archivedTab, [channels[0], channels[2]]);
   expect(screen.queryByRole("button", { name: "Channel 9" })).toBeNull();
+  await openMembers();
   expect(choice("Channel 3")).toHaveAttribute("aria-pressed", "false");
   expect(choice("Channel 2")).toHaveAttribute("aria-pressed", "true");
 });
@@ -144,10 +150,11 @@ it("stores excluded channels for the system network and cannot delete it", async
   const net = network("all", channels.slice(0, 5), { name: "All", isSystem: true, canDelete: false, excludedTelegramChannelIds: ["6"] });
   show([net], "all");
   expect(screen.getByRole("dialog", { name: "All channels" })).toBeInTheDocument();
+  await openMembers();
   expect(choice("Channel 6")).toHaveAttribute("aria-pressed", "false");
   await userEvent.click(choice("Channel 1"));
   await click("Save channels");
-  expect(actions.onSave).toHaveBeenCalledWith(net, { excludedTelegramChannelIds: ["6", "1"] });
+  expect(actions.onSave).toHaveBeenCalledWith(net, { excludedTelegramChannelIds: ["1", "6"] });
   expect(screen.queryByRole("button", { name: "Delete network" })).toBeNull();
 });
 
@@ -169,7 +176,7 @@ it("says the stored description of the system network in Russian, and keeps a ty
 
 it("hides editing and deleting without the permission", () => {
   show([network("1", channels.slice(0, 2), { canEdit: false, canDelete: false })], "1");
-  expect(screen.queryByText("Change channels")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Network membership" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Delete network" })).toBeNull();
 });
 
@@ -206,4 +213,34 @@ function TrafficWithoutHistory() {
 it("has no change of join requests to report when there is nothing to compare with", () => {
   const { container } = render(<TrafficWithoutHistory />);
   expect(container.textContent).toContain("Join requestsno data");
+});
+
+it("shows both default labels on the network card and brief row", async () => {
+  const net = network("1", channels.slice(0, 2), { isDefaultForVp: true, isDefaultForLeads: true });
+  show([net]);
+  expect(within(screen.getByRole("article")).getByText("Default for mutual promotions")).toBeVisible();
+  expect(within(screen.getByRole("article")).getByText("Default for lead deals")).toBeVisible();
+  await click("Brief");
+  expect(screen.getByText("Default for mutual promotions")).toBeVisible();
+  expect(screen.getByText("Default for lead deals")).toBeVisible();
+});
+
+it("shows only the changed default switch as busy and can turn defaults off", async () => {
+  const net = network("1", channels.slice(0, 2), { isDefaultForVp: true, isDefaultForLeads: true });
+  const view = render(<NetworkListV2 networks={[net]} loading={false} failed={false} saving={false} openId="1" channels={channels} candidates={channels} channelActions={channelActions} {...actions} />);
+  await userEvent.click(screen.getByRole("switch", { name: "Default network for mutual promotions" }));
+  expect(actions.onSave).toHaveBeenCalledWith(net, { isDefaultForVp: false });
+  view.rerender(<NetworkListV2 networks={[net]} loading={false} failed={false} saving pendingDefault="isDefaultForVp" openId="1" channels={channels} candidates={channels} channelActions={channelActions} {...actions} />);
+  expect(screen.getByRole("switch", { name: "Default network for mutual promotions" })).toHaveAttribute("aria-busy", "true");
+  expect(screen.getByRole("switch", { name: "Default network for lead deals" })).not.toHaveAttribute("aria-busy", "true");
+});
+
+it("uses a searchable channel multiselect to edit network membership", async () => {
+  const net = network("1", channels.slice(0, 2));
+  show([net], "1");
+  await userEvent.click(screen.getByRole("button", { name: "Network membership" }));
+  expect(screen.getByPlaceholderText("Search channels...")).toBeVisible();
+  await userEvent.click(choice("Channel 3"));
+  await click("Save channels");
+  expect(actions.onSave).toHaveBeenCalledWith(net, { telegramChannelIds: ["1", "2", "3"] });
 });

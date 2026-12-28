@@ -3,6 +3,7 @@ import workspaceRoles from "./workspace-roles";
 import type { TranslationCatalog } from "@/i18n/types";
 import moneyForms from "./money-forms";
 import crmClients from "./crm-clients";
+import listSorting from "./list-sorting";
 import messageTemplates from "./message-templates";
 import publicationSchedules from "./publication-schedules";
 import actions from "./common-actions";
@@ -220,6 +221,7 @@ const common = {
   "aiSection.agents": "Agents",
   ...moneyForms,
   ...crmClients,
+  ...listSorting,
   ...messageTemplates,
   ...publicationSchedules,
   "crmSales.status.needsReply": "Needs reply",
@@ -281,8 +283,16 @@ const common = {
   "crmDetails.loadFailed": "Client details could not be loaded.",
   "crmDetails.channelsFailed": "Channels could not be loaded.",
   "crmDetails.statusFailed": "The status could not be changed.",
+  "crmDetails.sharedStatusTitle": "Change status",
+  "crmDetails.sharedStatusBody": "This client has {count} accounts. Choose whose status to change.",
+  "crmDetails.sharedStatusNote": "If separated, deals, payments, tasks and notes remain on the original client. Tags remain on both clients.",
+  "crmDetails.sharedStatusPerson": "Only this person",
+  "crmDetails.sharedStatusAll": "All {count}",
+  "crmDetails.sharedStatusChanged": "The choice could not be applied. The client may have changed; check and choose again.",
+  "crmDetails.sharedBoardBlocked": "This client contains several people. Change the status in the chat or client details.",
   "crmDetails.retry": "Retry",
-  "crmDetails.noClient": "Link the conversation to a client to change the status, tags and channels.",
+  "crmDetails.noClient": "Link the conversation to a client to change the status and tags.",
+  "crmDetails.leadPrice": "Price per lead",
   "crmDetails.createClient": "Create client",
   "crmDetails.createFailed": "The client could not be created. Try again.",
   "crmInbox.folders.label": "Chat statuses",
@@ -347,6 +357,12 @@ const common = {
   "crmSales.scheduled": "Scheduled",
   "crmSales.manualHint": "Manual decisions stay until you change them. Unread counts are independent of reply status.",
   "crmSales.dnc": "Do not contact is active. Manual sending is blocked until a manager clears this status.",
+  "crmSales.send.noAccount": "The Telegram account of this chat is not available to you. Sending is unavailable.",
+  "crmSales.send.disconnected": "The Telegram account is disconnected. Sign in to it again in Telegram settings.",
+  "crmSales.send.inactive": "The Telegram account is inactive. Turn it on in Telegram settings.",
+  "crmSales.send.off": "CRM sending is off for this account. Turn it on in the Telegram account settings.",
+  "crmSales.send.localhost": "The account is connected, but sending is unavailable for this account on this server.",
+  "crmSales.send.transportClosed": "This server cannot connect or send messages for this Telegram account.",
   "crmSales.inactive": "Sales actions are unavailable for an inactive conversation or closed client.",
   "crmSales.loading": "Loading sales workflow…",
   "crmSales.loadError": "Sales workflow could not be loaded.",
@@ -557,6 +573,8 @@ const common = {
     "Publication time must be in the future.",
   "telegramPosts.errors.scheduleDuplicate":
     "An identical post is already scheduled for this channel at this time. Change the time or the text.",
+  "telegramPosts.errors.sendUnconfirmed":
+    "Telegram has not confirmed yet whether the current post was published. It was kept. Wait for the automatic check, then replace it.",
   "telegramPosts.errors.scheduleInProgress":
     "This post is already being scheduled. Wait a minute and check the result.",
   "telegramPosts.errors.changedDuringScheduling":

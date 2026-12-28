@@ -56,11 +56,11 @@ export function TelegramPostCalendarGrid({ model }: { model: Model }) {
             {monthLabel(calendarMonth, locale)}
           </h2>
           <p className="mt-1 text-sm text-neutral-400">
-            {t("telegram.posts.calendar.scheduledThrough", {
-              date: calendarData.data?.summary.lastScheduledAt
-                ? formatDate(calendarData.data.summary.lastScheduledAt, locale)
-                : t("telegram.posts.calendar.noScheduled"),
-            })}
+            {calendarData.data?.summary.lastScheduledAt
+              ? t("telegram.posts.calendar.scheduledThrough", {
+                  date: formatDate(calendarData.data.summary.lastScheduledAt, locale),
+                })
+              : t("telegram.posts.calendar.noScheduled")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
