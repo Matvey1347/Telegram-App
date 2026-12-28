@@ -4,7 +4,8 @@ import { fail } from './finance-import-validation';
 const ExactDecimal = Prisma.Decimal.clone({ precision: 70 });
 
 export type DebtImportSettlement = {
-  transactionRef: string;
+  /** Null for a non-cash offset. */
+  transactionRef: string | null;
   path: string;
   balanceBefore: Prisma.Decimal;
   balanceAfter: Prisma.Decimal;

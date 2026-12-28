@@ -167,6 +167,7 @@ export const debtSettlementHistoryFields = [
   'ref',
   'debtRef',
   'transactionRef',
+  'counterDebtRef',
   'amount',
   'currency',
   'balanceBefore',

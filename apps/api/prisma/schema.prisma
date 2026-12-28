@@ -5796,7 +5796,8 @@ model FinanceDebt {
   settlementTransaction   FinanceTransaction?   @relation(fields: [settlementTransactionId], references: [id], onDelete: Restrict)
   originTransaction       FinanceTransaction?   @relation("FinanceDebtOrigin", fields: [originTransactionId], references: [id], onDelete: Restrict)
   deliveries              TelegramBotDelivery[]
-  settlementReceipts      FinanceDebtSettlementReceipt[]
+  settlementReceipts      FinanceDebtSettlementReceipt[] @relation("FinanceDebtSettled")
+  offsetReceipts          FinanceDebtSettlementReceipt[] @relation("FinanceDebtOffsetCounter")
   growths                 FinanceDebtGrowth[]
 
   @@unique([profileId, id])
@@ -5805,12 +5806,15 @@ model FinanceDebt {
   @@index([originTransactionId])
 }
 
-// One immutable receipt for each successfully committed debt settlement command.
+// One immutable receipt per debt for each committed settlement. Cash settlements link
+// a transaction; an offset writes one receipt on each debt and links the opposite debt.
 model FinanceDebtSettlementReceipt {
   id                 String             @id @default(cuid())
   profileId          String
   debtId             String
-  transactionId      String
+  transactionId      String?
+  /// Opposite debt of a non-cash offset. Exactly one of transactionId and counterDebtId is set.
+  counterDebtId      String?
   clientCommandId    String             @db.VarChar(160)
   requestFingerprint String             @db.VarChar(64)
   amount             Decimal
@@ -5823,13 +5827,15 @@ model FinanceDebtSettlementReceipt {
   response           Json
   createdAt          DateTime           @default(now())
   profile            FinanceProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  debt               FinanceDebt        @relation(fields: [profileId, debtId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
-  transaction        FinanceTransaction @relation(fields: [profileId, transactionId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+  debt               FinanceDebt        @relation("FinanceDebtSettled", fields: [profileId, debtId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+  counterDebt        FinanceDebt?       @relation("FinanceDebtOffsetCounter", fields: [profileId, counterDebtId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+  transaction        FinanceTransaction? @relation(fields: [profileId, transactionId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([profileId, clientCommandId])
   @@unique([profileId, transactionId])
   @@unique([debtId, debtVersion])
   @@index([profileId, debtId])
+  @@index([profileId, counterDebtId])
 }
 
 /// Records that one shared-expense transaction increased an existing debt by `amount`.

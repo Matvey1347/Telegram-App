@@ -115,8 +115,14 @@ export function groshlyPlanningActions(botId: string, model: GroshlyReadModel) {
     await consumerFinanceObligationsApi.deleteDebt(botId, id);
     return refreshSnapshot();
   };
-  const settleDebt = async ({ id, ...input }: DebtSettlementCommand) => {
-    await consumerFinanceObligationsApi.settleDebt(botId, id, input);
+  const settleDebt = async ({ id, offset, ...input }: DebtSettlementCommand) => {
+    if (offset)
+      await consumerFinanceObligationsApi.offsetDebt(botId, id, {
+        ...offset,
+        clientCommandId: input.clientCommandId,
+        amount: input.amount,
+      });
+    else await consumerFinanceObligationsApi.settleDebt(botId, id, input);
     try {
       return await refreshSnapshot();
     } catch {

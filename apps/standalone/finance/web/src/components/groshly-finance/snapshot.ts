@@ -1,5 +1,5 @@
 import { readFinanceRateCache } from "@finance-web/groshly/rate-cache";
-import type { ConsumerFinanceTransaction, ConsumerFinanceTransferPage } from "@telegram-system/shared";
+import type { ConsumerFinanceDebt, ConsumerFinanceTransaction, ConsumerFinanceTransferPage } from "@telegram-system/shared";
 import type { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { financeCalendarDate } from "@consumer-finance/web/lib/formatters/consumer-finance-date";
 import type { consumerFinanceInvestmentsApi } from "@consumer-finance/web/lib/api/consumer-finance-investments-api";
@@ -25,6 +25,33 @@ function emoji(presentation: unknown, fallback: string) {
     return (presentation as { value: string }).value;
   }
   return fallback;
+}
+
+function debtSnapshot(debt: ConsumerFinanceDebt) {
+  return {
+    id: debt.id,
+    version: debt.version,
+    settled: debt.status === "SETTLED",
+    name: debt.name,
+    direction: debt.direction === "I_OWE" ? "owe" : "owed",
+    amount: Number(debt.amount),
+    remaining: Number(debt.amount),
+    accountId: debt.accountId,
+    originTransactionId: debt.originTransactionId,
+    settlementTransactionId: debt.settlementTransactionId,
+    hasSettlementHistory: debt.hasSettlementHistory,
+    settlements: (debt.settlements ?? []).map((entry) => ({
+      id: entry.id,
+      amount: Number(entry.amount),
+      date: entry.occurredAt.slice(0, 10),
+      counterDebtName: entry.counterDebt?.name ?? null,
+    })),
+    recordTransaction: Boolean(debt.originTransactionId),
+    currency: debt.currency,
+    due: debt.dueAt.slice(0, 10),
+    emoji: emoji(debt.iconPresentation, "🤝"),
+    notes: debt.note || "",
+  };
 }
 
 export function groshlySnapshot({
@@ -243,22 +270,10 @@ export function groshlySnapshot({
       })),
     debts: (obligations?.debts.items ?? [])
       .filter((debt) => debt.status === "OPEN")
-      .map((debt) => ({
-        id: debt.id,
-        name: debt.name,
-        direction: debt.direction === "I_OWE" ? "owe" : "owed",
-        amount: Number(debt.amount),
-        remaining: Number(debt.amount),
-        accountId: debt.accountId,
-        originTransactionId: debt.originTransactionId,
-        settlementTransactionId: debt.settlementTransactionId,
-        hasSettlementHistory: debt.hasSettlementHistory,
-        recordTransaction: Boolean(debt.originTransactionId),
-        currency: debt.currency,
-        due: debt.dueAt.slice(0, 10),
-        emoji: emoji(debt.iconPresentation, "🤝"),
-        notes: debt.note || "",
-      })),
+      .map(debtSnapshot),
+    settledDebts: (obligations?.debts.items ?? [])
+      .filter((debt) => debt.status === "SETTLED")
+      .map(debtSnapshot),
     investments: (obligations?.investments.items ?? [])
       .filter((investment) => investment.status !== "ARCHIVED")
       .map((investment) => ({
