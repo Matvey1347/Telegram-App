@@ -150,43 +150,7 @@ export class TelegramManagedPostMediaStorageService {
   }
 
   persistMediaUrls(mediaItems: unknown, legacyImageUrls: unknown = []) {
-    const normalized = normalizeTelegramPostMediaItems(
-      mediaItems,
-      legacyImageUrls,
-    )
-      .slice(0, 10)
-      .map((item, index) => ({
-        ...item,
-        url: this.validHttpUrl(item.url, index),
-      }));
-    if (
-      normalized.some((item) => item.kind === 'ANIMATION') &&
-      normalized.length !== 1
-    ) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_MEDIA_ALBUM_INVALID',
-        'An animation must be the only media item in a post.',
-      );
-    }
-    return {
-      mediaItems: normalized,
-      imageUrls: telegramPostPhotoUrls(normalized),
-    };
-  }
-
-  private validHttpUrl(value: string, index: number) {
-    try {
-      const url = new URL(value.trim());
-      if (!['http:', 'https:'].includes(url.protocol) || isUnsafeMediaUrl(url))
-        throw new Error();
-      return url.toString();
-    } catch {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_MEDIA_URL_INVALID',
-        `Media ${index + 1} must use a valid HTTP or HTTPS URL.`,
-        { index: index + 1 },
-      );
-    }
+    return validPostMediaUrls(mediaItems, legacyImageUrls);
   }
 
   private async normalizeImage(bytes: Buffer, index: number) {
@@ -220,6 +184,47 @@ export class TelegramManagedPostMediaStorageService {
         { index: index + 1 },
       );
     }
+  }
+}
+
+/** The media a post is stored with; refuses an unsafe URL or a mixed album. */
+export function validPostMediaUrls(
+  mediaItems: unknown,
+  legacyImageUrls: unknown = [],
+) {
+  const normalized = normalizeTelegramPostMediaItems(
+    mediaItems,
+    legacyImageUrls,
+  )
+    .slice(0, 10)
+    .map((item, index) => ({ ...item, url: validHttpUrl(item.url, index) }));
+  if (
+    normalized.some((item) => item.kind === 'ANIMATION') &&
+    normalized.length !== 1
+  ) {
+    throw telegramPostsBadRequest(
+      'TELEGRAM_POST_MEDIA_ALBUM_INVALID',
+      'An animation must be the only media item in a post.',
+    );
+  }
+  return {
+    mediaItems: normalized,
+    imageUrls: telegramPostPhotoUrls(normalized),
+  };
+}
+
+function validHttpUrl(value: string, index: number) {
+  try {
+    const url = new URL(value.trim());
+    if (!['http:', 'https:'].includes(url.protocol) || isUnsafeMediaUrl(url))
+      throw new Error();
+    return url.toString();
+  } catch {
+    throw telegramPostsBadRequest(
+      'TELEGRAM_POST_MEDIA_URL_INVALID',
+      `Media ${index + 1} must use a valid HTTP or HTTPS URL.`,
+      { index: index + 1 },
+    );
   }
 }
 

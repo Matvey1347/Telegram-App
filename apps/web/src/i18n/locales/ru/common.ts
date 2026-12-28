@@ -639,6 +639,8 @@ const common = {
     "Время публикации должно быть в будущем.",
   "telegramPosts.errors.scheduleDuplicate":
     "Такой же пост уже запланирован в этот канал на это время. Измените время или текст поста.",
+  "telegramPosts.errors.sendUnconfirmed":
+    "Telegram ещё не подтвердил, вышел ли текущий пост. Он сохранён. Дождитесь автоматической сверки и замените его после неё.",
   "telegramPosts.errors.scheduleInProgress":
     "Этот пост уже планируется, подождите минуту и проверьте результат.",
   "telegramPosts.errors.changedDuringScheduling":
