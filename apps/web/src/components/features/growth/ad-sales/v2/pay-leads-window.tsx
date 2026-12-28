@@ -65,7 +65,7 @@ export function PayLeadsWindow({ channels, onClose }: { channels: PayChannel[]; 
   const state = pay.failed ? t("adSale.paymentError") : pay.loading ? t("common.loading") : !pay.clients.length ? t("newSale.pay.noDeals") : "";
 
   return <>
-    <Modal open stableHeight loading={pay.pending} title={t("adSale.payLeads")} onClose={() => !choosingDraft && pay.dirty ? setExiting(true) : onClose()}
+    <Modal open stableHeight={choosingDraft || pay.loading || pay.failed || pay.clients.length > 0} loading={pay.pending} title={t("adSale.payLeads")} onClose={() => !choosingDraft && pay.dirty ? setExiting(true) : onClose()}
       footer={!choosingDraft && <Button className="w-full" loading={pay.pending} disabled={pay.disabled} onClick={() => void pay.submit()}>
         {t("newSale.pay.submit")}</Button>}>
       {choosingDraft ? <div className="[&_button]:min-h-11 [&_button]:min-w-11">
