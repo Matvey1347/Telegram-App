@@ -110,6 +110,22 @@ test("a missing T3 report keeps the published 30-day reconciliation with its dat
   assert.equal(keepPublishedT3({ spend: { t3: null } }, () => null).spend.t3, null);
 });
 
+test("the published reconciliation stays until a comparable one replaces it", () => {
+  const row = (sinceDay, untilDay, readAt) => ({ sinceDay, untilDay, readAt });
+  const kept = row("2026-09-14", "2026-12-12", "2026-12-12T12:00:00Z");
+  const published = () => ({ spend: { t3: null, reconciliation: kept } });
+  const pick = (reconciliation, at = "2026-12-14T12:00:00Z", source = published) =>
+    keepPublishedT3({ at, spend: { t3: { byProvider: {} }, reconciliation, reconciliationError: reconciliation ? null : "Нет сводки T3" } }, source).spend;
+  assert.equal(pick(null).reconciliation, kept);
+  assert.equal(pick(null).reconciliationError, "Нет сводки T3");
+  const week = row("2026-12-08", "2026-12-14", "2026-12-14T11:00:00Z");
+  assert.equal(pick(week).reconciliation, kept);
+  assert.equal(pick(week, "2026-12-20T12:00:00Z").reconciliation, week);
+  const quarter = row("2026-09-16", "2026-12-14", "2026-12-14T11:00:00Z");
+  assert.equal(pick(quarter).reconciliation, quarter);
+  assert.equal(pick(null, undefined, () => null).reconciliation, null);
+});
+
 test("site refresh is throttled and single-flight", () => {
   const dir = mkdtempSync(join(tmpdir(), "nexeloq-site-"));
   process.env.NEXELOQ_AGENT_STATE = dir;
