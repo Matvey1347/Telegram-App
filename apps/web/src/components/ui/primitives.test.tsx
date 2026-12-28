@@ -884,3 +884,13 @@ describe("EditDeleteActions", () => {
     expect(screen.getByRole("button", { name: "edit" })).toHaveClass("bg-blue-600");
   });
 });
+
+describe("IconButton kinds", () => {
+  it.each(["edit", "delete", "archive", "restore"] as const)("draws %s as a named square button", (kind) => {
+    render(<IconButton kind={kind} size="sm" aria-label={kind} />);
+    const button = screen.getByRole("button", { name: kind });
+    expect(button).toHaveAttribute("type", "button");
+    expect(button).toHaveClass("h-8", "w-8", "rounded-lg");
+    expect(button.querySelector("svg")).not.toBeNull();
+  });
+});

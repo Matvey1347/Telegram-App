@@ -99,9 +99,12 @@ describe("CrmClientLinks", () => {
     );
   });
 
-  it.each([["ru", "Выбрать дату"], ["en", "Select date"]] as const)("names the date picker of a new link in the interface language: %s", async (locale, name) => {
-    show(true, locale);
-    expect(await screen.findByRole("button", { name })).toBeVisible();
+  it.each(["ru", "en"] as const)("asks for no date when a link is added or edited: %s", async (locale) => {
+    const view = show(true, locale);
+    await screen.findByRole("link", { name: "t.me/cooking" });
+    expect(screen.queryByRole("button", { name: /Выбрать дату|Select date/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /(Edit|Изменить|Редактировать).*Cooking/ }));
+    expect(view.container).not.toHaveTextContent(/Given on|Выбрать дату|Select date/);
   });
 
   it("says the client already has the link", async () => {

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Archive, ArchiveRestore, Pencil, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { TelegramAdvertiserChannel, TelegramAdvertiserChannelPage } from "@telegram-system/shared";
-import { Button, Input } from "@/components/ui/primitives";
+import { Button, IconButton, Input } from "@/components/ui/primitives";
 import { StepAvatar, StepField } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
@@ -11,7 +11,7 @@ import { ChannelChoice } from "./crm-client-channel-choice";
 import { ClientChannelPrice } from "./crm-client-channel-price";
 import { AddLinkForm, LinkError, LinkRow, LinkUsage } from "./crm-client-link-row";
 import { nameNeeded, useClientChange, useLinkText } from "./crm-client-link-text";
-import { DeleteButton, RowButton } from "./crm-client-row-button";
+import { DeleteButton } from "./crm-client-row-button";
 
 /** A channel is named by its link; only one Telegram does not show has to be named by hand. */
 export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
@@ -57,18 +57,16 @@ export function AddClientChannel({ advertiserId }: { advertiserId: string }) {
   );
 }
 
-/** Whether we can get the channel's links, and through whom; Telegram is not asked. */
+/** Whether we can get the channel's links, and through whom; a channel that is not ours and gives none says nothing. */
 function ChannelAccess({ channel: { access, telegramChannelId } }: { channel: TelegramAdvertiserChannel }) {
   const { t } = useLinkText();
   const own = telegramChannelId ? t("crmClients.channels.own") : null;
-  // An API released earlier knows only whether the channel is ours.
-  if (!access && own) return <p className="text-xs text-neutral-500">{own}</p>;
-  const names = access?.through.map((item) => item.name ?? t("crmClients.channels.systemBot")).join(", ");
-  const [status, hint, tone] = access?.state === "links"
-    ? [t("crmClients.channels.accessLinks"), t("crmClients.channels.accessThrough", { names: names ?? "" }), "text-emerald-300"]
-    : access?.state === "none"
-      ? [t("crmClients.channels.accessNone"), t("crmClients.channels.accessNoneHint"), "text-amber-200"]
-      : [t("crmClients.channels.accessUnknown"), t("crmClients.channels.accessUnknownHint"), "text-neutral-300"];
+  if (access?.state !== "links" && !(access?.state === "none" && own))
+    return own ? <p className="text-xs text-neutral-500">{own}</p> : null;
+  const names = access.through.map((item) => item.name ?? t("crmClients.channels.systemBot")).join(", ");
+  const [status, hint, tone] = access.state === "links"
+    ? [t("crmClients.channels.accessLinks"), t("crmClients.channels.accessThrough", { names }), "text-emerald-300"]
+    : [t("crmClients.channels.accessNone"), t("crmClients.channels.accessNoneHint"), "text-amber-200"];
   return (
     <p className="break-words text-xs text-neutral-500">
       <span className={tone}>{status}</span> · {hint}{own ? ` · ${own}` : null}
@@ -95,13 +93,13 @@ export function ClientChannelCard({ channel, page, canEdit, archived }: {
   const actions = canEdit ? (
     <>
       {archived ? (
-        <RowButton label={t("crmClients.links.restore", { name })} icon={<ArchiveRestore size={14} aria-hidden="true" />} disabled={change.isPending}
+        <IconButton kind="restore" size="sm" aria-label={t("crmClients.links.restore", { name })} title={t("crmClients.links.restore", { name })} disabled={change.isPending}
           onClick={() => change.mutate(() => telegramAdSalesApi.restoreAdvertiserChannel(advertiserId, id))} />
       ) : (
         <>
-          <RowButton label={t("crmClients.links.edit", { name })} icon={<Pencil size={14} aria-hidden="true" />} disabled={change.isPending}
+          <IconButton kind="edit" size="sm" aria-label={t("crmClients.links.edit", { name })} title={t("crmClients.links.edit", { name })} disabled={change.isPending}
             onClick={() => { change.reset(); setTitle(channel.title); }} />
-          <RowButton label={t("crmClients.links.archive", { name })} icon={<Archive size={14} aria-hidden="true" />} disabled={change.isPending}
+          <IconButton kind="archive" size="sm" aria-label={t("crmClients.links.archive", { name })} title={t("crmClients.links.archive", { name })} disabled={change.isPending}
             onClick={() => change.mutate(() => telegramAdSalesApi.archiveAdvertiserChannel(advertiserId, id))} />
         </>
       )}
