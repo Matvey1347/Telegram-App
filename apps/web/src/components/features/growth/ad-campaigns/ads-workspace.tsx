@@ -41,9 +41,7 @@ import { useAdsWorkspaceReads } from "./use-ads-workspace-reads";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { PurchaseRows } from "./v2/purchase-rows";
-import { PurchasesHeader } from "./v2/purchases-header";
 import { CampaignsToolbar } from "./v2/campaigns-toolbar";
-import { useAdsFilterVisibility } from "./use-ads-filter-visibility";
 import { PromosSection } from "./ads-workspace-promos";
 import { CampaignSelectRow, HypothesesSection, HypothesisCampaignsModal, HypothesisInviteLinkHistoryModal } from "./ads-workspace-hypotheses";
 
@@ -97,7 +95,6 @@ export function AdCampaignsPage({
         : "campaigns";
   const [search, setSearch] = useState("");
   const v2Purchases = isV2 && viewMode === "campaigns";
-  const [, toggleFilters] = useAdsFilterVisibility();
   const CampaignList = v2Purchases ? PurchaseRows : AdCampaignsTable;
   const [sort, setSort] = useState<AdCampaignSort>("date_desc");
   const [dateFrom, setDateFrom] = useState("");
@@ -275,29 +272,19 @@ const requestedPromoId = searchParams.get("promoId") || "";
     setCreateOpen(true);
   };
 
-  const filterSummary = [
-    search,
-    [dateFrom, dateTo].filter(Boolean).join(" – "),
-    channelScopeFilter && `${t("ads.channels")}: ${channelScopeFilter.split(",").length}`,
-  ].filter(Boolean).join(" · ");
-  const clearFilters = () => {
-    setSearch("");
-    setDateFrom("");
-    setDateTo("");
-    setChannelScopeFilter("");
-    channelScopeState.setSelectedNetworkId("");
-    channelScopeState.setSelectedChannelIds([]);
-    campaignsPagination.resetPage();
-  };
-
   const dialogSummary = [
     search.trim(),
+    viewMode === "campaigns" && [dateFrom, dateTo].filter(Boolean).join(" – "),
     filterPromoByClient && promoClient?.displayName,
     filterPromoByType && promoLeadType,
     !hideChannelScope && channelScopeFilter && `${t("ads.channels")}: ${channelScopeFilter.split(",").length}`,
   ].filter(Boolean).join(" · ");
   const clearDialogFilters = () => {
     setSearch("");
+    if (viewMode === "campaigns") {
+      setDateFrom("");
+      setDateTo("");
+    }
     if (filterPromoByClient) setPromoClient(null);
     if (filterPromoByType) setPromoLeadType("");
     if (!hideChannelScope) {
@@ -305,22 +292,16 @@ const requestedPromoId = searchParams.get("promoId") || "";
       channelScopeState.setSelectedNetworkId("");
       channelScopeState.setSelectedChannelIds([]);
     }
+    campaignsPagination.resetPage();
     hypothesesPagination.resetPage();
     promosPagination.resetPage();
   };
 
   return (
     <>
-      {v2Purchases ? (
-        <PurchasesHeader
-          title={sectionHeader.title}
-          createLabel={sectionHeader.actionLabel}
-          onCreate={canCreateCampaign ? openCreateForCurrentView : undefined}
-          activeFilter={filterSummary ? { label: filterSummary, clear: clearFilters } : undefined}
-        />
-      ) : <PageHeader
+      <PageHeader
         title={sectionHeader.title}
-        subtitle={sectionHeader.subtitle}
+        subtitle={v2Purchases ? undefined : sectionHeader.subtitle}
         action={
           <AdsHeaderActions>
             {viewMode === "hypotheses" || canCreateCampaign ? (
@@ -330,7 +311,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
             ) : null}
           </AdsHeaderActions>
         }
-      />}
+      />
       {sectionTabs}
       {dialogFilters && dialogSummary && (
         <div className="nx-chips mb-4">
@@ -350,9 +331,6 @@ const requestedPromoId = searchParams.get("promoId") || "";
             setSort(value);
             campaignsPagination.resetPage();
           }}
-          filtersOpen={filterPresentation.isMobile ? filterPresentation.open : filtersOpen}
-          filtersInDialog={filterPresentation.isMobile}
-          onFilters={() => filterPresentation.isMobile ? filterPresentation.setOpen(true) : toggleFilters()}
         />
       )}
       <FilterSurface presentation={filterPresentation} desktopOpen={filtersOpen}>

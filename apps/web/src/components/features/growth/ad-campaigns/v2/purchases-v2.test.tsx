@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { AdCampaign } from "@/lib/api";
 import { renderWithProviders } from "@/test/render-with-providers";
 import { PurchaseRows } from "./purchase-rows";
-import { PurchasesHeader } from "./purchases-header";
 import { HypothesesSection } from "../ads-workspace-hypotheses";
 import { AdHypothesisAvatar } from "../ad-hypothesis-avatar";
 
@@ -170,21 +169,5 @@ describe("v2 purchases", () => {
     expect(cells[2]).toHaveTextContent("—");
     expect(screen.queryByText("0 $")).not.toBeInTheDocument();
     expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
-  });
-
-  it("puts hypotheses and promo under ⋯ and keeps an active filter visible", async () => {
-    const clear = vi.fn();
-    const onCreate = vi.fn();
-    renderWithProviders(<PurchasesHeader title="Ad campaigns" createLabel="Create campaign" onCreate={onCreate}
-      activeFilter={{ label: "autumn", clear }} />);
-    await userEvent.click(screen.getByRole("button", { name: "Create campaign" }));
-    expect(onCreate).toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "autumn" }));
-    expect(clear).toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("menuitem", { name: "Hypotheses" })).toHaveAttribute("href", "/ad-campaigns?section=hypotheses");
-    expect(screen.getByRole("menuitem", { name: "Promo" })).toHaveAttribute("href", "/ad-campaigns?section=promo");
-    expect(screen.queryByRole("menuitem", { name: /table view|row view/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Filters" })).toBeNull();
   });
 });
