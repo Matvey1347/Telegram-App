@@ -14,6 +14,6 @@ const known = {
 export function BotAdStatus({ value }: { value: string }) {
   const { say, v2 } = useBotAdsText();
   const status = known[value as keyof typeof known];
-  if (!v2 || !status) return <StatusPill value={value} />;
+  if (!v2 || !status) return <StatusPill value={status ? say(status[0]) : value} />;
   return <StatusPillV2 value={say(status[0])} tone={status[1]} />;
 }

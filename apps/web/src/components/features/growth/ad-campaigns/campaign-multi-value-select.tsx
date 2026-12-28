@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LoaderCircle } from "lucide-react";
 import { Input } from "@/components/ui/primitives";
+import { useAppearance } from "@/providers/appearance-provider";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import type { TranslationKey } from "@/i18n/catalog";
 
 export type CampaignSelectOption = {
   value: string;
@@ -51,7 +54,7 @@ export function CampaignMultiValueSelect({
   canCreateOption,
   normalizeSearch,
   onCreateOption,
-  createOptionLabel = "Verify and add this invite link",
+  createOptionLabel,
 }: {
   value: string[];
   onChange: (value: string[]) => void;
@@ -66,6 +69,9 @@ export function CampaignMultiValueSelect({
   onCreateOption?: (input: string) => void | Promise<void>;
   createOptionLabel?: string;
 }) {
+  const v2 = useAppearance().appearance.design === "v2";
+  const i18n = useOptionalI18n();
+  const tr = (key: TranslationKey, fallback: string) => (v2 ? i18n?.t(key) : undefined) ?? fallback;
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
@@ -148,7 +154,7 @@ export function CampaignMultiValueSelect({
           onOpen?.();
           setOpen(true);
         }}
-        className="flex min-h-9 w-full min-w-0 flex-wrap items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1 text-left text-sm text-white"
+        className={`flex w-full min-w-0 flex-wrap items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1 text-left text-sm text-white ${v2 ? "min-h-[46px] max-sm:min-h-11" : "min-h-9"}`}
       >
         {selected.length ? (
           selected.map((option) => (
@@ -177,7 +183,7 @@ export function CampaignMultiValueSelect({
             <div className="fixed inset-0 z-[180]">
               <button
                 type="button"
-                aria-label="Close select"
+                aria-label={tr("ads.select_close", "Close select")}
                 className="absolute inset-0 cursor-default bg-transparent"
                 onClick={() => {
                   setOpen(false);
@@ -201,7 +207,7 @@ export function CampaignMultiValueSelect({
                         setSearch("");
                       }
                     }}
-                    placeholder="Search..."
+                    placeholder={tr("ads.select_search", "Search...")}
                     className="bg-neutral-950"
                   />
                 </div>
@@ -257,12 +263,12 @@ export function CampaignMultiValueSelect({
                       }}
                       className="w-full border-t border-neutral-800 px-3 py-2 text-left text-sm font-medium text-blue-300 hover:bg-neutral-800 disabled:opacity-50"
                     >
-                      {creating ? "Verifying invite link…" : createOptionLabel}
+                      {creating ? tr("ads.select_verifying", "Verifying invite link…") : createOptionLabel ?? tr("ads.select_verify", "Verify and add this invite link")}
                     </button>
                   ) : null}
                   {!loading && !filteredOptions.length && !canCreate ? (
                     <p className="px-3 py-3 text-center text-sm text-neutral-500">
-                      No options found
+                      {tr("ads.select_empty", "No options found")}
                     </p>
                   ) : null}
                 </div>

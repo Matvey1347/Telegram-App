@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { telegramChannelsApi } from "@/lib/api";
 import { I18nProvider } from "@/providers/i18n-provider";
@@ -64,9 +64,12 @@ it("reports a failed picture pasted into the text in Russian, not in the words o
   await waitFor(() => expect(mocks.pushToast).toHaveBeenCalledWith("Не удалось загрузить вставленную картинку.", "error"));
 });
 
-it("keeps the classic editor in English", () => {
+it("speaks the interface language in the classic design too", () => {
   mocks.design = "classic";
-  mount();
-  for (const text of ["Post text", "Media (photos, video, GIF)", "Choose files", "PHOTO"]) expect(screen.getByText(text)).toBeVisible();
+  mount("en");
+  for (const text of ["Post text", "Media (photos, video, GIF)", "Choose files"]) expect(screen.getByText(text)).toBeVisible();
   expect(screen.getByPlaceholderText("Write or edit the Telegram post…")).toBeVisible();
+  cleanup();
+  mount("ru");
+  for (const text of ["Текст поста", "Медиа (фото, видео, GIF)", "Выбрать файлы"]) expect(screen.getByText(text)).toBeVisible();
 });

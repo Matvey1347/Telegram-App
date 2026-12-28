@@ -118,8 +118,8 @@ function ClassicAppShell({ children }: AppShellProps) {
             </div>
             <button data-sidebar-toggle type="button" onClick={toggleSidebar}
               className="hidden size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-neutral-800 text-neutral-300 hover:bg-neutral-800 lg:flex"
-              aria-label={sidebarCollapsed ? "Развернуть боковое меню" : "Скрыть боковое меню"}
-              title={sidebarCollapsed ? "Развернуть боковое меню" : "Скрыть боковое меню"}
+              aria-label={t(sidebarCollapsed ? "navigation.expandMenu" : "navigation.collapseMenu")}
+              title={t(sidebarCollapsed ? "navigation.expandMenu" : "navigation.collapseMenu")}
               aria-expanded={!sidebarCollapsed}>
               {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
             </button>

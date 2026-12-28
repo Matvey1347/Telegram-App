@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { TelegramMtprotoClient } from '../mtproto/telegram-mtproto.client';
+import { withTelegramReadDeadline } from '../mtproto/telegram-publication-deadline';
 
 @Injectable()
 export class ChannelAvatarPhotoService {
@@ -14,28 +15,24 @@ export class ChannelAvatarPhotoService {
       inviteLink: string | null;
     },
   ) {
-    const signal = AbortSignal.timeout(60_000);
-    const client = await this.mtproto.createClient(credentials, signal);
-    const abort = () => {
-      void this.mtproto.closeClient(client);
-    };
-    signal.addEventListener('abort', abort, { once: true });
-    try {
-      const resolved = await this.mtproto.withTimeout(
-        this.mtproto.resolveStoredChannel(client, channel),
-        45_000,
-        'Avatar channel lookup',
-      );
-      const photo = await this.mtproto.withTimeout(
-        client.downloadProfilePhoto(resolved.entity, { isBig: true }),
-        15_000,
-        'Avatar download',
-      );
-      // No guessed public URL: Telegram's missing-photo result is authoritative.
-      return Buffer.isBuffer(photo) && photo.length ? photo : null;
-    } finally {
-      signal.removeEventListener('abort', abort);
-      await this.mtproto.closeClient(client);
-    }
+    return withTelegramReadDeadline({
+      timeoutMs: 60_000,
+      label: 'Avatar read',
+      create: (signal) => this.mtproto.createClient(credentials, signal),
+      close: (client) => this.mtproto.closeClient(client),
+      run: async (client) => {
+        const resolved = await this.mtproto.withTimeout(
+          this.mtproto.resolveStoredChannel(client, channel),
+          45_000,
+          'Avatar channel lookup',
+        );
+        const photo = await this.mtproto.withTimeout(
+          client.downloadProfilePhoto(resolved.entity, { isBig: true }),
+          15_000,
+          'Avatar download',
+        );
+        return Buffer.isBuffer(photo) && photo.length ? photo : null;
+      },
+    });
   }
 }

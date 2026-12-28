@@ -10,6 +10,8 @@ import {
   useState,
 } from "react";
 import { Button, Modal } from "@/components/ui/primitives";
+import { uiCopy } from "@/lib/ui-i18n";
+import { useOptionalI18n } from "./i18n-provider";
 
 type ResolveConfirmation = (confirmed: boolean) => void;
 const declineReplacement = () => Promise.resolve(false);
@@ -21,6 +23,7 @@ const TelegramSystemBotImportConflictContext = createContext<
 export function TelegramSystemBotImportConflictProvider({
   children,
 }: PropsWithChildren) {
+  const ui = uiCopy(useOptionalI18n()?.locale);
   const resolverRef = useRef<ResolveConfirmation | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -53,12 +56,11 @@ export function TelegramSystemBotImportConflictProvider({
       <Modal
         open={open}
         onClose={() => finish(false)}
-        title="Replace active bot import?"
+        title={ui.replaceImportTitle}
         size="xs"
       >
         <p className="text-sm leading-6 text-neutral-300">
-          An unfinished bot post import already exists. Starting a new import
-          will cancel and delete the previous one. Do you want to continue?
+          {ui.replaceImportText}
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <Button
@@ -66,10 +68,10 @@ export function TelegramSystemBotImportConflictProvider({
             variant="secondary"
             onClick={() => finish(false)}
           >
-            Cancel
+            {ui.cancel}
           </Button>
           <Button type="button" onClick={() => finish(true)}>
-            Replace import
+            {ui.replaceImport}
           </Button>
         </div>
       </Modal>

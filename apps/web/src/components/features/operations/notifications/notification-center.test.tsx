@@ -141,7 +141,7 @@ describe("NotificationCenter", () => {
       "You’re all caught up. New workspace notifications will appear here.",
     );
     expect(list).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("link", { name: "Настройки уведомлений" })).toHaveAttribute("href", "/settings/notifications");
+    expect(screen.getByRole("link", { name: "Notification settings" })).toHaveAttribute("href", "/settings/notifications");
 
     expect(
       screen.queryByRole("button", { name: "Push" }),
@@ -387,11 +387,12 @@ describe("bell window in Russian", () => {
     expect(screen.queryByText(/unread|Mark|High priority|End of/i)).toBeNull();
   });
 
-  it("leaves the classic design as it was", async () => {
+  it("speaks Russian in the classic design too", async () => {
     design.value = "classic";
     renderCenter();
-    await userEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
-    expect(await screen.findByRole("dialog", { name: "Notifications" })).toHaveTextContent(/1 unread.*Mark all read.*Mark visible read/);
-    expect(await screen.findByText("Placement failure")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Уведомления, непрочитанных: 1" }));
+    expect(await screen.findByRole("dialog", { name: "Уведомления" })).toHaveTextContent(/Новых: 1.*Прочитать все.*Прочитать видимые/);
+    expect(screen.getByRole("link", { name: "Настройки уведомлений" })).toHaveAttribute("href", "/settings/notifications");
+    expect(screen.queryByText(/unread|Mark|Placement failure/i)).toBeNull();
   });
 });

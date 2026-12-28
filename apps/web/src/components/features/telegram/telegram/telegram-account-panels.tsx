@@ -47,6 +47,8 @@ import {
   TelegramSourceChannelAccessList,
 } from "./telegram-source-channel-access-list";
 import { TelegramSyncChannelsReviewModal } from "./telegram-sync-channels-review-modal";
+import { useUiText } from "@/i18n/ui-text";
+import { useWindowText } from "./use-window-text";
 
 function errorMessage(error: unknown, fallback: string) {
   const responseError = error as { response?: { data?: { message?: string } } };
@@ -60,6 +62,8 @@ export function MtprotoAccountsPanel({
   createOpen: boolean;
   onCreateClose: () => void;
 }) {
+  const tx = useUiText();
+  const { say } = useWindowText();
   const qc = useQueryClient();
   const { user, workspace } = useAuth();
   const access = workspace?.access;
@@ -115,9 +119,9 @@ export function MtprotoAccountsPanel({
         errorMessage: (error) => {
           if (delivery === "SMS" && isTelegramSmsUnavailableError(error)) {
             setSmsUnavailable(true);
-            return "Telegram does not allow SMS delivery for this account. Check the official Telegram service chat on an authorized device.";
+            return tx("Telegram does not allow SMS delivery for this account. Check the official Telegram service chat on an authorized device.");
           }
-          return errorMessage(error, "Failed to start login.");
+          return errorMessage(error, tx("Failed to start login."));
         },
       },
     );
@@ -148,7 +152,7 @@ export function MtprotoAccountsPanel({
       void startLogin({ account });
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to create account."), "error"),
+      pushToast(errorMessage(error, tx("Failed to create account.")), "error"),
   });
   const synchronizeAccountMutation = useMutation({
     mutationFn: (id: string) => telegramUserAccountsApi.synchronizeProfile(id),
@@ -161,10 +165,10 @@ export function MtprotoAccountsPanel({
           ),
       );
       void invalidateTelegramAccessQueries(qc);
-      pushToast("Account synchronized with Telegram.", "success");
+      pushToast(tx("Account synchronized with Telegram."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to synchronize account."), "error"),
+      pushToast(errorMessage(error, tx("Failed to synchronize account.")), "error"),
   });
   const syncMutation = useMutation<
     { accountId: string; response: TelegramUserAccountSyncDialogsResponse },
@@ -175,10 +179,10 @@ export function MtprotoAccountsPanel({
       const progressId = `telegram-user-sync:${account.id}`;
       setProgress({
         id: progressId,
-        title: `Sync ${accountDisplayName(account)}`,
+        title: tx("Sync {name}", { name: accountDisplayName(account) }),
         current: 0,
         total: 3,
-        message: "Starting sync…",
+        message: tx("Starting sync…"),
         iconUrl: account.photoUrl || undefined,
       });
       try {
@@ -187,20 +191,20 @@ export function MtprotoAccountsPanel({
           (item: { message?: string }, current, total) => {
             setProgress({
               id: progressId,
-              title: `Sync ${accountDisplayName(account)}`,
+              title: tx("Sync {name}", { name: accountDisplayName(account) }),
               current,
               total,
-              message: item.message || "Syncing Telegram channels…",
+              message: item.message || tx("Syncing Telegram channels…"),
               iconUrl: account.photoUrl || undefined,
             });
           },
         );
         setProgress({
           id: progressId,
-          title: `Sync ${accountDisplayName(account)}`,
+          title: tx("Sync {name}", { name: accountDisplayName(account) }),
           current: 3,
           total: 3,
-          message: "Channel sync completed",
+          message: tx("Channel sync completed"),
           completed: true,
           successCount: 1,
           failedCount: 0,
@@ -218,10 +222,10 @@ export function MtprotoAccountsPanel({
       void invalidateTelegramAccessQueries(qc);
       const account = data.find((item) => item.id === accountId);
       if (account) setSyncReview({ account, response });
-      pushToast(response.message || "Admin channels synced.", "success");
+      pushToast(response.message || tx("Admin channels synced."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to sync admin channels."), "error"),
+      pushToast(errorMessage(error, tx("Failed to sync admin channels.")), "error"),
   });
   const importAction = useModalAction();
   const importChannels = async ({
@@ -237,10 +241,10 @@ export function MtprotoAccountsPanel({
         const totalProgress = Math.max(1, channelIds.length * 100);
         setProgress({
           id: progressId,
-          title: `Import from ${accountDisplayName(account)}`,
+          title: tx("Import from {name}", { name: accountDisplayName(account) }),
           current: 0,
           total: totalProgress,
-          message: "Starting import…",
+          message: tx("Starting import…"),
           iconUrl: account.photoUrl || undefined,
         });
         try {
@@ -252,7 +256,7 @@ export function MtprotoAccountsPanel({
                 setProgress(
                   syncProgressToToast({
                     id: progressId,
-                    title: `Import from ${accountDisplayName(account)}`,
+                    title: tx("Import from {name}", { name: accountDisplayName(account) }),
                     item,
                     current,
                     total,
@@ -263,10 +267,10 @@ export function MtprotoAccountsPanel({
             );
           setProgress({
             id: progressId,
-            title: `Import from ${accountDisplayName(account)}`,
+            title: tx("Import from {name}", { name: accountDisplayName(account) }),
             current: totalProgress,
             total: totalProgress,
-            message: "Channel import completed",
+            message: tx("Channel import completed"),
             completed: true,
             successCount: 1,
             failedCount: 0,
@@ -281,8 +285,8 @@ export function MtprotoAccountsPanel({
         }
       },
       {
-        successMessage: (response) => response.message || "Channels added.",
-        errorMessage: (error) => errorMessage(error, "Failed to add channels."),
+        successMessage: (response) => response.message || tx("Channels added."),
+        errorMessage: (error) => errorMessage(error, tx("Failed to add channels.")),
       },
     );
     if (result.status !== "success") return;
@@ -294,10 +298,10 @@ export function MtprotoAccountsPanel({
     onSuccess: () => {
       void invalidateTelegramAccessQueries(qc);
       setDeleting(null);
-      pushToast("Account deleted.", "success");
+      pushToast(tx("Account deleted."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to delete account."), "error"),
+      pushToast(errorMessage(error, tx("Failed to delete account.")), "error"),
   });
 
   return (
@@ -338,7 +342,7 @@ export function MtprotoAccountsPanel({
         })}
       </MasonryGrid>
       {!isLoading && !error && !data.length ? (
-        <EmptyState text="No MTProto accounts" />
+        <EmptyState text={tx("No MTProto accounts")} />
       ) : null}
       <CreateMtprotoModal
         open={createOpen && (canManageAny || canManageOwn)}
@@ -384,14 +388,14 @@ export function MtprotoAccountsPanel({
       <ConfirmDeleteModal
         open={!!deleting}
         entityName={deleting?.label || ""}
-        description="This will remove Telegram user session for this workspace."
+        description={tx("This will remove Telegram user session for this workspace.")}
         onClose={() => setDeleting(null)}
         autoCloseOnConfirm={false}
         pending={deleteMutation.isPending}
         onConfirm={() =>
           deleting ? deleteMutation.mutateAsync(deleting.id) : undefined
         }
-        label="Delete"
+        label={tx("Delete")}
       />
       {syncReview ? (
         <TelegramSyncChannelsReviewModal
@@ -408,14 +412,14 @@ export function MtprotoAccountsPanel({
           }
           renderRoleBadge={(channel) => (
             <AccessBadge
-              label={formatRole(channel.role)}
-              tip={roleTooltip(channel.role, "MTPROTO")}
+              label={formatRole(channel.role, say)}
+              tip={roleTooltip(channel.role, "MTPROTO", tx)}
             />
           )}
           renderNewCountBadge={(count) => (
             <AccessBadge
-              label={`${count} new`}
-              tip="Channels found in this Telegram account that are not in this workspace yet."
+              label={tx("{count} new", { count })}
+              tip={tx("Channels found in this Telegram account that are not in this workspace yet.")}
               tone="info"
             />
           )}
@@ -432,6 +436,7 @@ export function BotAccountsPanel({
   createOpen: boolean;
   onCreateClose: () => void;
 }) {
+  const tx = useUiText();
   const qc = useQueryClient();
   const [deleting, setDeleting] = useState<TelegramBot | null>(null);
   const { pushToast } = useAppToast();
@@ -448,29 +453,29 @@ export function BotAccountsPanel({
     onSuccess: () => {
       void invalidateTelegramAccessQueries(qc);
       onCreateClose();
-      pushToast("Bot connected and channel access synced.", "success");
+      pushToast(tx("Bot connected and channel access synced."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to connect bot."), "error"),
+      pushToast(errorMessage(error, tx("Failed to connect bot.")), "error"),
   });
   const checkMutation = useMutation({
     mutationFn: (id: string) => telegramBotsApi.checkRuntime(id, "PRODUCTION"),
     onSuccess: () => {
       void invalidateTelegramAccessQueries(qc);
-      pushToast("Bot checked and channel access synced.", "success");
+      pushToast(tx("Bot checked and channel access synced."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to check bot."), "error"),
+      pushToast(errorMessage(error, tx("Failed to check bot.")), "error"),
   });
   const deleteMutation = useMutation({
     mutationFn: (id: string) => telegramBotsApi.remove(id),
     onSuccess: () => {
       void invalidateTelegramAccessQueries(qc);
       setDeleting(null);
-      pushToast("Bot deleted.", "success");
+      pushToast(tx("Bot deleted."), "success");
     },
     onError: (error: unknown) =>
-      pushToast(errorMessage(error, "Failed to delete bot."), "error"),
+      pushToast(errorMessage(error, tx("Failed to delete bot.")), "error"),
   });
 
   return (
@@ -496,18 +501,15 @@ export function BotAccountsPanel({
                   <p className="mt-1 truncate text-sm text-slate-300">
                     {runtime?.username
                       ? `@${runtime.username}`
-                      : runtime?.botTokenMasked || "No runtime"}
+                      : runtime?.botTokenMasked || tx("No runtime")}
                   </p>
                 </div>
                 <IconButton kind="delete" onClick={() => setDeleting(bot)} />
               </div>
               <div className="space-y-1 text-sm">
-                <p>Token: {runtime?.botTokenMasked || "-"}</p>
+                <p>{tx("Token: {value}", { value: runtime?.botTokenMasked || "-" })}</p>
                 <p>
-                  Last Check:{" "}
-                  {runtime?.lastCheckedAt
-                    ? formatDateTime(runtime.lastCheckedAt)
-                    : "-"}
+                  {tx("Last Check: {value}", { value: runtime?.lastCheckedAt ? formatDateTime(runtime.lastCheckedAt) : "-" })}
                 </p>
               </div>
               <div className="mt-3">
@@ -515,7 +517,7 @@ export function BotAccountsPanel({
                   variant="secondary"
                   onClick={() => checkMutation.mutate(bot.id)}
                 >
-                  Check
+                  {tx("Check")}
                 </Button>
               </div>
               <TelegramSourceChannelAccessList
@@ -528,7 +530,7 @@ export function BotAccountsPanel({
         })}
       </MasonryGrid>
       {!isLoading && !error && !data.length ? (
-        <EmptyState text="No bots" />
+        <EmptyState text={tx("No bots")} />
       ) : null}
       <CreateBotModal
         open={createOpen}
@@ -539,14 +541,14 @@ export function BotAccountsPanel({
       <ConfirmDeleteModal
         open={!!deleting}
         entityName={deleting?.label || ""}
-        description="This removes the bot token from this workspace."
+        description={tx("This removes the bot token from this workspace.")}
         onClose={() => setDeleting(null)}
         autoCloseOnConfirm={false}
         pending={deleteMutation.isPending}
         onConfirm={() =>
           deleting ? deleteMutation.mutateAsync(deleting.id) : undefined
         }
-        label="Delete"
+        label={tx("Delete")}
       />
     </>
   );
@@ -572,6 +574,7 @@ function CreateMtprotoModal({
   onSubmit: (values: { phone: string }) => void;
   pending?: boolean;
 }) {
+  const tx = useUiText();
   const {
     register,
     handleSubmit,
@@ -582,24 +585,24 @@ function CreateMtprotoModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Connect Telegram account"
+      title={tx("Connect Telegram account")}
       loading={pending}
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button type="submit" form={formId} loading={pending}>
-            Save
+            {tx("Save")}
           </Button>
         </div>
       }
     >
       <form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
         <FormField
-          label="Phone"
+          label={tx("Phone")}
           required
-          error={errors.phone ? "Required field" : undefined}
+          error={errors.phone ? tx("Required field") : undefined}
         >
           <Input
             placeholder="+15551234567"
@@ -622,6 +625,7 @@ function CreateBotModal({
   onSubmit: (values: { botToken: string }) => void;
   pending?: boolean;
 }) {
+  const tx = useUiText();
   const {
     register,
     handleSubmit,
@@ -632,27 +636,27 @@ function CreateBotModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Connect Telegram bot"
+      title={tx("Connect Telegram bot")}
       loading={pending}
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" type="button" onClick={onClose}>
-            Cancel
+            {tx("Cancel")}
           </Button>
           <Button type="submit" form={formId} loading={pending}>
-            Connect
+            {tx("Connect")}
           </Button>
         </div>
       }
     >
       <form id={formId} className="space-y-3" onSubmit={handleSubmit(onSubmit)}>
         <FormField
-          label="Bot token"
+          label={tx("Bot token")}
           required
-          error={errors.botToken ? "Required field" : undefined}
+          error={errors.botToken ? tx("Required field") : undefined}
         >
           <Input
-            placeholder="123456:ABC..."
+            placeholder={tx("123456:ABC...")}
             {...register("botToken", { required: true })}
           />
         </FormField>

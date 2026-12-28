@@ -1,3 +1,4 @@
+import { currentUiCopy } from "@/lib/ui-i18n";
 import type { AppProgress } from "@/providers/toast-provider";
 import type { TelegramChannelSyncProgressItem } from "@telegram-system/shared";
 
@@ -92,7 +93,7 @@ export async function runProgressSequence<T>({
     title,
     current: 0,
     total: Math.max(steps.length, 1),
-    message: "Starting…",
+    message: currentUiCopy().starting,
     iconEmoji,
     iconUrl,
   });
@@ -114,7 +115,7 @@ export async function runProgressSequence<T>({
       title,
       current: steps.length,
       total: steps.length,
-      message: steps.at(-1)?.message || "Completed",
+      message: steps.at(-1)?.message || currentUiCopy().completed,
       completed: true,
       successCount: 1,
       failedCount: 0,

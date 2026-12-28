@@ -151,7 +151,9 @@ rules: `docs/agents/MULTI_AGENT.md`.
   out of usage.
 - A handed-off task is self-contained: goal, files, acceptance scenario, tests.
   One task = one branch = one PR. Review comes from the other provider than the
-  author.
+  author; with `claudeReviewOnly: true` in `~/.config/nexeloq-agents/config.json`
+  (owner 2026-12-27, while Claude has more limit than Codex) it is always a fresh
+  Claude thread, also for work written by Claude.
 - When the owner sends any short "go" message («продолжай», «начинай»,
   «приступай», "go"), act as coordinator: take the whole pool of ready tasks in
   `tasks/`, launch every independent one in parallel through

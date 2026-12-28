@@ -1,4 +1,5 @@
 import type { TelegramAiPostingImageSearch, TelegramAiPostingOperationContext, TelegramAiPostingRunProgress, TelegramAiPostingRunProgressRead } from "@telegram-system/shared";
+import type { UiText } from "@/i18n/ui-text";
 import type { AiPostingFeedbackSuggestion } from "./ai-posting-feedback-suggestion";
 
 export type Publication = {
@@ -77,22 +78,15 @@ export type TestRun = TelegramAiPostingRunProgressRead & {
   }>;
 };
 
-export const sourceStatusLabel: Record<SourceDiagnostic["status"], string> = {
-  COLLECTED: "Материал собран",
-  UNAVAILABLE: "Недоступен",
-  INELIGIBLE: "Отклонён проверкой доступа",
-  EMPTY: "Нет полезного материала",
-  SKIPPED: "Не проверялся",
-};
-
+/** English sentences are the dictionary keys: the screen shows them through `useUiText`. */
 export const generationStageLabel: Record<string, string> = {
-  sources: "Собираю материалы для публикаций",
-  planning: "Подбираю темы",
-  text: "Пишу текст",
-  review: "Проверяю текст",
-  image: "Подбираю медиа",
-  publication: "Публикация готова",
-  "slot-failed": "Не удалось подготовить публикацию",
+  sources: "Collecting material for the posts",
+  planning: "Choosing topics",
+  text: "Writing the text",
+  review: "Reviewing the text",
+  image: "Choosing media",
+  publication: "The post is ready",
+  "slot-failed": "Could not prepare the post",
 };
 
 export function publicationBatchProgress(progress: TelegramAiPostingRunProgress) {
@@ -103,63 +97,63 @@ export function publicationBatchProgress(progress: TelegramAiPostingRunProgress)
 }
 
 export function failureStageLabel(code: string) {
-  if (code === "AI_POSTING_PLAN_INVALID" || /^AI_POSTING_PLANNING_/.test(code)) return "план тем";
-  if (["AI_POSTING_DRAFT_INVALID", "AI_POSTING_CAPTION_INVALID"].includes(code) || /^AI_POSTING_TEXT_/.test(code)) return "генерация текста";
-  if (/^AI_POSTING_REVIEW_/.test(code)) return "проверка текста";
-  if (/^AI_POSTING_IMAGE_/.test(code)) return "подготовка медиа";
-  if (code === "AI_POSTING_TOPIC_REPETITION") return "подбор тем";
-  return "подготовка публикации";
+  if (code === "AI_POSTING_PLAN_INVALID" || /^AI_POSTING_PLANNING_/.test(code)) return "topic plan";
+  if (["AI_POSTING_DRAFT_INVALID", "AI_POSTING_CAPTION_INVALID"].includes(code) || /^AI_POSTING_TEXT_/.test(code)) return "text generation";
+  if (/^AI_POSTING_REVIEW_/.test(code)) return "text review";
+  if (/^AI_POSTING_IMAGE_/.test(code)) return "media preparation";
+  if (code === "AI_POSTING_TOPIC_REPETITION") return "choice of topics";
+  return "post preparation";
 }
 
 export const failureMessage: Record<string, string> = {
-  AI_CAPACITY_EXHAUSTED: "ИИ временно не может принять запрос на этом этапе. Попробуйте повторить генерацию позже.",
-  AI_BUDGET_RATE_LIMITED: "Слишком много AI-запросов за минуту. Подождите минуту и повторите.",
-  AI_POSTING_PLAN_INVALID: "ИИ дважды вернул неполный или неверный план тем. Попробуйте повторить генерацию.",
-  AI_POSTING_GENERATION_INTERRUPTED: "Подготовка этой публикации прервалась. Готовые публикации сохранены.",
-  AI_POSTING_TEXT_EMPTY: "Текст пустой.",
-  AI_POSTING_IMAGE_SEARCH_SHARE_LIMIT: "Подходящее фото не найдено. Текст сохранён: лимит AI-изображений для этого запуска исчерпан.",
-  AI_POSTING_IMAGE_SEARCH_EXHAUSTED: "Текст сохранён. Автоматический поиск не нашёл подходящего фото.",
+  AI_CAPACITY_EXHAUSTED: "AI cannot take the request at this stage right now. Try to generate again later.",
+  AI_BUDGET_RATE_LIMITED: "Too many AI requests in a minute. Wait a minute and try again.",
+  AI_POSTING_PLAN_INVALID: "AI returned an incomplete or wrong topic plan twice. Try to generate again.",
+  AI_POSTING_GENERATION_INTERRUPTED: "The preparation of this post was interrupted. The ready posts are saved.",
+  AI_POSTING_TEXT_EMPTY: "The text is empty.",
+  AI_POSTING_IMAGE_SEARCH_SHARE_LIMIT: "No photo fits. The text is saved: this run has used up its AI images.",
+  AI_POSTING_IMAGE_SEARCH_EXHAUSTED: "The text is saved. The automatic search found no fitting photo.",
   AI_POSTING_DRAFT_INVALID:
-    "Модель вернула ответ не в формате публикации. Текст не был сохранён.",
+    "The model did not answer in the post format. The text was not saved.",
   AI_POSTING_TOPIC_REPETITION:
-    "Не удалось подобрать достаточно разных тем. Проверьте историю и описание канала, затем попробуйте меньшую пачку.",
+    "Could not find enough different topics. Check the history and description of the channel, then try a smaller batch.",
   AI_POSTING_TEXT_OUTPUT_INVALID:
-    "Модель не вернула читаемый текст публикации. Попробуйте повторить генерацию.",
+    "The model returned no readable text. Try to generate again.",
   AI_POSTING_TEXT_PROVIDER_ERROR:
-    "AI-провайдер не смог подготовить текст. Проверьте настройки и доступность выбранной модели.",
+    "The AI provider could not prepare the text. Check the settings and that the chosen model is available.",
   AI_POSTING_REVIEW_REJECTED:
-    "Текст не прошёл редакционную проверку после нескольких попыток.",
-  AI_POSTING_TELEGRAM_LENGTH: "Текст не помещается в подпись Telegram к медиа.",
+    "The text did not pass the editorial review after several attempts.",
+  AI_POSTING_TELEGRAM_LENGTH: "The text does not fit in a Telegram media caption.",
   AI_POSTING_DUPLICATE_CONTENT:
-    "Текст слишком похож на уже опубликованный или запланированный.",
+    "The text is too close to a published or scheduled one.",
   AI_REQUEST_BUDGET_EXCEEDED:
-    "Медиа не создано: расчётный максимум запроса превышает лимит AI. Проверьте лимит стоимости запроса в настройках AI.",
+    "The media was not created: the highest possible cost of the request is above the AI limit. Check the cost limit per request in the AI settings.",
   AI_POSTING_IMAGE_REFERENCE_UNAVAILABLE:
-    "Не удалось загрузить референсы выбранного предпочтения. Проверьте их и повторите создание медиа.",
+    "Could not load the references of the chosen preference. Check them and create the media again.",
   AI_POSTING_IMAGE_AVATAR_UNAVAILABLE:
-    "Не удалось загрузить аватар канала для изображения. Проверьте аватар канала и повторите создание медиа.",
-  AI_POSTING_IMAGE_PROVIDER_FAILED: "Не удалось создать медиа у AI-провайдера.",
-  AI_POSTING_IMAGE_STORAGE_UPLOAD_FAILED_TOO_BUSY: "Хранилище было перегружено. Текст готов, изображение не сохранилось.",
-  AI_POSTING_IMAGE_DUPLICATE: "Это изображение уже использовалось в канале. Создайте новое медиа.",
-  AI_POSTING_IMAGE_STORAGE_FAILED: "Не удалось сохранить медиа в медиатеке.",
+    "Could not load the channel picture for the image. Check the channel picture and create the media again.",
+  AI_POSTING_IMAGE_PROVIDER_FAILED: "The AI provider could not create the media.",
+  AI_POSTING_IMAGE_STORAGE_UPLOAD_FAILED_TOO_BUSY: "The storage was overloaded. The text is ready, the image was not saved.",
+  AI_POSTING_IMAGE_DUPLICATE: "The channel has already used this image. Create new media.",
+  AI_POSTING_IMAGE_STORAGE_FAILED: "Could not save the media to the library.",
   AI_POSTING_IMAGE_STORAGE_CONFIG_MISSING:
-    "Не настроено хранилище медиа. Проверьте параметры B2 в окружении API.",
+    "The media storage is not set up. Check the B2 settings in the API environment.",
   AI_POSTING_IMAGE_STORAGE_AUTH_FAILED:
-    "Хранилище медиа отклонило авторизацию API. Проверьте ключ B2 и его права.",
+    "The media storage refused the API sign-in. Check the B2 key and its permissions.",
   AI_POSTING_IMAGE_STORAGE_BUCKET_FAILED:
-    "API не смогло найти настроенную папку хранилища медиа. Проверьте имя bucket в B2.",
+    "The API could not find the configured media storage folder. Check the bucket name in B2.",
   AI_POSTING_IMAGE_STORAGE_CHECK_FAILED:
-    "Не удалось проверить наличие файла в хранилище медиа.",
+    "Could not check whether the file is in the media storage.",
   AI_POSTING_IMAGE_STORAGE_UPLOAD_PREPARE_FAILED:
-    "Хранилище не выдало адрес для загрузки медиа.",
+    "The storage gave no address for the media upload.",
   AI_POSTING_IMAGE_STORAGE_UPLOAD_FAILED:
-    "Не удалось загрузить изображение в хранилище B2. Повторите создание медиа.",
+    "Could not upload the image to the B2 storage. Create the media again.",
   AI_POSTING_IMAGE_STORAGE_CONTENT_TYPE_UNSUPPORTED:
-    "Формат изображения не поддерживается медиатекой.",
+    "The library does not support this image format.",
   AI_POSTING_NO_DRAFTS_CREATED:
-    "AI не смог подготовить ни одной публикации. Откройте запуск ниже: там указаны причины и замечания проверки.",
+    "AI could not prepare any post. Open the run below to see the reasons and the review notes.",
   AI_POSTING_GENERATION_FAILED:
-    "Генерация не завершилась. Причина не была сохранена; попробуйте перегенерировать публикацию.",
+    "The generation did not finish. The reason was not saved. Try to generate the post again.",
 };
 
 export function resolveTestConsoleError(error: unknown) {
@@ -185,33 +179,10 @@ export function resolveTestConsoleError(error: unknown) {
   return { code, status, message };
 }
 
-export const publicationStatus: Record<string, string> = {
-  PENDING: "Ожидает проверки",
-  APPROVED: "Одобрено",
-  EDITED: "Текст изменён",
-  REJECTED: "Отклонено",
-  SAVED_DRAFT: "Черновик сохранён",
-};
-
 export function mediaReadiness(post: Publication) {
   if (!post.imageUrl)
     return post.mediaReadiness === "FAILED" ? "FAILED" : "MISSING";
   return post.mediaReadiness ?? "READY";
-}
-
-export function visibleLengthBand(markup: string) {
-  const visible = markup
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .trim();
-  const length = [...visible].length;
-  return {
-    length,
-    band: length < 400 ? "Короткий" : length <= 1000 ? "Средний" : "Длинный",
-  };
 }
 
 export const aiPostingTestRunKeys = (id: string) => {
@@ -240,11 +211,11 @@ export function addMoney(
 }
 
 /** Subscription work is priced for comparison but not charged, so a sum must say when it holds some. */
-export function subscriptionNote(operations: Array<{ actualCost?: string | null; provider?: string }>) {
+export function subscriptionNote(operations: Array<{ actualCost?: string | null; provider?: string }>, tx: UiText) {
   const priced = operations.filter(({ actualCost }) => Number(actualCost) > 0);
   const covered = priced.filter(({ provider }) => provider === "chatgpt").length;
   if (!covered) return "";
-  return covered === priced.length ? " · подписка, не списано" : " · часть по подписке, не списана";
+  return ` · ${covered === priced.length ? tx("subscription, not charged") : tx("partly on subscription, not charged")}`;
 }
 
 export function totalCost(costs: Record<string, string | null>) {

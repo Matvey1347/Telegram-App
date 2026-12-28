@@ -23,7 +23,9 @@ import {
   formatPercent,
   numberOrNull,
   kpiMetricTextClass,
+  admissionDataQualityMessage,
 } from "./campaign-performance-metrics";
+import { useUiText } from "@/i18n/ui-text";
 
 const CampaignPerformanceSparkline = dynamic(
   () => import("./campaign-performance-sparkline"),
@@ -56,6 +58,7 @@ export function KpiTooltip({
   left: number;
   top: number;
 }) {
+  const tx = useUiText();
   const currency = channel.kpiCurrency || channel.adBaseCurrency || "USD";
   const goodTo = numberOrNull(channel.targetCpa);
   const stopFrom =
@@ -66,18 +69,18 @@ export function KpiTooltip({
       style={{ left, top, width: 430 }}
     >
       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-        <span className="text-white">KPI ({currencyLabel(currency)}):</span>
+        <span className="text-white">{tx("KPI ({unit}):", { unit: currencyLabel(currency) })}</span>
         <KpiRangeChip
           tone="target"
-          label={`target ${goodTo == null ? "-" : `to ${moneyLabel(Number(goodTo), currency)}`}`}
+          label={goodTo == null ? `${tx("target")} -` : tx("target to {price}", { price: moneyLabel(Number(goodTo), currency) })}
         />
         <KpiRangeChip
           tone="ok"
-          label={`ok ${goodTo != null && stopFrom != null ? `${moneyNumber(Number(goodTo))}-${moneyLabel(Number(stopFrom), currency)}` : "-"}`}
+          label={`${tx("ok")} ${goodTo != null && stopFrom != null ? `${moneyNumber(Number(goodTo))}-${moneyLabel(Number(stopFrom), currency)}` : "-"}`}
         />
         <KpiRangeChip
           tone="stop"
-          label={`stop ${stopFrom == null ? "-" : `from ${moneyLabel(Number(stopFrom), currency)}`}`}
+          label={stopFrom == null ? `${tx("stop")} -` : tx("stop from {price}", { price: moneyLabel(Number(stopFrom), currency) })}
         />
       </div>
     </div>
@@ -126,6 +129,7 @@ export function PerformanceCell({
   onOpenHistory?: () => void;
   onOpenAdmissionAnalytics?: () => void;
 }) {
+  const tx = useUiText();
   const incomplete = campaign.periodCountsUnavailable === true;
   const kpiTextClass = kpiMetricTextClass(incomplete ? "unknown" : kpiStatus);
   const shouldShowKpiTooltip =
@@ -232,7 +236,7 @@ export function PerformanceCell({
         </div>
         <div>
           <p className="mb-0.5 text-[10px] uppercase tracking-wide text-slate-500">
-            CPA
+            {tx("CPA")}
           </p>
           {!incomplete && shownCpa != null ? (
             <p className={`text-sm font-semibold leading-snug ${kpiTextClass}`}>
@@ -258,7 +262,7 @@ export function PerformanceCell({
               key={metric.label}
               className="rounded border border-slate-700/80 bg-black/20 px-1.5 py-0.5 text-[11px] text-slate-200"
             >
-              {metric.label}: {metric.value}
+              {t(metric.label)}: {metric.value}
             </span>
           ))}
         </div>
@@ -317,6 +321,7 @@ function AdmissionViewUpliftBlock({
   campaign: AdCampaign;
   onOpenDetails?: () => void;
 }) {
+  const tx = useUiText();
   const analytics = campaign.admissionViewAnalytics;
   const batch = analytics?.latestBatch;
   if (!batch) return null;
@@ -326,7 +331,7 @@ function AdmissionViewUpliftBlock({
   const currentAvgViews = batch.currentAvgViews;
   const uplift = batch.cumulativeAvgViewsUplift;
   const incremental = batch.incrementalAvgViewsUplift;
-  const qualityWarning = admissionDataQualityMessage(batch.dataQualityReason);
+  const qualityWarning = admissionDataQualityMessage(batch.dataQualityReason, tx);
   const sparklinePoints = (analytics?.points || [])
     .map((point, index) => ({
       index,
@@ -339,7 +344,7 @@ function AdmissionViewUpliftBlock({
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <MetricPreviewLabel
-            label="View uplift"
+            label={tx("View uplift")}
             metricKey="views"
             className="text-xs font-semibold text-slate-100"
           />
@@ -347,11 +352,11 @@ function AdmissionViewUpliftBlock({
             className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] uppercase text-slate-400"
             title={
               isBootstrap
-                ? "Reconstructed from the first available invite-link snapshot."
-                : "Detected from a positive joined-count delta between two invite-link snapshots."
+                ? tx("Reconstructed from the first available invite-link snapshot.")
+                : tx("Detected from a positive joined-count delta between two invite-link snapshots.")
             }
           >
-            {isBootstrap ? "Reconstructed" : "Exact"}
+            {isBootstrap ? tx("Reconstructed") : tx("Exact")}
           </span>
         </div>
         {onOpenDetails ? (
@@ -360,14 +365,14 @@ function AdmissionViewUpliftBlock({
             onClick={onOpenDetails}
             className="text-xs text-slate-300 hover:text-white"
           >
-            Details
+            {tx("Details")}
           </button>
         ) : null}
       </div>
       <div className="grid grid-cols-[1fr_auto] gap-3">
         <div className="space-y-1.5 text-xs text-slate-400">
           <MetricRow
-            label={isBootstrap ? "Joined before first tracked sync" : "Joined"}
+            label={isBootstrap ? tx("Joined before first tracked sync") : tx("Joined")}
             metricKey="joined"
           >
             <span className="text-slate-100">
@@ -376,7 +381,7 @@ function AdmissionViewUpliftBlock({
           </MetricRow>
           {hasBaseline && currentAvgViews != null ? (
             <MetricRow
-              label={isObserved ? "Observed avg views" : "Avg views"}
+              label={isObserved ? tx("Observed avg views") : tx("Avg views")}
               metricKey="views"
             >
               <span className="text-slate-100">
@@ -387,22 +392,22 @@ function AdmissionViewUpliftBlock({
           ) : null}
           {uplift != null ? (
             <MetricRow
-              label={isObserved ? "Observed view growth" : "View uplift"}
+              label={isObserved ? tx("Observed view growth") : tx("View uplift")}
               metricKey="views"
             >
               <span className="text-emerald-200">+{formatMetric(uplift)}</span>
               {incremental != null ? (
                 <span className="text-slate-500">
                   {" "}
-                  · Last sync +{formatMetric(incremental)}
+                  · {tx("Last sync")} +{formatMetric(incremental)}
                 </span>
               ) : null}
             </MetricRow>
           ) : (
-            <p>View growth: not enough historical post data</p>
+            <p>{tx("View growth: not enough historical post data")}</p>
           )}
           {batch.estimatedActiveSubscribers != null ? (
-            <MetricRow label="Estimated active" metricKey="active">
+            <MetricRow label={tx("Estimated active")} metricKey="active">
               <span className="text-slate-100">
                 {formatMetric(batch.estimatedActiveSubscribers)} /{" "}
                 {formatMetric(batch.releasedSubscribersCount)}
@@ -410,7 +415,7 @@ function AdmissionViewUpliftBlock({
               {batch.activationRate != null ? (
                 <span className="text-slate-500">
                   {" "}
-                  · {isBootstrap ? "Activation estimate" : "Activation"}{" "}
+                  · {isBootstrap ? tx("Activation estimate") : tx("Activation")}{" "}
                   {formatPercent(batch.activationRate)}
                 </span>
               ) : null}
@@ -427,25 +432,6 @@ function AdmissionViewUpliftBlock({
         ) : null}
       </div>
     </div>
-  );
-}
-
-function admissionDataQualityMessage(reason?: string | null) {
-  if (!reason) return null;
-  const messages: Record<string, string> = {
-    bootstrapped_from_first_snapshot:
-      "Result is reconstructed from the first available invite-link measurement.",
-    using_earliest_observed_metrics:
-      "Uses the earliest available post measurements.",
-    missing_pre_admission_post_metrics:
-      "Not enough historical post measurements.",
-  };
-  return (
-    reason
-      .split("; ")
-      .map((item) => messages[item] ?? null)
-      .filter(Boolean)
-      .join(" ") || null
   );
 }
 

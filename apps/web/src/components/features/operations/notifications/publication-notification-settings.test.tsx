@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publicationNotificationsApi } from "@/lib/features/operations/publication-notifications-api";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { PublicationNotificationSettings } from "./publication-notification-settings";
 
 vi.mock("@/lib/features/operations/publication-notifications-api", () => ({
@@ -32,7 +33,7 @@ function renderSettings() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <PublicationNotificationSettings workspaceId="workspace" />
+      <I18nProvider initialLocale="ru"><PublicationNotificationSettings workspaceId="workspace" /></I18nProvider>
     </QueryClientProvider>,
   );
 }

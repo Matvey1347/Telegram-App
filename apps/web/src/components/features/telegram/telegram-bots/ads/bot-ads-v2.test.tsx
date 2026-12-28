@@ -62,11 +62,11 @@ it("opens Russian forms for a campaign, a link and a publication", async () => {
     expect(form).toHaveTextContent(text);
 });
 
-it("keeps the classic section in English", async () => {
+it("speaks Russian in the classic section too", async () => {
   look.v2 = false;
   open();
-  expect(await screen.findByText("No active promos yet.")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("tab", { name: "Placements" }));
-  expect(await screen.findByText("DRAFT")).toBeInTheDocument();
+  expect(await screen.findByText("Активных промо пока нет.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("tab", { name: "Размещения" }));
+  expect(await screen.findByText("Черновик")).toBeInTheDocument();
   expect(screen.getByText("🎬 Канал")).toBeInTheDocument();
 });
