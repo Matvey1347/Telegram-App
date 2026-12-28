@@ -248,7 +248,7 @@ export function HistoryModal({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <RunBadge status={run.status} />
               <span className="text-xs text-neutral-500">
-                {tx(run.trigger)} · {formatDateTime(run.startedAt)}
+                {tx(run.trigger)} · {formatDateTime(run.startedAt, i18n?.locale)}
               </span>
             </div>
             {run.resultSummary ? (
