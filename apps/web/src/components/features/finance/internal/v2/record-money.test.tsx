@@ -50,7 +50,7 @@ it("opens on an expense and keeps the amount, account and note on every tab", as
   expect(pressed("What to record")).toBe("Expense");
   type("Amount", "16.25");
   choose("Wallet");
-  fireEvent.click(screen.getByText("Food"));
+  choose("Food", "Spent on");
   fireEvent.change(screen.getByPlaceholderText("Description"), { target: { value: "Lunch" } });
 
   tab("Transfer");
@@ -61,7 +61,7 @@ it("opens on an expense and keeps the amount, account and note on every tab", as
   choose("Bank", "To account");
 
   tab("Expense");
-  expect(screen.getByRole("button", { name: "Food" })).toHaveAttribute("aria-pressed", "true");
+  expect(field("Spent on")).toHaveTextContent("Food");
   fireEvent.click(screen.getByRole("button", { name: "Record expense" }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith("transaction", expect.objectContaining({
     type: "expense", amount: 20, accountId: "Wallet", categoryId: "food", description: "Lunch",
@@ -70,7 +70,7 @@ it("opens on an expense and keeps the amount, account and note on every tab", as
 
 it("records an income without the expense's category, and a transfer into the income's account", async () => {
   type("Amount", "50");
-  fireEvent.click(screen.getByText("Food"));
+  choose("Food", "Spent on");
   tab("Income");
   expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("50");
   choose("Bank");

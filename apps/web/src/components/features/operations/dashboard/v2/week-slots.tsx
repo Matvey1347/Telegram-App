@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { SlideSheet } from "@/components/layout/v2/create-sheet";
-import { Select } from "@/components/ui/select";
+import { Select } from "@/components/ui/v2/select";
 import { canonicalizeTimeInputValue, TimeInput } from "@/components/ui/time-input";
 import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { useAuth } from "@/hooks/use-auth";
