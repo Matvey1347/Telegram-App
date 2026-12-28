@@ -247,6 +247,8 @@ export function removeWorkspaceModalDraft<T>(
   const drafts = readWorkspaceModalDrafts(storage, config).filter(
     (draft) => draft.id !== draftId,
   );
-  if (!drafts.length) safeRemove(storage, key);
-  else safeWrite(storage, key, serialize(drafts));
+  // Full storage may have kept the drafts under an old key, and a sent one must not come back from there.
+  const keys = uniqueKeys(config);
+  if (!drafts.length) keys.forEach((item) => safeRemove(storage, item));
+  else moveTo(storage, key, serialize(drafts), keys.slice(1));
 }

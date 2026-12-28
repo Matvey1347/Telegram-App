@@ -194,4 +194,38 @@ describe("workspace modal draft storage", () => {
     expect(readWorkspaceModalDrafts(localStorage, config())).toEqual([]);
     setItem.mockRestore();
   });
+
+  it("removes a sent draft that full storage kept under the old key", () => {
+    const key = "test-form:draft:workspace-1";
+    const drafts = [envelope("sent"), { ...envelope("other"), id: "draft-2" }];
+    localStorage.setItem(key, JSON.stringify({ version: 3, drafts }));
+    const room = key.length + localStorage.getItem(key)!.length;
+    const write = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
+      if (name.length + value.length > room) throw new DOMException("full", "QuotaExceededError");
+      write.call(this, name, value);
+    });
+    setDraftUser("anna");
+    expect(readWorkspaceModalDrafts(localStorage, config())).toHaveLength(2);
+    expect(localStorage.getItem(key)).not.toBeNull();
+    removeWorkspaceModalDraft(localStorage, config(), "draft-1");
+    expect(readWorkspaceModalDrafts(localStorage, config()).map(({ id }) => id)).toEqual(["draft-2"]);
+    removeWorkspaceModalDraft(localStorage, config(), "draft-2");
+    expect(localStorage.length).toBe(0);
+    setItem.mockRestore();
+  });
+
+  it("removes the only draft when even its longer key does not fit", () => {
+    const key = "test-form:draft:workspace-1";
+    localStorage.setItem(key, JSON.stringify({ version: 3, drafts: [envelope("sent")] }));
+    const write = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
+      if (name !== key) throw new DOMException("full", "QuotaExceededError");
+      write.call(this, name, value);
+    });
+    setDraftUser("anna");
+    removeWorkspaceModalDraft(localStorage, config(), "draft-1");
+    expect(readWorkspaceModalDrafts(localStorage, config())).toEqual([]);
+    setItem.mockRestore();
+  });
 });
