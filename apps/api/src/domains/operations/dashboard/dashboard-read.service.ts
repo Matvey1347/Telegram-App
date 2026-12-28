@@ -104,6 +104,41 @@ export class DashboardReadService {
     return price;
   }
 
+  /**
+   * Independent of the other dashboard reads, so `load` runs it alongside all of them.
+   * Its two reads can briefly disagree if campaigns or windows change concurrently.
+   */
+  private async loadPeriodCampaigns(workspaceId: string, from: Date, to: Date) {
+    // The slowest dashboard read: it is sent first, before the other queries are prepared.
+    const [inputs, campaigns] = await Promise.all([
+      loadDashboardCampaignInputs(this.prisma, workspaceId, from, to),
+      this.prisma.adCampaign.findMany({
+        where: campaignPeriodWhere(workspaceId, from, to),
+        omit: CAMPAIGN_ANALYTICS_OMIT,
+        include: {
+          inviteLinks: { select: COUNTED_LINK_SELECT },
+          telegramChannel: {
+            select: {
+              id: true,
+              title: true,
+              username: true,
+              photoUrl: true,
+              kpiCurrency: true,
+              targetCpaFrom: true,
+              targetCpa: true,
+              acceptableCpaFrom: true,
+              acceptableCpa: true,
+              stopCpaFrom: true,
+              stopCpa: true,
+            },
+          },
+          promo: { select: { title: true } },
+        },
+      }),
+    ]);
+    return countCampaignLinks(this.prisma, workspaceId, campaigns, inputs.windows, inputs.botLinkIds);
+  }
+
   async load(
     workspaceId: string,
     from: Date,
@@ -138,10 +173,14 @@ export class DashboardReadService {
           dashboardRequestPriceCurrency: null,
         };
     const period = dashboardRecognitionRange(from, to, workspace.timezone);
+    const periodCampaigns = access.advertising
+      ? this.loadPeriodCampaigns(workspaceId, period.gte, period.lte)
+      : Promise.resolve([]);
+    // Awaited last; another read failing first must not leave this rejection unhandled.
+    periodCampaigns.catch(() => undefined);
     const [
       accounts,
       periodTransactions,
-      periodCampaigns,
       campaignStatuses,
       channels,
       hypothesisStatuses,
@@ -242,35 +281,6 @@ export class DashboardReadService {
               },
             },
           })
-        : Promise.resolve([]),
-      access.advertising
-        // These independent dashboard reads can briefly disagree if campaigns or windows change concurrently.
-        ? Promise.all([this.prisma.adCampaign.findMany({
-            where: campaignPeriodWhere(workspaceId, period.gte, period.lte),
-            omit: CAMPAIGN_ANALYTICS_OMIT,
-            include: {
-              inviteLinks: {
-                select: COUNTED_LINK_SELECT,
-              },
-              telegramChannel: {
-                select: {
-                  id: true,
-                  title: true,
-                  username: true,
-                  photoUrl: true,
-                  kpiCurrency: true,
-                  targetCpaFrom: true,
-                  targetCpa: true,
-                  acceptableCpaFrom: true,
-                  acceptableCpa: true,
-                  stopCpaFrom: true,
-                  stopCpa: true,
-                },
-              },
-              promo: { select: { title: true } },
-            },
-          }), loadDashboardCampaignInputs(this.prisma, workspaceId, period.gte, period.lte)])
-          .then(([rows, inputs]) => countCampaignLinks(this.prisma, workspaceId, rows, inputs.windows, inputs.botLinkIds))
         : Promise.resolve([]),
       access.advertising
         ? this.prisma.adCampaign.groupBy({
@@ -558,7 +568,7 @@ export class DashboardReadService {
       period,
       periodTransactions: [...periodTransactions],
       linkedReceiptValuations: linked.valuations,
-      periodCampaigns: [...periodCampaigns],
+      periodCampaigns: await periodCampaigns,
       channels: [...channels],
       members,
       accountRows,
