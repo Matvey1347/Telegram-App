@@ -138,6 +138,162 @@ const db = database
     expect(r.contact?.manualSalesStatus).toBe(expected[label]);
   };
 
+  it('records and refreshes the bot classification of an existing peer', async () => {
+    const { peer } = await mk('bot-classification');
+    const writer = new TelegramCrmDialogBatchWriter(
+      db as never,
+      new TelegramCrmMessageBatchWriter({ emit: jest.fn() } as never),
+    );
+    const importPeer = (isBot: boolean) =>
+      writer.store({
+        workspaceId: w,
+        accountId: a,
+        dialogs: [
+          {
+            peer: {
+              telegramUserId: 'bot-classification',
+              telegramAccessHash: '1',
+              username: null,
+              firstName: 'Bot',
+              lastName: null,
+              photoUrl: null,
+              ...(isBot ? { isBot: true as const } : {}),
+            },
+            telegramDialogId: 'bot-classification',
+            unreadCount: 0,
+            lastMessage: null,
+          },
+        ],
+        advanceCheckpoint: async () => {},
+      });
+    expect(
+      (await db.telegramCrmPeer.findUniqueOrThrow({ where: { id: peer.id } }))
+        .isBot,
+    ).toBeNull();
+    await importPeer(true);
+    expect(
+      (await db.telegramCrmPeer.findUniqueOrThrow({ where: { id: peer.id } }))
+        .isBot,
+    ).toBe(true);
+    await importPeer(false);
+    expect(
+      (await db.telegramCrmPeer.findUniqueOrThrow({ where: { id: peer.id } }))
+        .isBot,
+    ).toBe(false);
+  });
+
+  it('uses the locked peer classification after concurrent imports', async () => {
+    const telegramUserId = randomUUID();
+    await db.telegramCrmPeer.create({
+      data: {
+        workspaceId: w,
+        telegramUserId,
+        firstName: 'Concurrent',
+        isBot: false,
+      },
+    });
+    let updated!: () => void;
+    let read!: () => void;
+    let release!: () => void;
+    const firstUpdated = new Promise<void>((resolve) => {
+      updated = resolve;
+    });
+    const secondRead = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    const canCommit = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const wrapDb = (first: boolean) => ({
+      $transaction: (operation: (tx: unknown) => Promise<unknown>) =>
+        db.$transaction(
+          (tx) => {
+            const peer = new Proxy(tx.telegramCrmPeer, {
+              get(target, key) {
+                if (key !== 'findMany') return Reflect.get(target, key);
+                return async (...args: Parameters<typeof target.findMany>) => {
+                  const result = await target.findMany(...args);
+                  if (!first && args[0]?.select && 'isBot' in args[0].select)
+                    read();
+                  return result;
+                };
+              },
+            });
+            return operation(
+              new Proxy(tx, {
+                get(target, key) {
+                  if (key === 'telegramCrmPeer') return peer;
+                  if (first && key === '$executeRaw')
+                    return async (
+                      ...args: Parameters<typeof target.$executeRaw>
+                    ) => {
+                      const result = await target.$executeRaw(...args);
+                      if (
+                        String(args[0]).includes('UPDATE "TelegramCrmPeer"') ||
+                        (typeof args[0] === 'object' &&
+                          'sql' in args[0] &&
+                          String(args[0].sql).includes(
+                            'UPDATE "TelegramCrmPeer"',
+                          ))
+                      ) {
+                        updated();
+                        await canCommit;
+                      }
+                      return result;
+                    };
+                  return Reflect.get(target, key);
+                },
+              }),
+            );
+          },
+          { timeout: 20000 },
+        ),
+    });
+    const runImport = (first: boolean) =>
+      new TelegramCrmDialogBatchWriter(
+        wrapDb(first) as never,
+        new TelegramCrmMessageBatchWriter({ emit: jest.fn() } as never),
+      ).store({
+        workspaceId: w,
+        accountId: a,
+        dialogs: [
+          {
+            peer: {
+              telegramUserId,
+              telegramAccessHash: '1',
+              username: null,
+              firstName: 'Concurrent',
+              lastName: null,
+              photoUrl: null,
+              ...(first ? { isBot: true as const } : {}),
+            },
+            telegramDialogId: telegramUserId,
+            unreadCount: 0,
+            lastMessage: null,
+          },
+        ],
+        advanceCheckpoint: async () => {},
+      });
+    const first = runImport(true);
+    try {
+      await firstUpdated;
+      const second = runImport(false);
+      await secondRead;
+      release();
+      await Promise.all([first, second]);
+      expect(
+        (
+          await db.telegramCrmPeer.findFirstOrThrow({
+            where: { workspaceId: w, telegramUserId },
+          })
+        ).isBot,
+      ).toBe(false);
+    } finally {
+      release();
+      await first.catch(() => undefined);
+    }
+  });
+
   it('B manual VP / removal on unlinked then import link', async () => {
     const vp = await mk('b1', {
       manualSalesStatus: 'VP',
