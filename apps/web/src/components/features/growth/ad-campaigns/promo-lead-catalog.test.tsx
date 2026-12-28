@@ -15,8 +15,11 @@ vi.mock("@/lib/api", async (original) => ({
   promosApi: { leadTypeCatalog: api.catalog, createLeadType: api.create, leadTypes: api.leadTypes },
 }));
 vi.mock("@/components/icons/icon-picker", () => ({
-  IconPicker: ({ onChange }: { onChange: (id: string) => void }) =>
-    <button type="button" onClick={() => onChange("icon-1")}>Choose emoji</button>,
+  IconPicker: ({ onChange, onPendingChange }: { onChange: (id: string) => void; onPendingChange?: (pending: boolean) => void }) => <>
+    <button type="button" onClick={() => onChange("icon-1")}>Choose emoji</button>
+    <button type="button" onClick={() => onPendingChange?.(true)}>Start delayed emoji</button>
+    <button type="button" onClick={() => { onChange("icon-1"); onPendingChange?.(false); }}>Finish emoji</button>
+  </>,
 }));
 
 it("creates a named type with an emoji and makes it selectable for a promo", async () => {
@@ -28,7 +31,7 @@ it("creates a named type with an emoji and makes it selectable for a promo", asy
     const [types, setTypes] = useState<string[]>([]);
     const [show, setShow] = useState(true);
     const [filter, setFilter] = useState("");
-    return <><PromoLibraryTabs value="leads" onChange={() => {}} />
+    return <><PromoLibraryTabs value="leads" canCreateType onChange={() => {}} />
       <button onClick={() => setShow(!show)}>Toggle promo</button>
       {show && <section aria-label="Promo"><PromoLeadTypesField value={types} onChange={setTypes} /></section>}
       <PromoLeadTypeFilter value={filter} onChange={setFilter} />
@@ -50,4 +53,22 @@ it("creates a named type with an emoji and makes it selectable for a promo", asy
   await user.click(screen.getByRole("button", { name: "Types" }));
   await user.click(screen.getAllByRole("button", { name: /Travel/ }).at(-1)!);
   expect(screen.getByRole("button", { name: "Types" })).toHaveTextContent("Travel");
+});
+
+it("does not create a type while its emoji is still being saved", async () => {
+  api.create.mockClear();
+  render(<QueryClientProvider client={new QueryClient()}><PromoLibraryTabs value="leads" canCreateType onChange={() => {}} /></QueryClientProvider>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Create type" }));
+  await user.type(screen.getByRole("textbox", { name: "Name" }), "Travel");
+  await user.click(screen.getByRole("button", { name: "Start delayed emoji" }));
+  expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+  expect(api.create).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Finish emoji" }));
+  expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
+});
+
+it("does not offer type creation without advertising create access", () => {
+  render(<PromoLibraryTabs value="leads" canCreateType={false} onChange={() => {}} />);
+  expect(screen.queryByRole("button", { name: "Create type" })).not.toBeInTheDocument();
 });

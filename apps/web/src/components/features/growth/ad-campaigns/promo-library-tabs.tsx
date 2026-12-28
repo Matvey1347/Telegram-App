@@ -39,9 +39,11 @@ export function promoLibraryFilter(tab: PromoLibraryTab) {
 export function PromoLibraryTabs({
   value,
   onChange,
+  canCreateType = false,
 }: {
   value: PromoLibraryTab;
   onChange: (tab: PromoLibraryTab) => void;
+  canCreateType?: boolean;
 }) {
   const tx = useUiText();
   const i18n = useOptionalI18n();
@@ -67,7 +69,7 @@ export function PromoLibraryTabs({
           </button>
         ))}
       </div>
-      {v2 && <PromoLeadTypeCreate />}
+      {v2 && canCreateType && <PromoLeadTypeCreate />}
     </div>
   );
 }

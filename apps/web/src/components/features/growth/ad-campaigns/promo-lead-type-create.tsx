@@ -20,6 +20,7 @@ export function PromoLeadTypeCreate() {
 function CreateTypeDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
   const [iconId, setIconId] = useState<string | null>(null);
+  const [iconPending, setIconPending] = useState(false);
   const i18n = useOptionalI18n();
   const client = useQueryClient();
   const create = useMutation({
@@ -42,14 +43,14 @@ function CreateTypeDialog({ onClose }: { onClose: () => void }) {
   return <Modal open onClose={onClose} title={title} size="xs" loading={create.isPending}>
       <form className="space-y-3" onSubmit={(event) => {
         event.preventDefault();
-        if (name.trim()) create.mutate({ name: name.trim(), iconId });
+        if (name.trim() && !iconPending && !create.isPending) create.mutate({ name: name.trim(), iconId });
       }}>
-        <IconPicker iconId={iconId} onChange={setIconId} buttonLabel={emojiLabel} />
+        <IconPicker iconId={iconId} onChange={setIconId} onPendingChange={setIconPending} buttonLabel={emojiLabel} />
         <FormField label={nameLabel} required>
           <Input aria-label={nameLabel} required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
         </FormField>
         {create.isError && <p role="alert">{errorLabel}</p>}
-        <Button type="submit" disabled={create.isPending || !name.trim()}>{submitLabel}</Button>
+        <Button type="submit" disabled={create.isPending || iconPending || !name.trim()}>{submitLabel}</Button>
       </form>
     </Modal>;
 }
