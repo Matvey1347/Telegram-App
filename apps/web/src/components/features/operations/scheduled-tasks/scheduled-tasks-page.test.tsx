@@ -135,6 +135,7 @@ describe("ScheduledTasksPage edit save feedback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     await screen.findByRole("dialog", { name: "Telegram sync" });
     const enabled = screen.getByLabelText("Enabled");
+    expect(enabled.parentElement?.querySelector("[data-shared-switch]")).toBeInTheDocument();
     fireEvent.click(enabled);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 

@@ -8,6 +8,7 @@ import {
 } from "@telegram-system/shared";
 import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
 import { Input, Select, Tooltip } from "@/components/ui/primitives";
+import { SwitchTrack } from "@/components/ui/buttons";
 import { postEditorCopy } from "@/components/features/telegram/telegram/telegram-post-editor-copy";
 import { useDealText } from "../../use-deal-text";
 import type { PublishedPostOption } from "../ad-sale-types";
@@ -156,15 +157,9 @@ export function PlacementPostComposer({
                 }
                 updateDraft({});
               }}
-              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition disabled:cursor-default disabled:opacity-70 ${
-                draft
-                  ? "border-blue-500/70 bg-blue-500/30"
-                  : "border-neutral-700 bg-neutral-900"
-              }`}
+              className="relative inline-flex shrink-0 rounded-full disabled:cursor-default disabled:opacity-70"
             >
-              <span
-                className={`absolute h-3.5 w-3.5 rounded-full bg-white transition ${draft ? "left-[17px]" : "left-1"}`}
-              />
+              <SwitchTrack checked={Boolean(draft)} />
             </button>
           </Tooltip>
         ) : lockToDraft ? (

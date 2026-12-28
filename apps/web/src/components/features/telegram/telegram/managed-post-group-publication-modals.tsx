@@ -1,5 +1,7 @@
 "use client";
 
+import { SwitchInput } from "@/components/ui/buttons";
+
 import { useMemo, useState } from "react";
 import { type PostGroup } from "@/lib/api";
 import {
@@ -118,8 +120,8 @@ export function PublishGroupModal({
             key={String(label)}
             className="flex items-center gap-2 text-sm"
           >
-            <input
-              type="checkbox"
+            <SwitchInput
+
               checked={checked as boolean}
               onChange={(event) =>
                 (setter as (value: boolean) => void)(event.target.checked)
@@ -253,24 +255,24 @@ export function ScheduleGroupModal({
         </FormField>
         <div className="grid gap-2 text-sm sm:grid-cols-3">
           <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
+            <SwitchInput
+
               checked={overwrite}
               onChange={(event) => setOverwrite(event.target.checked)}
             />
             {t("telegram.posts.groups.overwriteScheduled")}
           </label>
           <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
+            <SwitchInput
+
               checked={includeDraftsOnly}
               onChange={(event) => setIncludeDraftsOnly(event.target.checked)}
             />
             {t("telegram.posts.groups.draftsOnly")}
           </label>
           <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
+            <SwitchInput
+
               checked={includeFailed}
               onChange={(event) => setIncludeFailed(event.target.checked)}
             />

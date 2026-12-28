@@ -234,9 +234,7 @@ export function TelegramChannelMessageTemplateSettings({
           networkPlaceholder={say("messageTemplates.channels.chooseNetwork")}
         />
         <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3">
-          <input
-            type="checkbox"
-            className="mt-0.5 h-4 w-4 accent-blue-500"
+          <SwitchInput
             checked={layout.separateChannels}
             onChange={(event) =>
               onLayoutChange({
@@ -287,9 +285,7 @@ export function TelegramChannelMessageTemplateSettings({
         </div>
         <div className="rounded-xl border border-neutral-800 bg-neutral-950/50 p-3">
           <label className="flex cursor-pointer items-start gap-3">
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4 accent-blue-500"
+            <SwitchInput
               checked={overrideInviteLinks}
               onChange={(event) =>
                 onOverrideInviteLinksChange(event.target.checked)
@@ -336,10 +332,9 @@ export function TelegramChannelMessageTemplateSettings({
       <>
         <div className="space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3">
           <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-800 bg-neutral-900 p-3">
-            <input
-              type="checkbox"
+            <SwitchInput
+
               aria-label={say("messageTemplates.views.showTotal")}
-              className="mt-0.5 h-4 w-4 accent-blue-500"
               checked={showTotalViews}
               onChange={(event) => onShowTotalViewsChange(event.target.checked)}
             />
@@ -512,3 +507,5 @@ export function TelegramChannelMessageTemplateSettings({
     />
   );
 }
+
+import { SwitchInput } from "@/components/ui/buttons";

@@ -1,5 +1,7 @@
 "use client";
 
+import { SwitchInput } from "@/components/ui/buttons";
+
 import { useState } from "react";
 import type { TelegramMessageTemplatePriceRounding } from "@telegram-system/shared";
 import { CustomSelect, FormField, Input } from "@/components/ui/primitives";
@@ -214,10 +216,9 @@ export function TelegramChannelMessageTemplatePriceOptions({
               )}
             </FormField>
             <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-neutral-800 bg-neutral-900 p-3">
-              <input
-                type="checkbox"
+              <SwitchInput
+
                 aria-label={say("messageTemplates.prices.package")}
-                className="mt-0.5 h-4 w-4 accent-blue-500"
                 checked={bundleOfferEnabled}
                 onChange={(event) =>
                   onBundleOfferEnabledChange(event.target.checked)

@@ -1,6 +1,7 @@
 "use client";
 import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
+import { SwitchTrack } from "@/components/ui/buttons";
 import { useEffect, useRef, useState } from "react";
 import Link from "@/components/navigation/link";
 import { useOptionalBackgroundModal } from "@/providers/background-modal-provider";
@@ -759,9 +760,9 @@ function InlineSwitch({
         aria-label={ariaLabel}
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 items-center rounded-full border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 ${checked ? "border-blue-500/70 bg-blue-500/30" : "border-neutral-700 bg-neutral-900"}`}
+        className="relative inline-flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
       >
-        <span className={`absolute h-3.5 w-3.5 rounded-full bg-white transition ${checked ? "left-[17px]" : "left-1"}`} />
+        <SwitchTrack checked={checked} />
       </button>
     </div>
   );

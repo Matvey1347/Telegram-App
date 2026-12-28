@@ -1,5 +1,6 @@
 "use client";
 
+import { SwitchInput } from "@/components/ui/buttons";
 import { IntegerInput } from "@/components/ui/integer-input";
 import { formatDateTime } from "@/lib/date-format";
 
@@ -116,8 +117,7 @@ function EditTaskForm({
       }}
     >
       <label className="flex items-center gap-2 text-sm text-neutral-200">
-        <input
-          type="checkbox"
+        <SwitchInput
           checked={enabled}
           onChange={(event) => setEnabled(event.target.checked)}
         />
@@ -194,16 +194,14 @@ function EditTaskForm({
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="flex items-center gap-2 text-sm text-neutral-200">
-            <input
-              type="checkbox"
+            <SwitchInput
               checked={notifyOnSuccess}
               onChange={(event) => setNotifyOnSuccess(event.target.checked)}
             />
             {tx("Deliver success notifications")}
           </label>
           <label className="flex items-center gap-2 text-sm text-neutral-200">
-            <input
-              type="checkbox"
+            <SwitchInput
               checked={notifyOnFailure}
               onChange={(event) => setNotifyOnFailure(event.target.checked)}
             />
