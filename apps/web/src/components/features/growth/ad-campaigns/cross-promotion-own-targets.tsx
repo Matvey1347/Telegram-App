@@ -8,6 +8,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { OwnPromotionInviteLinks } from "./own-promotion-invite-links";
 import { placementLinkName } from "./placement-link-name";
 import { CommonAdSlotOptions } from "../common-ad-slot-options";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrossPromotionOwnTargets({
   channels,
@@ -45,6 +46,7 @@ export function CrossPromotionOwnTargets({
     value: { promo?: Promo; inviteLink?: TelegramInviteLinkOption },
   ) => void;
 }) {
+  const tx = useUiText();
   const publishers = channels.filter((channel) => publisherIds.includes(channel.id));
   const available = channels.filter(
     (channel) => !publisherIds.includes(channel.id),
@@ -52,28 +54,28 @@ export function CrossPromotionOwnTargets({
   return (
     <section className="space-y-3 rounded-xl border border-neutral-800 p-3">
       <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="Publication date" required>
+        <FormField label={tx("Publication date")} required>
           <DateInput value={date} onChange={(event) => onDateChange(event.currentTarget.value)} />
         </FormField>
-        <FormField label="Publication time" required>
+        <FormField label={tx("Publication time")} required>
           <TimeInput value={time} onChange={(event) => onTimeChange(event.currentTarget.value)} />
           <CommonAdSlotOptions channelIds={publisherIds} date={date} selectedTime={time} onSelect={onTimeChange} />
         </FormField>
       </div>
       {onModeChange && (
-        <FormField label="Publication source" required>
+        <FormField label={tx("Publication source")} required>
           <SegmentedControl
             value={mode}
             onChange={onModeChange}
-            ariaLabel="Publication source"
+            ariaLabel={tx("Publication source")}
             options={[
-              { value: "PROMO", label: "Saved promo" },
-              { value: "CUSTOM", label: "Custom post" },
+              { value: "PROMO", label: tx("Saved promo") },
+              { value: "CUSTOM", label: tx("Custom post") },
             ]}
           />
         </FormField>
       )}
-      <FormField label="Channels being promoted" required>
+      <FormField label={tx("Channels being promoted")} required>
         <MultiSelect
           compactSelectedAfter={1}
           value={targetIds}
@@ -87,8 +89,8 @@ export function CrossPromotionOwnTargets({
             iconUrl: channel.photoUrl,
             iconFallback: channel.title,
           }))}
-          placeholder="Select promoted channels"
-          searchPlaceholder="Search your channels"
+          placeholder={tx("Select promoted channels")}
+          searchPlaceholder={tx("Search your channels")}
         />
       </FormField>
       {targets.map((target) => {

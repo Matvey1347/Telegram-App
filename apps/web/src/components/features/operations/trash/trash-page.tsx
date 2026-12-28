@@ -21,8 +21,11 @@ import {
 import { trashApi } from "@/lib/api";
 import { useAppToast } from "@/providers/toast-provider";
 import { TrashV2 } from "./v2/trash-v2";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 
 export function TrashPage() {
+  const tx = useUiText();
+  const locale = useUiLocale();
   const v2 = useIsV2();
   const qc = useQueryClient();
   const { startOperation } = useAppToast();
@@ -55,20 +58,20 @@ export function TrashPage() {
   }) => {
     const operation = startOperation({
       id: `trash-restore:${item.kind}:${item.id}`,
-      title: "Restoring",
-      message: `Restoring ${item.name}...`,
+      title: tx("Restoring"),
+      message: tx("Restoring {name}...", { name: item.name }),
     });
     try {
       await restore.mutateAsync(item);
       operation.succeed({
-        title: "Restored",
-        message: `${item.name} was restored`,
+        title: tx("Restored"),
+        message: tx("{name} was restored", { name: item.name }),
       });
     } catch (error) {
       operation.fail({
-        title: "Restore failed",
+        title: tx("Restore failed"),
         message:
-          error instanceof Error ? error.message : "Could not restore item",
+          error instanceof Error ? error.message : tx("Could not restore item"),
       });
     }
   };
@@ -86,30 +89,30 @@ export function TrashPage() {
       ) : (
         <>
           <PageHeader
-            title="Trash"
-            subtitle="Deleted Finance data can be restored for 90 days"
+            title={tx("Trash")}
+            subtitle={tx("Deleted Finance data can be restored for 90 days")}
           />
           {listLoading ? (
             <TableLoadingState
-              text="Loading trash"
+              text={tx("Loading trash")}
               columns={5}
               rows={query.data?.items.length || pageSize}
             />
           ) : query.error ? (
-            <ErrorState text="Failed to load trash" />
+            <ErrorState text={tx("Failed to load trash")} />
           ) : !query.data?.items.length ? (
-            <EmptyState text="Trash is empty" />
+            <EmptyState text={tx("Trash is empty")} />
           ) : (
             <Card className="!p-0">
               <div className="table-scroll">
                 <table className="w-full min-w-[760px] text-left text-sm">
                   <thead className="border-b border-neutral-800 text-xs uppercase text-neutral-500">
                     <tr>
-                      <th className="px-4 py-3">Item</th>
-                      <th className="px-4 py-3">Product</th>
-                      <th className="px-4 py-3">Type</th>
-                      <th className="px-4 py-3">Remaining</th>
-                      <th className="px-4 py-3 text-right">Action</th>
+                      <th className="px-4 py-3">{tx("Item")}</th>
+                      <th className="px-4 py-3">{tx("Product")}</th>
+                      <th className="px-4 py-3">{tx("Type")}</th>
+                      <th className="px-4 py-3">{tx("Remaining")}</th>
+                      <th className="px-4 py-3 text-right">{tx("Action")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -122,10 +125,10 @@ export function TrashPage() {
                           {item.name}
                         </td>
                         <td className="px-4 py-3 text-neutral-400">
-                          {item.product}
+                          {tx(item.product)}
                         </td>
                         <td className="px-4 py-3 text-neutral-400">
-                          {item.kind.replaceAll("_", " ")}
+                          {tx(item.kind.replaceAll("_", " "))}
                         </td>
                         <td className="px-4 py-3">
                           <span
@@ -135,10 +138,10 @@ export function TrashPage() {
                                 : "text-amber-300"
                             }
                           >
-                            {item.daysRemaining} days
+                            {tx("{count} days", { count: item.daysRemaining })}
                           </span>
                           <div className="text-xs text-neutral-600">
-                            until {new Date(item.expiresAt).toLocaleDateString()}
+                            {tx("until {date}", { date: new Date(item.expiresAt).toLocaleDateString(locale) })}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -147,7 +150,7 @@ export function TrashPage() {
                             disabled={restore.isPending}
                             onClick={() => void restoreItem(item)}
                           >
-                            <RotateCcw size={15} /> Restore
+                            <RotateCcw size={15} /> {tx("Restore")}
                           </Button>
                         </td>
                       </tr>

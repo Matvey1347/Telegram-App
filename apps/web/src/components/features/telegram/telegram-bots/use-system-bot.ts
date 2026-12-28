@@ -3,9 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { configuredBotsApi } from "@/lib/features/telegram/configured-bots-api";
 import { telegramAccountKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
+import { useUiText } from "@/i18n/ui-text";
 
 /** System bot data and actions, shared by the classic card and the v2 one. */
 export function useSystemBot() {
+  const tx = useUiText();
   const qc = useQueryClient();
   const { pushToast } = useAppToast();
   const [editingEnvironment, setEditingEnvironment] = useState<
@@ -24,9 +26,9 @@ export function useSystemBot() {
     onSuccess: (data) => {
       qc.setQueryData(telegramAccountKeys.configuredBots(), data);
       setEditingEnvironment(null);
-      pushToast("System bot updated in Telegram.", "success");
+      pushToast(tx("System bot updated in Telegram."), "success");
     },
-    onError: () => pushToast("Could not update the system bot.", "error"),
+    onError: () => pushToast(tx("Could not update the system bot."), "error"),
   });
   const refresh = async () => {
     await configuredBotsApi.refreshSystemAvatars();

@@ -2,6 +2,8 @@
 
 import { useCallback, useRef, useState } from "react";
 import { apiErrorMessage, withQuietApiFeedback } from "@/lib/api";
+import { uiCopy } from "@/lib/ui-i18n";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useAppToast } from "@/providers/toast-provider";
 
 export type ModalActionState = "idle" | "pending" | "success" | "error";
@@ -12,8 +14,8 @@ export type ModalActionResult<T> =
   | { status: "busy" };
 
 export class ModalActionBusyError extends Error {
-  constructor() {
-    super("Another action is already in progress.");
+  constructor(message: string) {
+    super(message);
     this.name = "ModalActionBusyError";
   }
 }
@@ -41,6 +43,7 @@ function errorText(error: unknown) {
  */
 export function useModalAction() {
   const { pushToast } = useAppToast();
+  const locale = useOptionalI18n()?.locale;
   const [state, setState] = useState<ModalActionState>("idle");
   const inFlight = useRef(false);
 
@@ -50,7 +53,7 @@ export function useModalAction() {
       options: ModalActionOptions<T> = {},
     ): Promise<ModalActionResult<T>> => {
       if (inFlight.current) {
-        if (options.rethrow) throw new ModalActionBusyError();
+        if (options.rethrow) throw new ModalActionBusyError(uiCopy(locale).actionBusy);
         return { status: "busy" };
       }
       inFlight.current = true;
@@ -78,7 +81,7 @@ export function useModalAction() {
         setState((current) => current === "pending" ? "idle" : current);
       }
     },
-    [pushToast],
+    [locale, pushToast],
   );
 
   const reset = useCallback(() => setState("idle"), []);

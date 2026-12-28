@@ -1,5 +1,6 @@
 import { TELEGRAM_DIALOG_SCAN_LIMIT } from './telegram-dialog-scan-limit';
 import { SHARED_INVITE_READ_WAIT_MS, withSharedTelegramReadDeadline } from './telegram-shared-read-deadline';
+import { withTelegramReadDeadline } from './telegram-publication-deadline';
 import type { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
 import {
   BadRequestException,
@@ -644,18 +645,13 @@ export class TelegramMtprotoChannelResolution {
         run,
       });
     }
-    const signal = AbortSignal.timeout(30_000);
-    const client = await this.context.withTimeout(
-      this.context.createClient(params, signal), 30_000, 'Telegram channel connection',
-    );
-    const abortRead = () => void this.context.closeClient(client);
-    signal.addEventListener('abort', abortRead, { once: true });
-    try {
-      return await run(client);
-    } finally {
-      signal.removeEventListener('abort', abortRead);
-      await this.context.closeClient(client);
-    }
+    return withTelegramReadDeadline({
+      timeoutMs: 30_000,
+      label: 'Telegram channel lookup',
+      create: (signal) => this.context.createClient(params, signal),
+      close: (client) => this.context.closeClient(client),
+      run,
+    });
   }
 
   /**

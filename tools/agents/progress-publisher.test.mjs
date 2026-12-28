@@ -28,11 +28,12 @@ test("watch tick: unchanged SHA is idle, moved SHA and pending publish, offline 
   let runs = 0;
   const publish = () => { runs++; return "published"; };
   assert.equal(watchTick({ sha: "a", handledSha: "a", pending: undefined, publish }), "idle");
+  assert.equal(watchTick({ sha: "a", handledSha: "a", queueEnabled: true, publish }), "published");
   assert.equal(watchTick({ sha: "", handledSha: "a", pending: undefined, publish }), "offline");
-  assert.equal(runs, 0);
+  assert.equal(runs, 1);
   assert.equal(watchTick({ sha: "b", handledSha: "a", pending: undefined, publish }), "published");
   assert.equal(watchTick({ sha: "b", handledSha: "b", pending: { reason: "deploy-failed" }, publish }), "published");
-  assert.equal(runs, 2);
+  assert.equal(runs, 3);
 });
 
 test("launchd plist polls every 5 minutes, runs once per start and keeps no logs", () => {

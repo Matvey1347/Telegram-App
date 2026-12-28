@@ -1,14 +1,15 @@
 import type { AiUsageTotals } from "@telegram-system/shared";
+import { currentUiCopy } from "@/lib/ui-i18n";
 /** Decimal formatting without IEEE-754 rounding or financial arithmetic. */
 export function aiMoney(value: string | null): string {
-  if (value === null) return "Unknown";
+  if (value === null) return currentUiCopy().unknown;
   const [whole, fraction = ""] = value.split(".");
   const decimals = fraction.replace(/0+$/, "");
   return `$${whole}${decimals ? `.${decimals}` : ""}`;
 }
 /** Rounded to cents for reading; exact values stay in the ledger. */
 export function aiDisplayMoney(value: string | null): string {
-  if (value === null) return "Unknown";
+  if (value === null) return currentUiCopy().unknown;
   const [whole, fraction = ""] = value.split(".");
   const cents =
     BigInt(whole) * BigInt(100) +

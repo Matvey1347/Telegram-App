@@ -39,11 +39,11 @@ it("speaks Russian in the new design, with every optional field open", async () 
     expect(field.getAttribute("placeholder")!.replace(/MTProto|Telegram|Stars|HH:MM/g, "")).not.toMatch(/[A-Za-z]{2,}/);
 });
 
-it("stays English in the classic design", async () => {
+it("speaks Russian in the classic design too", async () => {
   mocks.design = "classic";
   mount("ru");
-  expect(await screen.findByText("No connected MTProto account can manage invite links for this channel.")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  expect(await screen.findByText("Нет подключённого аккаунта MTProto, который может управлять ссылками этого канала.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Отмена" })).toBeEnabled();
 });
 
 it("explains missing Nexeloq permissions in Russian", async () => {

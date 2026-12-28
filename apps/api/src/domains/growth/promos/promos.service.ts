@@ -12,11 +12,17 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { withWorkspaceMemberAvatar } from '../../../common/workspace-member-presentation';
-import { CreatePromoDto, PromoQueryDto, UpdatePromoDto } from './dto';
+import {
+  CreatePromoDto,
+  CreatePromoLeadTypeDto,
+  PromoQueryDto,
+  UpdatePromoDto,
+} from './dto';
 import { Prisma, PromoStatus } from '@prisma/client';
 import { assertImageUpload } from '../../../common/security/image-signature';
 import { adsChannelWhere } from '../ads-channel-scope';
 import { leadsFields, leadsWhere, listLeadTypes } from './promo-leads';
+import { createLeadType, listLeadCatalog } from './promo-lead-catalog';
 import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 
 const PROMO_PREVIEW_TEXT_MAX_LENGTH = 360;
@@ -309,6 +315,14 @@ export class PromosService {
   }
   async leadTypes(userId: string) {
     return listLeadTypes(this.prisma, await this.workspace(userId));
+  }
+  async leadTypeCatalog(userId: string) {
+    return listLeadCatalog(this.prisma, await this.workspace(userId));
+  }
+  async createLeadType(userId: string, dto: CreatePromoLeadTypeDto) {
+    const workspaceId = await this.workspace(userId);
+    const iconId = await this.resolveIconId(workspaceId, dto.iconId);
+    return createLeadType(this.prisma, workspaceId, { name: dto.name, iconId });
   }
   async findOne(userId: string, id: string) {
     const workspaceId = await this.workspace(userId);

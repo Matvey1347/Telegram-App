@@ -15,6 +15,7 @@ import {
   channelMetricTips,
 } from "./channel-analytics-format";
 import { EmptyState, InfoTooltip } from "./channel-analytics-primitives";
+import { useUiText } from "@/i18n/ui-text";
 
 const TelegramPostPreviewModal = dynamic(
   () =>
@@ -52,6 +53,7 @@ export function PostsTable({
     },
   ) => void;
 }) {
+  const tx = useUiText();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const headerScrollRef = useRef<HTMLDivElement | null>(null);
   const floatingHeaderScrollRef = useRef<HTMLDivElement | null>(null);
@@ -85,21 +87,21 @@ export function PostsTable({
       | "reactionRate";
     tip?: string;
   }> = [
-    { label: "Date", className: "text-left", sortKey: "postDate" as const },
-    { label: "Text", className: "text-left" },
-    { label: "Views", className: "text-right", sortKey: "viewsCount" as const },
+    { label: tx("Date"), className: "text-left", sortKey: "postDate" as const },
+    { label: tx("Text"), className: "text-left" },
+    { label: tx("Views"), className: "text-right", sortKey: "viewsCount" as const },
     {
-      label: "Forwards",
+      label: tx("Forwards"),
       className: "text-right",
       sortKey: "forwardsCount" as const,
     },
     {
-      label: "Reactions",
+      label: tx("Reactions"),
       className: "text-right",
       sortKey: "reactionsCount" as const,
     },
     {
-      label: "Comments",
+      label: tx("Comments"),
       className: "text-right",
       sortKey: "commentsCount" as const,
     },
@@ -107,15 +109,15 @@ export function PostsTable({
       label: "ERR",
       className: "text-right",
       sortKey: "err" as const,
-      tip: channelMetricTips.err,
+      tip: tx(channelMetricTips.err),
     },
     {
-      label: "Reaction Rate",
+      label: tx("Reaction Rate"),
       className: "text-right",
       sortKey: "reactionRate" as const,
-      tip: channelMetricTips.reactionRate,
+      tip: tx(channelMetricTips.reactionRate),
     },
-    { label: "Manual correction", className: "text-right" },
+    { label: tx("Manual correction"), className: "text-right" },
   ];
   const gridTemplateColumns =
     "7rem minmax(18rem,1fr) 6rem 6rem 7rem 7rem 7rem 8rem 13rem";
@@ -273,7 +275,7 @@ export function PostsTable({
   );
 
   if (!posts.length)
-    return <EmptyState text="No post metrics with text yet." />;
+    return <EmptyState text={tx("No post metrics with text yet.")} />;
 
   return (
     <div ref={wrapperRef} className="w-full rounded-lg border border-slate-700">
@@ -396,6 +398,7 @@ function PostPreviewTrigger({
   };
   onOpen: () => void;
 }) {
+  const tx = useUiText();
   const text = post.text || "";
 
   return (
@@ -403,20 +406,20 @@ function PostPreviewTrigger({
       type="button"
       onClick={onOpen}
       className="flex min-w-0 max-w-full items-center gap-2 text-left transition-colors hover:text-white"
-      title="Click to open Telegram-style post preview"
+      title={tx("Click to open Telegram-style post preview")}
     >
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="min-w-0 truncate">
-          {text || (post.hasMedia ? "Image" : "-")}
+          {text || (post.hasMedia ? tx("Image") : "-")}
         </span>
         {post.hasMedia ? (
-          <span className="shrink-0" aria-label="Post contains media">
+          <span className="shrink-0" aria-label={tx("Post contains media")}>
             🖼
           </span>
         ) : null}
       </span>
       <span className="shrink-0 rounded-full border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300">
-        Preview
+        {tx("Preview")}
       </span>
     </button>
   );
@@ -435,6 +438,7 @@ function PostManualMetricsEditor({
     excludeFromAnalytics?: boolean;
   }) => Promise<unknown> | void;
 }) {
+  const tx = useUiText();
   const [open, setOpen] = useState(false);
   const [manualOwnViews, setManualOwnViews] = useState(
     String(post.manualOwnViews ?? 0),
@@ -485,7 +489,7 @@ function PostManualMetricsEditor({
           type="button"
           onClick={() => setOpen(true)}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800"
-          title="Edit manual correction"
+          title={tx("Edit manual correction")}
         >
           <Pencil size={15} />
         </button>
@@ -493,7 +497,7 @@ function PostManualMetricsEditor({
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title="Manual correction"
+        title={tx("Manual correction")}
         loading={isSaving}
         footer={
           <div className="flex justify-end gap-2">
@@ -502,16 +506,16 @@ function PostManualMetricsEditor({
               variant="secondary"
               onClick={() => setOpen(false)}
             >
-              Cancel
+              {tx("Cancel")}
             </Button>
             <Button type="button" loading={isSaving} onClick={() => void save()}>
-              Save
+              {tx("Save")}
             </Button>
           </div>
         }
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="Own views">
+          <FormField label={tx("Own views")}>
             <Input
               type="number"
               min={0}
@@ -519,7 +523,7 @@ function PostManualMetricsEditor({
               onChange={(event) => setManualOwnViews(event.target.value)}
             />
           </FormField>
-          <FormField label="Own reactions">
+          <FormField label={tx("Own reactions")}>
             <Input
               type="number"
               min={0}
