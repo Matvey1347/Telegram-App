@@ -79,11 +79,17 @@ test("closing the bridge waits for a disconnected request's cleanup", async () =
   req.destroy();
   let closed = false;
   const closing = bridge.close().then(() => { closed = true; });
+  let closedAgain = false;
+  let closeError;
+  const secondClose = bridge.close().then(() => { closedAgain = true; }, (e) => { closedAgain = true; closeError = e; });
   await new Promise((resolve) => setTimeout(resolve, 50));
   const closedEarly = closed;
+  const closedAgainEarly = closedAgain;
   release();
-  await closing;
+  await Promise.all([closing, secondClose]);
   assert.equal(closedEarly, false);
+  assert.equal(closedAgainEarly, false);
+  assert.equal(closeError, undefined);
   assert.equal(cleaned, true);
 });
 

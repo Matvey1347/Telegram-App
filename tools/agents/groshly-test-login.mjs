@@ -316,6 +316,7 @@ export async function finalize({ closeBrowser, cleanup }) {
 export async function createPreviewBridge({ send, cleanup, onCleanupFailure = () => {}, onFailure = () => {} }) {
   let used = false;
   let closing = false;
+  let closePromise;
   let active = Promise.resolve();
   const key = randomBytes(32).toString("hex");
   const dir = mkdtempSync(join(tmpdir(), "groshly-preview-"));
@@ -365,13 +366,15 @@ export async function createPreviewBridge({ send, cleanup, onCleanupFailure = ()
   return {
     port: server.address().port,
     tokenFile,
-    close: async () => {
+    close: () => {
+      if (closePromise) return closePromise;
       closing = true;
       rmSync(dir, { recursive: true, force: true });
-      await Promise.all([
+      closePromise = Promise.all([
         new Promise((resolve, reject) => server.close((e) => e ? reject(e) : resolve())),
         active.catch(() => {}),
       ]);
+      return closePromise;
     },
   };
 }
@@ -391,9 +394,12 @@ async function main() {
       onFailure: (e) => { console.error(`FAIL: ${publicMessage(e)}`); process.exitCode = 1; },
     });
     console.log(`Groshly preview bridge on port ${bridge.port}; upload ${bridge.tokenFile} (expires in 2 minutes)`);
-    const close = () => { void bridge.close().finally(() => process.exit(process.exitCode ?? 0)); };
-    process.once("SIGINT", close);
-    process.once("SIGTERM", close);
+    const close = () => {
+      void bridge.close().catch(() => { console.error("FAIL: preview bridge shutdown failed"); process.exitCode = 1; })
+        .finally(() => process.exit(process.exitCode ?? 0));
+    };
+    process.on("SIGINT", close);
+    process.on("SIGTERM", close);
     setTimeout(close, 120_000);
     return;
   }
