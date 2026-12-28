@@ -45,7 +45,10 @@ export function PromoLeadTypeFilter({ value, onChange }: {
 }) {
   const { t } = useI18n();
   const types = useQuery({ queryKey: ["promos", "lead-types"], queryFn: promosApi.leadTypes });
+  const catalog = useQuery({ queryKey: ["promos", "lead-type-catalog"], queryFn: promosApi.leadTypeCatalog });
   const label = t("ads.promo_types");
+  const names = [...(catalog.data ?? []).map((item) => item.name), ...(types.data ?? []), ...(value ? [value] : [])];
+  const key = (name: string) => name.toLocaleLowerCase("ru");
   return (
     <FormField label={label}>
       <CustomSelect
@@ -55,8 +58,12 @@ export function PromoLeadTypeFilter({ value, onChange }: {
         loading={types.isPending}
         options={[
           { value: "", label: t("common.clear") },
-          ...Array.from(new Set([...(types.data ?? []), ...(value ? [value] : [])]),
-            (type) => ({ value: type, label: type })),
+          ...names.filter((name, index) => names.findIndex((other) => key(other) === key(name)) === index)
+            .map((type) => ({
+              value: type,
+              label: type,
+              iconPresentation: catalog.data?.find((item) => key(item.name) === key(type))?.iconPresentation ?? undefined,
+            })),
         ]}
       />
       {types.isError && <p role="alert">{t("common.error.short")}</p>}
