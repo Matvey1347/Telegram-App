@@ -342,6 +342,11 @@ describe('TelegramSystemBotPostFlowService', () => {
 
     expect(api.getFile).toHaveBeenCalledWith('token', 'best');
     expect(media.persistImageBytes).toHaveBeenCalledTimes(1);
+    // A person's photo: the channel watermark is still to be added.
+    expect(media.persistImageBytes).toHaveBeenCalledWith(
+      expect.any(Array),
+      true,
+    );
     expect(workflows.transition).toHaveBeenCalledWith(
       expect.objectContaining({
         ...scope,

@@ -4,6 +4,7 @@ import type { TelegramChannelsSupportService } from './telegram-channels-support
 import { organicManagedPostWhere } from './telegram-managed-draft-editorial';
 import type { NativeCancellationPost } from './telegram-managed-post-native-cancellation';
 import { ScheduleRefusedError } from './telegram-managed-post-publication-slot';
+import type { TelegramManagedPostBrandingService } from './telegram-managed-post-branding.service';
 import type { TelegramManagedPostPublisherService } from './telegram-managed-post-publisher.service';
 import {
   returnedToDraftData,
@@ -33,6 +34,7 @@ type Dependencies = {
   revisions: TelegramManagedPostRevisionStore;
   groups: TelegramPostGroupsService;
   publisher: TelegramManagedPostPublisherService;
+  brand: TelegramManagedPostBrandingService['apply'];
   cancelScheduled: (
     workspaceId: string,
     post: NativeCancellationPost,
@@ -96,6 +98,16 @@ export async function replaceScheduledPost(
   });
   if (draft) await assertScheduleLinks(prisma, workspaceId, draft, scheduledAt);
 
+  // Before the old post leaves Telegram: the draft takes its time complete.
+  const reviewedUpdatedAt = new Date(dto.draftUpdatedAt);
+  const brandedAt = await deps.brand({
+    workspaceId,
+    channelId,
+    postId: dto.draftId,
+    actorUserId: userId,
+    reviewedUpdatedAt,
+  });
+
   let cancelled: { claim: string; sourceId: string } | undefined;
   try {
     return await publisher.publishManagedPost(
@@ -109,7 +121,7 @@ export async function replaceScheduledPost(
       undefined,
       {
         publicationSlotId: post.publicationSlotId ?? undefined,
-        expectedUpdatedAt: new Date(dto.draftUpdatedAt),
+        expectedUpdatedAt: brandedAt ?? reviewedUpdatedAt,
         replaces: {
           cancel: async ({ sourceId }) => {
             const claim = await deps.cancelScheduled(workspaceId, post, {

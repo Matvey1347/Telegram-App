@@ -103,12 +103,15 @@ export class TelegramSystemBotPostContentService {
           MAX_TELEGRAM_MEDIA_BYTES,
         );
         if (media.kind === 'PHOTO') {
-          const [url] = await this.media.persistImageBytes([
-            {
-              bytes: downloaded.bytes,
-              contentType: media.mimeType ?? downloaded.contentType,
-            },
-          ]);
+          const [url] = await this.media.persistImageBytes(
+            [
+              {
+                bytes: downloaded.bytes,
+                contentType: media.mimeType ?? downloaded.contentType,
+              },
+            ],
+            true,
+          );
           if (!url)
             throw new NotFoundException('Telegram photo could not be stored');
           return {

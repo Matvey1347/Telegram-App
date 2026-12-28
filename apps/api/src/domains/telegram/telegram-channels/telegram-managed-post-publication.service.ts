@@ -437,6 +437,7 @@ export class TelegramManagedPostPublicationService {
         revisions: this.telegramManagedPostRevisionStore,
         groups: this.telegramPostGroupsService,
         publisher: this.telegramManagedPostPublisherService,
+        brand: async (input) => this.branding?.apply(input),
         cancelScheduled: (workspaceId, post, replacement) =>
           this.cancelScheduledManagedPost(
             workspaceId,

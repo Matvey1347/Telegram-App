@@ -438,7 +438,10 @@ Ads, VP, batch and bot-ad posts are excluded by the query, and a due delivery
 (`managedPostDeliveryContext`) never enters this step. The step is fail-open:
 the watermark has 10 seconds, and any error is logged and the post goes out as
 it is. A photo counts as watermarked only when it is stored under
-`telegram/post-images/`; photos a person uploads go to `telegram/post-uploads/`.
+`telegram/post-images/`; photos a person uploads or
+sends to the System Bot go to `telegram/post-uploads/`. Older uploads, and AI
+images made while the watermark was off, are already under `post-images/` and
+are left as they are.
 A closing line that only carries another link of the same channel is replaced by
 the current ending, so an outdated link does not survive scheduling.
 
