@@ -128,14 +128,14 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
             <dt className="text-neutral-400">{tx("Account")}</dt>
             <dd className="break-words text-right">{transaction.account?.name ?? "—"}</dd>
             <dt className="text-neutral-400">{tx("Payment date")}</dt>
-            <dd className="text-right">{formatDate(payment.paidAt, undefined, timezone)}</dd>
+            <dd className="text-right">{formatDate(payment.paidAt, i18n?.locale, timezone)}</dd>
             {paymentNeedsReview(payment, transaction.date) && <>
               <dt className="text-amber-300">{tx("Ledger date · Requires review")}</dt>
-              <dd className="text-right text-amber-300">{formatDate(transaction.date, undefined, timezone)}</dd>
+              <dd className="text-right text-amber-300">{formatDate(transaction.date, i18n?.locale, timezone)}</dd>
             </>}
             {payment.kind === "reversal" && <>
               <dt className="text-neutral-400">{tx("Reversal date")}</dt>
-              <dd className="text-right">{formatDate(transaction.date, undefined, timezone)}</dd>
+              <dd className="text-right">{formatDate(transaction.date, i18n?.locale, timezone)}</dd>
             </>}
           </dl>
         </div>

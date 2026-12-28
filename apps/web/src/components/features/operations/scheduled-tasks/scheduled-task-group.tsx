@@ -35,8 +35,8 @@ export function TaskGroup({
       {group ? (
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-800 bg-neutral-950/70 px-3 py-3">
           <div>
-            <h4 className="font-medium text-white">{group.name}</h4>
-            <p className="mt-1 text-xs text-neutral-400">{group.description}</p>
+            <h4 className="font-medium text-white">{tx(group.name)}</h4>
+            <p className="mt-1 text-xs text-neutral-400">{tx(group.description)}</p>
           </div>
         </div>
       ) : null}

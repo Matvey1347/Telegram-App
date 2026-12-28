@@ -159,6 +159,7 @@ function Overview({ data }: { data: BotBillingOverviewView }) {
 
 function AiUsagePanel({ data }: { data: BotBillingOverviewView["aiUsage"] }) {
   const tx = useUiText();
+  const locale = useUiLocale();
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -202,7 +203,7 @@ function AiUsagePanel({ data }: { data: BotBillingOverviewView["aiUsage"] }) {
       {!data.requests && (
         <p className="mt-3 text-xs text-neutral-400">
           {tx("No AI receipts recorded for this bot this month.")}
-          {data.lastRecordedAt && ` ${tx("Last recorded request: {value}.", { value: new Date(data.lastRecordedAt).toLocaleDateString() })}`}
+          {data.lastRecordedAt && ` ${tx("Last recorded request: {value}.", { value: new Date(data.lastRecordedAt).toLocaleDateString(locale) })}`}
         </p>
       )}
       {data.unpricedRequests ? (
