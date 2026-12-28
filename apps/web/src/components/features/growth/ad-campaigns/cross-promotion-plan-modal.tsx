@@ -1,7 +1,7 @@
 "use client";
 
 import { ownPromotionPost, ownPromotionTargets } from "./own-promotion-publications";
-import { crossPromotionPlacementProduct } from "./cross-promotion-plan-summary";
+import { crossPromotionPlacement } from "./cross-promotion-placement";
 import { isAxiosError } from "axios";
 import { safeApiErrorMessage } from "@/i18n/error-localization";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -23,7 +23,6 @@ import {
   telegramSystemBotApi,
   type TelegramChannel,
 } from "@/lib/api";
-import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { renderSelectedPromoDraft } from "./promo-invite-template";
 import type { CreateSlot } from "@/hooks/use-create-request";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
@@ -353,33 +352,8 @@ export function CrossPromotionPlanModal({
         target.inviteLinkId &&
         (outboundMode === "CUSTOM" ? hasOutboundPost : target.promoId),
     );
-  const placement = (
-    channelId: string,
-    settings: CrossPromotionPlacementSettingsValue,
-    defaultPlacementDate: string,
-  ) => {
-    const formatId = settings.formatIds[channelId] ?? "";
-    const product = crossPromotionPlacementProduct(productsByChannelId, channelId, formatId);
-    const scheduledAt = zonedDateTimeToUtc(
-      settings.dates?.[channelId] || defaultPlacementDate,
-      settings.times[channelId] || time,
-      timezone,
-    );
-    const deleteAfterHours =
-      product?.deleteAfterHours ?? product?.feedDurationHours;
-    return {
-      telegramChannelId: channelId,
-      telegramAdProductId: formatId || null,
-      scheduledAt: Number.isFinite(scheduledAt.getTime()) ? scheduledAt.toISOString() : "",
-      deleteAt:
-        deleteAfterHours && deleteAfterHours > 0 && Number.isFinite(scheduledAt.getTime())
-          ? new Date(
-              scheduledAt.getTime() + deleteAfterHours * 3_600_000,
-            ).toISOString()
-          : null,
-      expectedViews: product?.estimatedViews ?? null,
-    };
-  };
+  const placement = (channelId: string, settings: CrossPromotionPlacementSettingsValue, defaultDate: string) =>
+    crossPromotionPlacement({ channelId, settings, date: defaultDate, time, timezone, products: productsByChannelId });
   const submit = async (
     replaceAndPublishNow = false,
     publicationId?: string,
