@@ -238,6 +238,7 @@ const dealCard = {
   "dealCard.placement.left": "Left to receive",
   "dealCard.placement.cancel": "Cancel placement",
   "dealCard.placement.cancelHint": "The ad will not go out. The price stays in the deal value until you change it.",
+  "dealCard.placement.cancelWithPost": "The ad will not go out, and its scheduled post will be deleted. The price stays in the deal value until you change it.",
   "dealCard.placement.cancelPaid": "It is already paid for: delete the payment first.",
   "dealCard.placement.cancelPosted": "It has a post: delete the post on the channel's posts page first.",
   "dealCard.placement.cancelText": "The placement in {channel} will be cancelled.",

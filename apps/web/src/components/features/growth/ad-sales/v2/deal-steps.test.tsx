@@ -196,12 +196,17 @@ describe("placement steps", () => {
     expect(screen.getByRole("button", { name: /^News/ })).not.toHaveTextContent(/post/i);
   });
 
-  it("cancels only a placement without a post", () => {
-    const { unmount } = show(placementView(deal("PLACEMENT", "0"), "where"));
+  it("says that a waiting post goes with its placement and leaves a published one alone", () => {
+    const cancelling = (post: object) => show(placementView({ ...deal("PLACEMENT", "0"), placements: [{ ...placement, ...post }] } as unknown as TelegramAdSale, "where"));
+    const { unmount } = cancelling({});
     expect(screen.getByRole("button", { name: "Cancel placement" })).toBeEnabled();
-    expect(screen.queryByText(/deleted from Telegram/)).toBeNull();
+    expect(screen.queryByText(/scheduled post will be deleted/)).toBeNull();
     unmount();
-    show(placementView({ ...deal("PLACEMENT", "0"), placements: [{ ...placement, managedPostId: "m" }] } as unknown as TelegramAdSale, "where"));
+    const waiting = cancelling({ managedPostId: "m" });
+    expect(screen.getByRole("button", { name: "Cancel placement" })).toBeEnabled();
+    expect(screen.getByText(/its scheduled post will be deleted/)).toBeInTheDocument();
+    waiting.unmount();
+    cancelling({ managedPostId: "m", telegramPostId: "t" });
     expect(screen.getByRole("button", { name: "Cancel placement" })).toBeDisabled();
     expect(screen.getByText(/delete the post on the channel's posts page first/)).toBeInTheDocument();
   });
