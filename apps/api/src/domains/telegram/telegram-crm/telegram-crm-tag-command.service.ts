@@ -242,14 +242,17 @@ export class TelegramCrmTagCommandService {
         );
       }
       const state = !keep ? await tx.telegramAdvertiser.findFirst({ where: { id: contact.id, workspaceId: contact.workspaceId }, select: { manualSalesStatus: true } }) : null;
+      // Kept by id: NOT over the nullable audienceKey would match no ordinary tag in SQL.
+      const required = state?.manualSalesStatus === 'LEADS'
+        ? await tx.telegramAdvertiserTag.findMany({ where: { workspaceId: contact.workspaceId, ...INTERNAL_AUDIENCE_TAG }, select: { id: true } })
+        : [];
       if (!keep) await tx.telegramAdvertiserTagAssignment.deleteMany({
         where: {
           workspaceId: contact.workspaceId,
           advertiserId: contact.id,
-          tagId: { notIn: tagIds },
+          tagId: { notIn: [...tagIds, ...required.map(({ id }) => id)] },
           tag: {
             ...CRM_VISIBLE_TAG_WHERE,
-            ...(state?.manualSalesStatus === 'LEADS' ? { NOT: INTERNAL_AUDIENCE_TAG } : {}),
           },
         },
       });

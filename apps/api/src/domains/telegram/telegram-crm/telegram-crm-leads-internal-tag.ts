@@ -66,7 +66,7 @@ async function requireInternalTagId(
 
 type Target = { contactId: string } | { conversationId: string };
 
-/** Call in the status transaction, before locking contact or conversation rows. */
+/** Call in the status transaction; take lockCrmTagSettings before locking contact or conversation rows. */
 export async function assignLeadsInternalTag(
   tx: Prisma.TransactionClient,
   workspaceId: string,

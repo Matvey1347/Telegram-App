@@ -129,7 +129,18 @@ if (database) {
             },
           }),
         ).toBe(1);
-        await tags.setTags(userId, contact.id, { tagIds: [] });
+        const ordinary = await db.telegramAdvertiserTag.create({
+          data: { workspaceId, name: 'ZZ ordinary' },
+        });
+        await tags.setTags(userId, contact.id, {
+          tagIds: [ordinary.id, external.id],
+        });
+        // Only the internal tag stays; tags without an audience key are removed.
+        expect(
+          (await tags.setTags(userId, contact.id, { tagIds: [] })).map(
+            ({ id }) => id,
+          ),
+        ).toEqual([internal.id]);
         expect(
           await db.telegramAdvertiserTagAssignment.count({
             where: {

@@ -186,13 +186,14 @@ export class TelegramCrmContactCommandService {
           }),
     };
     if (!Object.keys(data).length) throw new BadRequestException('No changes');
+    let tagsChanged = false;
     const update = async (tx: Prisma.TransactionClient) => {
       if (dto.manualSalesStatus !== undefined) {
         const leads = dto.manualSalesStatus === 'LEADS';
         // The tag lock goes before row locks, the tag itself after them.
         if (leads) await lockCrmTagSettings(tx, existing.workspaceId);
         await requireSharedStatusChoice(tx, existing.workspaceId, existing.id);
-        if (leads) await assignLeadsInternalTag(tx, existing.workspaceId, { contactId: existing.id });
+        if (leads) tagsChanged = await assignLeadsInternalTag(tx, existing.workspaceId, { contactId: existing.id });
       }
       return tx.telegramAdvertiser.update({
         where: { id: existing.id },
@@ -232,7 +233,7 @@ export class TelegramCrmContactCommandService {
         ownerMemberId: row.ownerMemberId,
         occurredAt: row.updatedAt.toISOString(),
         manualSalesStatus: row.manualSalesStatus,
-        tagsChanged: dto.manualSalesStatus === 'LEADS',
+        tagsChanged,
         salesStatusChangedAt: row.salesStatusChangedAt?.toISOString(),
       });
     }
