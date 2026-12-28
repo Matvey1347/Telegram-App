@@ -349,7 +349,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                     number="1"
                     title={leads ? tx("Client") : tx("Client and sale origin")}
                   />
-                  <div className="grid min-w-0 gap-3 md:grid-cols-3 [&>div>span:first-child]:flex [&>div>span:first-child]:h-7 [&>div>span:first-child]:items-center">
+                  <div className="grid min-w-0 grid-cols-2 gap-3 [&>div:first-child>div:first-child]:min-h-14 sm:[&>div:first-child>div:first-child]:min-h-7 [&>div>span:first-child]:flex [&>div>span:first-child]:h-14 sm:[&>div>span:first-child]:h-7 [&>div>span:first-child]:items-center">
                     <AdSaleClientField
                       key={open ? "open" : "closed"}
                       contact={advertiserContact}
