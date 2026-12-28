@@ -18,17 +18,22 @@ const STATE = join(STATE_DIR, "auto-preview.json");
 
 export const isMigration = (file) => /(^|\/)prisma\/migrations\//.test(file);
 
+// The code repository is public and the stand runs with the local .env, so only a branch of
+// the repository itself is taken: a fork (or a deleted one, null) may be anybody's code.
+export const isOwn = (pr) => Boolean(pr.head.repo?.full_name) && pr.head.repo.full_name === pr.base.repo.full_name;
+
 // `state.prs[n]` remembers what is known about one head of a PR: `migration`; `failedAt`,
 // the preview commit it conflicted with; `told`, the files named in the Issue; `tried`.
 // `add(n)` returns the conflicting files, or null when the PR is on the stand.
-export async function autoPreview({ issues, pulls, refs, state, previewHead, files, add, comment, now = Date.now() }) {
+export async function autoPreview({ issues, pulls, refs, state, previewHead, files, add, comment, warn = console.error, now = Date.now() }) {
   const open = issues.filter((i) => inQueue(i) && i.state === "open");
-  const byNumber = new Map(pulls.map((p) => [p.number, p]));
+  const own = pulls.filter(isOwn);
+  const byNumber = new Map(own.map((p) => [p.number, p]));
   const before = state.prs ?? {};
   state.prs = {};
   state.migrations = [];
   const waiting = [];
-  const prs = prsOf(open, pulls);
+  const prs = prsOf(open, own);
   const rows = open.flatMap((issue) => prs.get(taskIdOf(issue)).open.map(({ number }) => ({ issue: issue.number, pr: byNumber.get(number) })));
   // Kept before any request, so a failure in the middle loses nothing.
   for (const { pr } of rows) {
@@ -47,9 +52,12 @@ export async function autoPreview({ issues, pulls, refs, state, previewHead, fil
     const memo = state.prs[pr.number];
     // Executors also add their work by branch name.
     const ref = refs.find((r) => (r.kind === "pr" ? r.number === pr.number : r.name === pr.head.ref));
-    // A tracked PR is retried by the preview itself at every refresh.
-    if (ref) { if (!ref.conflict?.unavailable) await tell(issue, pr.number, ref.conflict?.files ?? []); continue; }
-    memo.migration ??= (await files(pr.number)).some(isMigration);
+    // One unreadable PR must not stop the others.
+    try {
+      // A tracked PR is retried by the preview itself at every refresh.
+      if (ref) { if (!ref.conflict?.unavailable) await tell(issue, pr.number, ref.conflict?.files ?? []); continue; }
+      memo.migration ??= (await files(pr.number)).some(isMigration);
+    } catch (e) { warn(`preview: PR ${pr.number}: ${e.message}`); continue; }
     if (memo.migration) state.migrations.push({ issue, pr: pr.number });
     else if (memo.failedAt !== previewHead) waiting.push({ issue, pr, memo });
   }
@@ -68,7 +76,7 @@ export async function autoPreview({ issues, pulls, refs, state, previewHead, fil
 export async function writeComment(gh, issue, pr, files) {
   const mark = `<!-- preview-conflict:${pr} -->`;
   const text = files.length
-    ? `PR ${pr} не попал на localhost: конфликт в ${files.map((f) => `\`${f}\``).join(", ")}. Стенд не изменён. Влейте в ветку свежий main и разрешите конфликт, повтор пойдёт сам.`
+    ? `PR ${pr} не попал на localhost: конфликт в ${files.map((f) => `\`${f}\``).join(", ")}. Стенд не изменён. Влейте в ветку свежий main; если конфликт с другим PR на стенде, договоритесь с ним. Повтор пойдёт сам.`
     : `PR ${pr} на localhost, конфликт ушёл.`;
   const body = `${text}\n\n${mark}`;
   const old = (await gh.all(`/issues/${issue}/comments`)).find((c) => c.body?.includes(mark));

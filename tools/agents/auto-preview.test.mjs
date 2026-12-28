@@ -4,7 +4,7 @@ import { autoPreview, conflictsOf, writeComment } from "./auto-preview.mjs";
 import { reportBody } from "./issue-queue.mjs";
 
 const issue = (number, body = "", extra = {}) => ({ number, state: "open", author_association: "OWNER", labels: [{ name: "queue" }], body, title: `Правка ${number}`, ...extra });
-const pull = (number, ref = `x-${number}`, sha = `sha-${number}`) => ({ number, state: "open", merged_at: null, title: "", head: { ref, sha } });
+const pull = (number, ref = `x-${number}`, sha = `sha-${number}`) => ({ number, state: "open", merged_at: null, title: "", head: { ref, sha, repo: { full_name: "o/code" } }, base: { repo: { full_name: "o/code" } } });
 
 // A stand that behaves like the preview command: a merged PR joins `refs`.
 function stand({ issues, pulls, refs = [], conflicts = {}, migrations = [] }) {
@@ -29,6 +29,23 @@ test("adds the open PRs of open Issues one per pass and never twice", async () =
   assert.equal(await w.pass(), null);
   assert.deepEqual(w.log.added, [12, 13, 16]);
   assert.deepEqual(w.log.comments, []);
+});
+
+test("a PR from a fork never reaches the stand, whatever it is called", async () => {
+  const fork = (number, ref, title, repo) => ({ ...pull(number, ref), title, author_association: "NONE", head: { ref, sha: "s", repo } });
+  const other = { full_name: "stranger/code" };
+  const w = stand({ issues: [issue(2, "<!-- pr: 14 -->")], pulls: [fork(12, "r20002-x", "", other), fork(13, "x", "R20002 fix", other), fork(14, "y", "", other), fork(15, "r20002-y", "", null)] });
+  assert.equal(await w.pass(), null);
+  assert.deepEqual([w.log.added, w.log.filesRead, w.log.comments], [[], [], []]);
+});
+
+test("a PR whose files cannot be read does not stop the others or empty the report", async () => {
+  const w = stand({ issues: [issue(1, "<!-- pr: 12, 13, 14 -->")], pulls: [pull(12), pull(13), pull(14)] });
+  const warnings = [];
+  const read = async (n) => { if (n === 12) throw new Error("GitHub 502"); return n === 13 ? ["prisma/migrations/1/migration.sql"] : []; };
+  assert.equal(await autoPreview({ ...w, files: read, add: async () => null, comment: async () => {}, warn: (m) => warnings.push(m) }), 14);
+  assert.deepEqual(w.state.migrations, [{ issue: 1, pr: 13 }]);
+  assert.deepEqual(warnings, ["preview: PR 12: GitHub 502"]);
 });
 
 test("a PR an executor has added by branch name is not added again", async () => {
