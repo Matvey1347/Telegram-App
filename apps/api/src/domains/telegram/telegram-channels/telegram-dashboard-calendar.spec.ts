@@ -172,11 +172,44 @@ it('distinguishes no successor from disabled history sync', async () => {
     scope: channels.map((c) => ({ ...c, autoSyncEnabled: false })),
     history: [{ ...cover, postDate: after(120) }],
   });
+  // The time on top is still counted from the two posts, without confirming the format.
   expect(result.placements[0]).toMatchObject({
-    actualTopMinutes: null,
+    actualTopMinutes: 120,
     violation: null,
     reason: 'UNSYNCED',
   });
+});
+
+it('tells a deal paid per request apart from a paid placement', async () => {
+  const sale = {
+    ...ad.sale,
+    dealKind: 'LEADS',
+    financeSkipped: true,
+    leadUnitPrice: new Prisma.Decimal('7'),
+    leadCount: null,
+    settlementCurrency: 'UAH',
+  };
+  expect((await read({ ads: [{ ...ad, sale }] })).placements[0].leads).toEqual({
+    count: null,
+    unitPrice: '7',
+    currency: 'UAH',
+    channel: null,
+  });
+  expect((await read()).placements[0].leads).toBeNull();
+});
+
+it("shows the client's own Telegram photo when no chat has one", async () => {
+  const telegramPhotoUrl = 'https://example.test/own.jpg';
+  const advertiser = {
+    displayName: '@Dima',
+    telegramUsername: 'dima',
+    telegramPhotoUrl,
+    crmPeers: [],
+  };
+  const { placements } = await read({
+    ads: [{ ...ad, sale: { ...ad.sale, advertiser } }],
+  });
+  expect(placements[0].partner?.photoUrl).toBe(telegramPhotoUrl);
 });
 
 it('counts albums once, excludes the ad mirror and forecasts VP separately', async () => {

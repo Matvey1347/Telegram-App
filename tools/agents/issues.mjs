@@ -254,7 +254,7 @@ export async function sync(gh, { dryRun = false } = {}) {
 
   if (!dryRun) issues = await queueIssues(gh);
   try { await syncBoard(gh, issues); } catch (e) { console.error(`board: ${e.message}`); }
-  const migrations = read(join(STATE_DIR, "dispatch-state.json"), {})["preview:migrations"] ?? [];
+  const migrations = read(join(STATE_DIR, "auto-preview.json"), {}).migrations ?? [];
   const body = reportBody({ issues, times: state.times, costs: state.costs, missing, migrations, repo: gh.repo });
   const report = (await gh.all("/issues?state=open&labels=report"))[0];
   if (!report) await gh.call("/issues", { method: "POST", body: { title: REPORT_TITLE, body, labels: ["report"] } });

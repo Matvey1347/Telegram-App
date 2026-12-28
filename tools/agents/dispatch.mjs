@@ -8,7 +8,7 @@
 // delegate.mjs reports a started thread; repeated attempts and failed starts
 // back off exponentially. State is saved after every launch.
 // Usage: dispatch.mjs [--once|--watch] [--dry-run]
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { BUDGET, STOP_MESSAGE, runStart, staleThreads } from "./thread-budget.mjs";
@@ -19,8 +19,9 @@ import { collect, readConfig } from "./usage-collect.mjs";
 import { weeklyPace } from "./limits-policy.mjs";
 import { keepQuotaGuard } from "./quota-guard.mjs";
 import { join } from "node:path";
-import { autoPreview, reportConflict } from "./auto-preview.mjs";
+import { cleanupNote, finishedThreads } from "./thread-cleanup.mjs";
 import { TITLE_ID, prTaskId, withNamedTask } from "./issue-queue.mjs";
+import { writeQueueSnapshot } from "./progress-queue.mjs";
 
 export { prTaskId };
 
@@ -55,7 +56,7 @@ const PREFACE = {
   finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново и не открывай второй PR: найди, что сделано, доведи открытый PR до зелёного CI и мержа. Если открытых PR по задаче несколько, оставь один с наибольшим прогрессом, остальные закрой со ссылкой на него. Если открытых PR нет, но критерии приёмки не закрыты (в tasks/ и ROADMAP остались срезы), НЕ завершайся с отчётом «остались срезы»: возьми следующий непокрытый срез (ветка от свежего main, TDD, один PR до ~300 строк), доведи до зелёного CI и слияния; повторяй срез за срезом, пока критерии не выполнены, и тогда ставь status: accepting (дымовую проверку после деплоя делает проверяющий и закрывает как done; прод-приёмка по сценарию только для классов из ENGINEERING_RULES.md#acceptance-local-first). Заканчивать без PR можно только если нужен ответ владельца, и тогда назови вопрос одной строкой.",
   verify: "Ты только проверяющий: код не правь. Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).",
 };
-const COMMON = `Ты исполнитель. Тяжёлые проверки (tsc, jest, vitest, сборки) запускай только через \`~/.config/nexeloq-agents/heavy.sh <команда>\`, тесты — не больше 2 воркеров (\`--maxWorkers=2\`): Mac общий. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (прямо перед мержем запусти \`node tools/agents/merge-window.mjs\`: вливай только при коде 0; при 1 жди названного времени и проверь снова; при 2 проверка не удалась: не вливай, повтори, а если не проходит, напиши причину в отчёте; правило и исключение: ENGINEERING_RULES.md, Development workflow), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status только в своём файле tasks/ (docs/ROADMAP.md не трогай). Проверки на проде Nexeloq делай ТОЛЬКО в workspace Test под пользователем Test Agent из .env.users (читай значения внутри процесса, не печатай, не передавай в argv; вошедший браузер: \`node tools/agents/nexeloq-test-login.mjs\`, docs/agents/NEXELOQ_TEST_LOGIN.md); в рабочий workspace Business никаких тестовых записей. В Test подключены каналы «Test Hi Bot» и «Test 2», MTProto @tgManage770 и группа уведомлений «Test Nexeloq Group». Groshly: только тестовый админ из .env.users, никогда личный Groshly владельца. Все созданные данные помечай маркером ZZ-<задача>-<дата>, записывай ID, сразу после проверки удаляй через приложение и убеждайся, что их нет. Если создал что-то в Business, сразу удали и сообщи ID. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа. Статус после мержа: всегда accepting, никогда сразу done: done ставит проверяющий после дымовой проверки прода (обычные задачи) или после полной прод-приёмки (классы из ENGINEERING_RULES.md#acceptance-local-first: публикация и планирование, Telegram-интеграции, миграции с данными, деньги, деплой и инфраструктура, а также задачи, чей сценарий локально не воспроизводится).`;
+const COMMON = `Ты исполнитель. Тяжёлые проверки (tsc, jest, vitest, сборки) запускай только через \`~/.config/nexeloq-agents/heavy.sh <команда>\`, тесты — не больше 2 воркеров (\`--maxWorkers=2\`): Mac общий. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером (при недоступности Codex Claude проверяет свои изменения) ты сам вливаешь PR (прямо перед мержем запусти \`node tools/agents/merge-window.mjs\`: вливай только при коде 0; при 1 жди названного времени и проверь снова; при 2 проверка не удалась: не вливай, повтори, а если не проходит, напиши причину в отчёте; правило и исключение: ENGINEERING_RULES.md, Development workflow), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status только в своём файле tasks/ (docs/ROADMAP.md не трогай). Проверки на проде Nexeloq делай ТОЛЬКО в workspace Test под пользователем Test Agent из .env.users (читай значения внутри процесса, не печатай, не передавай в argv; вошедший браузер: \`node tools/agents/nexeloq-test-login.mjs\`, docs/agents/NEXELOQ_TEST_LOGIN.md); в рабочий workspace Business никаких тестовых записей. В Test подключены каналы «Test Hi Bot» и «Test 2», MTProto @tgManage770 и группа уведомлений «Test Nexeloq Group». Groshly: только тестовый админ из .env.users, никогда личный Groshly владельца. Все созданные данные помечай маркером ZZ-<задача>-<дата>, записывай ID, сразу после проверки удаляй через приложение и убеждайся, что их нет. Если создал что-то в Business, сразу удали и сообщи ID. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа. Статус после мержа: всегда accepting, никогда сразу done: done ставит проверяющий после дымовой проверки прода (обычные задачи) или после полной прод-приёмки (классы из ENGINEERING_RULES.md#acceptance-local-first: публикация и планирование, Telegram-интеграции, миграции с данными, деньги, деплой и инфраструктура, а также задачи, чей сценарий локально не воспроизводится).`;
 
 // Wait after the n-th attempt: cooldown, then doubled per further attempt.
 export const backoffMs = (n, limits = LIMITS) => (n <= 0 ? 0 : limits.cooldownMs * 2 ** (n - 1));
@@ -249,7 +250,7 @@ async function openPullRequests(get) {
   const all = [];
   for (let page = 1; page <= 5; page++) {
     const body = await get(`/pulls?state=open&per_page=100&page=${page}`);
-    all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, sha: p.head.sha, title: p.title, draft: p.draft })));
+    all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, title: p.title, draft: p.draft })));
     if (body.length < 100) break;
   }
   return all;
@@ -345,8 +346,9 @@ async function tickUnlocked({ dryRun = false } = {}) {
   const queue = readConfig().issueQueue ? await import("./issues.mjs") : null;
   let issuesApi;
   let queueError = null;
+  let queueReadAt = null;
   if (queue) {
-    try { issuesApi = queue.client({ dryRun }); tasks = await queue.loadQueue(issuesApi, tasks); } catch (e) { queueError = oneLine(e.message); }
+    try { issuesApi = queue.client({ dryRun }); tasks = await queue.loadQueue(issuesApi, tasks); queueReadAt = new Date(); } catch (e) { queueError = oneLine(e.message); }
   }
   const raw = JSON.parse(sh("t3", ["thread", "list", "--project", PROJECT, "--json"]));
   const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {};
@@ -370,37 +372,13 @@ async function tickUnlocked({ dryRun = false } = {}) {
     console.log(JSON.stringify({ at: new Date().toISOString(), reason: "github", error: String(e.message).slice(0, 120), launched: [] }));
     return;
   }
-  const machineLoad = loadavg()[0];
-  const memory = freeMemPct();
-  if (queue && !dryRun && machineLoad <= LIMITS.maxLoad && memory >= LIMITS.minFreeMemPct) {
-    try {
-      const home = process.env.NEXELOQ_LOCAL_PREVIEW_HOME || join(STATE_DIR, "local-preview");
-      const stand = join(home, "worktree");
-      const file = join(home, "state.json");
-      const refs = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).refs ?? [] : [];
-      const previewHead = existsSync(join(stand, ".git")) ? sh("git", ["-C", stand, "rev-parse", "HEAD"]).trim() : "";
-      state["preview:failures"] ??= {};
-      const result = await autoPreview({ issues: await issuesApi.all("/issues?state=open"), pulls: prs, refs, previewHead,
-        failures: state["preview:failures"],
-        files: async (n) => (await issuesApi.all(`/pulls/${n}/files`)).map((f) => f.filename),
-        comment: (issue, pr, files) => reportConflict(issuesApi, issue, pr, files),
-        add: async (n) => {
-          try {
-            sh(join(homedir(), ".config/nexeloq-agents/heavy.sh"), [process.execPath, "scripts/dev/dev-ai-posting-preview.mjs", String(n)], { stdio: "pipe" });
-            return {};
-          } catch (e) {
-            const output = `${e.stderr ?? ""}`;
-            const conflict = /не влилась: конфликт в (.*?)\. Превью не изменено/s.exec(output);
-            if (conflict) return { conflicts: conflict[1].split(", ").filter(Boolean) };
-            throw e;
-          }
-        },
-      });
-      state["preview:migrations"] = result.migrations;
-      saveState(STATE, state);
-    } catch (e) { console.error(`preview: ${oneLine(e.message)}`); }
+  if (queue && !dryRun) {
+    const activeIssues = new Set(startedIssues({ tasks, threads }));
+    const visibleTasks = withStarted(tasks, state).map((task) => activeIssues.has(task.issue) ? { ...task, status: "in_progress" } : task);
+    try { writeQueueSnapshot({ dir: process.env.NEXELOQ_AGENT_STATE ?? STATE_DIR, tasks: visibleTasks, prs, now: queueReadAt }); }
+    catch { console.error("progress queue snapshot could not be saved"); }
   }
-  const verdict = plan({ tasks: withStarted(tasks, state), threads, prs, state, load: machineLoad, freeMemPct: memory });
+  const verdict = plan({ tasks: withStarted(tasks, state), threads, prs, state, load: loadavg()[0], freeMemPct: freeMemPct() });
   const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
   const pass = !dryRun && verdict.launch.length ? passUsage(tasks) : { args: [], usage: null };
   const pace = weeklyPace(readConfig().accounts?.claude?.pace, pass.usage?.accounts?.find(a => a.id === "claude"));
@@ -408,7 +386,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
   const start = ({ lane, task, index, attempts }) => {
     mkdirSync(briefs, { recursive: true });
     const file = join(briefs, `${lane}-${task.id}.md`);
-    writeFileSync(file, brief(lane, task, sha, attempts));
+    writeFileSync(file, brief(lane, task, sha, attempts) + cleanupNote(finishedThreads(raw, task.id)));
     const critical = isCritical(task);
     const args = ["tools/agents/delegate.mjs", "run", "--tier", tierFor(lane, task, critical, attempts),
       ...(lane === "verify" && needsProdAcceptance(task) ? ["--kind", "verify"] : ["--kind", "backend"]), ...criticalArgs(task), ...preferFor(index, critical, attempts, Date.now(), pace),
@@ -432,6 +410,10 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   if (process.argv.includes("--watch")) {
     // Its own process: a long launch pass must never delay an interrupt (#215).
     if (!dryRun) keepQuotaGuard();
-    for (;;) { try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
+    // Its own process too: tells the owner when production web falls behind main.
+    const webLag = () => { if (!dryRun) execFile(process.execPath, [new URL("web-lag.mjs", import.meta.url).pathname, "--alert"], { timeout: 180_000 }, () => {}); };
+    // Its own process as well: a merge into the preview may install packages for minutes (#188).
+    const preview = () => { if (!dryRun) execFile(process.execPath, [new URL("auto-preview.mjs", import.meta.url).pathname], { timeout: 30 * 60_000 }, (e, out, err) => { const text = `${out}${err}`.trim(); if (text) console.log(text); else if (e) console.error(`preview: ${oneLine(e.message)}`); }); };
+    for (;;) { webLag(); preview(); try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
   } else await tick({ dryRun });
 }

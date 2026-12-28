@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import { telegramPublicationSchedulesApi, type TelegramChannel } from "@/lib/api
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import { ChannelPicker, describeChannels } from "./channel-picker";
 import { changePublication, exitSlots, publications, withPublishers, type Exits } from "./exits";
+import { nearestVpSlot } from "./use-promotion-slots";
 import { dayLabel, WhenStep } from "./when-step";
 
 const channel = (id: string, currentSubscribersCount = 1000) => ({ id, title: `Channel ${id}`, currentSubscribersCount }) as TelegramChannel;
@@ -204,4 +205,35 @@ it("asks before a tapped day takes away what was entered for it, and takes an un
   await user.click(chip("Sat 12"));
   await user.click(chip("Take off"));
   expect(publications(last()).map(({ date }) => date)).toEqual(["2030-01-10"]);
+});
+
+it("starts a mutual promotion on the nearest free slot kept for it and leaves a chosen day alone", async () => {
+  const place = (date: string, time: string, state: string, forVp?: boolean) =>
+    ({ slotId: time, scheduledAt: `${date}T${time}:00.000Z`, title: "", kind: "AD", time, timezone: "UTC", state, ...(forVp ? { forVp } : {}) });
+  const week = ["2030-01-14", "2030-01-15", "2030-01-16"];
+  const at = (busy: string[]) => week.flatMap((date) => [place(date, "14:10", busy.includes(date) ? "OCCUPIED" : "AVAILABLE", true), place(date, "18:10", "AVAILABLE")]);
+  vi.useFakeTimers({ now: new Date("2030-01-14T08:00:00Z"), toFake: ["Date"] });
+  vi.spyOn(telegramPublicationSchedulesApi, "occurrencesByChannels").mockResolvedValue({ a: at(["2030-01-14"]), b: at(["2030-01-15"]) } as never);
+  const suggested = vi.fn(), dayChosen = vi.fn();
+  const step = (suggestDay: boolean) => <QueryClientProvider client={new QueryClient()}>
+    <WhenStep exits={withPublishers({ publisherIds: [], date: "2030-01-15", time: "10:00", publisherSettings: { formatIds: {}, times: {} }, post: emptyCrossPromotionPost(), additionalPublisherPosts: [] }, ["a", "b"])}
+      onChange={() => {}} channels={[]} products={{}} timezone="UTC" repeatable suggestTime suggestDay={suggestDay} onSuggest={suggested} onTimeChosen={() => {}} onDayChosen={dayChosen} />
+  </QueryClientProvider>;
+  const view = render(step(true));
+  await waitFor(() => expect(suggested).toHaveBeenCalledWith(expect.objectContaining({ date: "2030-01-16", time: "14:10" })));
+  fireEvent.click(screen.getByRole("button", { name: "Today" }));
+  expect(dayChosen).toHaveBeenCalled();
+  view.unmount();
+  suggested.mockClear();
+  render(step(false));
+  // The 14:10 of that day is taken in one of the channels.
+  await waitFor(() => expect(suggested).toHaveBeenCalledWith(expect.objectContaining({ date: "2030-01-15", time: "18:10" })));
+  vi.useRealTimers();
+});
+
+it("does not look past the last day in the workspace time zone", () => {
+  const slot = (scheduledAt: string) => ({ slotId: "s", scheduledAt, title: "", kind: "AD", time: "00:30", timezone: "Europe/Warsaw", state: "AVAILABLE", forVp: true });
+  const nearest = (at: string) => nearestVpSlot({ a: [slot(at)] } as never, "Europe/Warsaw", "2030-01-28");
+  expect(nearest("2030-01-27T23:30:00.000Z")).toEqual({ date: "2030-01-28", time: "00:30" });
+  expect(nearest("2030-01-28T23:30:00.000Z")).toBeUndefined();
 });

@@ -50,6 +50,24 @@ function channelDrops(
   );
 }
 
+const DEFAULT_NETWORK_SELECT = {
+  defaultVpNetworkId: true,
+  defaultLeadsNetworkId: true,
+} as const;
+
+const DEFAULT_NETWORK_FIELDS = [
+  ['isDefaultForVp', 'defaultVpNetworkId'],
+  ['isDefaultForLeads', 'defaultLeadsNetworkId'],
+] as const;
+
+type DefaultFlags = Pick<
+  UpdateTelegramChannelNetworkDto,
+  'isDefaultForVp' | 'isDefaultForLeads'
+>;
+
+const hasDefaultFlags = (dto: DefaultFlags) =>
+  DEFAULT_NETWORK_FIELDS.some(([flag]) => dto[flag] !== undefined);
+
 @Injectable()
 export class TelegramChannelNetworksService {
   constructor(
@@ -249,6 +267,7 @@ export class TelegramChannelNetworksService {
       where: { id: workspaceId },
       select: {
         defaultVpNetworkId: true,
+        defaultLeadsNetworkId: true,
         systemNetworkExcludedChannelIds: true,
         primaryCurrency: true,
       },
@@ -420,7 +439,7 @@ export class TelegramChannelNetworksService {
         // must not occupy a card in the Networks view.
         where: { workspaceId, channels: { some: {} } },
         include: {
-          workspace: { select: { defaultVpNetworkId: true } },
+          workspace: { select: DEFAULT_NETWORK_SELECT },
           icon: true,
           assignedMember: WorkspaceService.assignedMemberInclude,
           createdByUser: WorkspaceService.createdByUserInclude,
@@ -519,7 +538,7 @@ export class TelegramChannelNetworksService {
     const network = await this.prisma.telegramChannelNetwork.findFirst({
       where: { id: networkId, workspaceId },
       include: {
-        workspace: { select: { defaultVpNetworkId: true } },
+        workspace: { select: DEFAULT_NETWORK_SELECT },
         icon: true,
         assignedMember: WorkspaceService.assignedMemberInclude,
         createdByUser: WorkspaceService.createdByUserInclude,
@@ -570,16 +589,21 @@ export class TelegramChannelNetworksService {
     return this.getById(userId, network.id);
   }
 
-  private async setVpDefault(
+  /** Sets or clears each default the request names; clearing touches only this network. */
+  private async setDefaults(
     db: Pick<Prisma.TransactionClient, 'workspace'>,
     workspaceId: string,
     networkId: string,
-    selected: boolean,
+    dto: DefaultFlags,
   ) {
-    await db.workspace.updateMany({
-      where: { id: workspaceId, ...(selected ? {} : { defaultVpNetworkId: networkId }) },
-      data: { defaultVpNetworkId: selected ? networkId : null },
-    });
+    for (const [flag, field] of DEFAULT_NETWORK_FIELDS) {
+      const selected = dto[flag];
+      if (selected === undefined) continue;
+      await db.workspace.updateMany({
+        where: { id: workspaceId, ...(selected ? {} : { [field]: networkId }) },
+        data: { [field]: selected ? networkId : null },
+      });
+    }
   }
 
   async update(
@@ -589,13 +613,13 @@ export class TelegramChannelNetworksService {
   ) {
     if (networkId === SYSTEM_ALL_NETWORK_ID) {
       if (dto.excludedTelegramChannelIds === undefined) {
-        if (dto.isDefaultForVp === undefined) {
+        if (!hasDefaultFlags(dto)) {
           throw new BadRequestException(
             'System network update requires excluded channel ids',
           );
         }
         const workspaceId = await this.workspace(userId);
-        await this.setVpDefault(this.prisma, workspaceId, networkId, dto.isDefaultForVp);
+        await this.setDefaults(this.prisma, workspaceId, networkId, dto);
         return this.systemNetwork(workspaceId);
       }
       const workspaceId = await this.workspace(userId);
@@ -624,13 +648,12 @@ export class TelegramChannelNetworksService {
           where: { id: workspaceId },
           data: { systemNetworkExcludedChannelIds: excludedIds },
         });
-      const selected = dto.isDefaultForVp;
-      if (selected === undefined) {
+      if (!hasDefaultFlags(dto)) {
         await saveExclusions(this.prisma);
       } else {
         await this.prisma.$transaction(async (tx) => {
           await saveExclusions(tx);
-          await this.setVpDefault(tx, workspaceId, networkId, selected);
+          await this.setDefaults(tx, workspaceId, networkId, dto);
         });
       }
       return this.systemNetwork(workspaceId);
@@ -675,12 +698,10 @@ export class TelegramChannelNetworksService {
           iconId,
           assignedMemberId,
           // Serialize a default-only update with deletion of this network.
-          updatedAt: dto.isDefaultForVp === undefined ? undefined : new Date(),
+          updatedAt: hasDefaultFlags(dto) ? new Date() : undefined,
         },
       });
-      if (dto.isDefaultForVp !== undefined) {
-        await this.setVpDefault(tx, workspaceId, networkId, dto.isDefaultForVp);
-      }
+      await this.setDefaults(tx, workspaceId, networkId, dto);
       if (uniqueIds) {
         await tx.telegramChannelNetworkMember.deleteMany({
           where: { networkId, workspaceId },
@@ -709,7 +730,10 @@ export class TelegramChannelNetworksService {
       throw new NotFoundException('Telegram channel network not found');
     await this.prisma.$transaction(async (tx) => {
       await tx.telegramChannelNetwork.delete({ where: { id: networkId, workspaceId } });
-      await this.setVpDefault(tx, workspaceId, networkId, false);
+      await this.setDefaults(tx, workspaceId, networkId, {
+        isDefaultForVp: false,
+        isDefaultForLeads: false,
+      });
     });
     return { success: true };
   }

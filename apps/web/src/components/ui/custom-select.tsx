@@ -36,7 +36,7 @@ export function CustomSelect({
   onChange,
   options,
   ariaLabel,
-  placeholder = "Select",
+  placeholder,
   disabled = false,
   dropdownDirection = "down",
   searchable = true,
@@ -44,10 +44,10 @@ export function CustomSelect({
   uiLocale,
   onSearchChange,
   searchPlaceholder,
-  emptyLabel = "No options found",
+  emptyLabel,
   onOpen,
   loading = false,
-  loadingLabel = "Loading options…",
+  loadingLabel,
   canCreateOption,
   createOptionLabel,
   allowEmptyCreate = false,
@@ -69,7 +69,7 @@ export function CustomSelect({
   uiLocale?: UiLocale;
   onSearchChange?: (search: string) => void;
   searchPlaceholder?: string;
-  /** Text for an empty list; the classic design keeps the English default. */
+  /** Text for an empty list. */
   emptyLabel?: string;
   onOpen?: () => void;
   loading?: boolean;
@@ -215,7 +215,7 @@ export function CustomSelect({
           >
             {selected?.labelContent ??
               selected?.label ??
-              (loading ? loadingLabel : placeholder)}
+              (loading ? (loadingLabel ?? ui.loadingOptions) : (placeholder ?? ui.select))}
           </span>
           {selected?.meta ? (
             <bdi className="ml-auto min-w-0 max-w-[45%] shrink truncate rounded-md bg-neutral-800 px-2 py-0.5 text-xs font-normal text-neutral-400">
@@ -266,7 +266,7 @@ export function CustomSelect({
                     className="flex items-center justify-center gap-2 px-3 py-4 text-sm text-neutral-400"
                   >
                     <LoaderCircle size={15} className="animate-spin" />
-                    {loadingLabel}
+                    {loadingLabel ?? ui.loadingOptions}
                   </div>
                 ) : null}
                 {!loading &&
@@ -342,13 +342,13 @@ export function CustomSelect({
                     </span>
                     <span className={fitMenuContent ? "[overflow-wrap:anywhere]" : "truncate"}>
                       {createOptionLabel?.(normalizedSearch) ??
-                        `Add ${normalizedSearch}`}
+                        `${ui.add} ${normalizedSearch}`}
                     </span>
                   </button>
                 ) : null}
                 {!loading && !filteredOptions.length && !showCreateOption ? (
                   <p className="px-3 py-3 text-center text-sm text-neutral-500">
-                    {emptyLabel}
+                    {emptyLabel ?? ui.noOptions}
                   </p>
                 ) : null}
               </div>

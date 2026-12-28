@@ -244,6 +244,15 @@ it("keeps cached networks available without applying a stale default after a ref
   expect(screen.getByRole("checkbox", { name: "Channel b" })).toBeChecked();
 });
 
+it("opens an editable legacy draft with an empty post and keeps its partner", async () => {
+  const draft = { ...last, status: "DRAFT", placementPostIds: [], publisherResults: [], targetResults: [], publicationPost: {} } as unknown as CrossPromotionPlan;
+  open("DIRECT_MUTUAL", draft);
+  const partner = await screen.findByLabelText("Telegram username");
+  await waitFor(() => expect(partner).toHaveValue("@partner_one"));
+  expect(screen.getByRole("button", { name: "Write manually" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Review" })).not.toBeInTheDocument();
+});
+
 it("opens a saved server draft while the network options refresh", async () => {
   const publicationPost = {
     ...last.publicationPost,
@@ -664,6 +673,32 @@ const day = (index: number) => within(screen.getByRole("button", { name: "Today"
 /** The common time: an opened row lists the slots of its own day below. */
 const main = () => within(screen.getByRole("group", { name: "Time" }));
 const suggests = (time: string) => waitFor(() => expect(main().getByRole("button", { name: new RegExp(`^${time}`) })).toHaveAttribute("aria-pressed", "true"));
+
+it("saves the suggested time for a channel whose slots and formats are both known already", async () => {
+  freeSlots({ b: [adSlot(1, "18:01")], c: [adSlot(1, "21:01")] });
+  const user = userEvent.setup();
+  open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@new_partner");
+  await next(user);
+  await addPromo(user, "a");
+  await next(user);
+  const swap = async (...ids: string[]) => {
+    await user.click(screen.getByRole("button", { name: /my channels/i }));
+    for (const id of ids) await user.click(screen.getByRole("checkbox", { name: new RegExp(`Channel ${id}`) }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+  };
+  await swap("c");
+  await suggests("21:01");
+  await swap("c", "b");
+  await suggests("18:01");
+  // Back to the first channel: both answers are in the cache, so the format and the time are filled in together.
+  await swap("b", "c");
+  await suggests("21:01");
+  await waitFor(() => expect(screen.getByRole("button", { name: "1/24" })).toHaveAttribute("aria-pressed", "true"));
+  // What is saved for the channel, not only the time on the button.
+  const key = workspaceModalDraftStorageKey(promotionDraftNamespace("DIRECT_MUTUAL"), selectedWorkspaceDraftScope());
+  await waitFor(() => expect(JSON.parse(localStorage.getItem(key)!).drafts[0].form.publisherSettings.times).toEqual({ c: "21:01" }));
+});
 
 it("never moves the time of a repeat set by hand, even after the suggestion was the same", async () => {
   const user = userEvent.setup();

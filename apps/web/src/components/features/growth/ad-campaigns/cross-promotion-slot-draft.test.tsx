@@ -1,6 +1,7 @@
 import type { PropsWithChildren } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/components/ui/v2/dialog-test";
 import type { CrossPromotionPlanKind } from "@telegram-system/shared";
@@ -42,9 +43,9 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
-function openWindow(kind: CrossPromotionPlanKind) {
+function openWindow(kind: CrossPromotionPlanKind, from: typeof slot | null = slot) {
   return renderWithI18n(<QueryClientProvider client={client()}>
-    <CrossPromotionPlanModal open kind={kind} initial={null} slot={slot} mode="create" channels={channels} networks={[]} loading={false} saving={false}
+    <CrossPromotionPlanModal open kind={kind} initial={null} slot={from} mode="create" channels={channels} networks={[]} loading={false} saving={false}
       onClose={vi.fn()} onSubmit={vi.fn()} onSaveDraft={vi.fn()} />
   </QueryClientProvider>);
 }
@@ -131,5 +132,64 @@ describe("a new promotion opened from a calendar slot", () => {
     await settle();
     view.unmount();
     expect(stored()).toEqual([expect.objectContaining({ id: "old", form: expect.objectContaining(oldForm) })]);
+  });
+});
+
+describe("a new mutual promotion in the classic window", () => {
+  const place = (day: number, time: string, forVp: boolean, state = "AVAILABLE") => {
+    const date = new Date(Date.now() + day * 86_400_000).toISOString().slice(0, 10);
+    return { slotId: time, scheduledAt: `${date}T${time}:00.000Z`, title: "", kind: "AD", time, timezone: "UTC", state, ...(forVp ? { forVp } : {}) };
+  };
+  const chooseChannel = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByText("Channels for partner posts"));
+    // The partner side names this channel too; the open menu is the last one on the page.
+    await waitFor(() => expect(screen.getAllByText("Channel a")).toHaveLength(2));
+    await user.click(screen.getAllByText("Channel a").at(-1)!);
+    return screen.findByLabelText("Time for all");
+  };
+
+  beforeEach(() => {
+    design.v2 = false;
+    vi.mocked(authApi.me).mockResolvedValue({ workspace: { timezone: "UTC" }, user: {} } as Awaited<ReturnType<typeof authApi.me>>);
+    vi.mocked(telegramPublicationSchedulesApi.occurrencesByChannels).mockResolvedValue({
+      a: [place(1, "14:10", true, "OCCUPIED"), place(1, "18:10", false), place(2, "14:10", true), place(2, "18:10", false)],
+    } as never);
+  });
+
+  it("stands on the nearest free slot kept for mutual promotion", async () => {
+    openWindow("DIRECT_MUTUAL", null);
+    const time = await chooseChannel(userEvent.setup());
+    await waitFor(() => expect(time).toHaveValue("14:10"));
+    expect(await screen.findByRole("button", { name: /^14:10/ })).toHaveAttribute("aria-pressed", "true");
+    // The 14:10 of tomorrow is taken, so the day moves too.
+    await waitFor(() => expect(stored()[0]?.form).toMatchObject({ date: place(2, "14:10", true).scheduledAt.slice(0, 10), time: "14:10" }));
+  });
+
+  it("leaves the time a person chose", async () => {
+    openWindow("DIRECT_MUTUAL", null);
+    const user = userEvent.setup(), time = await chooseChannel(user);
+    await waitFor(() => expect(time).toHaveValue("14:10"));
+    fireEvent.click(await screen.findByRole("button", { name: /^18:10/ }));
+    await settle();
+    expect(screen.getByLabelText("Time for all")).toHaveValue("18:10");
+    expect(stored()[0]?.form).toMatchObject({ publisherSettings: { times: { a: "18:10" } } });
+  });
+
+  it("keeps the day once a time is chosen in the second partner post", async () => {
+    const shared = place(3, "14:10", true);
+    const all = { a: [place(2, "14:10", true), place(2, "18:10", false), shared], b: [shared] };
+    vi.mocked(telegramPublicationSchedulesApi.occurrencesByChannels).mockImplementation(async (ids) =>
+      Object.fromEntries(ids.map((id) => [id, all[id as "a" | "b"]])) as never);
+    openWindow("DIRECT_MUTUAL", null);
+    const user = userEvent.setup(), time = await chooseChannel(user);
+    await waitFor(() => expect(time).toHaveValue("14:10"));
+    await user.click(screen.getByRole("button", { name: /Add partner post/ }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^18:10/ })).toHaveLength(2));
+    await user.click(screen.getAllByRole("button", { name: /^18:10/ })[1]);
+    // Both channels share only the third day, so an open suggestion would move there.
+    await user.click(screen.getAllByText("Channel a")[0]);
+    await user.click(screen.getAllByText("Channel b").at(-1)!);
+    await settle();
+    expect(stored()[0]?.form).toMatchObject({ publisherIds: ["a", "b"], date: place(2, "14:10", true).scheduledAt.slice(0, 10) });
   });
 });

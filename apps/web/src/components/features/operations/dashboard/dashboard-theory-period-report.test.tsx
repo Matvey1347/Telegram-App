@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { DashboardPostcardEvidence } from "@telegram-system/shared";
 import { TheoryPeriodReport } from "./dashboard-theory-period-report";
@@ -76,6 +76,13 @@ describe("theory period report", () => {
       within(region).getByText("Цена за 1000 просмотров"),
     ).toBeInTheDocument();
     expect(within(region).getByText(/0[.,]00042/)).toBeInTheDocument();
+  });
+  it("keeps spending and prices closed until they are opened", () => {
+    render(<TheoryPeriodReport from="2026-12-12" endedOn={null} report={report} ru />);
+    for (const main of ["Просмотры", "Заявки", "Отписались с ВП"]) expect(screen.getByText(main)).toBeVisible();
+    for (const rest of ["Потрачено", "Цена заявки", "Цена просмотра"]) expect(screen.getByText(rest)).not.toBeVisible();
+    fireEvent.click(screen.getByText("Расходы и цены"));
+    expect(screen.getByText("Потрачено")).toBeVisible();
   });
   it("explains missing data in English for a completed period", () => {
     const missing: Report = {

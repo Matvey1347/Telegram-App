@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiText } from "@/i18n/ui-text";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
 
@@ -22,6 +23,7 @@ const keys: Record<string, TranslationKey> = {
   "Attributed": "ads.attributed",
   "Joined": "ads.joined",
   "Pending": "ads.pending",
+  "Mixed": "ads.attribution_mixed",
   "Peak": "ads.peak",
   "Exchange rate unavailable": "ads.exchangeRateUnavailable",
   "Drop from peak": "ads.drop_from_peak",
@@ -47,5 +49,6 @@ const keys: Record<string, TranslationKey> = {
 
 export function useCampaignText() {
   const i18n = useOptionalI18n();
-  return (text: string) => keys[text] && i18n ? i18n.t(keys[text]) : text;
+  const tx = useUiText();
+  return (text: string) => keys[text] && i18n ? i18n.t(keys[text]) : tx(text);
 }

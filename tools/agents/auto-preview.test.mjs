@@ -1,45 +1,111 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { autoPreview } from './auto-preview.mjs';
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { autoPreview, conflictsOf, writeComment } from "./auto-preview.mjs";
+import { reportBody } from "./issue-queue.mjs";
 
-test('adds one named open PR and does not add it again', async () => {
-  const issues = [{ number: 188, state: 'open', body: '<!-- pr: 12, 13 -->' }];
-  const added = [];
-  const refs = [];
-  const args = { issues, pulls: [{ number: 12 }, { number: 13 }], refs, files: async () => ['src/a'], add: async n => { added.push(n); refs.push({ kind: 'pr', number: n }); return {}; }, comment: async () => {} };
-  await autoPreview(args);
-  assert.deepEqual(added, [12]);
-  await autoPreview({ ...args, pulls: [{ number: 12 }] });
-  assert.deepEqual(added, [12]);
+const issue = (number, body = "", extra = {}) => ({ number, state: "open", author_association: "OWNER", labels: [{ name: "queue" }], body, title: `Правка ${number}`, ...extra });
+const pull = (number, ref = `x-${number}`, sha = `sha-${number}`) => ({ number, state: "open", merged_at: null, title: "", head: { ref, sha } });
+
+// A stand that behaves like the preview command: a merged PR joins `refs`.
+function stand({ issues, pulls, refs = [], conflicts = {}, migrations = [] }) {
+  const log = { added: [], comments: [], filesRead: [] };
+  const world = { issues, pulls, refs, conflicts, state: {}, previewHead: "head-1", log };
+  world.pass = (now = 1) => autoPreview({ ...world, now,
+    files: async (n) => { log.filesRead.push(n); return migrations.includes(n) ? ["apps/api/prisma/migrations/1_a/migration.sql"] : ["apps/web/a.tsx"]; },
+    add: async (n) => { log.added.push(n); if (conflicts[n]) return conflicts[n]; refs.push({ kind: "pr", number: n }); return null; },
+    comment: async (...args) => { log.comments.push(args); } });
+  return world;
+}
+
+test("adds the open PRs of open Issues one per pass and never twice", async () => {
+  const w = stand({
+    issues: [issue(1, "<!-- pr: 12, 13, 99 -->"), issue(2), issue(3, "<!-- pr: 14 -->", { state: "closed" }), issue(4, "<!-- pr: 15 -->", { author_association: "NONE" })],
+    pulls: [pull(12), pull(13), pull(14), pull(15), pull(16, "r20002-build-a"), pull(17)],
+  });
+  assert.equal(await w.pass(), 12);
+  assert.equal(await w.pass(), 13);
+  // PR 16 belongs to Issue 2 by the number in its branch.
+  assert.equal(await w.pass(), 16);
+  assert.equal(await w.pass(), null);
+  assert.deepEqual(w.log.added, [12, 13, 16]);
+  assert.deepEqual(w.log.comments, []);
 });
 
-test('reports migrations and skips a conflict already reported for the same heads', async () => {
-  const issues = [{ number: 188, state: 'open', body: '<!-- pr: 12, 13, 14 -->' }];
-  const comments = [];
-  const failures = {};
-  const added = [];
-  const args = { issues, pulls: [12, 13, 14].map(number => ({ number, sha: 'abc' })), refs: [], failures, previewHead: 'stand',
-    files: async n => n === 12 ? ['apps/api/prisma/migrations/one/migration.sql'] : ['src/a'],
-    add: async n => { added.push(n); return n === 13 ? { conflicts: ['src/a'] } : {}; },
-    comment: async (...x) => comments.push(x) };
-  assert.deepEqual((await autoPreview(args)).migrations, [{ issue: 188, pr: 12 }]);
-  await autoPreview(args);
-  assert.deepEqual(added, [13, 14]);
-  assert.deepEqual(comments, [[188, 13, ['src/a']]]);
+test("a PR an executor has added by branch name is not added again", async () => {
+  const w = stand({ issues: [issue(1, "<!-- pr: 12 -->")], pulls: [pull(12, "feature")], refs: [{ kind: "branch", name: "feature" }] });
+  assert.equal(await w.pass(), null);
+  assert.deepEqual(w.log.added, []);
 });
 
-test('updates the one conflict comment rather than posting duplicates', async () => {
-  const { reportConflict } = await import('./auto-preview.mjs');
+test("a conflict is told once, does not hold back other PRs and is tried again on a new head", async () => {
+  const w = stand({ issues: [issue(1, "<!-- pr: 12, 13, 14 -->")], pulls: [pull(12), pull(13), pull(14)], conflicts: { 12: ["a.ts"] } });
+  assert.equal(await w.pass(1), 13);
+  assert.equal(await w.pass(2), 14);
+  await w.pass(3);
+  assert.deepEqual(w.log.added, [12, 13, 14]);
+  w.previewHead = "head-2";
+  await w.pass(4);
+  assert.deepEqual(w.log.added, [12, 13, 14, 12]);
+  assert.deepEqual(w.log.comments, [[1, 12, ["a.ts"]]]);
+  w.pulls[0] = pull(12, "x-12", "fixed");
+  delete w.conflicts[12];
+  assert.equal(await w.pass(5), 12);
+  assert.deepEqual(w.log.comments.at(-1), [1, 12, []]);
+});
+
+test("PRs never tried go before one that conflicts with every new preview", async () => {
+  const w = stand({ issues: [issue(1, "<!-- pr: 12 -->")], pulls: [pull(12)], conflicts: { 12: ["a.ts"] } });
+  await w.pass(1);
+  w.previewHead = "head-2";
+  w.issues[0].body = "<!-- pr: 12, 13 -->";
+  w.pulls.push(pull(13));
+  assert.equal(await w.pass(2), 13);
+  assert.deepEqual(w.log.added, [12, 13]);
+});
+
+test("a tracked PR in conflict is told but left to the preview's own refresh", async () => {
+  const refs = [{ kind: "pr", number: 12, conflict: { files: ["a.ts"] } }, { kind: "pr", number: 13, conflict: { files: [], unavailable: true } }];
+  const w = stand({ issues: [issue(1, "<!-- pr: 12, 13 -->")], pulls: [pull(12), pull(13)], refs });
+  await w.pass();
+  await w.pass();
+  assert.deepEqual(w.log.added, []);
+  assert.deepEqual(w.log.comments, [[1, 12, ["a.ts"]]]);
+});
+
+test("a PR with a migration only goes to the report; its files are read once per head", async () => {
+  const w = stand({ issues: [issue(1, "<!-- pr: 12 -->")], pulls: [pull(12)], migrations: [12] });
+  await w.pass();
+  await w.pass();
+  assert.deepEqual(w.log.added, []);
+  assert.deepEqual(w.log.filesRead, [12]);
+  assert.deepEqual(w.state.migrations, [{ issue: 1, pr: 12 }]);
+  assert.match(reportBody({ issues: [], migrations: w.state.migrations, repo: "o/r" }), /## Миграции: не добавлены на localhost автоматически\n\n- #1, PR 12/);
+});
+
+test("a failed command keeps what is known and lets the other PRs go first next time", async () => {
+  const w = stand({ issues: [issue(1, "<!-- pr: 12, 13 -->")], pulls: [pull(12), pull(13)] });
+  await assert.rejects(autoPreview({ ...w, now: 1, files: async () => [], comment: async () => {}, add: async () => { throw new Error("origin недоступен"); } }));
+  assert.equal(await w.pass(2), 13);
+});
+
+test("the Issue keeps one comment per PR", async () => {
   const comments = [];
   const writes = [];
-  const gh = { all: async () => comments, call: async (path, opts) => {
-    writes.push({ path, ...opts });
-    if (opts.method === 'POST') comments.push({ id: 5, body: opts.body.body });
-    else comments[0].body = opts.body.body;
+  const gh = { all: async () => comments, call: async (path, { method, body }) => {
+    writes.push(`${method} ${path}`);
+    if (method === "POST") comments.push({ id: 5, body: body.body }); else comments[0].body = body.body;
   } };
-  await reportConflict(gh, 188, 13, ['first.ts']);
-  await reportConflict(gh, 188, 13, ['first.ts']);
-  await reportConflict(gh, 188, 13, ['second.ts']);
-  assert.deepEqual(writes.map(x => x.method), ['POST', 'PATCH']);
-  assert.match(comments[0].body, /second\.ts/);
+  await writeComment(gh, 1, 12, []);
+  await writeComment(gh, 1, 12, ["a.ts"]);
+  await writeComment(gh, 1, 12, ["a.ts"]);
+  assert.match(comments[0].body, /`a\.ts`/);
+  await writeComment(gh, 1, 12, []);
+  assert.match(comments[0].body, /конфликт ушёл/);
+  assert.deepEqual(writes, ["POST /issues/1/comments", "PATCH /issues/comments/5"]);
+});
+
+test("only a refused merge counts as a conflict", () => {
+  assert.deepEqual(conflictsOf('[preview] PR #1 не влилась\n[preview-conflicts] ["a, b.ts"]\n'), ["a, b.ts"]);
+  assert.equal(conflictsOf("[preview-conflicts] []").length, 1);
+  assert.equal(conflictsOf("[preview] git fetch не удался"), null);
 });

@@ -20,7 +20,7 @@ import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { readCodexQuota } from "./codex-quota-read.mjs";
 import { currentWeeklyReading, effectiveWeeklyReserve, isProtected, ownerReserveFor, quotaWindowCurrent } from "./limits-policy.mjs";
-import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd, priceStatus } from "./pricing.mjs";
+import { longContextTokens, normalizeModel, priceUsd, priceStatus } from "./pricing.mjs";
 import { readT3Period, reconcileDaily } from "./usage-reconcile.mjs";
 import { quarantineDailyLedger, readDailyLedger, saveDailyLedger } from "./usage-ledger.mjs";
 
@@ -227,7 +227,7 @@ export function codexSessions(sessionDir, sinceMs, { match = () => true, recentS
         const input = Math.max(0, (turn.input_tokens ?? 0) - cacheRead);
         const output = turn.output_tokens ?? 0;
         const cost = priceUsd(model, { input, cacheRead, output }, {
-          longContext: input + cacheRead > LONG_CONTEXT_TOKENS, priority,
+          longContext: input + cacheRead > longContextTokens(model), priority,
         });
         counted.input += input; counted.cacheRead += cacheRead; counted.output += output;
         const day = calendarDay(j.timestamp, timeZone);
@@ -369,16 +369,18 @@ export function claudeSessions(projectsDir, sinceMs, { match = () => true, recen
         cacheRead: u.cache_read_input_tokens ?? 0,
         output: u.output_tokens ?? 0,
       };
+      const requestInput = parts.input + parts.cacheWrite + parts.cacheRead;
       const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0, recentUsd: 0 };
       if (newer(j.timestamp, row.at)) {
         row.at = j.timestamp;
-        row.context = parts.input + parts.cacheWrite + parts.cacheRead;
+        row.context = requestInput;
       }
-      row.tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
-      row.inputTokens += parts.input + parts.cacheWrite + parts.cacheRead;
+      row.tokens += requestInput + parts.output;
+      row.inputTokens += requestInput;
       row.outputTokens += parts.output;
       row.weighted += Object.entries(parts).reduce((sum, [k, v]) => sum + v * w[k], 0);
-      const cost = priceUsd(model, parts);
+      const cacheWrite1h = Math.min(parts.cacheWrite, u.cache_creation?.ephemeral_1h_input_tokens ?? 0);
+      const cost = priceUsd(model, { ...parts, cacheWrite1h }, { longContext: requestInput > longContextTokens(model) });
       const day = calendarDay(j.timestamp, timeZone);
       if (day) {
         const identity = createHash("sha256").update(id ? `claude:${id}` : `unidentified:${file}:${messageIndex}`).digest("hex");
@@ -557,7 +559,7 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
     const weeklyHold = hold && { weeklyPct: hold.weeklyPct, weeklyResetsAt: hold.weeklyResetsAt, observedAt: hold.observedAt };
     const p = policy[id] ?? {};
     latest = withManualQuota(latest, p.manualQuota);
-    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, weeklyHold: weeklyHold ?? null, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
+    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config, plan: latest.plan }), ...latest, weeklyHold: weeklyHold ?? null, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
     if (instances.some((i) => isProtected(i, id, config))) {
       const reserve = ownerReserveFor(id, config);
       Object.assign(out.at(-1), { minFreeWeeklyPct: reserve.weeklyPct, minFreeFiveHourPct: reserve.fiveHourPct, evening: undefined });
@@ -688,7 +690,7 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   const totals = (rows) => { const result = new Map(); for (const row of rows) { const key = `${row.session}\0${row.model}`; result.set(key, (result.get(key) ?? 0) + row.tokens); } return result; };
   const currentTotals = totals(dailySpend), preliminaryTotals = totals(preliminary);
   const incomplete = [...preliminaryTotals].some(([key, tokens]) => (currentTotals.get(key) ?? 0) < tokens);
-  const reconciliationError = ledgerIncomplete ? "История расходов неполна: повреждённые данные сохранены в карантине" : !t3Period ? "Нет сводки T3 за 90 дней" : t3Period.timeZone !== timeZone ? "Часовой пояс сводки T3 отличается от сохранённой истории" : incomplete ? "Предварительная история неполна: часть журналов не удалось пересчитать" : null;
+  const reconciliationError = ledgerIncomplete ? "История расходов неполна: повреждённые данные сохранены в карантине" : !t3Period ? "Нет сводки T3 за неделю и дольше" : t3Period.timeZone !== timeZone ? "Часовой пояс сводки T3 отличается от сохранённой истории" : incomplete ? "Предварительная история неполна: часть журналов не удалось пересчитать" : null;
   const reconciliation = reconciliationError ? null : { ...reconcileDaily(dailySpend, t3Period), localReadAt: new Date(now).toISOString() };
   return { at: new Date(now).toISOString(), accounts, codexAccounts: codex.accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), t3PeriodSummary, dailySpend, observedSessions, dailyTimeZone: timeZone, dailyTimeZoneFinal, dailyLedgerWritable, dailyLedgerSkip: Boolean(base), ledgerIncomplete, preliminaryIncomplete: incomplete, reconciliationError, reconciliation, perTask, coordination, otherProjects, unassignedDev, recent };
 }

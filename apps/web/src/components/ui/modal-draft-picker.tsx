@@ -6,6 +6,7 @@ import type {
   WorkspaceFormDraft,
 } from "@/lib/workspace-modal-drafts";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { Button, Card, IconButton } from "./primitives";
 
 const MAX_AVATARS = 3;
@@ -65,7 +66,7 @@ export function ModalDraftPicker<T>({
   onDelete,
   onCreateNew,
   createDisabled = false,
-  ru = false,
+  ru,
 }: {
   drafts: WorkspaceFormDraft<T>[];
   titleFor?: (form: T) => string;
@@ -73,10 +74,12 @@ export function ModalDraftPicker<T>({
   onDelete: (draft: WorkspaceFormDraft<T>) => void;
   onCreateNew: () => void;
   createDisabled?: boolean;
-  /** Windows of the new design pass their language; the classic ones stay English. */
+  /** Only for a window outside the interface language; by default the picker follows it. */
   ru?: boolean;
 }) {
-  const text = ru ? RU : EN;
+  const interfaceRu = useOptionalI18n()?.locale === "ru";
+  const russian = ru || interfaceRu;
+  const text = russian ? RU : EN;
   if (!drafts.length) return null;
   return (
     <Card className="space-y-3 border-blue-900/60 bg-blue-950/10">
@@ -129,7 +132,7 @@ export function ModalDraftPicker<T>({
                     </p>
                   ) : null}
                   <p className="text-xs text-slate-500">
-                    {text.saved} {new Date(draft.updatedAt).toLocaleString(ru ? "ru-RU" : undefined)}
+                    {text.saved} {new Date(draft.updatedAt).toLocaleString(russian ? "ru-RU" : undefined)}
                   </p>
                 </div>
               </div>

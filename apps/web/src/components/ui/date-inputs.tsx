@@ -139,11 +139,10 @@ export function DateInput({ triggerLabel, ...props }: React.InputHTMLAttributes<
 
   return (
     <div ref={rootRef} className="relative">
-      <input {...(props as any)} type="hidden" value={value} />
       <button
         type="button"
         aria-label={
-          triggerLabel ?? (props["aria-label"] ? `Select ${props["aria-label"]}` : undefined)
+          triggerLabel ?? (props["aria-label"] ? `${ui.select} ${props["aria-label"]}` : undefined)
         }
         aria-describedby={props["aria-describedby"]}
         onClick={() => setOpen((v) => !v)}
@@ -155,6 +154,7 @@ export function DateInput({ triggerLabel, ...props }: React.InputHTMLAttributes<
         </span>
         <CalendarDays size={16} className="text-neutral-400" />
       </button>
+      <input {...(props as any)} type="hidden" value={value} />
       {open && popoverStyle
         ? createPortal(
             <div

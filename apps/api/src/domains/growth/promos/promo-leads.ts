@@ -1,10 +1,16 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 
-type Promos = Pick<PrismaClient | Prisma.TransactionClient, 'promo'>;
+type Promos = Pick<
+  PrismaClient | Prisma.TransactionClient,
+  'promo' | 'promoLeadType'
+>;
 
-/** The workspace's own list of types is whatever its leads creatives carry. */
-export async function listLeadTypes(prisma: Promos, workspaceId: string) {
+/** Types already used by legacy leads creatives. */
+export async function listLegacyLeadTypes(
+  prisma: Pick<Promos, 'promo'>,
+  workspaceId: string,
+) {
   const rows = await prisma.promo.findMany({
     where: { workspaceId, isLeads: true },
     select: { leadTypes: true },
@@ -12,6 +18,20 @@ export async function listLeadTypes(prisma: Promos, workspaceId: string) {
   });
   return distinct(rows.flatMap((row) => row.leadTypes)).sort((a, b) =>
     a.localeCompare(b, 'ru'),
+  );
+}
+
+/** Persistent types also exist before a creative is created. */
+export async function listLeadTypes(prisma: Promos, workspaceId: string) {
+  const [stored, legacy] = await Promise.all([
+    prisma.promoLeadType.findMany({
+      where: { workspaceId },
+      select: { name: true },
+    }),
+    listLegacyLeadTypes(prisma, workspaceId),
+  ]);
+  return distinct([...stored.map((item) => item.name), ...legacy]).sort(
+    (a, b) => a.localeCompare(b, 'ru'),
   );
 }
 

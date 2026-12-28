@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Mic, Paperclip, Square } from "lucide-react";
-import { Button, Input, Modal } from "@/components/ui/primitives";
+import { Button, Input, Modal, FormField } from "@/components/ui/primitives";
 import type { CrmChatCapabilities } from "@telegram-system/shared";
 import { useUiText } from "@/i18n/ui-text";
 
@@ -92,7 +92,7 @@ export function CrmChatMediaControls({ capabilities, disabled, onUpload, showVoi
       <p className="mb-2 break-all text-sm">{file?.name} · {file?.type || tx("Unknown type")} · {((file?.size ?? 0) / 1024).toFixed(1)}{" "}{tx("KB")}</p>
       {preview && file?.type.startsWith("image/") ? <Image unoptimized width={600} height={400} src={preview} alt={tx("Attachment preview")} className="mb-3 max-h-60 w-full object-contain" /> : null}
       {preview && file?.type.startsWith("audio/") ? <audio controls preload="none" src={preview} className="mb-3 w-full" /> : null}
-      <label className="mb-3 block text-sm">{tx("Caption (manual text)")}<Input value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={1024} disabled={uploading} /></label>
+      <FormField as="label" className="mb-3" label={tx("Caption (manual text)")}><Input value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={1024} disabled={uploading} /></FormField>
       <div className="flex flex-wrap gap-2"><Button disabled={disabled || uploading} onClick={() => void upload()}>{uploading ? tx("Uploading…") : voice ? tx("Send voice") : tx("Send attachment")}</Button><Button variant="secondary" onClick={() => uploading ? abort.current?.abort() : discardFile()}>{uploading ? tx("Cancel upload") : tx("Cancel")}</Button></div>
       {uploading ? <p role="status" className="mt-2 text-xs text-neutral-400">{tx("Uploading; server confirmation is required. Cancelling may leave the result unknown.")}</p> : null}
     </Modal>

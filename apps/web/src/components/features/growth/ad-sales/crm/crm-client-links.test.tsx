@@ -99,9 +99,12 @@ describe("CrmClientLinks", () => {
     );
   });
 
-  it.each([["ru", "Выбрать дату"], ["en", "Select date"]] as const)("names the date picker of a new link in the interface language: %s", async (locale, name) => {
-    show(true, locale);
-    expect(await screen.findByRole("button", { name })).toBeVisible();
+  it.each(["ru", "en"] as const)("asks for no date when a link is added or edited: %s", async (locale) => {
+    const view = show(true, locale);
+    await screen.findByRole("link", { name: "t.me/cooking" });
+    expect(screen.queryByRole("button", { name: /Выбрать дату|Select date/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /(Edit|Изменить|Редактировать).*Cooking/ }));
+    expect(view.container).not.toHaveTextContent(/Given on|Выбрать дату|Select date/);
   });
 
   it("says the client already has the link", async () => {
@@ -131,6 +134,15 @@ describe("CrmClientLinks", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Archive Travel" }));
     await waitFor(() => expect(mocks.archive).toHaveBeenCalledWith("client-1", "link-2"));
+  });
+
+  it("draws edit, archive and delete with the design system's row buttons", async () => {
+    show();
+    await screen.findByRole("link", { name: "t.me/cooking" });
+    const button = (name: string) => screen.getByRole("button", { name: `${name} Cooking` });
+    expect(button("Edit")).toHaveClass("h-8", "w-8", "bg-blue-600");
+    expect(button("Archive")).toHaveClass("h-8", "w-8", "border-neutral-700");
+    expect(button("Delete")).toHaveClass("h-8", "w-8", "border-red-700");
   });
 
   it("restores an archived link", async () => {

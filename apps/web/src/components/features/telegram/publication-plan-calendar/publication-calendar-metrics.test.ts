@@ -8,10 +8,11 @@ describe("calendar tile metrics", () => {
     [24000, "24 тыс."],
     [10, "<0,1 тыс."],
   ])("formats %i views", (views, text) => {
-    expect(formatViewsInThousands(views).replace(/ /g, " ")).toBe(text);
+    expect(formatViewsInThousands(views, "ru-RU").replace(/ /g, " ")).toBe(text);
   });
-  it("shows no value when data is absent", () => {
-    expect(formatObservedCount(undefined)).toBeNull();
-    expect(formatObservedCount(0)).toBe("0");
+  it("follows the interface language", () => {
+    expect([10, 1200].map((views) => formatViewsInThousands(views, "en-US"))).toEqual(["<0.1K", "1.2K"]);
+    expect(formatObservedCount(0, "ru-RU")).toBe("0");
+    expect(formatObservedCount(1200, "en-US")).toBe("1,200");
   });
 });

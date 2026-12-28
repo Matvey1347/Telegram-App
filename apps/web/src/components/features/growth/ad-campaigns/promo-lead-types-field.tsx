@@ -5,17 +5,15 @@ import { useQuery } from "@tanstack/react-query";
 import { FormField, Input } from "@/components/ui/primitives";
 import { promosApi } from "@/lib/api";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { IconAvatar } from "@/components/icons/icon-avatar";
 
 /** Types from the workspace's own list: pick any, or write a new one. */
 export function PromoLeadTypesField({
   value,
   onChange,
-  pinned,
 }: {
   value: string[];
   onChange: (types: string[]) => void;
-  /** A pinned creative needs no type. */
-  pinned: boolean;
 }) {
   const i18n = useOptionalI18n();
   const [written, setWritten] = useState("");
@@ -23,12 +21,17 @@ export function PromoLeadTypesField({
     queryKey: ["promos", "lead-types"],
     queryFn: promosApi.leadTypes,
   });
+  const catalog = useQuery({
+    queryKey: ["promos", "lead-type-catalog"],
+    queryFn: promosApi.leadTypeCatalog,
+  });
   const same = (a: string, b: string) =>
     a.toLocaleLowerCase("ru") === b.toLocaleLowerCase("ru");
   const types = [
+    ...(catalog.data ?? []).map((item) => item.name),
     ...(known.data ?? []),
-    ...value.filter((type) => !known.data?.some((item) => same(item, type))),
-  ];
+    ...value,
+  ].filter((type, index, all) => all.findIndex((item) => same(item, type)) === index);
   const chosen = (type: string) => value.some((item) => same(item, type));
   const toggle = (type: string) =>
     onChange(
@@ -42,10 +45,12 @@ export function PromoLeadTypesField({
       onChange([...value, types.find((item) => same(item, type)) ?? type]);
     setWritten("");
   };
+  const typesLabel = i18n?.t("ads.promo_types") ?? "Types";
   const newType = i18n?.t("ads.promo_new_type") ?? "New type";
+  const hint = i18n?.t("ads.promo_types_hint") ?? "Pick a type or write a new one. A creative pinned to a client needs none.";
 
   return (
-    <FormField label={i18n?.t("ads.promo_types") ?? "Types"} required={!pinned}>
+    <FormField label={typesLabel}>
       <div className="space-y-2">
         {types.length ? (
           <div className="flex flex-wrap gap-2">
@@ -57,6 +62,7 @@ export function PromoLeadTypesField({
                 onClick={() => toggle(type)}
                 className={`rounded-full border px-3 py-1.5 text-sm ${chosen(type) ? "border-blue-500 bg-blue-600 text-white" : "border-neutral-700 text-neutral-300"}`}
               >
+                {catalog.data?.find((item) => same(item.name, type))?.iconPresentation && <IconAvatar icon={catalog.data.find((item) => same(item.name, type))?.iconPresentation} size="xs" decorative plain />}
                 {type}
               </button>
             ))}
@@ -76,8 +82,7 @@ export function PromoLeadTypesField({
           }}
         />
         <p className="text-xs text-neutral-400">
-          {i18n?.t("ads.promo_types_hint") ??
-            "Pick a type or write a new one. A creative pinned to a client needs none."}
+          {hint}
         </p>
       </div>
     </FormField>

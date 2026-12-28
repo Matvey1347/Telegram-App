@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AdsSectionTabs, resolveAdsSection } from "./ads-section-tabs";
-vi.mock("@/providers/i18n-provider", () => ({ useI18n: () => ({ t: (key: string) => ({ "ads.section_campaigns": "Ad campaigns", "ads.section_hypotheses": "Hypotheses", "ads.section_promo": "Promo", "ads.section_mutual": "Mutual promotion" } as Record<string, string>)[key] || key }) }));
+vi.mock("@/providers/i18n-provider", () => ({ useOptionalI18n: () => null, useI18n: () => ({ t: (key: string) => ({ "ads.section_campaigns": "Ad campaigns", "ads.section_hypotheses": "Hypotheses", "ads.section_promo": "Promo", "ads.section_mutual": "Mutual promotion" } as Record<string, string>)[key] || key }) }));
 
 describe("AdsSectionTabs", () => {
   it("exposes the five visually labelled Ads destinations as top-level tabs", () => {

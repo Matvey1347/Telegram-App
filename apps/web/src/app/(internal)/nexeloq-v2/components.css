@@ -53,8 +53,21 @@ html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head button { justify-sel
 html[data-design="v2"] .nx-sheet[data-tall="true"] .nx-head h2 { font-size: 17px; text-align: center; }
 /* Parts of a question: a labelled box, a line of a list, a fold. */
 /* 46 px outside, as every other field: the border is drawn over the control. */
+html[data-design="v2"] .nx-icon-name-field {
+  --nx-field-control-height: 46px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+html[data-design="v2"] .nx-icon-name-field > button {
+  width: var(--nx-field-control-height);
+  height: var(--nx-field-control-height);
+  margin-top: 8px;
+  border-radius: 12px;
+}
 html[data-design="v2"] .nx-box { position: relative; padding: 0 14px; }
-html[data-design="v2"] .nx-box-control { display: flex; flex-direction: column; justify-content: center; min-height: 46px; }
+html[data-design="v2"] .nx-box-control { display: flex; flex-direction: column; justify-content: center; min-height: var(--nx-field-control-height, 46px); }
 /* The visible label covers the gap that the invisible legend, the same text in the same font, opens in the border. */
 html[data-design="v2"] :is(.nx-box-label, .nx-box-line legend) { height: 16px; font-size: 12.5px; font-weight: 450; line-height: 16px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-design="v2"] .nx-box-label { position: absolute; top: -8px; left: 14px; max-width: calc(100% - 28px); color: var(--text-muted); }
@@ -69,6 +82,15 @@ html[data-design="v2"] .nx-box[data-invalid] .nx-box-label { color: var(--color-
 html[data-design="v2"] .nx-box-control :is(input, button) { width: 100%; min-height: 46px; padding: 0; border: 0; background: none; box-shadow: none; outline: 0; font-size: 16px; }
 /* A long sum stops before its currency. */
 html[data-design="v2"] .nx-box-control .relative > input:has(+ span) { padding-right: 48px; }
+/* The shared form field: the same look, with the label over the border of its only control. The label hides the line with the
+   colour of the surface, because the control keeps its own border. A group of controls keeps the label above it. */
+html[data-design="v2"] .nx-form-field:has(> .nx-form-label + :is([data-field], textarea), > .nx-form-label + * > [data-field]:first-child, > .nx-form-label + * > :first-child > [data-field]:first-child) { position: relative; padding-top: 8px; }
+html[data-design="v2"] .nx-form-field:has(> .nx-form-label + :is([data-field], textarea), > .nx-form-label + * > [data-field]:first-child, > .nx-form-label + * > :first-child > [data-field]:first-child) > .nx-form-label { position: absolute; z-index: 1; top: 0; left: 10px; max-width: calc(100% - 20px); margin: 0; padding: 0 4px; height: 16px; font-size: 12.5px; font-weight: 450; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; color: var(--text-muted); background: linear-gradient(var(--surface), var(--surface)) center / 100% 4px no-repeat; }
+html[data-design="v2"] .nx-form-label + :is([data-field], textarea), html[data-design="v2"] .nx-form-label + * > [data-field]:first-child, html[data-design="v2"] .nx-form-label + * > :first-child > [data-field]:first-child { padding-left: 14px; border-radius: 12px; font-size: 16px; }
+html[data-design="v2"] .nx-form-label + textarea { padding-top: 12px; }
+/* A hint button or a label inside the label still answers the pointer. */
+html[data-design="v2"] .nx-form-label :is(a, button, label) { pointer-events: auto; }
+html[data-design="v2"] .nx-form-field:focus-within > .nx-form-label { color: var(--color-blue-300); }
 /* The whole box opens its select or calendar, not only the line of the value. */
 html[data-design="v2"] .nx-box-control button::after { content: ""; position: absolute; inset: 0; }
 html[data-design="v2"] .nx-box-control :has(> button) { position: static; }
@@ -109,6 +131,7 @@ html[data-design="v2"] .nx-option { width: 100%; text-align: left; padding-inlin
 html[data-design="v2"] .nx-option:hover { background: var(--color-neutral-950); }
 html[data-design="v2"] :where(.nx-option, .nx-select) > svg { margin-left: auto; flex: none; }
 html[data-design="v2"] .nx-option small { display: block; color: var(--text-muted); }
+html[data-design="v2"] .nx-menu-grab { display: none; }
 html[data-design="v2"] .nx-layer[data-menu] input { position: sticky; top: 0; }
 html[data-design="v2"] .nx-undo { position: fixed; z-index: 200; inset: auto 16px calc(84px + env(safe-area-inset-bottom)); margin: auto; max-width: 440px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 16px; background: var(--nx-ink); color: var(--surface); border-radius: 16px; }
 html[data-design="v2"] .nx-undo button { font-weight: 700; }
@@ -118,6 +141,17 @@ html[data-design="v2"] [data-entity-avatar="photo"] > div { display: none; }
 /* The shared classic Modal keeps its markup: on a phone it is the v2 sheet with 44 px targets. */
 @media (max-width: 767px) {
   html[data-design="v2"] .nx-sheet::before { content: ""; flex: none; align-self: center; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); }
+  html[data-design="v2"] .nx-layer[data-menu] .nx-sheet::before { content: none; }
+  /* 44 px to catch, 20 px in the layout: the title lets the finger through, the header buttons keep their taps. */
+  html[data-design="v2"] .nx-menu-grab { display: grid; place-items: start center; flex: none; height: 44px; margin: -8px -16px -16px; padding-top: 16px; touch-action: none; }
+  html[data-design="v2"] .nx-layer[data-menu] .nx-head { pointer-events: none; }
+  html[data-design="v2"] .nx-layer[data-menu] .nx-head button { pointer-events: auto; }
+  html[data-design="v2"] .nx-menu-grab::before { content: ""; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); }
+  html[data-design="v2"] .nx-sheet:has(> .nx-menu-grab[data-dragging]) { transition: none; }
+  html[data-design="v2"] .nx-layer[data-menu] .nx-body { display: flex; overflow: hidden; }
+  html[data-design="v2"] .nx-select-menu { display: flex; flex-direction: column; width: 100%; }
+  html[data-design="v2"] .nx-select-menu > input { flex: none; }
+  html[data-design="v2"] .nx-select-menu > [role="listbox"] { overflow: auto; overscroll-behavior: contain; }
   html[data-design="v2"] [data-modal-overlay] { align-items: end; padding: 0; }
   /* min-width wins over the size classes of the modal without !important. */
   html[data-design="v2"] [data-app-modal] { min-width: 100%; max-height: 92%; border-width: 1px 0 0; border-radius: 22px 22px 0 0; }
@@ -131,7 +165,6 @@ html[data-design="v2"] [data-entity-avatar="photo"] > div { display: none; }
   html[data-design="v2"] [data-app-modal] [role="dialog"] button { min-width: 44px; }
   /* The date popup is 300 px by default: too narrow for seven 44 px days, so it takes the bottom of the visible screen, above the keyboard. */
   html[data-design="v2"] [data-app-modal] [role="dialog"]:has(.grid-cols-7) { inset: auto 8px calc(100% - var(--modal-top, 0px) - var(--modal-vh, 100dvh) + 8px) !important; width: auto !important; max-height: calc(var(--modal-vh, 100dvh) - 16px) !important; }
-  html[data-design="v2"] .nx-sheet::before { content: ""; flex: none; align-self: center; width: 38px; height: 4px; border-radius: 4px; background: var(--color-neutral-700); }
 }
 @media (min-width: 768px) {
   html[data-design="v2"] .nx-btn { min-height: 46px; }

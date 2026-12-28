@@ -12,7 +12,7 @@ import { handoffBlock } from "./coordinator-context.mjs";
 import { loadMainTasks } from "./progress.mjs";
 import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { checkPolicy, enabledProviderInstances, isProtected, quotaObservationFresh, weeklyPace } from "./limits-policy.mjs";
+import { checkPolicy, effectiveWeeklyReserve, enabledProviderInstances, GUARD_MAX_AGE_MS, isProtected, liveWeeklyQuota, quotaObservationFresh, START_MARGIN, weeklyPace } from "./limits-policy.mjs";
 import { activeRuns, claimAccountSlot, readHeartbeat } from "./quota-guard.mjs";
 import { CODEX_READ_SOURCE, isProPlan } from "./codex-quota-read.mjs";
 import { collectWithQuotaReads, readConfig, readInstanceQuota, readUsageState, saveUsageState } from "./usage-collect.mjs";
@@ -48,7 +48,7 @@ const CODEX = (effort, model = "gpt-6.1-terra") => ({
 const ASTRA_INSTANCE = "codex_c9c70ba7-d7aa-47ac-bc81-af2b0333728e";
 const TRIAL_STATE = join(dirname(STATE_FILE), "delegate-state.json");
 
-export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, pace, starts = [], now = new Date() }) {
+export function routeCandidates({ tier, kind, author, prefer, critical, trial, instance, reading, pace, starts = [], now = new Date(), claudeReview = false }) {
   // Owner 2026-12-25: no Sonnet and no Fable; Claude work runs on Opus, the
   // quick tier on Haiku. docs/agents/MULTI_AGENT.md.
   let list;
@@ -72,6 +72,10 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
   } else {
     list = [CODEX("medium"), opus("medium")];
   }
+  // Owner 2026-12-27 (config.claudeReviewOnly): a fresh Claude thread reviews,
+  // also work written by Claude.
+  const reviewOnClaude = claudeReview && (tier === "review" || kind === "review");
+  if (reviewOnClaude) list = [opus(critical ? "high" : "medium")];
   // Standard always starts with Terra, including dispatcher preference overrides.
   if (prefer && tier !== "standard")
     list = [
@@ -79,9 +83,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
       ...list.filter((c) => c.family !== prefer),
     ];
   if (pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct)) {
-    const fallback = critical || tier === "critical" || tier === "review" || kind === "review";
-    list = fallback ? [...list.filter(c => c.family === "codex"), ...list.filter(c => c.family === "claude")]
-      : list.filter(c => c.family !== "claude");
+    list = [...list.filter(c => c.family === "codex"), ...list.filter(c => c.family === "claude")];
   }
   const age = now.getTime() - Date.parse(reading?.observedAt);
   const today = now.toISOString().slice(0, 10);
@@ -96,12 +98,11 @@ export function routeCandidates({ tier, kind, author, prefer, critical, trial, i
       reading.weeklyPct <= 100 - trial.minFreeWeeklyPct &&
       (!reading.weeklyResetsAt || Date.parse(reading.weeklyResetsAt) > now.getTime()))
     list.unshift({ ...CODEX(trial.effort, trial.model), trialInstance: instance });
-  return list;
+  return reviewOnClaude ? list.filter((c) => c.family === "claude") : list;
 }
 
 export function plannedCandidates(opts) {
   if (!opts.plan) return routeCandidates(opts);
-  if (opts.pace && (opts.pace.usedPct > opts.pace.targetPct || opts.pace.usedPct > opts.pace.allowedPct + opts.pace.slackPct)) return [];
   return [CLAUDE("claude-haiku-5-5", "medium")];
 }
 
@@ -231,7 +232,7 @@ export const WORKFLOW = `Порядок работы (обязателен):
    и напиши в отчёте «видно на http://localhost:3310». Не жди ответа владельца: CI, ревью и мердж идут параллельно.
    Конфликт: влей свежий origin/main в ветку и повтори. Если команда пишет, что стек идёт не из превью, это не блокер.
 4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.
-5. Ревью: один запуск delegate.mjs run --tier review --author <твой провайдер>, не больше 2 раундов на PR.
+5. Ревью: один запуск delegate.mjs run --tier review --author <твой провайдер>, не больше 2 раундов на PR; при недоступности Codex Claude проверяет свои изменения.
    После второго раунда: CI зелёный и нет жёстких нарушений -> мерж; иначе status: blocked в файле задачи с причиной.`;
 const REVIEW_GRAPH = `Ревью по скиллу code-review (.claude/skills/code-review, Codex: .codex/skills/code-review), две оси отдельно:
 Standards = docs/agents/CODING_STANDARDS.md (жёсткие нарушения отдельно от суждений), Spec = файл задачи tasks/<номер>-*.md.
@@ -242,11 +243,18 @@ const withWorkflow = (message, planned = false) => `${message}
 ---
 ${planned ? WORKFLOW.replace("1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md", "1. Используй приложенный план и указанный в нём узкий список файлов. Сверь его с AGENTS.md") : WORKFLOW}`;
 
+// Every executor settles its own thread, also one started by the dispatcher, which
+// has no coordinator thread to report to (Issue 150).
+const SETTLE_OWN = `Последнее действие, когда работа закончена или остановлена блокером, после отчёта: пометь свой тред
+завершённым, чтобы он не висел в списке владельца: вызови инструмент t3_thread_organize с action "settle" без threadId
+(settle применяется в конце хода). Блокер сначала запиши комментарием в Issue или PR, иначе его никто не увидит. Пока ждёшь CI, ревью или мержа и продолжишь в этом треде, не вызывай.
+Если инструмента нет, пропусти этот шаг.`;
+
 // When the router runs inside a T3 thread, the executor is told to report
 // back to that thread, so the coordinator wakes up and hands out the next task.
 function withReportBack(message, opts) {
   const coordinator = process.env.T3CODE_THREAD_ID;
-  if (!coordinator || opts.noReport) return message;
+  if (!coordinator || opts.noReport) return `${message}\n\n---\n${SETTLE_OWN}`;
   const label = opts.title ?? "задача";
   return `${message}
 
@@ -255,9 +263,7 @@ function withReportBack(message, opts) {
 сообщи координатору одной командой:
 "\${T3CODE_CLI_PATH:-t3}" thread send ${coordinator} "${label}: <готово, ссылка на PR | блокер и что нужно>"
 
-После отправки отчёта пометь свой тред завершённым, чтобы он не висел в списке
-владельца: вызови инструмент t3_thread_organize с action "settle" без threadId
-(settle применяется в конце хода). Если инструмента нет, пропусти этот шаг.`;
+${SETTLE_OWN}`;
 }
 
 // A launch changes what is "in progress": refresh the owner's progress site in
@@ -364,11 +370,12 @@ async function currentUsage(config, base) {
 // collected with the spend is too old for it by the time the logs are read.
 async function admit(instance, candidate, config, usage) {
   const accountId = config.codexInstanceAccounts?.[instance];
-  if (candidate.family !== "codex" || !isProtected(instance, accountId, config)) {
+  if (candidate.family !== "codex") {
     const blocked = checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage });
     return blocked ? { blocked } : { release: () => {} };
   }
-  const release = claimAccountSlot(dirname(STATE_FILE), accountId ?? instance);
+  if (!accountId) return { blocked: "профиль не сопоставлен с аккаунтом" };
+  const release = claimAccountSlot(dirname(STATE_FILE), accountId);
   if (!release) return { blocked: "аккаунт сейчас занимает другой запуск" };
   const refuse = (blocked) => { release(); return { blocked }; };
   try {
@@ -379,8 +386,17 @@ async function admit(instance, candidate, config, usage) {
     return refuse("список идущих прогонов не читается");
   }
   const reading = await readInstanceQuota(instance, { config, t3Home: T3_HOME });
+  if (!isProtected(instance, accountId, config)) {
+    const now = new Date();
+    const guard = readHeartbeat(dirname(STATE_FILE));
+    if (guard?.canInterrupt !== true || !(now.getTime() - Date.parse(guard.at) <= GUARD_MAX_AGE_MS)) return refuse("сторож квот не работает");
+    if (!liveWeeklyQuota(reading, now)) return refuse("нет свежего живого чтения недельной квоты");
+    const reserve = effectiveWeeklyReserve({ family: "codex", instance, policy: config.accounts?.[accountId], config, plan: reading.plan });
+    if (reading.weeklyPct > 100 - reserve - START_MARGIN.weeklyPct) return refuse("недельный резерв близко");
+  }
   const blocked = checkPolicy({ instance, family: "codex", model: candidate.model, config,
-    usage: { ...usage, codexQuotaReads: { [instance]: reading }, quotaGuard: readHeartbeat(dirname(STATE_FILE)) } });
+    usage: { ...usage, accounts: [...(usage.accounts ?? []).filter(a => a.id !== accountId), { ...reading, id: accountId }],
+      codexQuotaReads: { [instance]: reading }, quotaGuard: readHeartbeat(dirname(STATE_FILE)) } });
   return blocked ? refuse(blocked) : { release };
 }
 
@@ -483,9 +499,10 @@ async function main() {
   const paceBlocked = pace && (pace.usedPct > pace.targetPct || pace.usedPct > pace.allowedPct + pace.slackPct);
   if (paceBlocked)
     console.error(`  Claude: недельный темп ${pace.usedPct}% выше допустимых ${pace.allowedPct.toFixed(1)}% (цель ${pace.targetPct}%)`);
-  const routing = { ...opts, pace, trial, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
+  const routing = { ...opts, pace, trial, claudeReview: config.claudeReviewOnly === true, instance: ASTRA_INSTANCE, reading: usage.codexQuotaReads?.[ASTRA_INSTANCE], starts: trialState.starts ?? [] };
   let attempts = 0;
   let rejected = null;
+  let startFailure = null;
   for (const candidate of plannedCandidates(routing)) {
     for (const instance of instances[candidate.family]) {
       if (candidate.trialInstance && candidate.trialInstance !== instance) continue;
@@ -510,20 +527,23 @@ async function main() {
       if (!providerInstances(config)[candidate.family].includes(instance) ||
           (!isProtected(instance, config.codexInstanceAccounts?.[instance], config) &&
             checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
-              usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config, opts.usageBase) : usage }))) continue;
+              usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config, opts.usageBase) : usage }))) {
+        slot.release();
+        continue;
+      }
       if (candidate.trialInstance) {
         const live = await currentUsage(config, opts.usageBase);
         const lock = `${TRIAL_STATE}.lock`;
         try {
           mkdirSync(dirname(TRIAL_STATE), { recursive: true });
           mkdirSync(lock);
-        } catch { continue; }
+        } catch { slot.release(); continue; }
         try {
           const latest = readJson(TRIAL_STATE, {});
           const now = new Date();
           const starts = Array.isArray(latest.starts) ? latest.starts : [];
           const allowed = routeCandidates({ ...routing, now, starts, reading: live.codexQuotaReads?.[instance] })[0]?.trialInstance;
-          if (!allowed) continue;
+          if (!allowed) { slot.release(); continue; }
           writeFileSync(TRIAL_STATE, `${JSON.stringify({ ...latest, starts: [...starts.filter((s) => typeof s === "string" && s.startsWith(now.toISOString().slice(0, 10))), now.toISOString()] }, null, 2)}\n`, { mode: 0o600 });
         } finally { rmSync(lock, { recursive: true, force: true }); }
       }
@@ -549,6 +569,11 @@ async function main() {
         console.error(`  ${instance} does not offer ${candidate.model}, trying the next model`);
         continue;
       }
+      if (result.error && !result.threadId) {
+        startFailure = { provider: instance, model: candidate.model, ...result };
+        console.error(`  ${instance} did not start, trying the next model`);
+        continue;
+      }
       if (!result.error) refreshSite();
       console.log(
         JSON.stringify(
@@ -561,13 +586,9 @@ async function main() {
     }
   }
   // A model name T3 does not know is a routing bug, not a limit: name it.
-  if (rejected) {
-    console.log(JSON.stringify(rejected, null, 2));
+  if (startFailure || rejected) {
+    console.log(JSON.stringify(startFailure ?? rejected, null, 2));
     process.exit(1);
-  }
-  if (paceBlocked && !opts.critical && opts.tier !== "critical" && opts.tier !== "review" && opts.kind !== "review") {
-    console.error("Claude закрыт по недельному темпу; Codex недоступен.");
-    process.exit(76);
   }
   console.error(
     "Every provider is out of usage. Run `delegate.mjs status` for when they come back.",

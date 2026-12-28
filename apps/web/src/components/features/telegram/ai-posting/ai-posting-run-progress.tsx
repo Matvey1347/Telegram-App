@@ -4,11 +4,13 @@ import { useState } from "react";
 import { CheckCircle2, ChevronDown, Circle, CircleX, ListChecks, Loader2 } from "lucide-react";
 import type { TelegramAiPostingRunProgress } from "@telegram-system/shared";
 import { generationStageLabel, publicationBatchProgress } from "./ai-posting-test-console-model";
+import { useUiText } from "@/i18n/ui-text";
 
 export function AiPostingRunProgress({ progress, active }: {
   progress: TelegramAiPostingRunProgress;
   active: boolean;
 }) {
+  const tx = useUiText();
   const [expanded, setExpanded] = useState(false);
   const { percent, current, total } = publicationBatchProgress(progress);
   return (
@@ -18,31 +20,31 @@ export function AiPostingRunProgress({ progress, active }: {
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <strong>
-          Публикация {Math.min(progress.publicationIndex + 1, progress.count)} из {progress.count}
-          {active ? " · в процессе" : progress.failed ? " · есть ошибки" : progress.current >= progress.total
-            ? Object.values(progress.stages).includes("MISSING") ? " · не все медиа найдены" : " · готово"
-            : " · в процессе"}
+          {tx("Post {number} of {total}", { number: Math.min(progress.publicationIndex + 1, progress.count), total: progress.count })}
+          {" · "}{active ? tx("in progress") : progress.failed ? tx("there are errors") : progress.current >= progress.total
+            ? Object.values(progress.stages).includes("MISSING") ? tx("some media not found") : tx("ready")
+            : tx("in progress")}
         </strong>
         <span className="text-neutral-400">
-          {percent}% · готово {progress.complete} из {total}
+          {percent}% · {tx("ready {count} of {total}", { count: progress.complete, total })}
         </span>
       </div>
       {active && (
         <p className="mt-1 text-blue-200">
           {current === total
-            ? "Сохраняю результаты"
-            : generationStageLabel[progress.stage ?? ""] ?? "Подготавливаю запуск"}
-          {current < total && progress.attempt && progress.attempt > 1 ? ` · попытка ${progress.attempt}` : ""}
+            ? tx("Saving the results")
+            : tx(generationStageLabel[progress.stage ?? ""] ?? "Preparing the run")}
+          {current < total && progress.attempt && progress.attempt > 1 ? ` · ${tx("attempt {number}", { number: progress.attempt })}` : ""}
         </p>
       )}
       <div
         className="mt-2 h-1.5 overflow-hidden rounded-full bg-neutral-800"
         role="progressbar"
-        aria-label="Прогресс генерации AI Posting"
+        aria-label={tx("AI Posting generation progress")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        aria-valuetext={`Обработано ${current} из ${total}, готово ${progress.complete}`}
+        aria-valuetext={tx("Processed {current} of {total}, ready {count}", { current, total, count: progress.complete })}
       >
         <div
           className="h-full rounded-full bg-blue-500 motion-safe:transition-[width]"
@@ -56,7 +58,7 @@ export function AiPostingRunProgress({ progress, active }: {
         className="mt-2 inline-flex items-center gap-1 text-xs text-blue-300 hover:text-blue-200"
       >
         <ChevronDown size={14} className={expanded ? "rotate-180" : ""} />
-        {expanded ? "Скрыть этапы" : "Показать этапы"}
+        {expanded ? tx("Hide stages") : tx("Show stages")}
       </button>
       {expanded && Array.from({ length: progress.count }, (_, index) => (
         <div
@@ -69,26 +71,26 @@ export function AiPostingRunProgress({ progress, active }: {
               size={16}
               className="text-blue-300"
             />
-            Публикация {index + 1}
+            {tx("Post {number}", { number: index + 1 })}
           </div>
           <div className="mt-2 grid gap-1 pl-6 sm:grid-cols-2">
             {(["planning", "text", "review", "image"] as const).map(
               (stage) => {
                 const status = progress.stages[`${index}:${stage}`];
                 const label = {
-                  planning: "Тема",
-                  text: "Текст",
-                  review: "Проверка",
-                  image: "Медиа",
+                  planning: tx("Topic"),
+                  text: tx("Text"),
+                  review: tx("Review"),
+                  image: tx("Media"),
                 }[stage];
                 const statusLabel =
                   status === "COMPLETED"
-                    ? "готово"
+                    ? tx("ready")
                     : status === "FAILED"
-                      ? "ошибка"
+                      ? tx("error")
                       : status === "RUNNING"
-                        ? "в процессе"
-                        : status === "MISSING" ? "не найдено" : "ожидает";
+                        ? tx("in progress")
+                        : status === "MISSING" ? tx("not found") : tx("waiting");
                 const StatusIcon =
                   status === "COMPLETED"
                     ? CheckCircle2

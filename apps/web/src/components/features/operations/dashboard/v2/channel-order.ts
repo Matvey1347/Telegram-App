@@ -27,3 +27,19 @@ export function orderChannels<T extends Sized>(channels: T[], networks: Pick<Tel
   }
   return [...[...groups.values()].flat(), ...alone];
 }
+
+/** The workspace's network made of exactly these channels, counting only the channels on the board. */
+export function networkName(
+  channelIds: string[],
+  boardIds: string[],
+  networks: Pick<TelegramChannelNetworkOption, "id" | "name" | "channels">[],
+) {
+  const wanted = new Set(channelIds), shown = new Set(boardIds);
+  if (wanted.size < 2) return undefined;
+  const same = networks.filter((network) => {
+    const ids = network.channels.map(({ id }) => id).filter((id) => shown.has(id));
+    return ids.length === wanted.size && ids.every((id) => wanted.has(id));
+  });
+  // The owner's own network says more than the API's network of every channel.
+  return (same.find(({ id }) => id !== ALL_CHANNELS) ?? same[0])?.name;
+}

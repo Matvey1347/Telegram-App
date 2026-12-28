@@ -7,6 +7,7 @@ import { promosApi, type Promo } from "@/lib/api";
 import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { CampaignMultiValueSelect } from "./campaign-multi-value-select";
+import { useUiText } from "@/i18n/ui-text";
 
 export type PromoChoice = Pick<Promo, "id" | "title"> &
   Partial<
@@ -74,7 +75,8 @@ export function PromoPicker({
   disabled?: boolean;
   ariaLabel?: string;
 } & PickerSelection) {
-  const activeLabel = useOptionalI18n()?.t("ads.status_active") ?? "Active";
+  const tx = useUiText();
+  const activeLabel = useOptionalI18n()?.t("ads.status_active") ?? tx("Active");
   // Keep a previously selected promo of another library visible so editing an old campaign never silently drops its creative.
   const selectedIds = new Set(
     selection.multiple ? selection.value : [selection.value],
@@ -101,7 +103,7 @@ export function PromoPicker({
           <span className="min-w-0 truncate">{promo.title}</span>
           {promo.isClient ? (
             <span className="shrink-0 rounded bg-sky-950 px-1.5 text-[10px] text-sky-200">
-              Client
+              {tx("Client")}
             </span>
           ) : (
             !isArchived(promo) && (

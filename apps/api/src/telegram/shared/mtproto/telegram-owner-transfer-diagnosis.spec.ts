@@ -10,6 +10,7 @@ import { ChatAdminRequiredError } from 'telegram/errors';
 import { TelegramSourceAccessService } from '../imports/telegram-source-access.service';
 import { ScheduledCancellationRejected } from './telegram-scheduled-cancellation-ack';
 import { TelegramMtprotoClient } from './telegram-mtproto.client';
+import { countInviteLinkJoinsInPeriod } from './telegram-invite-period-count';
 
 function inviteReader(creatorId: number) {
   const mtproto = new TelegramMtprotoClient();
@@ -263,7 +264,7 @@ describe('Owner transfer diagnosis — regression coverage', () => {
           .fn()
           .mockResolvedValue({ count: 4, importers: [], users: [] }),
       } as unknown as TelegramClient;
-      const count = await mtproto['inviteLinks']['countInviteLinkJoinsInPeriod']({
+      const count = await countInviteLinkJoinsInPeriod(mtproto['inviteLinks']['context'], {
         client,
         peer: new Api.InputPeerSelf(),
         inviteLink: 'https://t.me/+fixture_importers',

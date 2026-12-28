@@ -499,7 +499,7 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
     expect((await stored()).plannedDeleteAt).toEqual(after(24));
   });
 
-  it('keeps the longest time when two sales share the post', async () => {
+  it('refuses another sale until the longer sale releases the post', async () => {
     const { attach, managedPost, placement, post } = await world(published);
     const other = await db.telegramAdSalePlacement.create({
       data: {
@@ -519,8 +519,9 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
         deleteAfterHoursSnapshot: 72,
       },
     });
-    await attach({ managedPostId: managedPost.id });
-    expect((await post()).deleteAfterHours).toBe(72);
+    const before = await post();
+    await expect(attach({ managedPostId: managedPost.id })).rejects.toThrow('already sold');
+    expect(await post()).toMatchObject({ deleteAfterHours: before.deleteAfterHours, deleteAt: before.deleteAt });
     await db.telegramAdSalePlacement.update({
       where: { id: other.id },
       data: { status: 'CANCELLED' },
@@ -637,7 +638,7 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
     expect((await post()).deleteAfterHours).toBe(72);
   });
 
-  it('keeps the longer time of a sale that is linked by the message only', async () => {
+  it('refuses another sale linked by the message only', async () => {
     const { attach, managedPost, placement, post, scope } =
       await world(published);
     const message = await db.telegramPost.create({
@@ -660,12 +661,9 @@ integration('Sold removal time of a linked post (PostgreSQL)', () => {
         deleteAfterHoursSnapshot: 72,
       },
     });
-    await attach({ managedPostId: managedPost.id });
-    expect(await post()).toMatchObject({
-      telegramPostId: null,
-      deleteAfterHours: 72,
-      deleteAt: after(72),
-    });
+    const before = await post();
+    await expect(attach({ managedPostId: managedPost.id })).rejects.toThrow('already sold');
+    expect(await post()).toMatchObject({ deleteAfterHours: before.deleteAfterHours, deleteAt: before.deleteAt });
   });
 
   it('refuses a whole deal edit before its first write only when a time has to move', async () => {

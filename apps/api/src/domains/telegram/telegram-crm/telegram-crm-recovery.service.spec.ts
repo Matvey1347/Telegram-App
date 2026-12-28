@@ -19,6 +19,25 @@ const checkpoint = { pts: 10, qts: 0, date: 20, seq: 30 };
 const account = { id: 'account-1', workspaceId: 'workspace-1' } as never;
 
 describe('TelegramCrmRecoveryService', () => {
+  it('releases its recovery slot when Telegram state never responds', async () => {
+    jest.useFakeTimers();
+    try {
+      const prisma = { telegramCrmAccountSyncState: { findUnique: jest.fn().mockResolvedValue(null) } };
+      const handle = {
+        getState: jest.fn().mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue(checkpoint),
+        getDifference: jest.fn().mockResolvedValue({ updates: [], peers: [], checkpoint, final: true, tooLong: false }),
+      };
+      const batchStore = { applyUpdates: jest.fn().mockResolvedValue({ needsRecovery: false }) };
+      const service = new TelegramCrmRecoveryService(prisma as never, batchStore as never);
+      const result = service.recover({ account, handle: handle as never, captureQueue: () => [] });
+      const rejected = expect(result).rejects.toThrow('CRM recovery state timed out');
+      await jest.advanceTimersByTimeAsync(15_001);
+      await rejected;
+      await expect(service.recover({ account, handle: handle as never, captureQueue: () => [] }))
+        .resolves.toEqual({ outcome: 'SUCCESS', checkpoint });
+    } finally { jest.useRealTimers(); }
+  });
+
   it('drains the complete captured baseline queue before checkpointing it', async () => {
     const updates = Array.from(
       { length: 256 },

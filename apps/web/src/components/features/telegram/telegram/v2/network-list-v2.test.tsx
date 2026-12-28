@@ -58,6 +58,7 @@ it("uses the network emoji in its preview and offers a default toggle", async ()
   const net = network("1", channels.slice(0, 2), {
     iconPresentation: { type: "unicode", value: "🛰️", name: "Satellite" },
     isDefaultForVp: false,
+    isDefaultForLeads: false,
   });
   show([net], "1");
   const card = within(screen.getByRole("article"));
@@ -67,6 +68,8 @@ it("uses the network emoji in its preview and offers a default toggle", async ()
   expect(toggle).toHaveAttribute("aria-pressed", "false");
   await userEvent.click(toggle);
   expect(actions.onSave).toHaveBeenCalledWith(net, { isDefaultForVp: true });
+  await userEvent.click(screen.getByRole("button", { name: "Default network for lead deals" }));
+  expect(actions.onSave).toHaveBeenCalledWith(net, { isDefaultForLeads: true });
 });
 
 it("hides the default toggle when the API omits the setting", () => {

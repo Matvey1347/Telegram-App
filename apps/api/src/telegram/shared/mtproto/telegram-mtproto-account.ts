@@ -1,6 +1,7 @@
 import { TELEGRAM_DIALOG_SCAN_LIMIT } from './telegram-dialog-scan-limit';
 import { telegramPublicPhotoUrl } from './telegram-mtproto-account-profile';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
+import { inviteReadStop } from './telegram-invite-read-stop';
 import { Api, TelegramClient } from 'telegram';
 import type { TelegramAccountCapabilities } from '@telegram-system/shared';
 import { loginWithTelegramQr } from '@api/telegram/shared/mtproto/telegram-qr-login.adapter';
@@ -155,7 +156,7 @@ export class TelegramMtprotoAccounts {
     };
   }
 
-  async getSelfUserWithDetails(client: TelegramClient, fallback?: Api.User) {
+  async getSelfUserWithDetails(client: TelegramClient, fallback?: Api.User, stopInviteReadOnTimeout = false) {
     try {
       const full = await client.invoke(
         new Api.users.GetFullUser({ id: new Api.InputUserSelf() }),
@@ -165,7 +166,9 @@ export class TelegramMtprotoAccounts {
       const exact = meId ? users.find((u) => String(u?.id) === meId) : null;
       const candidate = (exact || users[0] || fallback) as Api.User | undefined;
       return candidate || fallback || null;
-    } catch {
+    } catch (error) {
+      const stopped = stopInviteReadOnTimeout ? inviteReadStop(error) : null;
+      if (stopped) throw stopped;
       return fallback || null;
     }
   }

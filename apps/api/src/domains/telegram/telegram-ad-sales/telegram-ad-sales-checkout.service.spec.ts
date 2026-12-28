@@ -51,6 +51,13 @@ const product48 = {
 
 function setup(overrides?: { account?: unknown }) {
   const tx = {
+    telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+    telegramPost: {
+      findFirst: jest.fn().mockResolvedValue({
+        telegramChannelId: 'channel-1',
+        telegramMessageId: '1',
+      }),
+    },
     account: { findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }) },
     telegramAdSale: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -59,6 +66,7 @@ function setup(overrides?: { account?: unknown }) {
         .mockResolvedValue({ id: 'sale-1', advertiserName: 'Advertiser' }),
     },
     telegramAdSalePlacement: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       create: jest.fn().mockResolvedValue({
         id: 'placement-1',
         telegramChannelId: 'channel-1',

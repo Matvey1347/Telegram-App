@@ -1,7 +1,6 @@
 "use client";
 
 import { ErrorState } from "@/components/ui/primitives";
-import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { type ReactNode, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -137,8 +136,7 @@ export function CommonAdSlotOptions({
   displayTimezone?: string;
 }) {
   const i18n = useOptionalI18n();
-  // The classic design keeps its English texts.
-  const t = useIsV2() ? i18n?.t : undefined;
+  const t = i18n?.t;
   const ids = useMemo(() => [...new Set(channelIds)].sort(), [channelIds]);
   const selectedDates = useMemo(
     () => [...new Set(dates ?? (date ? [date] : []))].sort(),

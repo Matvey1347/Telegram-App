@@ -6,7 +6,7 @@ import type { AppLocale } from "@/i18n/types";
 import type { Appearance } from "@/lib/appearance";
 import { AppearanceProvider } from "./appearance-provider";
 import { ClientErrorReporter } from "./client-error-reporter";
-import { I18nProvider } from "./i18n-provider";
+import { I18nProvider, useOptionalI18n } from "./i18n-provider";
 import { NotificationNavigationCoordinator } from "./notification-navigation-coordinator";
 import { NotificationServiceWorkerProvider } from "./notification-service-worker-provider";
 import { QueryProvider } from "./query-provider";
@@ -15,14 +15,16 @@ import { TelegramSystemBotImportConflictProvider } from "./telegram-system-bot-i
 import { ToastProvider, useAppToast } from "./toast-provider";
 import { BackgroundModalProvider } from "./background-modal-provider";
 import { WorkspaceJobsProvider } from "./workspace-jobs-provider";
+import { uiCopy } from "@/lib/ui-i18n";
 import { isAuthPath } from "@/lib/features/identity/auth";
 import { useAppPathname } from "@/hooks/use-app-pathname";
 
 function BackgroundModalNotifications({ children }: PropsWithChildren) {
   const { pushToast } = useAppToast();
+  const ui = uiCopy(useOptionalI18n()?.locale);
   return <BackgroundModalProvider onSuccess={(snapshot) => {
     const submission = snapshot as { title?: string; type?: string } | undefined;
-    if (submission?.type === "vp") pushToast(`${submission.title || "Promotion"}: scheduling started.`, "success");
+    if (submission?.type === "vp") pushToast(`${submission.title || ui.promotion}: ${ui.schedulingStarted}`, "success");
   }}>{children}</BackgroundModalProvider>;
 }
 
