@@ -316,6 +316,21 @@ test("the 90-day T3 total remains visible when local reconciliation is unavailab
   assert.match(view, /История расходов неполна/);
 });
 
+test("the reconciliation names its real period and its tables scroll inside the card", async () => {
+  const data = structuredClone(snapshot);
+  data.spend.reconciliationError = "Нет сводки T3 за неделю и дольше";
+  data.spend.reconciliation = { sinceDay: "2026-12-06", untilDay: "2026-12-12", readAt: "2026-12-12T10:00:00Z", tasksUsd: 4, coordinationUsd: 0, unassignedUsd: 0, otherUsd: 0,
+    missingUsd: 0, excessUsd: 0, totalUsd: 4, byTask: {}, undated: [], models: { "claude-opus-5-6": { localUsd: 4, t3Usd: 4, tokens: 70, t3Tokens: 70 } } };
+  const view = await render("#spend", "#view", "innerHTML", data);
+  assert.match(view, /Сверка расходов за 7 дней/);
+  assert.match(view, /Показана последняя сверка[^<]*Нет сводки T3/);
+  const tables = view.match(/<table/g).length;
+  assert.equal(view.match(/<div class="scroll"><table/g).length, tables);
+  data.spend.reconciliation = null;
+  data.spend.t3Period = { sinceDay: "2026-12-12", untilDay: "2026-12-12", totalUsd: 42 };
+  assert.match(await render("#spend", "#view", "innerHTML", data), /Сверка расходов за 1 день/);
+});
+
 test("site and digest built from one snapshot show the same total and status counts", async () => {
   const { renderOwnerDigest } = await import("./digest-html.mjs");
   const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
