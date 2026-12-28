@@ -17,6 +17,7 @@ describe('AdHypothesesService', () => {
   const queryRaw = jest.fn();
   const windowFindMany = jest.fn();
   const membershipGroupBy = jest.fn();
+  const snapshotGroupBy = jest.fn();
 
   const prisma = {
     adHypothesis: {
@@ -30,7 +31,7 @@ describe('AdHypothesesService', () => {
       findFirst: networkFindFirst,
     },
     adCampaign: { findMany: campaignFindMany },
-    telegramInviteLinkSnapshot: { findMany: snapshotFindMany },
+    telegramInviteLinkSnapshot: { findMany: snapshotFindMany, groupBy: snapshotGroupBy },
     telegramInviteLinkMember: { groupBy: membershipGroupBy },
     $transaction: transaction,
     $queryRaw: queryRaw,
@@ -55,6 +56,7 @@ describe('AdHypothesesService', () => {
     snapshotFindMany.mockResolvedValue([]);
     queryRaw.mockReset().mockResolvedValue([]);
     membershipGroupBy.mockReset().mockResolvedValue([]);
+    snapshotGroupBy.mockReset().mockResolvedValue([]);
     findMany.mockResolvedValue([
       {
         id: 'hyp-1',
@@ -347,8 +349,9 @@ describe('AdHypothesesService', () => {
     const result = await service.list('user-1', { pageSize: 20 });
     expect(result.items).toHaveLength(3);
     for (const row of result.items as any[]) {
-      expect(row.summary).toMatchObject({ observedMembershipJoined: 10, observedMembershipLeft: 2, membershipIncomplete: true });
+      expect(row.summary).toMatchObject({ observedMembershipJoined: 10, observedMembershipLeft: 2, membershipIncomplete: true, membershipEstimated: false });
     }
+    expect(snapshotGroupBy).not.toHaveBeenCalled();
   });
 
   it('does not use whole-link observations for a campaign with a narrowed window', async () => {
@@ -366,6 +369,7 @@ describe('AdHypothesesService', () => {
     const result = await service.list('user-1', { pageSize: 20 });
     expect(result.items).toHaveLength(2);
     expect(membershipGroupBy).not.toHaveBeenCalled();
+    expect(snapshotGroupBy).not.toHaveBeenCalled();
     for (const row of result.items as any[]) {
       expect(row.summary).toMatchObject({ observedMembershipJoined: null, observedMembershipLeft: null });
     }

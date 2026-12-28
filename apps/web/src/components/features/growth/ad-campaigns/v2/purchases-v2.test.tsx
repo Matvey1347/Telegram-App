@@ -46,6 +46,20 @@ describe("v2 purchases", () => {
     expect(screen.getByText(/2 of 10 recorded/i)).toBeVisible();
   });
 
+  it("labels a drop from the subscriber peak as an estimate, not as recorded leaves", () => {
+    const hypothesis = { id: "h", name: "Estimated", campaignsCount: 1,
+      summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 60, totalPendingSubscribers: 0,
+        totalAttributedSubscribers: 60, observedMembershipJoined: 80, observedMembershipLeft: 20,
+        membershipIncomplete: true, membershipEstimated: true, kpiStatus: "unknown" } };
+    renderWithProviders(<HypothesesSection hypotheses={[hypothesis as never]} loading={false} error={null}
+      moneySettings={{ primaryCurrency: "USD", currencyDisplayMode: "code" } as never}
+      onEdit={vi.fn()} onDelete={vi.fn()} onOpenCampaigns={vi.fn()} onOpenHistory={vi.fn()} onToggleExclude={vi.fn()} />);
+    expect(screen.getByText(/25%/)).toBeVisible();
+    expect(screen.getByText("Estimate")).toBeVisible();
+    expect(screen.getByText("20 of 80")).toBeVisible();
+    expect(screen.queryByText(/recorded/i)).not.toBeInTheDocument();
+  });
+
   it("leaves unsubscribe percentage unavailable when no cohort is recorded", () => {
     const hypothesis = { id: "h", name: "No observations", campaignsCount: 1,
       summary: { campaignsCount: 1, totalSpend: 50, totalJoinedSubscribers: 80, totalPendingSubscribers: 0,
