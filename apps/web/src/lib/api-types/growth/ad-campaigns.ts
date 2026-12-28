@@ -129,6 +129,8 @@ export type AdCampaign = AdCampaignAnalyticsFields & {
   hypothesisLinks?: AdCampaignHypothesisLink[];
   inviteLinkHistory?: AdCampaignInviteLinkHistory | null;
   inviteLinkHistorySummary?: AdCampaignInviteLinkHistory["summary"] | null;
+  /** Of everyone who subscribed through the links, how many left; null while nobody subscribed. */
+  unsubscribes?: { subscribed: number; left: number; percent: number } | null;
   admissionViewAnalytics?: AdCampaignAdmissionViewAnalytics | null;
   analytics?: {
     joinedCount: number | null;

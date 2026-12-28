@@ -57,14 +57,11 @@ export function PurchaseRows({ campaigns, rates, onEdit, onDelete, onToggleExclu
     const amount = (value: number | null) => value == null ? "—" : <DisplayMoneyAmount money={{ amount: String(value), currency }} compact={false} />;
       const joined = incomplete ? campaign.analytics?.joinedCount : numbers.joined;
       const pending = incomplete ? campaign.analytics?.requestedCount : numbers.pending;
-      const observedLeft = campaign.analytics?.leftCount ?? campaign.leftCount;
-      const left = Math.max(0, observedLeft ?? 0);
-      const peak = numbers.joined + left;
-      const history = campaign.inviteLinkHistorySummary ?? campaign.inviteLinkHistory?.summary;
-      const churnRate = history?.drawdownPercent != null
-        ? history.drawdownPercent / 100
-        : observedLeft != null && peak > 0 ? left / peak : null;
-      const churn = incomplete || churnRate == null ? "—" : churnRate.toLocaleString(i18n?.locale, { style: "percent", maximumFractionDigits: 1 });
+      // Counted over the whole links, so it stays known when a date window narrows the row's own numbers.
+      const unsubscribes = campaign.unsubscribes;
+      const churn = unsubscribes
+        ? (unsubscribes.percent / 100).toLocaleString(i18n?.locale, { style: "percent", maximumFractionDigits: 1 })
+        : "—";
       return (
         <tr key={campaign.id} id={`campaign-${campaign.id}`} className={`${compactCampaignRowClass} cursor-pointer`} onClick={(event) => { if (!isInteractiveClickTarget(event.target)) setHistory(campaign); }}>
           <th scope="row" className="min-w-60 text-left">
@@ -81,7 +78,7 @@ export function PurchaseRows({ campaigns, rates, onEdit, onDelete, onToggleExclu
           </td>
           <td className={tone} title={t(KPI_PILL[status ?? "unknown"].label)}>{amount(price)}</td>
           <td>{amount(!incomplete && joined ? spend / joined : null)}</td>
-          <td>{churn}</td>
+          <td>{churn}{unsubscribes && <div className="text-xs text-neutral-500">{unsubscribes.left} / {unsubscribes.subscribed}{numbers.narrowed && <div>{t("total on links")}</div>}</div>}</td>
           <td>{actions}</td>
         </tr>
       );
