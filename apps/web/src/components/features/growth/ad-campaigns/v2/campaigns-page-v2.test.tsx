@@ -59,3 +59,25 @@ it("filters campaigns in a window and names the active filter in one chip that c
   expect(screen.queryByRole("button", { name: /осень/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Фильтры" })).toHaveFocus();
 });
+
+it("names the campaigns period only in campaigns: the other lists are not filtered by dates", async () => {
+  const client = new QueryClient();
+  const page = () => <QueryClientProvider client={client}><AdsPage /></QueryClientProvider>;
+  const view = renderInRussian(page());
+  await userEvent.click(screen.getByRole("button", { name: "Фильтры" }));
+  await userEvent.click(within(screen.getByRole("dialog", { name: "Фильтры" })).getByRole("button", { name: /период/i }));
+  await userEvent.click(screen.getByRole("button", { name: "Сегодня" }));
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  const chip = () => screen.queryByRole("button", { name: /^Очистить: / });
+  expect(chip()).toHaveAccessibleName(/\d{4}/);
+  for (const section of ["promo", "hypotheses"]) {
+    state.section = section;
+    view.rerender(page());
+    expect(chip()).toBeNull();
+  }
+  state.section = "campaigns";
+  view.rerender(page());
+  await userEvent.click(chip()!);
+  expect(chip()).toBeNull();
+  expect(reads).toHaveBeenLastCalledWith(expect.objectContaining({ dateFrom: "", dateTo: "" }));
+});

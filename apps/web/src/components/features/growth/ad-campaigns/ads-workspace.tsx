@@ -274,15 +274,17 @@ const requestedPromoId = searchParams.get("promoId") || "";
 
   const dialogSummary = [
     search.trim(),
-    [dateFrom, dateTo].filter(Boolean).join(" – "),
+    viewMode === "campaigns" && [dateFrom, dateTo].filter(Boolean).join(" – "),
     filterPromoByClient && promoClient?.displayName,
     filterPromoByType && promoLeadType,
     !hideChannelScope && channelScopeFilter && `${t("ads.channels")}: ${channelScopeFilter.split(",").length}`,
   ].filter(Boolean).join(" · ");
   const clearDialogFilters = () => {
     setSearch("");
-    setDateFrom("");
-    setDateTo("");
+    if (viewMode === "campaigns") {
+      setDateFrom("");
+      setDateTo("");
+    }
     if (filterPromoByClient) setPromoClient(null);
     if (filterPromoByType) setPromoLeadType("");
     if (!hideChannelScope) {
