@@ -5,7 +5,6 @@ import { Bot, Send } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { Button as V2Button } from "@/components/ui/v2/primitives";
 import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
-import { LocalizedWindowText } from "@/components/features/telegram/telegram/use-window-text";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
 import { useAppearance } from "@/providers/appearance-provider";
 
@@ -49,16 +48,11 @@ type PostEntryProps =
 
 /** Post UI only. The caller owns draft changes, bot sessions, and navigation. */
 export function PromotionPostEntry(props: PostEntryProps) {
-  const v2 = useAppearance().appearance.design === "v2";
   if (props.mode === "import") {
     return <PostBotAction {...props} action="import" />;
   }
   if (props.mode === "edit") {
-    return (
-      <LocalizedWindowText.Provider value={v2}>
-        <TelegramPostDraftEditor {...props} titleField="hidden" />
-      </LocalizedWindowText.Provider>
-    );
+    return <TelegramPostDraftEditor {...props} titleField="hidden" />;
   }
   const { draft, channelTitle, channelPhotoUrl, compact = true } = props;
   return (

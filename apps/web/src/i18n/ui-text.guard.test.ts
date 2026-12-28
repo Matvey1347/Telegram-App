@@ -6,10 +6,10 @@ import { describe, expect, it } from "vitest";
 import ru from "./ui-text/ru";
 
 /** Owner: «в CRM есть моменты без переводов». Every CRM and chat text goes through a dictionary. */
-const roots = ["components/features/growth/ad-sales", "components/features/growth/ad-campaigns", "components/chat"].map((dir) => path.join(__dirname, "..", dir));
+const roots = ["components/features/growth/ad-sales", "components/features/growth/ad-campaigns", "components/chat", "components/features/telegram/telegram", "components/features/telegram/telegram-bots", "components/features/finance/internal", "components/features/operations/scheduled-tasks", "components/features/operations/trash", "components/features/telegram/publication-plan-calendar"].map((dir) => path.join(__dirname, "..", dir));
 // Advertising screens still without a dictionary. Translate a file, then drop it from here; never add one.
-const notTranslatedYet = /ad-campaigns\/(mutual-promotion\/|promo-(form|lead-types|post-editor)-|ads-workspace\.|campaign-(form|invite-links|creative|multi-value)-)/;
-const visibleAttribute = /^(aria-label|title|placeholder|alt|label|subtitle|description|text|emptyText|errorText|message|confirmLabel|cancelLabel|submitLabel|retryLabel|helperText|hint|loadingLabel|actionLabel|buttonLabel|heading|ariaLabel|tip|fieldLabel|allSelectedLabel|editLabel|textPlaceholder|content|channelTitle|value)$/;
+const notTranslatedYet = /ad-campaigns\/(promo-(form|lead-types|post-editor)-|ads-workspace\.|campaign-(form|invite-links|creative|multi-value)-)/;
+const visibleAttribute = /^(aria-label|title|placeholder|alt|label|subtitle|description|text|emptyText|errorText|message|confirmLabel|cancelLabel|submitLabel|retryLabel|helperText|hint|loadingLabel|loadingText|actionLabel|buttonLabel|heading|ariaLabel|tip|fieldLabel|allSelectedLabel|editLabel|textPlaceholder|content|channelTitle|value)$/;
 const labelProperty = /^(label|compactLabel|title|description|detail|text|message|emptyText)$/;
 const english = /[A-Za-z]{2,}/;
 const cyrillic = /[А-Яа-яЁёІіЇїЄє]{2,}/;
@@ -31,7 +31,7 @@ function sources(dir: string): string[] {
 /** `ru ? "…" : "…"` is already bilingual. */
 function chosenByLanguage(node: ts.Node) {
   for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
-    if (ts.isConditionalExpression(parent) && parent.condition !== child && /\b(ru|isRu|russian|locale)\b/i.test(parent.condition.getText())) return true;
+    if (ts.isConditionalExpression(parent) && parent.condition !== child && /\b(ru|isRu|isRussian|russian|locale)\b/i.test(parent.condition.getText())) return true;
   }
   return false;
 }
@@ -76,7 +76,7 @@ function scan() {
       if (ts.isPropertyAssignment(node) && node.name.getText() === "importContext" && /\btx\(/.test(node.initializer.getText())) {
         translatedIds.push(at(node, node.getText()));
       }
-      if (ts.isJsxText(node) && !languageNames.has(node.text.trim()) && (english.test(node.text) || cyrillic.test(node.text))) bare.push(at(node, node.text));
+      if (ts.isJsxText(node) && !chosenByLanguage(node) && !languageNames.has(node.text.trim()) && (english.test(node.text) || cyrillic.test(node.text))) bare.push(at(node, node.text));
       if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
         const text = node.text;
         const parent = node.parent;

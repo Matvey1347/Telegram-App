@@ -22,6 +22,7 @@ import {
 import { BotSupportPanel } from "./telegram-support-inbox";
 import { BotAudienceMetrics } from "./bot-audience-metrics";
 import { SupportBotIdentity } from "./support-bot-identity";
+import { useUiText } from "@/i18n/ui-text";
 
 export function ConfiguredBotCards({
   support,
@@ -30,12 +31,13 @@ export function ConfiguredBotCards({
   support?: SupportBotView;
   children?: ReactNode;
 }) {
+  const tx = useUiText();
   const system = useSystemBot();
   const { overview, systemBot, refresh, setEditingEnvironment } = system;
   if (!children && !overview.isError && !systemBot?.runtimes.length)
     return null;
   return (
-    <section aria-label="Configured bots" className="space-y-3">
+    <section aria-label={tx("Configured bots")} className="space-y-3">
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {systemBot?.runtimes.length ? (
           <SystemBotCard
@@ -46,7 +48,7 @@ export function ConfiguredBotCards({
             support={support}
           />
         ) : overview.isError ? (
-          <ErrorState text="Could not load system bot analytics." onRetry={() => void overview.refetch()} />
+          <ErrorState text={tx("Could not load system bot analytics.")} onRetry={() => void overview.refetch()} />
         ) : null}
         {children}
       </div>
@@ -70,6 +72,7 @@ function SystemBotCard({
   support?: SupportBotView;
   onEdit: (environment: "LOCAL" | "PRODUCTION") => void;
 }) {
+  const tx = useUiText();
   const [environment, setEnvironment] = useState<"LOCAL" | "PRODUCTION">(
     data.runtimes.find((runtime) => runtime.selected)?.environment ??
       data.runtimes[0]?.environment ??
@@ -80,7 +83,7 @@ function SystemBotCard({
   );
   return (
     <BotAnalyticsCard
-      title={bot?.name || bot?.username || "System Bot"}
+      title={bot?.name || bot?.username || tx("System Bot")}
       appType="NONE"
       runtimes={data.runtimes}
       environment={environment}
@@ -88,14 +91,14 @@ function SystemBotCard({
       avatarRefreshKey={avatarRefreshKey}
       support={support}
       actions={
-        <TelegramCardActionsMenu label="System bot actions">
+        <TelegramCardActionsMenu label={tx("System bot actions")}>
           <TelegramCardMenuAction
-            label="Refresh from Telegram"
+            label={tx("Refresh from Telegram")}
             icon={<RefreshCw size={17} />}
             onClick={() => void onRefresh()}
           />
           <TelegramCardMenuAction
-            label="Edit bot"
+            label={tx("Edit bot")}
             icon={<Pencil size={17} />}
             onClick={() => onEdit(environment)}
           />
@@ -103,7 +106,7 @@ function SystemBotCard({
       }
     >
       <BotAudienceMetrics
-        label="System bot audience"
+        label={tx("System bot audience")}
         registered={data.analytics.registeredUsers}
         active={data.analytics.activeUsers}
       />
@@ -140,6 +143,7 @@ function BotAnalyticsCard({
   support?: SupportBotView;
   children: ReactNode;
 }) {
+  const tx = useUiText();
   const runtime = runtimes.find((item) => item.environment === environment);
   const [supportSelected, setSupportSelected] = useState(false);
   const showSupport = supportSelected;
@@ -165,19 +169,19 @@ function BotAnalyticsCard({
                       : "border-sky-800 bg-sky-950/50 text-sky-300"
                   }`}
                 >
-                  {appType === "FINANCE" ? "Finance bot" : "System bot"}
+                  {appType === "FINANCE" ? tx("Finance bot") : tx("System bot")}
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-neutral-500">
                 {runtime?.username
                   ? `@${runtime.username.replace(/^@/, "")}`
-                  : "Not configured"}
+                  : tx("Not configured")}
               </p>
             </div>
           </div>
         )}
         <div className="flex shrink-0 items-center gap-2">
-          <span className="rounded-full border border-sky-800 bg-sky-950 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">ENV</span>
+          <span className="rounded-full border border-sky-800 bg-sky-950 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">{tx("ENV")}</span>
           {actions}
         </div>
       </div>

@@ -41,6 +41,14 @@ export function liveQuota(reading, now = new Date()) {
       Date.parse(reading[`${window}ResetsAt`]) > now.getTime());
 }
 
+export function liveWeeklyQuota(reading, now = new Date()) {
+  const age = now.getTime() - Date.parse(reading?.observedAt);
+  const reset = reading?.weeklyResetsAt;
+  return reading?.quotaSource === CODEX_READ_SOURCE && !reading.error && !reading.denied &&
+    age >= -5000 && age <= LIVE_READ_MAX_AGE_MS && Number.isFinite(reading.weeklyPct) &&
+    (reset === undefined || Date.parse(reset) > now.getTime());
+}
+
 function protectedVerdict({ name, instance, accountId, config, usage, now }) {
   if (!accountId) return `${name}: профиль не сопоставлен с аккаунтом`;
   const guard = usage.quotaGuard;
@@ -139,9 +147,10 @@ export function currentWeeklyReading(readings, now = new Date()) {
     .reduce((max, reading) => (!max || reading.weeklyPct > max.weeklyPct ? reading : max), null);
 }
 
-export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {} }) {
-  return family === "claude" ? policy.minFreeWeeklyPct ?? 0 : (instance && instance === config.temporaryCodexPlus?.proInstance) ? 10
-    : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
+export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {}, plan }) {
+  if (family === "claude") return policy.minFreeWeeklyPct ?? 0;
+  const minimum = plan !== "plus" || (instance && instance === config.temporaryCodexPlus?.proInstance) ? 15 : DEFAULT_MIN_FREE_WEEKLY_PCT;
+  return Math.max(minimum, policy.minFreeWeeklyPct ?? 0);
 }
 
 // Returns why an instance must not get new work, or null when it may.
@@ -159,22 +168,28 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
   const reading = usage.accounts?.find((a) => a.id === accountId);
   const route = config.temporaryCodexPlus;
   if (policy.blocked) return `${name}: аккаунт не используется по правилу владельца`;
+  const direct = usage.codexQuotaReads?.[instance];
+  if (family === "codex" && (direct?.denied || (config.codexQuotaBindings?.[instance] && direct?.error)))
+    return `${name}: живое чтение квоты недоступно`;
   // Owner lifted the Plus restriction on 2026-12-13 (config.codexPlusOpen): Plus accounts are used
   // like any other account, limited only by their weekly/5h reserves.
   if (family === "codex" && config.codexPlusOpen !== true) {
-    const direct = usage.codexQuotaReads?.[instance];
     const plan = direct?.plan ?? usage.codexInstanceQuotas?.[instance]?.plan ?? reading?.plan;
     const knownPro = isProPlan(plan) || (plan == null && instance === route?.proInstance);
     if (!accountId || !knownPro || direct?.denied || (config.codexQuotaBindings?.[instance] && (!direct || direct.error)))
       return `${name}: аккаунт не используется по правилу владельца`;
   }
-  if (!reading) return null;
-  const minFree = effectiveWeeklyReserve({ family, instance, policy, config });
+  const plan = usage.codexQuotaReads?.[instance]?.plan ?? reading?.plan;
+  // An unidentified plan may be Pro, so it must not bypass its reserve.
+  const pro = family === "codex" && (plan !== "plus" || instance === route?.proInstance);
+  const minFree = effectiveWeeklyReserve({ family, instance, policy, config, plan: pro ? "pro" : plan });
   // The stored hold was resolved when the accounts were collected; re-check it at this moment.
-  const held = family === "codex" && "weeklyHold" in reading
+  const held = family === "codex" && reading && "weeklyHold" in reading
     ? reading.weeklyHold : family === "codex" ? currentWeeklyReading([reading], now) : null;
   const weekly = family === "codex" ? (held && quotaWindowCurrent(held, "weekly", now) ? held : null)
     : quotaWindowFresh(reading, "weekly", now) ? reading : null;
+  if (pro && !weekly) return `${name}: нет свежих данных недельной квоты`;
+  if (!reading) return null;
   // Codex runs in parallel and keeps spending: stop one point before the reserve.
   if (weekly && weekly.weeklyPct >= 100 - minFree - (family === "codex" ? 1 : 0)) return `${name}: неделя ${weekly.weeklyPct}%, резерв ${minFree}%`;
   if (/fable/i.test(model) && quotaWindowFresh(reading, "fableWeekly", now)) {

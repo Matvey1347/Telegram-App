@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiText } from "@/i18n/ui-text";
 import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -53,7 +54,7 @@ import { TelegramChannelMessageTemplatePreviewSkeleton } from "./telegram-channe
 import { useTelegramChannelMessageTemplatePriceMode } from "./use-telegram-channel-message-template-price-mode";
 import { useMessageTemplateText } from "./use-message-template-text";
 import {
-  classicMessageTemplateEditorLook,
+  useClassicMessageTemplateEditorLook,
   type MessageTemplateEditorLook,
 } from "./message-template-editor-look";
 
@@ -65,7 +66,7 @@ export function TelegramChannelMessageTemplateEditor({
   channels,
   networks,
   initial,
-  look = classicMessageTemplateEditorLook,
+  look: designLook,
   footerHost,
   onDraftChange,
   onClearDraft,
@@ -91,6 +92,9 @@ export function TelegramChannelMessageTemplateEditor({
   onClearDraft: () => void;
   onSaved: () => void;
 }) {
+  const tx = useUiText();
+  const classicLook = useClassicMessageTemplateEditorLook();
+  const look = designLook ?? classicLook;
   const sourceForm = initial
     ? "form" in initial
       ? initial.form.payload
@@ -588,7 +592,7 @@ export function TelegramChannelMessageTemplateEditor({
                   onChange={(event) =>
                     setPriceCurrency(event.target.value.trimStart())
                   }
-                  placeholder="грн"
+                  placeholder={tx("UAH")}
                 />
               </FormField>
               <FormField label={say("messageTemplates.prices.target")}>

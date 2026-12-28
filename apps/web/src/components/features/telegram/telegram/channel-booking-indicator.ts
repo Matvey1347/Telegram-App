@@ -1,4 +1,6 @@
 import type { TelegramPendingJoinRequestsCount } from "@telegram-system/shared";
+import { interpolateTranslation } from "@/i18n/types";
+import type { UiText } from "@/i18n/ui-text";
 
 export type ChannelBookingSchedule = {
   futureScheduledTotal: number;
@@ -8,6 +10,8 @@ export type ChannelBookingSchedule = {
   nextAvailableDate?: string | null;
   bookedThroughDate?: string | null;
 };
+
+const ENGLISH = { tx: (source, values) => interpolateTranslation(source, values), locale: "en-US" } satisfies { tx: UiText; locale: string };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -106,6 +110,7 @@ export function getChannelBookingIndicator(
 export function getChannelContentHorizonIndicator(
   schedule?: ChannelBookingSchedule,
   now = new Date(),
+  { tx, locale }: { tx: UiText; locale: string } = ENGLISH,
 ) {
   const lastScheduledAt = schedule?.lastScheduledAt
     ? new Date(schedule.lastScheduledAt)
@@ -115,11 +120,11 @@ export function getChannelContentHorizonIndicator(
       ? lastScheduledAt
       : null;
   const date = (value: Date) =>
-    value.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    value.toLocaleDateString(locale, { month: "short", day: "numeric" });
   if (!validLastScheduledAt) {
     return {
-      label: "⚠️ No planned content",
-      compactLabel: "Free today",
+      label: tx("⚠️ No planned content"),
+      compactLabel: tx("Free today"),
       tone: "text-rose-300",
       daysAhead: 0,
     };
@@ -132,7 +137,7 @@ export function getChannelContentHorizonIndicator(
     ),
   );
   return {
-    label: `Content planned through ${date(validLastScheduledAt)}`,
+    label: tx("Content planned through {date}", { date: date(validLastScheduledAt) }),
     compactLabel: date(validLastScheduledAt),
     tone:
       daysAhead <= 3

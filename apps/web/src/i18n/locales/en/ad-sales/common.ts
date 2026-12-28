@@ -60,6 +60,7 @@ const messages = {
   "ads.joined": "Joined",
   "ads.pending": "Pending",
   "ads.attribution_mixed": "Mixed",
+  "ads.folder_role_paid": "Paid",
   "ads.peak": "Peak",
   "ads.exchangeRateUnavailable": "Exchange rate unavailable",
   "ads.drop_from_peak": "Drop from peak",

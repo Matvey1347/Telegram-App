@@ -22,6 +22,7 @@ import {
 } from "./telegram-card-actions-menu";
 import { TelegramCrmAccountCapabilitiesModal } from "./telegram-crm-account-capabilities";
 import { useWindowText } from "./use-window-text";
+import { useUiText } from "@/i18n/ui-text";
 
 /** What the server says about an account without a session; shown in the interface language. */
 const NOT_CONNECTED = "Account is not connected yet";
@@ -56,6 +57,7 @@ export function TelegramMtprotoAccountCard({
   onDelete: () => void;
   children?: ReactNode;
 }) {
+  const tx = useUiText();
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
   const { say } = useWindowText();
   const phone = say("channelWindows.accountPhone", {
@@ -83,20 +85,20 @@ export function TelegramMtprotoAccountCard({
           rightAction={
             canManage ? (
               <TelegramCardActionsMenu
-                label={`Actions for ${displayName(account)}`}
+                label={tx("Actions for {account}", { account: displayName(account) })}
               >
                 <TelegramCardMenuAction
-                  label="Synchronize account"
+                  label={tx("Synchronize account")}
                   icon={<RefreshCw size={17} />}
                   onClick={onSynchronize}
                 />
                 <TelegramCardMenuAction
-                  label="Sync channels"
+                  label={tx("Sync channels")}
                   icon={<RefreshCw size={17} />}
                   onClick={onSync}
                 />
                 <TelegramCardMenuAction
-                  label="Settings"
+                  label={tx("Settings")}
                   icon={<Settings2 size={17} />}
                   onClick={() => setCapabilitiesOpen(true)}
                 />
@@ -106,14 +108,14 @@ export function TelegramMtprotoAccountCard({
                 account.status === "connected" &&
                 !sessionRefreshRequired ? (
                   <TelegramCardMenuAction
-                    label="Обновить локальную сессию по QR"
+                    label={tx("Refresh the local session by QR")}
                     icon={<QrCode size={17} />}
                     onClick={onRefreshQr}
                   />
                 ) : null}
                 <TelegramCardMenuAction
                   danger
-                  label="Delete account"
+                  label={tx("Delete account")}
                   icon={<Trash2 size={17} />}
                   onClick={onDelete}
                 />
@@ -220,11 +222,12 @@ function AccountCapabilityBadges({
 }: {
   account: TelegramUserAccount;
 }) {
+  const tx = useUiText();
   return (
     <>
       {account.isPremium ? (
         <CapabilityBadge className="border-amber-500/40 bg-amber-500/15 text-amber-200">
-          Premium
+          {tx("Premium")}
         </CapabilityBadge>
       ) : null}
       {account.mtprotoPublishingEnabled || account.isPriorityPublisher ? (
@@ -236,12 +239,12 @@ function AccountCapabilityBadges({
           }
         >
           <Share2 size={12} aria-hidden />{" "}
-          {account.isPriorityPublisher ? "Priority publishing" : "Publishing"}
+          {account.isPriorityPublisher ? tx("Priority publishing") : tx("Publishing")}
         </CapabilityBadge>
       ) : null}
       {account.isPreferredInviteLinkAccount ? (
         <CapabilityBadge className="border-emerald-500/40 bg-emerald-500/10 text-emerald-200">
-          <Link2 size={12} aria-hidden /> Default for invite links
+          <Link2 size={12} aria-hidden /> {tx("Default for invite links")}
         </CapabilityBadge>
       ) : null}
     </>

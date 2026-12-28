@@ -10,6 +10,7 @@ import {
   YAxis,
 } from "recharts";
 import { formatDateTime } from "@/lib/date-format";
+import { useUiText } from "@/i18n/ui-text";
 
 export function MutualPromotionAttributionChart({
   history,
@@ -18,6 +19,7 @@ export function MutualPromotionAttributionChart({
   history?: MutualPromotionAttributionHistory;
   showUnsubscribed?: boolean;
 }) {
+  const tx = useUiText();
   if (!history || history.points.length < 2) return null;
   const chartData = history.points.map((point) => ({
     ...point,
@@ -27,7 +29,7 @@ export function MutualPromotionAttributionChart({
   return (
     <div className="mt-2 border-t border-neutral-800/80 pt-2">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500">
-        <span>Invite-link history</span>
+        <span>{tx("Invite-link history")}</span>
         <span className="whitespace-nowrap">
           {formatDateTime(history.startsAt)} → {formatDateTime(history.endsAt)}
         </span>
@@ -36,8 +38,8 @@ export function MutualPromotionAttributionChart({
         className="h-20 w-full"
         aria-label={
           showUnsubscribed
-            ? "Invite-link arrivals and estimated unsubscribes chart"
-            : "Invite-link arrivals chart"
+            ? tx("Invite-link arrivals and estimated unsubscribes chart")
+            : tx("Invite-link arrivals chart")
         }
       >
         <ResponsiveContainer width="100%" height="100%">
