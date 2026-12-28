@@ -42,6 +42,7 @@ import { AdsHeaderActions } from "./ads-header-actions";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { PurchaseRows } from "./v2/purchase-rows";
 import { PurchasesHeader } from "./v2/purchases-header";
+import { CampaignsToolbar } from "./v2/campaigns-toolbar";
 import { useAdsFilterVisibility } from "./use-ads-filter-visibility";
 import { PromosSection } from "./ads-workspace-promos";
 import { CampaignSelectRow, HypothesesSection, HypothesisCampaignsModal, HypothesisInviteLinkHistoryModal } from "./ads-workspace-hypotheses";
@@ -315,7 +316,6 @@ const requestedPromoId = searchParams.get("promoId") || "";
           title={sectionHeader.title}
           createLabel={sectionHeader.actionLabel}
           onCreate={canCreateCampaign ? openCreateForCurrentView : undefined}
-          onFilters={() => filterPresentation.isMobile ? filterPresentation.setOpen(true) : toggleFilters()}
           activeFilter={filterSummary ? { label: filterSummary, clear: clearFilters } : undefined}
         />
       ) : <PageHeader
@@ -342,6 +342,18 @@ const requestedPromoId = searchParams.get("promoId") || "";
             <X size={16} className="shrink-0" aria-hidden />
           </button>
         </div>
+      )}
+      {v2Purchases && (
+        <CampaignsToolbar
+          sort={sort}
+          onSort={(value) => {
+            setSort(value);
+            campaignsPagination.resetPage();
+          }}
+          filtersOpen={filterPresentation.isMobile ? filterPresentation.open : filtersOpen}
+          filtersInDialog={filterPresentation.isMobile}
+          onFilters={() => filterPresentation.isMobile ? filterPresentation.setOpen(true) : toggleFilters()}
+        />
       )}
       <FilterSurface presentation={filterPresentation} desktopOpen={filtersOpen}>
           <AdsFiltersPanel
@@ -371,6 +383,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
             setDateTo={setDateTo}
             sort={sort}
             setSort={setSort}
+            showSort={!v2Purchases}
           />
           {dialogFilters && (
             <Button type="button" variant="secondary" className="mt-3" onClick={clearDialogFilters}>
@@ -549,7 +562,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
 
       <CampaignModal
         open={createOpen}
-        title={isV2 ? t("ads.create_campaign") : "Create Campaign"}
+        title={t("ads.create_campaign")}
         channels={channels ?? []}
         submitting={campaignAction.pending}
         onClose={() => setCreateOpen(false)}
@@ -564,7 +577,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       />
       <CampaignModal
         open={!!editing}
-        title={isV2 ? t("ads.edit_campaign") : "Edit Campaign"}
+        title={t("ads.edit_campaign")}
         loading={editingCampaignLoading}
         submitting={campaignAction.pending}
         channels={channels ?? []}

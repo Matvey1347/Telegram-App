@@ -95,7 +95,7 @@ const ru: Record<string, string> = {
   "No scheduled promotions.": "Запланированных продвижений нет.",
   "No completed promotions.": "Завершённых продвижений нет.",
   "Load more folders": "Показать ещё папки",
-  "Edit Promo": "Изменить промо",
+  "Edit Promo": "Редактировать промо",
   "mutual promotion": "взаимопиар",
   "Linked scheduled or published Telegram posts will be removed before this promotion is deleted.": "Перед удалением продвижения связанные посты в Telegram, запланированные и опубликованные, будут удалены.",
   "Partner post I publish": "Пост партнёра, который публикую я",

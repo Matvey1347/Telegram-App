@@ -73,7 +73,7 @@ export function PromoFormModal({
 }) {
   const v2 = useAppearance().appearance.design === "v2";
   const i18n = useOptionalI18n();
-  const t = !v2 || i18n?.hasNamespaces?.(["ad-sales/common"]) === false ? undefined : i18n?.t;
+  const t = i18n?.hasNamespaces?.(["ad-sales/common"]) === false ? undefined : i18n?.t;
   const ensureNamespaces = i18n?.ensureNamespaces;
   useEffect(() => {
     if (open) void ensureNamespaces?.(["ad-sales/common"]);

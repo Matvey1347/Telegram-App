@@ -39,10 +39,12 @@ export function PromoLeadTypesField({
       onChange([...value, types.find((item) => same(item, type)) ?? type]);
     setWritten("");
   };
+  const typesLabel = i18n?.t("ads.promo_types") ?? "Types";
   const newType = i18n?.t("ads.promo_new_type") ?? "New type";
+  const hint = i18n?.t("ads.promo_types_hint") ?? "Pick a type or write a new one. A creative pinned to a client needs none.";
 
   return (
-    <FormField label={i18n?.t("ads.promo_types") ?? "Types"}>
+    <FormField label={typesLabel}>
       <div className="space-y-2">
         {types.length ? (
           <div className="flex flex-wrap gap-2">
@@ -73,8 +75,7 @@ export function PromoLeadTypesField({
           }}
         />
         <p className="text-xs text-neutral-400">
-          {i18n?.t("ads.promo_types_hint") ??
-            "Pick a type or write a new one. A creative pinned to a client needs none."}
+          {hint}
         </p>
       </div>
     </FormField>
