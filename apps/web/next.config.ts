@@ -77,7 +77,15 @@ const nextConfig: NextConfig = {
     ...(gatewayHostname ? [gatewayHostname] : []),
   ],
   async redirects() {
-    return [...CRM_REMOVED_ROUTE_REDIRECTS];
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "nexeloq\\.com" }],
+        destination: "https://www.nexeloq.com/:path*",
+        permanent: true,
+      },
+      ...CRM_REMOVED_ROUTE_REDIRECTS,
+    ];
   },
   async headers() {
     return [
