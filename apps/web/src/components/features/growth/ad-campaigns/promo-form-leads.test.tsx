@@ -75,8 +75,11 @@ describe("a leads creative", () => {
       </QueryClientProvider>
     </I18nProvider>);
     expect(screen.getByText("Внутреннее название")).toBeVisible();
-    expect(screen.getByPlaceholderText("Название промо")).toBeVisible();
-    expect(screen.getByText("Эмодзи")).toBeVisible();
+    if (design === "v2") expect(screen.getByRole("textbox", { name: /Внутреннее название/ })).toBeVisible();
+    else {
+      expect(screen.getByPlaceholderText("Название промо")).toBeVisible();
+      expect(screen.getByText("Эмодзи")).toBeVisible();
+    }
     expect(screen.getByRole("button", { name: "Добавить эмодзи" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Не назначен" })).toBeVisible();
   });
@@ -89,7 +92,7 @@ describe("a leads creative", () => {
     const user = userEvent.setup();
     mocks.searchAdvertisers.mockResolvedValue([{ id: "lead", displayName: "Lead client" }]);
     const onSubmit = form({ defaultIsLeads: true });
-    await user.type(screen.getByPlaceholderText("Promo title"), "Залив");
+    await user.type(screen.getByRole("textbox", { name: /Internal title/ }), "Залив");
     expect(save()).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "No client" }));
     await user.click(await screen.findByRole("button", { name: /Lead client/ }));
@@ -134,7 +137,7 @@ describe("a leads creative", () => {
   it("is saved with the types picked from the list and written in", async () => {
     const user = userEvent.setup();
     const onSubmit = form({ defaultIsLeads: true });
-    await user.type(screen.getByPlaceholderText("Promo title"), "Залив");
+    await user.type(screen.getByRole("textbox", { name: /Internal title/ }), "Залив");
     expect(save()).toBeDisabled();
     await user.click(await screen.findByRole("button", { name: "Кулинария" }));
     await user.type(screen.getByRole("textbox", { name: /new type/i }), "Спорт{Enter}");
@@ -150,7 +153,7 @@ describe("a leads creative", () => {
   it("leaves the other promos exactly as they were", async () => {
     const user = userEvent.setup();
     const onSubmit = form();
-    await user.type(screen.getByPlaceholderText("Promo title"), "Usual");
+    await user.type(screen.getByRole("textbox", { name: /Internal title/ }), "Usual");
     await user.click(save());
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("isLeads");

@@ -5,6 +5,7 @@ import { useRememberedTab } from "@/hooks/use-remembered-tab";
 import { useAppearance } from "@/providers/appearance-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
+import { PromoLeadTypeCreate } from "./promo-lead-type-create";
 
 const tabs = [
   { id: "active", label: "Active", key: "ads.promo_tab_active", Icon: CheckCircle2 },
@@ -38,32 +39,37 @@ export function promoLibraryFilter(tab: PromoLibraryTab) {
 export function PromoLibraryTabs({
   value,
   onChange,
+  canCreateType = false,
 }: {
   value: PromoLibraryTab;
   onChange: (tab: PromoLibraryTab) => void;
+  canCreateType?: boolean;
 }) {
   const tx = useUiText();
   const i18n = useOptionalI18n();
   const v2 = useAppearance().appearance.design === "v2";
   return (
-    <div
-      className="mb-4 flex flex-wrap gap-2"
-      role="tablist"
-      aria-label={i18n?.t("ads.promo_library") ?? tx("Promo library")}
-    >
-      {tabs.filter((tab) => v2 || tab.id !== "leads").map(({ id, label, key, Icon }) => (
-        <button
-          key={id}
-          type="button"
-          role="tab"
-          aria-selected={value === id}
-          onClick={() => onChange(id)}
-          className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm ${value === id ? "bg-blue-600 text-white" : "border border-neutral-700 text-neutral-300"}`}
-        >
-          <Icon size={16} aria-hidden="true" />
-          {i18n?.t(key) ?? tx(label)}
-        </button>
-      ))}
+    <div className="mb-4 flex flex-wrap items-start gap-2">
+      <div
+        className="flex flex-wrap gap-2"
+        role="tablist"
+        aria-label={i18n?.t("ads.promo_library") ?? tx("Promo library")}
+      >
+        {tabs.filter((tab) => v2 || tab.id !== "leads").map(({ id, label, key, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={value === id}
+            onClick={() => onChange(id)}
+            className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm ${value === id ? "bg-blue-600 text-white" : "border border-neutral-700 text-neutral-300"}`}
+          >
+            <Icon size={16} aria-hidden="true" />
+            {i18n?.t(key) ?? tx(label)}
+          </button>
+        ))}
+      </div>
+      {v2 && canCreateType && <PromoLeadTypeCreate />}
     </div>
   );
 }

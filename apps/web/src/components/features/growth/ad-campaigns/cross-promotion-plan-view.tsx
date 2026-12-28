@@ -35,6 +35,7 @@ import { CrossPromotionPlanActions } from "./cross-promotion-plan-actions";
 import { canUpdatePublicationInTelegram } from "./cross-promotion-publication-actions";
 import { buildCrossPromotionChannelActions } from "./cross-promotion-channel-actions";
 import { CrossPromotionIdentityStep } from "./cross-promotion-create-steps";
+import { useSuggestedVpSlot } from "./mutual-promotion/v2/use-promotion-slots";
 import { useUiText } from "@/i18n/ui-text";
 
 type DraftState = ReturnType<typeof useCrossPromotionDraftState>;
@@ -162,6 +163,7 @@ export function CrossPromotionPlanView({
     setTime,
     publisherSettings,
     setPublisherSettings,
+    closeTime,
     partnerSettings,
     outboundMode,
     setOutboundMode,
@@ -170,6 +172,11 @@ export function CrossPromotionPlanView({
     error,
     drafts,
   } = state;
+  useSuggestedVpSlot(state, open && kind === "DIRECT_MUTUAL");
+  /** A format leaves the suggested day and time open, a day or time chosen in any post does not. */
+  const stopSuggesting = (before: typeof publisherSettings, next: typeof publisherSettings) => {
+    if (next.dates !== before.dates || next.times !== before.times) closeTime();
+  };
   const publishedPrimaryMediaCount =
     initial?.status === "ACTIVE"
       ? normalizeTelegramPostMediaItems(
@@ -377,7 +384,10 @@ export function CrossPromotionPlanView({
                                 defaultDate={date}
                                 defaultTime={time}
                                 onDefaultDateChange={setDate}
-                                onChange={setPublisherSettings}
+                                onChange={(next) => {
+                                  stopSuggesting(publisherSettings, next);
+                                  setPublisherSettings(next);
+                                }}
                                 showAdSlots
                                 managedPostUrls={publisherManagedPostUrls}
                                 placementActions={publicationChannelActions("publisher-1")}
@@ -480,13 +490,14 @@ export function CrossPromotionPlanView({
                                       ),
                                     )
                                   }
-                                  onChange={(settings) =>
+                                  onChange={(settings) => {
+                                    stopSuggesting(publication.settings, settings);
                                     setAdditionalPublisherPosts((current) =>
                                       current.map((item) =>
                                         item.id === publication.id ? { ...item, settings } : item,
                                       ),
-                                    )
-                                  }
+                                    );
+                                  }}
                                   showAdSlots
                                   placementActions={publicationChannelActions(publication.id)}
                                 />

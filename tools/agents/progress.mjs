@@ -15,6 +15,7 @@ import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher
 import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_DIR, SITE_URL, SNAP_DIR, applyQueueSnapshot, buildSite, buildSnapshot, keepNewestSnapshot, pruneSnapshots, saveSnapshot } from "./snapshot.mjs";
 import { activityMap, summarizeHealth } from "./health.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
+import { periodDays } from "./usage-reconcile.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 import { readQueueSnapshot } from "./progress-queue.mjs";
 
@@ -297,11 +298,17 @@ function publish({ dir, deploy = true, signature, mainCommit } = {}) {
 }
 
 // A short or unusable T3 report must not erase the last valid 30-day
-// reconciliation: keep the published one with its own dates and read time.
+// reconciliation: keep the published one with its own dates and read time. The
+// longer reconciliation is kept too, and a shorter one replaces it only after a week.
+const KEEP_LONGER_MS = 7 * 86_400_000;
 export function keepPublishedT3(snap, readPublished) {
-  if (snap.spend?.t3?.byProvider) return snap;
-  const kept = readPublished()?.spend?.t3;
-  if (kept?.byProvider) snap.spend = { ...snap.spend, t3: kept };
+  const { t3, reconciliation: fresh } = snap.spend ?? {};
+  if (t3?.byProvider && fresh && periodDays(fresh) >= 90) return snap;
+  const published = readPublished()?.spend;
+  if (!t3?.byProvider && published?.t3?.byProvider) snap.spend = { ...snap.spend, t3: published.t3 };
+  const kept = published?.reconciliation;
+  if (kept && (!fresh || (periodDays(kept) > periodDays(fresh) && Date.parse(snap.at) - Date.parse(kept.readAt) < KEEP_LONGER_MS)))
+    snap.spend = { ...snap.spend, reconciliation: kept };
   return snap;
 }
 

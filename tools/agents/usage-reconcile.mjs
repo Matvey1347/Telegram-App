@@ -5,16 +5,21 @@ import { normalizeModel } from "./pricing.mjs";
 const DAY = 86_400_000;
 const date = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
 
-// T3's dated model buckets are the only source used for the comparison.
+// T3's dated model buckets are the only source used for the comparison. T3 keeps
+// only the periods its usage page was opened with, so without a 90-day report the
+// longest one is compared, and the result carries the dates it really covers.
+const FULL_DAYS = 90, MIN_DAYS = 7;
+export const periodDays = ({ sinceDay, untilDay }) => Math.round((Date.parse(untilDay) - Date.parse(sinceDay)) / DAY) + 1;
 export function readT3Period(home) {
   try {
     const data = JSON.parse(readFileSync(join(home, ".t3", "userdata", "usage-summary-cache-v1.json"), "utf8"));
     const summaries = (data.entries ?? []).map((entry) => entry.summary).filter((s) =>
-      date(s?.sinceDay) && date(s?.untilDay) && Date.parse(s.untilDay) - Date.parse(s.sinceDay) >= 89 * DAY &&
+      date(s?.sinceDay) && date(s?.untilDay) && periodDays(s) >= MIN_DAYS &&
       typeof s.readAt === "string" && Array.isArray(s.buckets) && s.buckets.every((bucket) => date(bucket.day)));
-    const summary = summaries.sort((a, b) => b.readAt.localeCompare(a.readAt))[0];
+    const covered = (s) => Math.min(FULL_DAYS, periodDays(s));
+    const summary = summaries.sort((a, b) => covered(b) - covered(a) || b.readAt.localeCompare(a.readAt))[0];
     if (!summary) return null;
-    const sinceDay = new Date(Date.parse(summary.untilDay) - 89 * DAY).toISOString().slice(0, 10);
+    const sinceDay = new Date(Date.parse(summary.untilDay) - (covered(summary) - 1) * DAY).toISOString().slice(0, 10);
     return { sinceDay, untilDay: summary.untilDay, readAt: summary.readAt, timeZone: summary.timeZone || "UTC",
       buckets: summary.buckets.filter((bucket) => bucket.day >= sinceDay && bucket.day <= summary.untilDay) };
   } catch { return null; }
