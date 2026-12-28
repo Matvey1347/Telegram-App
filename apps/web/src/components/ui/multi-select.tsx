@@ -308,7 +308,7 @@ export function MultiSelect({
                         ? ui.addingChannel
                         : typeof resolvedCreateOptionLabel === "string"
                           ? resolvedCreateOptionLabel
-                          : `Add ${normalizedSearch}`
+                          : `${ui.add} ${normalizedSearch}`
                     }
                     onClick={() => {
                       if (!onCreateOption) return;

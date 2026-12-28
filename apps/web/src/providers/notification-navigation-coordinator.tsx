@@ -11,6 +11,8 @@ import {
 import { Button } from "@/components/ui/primitives";
 import { withFreshApiReads, workspacesApi } from "@/lib/api";
 import { authKeys, workspaceKeys } from "@/lib/query-keys";
+import { uiCopy } from "@/lib/ui-i18n";
+import { useOptionalI18n } from "./i18n-provider";
 import {
   clearPersistedQueryCache,
   isWorkspaceScopedQuery,
@@ -38,6 +40,7 @@ export function announceSelectedWorkspaceChange() {
 export function NotificationNavigationCoordinator({
   children,
 }: PropsWithChildren) {
+  const ui = uiCopy(useOptionalI18n()?.locale);
   const requestedWorkspaceId =
     useSearchParams().get("workspaceId")?.trim() ?? "";
   const selectedWorkspaceId = useSyncExternalStore(
@@ -113,13 +116,13 @@ export function NotificationNavigationCoordinator({
       <main className="flex min-h-screen items-center justify-center bg-neutral-950 px-4 text-neutral-100">
         <div className="max-w-sm rounded-xl border border-neutral-800 bg-neutral-900/50 p-6 text-center">
           <h1 className="text-lg font-semibold">
-            Workspace access unavailable
+            {ui.workspaceUnavailable}
           </h1>
           <p className="mt-2 text-sm leading-6 text-neutral-400">
-            You do not have access to the workspace for this notification.
+            {ui.workspaceUnavailableHint}
           </p>
           <Button className="mt-5" onClick={() => router.replace("/")}>
-            Return to workspace
+            {ui.returnToWorkspace}
           </Button>
         </div>
       </main>
@@ -128,7 +131,7 @@ export function NotificationNavigationCoordinator({
   if (needsSwitch) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-neutral-950 text-sm text-neutral-300">
-        Switching workspace…
+        {ui.switchingWorkspace}
       </main>
     );
   }
