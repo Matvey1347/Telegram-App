@@ -1,6 +1,7 @@
 "use client";
 
 import { BriefcaseBusiness, Megaphone, UserPlus } from "lucide-react";
+import type { ReactNode } from "react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -59,6 +60,8 @@ export function PromoFormView(props: {
   isLeads: boolean;
   leadTypes: string[];
   onLeadTypesChange: (types: string[]) => void;
+  /** The post in the new design; the classic one keeps its own section. */
+  postChoice?: ReactNode;
   post: ReusablePromoPost;
   renderedPost: ReusablePromoPost;
   selectedChannel?: TelegramChannel;
@@ -288,7 +291,7 @@ export function PromoFormView(props: {
             </div>
           </>
         ) : null}
-        <PromoPostEditorSection
+        {p.postChoice ?? <PromoPostEditorSection
           expanded={p.postEditorExpanded}
           hasContent={hasPromoPostContent(p.post)}
           connected={p.botConnected}
@@ -341,7 +344,7 @@ export function PromoFormView(props: {
               </PostBotAction>
             </div>
           </div>
-        </PromoPostEditorSection>
+        </PromoPostEditorSection>}
         {p.error ? <FormError message={p.error} /> : null}
         <fieldset disabled={p.sendStatus === "working"} className="contents">
           <div className="flex justify-end gap-2">
