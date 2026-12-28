@@ -19,7 +19,7 @@ export const SERVICES = [
   { name: "Groshly Web", health: "https://groshly.nexeloq.com/health", config: "apps/standalone/finance/web/railway.json" },
 ];
 const root = fileURLToPath(new URL("../..", import.meta.url));
-// 20 s a try: three failed fetches with pauses (90 s) and the message to the owner (up to 90 s)
+// 20 s a try: three failed fetches with pauses (90 s) and the message to the owner (up to 60 s)
 // stay within the dispatcher's 180 s limit for one pass.
 const git = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -84,7 +84,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.a
   for (const r of results) console.log(r.text);
   if (process.argv.includes("--alert")) {
     const dir = join(homedir(), ".config", "nexeloq-agents");
-    alert(results, { stamp: join(dir, "web-lag-alert"), fetchFailed: join(dir, "web-lag-fetch-failed"), send: (text) => execFileSync(process.execPath, [join(dir, "owner-bot.mjs"), "send"], { input: text, timeout: 90_000 }) });
+    alert(results, { stamp: join(dir, "web-lag-alert"), fetchFailed: join(dir, "web-lag-fetch-failed"), send: (text) => execFileSync(process.execPath, [join(dir, "owner-bot.mjs"), "send"], { input: text, timeout: 60_000 }) });
   }
   process.exitCode = results.every((r) => r.ok) ? 0 : 1;
 }
