@@ -42,7 +42,8 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
   const t = (russian: string, english: string) => (ru ? russian : english);
   const checks = items.map(({ ad }) => ad && formatCheck(ad, ru));
   // A block is as good as its worst channel.
-  const worst = Math.max(0, checks.findIndex((check) => check?.state === "bad"));
+  const shortTop = items.findIndex(({ ad }, index) => checks[index]?.state === "bad" && ad?.reason === "TOP_SHORT" && ad.coveredBy);
+  const worst = shortTop >= 0 ? shortTop : Math.max(0, checks.findIndex((check) => check?.state === "bad"));
   const item = items[worst];
   const { ad, kind } = item;
   const check = checks[worst];
@@ -135,6 +136,9 @@ export function BoardEntry({ items, titles, network, timezone, ru, covers, showT
         {row(t("Формат", "Format"), format)}
         {ad && row(t("Топ", "Top"), [items.length > 1 && check?.state === "bad" && titles[worst], check?.text].filter(Boolean).join(": "), check?.state === "bad")}
         {next && row(t("Перекроет", "Covered by"), [`${nextTime}, ${nextKind}`, next.title].filter(Boolean).join(": "), true)}
+        {checks.map((other, index) => index !== worst && other?.state === "bad" && (
+          <span key={items[index].id}>{row(t("Нарушение", "Violation"), [titles[index], other.text].filter(Boolean).join(": "), true)}</span>
+        ))}
         {covers && row(t("Внимание", "Attention"), t("перекрывает топ рекламы", "covers an ad on top"), true)}
       </span>
     }>{body}</Tooltip>
