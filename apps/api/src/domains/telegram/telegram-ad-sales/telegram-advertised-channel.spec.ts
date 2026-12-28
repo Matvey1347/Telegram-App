@@ -42,7 +42,7 @@ describe('the channel a deal per request advertises (#228)', () => {
     ['a bare link', { managedPost: post('go t.me/joinchat/AbC_1-x now') }],
     [
       'the copy kept by the deal',
-      { creativeSnapshot: { text: 'https://t.me/+AbC_1-x' } },
+      { creativeSnapshot: { preview: 'https://t.me/+AbC_1-x' } },
     ],
     [
       'a Telegram text link',
@@ -54,6 +54,7 @@ describe('the channel a deal per request advertises (#228)', () => {
         },
       },
     ],
+    ['a formatted link', { managedPost: post('__https://t.me/+AbC_1-x__') }],
     ['the link chosen in the deal', { advertiserLinkId: '1' }],
   ])('is found by %s', async (_, over) => {
     expect(await read(placement(over))).toBe('Mirror');
@@ -61,6 +62,15 @@ describe('the channel a deal per request advertises (#228)', () => {
 
   it('is not named for an unsaved link, another client’s one or a foreign post', async () => {
     const managedPost = post('https://t.me/+AbC_1-x');
+    // The post was edited to lead elsewhere: the deal's old copy says nothing.
+    expect(
+      await read(
+        placement({
+          managedPost: post('t.me/+other'),
+          creativeSnapshot: { preview: 't.me/+AbC_1-x' },
+        }),
+      ),
+    ).toBeUndefined();
     expect(await read(placement({ managedPost: post('t.me/+abc_1-x') }))).toBeUndefined();
     expect(
       await read(placement({ managedPost }), [

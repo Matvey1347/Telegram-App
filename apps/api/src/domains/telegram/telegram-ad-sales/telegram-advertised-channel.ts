@@ -8,7 +8,10 @@ const LINK =
 function linksIn(value: unknown, found: string[] = []): string[] {
   if (typeof value === 'string')
     for (const [url] of value.matchAll(LINK)) {
-      const link = normalizeClientLink(url.replace(/[.,!?;:»”]+$/, ''));
+      // `__link__` and `~~link~~` are formatting; a single `_` belongs to an invite hash.
+      const link = normalizeClientLink(
+        url.replace(/(?:__|~~|[.,!?;:»”])+$/, ''),
+      );
       if (link) found.push(link);
     }
   else if (value && typeof value === 'object')
@@ -50,6 +53,7 @@ export async function readAdvertisedChannels(
     ...new Set(placements.flatMap((row) => row.sale.advertiserId ?? [])),
   ];
   if (!advertisers.length) return new Map();
+  // Archived links too: an older deal still leads to the channel the link belonged to.
   const links = await db.telegramAdvertiserLink.findMany({
     where: { workspaceId, advertiserId: { in: advertisers } },
     select: {
@@ -70,12 +74,11 @@ export async function readAdvertisedChannels(
       row?.workspaceId === workspaceId
         ? { ...row, workspaceId: undefined }
         : null;
-    // The post as it is now; the copy kept by the deal and the Telegram message only without it.
-    for (const source of [
-      post(placement.managedPost),
-      placement.creativeSnapshot,
-      post(placement.telegramPost),
-    ]) {
+    // The post as it is now; the deal's short copy and the Telegram message only without it.
+    const current = post(placement.managedPost);
+    for (const source of current
+      ? [current]
+      : [placement.creativeSnapshot, post(placement.telegramPost)]) {
       if (matched.length) break;
       const inPost = new Set(linksIn(source));
       matched = own.filter((link) => inPost.has(link.normalizedUrl));
