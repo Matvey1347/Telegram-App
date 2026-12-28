@@ -46,8 +46,8 @@ export function AiPostingGenerationControls({
             {tx("AI Posting test")}
           </h2>
         </div>
-        <div className={`flex w-full flex-nowrap gap-2 ${v2 ? "items-center" : "items-end"}`}>
-          {v2 ? <div className="w-40 min-w-0 shrink"><StepField label={t("telegram.posts.aiPosting.requestedCount")}>{countInput}</StepField></div> :
+        <div className={`flex w-full gap-2 ${v2 ? "flex-wrap items-center" : "flex-nowrap items-end"}`}>
+          {v2 ? <div className="w-40 min-w-32 shrink"><StepField label={t("telegram.posts.aiPosting.requestedCount")}>{countInput}</StepField></div> :
             <label className="w-16 min-w-0 shrink-0 text-xs text-neutral-400">{tx("Number of posts")}{countInput}</label>}
           <Button
             className="!px-3 shrink-0"
