@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/test/render-with-i18n";
 import { AdAnalysisModal } from "./telegram-channels-analysis-modal";
 
+vi.mock("@/providers/finance-display-provider", async (original) => ({
+  ...(await original<object>()),
+  useFinanceValuationCurrency: () => "UAH",
+}));
+
 vi.mock("@/components/features/workspace/member-select", () => ({
   MemberSelect: () => null,
 }));
@@ -26,6 +31,23 @@ function open(price?: number) {
 }
 
 describe("AdAnalysisModal price", () => {
+  it("starts a new price in the display currency, in one field", async () => {
+    const { onSubmit, save, type } = open();
+    expect(screen.getByRole("button", { name: "Currency: грн" })).toHaveTextContent("грн");
+    expect(screen.queryByText("Currency")).toBeNull();
+    type("1500");
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ price: 1500, currency: "UAH" });
+  });
+
+  it("keeps the currency of a saved price", async () => {
+    const { onSubmit, save } = open(30);
+    save();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0].currency).toBe("USD");
+  });
+
   it.each(["abc", "-5", "1.5.5", ".", "1e5"])("does not submit %s and explains why", async (value) => {
     const { onSubmit, save, type } = open(30);
     type(value);

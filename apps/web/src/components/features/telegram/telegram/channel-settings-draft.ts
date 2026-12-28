@@ -19,14 +19,24 @@ export type ChannelSettingsDraft = {
   adBaseCpm: string;
   internalCpm: string;
   adBaseCurrency: string;
+  adBaseCurrencyChosen?: boolean;
   targetCpa: string;
   stopCpaFrom: string;
   autoSyncEnabled: boolean;
   postSyncLimit: number;
 };
 
+/** The database gives every channel USD: until a figure is saved in it, nobody chose it. Any other saved currency was chosen. */
+export function channelMoneyCurrency(channel: TelegramChannel, displayCurrency?: string) {
+  const saved = channel.adBaseCurrency || channel.kpiCurrency;
+  if (saved && saved !== "USD") return saved;
+  const hasFigure = [channel.adBaseCpm, channel.internalCpm, channel.targetCpa, channel.stopCpaFrom].some((value) => value != null);
+  return (hasFigure ? saved || displayCurrency : displayCurrency || saved) || "USD";
+}
+
 export function createChannelSettingsDraft(
   channel: TelegramChannel,
+  displayCurrency?: string,
 ): ChannelSettingsDraft {
   return {
     presentationIconId: channel.presentationIconId || "",
@@ -42,7 +52,7 @@ export function createChannelSettingsDraft(
     mutualPromotionInviteLinkIds: channel.mutualPromotionInviteLinkIds ?? [],
     adBaseCpm: channel.adBaseCpm == null ? "" : String(channel.adBaseCpm),
     internalCpm: channel.internalCpm == null ? "" : String(channel.internalCpm),
-    adBaseCurrency: channel.adBaseCurrency || channel.kpiCurrency || "USD",
+    adBaseCurrency: channelMoneyCurrency(channel, displayCurrency),
     targetCpa: channel.targetCpa == null ? "" : String(channel.targetCpa),
     stopCpaFrom: channel.stopCpaFrom == null ? "" : String(channel.stopCpaFrom),
     autoSyncEnabled: channel.autoSyncEnabled ?? true,
@@ -73,8 +83,10 @@ export function buildChannelSettingsPayload(draft: ChannelSettingsDraft) {
     mutualPromotionInviteLinkIds: draft.mutualPromotionInviteLinkIds,
     adBaseCpm: optionalNumber(draft.adBaseCpm),
     internalCpm: optionalNumber(draft.internalCpm),
-    adBaseCurrency: draft.adBaseCurrency,
-    kpiCurrency: draft.adBaseCurrency,
+    // Without figures the currency is only a suggestion: another setting must not save it.
+    ...(draft.adBaseCurrencyChosen || [draft.adBaseCpm, draft.internalCpm, draft.targetCpa, draft.stopCpaFrom].some((value) => value.trim())
+      ? { adBaseCurrency: draft.adBaseCurrency, kpiCurrency: draft.adBaseCurrency }
+      : {}),
     targetCpa: optionalNumber(draft.targetCpa),
     stopCpaFrom: optionalNumber(draft.stopCpaFrom),
     autoSyncEnabled: draft.autoSyncEnabled,

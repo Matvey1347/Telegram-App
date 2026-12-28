@@ -57,6 +57,7 @@ export function Textarea(
   );
 }
 
+/** In the new design the label stands in the line of the border of a single control; above a group it stays a title. */
 export function FormField({
   label,
   required,
@@ -68,8 +69,8 @@ export function FormField({
   error?: string;
 }>) {
   return (
-    <div className="block text-sm">
-      <span className="mb-1 block text-neutral-300">
+    <div className="nx-form-field block text-sm">
+      <span className="nx-form-label mb-1 block text-neutral-300">
         {label}
         {required ? <span className="ml-1 text-red-400">*</span> : null}
       </span>

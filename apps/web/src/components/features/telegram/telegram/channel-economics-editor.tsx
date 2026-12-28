@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { IconButton } from "@/components/ui/buttons";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { CurrencySettings, TelegramChannel } from "@/lib/api";
@@ -12,7 +13,6 @@ import {
   ErrorState,
   Button,
   ConfirmDeleteModal,
-  CurrencySelect,
   FormField,
   Input,
   Modal,
@@ -22,7 +22,7 @@ import {
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { networkKeys, telegramChannelKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
-import type { ChannelSettingsDraft } from "./channel-settings-draft";
+import { channelMoneyCurrency, type ChannelSettingsDraft } from "./channel-settings-draft";
 import { useWindowText, type WindowText } from "./use-window-text";
 import { useUiText } from "@/i18n/ui-text";
 
@@ -110,8 +110,9 @@ export function ChannelEconomicsEditor({
   const [localInternalCpm, setLocalInternalCpm] = useState(
     channel.internalCpm == null ? "" : String(channel.internalCpm),
   );
-  const [localCurrency, setLocalCurrency] = useState(
-    channel.adBaseCurrency || channel.kpiCurrency || "USD",
+  const displayCurrency = useFinanceValuationCurrency();
+  const [localCurrency, setLocalCurrency] = useState(() =>
+    channelMoneyCurrency(channel, displayCurrency),
   );
   const [localTargetCpa, setLocalTargetCpa] = useState(
     channel.targetCpa == null ? "" : String(channel.targetCpa),
@@ -132,7 +133,7 @@ export function ChannelEconomicsEditor({
       : setLocalInternalCpm(value);
   const setCurrency = (value: string) =>
     onDraftChange
-      ? onDraftChange({ adBaseCurrency: value })
+      ? onDraftChange({ adBaseCurrency: value, adBaseCurrencyChosen: true })
       : setLocalCurrency(value);
   const setTargetCpa = (value: string) =>
     onDraftChange
@@ -151,6 +152,7 @@ export function ChannelEconomicsEditor({
         new Set(
           [
             economics?.currency,
+            displayCurrency,
             channel.adBaseCurrency,
             channel.kpiCurrency,
             currencySettings?.primaryCurrency,
@@ -161,6 +163,7 @@ export function ChannelEconomicsEditor({
     [
       channel.adBaseCurrency,
       channel.kpiCurrency,
+      displayCurrency,
       currencySettings,
       economics?.currency,
     ],
@@ -262,10 +265,13 @@ export function ChannelEconomicsEditor({
       <p className="text-sm text-neutral-400">
         {say("channelWindows.economicsHint")}
       </p>
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(150px,0.32fr)]">
+      <div className="grid gap-3 sm:grid-cols-2">
         <FormField label={say("channelWindows.externalCpm")}>
           <CurrencyAmountInput
             currency={currency}
+            currencies={currencies}
+            currencyLabel={say("channelWindows.currency")}
+            onCurrencyChange={setCurrency}
             inputMode="decimal"
             value={cpm}
             onChange={(event) => setCpm(event.target.value)}
@@ -279,13 +285,6 @@ export function ChannelEconomicsEditor({
             value={internalCpm}
             onChange={(event) => setInternalCpm(event.target.value)}
             placeholder={say("channelWindows.notSet")}
-          />
-        </FormField>
-        <FormField label={say("channelWindows.currency")}>
-          <CurrencySelect
-            value={currency}
-            onChange={setCurrency}
-            currencies={currencies}
           />
         </FormField>
       </div>
