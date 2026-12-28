@@ -14,7 +14,7 @@ const SOURCES: readonly PostSource[] = ["bot", "write", "later"];
 /** Leaving a saved post for later would erase it. */
 const SAVED_SOURCES: readonly PostSource[] = ["bot", "write"];
 
-/** The post of a promo in the new design. A wait for the bot ends with the form. */
+/** The post of a promo in the new design, no wider than in the other windows. A wait for the bot ends with the form. */
 export function PromoPostChoice({ owner, scope, hadPost, value, rendered, title, channel, connection, connectionLoading, onChange, onBotTitle, below }: {
   /** The promo, or "new". */
   owner: string;
@@ -45,6 +45,6 @@ export function PromoPostChoice({ owner, scope, hadPost, value, rendered, title,
   useEffect(() => { cancel.current = bot.cancel; });
   useEffect(() => () => cancel.current(), []);
   const shown: TelegramSystemBotPostDraft = { ...rendered, title: title.trim() || "Promo", plainText: rendered.plainText ?? undefined, formattedHtml: rendered.formattedHtml ?? undefined };
-  return <PostChoice owner={owner} bot={bot} sources={hadPost ? SAVED_SOURCES : SOURCES} value={value} onChange={onChange} channel={channel ?? {}} channelId={channel?.id}
-    preview={shown} underPreview={value.draft && <SendPostButton connected={connected === true} draft={shown} />} below={<div className="pt-3">{below}</div>} />;
+  return <div className="max-w-2xl"><PostChoice owner={owner} bot={bot} sources={hadPost ? SAVED_SOURCES : SOURCES} value={value} onChange={onChange} channel={channel ?? {}} channelId={channel?.id}
+    preview={shown} underPreview={value.draft && <SendPostButton connected={connected === true} draft={shown} />} below={<div className="pt-3">{below}</div>} /></div>;
 }
