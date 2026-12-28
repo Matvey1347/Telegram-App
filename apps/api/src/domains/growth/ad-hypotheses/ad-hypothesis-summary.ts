@@ -1,3 +1,4 @@
+import type { MembershipObservation } from './ad-hypothesis-membership';
 import { isProductionBotInviteCreator } from '@api/telegram/shared/invites/telegram-system-bot-creator';
 import {
   effectiveCampaignAttributedSubscribers,
@@ -343,10 +344,10 @@ export function aggregateSummary(
   const totalLeftSubscribers = campaignSummaries.some(
     (campaign) => campaign.countsUnavailable || campaign.leftSubscribers == null,
   ) ? null : campaignSummaries.reduce((sum, campaign) => sum + Math.max(0, campaign.leftSubscribers ?? 0), 0);
-  // The admin log only covers the period that has been recorded, so this is
-  // an observed cohort, not a reconstruction of every historical subscriber.
+  // The admin log only covers the period that has been recorded, and links
+  // without it are estimated: this is not every historical subscriber.
   const observations = campaignSummaries.flatMap((campaign) =>
-    campaign.membershipObservation ? [campaign.membershipObservation as { joined: number; left: number }] : [],
+    campaign.membershipObservation ? [campaign.membershipObservation as MembershipObservation] : [],
   );
   const observedMembershipJoined = observations.length ? observations.reduce((sum, item) => sum + item.joined, 0) : null;
   const observedMembershipLeft = observations.length ? observations.reduce((sum, item) => sum + item.left, 0) : null;
@@ -404,6 +405,7 @@ export function aggregateSummary(
     observedMembershipJoined,
     observedMembershipLeft,
     membershipIncomplete: true,
+    membershipEstimated: observations.some((item) => item.estimated),
     totalPendingSubscribers,
     totalAttributedSubscribers,
     avgCpa,
