@@ -380,7 +380,7 @@ async function admit(instance, candidate, config, usage) {
   try {
     const instances = Object.entries(config.codexInstanceAccounts ?? {}).filter(([, a]) => a === accountId).map(([i]) => i);
     const configuredMax = config.accounts?.[accountId]?.maxRuns;
-    const maxRuns = !isProtected(instance, accountId, config) && Number.isSafeInteger(configuredMax) && configuredMax > 0 ? configuredMax : 1;
+    const maxRuns = !instances.some(i => isProtected(i, accountId, config)) && Number.isSafeInteger(configuredMax) && configuredMax > 0 ? configuredMax : 1;
     if (activeRuns(T3_HOME).filter((run) => instances.includes(run.instance)).length >= maxRuns)
       return refuse("на аккаунте уже идёт прогон");
   } catch {

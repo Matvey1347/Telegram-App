@@ -98,7 +98,7 @@ test("parallel router invocations cannot select a protected account without a li
 const DIMA = "ad6ed4dc-edbf-4d62-8ac1-37ff9dfd0f70";
 const dima = { driver: "codex", enabled: true };
 // A stand-in `codex app-server` answering with the given usage, and T3's run table.
-function protectedRoute({ fiveHour = 10, weekly = 10, running = false, runningCount = Number(running), maxRuns, guard = true, parallel = false, pro = false, denied = false, catalog = CATALOG, failModel } = {}) {
+function protectedRoute({ fiveHour = 10, weekly = 10, running = false, runningCount = Number(running), maxRuns, protectedAlias = false, guard = true, parallel = false, pro = false, denied = false, catalog = CATALOG, failModel } = {}) {
   const instance = pro ? "codex_x" : "codex_4";
   const account = pro ? "test-pro" : DIMA;
   const resetsAt = Math.floor(Date.now() / 1000) + 3600;
@@ -120,7 +120,7 @@ require("readline").createInterface({ input: process.stdin }).on("line", (line) 
       ${Array.from({ length: runningCount }, (_, i) => `insert into orchestration_v2_projection_runs values ('r${i}','t${i}','running','${i % 2 ? instance : "alias"}'); insert into orchestration_v2_projection_threads values ('t${i}','{}',null);`).join(" ")}`;
     execFileSync("sqlite3", [join(home, ".t3", "userdata", "statev2.sqlite"), sql]);
     if (guard) writeFileSync(join(state, "quota-guard.json"), JSON.stringify({ at: new Date().toISOString(), canInterrupt: true, pid: process.pid }));
-    return { path: bin, config: { codexPlusOpen: true, accounts: { [account]: { maxRuns } }, codexInstanceAccounts: { [instance]: account, alias: account },
+    return { path: bin, config: { codexPlusOpen: true, accounts: { [account]: { maxRuns } }, codexInstanceAccounts: { [instance]: account, alias: account, ...(protectedAlias ? { codex_4: account } : {}) },
       codexQuotaBindings: { [instance]: { codexHome: home, profileFingerprint: profileFingerprint(dima),
         emailSha256: createHash("sha256").update("dima@example.test").digest("hex") } } } };
   } });
@@ -131,10 +131,12 @@ test("account run limits include all aliases and protected accounts stay limited
     [{ pro: true, runningCount: 1, maxRuns: 2 }, "codex_x"],
     [{ pro: true, runningCount: 2, maxRuns: 2 }, "claudeAgent"],
     [{ pro: true, runningCount: 1 }, "claudeAgent"],
+    [{ pro: true, runningCount: 1, maxRuns: 8, protectedAlias: true }, "claudeAgent"],
     [{ runningCount: 1, maxRuns: 8 }, "claudeAgent"],
   ]) {
     const res = protectedRoute(options);
     assert.equal(JSON.parse(res.stdout).provider, expected, res.stderr);
+    if (expected === "claudeAgent") assert.match(res.stderr, /уже идёт прогон/);
   }
 });
 
