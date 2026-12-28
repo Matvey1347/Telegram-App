@@ -63,6 +63,7 @@ export type CrmRealtimeEvent =
       manualSalesStatus?: CrmManualSalesStatus | null;
       salesStatusChangedAt?: string;
       tags?: CrmTagSummary[];
+      tagsChanged?: boolean;
     })
   | (CrmRealtimeBase & { type: "folders.updated"; ownerMemberId: null })
   | (CrmRealtimeBase & {
@@ -92,6 +93,7 @@ export type CrmRealtimeEvent =
     })
   | (CrmRealtimeBase & {
       type: "contact.updated";
+      tagsChanged?: boolean;
       contactId: string;
       ownerMemberId: string | null;
       manualSalesStatus?: CrmManualSalesStatus | null;
