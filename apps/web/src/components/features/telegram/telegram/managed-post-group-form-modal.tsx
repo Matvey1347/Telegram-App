@@ -14,6 +14,8 @@ import {
 } from "@/components/ui/primitives";
 import { useModalAction } from "@/hooks/use-modal-action";
 import { useI18n } from "@/providers/i18n-provider";
+import { useAppearance } from "@/providers/appearance-provider";
+import { IconNameField } from "@/components/ui/v2/icon-name-field";
 
 export function GroupFormModal({
   value,
@@ -27,6 +29,7 @@ export function GroupFormModal({
   onSaved: (group: PostGroup) => Promise<void>;
 }) {
   const { t } = useI18n();
+  const v2 = useAppearance().appearance.design === "v2";
   const editing = value && value !== "new" ? value : null;
   const [title, setTitle] = useState(editing?.title || "");
   const [description, setDescription] = useState(editing?.description || "");
@@ -84,8 +87,13 @@ export function GroupFormModal({
       }
     >
       <div className="space-y-3">
-        <FormField label={t("telegram.posts.groups.titleField")} required>
+        {v2 ? <IconNameField
+          label={t("telegram.posts.groups.titleField")}
+          picker={{ iconId: icon, icon: icon === editing?.icon ? editing?.iconPresentation : null, onChange: setIcon, buttonLabel: t("telegram.posts.icon.addIcon") }}
+          input={{ required: true, value: title, onChange: (event) => setTitle(event.target.value) }}
+        /> : <><FormField as="label" label={t("telegram.posts.groups.titleField")} required>
           <Input
+            required
             value={title}
             onChange={(event) => setTitle(event.target.value)}
           />
@@ -97,8 +105,8 @@ export function GroupFormModal({
             buttonLabel={t("telegram.posts.icon.addIcon")}
             iconOnly
           />
-        </FormField>
-        <FormField label={t("telegram.posts.groups.description")}>
+        </FormField></>}
+        <FormField as="label" label={t("telegram.posts.groups.description")}>
           <Textarea
             rows={3}
             value={description}
