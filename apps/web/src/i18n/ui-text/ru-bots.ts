@@ -143,6 +143,13 @@ const ru: Record<string, string> = {
   "Production bot is not configured": "Рабочий бот не настроен",
   "Connect the production BotFather token to make this runtime available.": "Подключите рабочий токен BotFather, чтобы бот заработал.",
   "Connect production bot": "Подключить рабочего бота",
+  "Loading billing overview": "Загружаем обзор оплат",
+  "Loading billing statistics": "Загружаем статистику оплат",
+  "AI requests": "Запросы к ИИ",
+  "Paying": "Оплатили",
+  "Subscription": "Подписка",
+  "Payment received": "Платёж получен",
+  "Payment failed": "Платёж не прошёл",
 };
 
 export default ru;

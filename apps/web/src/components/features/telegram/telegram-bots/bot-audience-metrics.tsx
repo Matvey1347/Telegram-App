@@ -27,7 +27,7 @@ export function BotAudienceMetrics({
       {paid && (
         <AudienceMetric
           icon={CreditCard}
-          label={tx("Paid")}
+          label={tx("Paying")}
           total={paid.total}
           active={paid.active}
         />
