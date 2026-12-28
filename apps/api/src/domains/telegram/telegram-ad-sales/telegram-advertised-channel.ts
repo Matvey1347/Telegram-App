@@ -126,17 +126,17 @@ export async function readDealAdvertisedChannels(
   const found = new Map<string, TelegramAdvertisedChannel & { id?: string }>();
   for (const [placementId, matched] of links)
     for (const link of matched) {
-      const id = link.channel?.id;
-      const key = id ?? `name:${link.channelName}`;
-      const channel = found.get(key) ?? {
-        id,
-        title: titleOf(link),
+      // An older link has only the name: it is the same channel as a newer link names.
+      const title = titleOf(link);
+      const channel = found.get(title) ?? {
+        title,
         photoUrl: null,
         placementIds: [],
       };
       if (!channel.placementIds.includes(placementId))
         channel.placementIds.push(placementId);
-      found.set(key, channel);
+      channel.id ??= link.channel?.id;
+      found.set(title, channel);
     }
   const ids = [...found.values()].flatMap((channel) => channel.id ?? []);
   const photos = ids.length

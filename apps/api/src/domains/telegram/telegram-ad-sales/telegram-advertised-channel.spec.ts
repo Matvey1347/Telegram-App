@@ -150,6 +150,20 @@ describe('the pictures of the channels a deal advertises (nexeloq-tasks#237)', (
     },
   );
 
+  it('names a channel once when an older link to it has only the name', async () => {
+    const { result } = list({ photoUrl: 'saved' }, [
+      {
+        ...link('1', 't.me/+old', ''),
+        channelName: 'Mirror',
+        channel: null as never,
+      },
+      link('1', 't.me/+AbC_1-x', 'Mirror'),
+    ]);
+    expect(await result).toEqual([
+      { title: 'Mirror', photoUrl: 'saved', placementIds: ['p1', 'p2'] },
+    ]);
+  });
+
   it('keeps the name of a link saved before channels, without a picture', async () => {
     const { result, findPhotos } = list({}, [
       { ...link('1', 't.me/+AbC_1-x', ''), channel: null as never },
