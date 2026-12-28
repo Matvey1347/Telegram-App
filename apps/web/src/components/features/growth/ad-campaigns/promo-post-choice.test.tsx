@@ -18,9 +18,9 @@ vi.mock("@/components/features/telegram/telegram/telegram-text-editor", () => ({
   <textarea aria-label="Text" value={value} onChange={event => onChange(event.target.value)} /> }));
 
 const onSubmit = vi.fn(async () => undefined);
-const form = (initial?: Promo, open = true, design: "v2" | "classic" = "v2") => <AppearanceProvider initialAppearance={{ design, theme: "light" }}><I18nProvider initialLocale="en">
+const form = (initial?: Promo, open = true, design: "v2" | "classic" = "v2", botAdsScope?: string) => <AppearanceProvider initialAppearance={{ design, theme: "light" }}><I18nProvider initialLocale="en">
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <PromoFormModal open={open} title="Promo" initial={initial} channels={[]} onClose={() => undefined} onSubmit={onSubmit} />
+    <PromoFormModal botAdsScope={botAdsScope} open={open} title="Promo" initial={initial} channels={[]} onClose={() => undefined} onSubmit={onSubmit} />
   </QueryClientProvider></I18nProvider></AppearanceProvider>;
 const promo = (text: string) => ({ id: "p1", title: "Saved", text, imageUrls: [], buttonRows: [] }) as unknown as Promo;
 const pick = (name: RegExp) => fireEvent.click(screen.getByRole("radio", { name }));
@@ -101,6 +101,44 @@ it("opens a saved post with its preview and does not offer to erase it", async (
   await submit(/^Save promo/);
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ text: "New text" }));
 });
+
+it("refuses to erase a saved post with an empty one", async () => {
+  render(form(promo("Old text")));
+  pick(/^Write here/);
+  await submit(/^Save promo/);
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByText("Add text, a photo or a video.")).toBeInTheDocument();
+  pick(/^From the bot/);
+  await submit(/^Save promo/);
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ text: "Old text" }));
+});
+
+it("does not offer a promo of a bot to be saved without a post: the server refuses it", async () => {
+  render(form(undefined, true, "v2", "bot-1"));
+  expect(sources()).toEqual(named("From the bot", "Write here"));
+  fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "My promo" } });
+  await submit(/^Create promo/);
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("gives a promo saved without a post the one asked for before a reload", async () => {
+  // Reads of one import are shared, and one of an earlier test may still be open.
+  api.startPostImport.mockResolvedValue({ workflowId: "first" });
+  const view = render(form(promo("")));
+  pick(/^From the bot/);
+  await ask();
+  // Unlike a closed form, a reload ends nothing: the wait stays in the browser. The import is another one, this page has cancelled its own.
+  const stored = Object.fromEntries(Object.keys(localStorage).map(key => [key, localStorage.getItem(key)!.replace(/^first$/, "reloaded")]));
+  view.unmount();
+  for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value);
+  let come!: () => void;
+  api.readPostImport.mockReset().mockImplementation(() => new Promise(resolve => { come = () => resolve({ status: "COMPLETED", ready: true, drafts: [{ title: "x", text: "Asked for", imageUrls: [], buttonRows: [] }] }); }));
+  render(form(promo("")));
+  await waitFor(() => expect(screen.getByRole("radio", { name: /^From the bot/ })).toBeChecked());
+  await waitFor(() => expect(api.readPostImport).toHaveBeenCalled(), { timeout: 3_000 });
+  await act(async () => come());
+  expect(screen.getByText("Asked for")).toBeInTheDocument();
+}, 10_000);
 
 it("shows a promo saved without a post as one that still waits for it", () => {
   render(form(promo("")));
