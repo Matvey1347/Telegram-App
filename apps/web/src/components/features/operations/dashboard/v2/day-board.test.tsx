@@ -1,3 +1,4 @@
+import "@/components/ui/v2/dialog-test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DashboardAdPlacement, DashboardPublication, TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -52,6 +53,60 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("day board", () => {
+  it("shows posts in the same channel and minute as one conflict and opens either post", () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+    show({}, [], [post("First", "12:00"), post("Second", "12:00"), post("Later", "12:10")], "as is");
+    const conflict = screen.getByRole("button", { name: "City, 12:00: 2 posts in one slot" });
+    expect(conflict).toHaveAttribute("data-bad", "true");
+    expect(within(conflict).getByText("Conflict")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /post First/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 12:10, post Later" })).toBeVisible();
+
+    fireEvent.click(conflict);
+    const dialog = screen.getByRole("dialog", { name: "12:00: 2 posts in one slot" });
+    expect(within(dialog).getByRole("button", { name: "First" })).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Second" }));
+    expect(screen.getByRole("dialog", { name: "Post, 12:00" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Change time" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Delete post" })).toBeVisible();
+  });
+
+  it.each(["PUBLISHED", "SCHEDULED"] as const)("keeps a published post and a %s post separate", (status) => {
+    show({}, [], [{ ...post("First", "12:00"), status: "PUBLISHED" }, { ...post("Second", "12:00"), status }], "as is");
+    expect(screen.queryByRole("button", { name: /posts in one slot/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 12:00, post First" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "City, 12:00, post Second" })).toBeVisible();
+  });
+
+  it("closes the conflict list when refreshed data has only one scheduled post", () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+    const first = post("First", "12:00");
+    const second = post("Second", "12:00");
+    const client = new QueryClient();
+    const board = (publications: DashboardPublication[]) => <QueryClientProvider client={client}>
+      <DayBoard calendar={{
+        now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+        channels: [{ id: "city", title: "City" }], postableChannels: [{ id: "city" }],
+        items: calendarItems({ placements: [], publications }),
+      } as unknown as DayCalendar} />
+    </QueryClientProvider>;
+    const { rerender } = render(board([first, second]));
+    fireEvent.click(screen.getByRole("button", { name: "City, 12:00: 2 posts in one slot" }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    rerender(board([first]));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "City, 12:00, post First" })).toBeVisible();
+    rerender(board([first, second]));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "City, 12:00: 2 posts in one slot" }));
+    fireEvent.click(screen.getByRole("button", { name: "Second" }));
+    rerender(board([first]));
+    fireEvent.click(screen.getByRole("button", { name: "City, 12:00, post First" }));
+    expect(screen.getByRole("dialog", { name: "Post, 12:00" })).toBeVisible();
+  });
+
   it("inside another window only shows the day and acts on it", () => {
     vi.setSystemTime(new Date(at("06:00")));
     const pick = vi.fn();
@@ -205,13 +260,15 @@ describe("day board", () => {
   });
 
   it("never shows an unknown time on top as fine", () => {
-    for (const over of [{ reason: "UNSYNCED" }, { reason: "NO_NEXT_POST", actualTopMinutes: null }] as const)
+    for (const over of [{ reason: "UNSYNCED", actualTopMinutes: null }, { reason: "NO_NEXT_POST", actualTopMinutes: null }] as const)
       expect(shortFormat(ad({ violation: null, ...over }), false)).toEqual(["1/24", "→?"]);
-    show({}, [ad({ violation: null, reason: "UNSYNCED", paid: false, hasPost: false })]);
+    // Minutes counted without fresh data are told (#227), but the format stays unconfirmed.
+    expect(shortFormat(ad({ violation: null, reason: "UNSYNCED" }), false)).toEqual(["1/24", "→30m"]);
+    show({}, [ad({ violation: null, reason: "UNSYNCED", actualTopMinutes: null, paid: false, hasPost: false })]);
     const cell = screen.getByRole("button", { name: /time on top unknown: no fresh data.*unpaid$/ });
     expect(cell).not.toHaveAttribute("data-bad", "true");
     fireEvent.mouseEnter(cell.parentElement!);
-    expect(screen.getByText("time on top unknown: no fresh data, on top 30 min")).toBeVisible();
+    expect(screen.getByText("time on top unknown: no fresh data")).toBeVisible();
   });
 
   describe("one deal or VP over several channels", () => {
@@ -368,13 +425,34 @@ describe("day board", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("closes the menu of a place when its time comes", () => {
+  it("clears a conflict when the first scheduled time passes without any free slots", () => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date(at("11:59")));
+    const items = calendarItems({ placements: [], publications: [post("first", "12:00"), post("second", "12:00")] });
+    const Live = () => {
+      const [now, setNow] = useState(new Date());
+      const [refreshNow] = useState(() => () => setNow(new Date()));
+      return <DayBoard calendar={{
+        now, refreshNow, timezone: "UTC", days: ["2026-12-22"], channels: [{ id: "city", title: "City" }],
+        postableChannels: [], items, slots: {},
+      } as unknown as DayCalendar} />;
+    };
+    render(<Live />);
+    fireEvent.click(screen.getByRole("button", { name: /posts in one slot/ }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    act(() => { vi.advanceTimersByTime(60_100); });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /posts in one slot/ })).not.toBeInTheDocument();
+  });
+
+  it("closes the expired place menu and still clears a later conflict", () => {
+    vi.useFakeTimers();
+    const items = calendarItems({ placements: [], publications: [post("first", "12:01"), post("second", "12:01")] });
     const Live = () => {
       const [now, setNow] = useState(new Date(at("11:59")));
       const [refreshNow] = useState(() => () => setNow(new Date()));
       return <DayBoard onOpenSale={vi.fn()} calendar={{ now, refreshNow, timezone: "UTC", days: ["2026-12-22"], channels: [{ id: "city", title: "City" }],
-        postableChannels: [{ id: "city" }], items: [], slots: { city: [slot("12:00")] } } as unknown as DayCalendar} />;
+        postableChannels: [{ id: "city" }], items, slots: { city: [slot("12:00")] } } as unknown as DayCalendar} />;
     };
     vi.setSystemTime(new Date(at("11:59")));
     render(<Live />);
@@ -385,6 +463,9 @@ describe("day board", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("12:00 has already passed");
     expect(screen.getByRole("img", { name: "City, 12:00: the time has passed" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /posts in one slot/ })).toBeVisible();
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(screen.queryByRole("button", { name: /posts in one slot/ })).not.toBeInTheDocument();
   });
 
   // In Kyiv the clock goes back at 04:00 on October 25: 03:30 is both 00:30 and 01:30 UTC.
@@ -695,10 +776,32 @@ it("checks the clock when a slot of the week is pressed and keeps both 03:30 of 
 });
 
 it("opens the post window of a free slot over the board instead of leaving the page", () => {
-  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
-  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   show();
   fireEvent.click(screen.getByRole("button", { name: "City, 12:00: free" }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "today, 12:00" })).getByRole("button", { name: "navigation.create.post" }));
   expect(screen.getByText("Post: today, 12:00")).toBeInTheDocument();
+});
+
+describe("a deal hint on the board", () => {
+  const two = [{ id: "city", title: "City" }, { id: "town", title: "Town" }];
+  const channels = two.map(({ id }) => ({ channelId: id }));
+  const deal = channels.map(({ channelId }) => ad({
+    id: channelId, channelId, violation: null, reason: "UNSYNCED", actualTopMinutes: 120,
+    partner: { name: "@Dimaa0022", username: "dimaa0022", photoUrl: null },
+    leads: { count: null, unitPrice: "7", currency: "UAH", channel: "Mirror" },
+  }));
+
+  it("names the network, says requests, counts the time on top and shows one name once", () => {
+    show({ channels: two, postableChannels: two, networks: [{ id: "n", name: "Залив", channels: two }] } as unknown as Partial<DayCalendar>, deal, []);
+    const cell = screen.getByRole("button", { name: /^Залив,/ });
+    fireEvent.mouseEnter(cell.parentElement!);
+    const tip = screen.getByText("Network").parentElement!.parentElement!;
+    expect(tip).toHaveTextContent("NetworkЗалив");
+    expect(tip).toHaveTextContent("AdvertisesMirror");
+    expect(tip).toHaveTextContent(/Requests.*7.*each/);
+    expect(tip).toHaveTextContent("Topon top 2 h");
+    expect(tip).not.toHaveTextContent("Payment");
+    expect(tip).not.toHaveTextContent("fresh data");
+    expect(tip.textContent!.toLowerCase().split("dimaa0022")).toHaveLength(2);
+  });
 });

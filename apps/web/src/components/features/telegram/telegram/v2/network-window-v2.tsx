@@ -72,6 +72,18 @@ export function NetworkWindowV2({ network, channels, candidates, channelActions,
     <Modal open title={networkName(network, text)} closeLabel={t("Закрыть", "Close")} onClose={onClose}>
       <div className={styles.sheet}>
         {about ? <p className={styles.note}>{about}</p> : null}
+        {network.canEdit && typeof network.isDefaultForVp === "boolean" ? (
+          <Button variant={network.isDefaultForVp ? "primary" : "secondary"} aria-pressed={Boolean(network.isDefaultForVp)} loading={saving}
+            onClick={() => onSave(network, { isDefaultForVp: !network.isDefaultForVp })}>
+            {t("Сеть по умолчанию для ВП", "Default network for mutual promotions")}
+          </Button>
+        ) : null}
+        {network.canEdit && typeof network.isDefaultForLeads === "boolean" ? (
+          <Button variant={network.isDefaultForLeads ? "primary" : "secondary"} aria-pressed={network.isDefaultForLeads} loading={saving}
+            onClick={() => onSave(network, { isDefaultForLeads: !network.isDefaultForLeads })}>
+            {t("Сеть по умолчанию для заливов", "Default network for lead deals")}
+          </Button>
+        ) : null}
         <h3 className={styles.heading}>{t("Каналы сети", "Network channels")}</h3>
         {network.channels.map((member) => {
           const full = byId.get(member.id);

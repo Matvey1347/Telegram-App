@@ -9,6 +9,7 @@ import { MutualPromotionFolderStatusBadge } from "./mutual-promotion-folder-stat
 import { MutualPromotionPaidSubscriberPrice } from "./mutual-promotion-paid-subscriber-price";
 import { MutualPromotionParticipantRoleBadge } from "./mutual-promotion-participant-role-badge";
 import { CardActionsMenu, CardMenuAction } from "@/components/ui/card-actions-menu";
+import { useUiText } from "@/i18n/ui-text";
 
 export function MutualPromotionFolderCard({
   folder,
@@ -27,13 +28,14 @@ export function MutualPromotionFolderCard({
   refreshingInviteLinks?: boolean;
   onDelete?: () => void;
 }) {
+  const tx = useUiText();
   const title =
     (folder.titleTemplate?.includes("[date-range]")
       ? folder.titleTemplate
           .replaceAll("[date-range]", "")
           .replace(/\s*\/\/\s*$/, "")
           .trim()
-      : folder.title.replace(/\s*\/\/\s*\d{4}-\d{2}-\d{2}\s+[—–-]\s+\d{4}-\d{2}-\d{2}$/, "").trim()) || "Folder";
+      : folder.title.replace(/\s*\/\/\s*\d{4}-\d{2}-\d{2}\s+[—–-]\s+\d{4}-\d{2}-\d{2}$/, "").trim()) || tx("Folder");
 
   return (
     <article className="group relative rounded-2xl border border-neutral-800 bg-neutral-950/80 pb-3 transition duration-200 hover:border-neutral-700">
@@ -41,7 +43,7 @@ export function MutualPromotionFolderCard({
         type="button"
         className="absolute inset-0 z-0 rounded-2xl focus-visible:!outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-neutral-600"
         onClick={onOpen}
-        aria-label={`Open folder ${folder.title}`}
+        aria-label={tx("Open folder {title}", { title: folder.title })}
       />
 
       <div className="pointer-events-none relative z-10 px-3 pt-3">
@@ -62,20 +64,20 @@ export function MutualPromotionFolderCard({
             {folder.status !== "COMPLETED" ? <MutualPromotionFolderStatusBadge status={folder.status} /> : null}
             {onEdit || onRefreshInviteLinks || onDelete ? (
               <div className="pointer-events-auto">
-              <CardActionsMenu label={`Actions for ${folder.title}`}>
+              <CardActionsMenu label={tx("Actions for {title}", { title: folder.title })}>
                 {onEdit ? (
-                  <CardMenuAction label="Edit folder" icon={<Pencil size={16} />} onClick={onEdit} />
+                  <CardMenuAction label={tx("Edit folder")} icon={<Pencil size={16} />} onClick={onEdit} />
                 ) : null}
                 {onRefreshInviteLinks ? (
                   <CardMenuAction
-                    label="Refresh invite-link data"
+                    label={tx("Refresh invite-link data")}
                     icon={<RefreshCw size={16} className={refreshingInviteLinks ? "animate-spin" : undefined} />}
                     disabled={refreshingInviteLinks}
                     onClick={onRefreshInviteLinks}
                   />
                 ) : null}
                 {onDelete ? (
-                  <CardMenuAction danger label="Delete folder" icon={<Trash2 size={16} />} onClick={onDelete} />
+                  <CardMenuAction danger label={tx("Delete folder")} icon={<Trash2 size={16} />} onClick={onDelete} />
                 ) : null}
               </CardActionsMenu>
               </div>
@@ -90,12 +92,13 @@ export function MutualPromotionFolderCard({
 }
 
 function ChannelPerformance({ channels }: { channels: MutualPromotionFolderListItem["channels"] }) {
+  const tx = useUiText();
   if (!channels.length) return null;
 
   return (
     <div
       className="pointer-events-none relative z-20 mx-3 mt-2 divide-y divide-neutral-800 overflow-hidden rounded-lg border border-neutral-800 bg-black/20"
-      aria-label="Channel performance"
+      aria-label={tx("Channel performance")}
     >
       {channels.map((channel) => (
         <div key={`${channel.role}:${channel.id}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5">
@@ -105,23 +108,23 @@ function ChannelPerformance({ channels }: { channels: MutualPromotionFolderListI
           </div>
           <dl className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 text-[10px]">
             <ChannelStat
-              label="Peak requests"
+              label={tx("Peak requests")}
               value={formatCount(channel.stats.peakRequestedCount ?? null)}
             />
             <ChannelStat
-              label="Joined via link"
+              label={tx("Joined via link")}
               value={formatCount(channel.stats.currentJoinedCount ?? null)}
               tone="text-emerald-300"
             />
             {channel.role === "PUBLISHER" ? (
               <ChannelStat
-                label="Estimated unsubscribes ≈"
+                label={tx("Estimated unsubscribes ≈")}
                 value={formatCount(channel.stats.unsubscribedCount)}
                 tone="text-rose-300"
               />
             ) : null}
             {channel.role === "PAID" ? (
-              <ChannelStat label="Price" value={<MutualPromotionPaidSubscriberPrice channel={channel} />} />
+              <ChannelStat label={tx("Price")} value={<MutualPromotionPaidSubscriberPrice channel={channel} />} />
             ) : null}
           </dl>
           <MutualPromotionParticipantRoleBadge role={channel.role} compact />

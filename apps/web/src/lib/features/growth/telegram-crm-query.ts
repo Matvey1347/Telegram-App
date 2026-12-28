@@ -24,6 +24,9 @@ export const telegramCrmKeys = {
   contactLists: () => ["telegram-crm", "contacts", "list"] as const,
   contactList: (params: CrmContactsParams) =>
     ["telegram-crm", "contacts", "list", params] as const,
+  contactPages: () => ["telegram-crm", "contact-pages"] as const,
+  contactPageBatch: (params: CrmContactsParams, generation?: string) =>
+    [...telegramCrmKeys.contactPages(), params, generation] as const,
   contactDetails: () => ["telegram-crm", "contacts", "detail"] as const,
   contactDetail: (contactId: string) =>
     ["telegram-crm", "contacts", "detail", contactId] as const,

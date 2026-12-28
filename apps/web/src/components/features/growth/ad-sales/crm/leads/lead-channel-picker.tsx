@@ -10,6 +10,7 @@ import {
   leadQueryPolicy,
 } from "@/lib/features/growth/lead-discovery-query";
 import { LeadQueryState } from "./lead-query-state";
+import { useUiText } from "@/i18n/ui-text";
 export function LeadChannelPicker({
   workspace,
   onChoose,
@@ -21,6 +22,7 @@ export function LeadChannelPicker({
   allowOwn?: boolean;
   onChoose: (reference: string, title: string, account: string) => void;
 }) {
+  const tx = useUiText();
   const t = useLeadText();
   const [open, setOpen] = useState(false);
   const [account, setAccount] = useState("");
@@ -48,24 +50,24 @@ export function LeadChannelPicker({
         onClick={() => setOpen(!open)}
         aria-expanded={open}
       >
-        {t("Choose from an existing live account")}
+        {t(tx("Choose from an existing live account"))}
       </Button>
       {open ? (
         <>
           <p className="text-xs text-neutral-400">
             {t(
-              "This lists permitted channels using an existing connection. It never joins channels. Own channels require a separate explicit manual override.",
+              tx("This lists permitted channels using an existing connection. It never joins channels. Own channels require a separate explicit manual override."),
             )}
           </p>
           <Select
-            aria-label="Live Telegram account"
+            aria-label={tx("Live Telegram account")}
             value={account}
             onChange={(e) => {
               setAccount(e.target.value);
               onAccount?.(e.target.value);
             }}
           >
-            <option value="">{t("Select a live account")}</option>
+            <option value="">{t(tx("Select a live account"))}</option>
             {accounts.data?.map((v) => (
               <option
                 key={v.id}
@@ -74,17 +76,17 @@ export function LeadChannelPicker({
                 {...presentationOptionIcon(v.label)}
               >
                 {v.label}
-                {v.live ? "" : " · not live"}
+                {v.live ? "" : tx(" · not live")}
               </option>
             ))}
           </Select>
           {accounts.isError ? (
-            <p role="alert">{t("Available accounts could not be loaded.")}</p>
+            <p role="alert">{t(tx("Available accounts could not be loaded."))}</p>
           ) : null}
           {accounts.data && !accounts.data.some((v) => v.live) ? (
             <p className="text-sm text-amber-200">
               {t(
-                "No existing live account is available. Start the existing account integration before requesting channels.",
+                tx("No existing live account is available. Start the existing account integration before requesting channels."),
               )}
             </p>
           ) : null}
@@ -110,10 +112,10 @@ export function LeadChannelPicker({
                         <p className="break-words">{v.title}</p>
                         <p className="text-xs text-neutral-400">
                           {v.isOwn
-                            ? "Own channel — manual override required"
+                            ? tx("Own channel — manual override required")
                             : v.eligibleForSelection
-                              ? "Available for review"
-                              : "Ineligible or access restricted"}
+                              ? tx("Available for review")
+                              : tx("Ineligible or access restricted")}
                         </p>
                       </div>
                       <Button
@@ -131,7 +133,7 @@ export function LeadChannelPicker({
                           )
                         }
                       >
-                        {t("Choose source")}
+                        {t(tx("Choose source"))}
                       </Button>
                     </div>
                   ))}
@@ -143,7 +145,7 @@ export function LeadChannelPicker({
                   disabled={channels.isFetchingNextPage}
                   onClick={() => void channels.fetchNextPage()}
                 >
-                  {t("Load more channels")}
+                  {t(tx("Load more channels"))}
                 </Button>
               ) : null}
             </>

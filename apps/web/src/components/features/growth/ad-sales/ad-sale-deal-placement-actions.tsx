@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { Pencil } from "lucide-react";
-import { Button, CustomSelect, DateInput, TimeInput } from "@/components/ui/primitives";
+import { Button, CustomSelect, DateInput, TimeInput, FormField } from "@/components/ui/primitives";
 import { publicWebEnvironment } from "@/config/public-env";
 import { placementProductLabel } from "./ad-placement-lifecycle";
 import { chosenFormatId } from "./ad-format-choice";
@@ -104,8 +104,7 @@ export function AdSaleDealPlacementActions({
     <div className="flex w-full flex-col gap-2">
       <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-3 lg:items-end">
         {formats.length ? (
-          <div className="min-w-0">
-            <span className="mb-1 block text-xs text-neutral-400">{t("dealCard.placement.format")}</span>
+          <FormField className="min-w-0" label={t("dealCard.placement.format")}>
             <CustomSelect
               aria-label={t("dealCard.all.formatLabel")}
               value={commonSelectedFormat}
@@ -119,10 +118,9 @@ export function AdSaleDealPlacementActions({
                 })),
               ]}
             />
-          </div>
+          </FormField>
         ) : null}
-        <label className="min-w-0 space-y-1">
-          <span className="block text-xs text-neutral-400">{t("dealCard.all.date")}</span>
+        <FormField as="label" className="min-w-0" label={t("dealCard.all.date")}>
           <DateInput
             id={`ad-sale-date-for-all-${sale.id}`}
             aria-label={t("dealCard.all.date")}
@@ -132,9 +130,8 @@ export function AdSaleDealPlacementActions({
             onChange={(event) => onApplyAll({ date: event.target.value })}
             className="h-10 min-h-0 w-full"
           />
-        </label>
-        <label className="min-w-0 space-y-1">
-          <span className="block text-xs text-neutral-400">{t("dealCard.all.time")}</span>
+        </FormField>
+        <FormField as="label" className="min-w-0" label={t("dealCard.all.time")}>
           <TimeInput
             aria-label={t("dealCard.all.time")}
             placeholder={t("dealCard.placement.timePlaceholder")}
@@ -143,7 +140,7 @@ export function AdSaleDealPlacementActions({
             onChange={(event) => onApplyAll({ time: event.target.value })}
             className="h-10 w-full"
           />
-        </label>
+        </FormField>
         {canEditSharedPost ? (
           <Button className="w-full lg:w-auto" onClick={onSharedPost}>
             <span className="inline-flex items-center gap-2">

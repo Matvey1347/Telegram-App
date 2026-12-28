@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { Button, CustomSelect, Input, Modal } from "@/components/ui/primitives";
+import { Button, CustomSelect, Input, Modal, FormField } from "@/components/ui/primitives";
 import { workspacesApi, type WorkspaceInfo } from "@/lib/api";
 import { workspaceKeys } from "@/lib/query-keys";
 import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
@@ -14,7 +14,6 @@ export function WorkspaceSelectorSettings() {
   const workspace = useAppShellWorkspace();
   const queryClient = useQueryClient();
   const formId = useId();
-  const nameId = useId();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const mutation = useMutation({
@@ -34,8 +33,7 @@ export function WorkspaceSelectorSettings() {
   return (
     <>
       <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-[12rem] flex-1">
-          <span className="mb-1 block text-sm text-neutral-300">{t("navigation.workspace")}</span>
+        <FormField className="min-w-[12rem] flex-1" label={t("navigation.workspace")}>
           <CustomSelect
             ariaLabel={t("navigation.selectWorkspace")}
             value={workspace.workspaceId}
@@ -47,7 +45,7 @@ export function WorkspaceSelectorSettings() {
               iconPresentation: avatarPresentation ?? undefined,
             }))}
           />
-        </div>
+        </FormField>
         <Button type="button" onClick={() => setOpen(true)}>
           <Plus size={16} aria-hidden="true" /> {title}
         </Button>
@@ -66,8 +64,9 @@ export function WorkspaceSelectorSettings() {
           event.preventDefault();
           if (name.trim() && !mutation.isPending) mutation.mutate(name.trim());
         }}>
-          <label htmlFor={nameId} className="block text-sm text-neutral-300">{t("navigation.workspaceName")}</label>
-          <Input id={nameId} value={name} onChange={(event) => setName(event.target.value)} required />
+          <FormField as="label" label={t("navigation.workspaceName")}>
+            <Input value={name} onChange={(event) => setName(event.target.value)} required />
+          </FormField>
         </form>
       </Modal>
     </>

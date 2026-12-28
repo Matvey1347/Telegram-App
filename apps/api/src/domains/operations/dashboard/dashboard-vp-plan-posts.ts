@@ -9,7 +9,8 @@ type Placement = { managedPostId?: string; telegramChannelId?: string };
  * when it was published in another channel. Own-channel posts and posts that
  * advertise somebody else are not the test's VP. Only published posts count,
  * for as long as they stayed in Telegram (the end of a plan's tracking does not
- * remove its posts from the period).
+ * remove its posts from the period). `advertised` names the target channels each
+ * post counts for, so one read serves the total and every channel.
  */
 export async function readCrossPromotionPosts(
   prisma: PrismaService,
@@ -29,7 +30,7 @@ export async function readCrossPromotionPosts(
     },
     select: { targets: true, placementPostIds: true },
   });
-  const managedIds = new Set<string>();
+  const advertisedBy = new Map<string, Set<string>>();
   for (const plan of plans) {
     const targets = (
       Array.isArray(plan.targets) ? plan.targets : []
@@ -41,17 +42,18 @@ export async function readCrossPromotionPosts(
       .map((target) => target.telegramChannelId)
       .filter((id): id is string => !!id && channelIds.includes(id));
     for (const placement of placements) {
-      if (
-        placement.managedPostId &&
-        advertised.some((id) => id !== placement.telegramChannelId)
-      )
-        managedIds.add(placement.managedPostId);
+      if (!placement.managedPostId) continue;
+      for (const id of advertised) {
+        if (id === placement.telegramChannelId) continue;
+        const known = advertisedBy.get(placement.managedPostId) ?? new Set();
+        advertisedBy.set(placement.managedPostId, known.add(id));
+      }
     }
   }
-  if (!managedIds.size) return [];
-  return prisma.telegramManagedPost.findMany({
+  if (!advertisedBy.size) return [];
+  const posts = await prisma.telegramManagedPost.findMany({
     where: {
-      id: { in: [...managedIds] },
+      id: { in: [...advertisedBy.keys()] },
       workspaceId,
       publishedAt: { not: null, lte: to },
       // Alive in the period: not actually removed from Telegram before it
@@ -66,10 +68,15 @@ export async function readCrossPromotionPosts(
       ],
     },
     select: {
+      id: true,
       publishedAt: true,
       deleteAt: true,
       telegramRemoteStatus: true,
       telegramPost: { select: { id: true } },
     },
   });
+  return posts.map((post) => ({
+    ...post,
+    advertised: advertisedBy.get(post.id) ?? new Set<string>(),
+  }));
 }

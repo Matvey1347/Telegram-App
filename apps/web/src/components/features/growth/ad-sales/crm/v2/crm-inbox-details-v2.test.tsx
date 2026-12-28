@@ -64,7 +64,7 @@ describe("chat side panel in the new design", () => {
     vi.spyOn(crmSalesWorkflowApi, "setStatus").mockRejectedValue(new Error("no"));
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Изменить: Статус" }));
-    fireEvent.click(await screen.findByRole("button", { name: "VIP" }));
+    fireEvent.click(await screen.findByRole("button", { name: "В работе" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось изменить статус.");
     expect(await row("Статус")).toHaveTextContent("ВП");
   });
@@ -127,6 +127,28 @@ describe("chat side panel in the new design", () => {
     fireEvent.click(screen.getByRole("button", { name: "Создать клиента" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось создать клиента");
     expect(telegramCrmApi.getContact).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Изменить: Каналы", () => screen.findByText("Links of client-a true")],
+    ["Изменить: Цена за заявку", () => screen.findByRole("textbox", { name: "Цена за заявку" })],
+  ])("without a client, «%s» makes one and opens the editor at once", async (button, editor) => {
+    vi.spyOn(telegramAdSalesApi, "getClientLeadPrice").mockResolvedValue({ leadUnitPrice: null, leadCurrency: null });
+    const promote = vi.spyOn(telegramCrmApi, "promoteInboxPeer").mockResolvedValue({ peerId: "p", linkedConversationCount: 1, contact: { id: "client-a", displayName: "Анна" } } as never);
+    const chat = { ...conversation, contactId: null };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = (current: CrmConversationListItem) => <I18nProvider initialLocale="ru"><QueryClientProvider client={client}>
+      <CrmInboxDetailsV2 conversation={current} canManage canEditOwn={false} canViewSales={false} /></QueryClientProvider></I18nProvider>;
+    const view = render(tree(chat));
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(promote).toHaveBeenCalledWith("p", "LEAD"));
+    view.rerender(tree(conversation));
+    expect(await editor()).toBeInTheDocument();
+  });
+
+  it("does not offer channels or a price without a client and the right to create one", () => {
+    mount({ chat: { ...conversation, contactId: null }, canManage: false, canEditOwn: true });
+    expect(screen.queryByRole("button", { name: /^Изменить/ })).toBeNull();
   });
 
   it("speaks English in an English interface", async () => {

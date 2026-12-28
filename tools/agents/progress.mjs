@@ -12,10 +12,12 @@ import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { planEvidence, renderPlanEvidence } from "./plan-evidence.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, refreshCheckout, watchTick } from "./progress-publisher.mjs";
-import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, keepNewestSnapshot, pruneSnapshots, saveSnapshot } from "./snapshot.mjs";
+import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_DIR, SITE_URL, SNAP_DIR, applyQueueSnapshot, buildSite, buildSnapshot, keepNewestSnapshot, pruneSnapshots, saveSnapshot } from "./snapshot.mjs";
 import { activityMap, summarizeHealth } from "./health.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
+import { periodDays } from "./usage-reconcile.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
+import { readQueueSnapshot } from "./progress-queue.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const STATUSES = {
@@ -204,12 +206,13 @@ function markSkipped(state) {
 }
 
 // The owner email: digest-html.mjs. Manual spend records still add flags.
-export function renderDigest({ tasks, usage = [], state = null, activity, history = [], deploys = null, now = new Date(), logos, publication, mainCommit, snapshotAt }) {
+export function renderDigest({ tasks, queue = null, usage = [], state = null, activity, history = [], deploys = null, now = new Date(), logos, publication, mainCommit, snapshotAt }) {
+  if (queue) tasks = tasks.filter((t) => t.status !== "done").map((t) => ({ ...t, title: t.title ?? `Задача #${t.issue ?? t.id}`, project: t.project ?? "nexeloq", stage: t.stage ?? 1, status: t.status === "needs-owner" ? "blocked" : t.status, depends: t.depends ?? [], body: t.body ?? "", links: t.links ?? "" }));
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
   const cost = costFlags(tasks, state).flags;
-  const health = state?.perTask ? summarizeHealth({ tasks, perTask: state.perTask, activity, now }).lines.map((l) => `Бюджет и застревание: ${l}`) : [];
+  const health = state?.perTask ? summarizeHealth({ tasks, perTask: state.perTask, activity, now, detectStuck: !queue }).lines.map((l) => `Бюджет и застревание: ${l}`) : [];
   const notes = [...cost, ...health, ...flags].filter(Boolean).join("\n");
-  return renderOwnerDigest({ tasks, state, history, deploys, notes, now, logos, publication, mainCommit, snapshotAt });
+  return renderOwnerDigest({ tasks, queue, state, history, deploys, notes, now, logos, publication, mainCommit, snapshotAt });
 }
 
 export function roadmapTable(tasks) {
@@ -295,15 +298,21 @@ function publish({ dir, deploy = true, signature, mainCommit } = {}) {
 }
 
 // A short or unusable T3 report must not erase the last valid 30-day
-// reconciliation: keep the published one with its own dates and read time.
+// reconciliation: keep the published one with its own dates and read time. The
+// longer reconciliation is kept too, and a shorter one replaces it only after a week.
+const KEEP_LONGER_MS = 7 * 86_400_000;
 export function keepPublishedT3(snap, readPublished) {
-  if (snap.spend?.t3?.byProvider) return snap;
-  const kept = readPublished()?.spend?.t3;
-  if (kept?.byProvider) snap.spend = { ...snap.spend, t3: kept };
+  const { t3, reconciliation: fresh } = snap.spend ?? {};
+  if (t3?.byProvider && fresh && periodDays(fresh) >= 90) return snap;
+  const published = readPublished()?.spend;
+  if (!t3?.byProvider && published?.t3?.byProvider) snap.spend = { ...snap.spend, t3: published.t3 };
+  const kept = published?.reconciliation;
+  if (kept && (!fresh || (periodDays(kept) > periodDays(fresh) && Date.parse(snap.at) - Date.parse(kept.readAt) < KEEP_LONGER_MS)))
+    snap.spend = { ...snap.spend, reconciliation: kept };
   return snap;
 }
 
-export function siteSignature({ tasks, spend, merges = [] }) {
+export function siteSignature({ tasks, spend, merges = [], queue = null }) {
   const cents = (usd) => Math.round((usd ?? 0) * 100);
   const totals = (row) => row && [
     cents(row.usd), cents(row.usdClaude), cents(row.usdCodex), cents(row.usdReview),
@@ -311,11 +320,21 @@ export function siteSignature({ tasks, spend, merges = [] }) {
   ];
   const t3 = spend.t3;
   return JSON.stringify([
-    tasks.map(({ id, status, origin, title, links }) => [id, status, origin, title, links]),
+    queue && [queue.available, queue.completedCount],
+    tasks.map(({ id, status, origin, title, links, order, section, blockedBy, unknownDependency }) => [id, status, origin, title, links, order, section, blockedBy, unknownDependency]),
     merges,
     Object.entries(spend.perTask).sort().map(([id, row]) => [id, totals(row)]),
     totals(spend.coordination),
+    totals(spend.unassignedDev),
     totals(spend.otherProjects),
+    spend.reconciliationError ?? null,
+    spend.t3Period && [spend.t3Period.sinceDay, spend.t3Period.untilDay, cents(spend.t3Period.totalUsd)],
+    spend.reconciliation && [spend.reconciliation.sinceDay, spend.reconciliation.untilDay,
+      ...["tasksUsd", "coordinationUsd", "unassignedUsd", "otherUsd", "undatedUsd", "missingUsd", "excessUsd"].map((key) => cents(spend.reconciliation[key])),
+      spend.reconciliation.incomplete, spend.reconciliation.uncertainTokens,
+      Object.entries(spend.reconciliation.models ?? {}).sort().map(([model, row]) => [model, cents(row.localUsd), row.t3Usd == null ? null : cents(row.t3Usd), row.tokens, row.unpricedTokens, row.priceStatus]),
+      Object.entries(spend.reconciliation.byTask ?? {}).sort().map(([id, row]) => [id, cents(row.usd), row.tokens]),
+      (spend.reconciliation.undated ?? []).map((row) => [row.task, row.model, row.tokens, cents(row.usd), row.certain])],
     t3 && [t3.sinceDay, t3.untilDay, t3.timeZone ?? null, Object.entries(t3.byProvider).sort()
       .map(([provider, row]) => [provider, cents(row.usd), row.unpricedRecords])],
   ]);
@@ -353,6 +372,7 @@ export function acquireLock(lock) {
 export function publishNow({ tasks = null, minGapMs, force = false, deploy = true, snapshot = null, sha = null } = {}) {
   if (deploy && !isPublisherCheckout(ROOT)) return "not-publisher";
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
+  const config = readConfig(dir);
   const stamp = join(dir, deploy ? "site-last-publish" : "site-last-local-build");
   const lock = join(dir, "site-publish.lock");
   mkdirSync(dir, { recursive: true });
@@ -370,9 +390,13 @@ export function publishNow({ tasks = null, minGapMs, force = false, deploy = tru
     if ((!(deploy && previous.pending) && recent(stamp, gapOf(deploy ? 60 : 15))) || (deploy && recent(attempt, gapOf(15)))) return "throttled";
     if (!snapshot) {
       tasks ??= loadMainTasks(sha || TASKS_REF());
-      const state = collect({ tasks, config: readConfig() });
+      const state = collect({ tasks, config });
       if (deploy) saveUsageState(state);
       snapshot = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha });
+    }
+    if (config.issueQueue) {
+      const queue = readQueueSnapshot(dir);
+      snapshot = applyQueueSnapshot(snapshot, queue, { includeIssueTitles: !deploy || config.progressIssueTitles !== false, publicOutput: deploy });
     }
     const snap = snapshot;
     keepPublishedT3(snap, () => readPublishedSnapshot(previous));
@@ -387,7 +411,7 @@ export function publishNow({ tasks = null, minGapMs, force = false, deploy = tru
     const sig = siteSignature(snap);
     const sigFile = join(dir, "site-last-signature");
     const keepPending = deploy && previous.pending?.signature === sig && previous.pending.mainCommit === sha;
-    if (!force && deploy && !mainMoved && !previous.pending && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) return "unchanged";
+    if (!force && deploy && !mainMoved && !previous.pending && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) { writeFileSync(stamp, snap.at); return "unchanged"; }
     const keep = deploy && previous.publishedAt ? [snapshotFile(previous.publishedAt)] : [];
     if (!keepPending) saveSnapshot(snap, deploy ? SNAP_DIR : LOCAL_SNAP_DIR, { keep });
     if (deploy) writeFileSync(attempt, snap.at);
@@ -437,28 +461,31 @@ async function main([cmd, ...rest]) {
   const at = new Date().toISOString();
   if (cmd === "digest") {
     const tasks = loadMainTasks(sha || TASKS_REF());
+    const config = readConfig(dir);
     const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
     if (state && !o["no-collect"]) saveUsageState(state);
     markSkipped(state);
     const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
     const logos = o.out ? INLINE_LOGOS : undefined;
     const activity = activityMap(tasks, { fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), merges: mergedPullRequests(sha || TASKS_REF()) });
-    const { plan } = renderDigest({ tasks, state, activity, now: new Date(at) });
-    const snap = buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha, now: new Date(at) });
+    const plan = config.issueQueue ? [] : renderDigest({ tasks, state, activity, now: new Date(at) }).plan;
+    let snap = buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha, now: new Date(at) });
+    if (config.issueQueue) snap = applyQueueSnapshot(snap, readQueueSnapshot(dir), { includeIssueTitles: config.progressIssueTitles !== false, publicOutput: true });
     if (!o["no-snapshot"]) saveSnapshot(snap, LOCAL_SNAP_DIR);
     if (o.publish) console.error(`site: ${publishNow({ snapshot: o["no-snapshot"] ? null : snap, sha })}`);
     // Counts and spend come from the snapshot the site shows, also after a failed or capped
     // publication; without any publication the local data is used and labelled as such.
     const publication = { ...readPublication(dir), checkoutError: readCheckoutError(dir) };
-    const published = readPublishedSnapshot(publication);
+    const candidate = readPublishedSnapshot(publication);
+    const published = config.issueQueue && !candidate?.queue ? null : candidate;
     const accounts = published?.accounts?.map((row) => ({
       ...row,
       id: state?.accounts?.find((a) => a.provider === row.provider && a.label === row.label)?.id,
     }));
     const shown = published ? {
-      tasks: published.tasks,
+      tasks: published.tasks, queue: published.queue,
       state: { accounts, perTask: published.spend?.perTask, coordination: published.spend?.coordination, otherProjects: published.spend?.otherProjects },
-    } : { tasks, state };
+    } : { tasks: snap.tasks, queue: snap.queue, state };
     const input = { ...shown, usage: loadUsage(), history: readHistory(), deploys, logos, now: new Date(at), mainCommit: published ? published.mainCommit : sha, snapshotAt: published?.at ?? snap.at, publication: { ...publication, unpublished: !published } };
     const { subject, html } = renderDigest(input);
     if (o.out) {
@@ -513,7 +540,7 @@ async function main([cmd, ...rest]) {
         if (checkout.moved) { console.error("site: checkout updated, publishes on the next run"); return; }
         const sha = mainSha();
         const handledSha = existsSync(shaFile) ? readFileSync(shaFile, "utf8") : "";
-        console.error(`site: ${watchTick({ sha, handledSha, pending: readPublication(dir).pending, publish: () => publishNow({ sha }) })}`);
+        console.error(`site: ${watchTick({ sha, handledSha, pending: readPublication(dir).pending, queueEnabled: Boolean(readConfig(dir).issueQueue), publish: () => publishNow({ sha }) })}`);
       } catch (e) { console.error(`watch: ${e.message}`); }
     };
     tick();

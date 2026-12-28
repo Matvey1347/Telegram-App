@@ -94,6 +94,12 @@ describe("v2 deal window", () => {
     })));
   });
 
+  it("names the client's channel a deal per request advertises", () => {
+    const leads = { ...paid, dealKind: "LEADS", placements: [{ ...paid.placements[0], advertisedChannel: "Mirror" }] } as TelegramAdSale;
+    render(card(leads));
+    expect(screen.getByText("Advertises").parentElement).toHaveTextContent("AdvertisesMirror");
+  });
+
   it("opens a recorded payment in its own screen and saves its new sum", async () => {
     render(card(paid));
     edit("Payment");

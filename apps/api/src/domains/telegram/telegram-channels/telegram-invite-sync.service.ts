@@ -193,6 +193,7 @@ export class TelegramInviteSyncService {
     channelId: string;
     account: Parameters<TelegramInviteSyncService['syncChannelInviteLinks']>[0]['account'];
     trackedLinksRefreshed?: boolean;
+    stoppedAccountIds?: Set<string>;
     trackedLinks?: Awaited<ReturnType<TelegramInviteSyncService['loadTrackedCampaignLinks']>>;
     channelReference?: Parameters<TelegramInviteSyncService['syncChannelInviteLinks']>[0]['channelReference'];
     remote: TelegramInviteLinksResult;
@@ -340,7 +341,8 @@ export class TelegramInviteSyncService {
     let incompleteCount = 0;
     const listed = new Map(params.remote.links.map((link) => [link.url, link]));
     // A limited or stalled account gets no further requests in this pass.
-    const primaryStopped = inviteReadStopped(params.remote.warnings);
+    const stopped = params.stoppedAccountIds ?? new Set<string>();
+    if (inviteReadStopped(params.remote.warnings)) stopped.add(params.account.id);
     for (const stored of tracked) {
       const { url } = stored;
       const knownInvite = stored.creatorTelegramUserId ? {
@@ -361,16 +363,18 @@ export class TelegramInviteSyncService {
           });
           detail = detail ? mergeInviteObservation(result, detail) : result;
           return detail.usageObserved !== false && detail.requestedObserved !== false;
-        } catch {
+        } catch (error) {
+          if (inviteReadStopped([error])) stopped.add(account.id);
           return false;
         }
       };
-      if (primaryStopped || !await read(params.account)) {
+      if (stopped.has(params.account.id) || !await read(params.account)) {
         const accounts = await (alternatives ??= loadAlternatives());
         const ordered = [...accounts].sort((a, b) =>
           Number(b.telegramUserId === stored.creatorTelegramUserId) -
           Number(a.telegramUserId === stored.creatorTelegramUserId));
         for (const account of ordered) {
+          if (stopped.has(account.id)) continue;
           if (await read(account)) break;
         }
       }
@@ -429,6 +433,7 @@ export class TelegramInviteSyncService {
       telegramAccessHash?: string | null;
     };
     prefetchedRemote?: TelegramInviteLinksResult | null;
+    stoppedAccountIds?: Set<string>;
     onProgress?: BulkProgressCallback;
     progressStep?: { current: number; total: number };
   }) {

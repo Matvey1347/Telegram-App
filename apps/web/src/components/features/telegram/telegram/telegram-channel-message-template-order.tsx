@@ -5,9 +5,10 @@ import type {
   TelegramMessageTemplateChannelSource,
   TelegramMessageTemplateGroupMode,
 } from "@telegram-system/shared";
-import { Input, Select } from "@/components/ui/primitives";
+import { Input, Select, FormField } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { useMessageTemplateText } from "./use-message-template-text";
+import { useUiText } from "@/i18n/ui-text";
 
 /** The heading the message itself uses (format.ts), whatever the interface language. */
 const NO_NETWORK_GROUP = "No network";
@@ -35,6 +36,7 @@ export function TelegramChannelMessageTemplateOrder({
   onGroupLabelsChange: (labels: Record<string, string>) => void;
   onGroupHeaderTemplateChange: (value: string) => void;
 }) {
+  const tx = useUiText();
   const { say, v2 } = useMessageTemplateText();
   const networkLabel = (channel: TelegramMessageTemplateChannelSource) =>
     channel.networkGroups[0]?.name || NO_NETWORK_GROUP;
@@ -145,7 +147,7 @@ export function TelegramChannelMessageTemplateOrder({
         </h3>
         {v2 ? null : (
           <p className="text-xs text-neutral-400">
-            Move channels into the order you want in the message.
+            {tx("Move channels into the order you want in the message.")}
           </p>
         )}
       </div>
@@ -233,18 +235,16 @@ export function TelegramChannelMessageTemplateOrder({
           {say("messageTemplates.order.group")}
           {v2 ? null : (
             <span className="block text-xs text-neutral-400">
-              Keep related channels together under a heading.
+              {tx("Keep related channels together under a heading.")}
             </span>
           )}
         </span>
       </label>
       {groupChannels ? (
         <div className="grid gap-2 sm:grid-cols-2">
-          <label className="text-xs text-neutral-400">
-            {say("messageTemplates.order.groupBy")}
+          <FormField as="label" label={say("messageTemplates.order.groupBy")}>
             <Select
               aria-label={say("messageTemplates.order.groupByLabel")}
-              className="mt-1"
               value={groupMode}
               onChange={(event) =>
                 setGroupingMode(
@@ -259,12 +259,10 @@ export function TelegramChannelMessageTemplateOrder({
                 {say("messageTemplates.order.custom")}
               </option>
             </Select>
-          </label>
-          <label className="text-xs text-neutral-400">
-            {say("messageTemplates.order.heading")}
+          </FormField>
+          <FormField as="label" label={say("messageTemplates.order.heading")}>
             <Input
               aria-label={say("messageTemplates.order.heading")}
-              className="mt-1"
               maxLength={160}
               placeholder={say("messageTemplates.order.headingExample", {
                 group: "{{group}}",
@@ -275,7 +273,7 @@ export function TelegramChannelMessageTemplateOrder({
                 onGroupHeaderTemplateChange(event.target.value)
               }
             />
-          </label>
+          </FormField>
         </div>
       ) : null}
     </section>

@@ -4,15 +4,15 @@ import { attempt, candidateOptions, routeCandidates } from "./delegate.mjs";
 
 const models = (o) => routeCandidates(o).map((c) => c.model);
 
-test("pace blocks ordinary Claude launches and keeps it as critical and review fallback", () => {
+test("pace prioritizes Codex and keeps Claude as fallback", () => {
   const pace = { allowedPct: 60, slackPct: 3, targetPct: 87, usedPct: 65 };
-  assert.ok(routeCandidates({ tier: "standard", kind: "ui", pace }).every(c => c.family === "codex"));
+  assert.deepEqual(routeCandidates({ tier: "standard", kind: "ui", pace }).map(c => c.family), ["codex", "claude"]);
   for (const tier of ["critical", "review"]) {
     const list = routeCandidates({ tier, author: "codex", prefer: "claude", pace });
     assert.equal(list[0].family, "codex");
     assert.ok(list.some(c => c.family === "claude"));
   }
-  assert.ok(routeCandidates({ tier: "standard", kind: "ui", pace: { ...pace, usedPct: 88, allowedPct: 86 } }).every(c => c.family === "codex"));
+  assert.ok(routeCandidates({ tier: "standard", kind: "ui", pace: { ...pace, usedPct: 88, allowedPct: 86 } }).some(c => c.family === "claude"));
   assert.equal(routeCandidates({ tier: "standard", kind: "ui", pace: { ...pace, usedPct: 62 } })[0].family, "codex");
 });
 
@@ -75,6 +75,16 @@ test("review preserves provider separation and critical escalation", () => {
         author === "claude" ? [terra, opus] : [opus, terra]);
     }
   }
+});
+
+test("claudeReviewOnly sends every review to Claude, whoever wrote the change", () => {
+  for (const author of ["claude", "codex"])
+    for (const critical of [false, true])
+      for (const pace of [undefined, { usedPct: 90, allowedPct: 50, targetPct: 95, slackPct: 1 }])
+        for (const request of [{ tier: "review" }, { tier: "standard", kind: "review" }])
+          assert.deepEqual(routeCandidates({ ...request, author, critical, pace, prefer: "codex", claudeReview: true }).map((c) => c.family).filter((f) => f !== "claude"), []);
+  assert.ok(routeCandidates({ tier: "review", author: "claude" }).some((c) => c.family === "codex"));
+  assert.ok(routeCandidates({ tier: "standard", claudeReview: true }).some((c) => c.family === "codex"));
 });
 
 test("Astra trial requires a live Pro quota and stays within the daily cap", () => {

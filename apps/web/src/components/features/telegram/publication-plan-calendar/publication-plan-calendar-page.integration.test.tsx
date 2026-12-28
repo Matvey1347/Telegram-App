@@ -270,7 +270,7 @@ describe("PublicationPlanCalendarPage slot events", () => {
 
     const tiles = await screen.findAllByRole("button", { name: /@Dimaa0022/ });
     expect(tiles).toHaveLength(1);
-    expect(within(tiles[0]).getByText("7 кан.")).toBeTruthy();
+    expect(within(tiles[0]).getByText("7 ch.")).toBeTruthy();
     expect(within(tiles[0]).getByText("126грн")).toBeTruthy();
     fireEvent.click(tiles[0]);
     expect(await screen.findByText("Publications in this slot")).toBeTruthy();

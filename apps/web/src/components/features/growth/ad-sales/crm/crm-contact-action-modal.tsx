@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { UserRound } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import type {
   CrmContactDetail,
   CrmContactListItem,
@@ -24,7 +25,6 @@ import {
   LoadingState,
   Modal,
 } from "@/components/ui/primitives";
-import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { useContactInfoText } from "./crm-contact-info-text";
@@ -39,6 +39,7 @@ import { CrmClientLinks } from "./crm-client-links";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmContactTasks } from "./crm-contact-tasks";
 import { crmPermissions } from "./crm-permissions";
+import { useUiText } from "@/i18n/ui-text";
 
 export type CrmContactAction =
   | "conversations"
@@ -101,8 +102,10 @@ function CrmContactDetailActionModal({
   initialContact,
 }: Props & { action: Exclude<CrmContactAction, "conversations"> }) {
   const t = useContactInfoText();
+  const tx = useUiText();
   const i18n = useOptionalI18n();
-  const actionLabel = action === "info" ? (i18n?.t("crmClients.card.info") ?? "Contact info") : crmContactActionLabels[action];
+  const v2 = useIsV2();
+  const actionLabel = action === "info" ? (i18n?.t("crmClients.card.info") ?? tx("Contact info")) : tx(crmContactActionLabels[action]);
   const queryClient = useQueryClient();
   const detail = useQuery({
     queryKey: telegramCrmKeys.contactDetail(contactId),
@@ -181,20 +184,17 @@ function CrmContactDetailActionModal({
       onClose={onClose}
       loading={update.isPending || syncTelegram.isPending}
       size={crmContactActionSizes[action]}
+      titleIcon={v2 && headerContact ? null : undefined}
       title={
         headerContact ? (
-          <span className="inline-flex min-w-0 items-center gap-2.5">
-            <TelegramEntityAvatar
+          <span className="flex min-w-0 items-center gap-2.5">
+            <ContactAvatar
               imageUrl={contactAvatarUrl(headerContact)}
-              alt=""
-              kind="person"
-              size="sm"
-              fallback={<UserRound size={16} aria-hidden="true" />}
             />
             <span className="truncate">
-              {headerContact.displayName.replace(/^@+/, "")} ·{" "}
-              {actionLabel}
+              {headerContact.displayName.replace(/^@+/, "")}
             </span>
+            <span className="-ml-2.5 shrink-0 whitespace-pre"> · {actionLabel}</span>
           </span>
         ) : (
           actionLabel
@@ -254,15 +254,17 @@ function ContactActionContent({
   onSyncTelegram: (reference: string) => void;
 }) {
   const t = useContactInfoText();
+  const tx = useUiText();
   const [ownerMemberId, setOwnerMemberId] = useState(
     () => contact.ownerMemberId ?? "",
   );
   const [avatarIconId, setAvatarIconId] = useState(contact.avatarIconId ?? "");
+  const [avatarIcon, setAvatarIcon] = useState(contact.avatarPresentation ?? null);
   if (action === "deals")
     return canViewSales ? (
       <CrmContactDeals contact={contact} />
     ) : (
-      <EmptyState text="You do not have access to Deals." />
+      <EmptyState text={tx("You do not have access to Deals.")} />
     );
   if (action === "tags")
     return <CrmContactTagsEditor contact={contact} canEdit={canEdit} />;
@@ -277,14 +279,14 @@ function ContactActionContent({
               compact
               allowImages
               iconId={avatarIconId || null}
-              icon={contact.avatarPresentation}
+              icon={avatarIcon}
               bare={!avatarIconId}
               className="shrink-0 !bg-transparent !border-0"
               ariaLabel={t("crmClients.info.avatar")}
               avatarFallbackLabel={contact.displayName}
               transparentAvatarFallback
-              triggerContent={!avatarIconId ? <IconAvatar label={contact.displayName} decorative bordered={false} className="!bg-transparent" /> : undefined}
-              onChange={(value) => setAvatarIconId(value || "")}
+              triggerContent={<ContactAvatar imageUrl={avatarIcon?.type === "image" ? avatarIcon.url : undefined} icon={avatarIcon} />}
+              onChange={(value, icon) => { setAvatarIconId(value || ""); setAvatarIcon(icon ?? null); }}
             />
             <span className="min-w-0 break-words text-xs text-neutral-400">
               {t("crmClients.info.customAvatar")}
@@ -335,6 +337,14 @@ function ContactActionContent({
       />
     </div>
   );
+}
+
+function ContactAvatar({ imageUrl, icon }: { imageUrl?: string | null; icon?: CrmContactDetail["avatarPresentation"] }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (icon && icon.type !== "image") return <IconAvatar icon={icon} decorative plain bordered={false} className="!bg-transparent" />;
+  return <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center text-neutral-500">
+    {imageUrl && failedUrl !== imageUrl ? <img src={imageUrl} alt="" className="absolute inset-0 h-7 w-7 rounded-md object-cover" onError={() => setFailedUrl(imageUrl)} onLoad={(event) => { if (event.currentTarget.naturalWidth <= 1 || event.currentTarget.naturalHeight <= 1) setFailedUrl(imageUrl); }} /> : <UserRound size={20} aria-hidden="true" />}
+  </span>;
 }
 
 function detailFromListItem(contact: CrmContactListItem): CrmContactDetail {

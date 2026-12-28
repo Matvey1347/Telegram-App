@@ -11,6 +11,7 @@ import { CrmContactFiltersV2 } from "./v2/crm-contact-filters-v2";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { CrmContactList } from "./crm-contact-list";
 import { LeadDiscoveryPage } from "./leads/lead-discovery-page";
+import { useUiText } from "@/i18n/ui-text";
 
 export function CrmClientViews({ canViewContacts, canViewLeads, initialContactId, initialConversationId }: {
   canViewContacts: boolean;
@@ -18,6 +19,7 @@ export function CrmClientViews({ canViewContacts, canViewLeads, initialContactId
   initialContactId?: string;
   initialConversationId?: string;
 }) {
+  const tx = useUiText();
   const v2 = useIsV2();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -38,16 +40,16 @@ export function CrmClientViews({ canViewContacts, canViewLeads, initialContactId
     router.replace(params.size ? `${pathname}?${params}` : pathname, { scroll: false });
   };
   return <section>
-    {v2 ? <div className="my-3"><SegmentedControl tabs ariaLabel={ru ? "Вид списка клиентов" : "Client view"} value={view} onChange={selectView} options={[
+    {v2 ? <div className="my-3"><SegmentedControl tabs ariaLabel={ru ? "Вид списка клиентов" : tx("Client view")} value={view} onChange={selectView} options={[
       ...(canViewContacts ? [{ value: "board" as const, label: ru ? "Доска" : "Board" }, { value: "cards" as const, label: ru ? "Список" : "List" }] : []),
-      ...(canViewLeads ? [{ value: "leads" as const, label: ru ? "Поиск рекламодателей" : "Advertiser search" }] : []),
+      ...(canViewLeads ? [{ value: "leads" as const, label: ru ? "Поиск рекламодателей" : tx("Advertiser search") }] : []),
     ]} /></div> : (
-      <div role="group" aria-label={ru ? "Вид списка клиентов" : "Client view"} className="mb-3 flex flex-wrap gap-2">
+      <div role="group" aria-label={ru ? "Вид списка клиентов" : tx("Client view")} className="mb-3 flex flex-wrap gap-2">
         {canViewContacts && <>
-          <Button variant={view === "board" ? "primary" : "secondary"} aria-pressed={view === "board"} onClick={() => selectView("board")}><Columns3 size={16} />{ru ? "Доска" : "Board"}</Button>
-          <Button variant={view === "cards" ? "primary" : "secondary"} aria-pressed={view === "cards"} onClick={() => selectView("cards")}><LayoutGrid size={16} />{ru ? "Карточки" : "Cards"}</Button>
+          <Button variant={view === "board" ? "primary" : "secondary"} aria-pressed={view === "board"} onClick={() => selectView("board")}><Columns3 size={16} />{ru ? "Доска" : tx("Board")}</Button>
+          <Button variant={view === "cards" ? "primary" : "secondary"} aria-pressed={view === "cards"} onClick={() => selectView("cards")}><LayoutGrid size={16} />{ru ? "Карточки" : tx("Cards")}</Button>
         </>}
-        {canViewLeads && <Button variant={view === "leads" ? "primary" : "secondary"} aria-pressed={view === "leads"} onClick={() => selectView("leads")}><Radar size={16} />{ru ? "Поиск рекламодателей" : "Advertiser search"}</Button>}
+        {canViewLeads && <Button variant={view === "leads" ? "primary" : "secondary"} aria-pressed={view === "leads"} onClick={() => selectView("leads")}><Radar size={16} />{ru ? "Поиск рекламодателей" : tx("Advertiser search")}</Button>}
       </div>
     )}
     {canViewContacts && <div hidden={view === "leads"}><CrmContactList renderFilters={v2 ? (filters) => <CrmContactFiltersV2 {...filters} /> : undefined} view={view === "cards" ? "cards" : "board"} initialContactId={initialContactId} initialConversationId={initialConversationId} /></div>}

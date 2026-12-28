@@ -26,7 +26,7 @@ describe("PublicationScheduleEditor", () => {
     fireEvent.click(screen.getByRole("option", { name: "Optional" }));
     expect(select).toHaveTextContent("Optional");
     fireEvent.click(screen.getByLabelText("Slot 1 type"));
-    fireEvent.click(screen.getByRole("option", { name: /Advertising/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Advertising \/ mutual/ }));
     expect(screen.queryByLabelText("Slot 1 requirement")).toBeNull();
   });
 });

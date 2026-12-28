@@ -1,3 +1,4 @@
+import type { TelegramDeletePublishedParams } from './telegram-mtproto-delete-published';
 import {
   readTelegramPostComments,
   type TelegramPostCommentsRequest,
@@ -5,6 +6,7 @@ import {
 import { type TelegramPublishPostParams } from './telegram-mtproto-publish-post';
 import { type TelegramHistoryCutoff } from './telegram-history-cutoff';
 import { waitTelegramOperationWithTimeout } from './telegram-publication-deadline';
+import { inviteReadStop } from './telegram-invite-read-stop';
 import { Injectable, Logger } from '@nestjs/common';
 import { Api, TelegramClient } from 'telegram';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
@@ -322,6 +324,7 @@ export class TelegramMtprotoClient {
     client: TelegramClient,
     entity: unknown,
     isBig = true,
+    stopInviteReadOnTimeout = false,
   ) {
     try {
       const photo = await this.withTimeout(
@@ -333,7 +336,9 @@ export class TelegramMtprotoClient {
       );
       if (!Buffer.isBuffer(photo) || photo.length === 0) return null;
       return `data:image/jpeg;base64,${photo.toString('base64')}`;
-    } catch {
+    } catch (error) {
+      const stopped = stopInviteReadOnTimeout ? inviteReadStop(error) : null;
+      if (stopped) throw stopped;
       return null;
     }
   }
@@ -514,6 +519,7 @@ export class TelegramMtprotoClient {
     expectedCount?: number;
     createdFrom?: Date | null;
     warnings: string[];
+    readPass?: import('./telegram-invite-read-stop').InviteReadPass;
     onInviteLinkLoaded?: (
       link: TelegramInviteLinksResult['links'][number],
     ) => void | Promise<void>;
@@ -649,14 +655,7 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.deleteScheduledPost(params);
   }
 
-  async deletePublishedMessages(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef?: string;
-    channel?: StoredTelegramChannelReference;
-    messageIds: string[];
-  }) {
+  deletePublishedMessages(params: TelegramDeletePublishedParams) {
     return this.publicationTransport.deletePublishedMessages(params);
   }
 

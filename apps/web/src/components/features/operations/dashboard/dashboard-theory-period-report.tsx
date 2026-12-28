@@ -5,6 +5,7 @@ import {
 import { formatDate } from "@/lib/date-format";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { formatFinanceDisplayAmount, formatRate } from "@/lib/features/finance/money";
+import { TestFold } from "./dashboard-test-fold";
 
 type Report = DashboardPostcardEvidence["periodReport"];
 
@@ -49,6 +50,27 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
   const rates = useFinanceDisplay().rates;
   const number = (value: number) =>
     new Intl.NumberFormat(ru ? "ru-RU" : "en-US").format(value);
+  const result = report?.postcardResult;
+  if (result) {
+    const unknown = ru ? "Нет данных" : "No data";
+    const date = (value: string) => new Intl.DateTimeFormat(ru ? "ru-RU" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`)).replace(".", "");
+    const count = (value: number | null) => value == null ? unknown : number(value);
+    return [
+      { label: ru ? "Сеть" : "Network", value: "Листівки", detail: null },
+      ...result.channels.map((channel) => ({
+        label: channel.title,
+        value: `${count(channel.startCount)} → ${count(channel.currentCount)}`,
+        detail: `${channel.startDate ? date(channel.startDate) : date(result.startedOn)} → ${ru ? "сейчас" : "now"}`,
+      })),
+      {
+        label: ru ? "Сейчас ждут заявок по ссылкам ВП" : "Requests now waiting on cross-promotion links",
+        value: count(result.waiting),
+        detail: result.beforeStart ? (ru ? `до ${date(result.startedOn)} уже ждали ${number(result.beforeStart)}` : `${number(result.beforeStart)} already waited before ${date(result.startedOn)}`) : null,
+      },
+      { label: ru ? "ВП, по которым пока нет данных" : "Cross-promotions without data", value: number(result.missingPromotions), detail: null },
+    ].map((item) => ({ ...item, main: true }));
+  }
+
   const missing = (reason?: string | null) =>
     `${ru ? "Нет данных" : "No data"}: ${reasonText(reason, ru)}`;
   const money = (value: number | null | undefined) =>
@@ -81,12 +103,14 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
   const items = [
     {
       label: ru ? "Просмотры" : "Views",
+      main: true,
       value: report?.views == null ? null : number(report.views),
       reason: report?.viewsReason,
       detail: [partial, approximation].filter(Boolean).join(" · ") || null,
     },
     {
       label: ru ? "Заявки" : "Leads",
+      main: true,
       value: report?.leads == null ? null : number(report.leads),
       reason: report?.leadsReason,
     },
@@ -97,6 +121,7 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
     },
     {
       label: ru ? "Отписались с ВП" : "Unsubscribed from cross-promotion",
+      main: true,
       value: report?.left == null ? null : number(report.left),
       reason: report?.leftReason,
     },
@@ -116,7 +141,23 @@ export function useTheoryReportItems(report: Report | undefined, ru: boolean) {
       reason: partial ? "partial_views" : "ratio",
     },
   ];
-  return items.map(({ label, value, reason, detail }) => ({ label, value: value ?? missing(reason), detail }));
+  return items.map(({ label, value, reason, detail, main }) => ({ label, main: Boolean(main), value: value ?? missing(reason), detail }));
+}
+
+function Figures({ items }: { items: ReturnType<typeof useTheoryReportItems> }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {items.map(({ label, value, detail }) => (
+        <div key={label} className="min-w-0 space-y-1">
+          <p className="text-xs text-neutral-400">{label}</p>
+          <p className="break-words text-sm tabular-nums text-neutral-100">
+            {value}
+          </p>
+          {detail && <p className="text-xs text-neutral-400">{detail}</p>}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function TheoryPeriodReport({
@@ -142,17 +183,12 @@ export function TheoryPeriodReport({
           ? `с ${date(from)} по ${endedOn ? date(endedOn) : "сегодня"}`
           : `from ${date(from)} to ${endedOn ? date(endedOn) : "today"}`}
       </p>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {items.map(({ label, value, detail }) => (
-          <div key={label} className="min-w-0 space-y-1">
-            <p className="text-xs text-neutral-400">{label}</p>
-            <p className="break-words text-sm tabular-nums text-neutral-100">
-              {value}
-            </p>
-            {detail && <p className="text-xs text-neutral-400">{detail}</p>}
-          </div>
-        ))}
-      </div>
+      <Figures items={items.filter((item) => item.main)} />
+      {items.some((item) => !item.main) && (
+        <TestFold title={ru ? "Расходы и цены" : "Spending and prices"}>
+          <Figures items={items.filter((item) => !item.main)} />
+        </TestFold>
+      )}
     </section>
   );
 }

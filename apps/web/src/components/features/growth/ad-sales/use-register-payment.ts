@@ -75,7 +75,9 @@ export function useRegisterPayment({ sale, accounts, defaultCurrency, preferredA
     () =>
       autoAllocatePayment({
         amount,
-        placements: sale.placements.filter((placement) => placement.currency === sale.settlementCurrency).map((placement) => ({
+        // A cancelled ad takes no money: the server refuses it.
+        placements: sale.placements.filter((placement) => placement.currency === sale.settlementCurrency &&
+          (placement.publishedAt || placement.status !== "CANCELLED")).map((placement) => ({
           id: placement.id,
           agreedPrice: placement.agreedPrice,
           paidAllocatedAmount: placement.paidAllocatedAmount,

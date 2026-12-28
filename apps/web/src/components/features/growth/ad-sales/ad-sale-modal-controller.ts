@@ -28,13 +28,14 @@ import { inheritedPlacementTime } from "./ad-sale-placement-time";
 import { useAdSaleQuotePreview } from "./ad-sale-quote-preview";
 import { creativeProblem, placementLinkId } from "./ad-sale-client-link";
 import { useOwnLinks } from "./use-own-links";
+import { useLeadsDefaultChannels } from "./use-leads-default-channels";
 import {
   defaultAdSaleAccountId,
   useAdSaleModalSession,
 } from "./ad-sale-modal-session";
 import { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { isValidTelegramUsernameInput } from "./ad-sale-client-field";
-import { isAdSaleClientName } from "./ad-sale-client-name";
+import { DIRECT_SALE_NAME, isAdSaleClientName } from "./ad-sale-client-name";
 import { useAdSalePlacementLoaders } from "./use-ad-sale-placement-loaders";
 import { renderAdSaleInviteLink } from "./ad-sale-invite-template";
 import { resolvePaymentTime } from "./payment-time";
@@ -42,6 +43,7 @@ import { promoContainsInviteToken } from "../ad-campaigns/promo-invite-template"
 export { defaultAdSaleAccountId };
 export type { AdSaleModalProps } from "./ad-sale-modal-types";
 import type { AdSaleModalProps } from "./ad-sale-modal-types";
+import { useUiText } from "@/i18n/ui-text";
 import { useUnknownAccount } from "./deal-expected-account";
 /**
  * `clientByName`: a new client may be typed by name, phone or email, not only by @username.
@@ -51,6 +53,7 @@ import { useUnknownAccount } from "./deal-expected-account";
  * `ownTotal`: the window fills in the total price itself.
  */
 export function useAdSaleModalController(options: AdSaleModalProps, { clientByName = false, everyFeed = false, timeByDay = false, asksForPost = false, ownTotal = false } = {}) {
+  const tx = useUiText();
   // prettier-ignore
   const {
     open, onClose, accounts, channels, networks,
@@ -105,6 +108,8 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     networkPricing,
     trackSellerChoice: clientByName,
   });
+  const chooseLeads = useLeadsDefaultChannels({ leads, setLeads, draftId, channelSelectionMode, setChannelSelectionMode,
+    selectedNetworkId, selectedChannelIds, setSelectedChannelIds }, channels);
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   // Every window keeps it, also one without the switch: a shared draft must not turn into money that never came.
   const paymentLater = !externalSale && !financeSkipped && laterChosen;
@@ -366,11 +371,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   const background = useOptionalBackgroundModal();
   async function submit(rejectReplay = false) {
     if (background?.workspaceId && localStorage.getItem("selected-workspace-id") !== background.workspaceId) {
-      setSubmissionError("Switch back to the original workspace to submit this sale.");
+      setSubmissionError(tx("Switch back to the original workspace to submit this sale."));
       return false;
     }
     const workspaceId = background?.workspaceId || getAdSaleCheckoutWorkspace();
-    if (background) return background.run({ title: advertiserContact.trim() || "Ad sale", type: "ad-sale" }, () => performSubmit(workspaceId, rejectReplay));
+    if (background) return background.run({ title: advertiserContact.trim() || tx("Ad sale"), type: "ad-sale" }, () => performSubmit(workspaceId, rejectReplay));
     return performSubmit(workspaceId, rejectReplay);
   }
   /** The expected account to send. One that is not in the list yet is waited for: the draft must not lose it without a word. */
@@ -387,7 +392,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
         normalizedContact || selectedAdvertiserId,
       );
       const derivedAdvertiserName =
-        selectedAdvertiser?.displayName || normalizedContact || "Direct sale";
+        selectedAdvertiser?.displayName || normalizedContact || DIRECT_SALE_NAME;
       const payload: Parameters<AdSaleModalProps["onSubmit"]>[0] = {
         ...(rejectReplay ? { rejectReplay: true } : {}),
         ...(externalSale ? { externalChannelOwner: externalChannelOwner.trim() } : {}),
@@ -470,11 +475,11 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
             ...placement,
             conflict:
               byPlacementId.get(placement.key) ??
-              "Scheduling conflict detected",
+              tx("Scheduling conflict detected"),
           })),
         );
         setSubmissionError(
-          "Some placements conflict with existing reservations.",
+          tx("Some placements conflict with existing reservations."),
         );
         return false;
       }
@@ -484,7 +489,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     } catch (error) {
       if (!background && !isAdSaleCheckoutWorkspace(workspaceId)) return false;
       setSubmissionError(
-        error instanceof Error ? error.message : "Could not create sale",
+        error instanceof Error ? error.message : tx("Could not create sale"),
       );
       return false;
     }
@@ -498,7 +503,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     );
   // prettier-ignore
   return {
-    leads, setLeads, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads: chooseLeads, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,

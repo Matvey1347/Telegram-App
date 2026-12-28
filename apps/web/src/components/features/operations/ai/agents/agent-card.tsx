@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ChevronDown, Eye, Play, RotateCw } from "lucide-react";
 import type { AgentsOverview, AgentView } from "@telegram-system/shared";
-import { Button, ToggleRow } from "@/components/ui/primitives";
+import { Button, ToggleRow, FormField } from "@/components/ui/primitives";
 import { Select } from "@/components/ui/select";
 import { formatDateTime } from "@/lib/date-format";
 import { agentsApi } from "@/lib/features/operations/agents-api";
@@ -78,10 +78,7 @@ export function AgentCard({
             </summary>
             <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
               {agent.subjects.length > 1 ? (
-                <label className="block text-sm sm:w-72">
-                  <span className="mb-1 block text-neutral-300">
-                    {t("scope")}
-                  </span>
+                <FormField as="label" className="sm:w-72" label={t("scope")}>
                   <Select
                     value={subject}
                     onChange={(event) => setChosen(event.target.value)}
@@ -93,7 +90,7 @@ export function AgentCard({
                       </option>
                     ))}
                   </Select>
-                </label>
+                </FormField>
               ) : null}
               <Button
                 disabled={cannotPreview || !agent.enabled}

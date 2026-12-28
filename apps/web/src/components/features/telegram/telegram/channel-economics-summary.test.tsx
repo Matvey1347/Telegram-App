@@ -510,7 +510,7 @@ describe("ChannelEconomicsSummary", () => {
     expect(screen.getByText("4.500грн")).toBeInTheDocument();
   });
 
-  it("uses the unclipped portal select with the concise Currency label", async () => {
+  it("chooses the currency of all economics inside the first money field", async () => {
     render(
       <ChannelEconomicsEditor
         channel={
@@ -531,13 +531,13 @@ describe("ChannelEconomicsSummary", () => {
       />,
     );
 
-    expect(screen.getByText("Currency")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Currency for all economics"),
-    ).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: /USD/ }));
-    expect(screen.getByRole("button", { name: /UAH/ })).toBeInTheDocument();
+    expect(screen.queryByText("Currency")).toBeNull();
+    const currency = screen.getByRole("button", { name: "Currency: USD" });
+    expect(screen.getByText("External CPM").parentElement).toContainElement(currency);
+    await userEvent.click(currency);
+    await userEvent.click(screen.getByRole("button", { name: /грн/ }));
+    expect(currency).toHaveTextContent("грн");
+    expect(screen.getByText("Internal CPM").parentElement).toHaveTextContent("грн");
   });
 
   it("shows the channel currency in every money field and keeps typed values", () => {
@@ -564,7 +564,7 @@ describe("ChannelEconomicsSummary", () => {
       ["Normal — CPA up to", "stopCpaFrom"],
     ]) {
       const input = screen.getByText(label).parentElement!.querySelector("input")!;
-      expect(input.nextElementSibling?.textContent).toBe("грн");
+      expect(input.nextElementSibling?.textContent).toContain("грн");
       fireEvent.change(input, { target: { value: "12.5" } });
       expect(onDraftChange).toHaveBeenLastCalledWith({ [key]: "12.5" });
     }

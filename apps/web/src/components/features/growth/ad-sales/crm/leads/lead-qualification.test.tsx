@@ -17,10 +17,15 @@ import {
   preparationFixture,
   qualificationFixture,
 } from "./qualification-fixtures.test-support";
+import { AppearanceProvider } from "@/providers/appearance-provider";
 import { LeadCandidates } from "./lead-candidates";
 import { LeadPreparation } from "./lead-preparation";
 import { LeadContactPreparations } from "./lead-contact-preparations";
 import { authApi } from "@/lib/api";
+import { I18nProvider } from "@/providers/i18n-provider";
+import ru from "@/i18n/locales/ru/ad-sales/common";
+import en from "@/i18n/locales/en/ad-sales/common";
+import { LeadPreparationScore } from "./lead-preparation-score";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/ad-sales/leads",
@@ -85,6 +90,18 @@ beforeEach(() => {
   vi.spyOn(leadDiscoveryApi, "candidate").mockResolvedValue(candidate());
 });
 describe("candidate qualification and approved preparation", () => {
+  it.each([["ru", ru, "Высокий риск"], ["en", en, "Risk high"]] as const)("translates risk signal levels in %s", (locale, catalog, label) => {
+    const value = qualificationFixture();
+    value.output!.riskSignals = [{ observationId: "obs-1", quote: "claim", reason: "Review", code: "GUARANTEED_RETURNS", level: "RISK_HIGH" }];
+    mount(<I18nProvider initialLocale={locale} preloadedCatalogs={{ "ad-sales/common": catalog }}><LeadPreparationScore value={value} /></I18nProvider>);
+    expect(screen.getByText(new RegExp(label))).toBeVisible();
+    expect(screen.queryByText(/RISK_HIGH/)).toBeNull();
+  });
+  it.each([["ru", ru, "Низкий риск"], ["en", en, "Risk low"]] as const)("shows the qualification risk level in %s", (locale, catalog, label) => {
+    mount(<I18nProvider initialLocale={locale} preloadedCatalogs={{ "ad-sales/common": catalog }}><LeadPreparationScore value={qualificationFixture()} /></I18nProvider>);
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.queryByText("RISK_LOW")).toBeNull();
+  });
   it("opens no details, catalog or AI on queue load; selected detail is lazy", async () => {
     mount(<LeadCandidates workspace="workspace-one" canReview />);
     await screen.findByRole("button", { name: "Advertiser project 1" });
@@ -95,6 +112,20 @@ describe("candidate qualification and approved preparation", () => {
     expect(leadPreparationApi.qualify).not.toHaveBeenCalled();
     expect(leadPreparationApi.generate).not.toHaveBeenCalled();
     expect(leadPreparationApi.products).not.toHaveBeenCalled();
+  });
+  it("turns the order around with the shared v2 sorting button", async () => {
+    mount(
+      <AppearanceProvider initialAppearance={{ design: "v2", theme: "light" }}>
+        <LeadCandidates workspace="workspace-one" canReview />
+      </AppearanceProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^(Order: descending|Порядок: по убыванию)/ }));
+    await waitFor(() =>
+      expect(leadPreparationApi.queue).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sortDirection: "asc", page: 1 }),
+        expect.anything(),
+      ),
+    );
   });
   it("requests source filters on the server before page-based pagination", async () => {
     mount(<LeadCandidates workspace="workspace-one" canReview />);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { conflictsOf } from "../../tools/agents/auto-preview.mjs";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -183,6 +184,19 @@ test("--status lists conflicting branches apart from the merged ones and exits 2
   assert.match(dirty.stdout, /незакоммиченные.*untracked\.txt/u);
   assert.equal(readFileSync(join(worktree, "untracked.txt"), "utf8"), "owner\n");
   assert.equal(readFileSync(join(worktree, "a.txt"), "utf8"), "edited by owner\n");
+});
+
+test("a refused merge names its files for auto-preview.mjs and leaves the stand alone", { concurrency: true }, async () => {
+  const { worktree, preview, push, state } = await previewFixture();
+  push("feat-a", "a.txt", "one\n");
+  push("feat-b", "a.txt", "two\n");
+  assert.equal(preview("feat-a").status, 0);
+  const refused = preview("feat-b");
+  assert.equal(refused.status, 1);
+  assert.deepEqual(conflictsOf(refused.stderr), ["a.txt"]);
+  assert.equal(readFileSync(join(worktree, "a.txt"), "utf8"), "one\n");
+  assert.deepEqual(state().refs.map((ref) => ref.name), ["feat-a"]);
+  assert.equal(conflictsOf(preview("missing").stderr), null);
 });
 
 test("branch conflicts do not hold main and status clears after reconciliation", { concurrency: true }, async () => {

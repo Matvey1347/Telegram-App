@@ -3,6 +3,7 @@ import type { MutualPromotionFolderListItem } from "@telegram-system/shared";
 import { Tooltip } from "@/components/ui/primitives";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { useDisplayMoneyFormat } from "@/components/ui/use-display-money-format";
+import { useUiText, type UiText } from "@/i18n/ui-text";
 
 type Channel = MutualPromotionFolderListItem["channels"][number];
 type KpiTone = "target" | "ok" | "stop" | "unknown";
@@ -12,6 +13,7 @@ export function MutualPromotionPaidSubscriberPrice({
 }: {
   channel: Channel;
 }) {
+  const tx = useUiText();
   const formatMoney = useDisplayMoneyFormat();
   const price = channel.stats.subscriberPrice;
   if (channel.role !== "PAID" || price == null || !channel.stats.currency) return <>—</>;
@@ -32,7 +34,7 @@ export function MutualPromotionPaidSubscriberPrice({
       <button
         type="button"
         className={`cursor-help truncate font-semibold tabular-nums underline decoration-dotted underline-offset-2 ${toneClass}`}
-        aria-label={`${displayPrice}. Attributed arrival KPI: ${kpiToneLabel(tone)}`}
+        aria-label={tx("{displayPrice}. Attributed arrival KPI: {tone}", { displayPrice, tone: tx(kpiToneLabel(tone)) })}
       >
         <DisplayMoneyAmount
           money={{
@@ -53,30 +55,32 @@ function PaidSubscriberKpiTooltip({
   channel: Channel;
   tone: KpiTone;
 }) {
+  const tx = useUiText();
   const { kpi } = channel;
-  const target = rangeLabel(kpi.targetFrom, kpi.targetTo, kpi.currency, "to");
+  const target = rangeLabel(kpi.targetFrom, kpi.targetTo, kpi.currency, tx, "to");
   const acceptable = rangeLabel(
     kpi.acceptableFrom ?? kpi.targetTo,
     kpi.acceptableTo ?? kpi.stopFrom,
     kpi.currency,
+    tx,
   );
-  const stop = rangeLabel(kpi.stopFrom, kpi.stopTo, kpi.currency, "from");
+  const stop = rangeLabel(kpi.stopFrom, kpi.stopTo, kpi.currency, tx, "from");
 
   return (
     <div className="w-72 space-y-2">
-      <div className="font-semibold text-white">KPI ({currencyLabel(kpi.currency)})</div>
-      {kpi.rateUnavailable ? <p className="text-amber-300">Exchange rate unavailable</p> : null}
+      <div className="font-semibold text-white">{tx("KPI ({unit})", { unit: currencyLabel(kpi.currency) })}</div>
+      {kpi.rateUnavailable ? <p className="text-amber-300">{tx("Exchange rate unavailable")}</p> : null}
       <div className="flex flex-wrap gap-1.5">
-        <KpiChip tone="target" label={`target ${target}`} />
-        <KpiChip tone="ok" label={`ok ${acceptable}`} />
-        <KpiChip tone="stop" label={`stop ${stop}`} />
+        <KpiChip tone="target" label={`${tx("target")} ${target}`} />
+        <KpiChip tone="ok" label={`${tx("ok")} ${acceptable}`} />
+        <KpiChip tone="stop" label={`${tx("stop")} ${stop}`} />
       </div>
       <p className="text-neutral-400">
-        Current result: <span className="text-white">{kpiToneLabel(tone)}</span>
+        {tx("Current result:")} <span className="text-white">{tx(kpiToneLabel(tone))}</span>
       </p>
       {channel.stats.currency !== kpi.currency ? (
         <p className="text-amber-300">
-          KPI highlighting requires the price and KPI to use the same currency.
+          {tx("KPI highlighting requires the price and KPI to use the same currency.")}
         </p>
       ) : null}
     </div>
@@ -154,15 +158,16 @@ function rangeLabel(
   from: number | null,
   to: number | null,
   currency: string,
+  tx: UiText,
   oneSidedPrefix?: "to" | "from",
 ) {
   if (from != null && to != null) {
     return `${moneyNumber(from)}–${moneyLabel(to, currency)}`;
   }
   if (to != null)
-    return `${oneSidedPrefix ?? "to"} ${moneyLabel(to, currency)}`;
+    return tx(oneSidedPrefix === "from" ? "from {price}" : "to {price}", { price: moneyLabel(to, currency) });
   if (from != null)
-    return `${oneSidedPrefix ?? "from"} ${moneyLabel(from, currency)}`;
+    return tx(oneSidedPrefix === "to" ? "to {price}" : "from {price}", { price: moneyLabel(from, currency) });
   return "—";
 }
 

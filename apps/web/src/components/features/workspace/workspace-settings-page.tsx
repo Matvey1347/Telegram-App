@@ -11,6 +11,7 @@ import {
   Input,
   LoadingState,
   PageHeader,
+  FormField,
 } from "@/components/ui/primitives";
 import { TimezoneSelect } from "@/components/ui/timezone-select";
 import { accountApi, authApi, workspacesApi } from "@/lib/api";
@@ -23,6 +24,7 @@ import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { useWorkspaceText } from "./use-workspace-text";
 
 import { OperationLinks } from "./operation-links";
+import { useUiText } from "@/i18n/ui-text";
 
 const IconPicker = dynamic(() =>
   import("@/components/icons/icon-picker").then((module) => module.IconPicker),
@@ -33,6 +35,7 @@ export function WorkspaceSettingsPage() {
 }
 
 function WorkspaceSettings() {
+  const tx = useUiText();
   const { t } = useI18n();
   const isV2 = useIsV2();
   const { text } = useWorkspaceText();
@@ -112,7 +115,9 @@ function WorkspaceSettings() {
             </label>
             <IconPicker
               iconId={workspaceIconId}
-              icon={me.data?.workspace.avatarPresentation}
+              icon={workspaceIconId === (me.data?.workspace.avatarIcon?.id ?? null)
+                ? me.data?.workspace.avatarPresentation
+                : undefined}
               onChange={setWorkspaceIconId}
               compact
               iconOnly
@@ -122,24 +127,20 @@ function WorkspaceSettings() {
             />
           </div>
           <div className="min-w-0 flex-1">
-            <label className="mb-1 block text-sm text-neutral-300">
-              {text("common.workspace.name")}
-            </label>
-            <Input
-              value={workspaceName}
-              onChange={(e) => setWorkspaceName(e.target.value)}
-            />
+            <FormField as="label" label={text("common.workspace.name")}>
+              <Input
+                value={workspaceName}
+                onChange={(e) => setWorkspaceName(e.target.value)}
+              />
+            </FormField>
           </div>
         </div>
-        <div>
-          <label className="mb-1 block text-sm text-neutral-300">
-            {text("common.workspace.timezone")}
-          </label>
+        <FormField label={text("common.workspace.timezone")}>
           <TimezoneSelect
             value={workspaceTimezone}
             onChange={setWorkspaceTimezone}
           />
-        </div>
+        </FormField>
         <div className="flex justify-end gap-3">
           <div className="flex items-center gap-2">
             <Button
@@ -206,8 +207,8 @@ function WorkspaceSettings() {
           return deleteWorkspaceMutation.mutateAsync(me.data.workspace.id);
         }}
         entityName={me.data?.workspace.name ?? "workspace"}
-        label="Delete workspace"
-        description="This will delete your channels, transactions, accounts, categories, members, and other data in this workspace. Advertising channels, promos, and ad campaigns are kept as part of the workspace cleanup scope and will not be removed outside this workspace."
+        label={tx("Delete workspace")}
+        description={tx("This will delete your channels, transactions, accounts, categories, members, and other data in this workspace. Advertising channels, promos, and ad campaigns are kept as part of the workspace cleanup scope and will not be removed outside this workspace.")}
       />
     </>
   );

@@ -8,6 +8,7 @@ import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt, markAdSaleCheckou
 import { saveAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { ApiStreamError } from "@/lib/http/api-progress";
 import { AppearanceProvider } from "@/providers/appearance-provider";
+import { createAppQueryClient } from "@/providers/query-provider";
 import { NewDesignNavigation } from "@/components/navigation/new-design-context";
 import { adFormatRequest } from "../../ad-format-choice";
 import { renderWithI18n, TestI18nProvider } from "@/test/render-with-i18n";
@@ -20,15 +21,17 @@ import { useAdSaleCheckout } from "../../use-ad-sale-window";
 configure({ asyncUtilTimeout: 5_000 });
 vi.setConfig({ testTimeout: 20_000 });
 
-const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleWorkflow: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]) }));
+const api = vi.hoisted(() => ({ listAdvertisers: vi.fn(), listProductsByChannels: vi.fn(), availability: vi.fn(), findCheckoutAttempt: vi.fn(), checkoutSaleWorkflow: vi.fn(), listAdvertiserLinks: vi.fn(async () => [] as object[]), listAdvertiserChannels: vi.fn(async (_id: string) => [] as object[]), getClientLeadPrice: vi.fn(async (_id: string) => ({ leadUnitPrice: null as string | null, leadCurrency: null as string | null })) }));
 const schedule = vi.hoisted(() => ({ occurrencesByChannels: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
+const networkOptions = vi.hoisted(() => vi.fn(async () => [] as object[]));
 const bot = vi.hoisted(() => ({ startPostImport: vi.fn(), readPostImport: vi.fn(), cancelPostImport: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/ad-sales/sales", useRouter: () => ({ push }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspace-1", role: "owner" } }) }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), telegramAdSalesApi: api, telegramPublicationSchedulesApi: schedule, telegramSystemBotApi: bot,
+  telegramChannelNetworksApi: { listOptions: networkOptions },
   promosApi: { listPage: async () => ({ items: [{ id: "cr1", title: "Best one", text: "Join https://t.me/+client", imageUrls: [], buttonRows: [] }] }) },
   workspaceMembersApi: { select: async () => [{ id: "member-1", isCurrentUser: true, user: { name: "Sam" } }] },
 }));
@@ -41,7 +44,7 @@ const product = (id: string, name: string, price: string) =>
   ({ id, name, currency: "UAH", defaultPricingMode: "CPM", defaultCpm: "100", minimumPrice: price, estimatedViews: 100, estimatedPrice: price });
 const products = { "channel-1": [product("a-24", "1/24", "100"), product("a-48", "1/48", "150")], "channel-2": [product("b-24", "1/24", "300")] };
 
-function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "v2", newAddress = false) {
+function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "v2", newAddress = false, clientOverride?: QueryClient) {
   const props: Props = {
     open: true, onClose: vi.fn(),
     accounts: [{ id: "account-1", name: "Main", currency: "UAH", isActive: true }, { id: "account-2", name: "Cash", currency: "UAH", isActive: true }] as never,
@@ -55,7 +58,7 @@ function renderSale(overrides: Partial<Props> = {}, design: "v2" | "classic" = "
     }) })) as never,
     onSearchAdvertisers: vi.fn().mockResolvedValue([]), onSubmit: vi.fn().mockResolvedValue({ sale: {} }), ...overrides,
   };
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = clientOverride ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (more: Partial<Props> = {}) => <AppearanceProvider initialAppearance={{ design, theme: "light" }}><NewDesignNavigation active={newAddress}><QueryClientProvider client={client}><AdSaleModal {...props} {...more} /></QueryClientProvider></NewDesignNavigation></AppearanceProvider>;
   const view = renderWithI18n(tree());
   return { ...view, props, client, change: (more: Partial<Props>) => view.rerender(tree(more)) };
@@ -102,6 +105,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "performance"] });
   vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
   api.listAdvertisers.mockResolvedValue({ items: [buyer("newbie", "Newbie", null), buyer("older", "Older", "2026-05-01"), buyer("latest", "Latest", "2026-06-10")] });
+  api.listAdvertiserChannels.mockReset().mockResolvedValue([]);
+  api.listAdvertiserLinks.mockReset().mockResolvedValue([]);
+  networkOptions.mockReset().mockResolvedValue([]);
   api.listProductsByChannels.mockResolvedValue(products);
   api.findCheckoutAttempt.mockReset().mockResolvedValue({ recorded: false, saleId: null });
   const slot = (time: string, state = "AVAILABLE") => ({ slotId: time, kind: "AD", state, time, timezone: "UTC", scheduledAt: `2026-06-15T${time}:00.000Z` });
@@ -120,6 +126,13 @@ it("sells to a recent buyer: network, common free time, amount, account, and sho
   await waitFor(() => expect(button("Sold by")).toHaveTextContent("Sam"));
   expect(button("Origin")).toHaveTextContent("Repeat");
   expect(button("What was sold")).toHaveTextContent("My channels");
+  const clientRow = screen.getByRole("textbox", { name: /Client/ }).closest(".grid");
+  expect(clientRow).toContainElement(button("What was sold"));
+  expect(clientRow).not.toContainElement(button("Sold by"));
+  expect(clientRow).toHaveClass("grid-cols-2");
+  const originRow = button("Origin").closest(".grid");
+  expect(originRow).toHaveClass("grid-cols-2");
+  expect(originRow).toContainElement(button("Sold by"));
   // The number of past deals is in the list, not said twice.
   expect(screen.queryByText(/Bought before/)).toBeNull();
   await next();
@@ -321,6 +334,130 @@ it.each([
   expect(payload).toMatchObject({ paymentAmount, placements: prices.map((agreedPrice) => ({ agreedPrice })) });
   // The server would split a total by list prices alone.
   expect(payload.priceAllocation).toBeUndefined();
+});
+
+it("prefills the chosen client's sole channel price in a new leads deal", async () => {
+  api.listAdvertiserChannels.mockResolvedValue([{ id: "client-channel", leadUnitPrice: "12.5", leadCurrency: "UAH", links: [] }]);
+  const user = userEvent.setup();
+  const load = vi.fn(async () => ({ unitPrice: "50" }));
+  renderSale({ initialChannelId: "channel-1", onLoadLeadPrice: load });
+  const recent = await screen.findByRole("region", { name: "Recent buyers" });
+  await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("12.5"));
+  expect(load).not.toHaveBeenCalled();
+});
+
+it("keeps the previous-client-price prefill when none of the client's channels has a price", async () => {
+  const load = vi.fn(async () => ({ unitPrice: "7.25" })), user = userEvent.setup();
+  renderSale({ initialChannelId: "channel-1", onLoadLeadPrice: load });
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("7.25"));
+  expect(load).toHaveBeenCalledWith("latest", "UAH");
+});
+
+it("uses the price of the channel belonging to the chosen client link", async () => {
+  api.listAdvertiserChannels.mockResolvedValue([
+    { id: "a", leadUnitPrice: "10", leadCurrency: "UAH", links: [{ id: "link-a" }] },
+    { id: "b", leadUnitPrice: "20", leadCurrency: "UAH", links: [{ id: "link-b" }] },
+  ]);
+  api.listAdvertiserLinks.mockResolvedValue([
+    { id: "link-a", channelName: "Cooking", url: "t.me/a" }, { id: "link-b", channelName: "Travel", url: "t.me/b" },
+  ]);
+  const user = userEvent.setup();
+  renderSale({ initialChannelId: "channel-1" });
+  const recent = await screen.findByRole("region", { name: "Recent buyers" });
+  await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  const price = screen.getByRole("textbox", { name: "Price per lead" });
+  expect(price).toHaveValue("");
+  await user.click(await screen.findByRole("radio", { name: /Travel/ }));
+  await waitFor(() => expect(price).toHaveValue("20"));
+  await user.click(screen.getByRole("radio", { name: /Cooking/ }));
+  await waitFor(() => expect(price).toHaveValue("10"));
+});
+
+it("updates the automatic price on review when the client is changed there", async () => {
+  api.listAdvertiserChannels.mockImplementation(async (id: string) => [{ id: `${id}-channel`, leadUnitPrice: id === "latest" ? "10" : "20", leadCurrency: "UAH", links: [] }]);
+  const user = userEvent.setup();
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  const recent = await screen.findByRole("region", { name: "Recent buyers" });
+  await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("10"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "2" } });
+  await next(); await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Add later/ }));
+  await next(); await question("Review");
+  await user.click(button("Edit Client"));
+  vi.advanceTimersByTime(400);
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Older/ }));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Client" })).toHaveValue("Older"));
+  await next("Done"); await question("Review");
+  await next("Record the sale");
+  await waitFor(() => expect(vi.mocked(props.onSubmit).mock.calls[0]?.[0]).toMatchObject({ advertiserId: "older", leadUnitPrice: 20 }));
+});
+
+it("does not submit the previous client's price while the next client's channels are loading or fail", async () => {
+  let fail: (reason: Error) => void = () => undefined;
+  api.listAdvertiserChannels.mockImplementation((id: string) => id === "latest"
+    ? Promise.resolve([{ id: "a", leadUnitPrice: "10", leadCurrency: "UAH", links: [] }])
+    : new Promise((_, reject) => { fail = reject; }));
+  const user = userEvent.setup(), queryClient = createAppQueryClient();
+  queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
+  const load = vi.fn(async () => ({ unitPrice: "50" }));
+  const { props } = renderSale({ initialChannelId: "channel-1", onLoadLeadPrice: load }, "v2", false, queryClient);
+  const recent = await screen.findByRole("region", { name: "Recent buyers" });
+  await user.click(within(recent).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("10"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "2" } });
+  await next(); await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Add later/ }));
+  await next(); await question("Review");
+  await user.click(button("Edit Client")); vi.advanceTimersByTime(400);
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Older/ }));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Client" })).toHaveValue("Older"));
+  await next("Done"); await question("Review");
+  await next("Record the sale");
+  expect(props.onSubmit).not.toHaveBeenCalled();
+  await act(async () => fail(new Error("offline")));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue(""));
+  expect(props.onSubmit).not.toHaveBeenCalled();
+  expect(load).not.toHaveBeenCalled();
+});
+
+it("does not carry an automatic price to a newly typed client with the app query cache", async () => {
+  api.listAdvertiserChannels.mockResolvedValue([{ id: "a", leadUnitPrice: "10", leadCurrency: "UAH", links: [] }]);
+  const user = userEvent.setup(), queryClient = createAppQueryClient();
+  queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
+  const { props } = renderSale({ initialChannelId: "channel-1" }, "v2", false, queryClient);
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("10"));
+  fireEvent.change(screen.getByRole("textbox", { name: "Lead count" }), { target: { value: "2" } });
+  await next(); await question("Where is the post?");
+  await user.click(screen.getByRole("radio", { name: /Add later/ }));
+  await next(); await question("Review");
+  await user.click(button("Edit Client")); vi.advanceTimersByTime(400);
+  fireEvent.change(screen.getByRole("textbox", { name: "Client" }), { target: { value: "Brand New Client" } });
+  await next("Done"); await question("Review");
+  await next("Record the sale");
+  expect(props.onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("");
 });
 
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {
@@ -621,6 +758,9 @@ it("asks only for this sale: no mutual promotion and no paid join requests, whic
   fireEvent.click(screen.getByText("Leads", { selector: "button" }));
   expect(screen.queryByRole("button", { name: /^Leads paid/ })).toBeNull();
   expect(button("Sold by")).toBeVisible();
+  const clientRow = screen.getByRole("textbox", { name: /Client/ }).closest(".grid");
+  expect(clientRow).toHaveClass("grid-cols-2");
+  expect(clientRow).toContainElement(button("Sold by"));
   expect(screen.queryByRole("button", { name: "Origin" })).toBeNull();
 });
 
@@ -2127,6 +2267,32 @@ it("does not record a suggested slot sold in the meantime, and offers the next o
 });
 
 it.each([
+  ["the same day", "2026-06-15T18:10", "Today"],
+  ["the next day", "2026-06-16T18:10", expect.stringMatching(/16/)],
+])("never shows a sold suggestion with the warning when the next slot is on %s", async (_, nextSlot, day) => {
+  schedule.occurrencesByChannels.mockResolvedValue(today("14:00", "18:10"));
+  const { props } = renderSale({ initialChannelId: "channel-1" });
+  await toReview();
+  schedule.occurrencesByChannels.mockResolvedValue({ "channel-1": [sold("14:00"), ad(nextSlot)] });
+  const states: string[][] = [];
+  const observer = new MutationObserver(() => {
+    if (screen.queryByRole("alert")?.textContent?.includes("The suggested time has passed or was taken")) states.push(chosen());
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+  try {
+    await next("Record the sale");
+    await question("When and for how long?");
+    expect(screen.getByRole("alert")).toHaveTextContent("The suggested time has passed or was taken");
+    await waitFor(() => expect(chosen()).toEqual([day, "18:10", "1/24"]));
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.every(state => state[1] !== "14:00")).toBe(true);
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  } finally {
+    observer.disconnect();
+  }
+});
+
+it.each([
   ["stays while it is free, also when an earlier one appears", ["12:00", "14:00"], "2026-06-15T10:00:00.000Z", "14:00"],
   ["is replaced when it was taken", ["18:10"], "2026-06-15T10:00:00.000Z", "18:10"],
   ["is replaced when it has passed", ["14:00", "18:10"], "2026-06-15T15:00:00.000Z", "18:10"],
@@ -2222,6 +2388,18 @@ const sendLeads = async () => {
   await next(); await question("Review");
   await next("Record the sale");
 };
+
+it("uses current placement links, ignoring stale overrides and an unused default", async () => {
+  api.listAdvertiserChannels.mockResolvedValue([
+    { id: "a-channel", leadUnitPrice: "10", leadCurrency: "UAH", links: [{ id: "a" }] },
+    { id: "b-channel", leadUnitPrice: "20", leadCurrency: "UAH", links: [{ id: "b" }] },
+  ]);
+  await withOwnLink({}, { leadPrice: "", leadCurrency: "", clientLink: { advertiserId: "older", linkId: "a", label: "Cooking", own: {
+    "placement:channel-1:2026-06-15": "b", "placement:channel-2:2026-06-15": "b", "removed-placement": "a",
+  } } });
+  await next(); await question("How much per lead?");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("20"));
+});
 const linksSent = (props: Props) => vi.mocked(props.onSubmit).mock.calls[0][0].placements.map(item => [item.scheduledAt.slice(0, 10), item.advertiserLinkId]);
 
 it("keeps a publication's own link of the client when the window itself moves the day of a leads deal", async () => {
@@ -2789,4 +2967,30 @@ it("records a leads deal with a creative without links only after the client's l
   await next("Record the sale");
   await waitFor(() => expect(props.onSubmit).toHaveBeenCalledOnce());
   expect(vi.mocked(props.onSubmit).mock.calls[0][0].placements[0]).toMatchObject({ promoId: "bare", advertiserLinkId: "a", managedPostDraft: { text: "Just text https://t.me/a" } });
+});
+
+it("starts a lead deal with the channels of the network marked for lead deals, and takes them back for a sale", async () => {
+  const user = userEvent.setup();
+  networkOptions.mockResolvedValue([{ id: "network-1", name: "Local", isDefaultForLeads: true, channels: [{ id: "channel-2" }] }]);
+  renderSale();
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await next(); await question("In which channels?");
+  expect(screen.getByRole("checkbox", { name: /News/ })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: /City/ })).not.toBeChecked();
+  await user.click(screen.getByRole("checkbox", { name: /City/ }));
+  expect(button("Next: 2 channels")).toBeVisible();
+});
+
+it("does not keep the lead-deal channels after switching back to a regular sale", async () => {
+  const user = userEvent.setup();
+  networkOptions.mockResolvedValue([{ id: "network-1", name: "Local", isDefaultForLeads: true, channels: [{ id: "channel-2" }] }]);
+  renderSale();
+  await user.click(within(await screen.findByRole("region", { name: "Recent buyers" })).getByRole("radio", { name: /Latest/ }));
+  await user.click(button("Leads"));
+  await waitFor(() => expect(networkOptions).toHaveBeenCalled());
+  await act(async () => {});
+  await user.click(button("Regular"));
+  await next(); await question("In which channels?");
+  expect(screen.getByRole("checkbox", { name: /News/ })).not.toBeChecked();
 });

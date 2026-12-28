@@ -1,8 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { cutText } from '@api/common/cut-text';
 import { telegramAvatarDataUrl } from '../mtproto/telegram-crm-profile-photos';
+import { TelegramInvitePreviewService, TelegramInviteExpiredError } from './telegram-invite-preview.service';
 
-export type TelegramInvitePage = { title: string; photoUrl: string | null };
+export type TelegramInvitePage = {
+  title: string;
+  photoUrl: string | null;
+  subscribers: number | null;
+};
 
 const TIMEOUT_MS = 5_000;
 const PAGE_BYTES = 256 * 1024;
@@ -31,13 +36,17 @@ const decode = (text: string) =>
     },
   );
 
-/** The name and picture address on an invite page; null for a page that names no channel. */
+/** What the page of a channel or an invite says; null for a page that names no channel. */
 export function parseTelegramInvitePage(html: string) {
   // An invite that does not work has a general heading instead of this block.
   const block = /<div class="tgme_page_title"[^>]*>([\s\S]*?)<\/div>/.exec(
     html,
   )?.[1];
-  const text = decode((block ?? '').replace(/<[^>]*>/g, ''))
+  const text = decode(
+    (block ?? '')
+      .replace(/<i class="verified-icon">[^<]*<\/i>/g, '')
+      .replace(/<[^>]*>/g, ''),
+  )
     .replace(/[\p{Cc}\s]+/gu, ' ')
     .trim();
   const title = cutText(text, 160);
@@ -45,7 +54,16 @@ export function parseTelegramInvitePage(html: string) {
   const source = /<img class="tgme_page_photo_image" src="([^"]+)"/.exec(
     html,
   )?.[1];
-  return { title, photo: source ? decode(source) : null };
+  // "23 107 subscribers", or "5 members, 2 online" for a group; a person or a bot has neither.
+  const extra = /<div class="tgme_page_extra"[^>]*>([^<]*)/.exec(html)?.[1];
+  const count = /^\s*(\d[\d\s]*)(?:subscriber|member)/.exec(
+    decode(extra ?? ''),
+  )?.[1];
+  return {
+    title,
+    photo: source ? decode(source) : null,
+    subscribers: count ? Number(count.replace(/\s/g, '')) : null,
+  };
 }
 
 /** Only Telegram's own file hosts; the letters it draws for a missing photo are not one. */
@@ -90,62 +108,96 @@ async function readBytes(
 }
 
 /**
- * What the public page of an invite shows to anyone. No Telegram account takes
- * part, so nothing is joined and nobody learns our rights there. An invite is
- * read once and remembered for ten minutes, a failure too; nothing is logged,
- * because the address is the invite.
+ * Read a public channel page, or preview an invite through the configured
+ * account when the public page has no data. No membership is requested.
+ * Successful results are remembered for ten minutes without logging the link.
  */
 @Injectable()
 export class TelegramInvitePageService {
+  constructor(
+    @Optional() private readonly preview?: TelegramInvitePreviewService,
+  ) {}
   private readonly pages = new Map<
     string,
     { until: number; page: Promise<TelegramInvitePage | null> }
   >();
   private started: number[] = [];
 
-  read(inviteHash: string): Promise<TelegramInvitePage | null> {
+  read(lead: string, workspaceId?: string, signalExpired = false): Promise<TelegramInvitePage | null> {
     const now = Date.now();
-    const known = this.pages.get(inviteHash);
+    const key = `${workspaceId ?? ''}:${signalExpired}:${lead}`;
+    const known = this.pages.get(key);
     if (known && known.until > now) return known.page;
     this.started = this.started.filter((at) => at > now - 60_000);
     if (
-      !/^[\w-]{8,64}$/.test(inviteHash) ||
+      !/^(?:\+[\w-]{8,64}|[a-z][a-z\d_]{3,31})$/.test(lead) ||
       this.started.length >= REQUESTS_PER_MINUTE
     )
       return Promise.resolve(null);
     this.started.push(now);
-    const page = this.load(inviteHash).catch(() => null);
-    this.pages.delete(inviteHash);
-    this.pages.set(inviteHash, { until: now + REMEMBER_MS, page });
+    const page = this.load(lead, workspaceId, signalExpired)
+      .catch((error: unknown) => {
+        if (error instanceof TelegramInviteExpiredError) {
+          if (this.pages.get(key)?.page === page) this.pages.delete(key);
+          throw error;
+        }
+        return null;
+      })
+      .then((result) => {
+        if (!result && this.pages.get(key)?.page === page)
+          this.pages.delete(key);
+        return result;
+      });
+    this.pages.delete(key);
+    this.pages.set(key, { until: now + REMEMBER_MS, page });
     if (this.pages.size > MEMORY_LIMIT)
       this.pages.delete(this.pages.keys().next().value as string);
     return page;
   }
 
-  /** The page read a moment ago, without a new request. */
-  recall(inviteHash: string): Promise<TelegramInvitePage | null> {
-    const known = this.pages.get(inviteHash);
-    return known && known.until > Date.now()
-      ? known.page
-      : Promise.resolve(null);
-  }
-
-  private async load(inviteHash: string): Promise<TelegramInvitePage | null> {
+  private async load(
+    lead: string,
+    workspaceId?: string,
+    signalExpired = false,
+  ): Promise<TelegramInvitePage | null> {
     const html = await readBytes(
-      `https://t.me/+${inviteHash}`,
+      `https://t.me/${lead}`,
       /^text\/html\b/i,
       PAGE_BYTES,
-    );
+    ).catch(() => null);
     const page = html && parseTelegramInvitePage(html.toString('utf8'));
-    if (!page) return null;
+    // A name of a person or a bot is not the name of a channel.
+    if (!page || (!lead.startsWith('+') && page.subscribers === null))
+      return lead.startsWith('+')
+        ? ((await this.preview?.read(lead, workspaceId, signalExpired)) ?? null)
+        : null;
     const address = photoAddress(page.photo);
     // A channel without a readable picture still has its name.
     const bytes = address
       ? await readBytes(address, /^image\//i, PHOTO_BYTES).catch(() => null)
       : null;
-    return {
+    const publicPage = {
       title: page.title,
       photoUrl: (bytes && (await telegramAvatarDataUrl(bytes))) || null,
+      subscribers: page.subscribers,
     };
+    if (
+      lead.startsWith('+') &&
+      (!publicPage.photoUrl || publicPage.subscribers === null)
+    ) {
+      const preview = await this.preview
+        ?.read(lead, workspaceId, signalExpired)
+        .catch((error: unknown) => {
+          if (error instanceof TelegramInviteExpiredError) throw error;
+          return null;
+        });
+      if (preview)
+        return {
+          title: preview.title || publicPage.title,
+          photoUrl: preview.photoUrl ?? publicPage.photoUrl,
+          subscribers: preview.subscribers ?? publicPage.subscribers,
+        };
+    }
+    return publicPage;
   }
 }

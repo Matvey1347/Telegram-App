@@ -8,14 +8,14 @@
   min-width: 0;
 }
 
-.inbox :global([aria-label="Conversations"]) { flex-basis: clamp(18rem, 32%, 25rem); }
+.inbox :global([data-chat-pane="list"]) { flex-basis: clamp(18rem, 32%, 25rem); }
 .inbox > :global([data-chat-selected]) { flex: 1; }
 .listLayout, .listContent { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
 .listContent, .listBody { flex-direction: column; }
 .listBody { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
 
 /* v2, as in Telegram: statuses are folders in a column beside the list. */
-.inbox[data-v2] :global([aria-label="Conversations"]) { flex-basis: clamp(22rem, 38%, 30rem); }
+.inbox[data-v2] :global([data-chat-pane="list"]) { flex-basis: clamp(22rem, 38%, 30rem); }
 .v2List {
   display: grid;
   flex: 1 1 0;
@@ -118,10 +118,11 @@
 
 @media (max-width: 1023px) {
   .inbox { gap: 0; }
-  .inbox :global([aria-label="Conversations"]) { flex-basis: 100%; border-right: 0; }
-  .inbox :global([data-chat-selected="false"] > [aria-label="Conversation"]),
-  .inbox :global([data-chat-selected="true"] > [aria-label="Conversations"]) { display: none; }
-  .inbox :global([data-chat-selected="true"] > [aria-label="Conversation"]) { display: flex; }
+  .inbox[data-v2] :global([data-chat-pane="list"]),
+  .inbox :global([data-chat-pane="list"]) { flex-basis: 100%; border-right: 0; }
+  .inbox :global([data-chat-selected="false"] > [data-chat-pane="thread"]),
+  .inbox :global([data-chat-selected="true"] > [data-chat-pane="list"]) { display: none; }
+  .inbox :global([data-chat-selected="true"] > [data-chat-pane="thread"]) { display: flex; }
   .inbox > :global([data-chat-selected]) { border: 0; }
   .inbox[data-selected="true"] {
     position: fixed;

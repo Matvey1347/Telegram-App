@@ -51,6 +51,8 @@ export function promotionForm(state: State, kind: CrossPromotionPlanKind) {
     /** Nobody chose the time yet, so the wizard may suggest one. */
     timeOpen: state.timeOpen,
     closeTime: state.closeTime,
+    dayOpen: state.dayOpen,
+    closeDay: state.closeDay,
     contact: state.partnerContact,
     advertiserId: state.partnerAdvertiserId,
     username: state.partnerTelegram,

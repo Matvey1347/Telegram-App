@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   archive: vi.fn(),
   restore: vi.fn(),
+  remove: vi.fn(),
 }));
 
 const design = vi.hoisted(() => ({ value: "v2" }));
@@ -25,6 +26,7 @@ vi.mock("@/lib/api", () => ({
     updateAdvertiserLink: mocks.update,
     archiveAdvertiserLink: mocks.archive,
     restoreAdvertiserLink: mocks.restore,
+    deleteAdvertiserLink: mocks.remove,
   },
 }));
 
@@ -97,9 +99,12 @@ describe("CrmClientLinks", () => {
     );
   });
 
-  it.each([["ru", "Выбрать дату"], ["en", "Select date"]] as const)("names the date picker of a new link in the interface language: %s", async (locale, name) => {
-    show(true, locale);
-    expect(await screen.findByRole("button", { name })).toBeVisible();
+  it.each(["ru", "en"] as const)("asks for no date when a link is added or edited: %s", async (locale) => {
+    const view = show(true, locale);
+    await screen.findByRole("link", { name: "t.me/cooking" });
+    expect(screen.queryByRole("button", { name: /Выбрать дату|Select date/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /(Edit|Изменить|Редактировать).*Cooking/ }));
+    expect(view.container).not.toHaveTextContent(/Given on|Выбрать дату|Select date/);
   });
 
   it("says the client already has the link", async () => {
@@ -131,15 +136,35 @@ describe("CrmClientLinks", () => {
     await waitFor(() => expect(mocks.archive).toHaveBeenCalledWith("client-1", "link-2"));
   });
 
+  it("draws edit, archive and delete with the design system's row buttons", async () => {
+    show();
+    await screen.findByRole("link", { name: "t.me/cooking" });
+    const button = (name: string) => screen.getByRole("button", { name: `${name} Cooking` });
+    expect(button("Edit")).toHaveClass("h-8", "w-8", "bg-blue-600");
+    expect(button("Archive")).toHaveClass("h-8", "w-8", "border-neutral-700");
+    expect(button("Delete")).toHaveClass("h-8", "w-8", "border-red-700");
+  });
+
   it("restores an archived link", async () => {
     mocks.restore.mockResolvedValue(link({}));
     show();
     await screen.findByRole("link", { name: "t.me/cooking" });
     mocks.list.mockResolvedValue([link({ archivedAt: "2026-12-20T00:00:00.000Z" })]);
-    fireEvent.click(screen.getByRole("button", { name: "Show archive" }));
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
     fireEvent.click(await screen.findByRole("button", { name: "Restore Cooking" }));
     await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith("client-1", "link-1"));
     expect(mocks.list).toHaveBeenCalledWith("client-1", true);
+  });
+
+  it("deletes a link only after a question", async () => {
+    mocks.remove.mockResolvedValue({ id: "link-1" });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Cooking" }));
+    expect(await screen.findByText("The link is deleted for good. It can be added again.")).toBeInTheDocument();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith("client-1", "link-1"));
+    await waitFor(() => expect(screen.queryByText(/deleted for good/)).toBeNull());
   });
 
   it("offers no changes to someone who may only read", async () => {

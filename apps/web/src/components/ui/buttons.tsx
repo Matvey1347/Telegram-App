@@ -1,6 +1,6 @@
 "use client";
 
-import { LoaderCircle, Pencil, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, LoaderCircle, Pencil, Trash2 } from "lucide-react";
 import { CreateActionIcon } from "./create-action-icon";
 
 export function Button({
@@ -87,25 +87,30 @@ export function ToggleRow({
 
 const iconButtonSizes = { sm: "h-8 w-8", md: "h-10 w-10", lg: "h-12 w-12" } as const;
 
-/** The one edit/delete icon button for the whole site: edit is blue like every primary action, delete is red outlined. */
+const iconButtonKinds = {
+  edit: { Glyph: Pencil, styles: "bg-blue-600 text-white hover:bg-blue-500" },
+  delete: { Glyph: Trash2, styles: "border border-red-700 text-red-300 hover:bg-red-950" },
+  archive: { Glyph: Archive, styles: "border border-neutral-700 text-neutral-200 hover:bg-neutral-800" },
+  restore: { Glyph: ArchiveRestore, styles: "border border-neutral-700 text-neutral-200 hover:bg-neutral-800" },
+} as const;
+
+/** The one row icon button for the whole site: edit is blue like every primary action, delete is red outlined, archive and restore are neutral. */
 export function IconButton({
   kind = "edit",
   size = "md",
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  kind?: "edit" | "delete";
+  kind?: keyof typeof iconButtonKinds;
   size?: keyof typeof iconButtonSizes;
 }) {
-  const styles = kind === "delete"
-    ? "border border-red-700 text-red-300 hover:bg-red-950"
-    : "bg-blue-600 text-white hover:bg-blue-500";
+  const { Glyph, styles } = iconButtonKinds[kind];
   return (
     <button
       type="button"
       {...props}
       className={`inline-flex ${iconButtonSizes[size]} shrink-0 cursor-pointer items-center justify-center rounded-lg p-0 disabled:opacity-50 ${styles} ${props.className ?? ""}`}
     >
-      {kind === "delete" ? <Trash2 size={size === "sm" ? 14 : 16} /> : <Pencil size={size === "sm" ? 14 : 16} />}
+      <Glyph size={size === "sm" ? 14 : 16} />
     </button>
   );
 }

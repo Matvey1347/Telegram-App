@@ -33,6 +33,7 @@ function setup() {
     attachManagedPost: jest.fn().mockResolvedValue(undefined),
     updatePayment: jest.fn().mockResolvedValue(undefined),
     assertActiveAccounts: jest.fn().mockResolvedValue(undefined),
+    assertDealEditCanMoveRemoval: jest.fn().mockResolvedValue(undefined),
   };
   const channels = {
     updateManagedPost: jest.fn().mockResolvedValue(undefined),
@@ -63,6 +64,28 @@ const placement = {
 };
 
 describe('TelegramAdSalesEditWorkflowService', () => {
+  it('writes nothing when the removal time of a post cannot be moved now', async () => {
+    const { channels, sales, service } = setup();
+    sales.assertDealEditCanMoveRemoval.mockRejectedValue(new Error('busy'));
+    const placements = [{ ...placement, telegramAdProductId: 'product-b' }];
+    await expect(
+      service.save(
+        'user-a',
+        'sale-a',
+        { sale: { title: 'New' }, placements, payments: [{ id: 'payment-a', amount: 5 }] } as never,
+        jest.fn(),
+      ),
+    ).rejects.toThrow('busy');
+    expect(sales.assertDealEditCanMoveRemoval).toHaveBeenCalledWith('user-a', 'sale-a', placements);
+    for (const write of [
+      sales.updateSale,
+      sales.updatePayment,
+      sales.updatePlacement,
+      channels.updateManagedPost,
+    ])
+      expect(write).not.toHaveBeenCalled();
+  });
+
   it('saves payments (clearing shares) before a placement price cut to 0 and zeroes the external amount', async () => {
     const { sales, service } = setup();
     const order: string[] = [];

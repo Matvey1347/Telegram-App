@@ -26,6 +26,7 @@ import {
 import { Button, FormField, Modal } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
 import { ChannelCompletionIcon } from "./channel-completion-icon";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { ChannelEconomicsEditor } from "./channel-economics-editor";
 import { ChannelPresentationSettingsModal } from "./channel-presentation-settings-modal";
 import {
@@ -81,10 +82,11 @@ export function ChannelSettingsModal({
   /** `saved` is remembered with the first change: the loaded sources may be forgotten before the window closes. */
   const [publisherChange, setPublisherChange] = useState<{ order: string[]; saved: string[] } | null>(null);
   const publisherDraft = publisherChange?.order ?? null;
-  const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel));
+  const displayCurrency = useFinanceValuationCurrency();
+  const [draft, setDraft] = useState(() => createChannelSettingsDraft(channel, displayCurrency));
   const [openedDraft, setOpenedDraft] = useState(draft);
   const [leaving, setLeaving] = useState(false);
-  const channelDraftBaseline = createChannelSettingsDraft(channel);
+  const channelDraftBaseline = createChannelSettingsDraft(channel, displayCurrency);
   const [syncChanges, setSyncChanges] = useState<
     Partial<TelegramChannelSyncSelection>
   >({});

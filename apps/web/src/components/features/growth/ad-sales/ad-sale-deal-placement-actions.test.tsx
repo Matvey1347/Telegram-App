@@ -1,6 +1,7 @@
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
+  PropsWithChildren,
   SelectHTMLAttributes,
 } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -8,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AdSaleDealPlacementActions } from "./ad-sale-deal-placement-actions";
 
 vi.mock("@/components/ui/primitives", () => ({
+  FormField: ({ label, children }: PropsWithChildren<{ label: string }>) => <div>{label}{children}</div>,
   Button: ({
     children,
     disabled,

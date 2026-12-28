@@ -7,6 +7,7 @@ import { Button, Card, Input, ToggleRow } from "@/components/ui/primitives";
 import { financeAiConfigApi } from "@/lib/features/finance/bot-billing-api";
 import { botBillingKeys } from "@/lib/query-keys";
 import { useBotFinanceText } from "./use-bot-finance-text";
+import { useUiText } from "@/i18n/ui-text";
 
 const aiStatus = {
   CONNECTED: "botFinance.connected",
@@ -23,7 +24,8 @@ export function FinanceAiSettings({
   editable?: boolean;
   inline?: boolean;
 }) {
-  const { say, v2 } = useBotFinanceText();
+  const tx = useUiText();
+  const { say } = useBotFinanceText();
   const client = useQueryClient();
   const queryKey = botId
     ? botBillingKeys.financeAi(botId)
@@ -50,7 +52,7 @@ export function FinanceAiSettings({
   return (
     <Card className="space-y-3">
       <h2 className="flex items-center gap-2 font-semibold">
-        <Bot size={18} /> OpenAI
+        <Bot size={18} /> {tx("OpenAI")}
       </h2>
       <p className="text-sm text-neutral-400">
         {config.isPending
@@ -60,7 +62,7 @@ export function FinanceAiSettings({
             : config.data?.source === "ENV"
               ? say("botFinance.aiEnv")
               : custom
-                ? say("botFinance.aiCustom", { status: v2 && config.data ? say(aiStatus[config.data.status]).toLowerCase() : (config.data?.status.toLowerCase() ?? "") })
+                ? say("botFinance.aiCustom", { status: config.data ? say(aiStatus[config.data.status]).toLowerCase() : "" })
                 : config.data?.source === "WORKSPACE_DEFAULT"
                   ? say("botFinance.aiGlobal")
                   : say("botFinance.aiNone")}

@@ -23,6 +23,7 @@ import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/te
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
 import { PromoQuickSendModal } from "./promo-quick-send-modal";
 import { renderPromoInviteLink } from "./promo-invite-template";
+import { useUiText } from "@/i18n/ui-text";
 
 /**
  * Whose creative this is, by avatar alone: the client a client promo is made
@@ -61,13 +62,13 @@ export function PromoCard({
   onToggleArchive?: () => void;
   onToggleClient?: () => void;
 }) {
-  const provided = useOptionalI18n();
-  // Bot-ad cards keep their layout, the classic design also its English texts.
+  const tx = useUiText();
+  const i18n = useOptionalI18n();
+  // Bot-ad cards and the classic design keep their layout.
   const v2 = useAppearance().appearance.design === "v2";
   const named = v2 && !botActions;
-  const i18n = v2 ? provided : null;
   const tr = (key: TranslationKey, fallback: string) =>
-    i18n?.t(key) ?? fallback;
+    i18n?.t(key) ?? tx(fallback);
   const [quickSendOpen, setQuickSendOpen] = useState(false);
   const imageUrls = promo.imageUrls?.length
     ? promo.imageUrls
@@ -96,7 +97,7 @@ export function PromoCard({
     <CardActionsMenu
       label={
         i18n?.t("ads.promo_actions_for", { title: promo.title }) ??
-        `Actions for ${promo.title}`
+        tx("Actions for {title}", { title: promo.title })
       }
       triggerClassName={
         named
@@ -160,8 +161,8 @@ export function PromoCard({
   ) : null;
 
   const header = (
-    <div className="flex items-start gap-1.5">
-      <div className="telegram-preview-header flex min-w-0 max-w-full items-center gap-2 rounded-2xl py-1 pl-1 pr-3">
+    <div className="telegram-preview-header flex w-full items-center gap-1.5 rounded-2xl p-1">
+      <div className="flex min-w-0 flex-1 items-center gap-2 pr-2">
         {owner ? (
           <span className="shrink-0" title={owner.name}>
             <TelegramEntityAvatar
@@ -182,15 +183,11 @@ export function PromoCard({
           {promo.title}
         </p>
       </div>
-      {hasMenu ? (
-        <div className="telegram-preview-header ml-auto shrink-0 rounded-full">
-          {menu}
-        </div>
-      ) : null}
+      {menu ? <div className="shrink-0">{menu}</div> : null}
     </div>
   );
 
-  const creator = promo.createdByUser?.name?.trim() || "Unknown creator";
+  const creator = promo.createdByUser?.name?.trim() || tx("Unknown creator");
 
   return (
     <article className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950/80 transition-colors hover:border-neutral-700">
@@ -208,9 +205,9 @@ export function PromoCard({
           ) : (
             <p
               className="min-w-0 truncate text-xs text-neutral-400"
-              title={`Created by ${creator}`}
+              title={tx("Created by {creator}", { creator })}
             >
-              Created by{" "}
+              {tx("Created by")}{" "}
               <span className="font-medium text-neutral-200">{creator}</span>
             </p>
           )}
@@ -221,7 +218,7 @@ export function PromoCard({
         channelTitle={
           named
             ? (owner?.name ?? "")
-            : promo.telegramChannel?.title || "Telegram channel"
+            : promo.telegramChannel?.title || tx("Telegram channel")
         }
         channelPhotoUrl={
           named ? owner?.photoUrl : promo.telegramChannel?.photoUrl

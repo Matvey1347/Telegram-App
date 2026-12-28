@@ -16,6 +16,11 @@ import type {
 import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
 import { IsTelegramFormattedHtml } from '../../../common/http/is-telegram-formatted-html';
 
+export class CreatePromoLeadTypeDto {
+  @IsString() @MaxLength(40) name!: string;
+  @IsOptional() @IsString() iconId?: string | null;
+}
+
 export class CreatePromoDto {
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() telegramChannelId?: string | null;
@@ -97,4 +102,6 @@ export class PromoQueryDto extends PaginationQueryDto {
   @IsOptional() @IsIn(['true', 'false']) isLeads?: string;
   /** Only what this client may be sold: their pinned creatives and free ones. */
   @IsOptional() @IsString() forAdvertiserId?: string;
+  @IsOptional() @IsString() advertiserId?: string;
+  @IsOptional() @IsString() @MaxLength(40) leadType?: string;
 }

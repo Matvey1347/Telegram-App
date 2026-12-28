@@ -68,7 +68,7 @@ export function shortFormat(ad: DashboardAdPlacement, ru: boolean) {
   };
   const top = ad.topMinutes == null ? "?" : ad.topMinutes % 60 ? short(ad.topMinutes) : String(ad.topMinutes / 60);
   const actual = ad.actualTopMinutes ?? ad.projectedTopMinutes;
-  const verified = ad.violation !== null && actual != null;
+  const verified = (ad.violation !== null || ad.reason === "UNSYNCED") && actual != null;
   return [
     chosenFormat(ad, ru) && `${top}/${ad.permanent ? "∞" : ad.feedHours ?? "?"}`,
     `→${verified ? short(actual) : "?"}`,
@@ -93,6 +93,8 @@ export function formatCheck(ad: DashboardAdPlacement, ru: boolean): FormatCheck 
     return { state: "bad", text: `${top ?? t("топ короче", "short top")} ${t("вместо", "instead of")} ${duration(ad.topMinutes ?? 0, ru)}` };
   }
   if (ad.violation === false && top) return { state: "ok", text: top };
+  // Counted from our post to the next one in the channel (#227): said as is, not marked as confirmed.
+  if (ad.reason === "UNSYNCED" && top) return { state: "unknown", text: top };
   const reasons = {
     UNPUBLISHED: t("не вышла вовремя", "not published on time"),
     UNSYNCED: t("время в топе неизвестно: нет свежих данных", "time on top unknown: no fresh data"),

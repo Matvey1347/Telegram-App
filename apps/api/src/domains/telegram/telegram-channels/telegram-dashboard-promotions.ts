@@ -8,11 +8,13 @@ import {
   promotionAvatarThumbnails,
   promotionAvatarUrl,
 } from '../../growth/promotion-avatar-thumbnails';
+import { advertiserPhotoUrl } from '../telegram-crm/telegram-advertiser-photo.service';
 
 /** The client as the board shows it: name, username and the Telegram photo. */
 export const partnerSelect = {
   displayName: true,
   telegramUsername: true,
+  telegramPhotoUrl: true,
   crmPeers: {
     where: { photoUrl: { not: null } },
     orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -35,7 +37,7 @@ type PlanRow = {
   plannedAt: string | null;
 };
 
-const photoOf = (row?: PartnerRow | null) => row?.crmPeers[0]?.photoUrl;
+const photoOf = (row?: PartnerRow | null) => advertiserPhotoUrl(row);
 const username = (value?: string | null) =>
   value?.trim().replace(/^@/, '') || null;
 

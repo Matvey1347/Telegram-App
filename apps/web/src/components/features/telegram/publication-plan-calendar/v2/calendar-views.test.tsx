@@ -58,7 +58,8 @@ it("mutes what is already out, never blames an ad for having no post and leaves 
   expect(row(/Early/)).not.toHaveTextContent(/получено|не оплачено/);
   expect(row(/Late.*не оплачено/)).toHaveAttribute("data-past","false");
   expect(row(/Gift.*бесплатно/)).toHaveAttribute("data-kind","AD");
-  expect(row(/Leads/)).toHaveAttribute("data-kind","due");
+  expect(row(/Leads/)).toHaveAttribute("data-kind","AD");
+  expect(row(/Leads/)).toHaveAttribute("data-due","true");
   expect(screen.queryByText(/нет поста|Обычные посты|Article|Note/)).toBeNull();
   rerender(<CalendarViews {...props} period="day"/>);
   expect(row(/^09:00 Early/)).toHaveAttribute("data-past","true");

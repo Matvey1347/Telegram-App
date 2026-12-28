@@ -7,6 +7,8 @@ describe('TelegramChannelNetworkOptionsService', () => {
       workspace: {
         findUnique: jest.fn().mockResolvedValue({
           systemNetworkExcludedChannelIds: ['excluded-channel'],
+          defaultVpNetworkId: 'network-1',
+          defaultLeadsNetworkId: 'network-1',
         }),
       },
       telegramChannelNetwork: {
@@ -38,11 +40,15 @@ describe('TelegramChannelNetworkOptionsService', () => {
       expect.objectContaining({
         id: SYSTEM_ALL_NETWORK_ID,
         name: 'All',
+        isDefaultForVp: false,
+        isDefaultForLeads: false,
         channels: [{ id: 'channel-2' }],
       }),
       {
         id: 'network-1',
         name: 'Editorial',
+        isDefaultForVp: true,
+        isDefaultForLeads: true,
         iconPresentation: {
           type: 'unicode',
           value: '🛰️',

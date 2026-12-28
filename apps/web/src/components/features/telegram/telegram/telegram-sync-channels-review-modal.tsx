@@ -8,6 +8,7 @@ import type {
 } from "@/lib/api";
 import { Button, Modal } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
+import { useUiText } from "@/i18n/ui-text";
 
 export function TelegramSyncChannelsReviewModal({
   account,
@@ -28,6 +29,7 @@ export function TelegramSyncChannelsReviewModal({
   renderRoleBadge: (channel: TelegramSyncedDialogChannel) => ReactNode;
   renderNewCountBadge: (count: number) => ReactNode;
 }) {
+  const tx = useUiText();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const syncedChannels = response.syncedChannels || [];
   const availableChannels = response.availableChannels || [];
@@ -47,7 +49,7 @@ export function TelegramSyncChannelsReviewModal({
       open
       onClose={onClose}
       loading={isSaving}
-      title={`Sync channels: ${accountName}`}
+      title={tx("Sync channels: {accountName}", { accountName })}
       leadingHeaderAction={
         <TelegramEntityAvatar
           imageUrl={account.photoUrl}
@@ -62,10 +64,10 @@ export function TelegramSyncChannelsReviewModal({
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="font-medium text-slate-100">
-                {syncedChannels.length} synchronized
+                {tx("Synchronized: {count}", { count: syncedChannels.length })}
               </p>
               <p className="mt-1 text-xs text-slate-400">
-                Existing workspace channels linked to {accountName}.
+                {tx("Existing workspace channels linked to {name}.", { name: accountName })}
               </p>
             </div>
             {renderNewCountBadge(availableChannels.length)}
@@ -82,7 +84,7 @@ export function TelegramSyncChannelsReviewModal({
             </div>
           ) : (
             <p className="mt-3 text-xs text-slate-500">
-              No existing workspace channels matched this Telegram account.
+              {tx("No existing workspace channels matched this Telegram account.")}
             </p>
           )}
         </section>
@@ -90,9 +92,9 @@ export function TelegramSyncChannelsReviewModal({
         <section className="rounded-md border border-slate-800 bg-slate-900/40 p-3">
           <div className="mb-3 flex items-center justify-between gap-3">
             <div>
-              <p className="font-medium text-slate-100">Add new channels</p>
+              <p className="font-medium text-slate-100">{tx("Add new channels")}</p>
               <p className="mt-1 text-xs text-slate-400">
-                Selected channels will be created and linked to {accountName}.
+                {tx("Selected channels will be created and linked to {name}.", { name: accountName })}
               </p>
             </div>
             {availableChannels.length ? (
@@ -107,7 +109,7 @@ export function TelegramSyncChannelsReviewModal({
                   )
                 }
               >
-                {allSelected ? "Clear" : "Select all"}
+                {allSelected ? tx("Clear") : tx("Select all")}
               </Button>
             ) : null}
           </div>
@@ -142,14 +144,14 @@ export function TelegramSyncChannelsReviewModal({
             </div>
           ) : (
             <p className="text-xs text-slate-500">
-              No new admin channels found for this account.
+              {tx("No new admin channels found for this account.")}
             </p>
           )}
         </section>
 
         <div className="flex justify-end gap-2">
           <Button variant="secondary" type="button" onClick={onClose}>
-            Close
+            {tx("Close")}
           </Button>
           <Button
             type="button"
@@ -157,7 +159,7 @@ export function TelegramSyncChannelsReviewModal({
             disabled={!selectedIds.length || isSaving}
             onClick={() => onSubmit(selectedIds)}
           >
-            {isSaving ? "Adding..." : `Add ${selectedIds.length || ""}`.trim()}
+            {isSaving ? tx("Adding...") : tx("Add {count}", { count: selectedIds.length || "" }).trim()}
           </Button>
         </div>
       </div>

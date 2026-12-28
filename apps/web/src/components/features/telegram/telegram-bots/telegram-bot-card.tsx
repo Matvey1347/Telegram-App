@@ -6,6 +6,7 @@ import type {
 import { AccessBotSummary } from "./access-bot-summary";
 import { BotCardShell } from "./bot-card-shell";
 import { BotAudienceMetrics } from "./bot-audience-metrics";
+import { useUiText } from "@/i18n/ui-text";
 
 export function TelegramBotCard({
   bot,
@@ -26,6 +27,7 @@ export function TelegramBotCard({
   onConfigureRuntime: (environment: TelegramBotRuntimeEnvironment) => void;
   onEditProfile?: (environment: TelegramBotRuntimeEnvironment) => void;
 }) {
+  const tx = useUiText();
   const appType = bot.applicationType;
   const finance = bot.applicationSummary?.finance;
   const summary = finance?.PRODUCTION ?? finance?.LOCAL;
@@ -42,7 +44,7 @@ export function TelegramBotCard({
     >
       {appType === "FINANCE" ? (
         <BotAudienceMetrics
-          label="Finance business metrics"
+          label={tx("Finance business metrics")}
           registered={summary?.registeredUsers}
           active={summary?.activeUsers}
           paid={{ total: summary?.paidUsers, active: summary?.activePaidUsers }}
