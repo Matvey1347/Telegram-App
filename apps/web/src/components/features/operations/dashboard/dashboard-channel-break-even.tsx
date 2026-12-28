@@ -1,6 +1,5 @@
 "use client";
 
-import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useId, useRef, useState } from "react";
 import type { DashboardChannelBreakEven as Channel, DashboardRequestPrice } from "@telegram-system/shared";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
