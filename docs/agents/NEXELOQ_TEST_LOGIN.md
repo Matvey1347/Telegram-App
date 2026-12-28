@@ -15,7 +15,8 @@ node tools/agents/nexeloq-test-login.mjs
 ## Вход в отдельный preview-браузер T3
 
 Обычная команда сохраняет сессию Playwright, но preview использует другой
-профиль. Открой вкладку incognito на `https://www.nexeloq.com/`: её сессия может
+профиль. Вызови `preview_status`, затем `preview_open` с `profileId: "incognito"`,
+`reuseExistingTab: false` и `url: "https://www.nexeloq.com/"`: её сессия может
 быть общей с другими вкладками incognito. Выражение ниже проверяет существующий
 аккаунт и workspace; чужую сессию не заменяет. Не используй профиль `default`
 или чужой аккаунт. Запусти команду и оставь её работать:

@@ -44,11 +44,13 @@ node tools/agents/groshly-test-login.mjs
 
 ## Вход в preview-браузер T3
 
-Сохранённый `storageState` не подключается к preview. Открой вкладку
-incognito на `https://groshly.nexeloq.com/login`: её сессия может быть общей с
-другими вкладками incognito. Если вместо формы открывается
-уже вошедший аккаунт, не используй его: сначала установи, что это тестовый
-админ; личный профиль владельца не используй. Не снимай snapshot формы входа:
+Сохранённый `storageState` не подключается к preview. Вызови `preview_status`,
+затем `preview_open` с `profileId: "incognito"`, `reuseExistingTab: false` и
+`url: "https://groshly.nexeloq.com/login"`: её сессия может быть общей с
+другими вкладками incognito. Если вместо формы открывается уже вошедший аккаунт,
+проверь его последним выражением ниже: только `test admin verified` разрешает
+продолжить. Если проверка не удалась, остановись; личный профиль владельца не
+используй. Не снимай snapshot формы входа:
 ссылка в ней содержит одноразовый токен.
 
 Запусти `node tools/agents/groshly-test-login.mjs --preview-bridge` и оставь
@@ -103,8 +105,13 @@ origin Groshly. В `preview_evaluate` запусти выражение ниже
 ```js
 (async () => {
   try {
-    const path = sessionStorage.getItem('test-admin-session-path');
-    if (!/^\/api\/finance-bots\/[\w-]+\/auth\/session$/.test(path || '')) return 'session check unavailable';
+    if (location.origin !== 'https://groshly.nexeloq.com') return 'wrong page';
+    const ids = new Set(performance.getEntriesByType('resource').map(e => new URL(e.name))
+      .filter(u => u.origin === location.origin).map(u => /^\/api\/finance-bots\/([\w-]+)\//.exec(u.pathname)?.[1]).filter(Boolean));
+    const saved = /^\/api\/finance-bots\/([\w-]+)\/auth\/session$/.exec(sessionStorage.getItem('test-admin-session-path') || '');
+    if (saved) ids.add(saved[1]);
+    if (ids.size !== 1) return 'session check unavailable';
+    const path = `/api/finance-bots/${[...ids][0]}/auth/session`;
     const response = await fetch(path, { credentials: 'include' });
     const session = await response.json();
     return response.ok && session.authenticated && session.profile?.telegramUser?.username?.toLowerCase() === 'tgmanage770'

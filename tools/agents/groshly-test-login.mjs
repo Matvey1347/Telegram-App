@@ -313,8 +313,10 @@ export async function finalize({ closeBrowser, cleanup }) {
 }
 
 /** One-use local bridge: accepts only the trusted site's challenge, never returns it. */
-export async function createPreviewBridge({ send, cleanup, onCleanupFailure = () => {} }) {
+export async function createPreviewBridge({ send, cleanup, onCleanupFailure = () => {}, onFailure = () => {} }) {
   let used = false;
+  let closing = false;
+  let active = Promise.resolve();
   const key = randomBytes(32).toString("hex");
   const dir = mkdtempSync(join(tmpdir(), "groshly-preview-"));
   const tokenFile = join(dir, "bridge-key");
@@ -338,17 +340,19 @@ export async function createPreviewBridge({ send, cleanup, onCleanupFailure = ()
       if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) return reply(403, "refused");
       if (typeof payload.token !== "string" || !/^[\w-]{1,512}$/.test(payload.token)) return reply(400, "invalid challenge");
       const challenge = { token: payload.token };
+      if (closing) return reply(503, "closing");
       if (used) return reply(409, "already used");
       used = true;
       unlinkSync(tokenFile);
       const state = {};
-      try {
-        await send(challenge, state);
-      } finally {
-        try { await cleanup(state); } catch (e) { onCleanupFailure(state); throw e; }
-      }
+      active = (async () => {
+        try { await send(challenge, state); }
+        finally { try { await cleanup(state); } catch (e) { onCleanupFailure(state); throw e; } }
+      })();
+      await active;
       reply(200, "ok");
-    } catch {
+    } catch (e) {
+      if (used) onFailure(e);
       reply(used ? 500 : 400, used ? "login or cleanup failed" : "invalid challenge");
     }
   });
@@ -361,9 +365,13 @@ export async function createPreviewBridge({ send, cleanup, onCleanupFailure = ()
   return {
     port: server.address().port,
     tokenFile,
-    close: () => {
+    close: async () => {
+      closing = true;
       rmSync(dir, { recursive: true, force: true });
-      return new Promise((resolve, reject) => server.close((e) => e ? reject(e) : resolve()));
+      await Promise.all([
+        new Promise((resolve, reject) => server.close((e) => e ? reject(e) : resolve())),
+        active.catch(() => {}),
+      ]);
     },
   };
 }
@@ -380,9 +388,10 @@ async function main() {
         const safeId = (id) => typeof id === "string" && /^[\w-]{1,100}$/.test(id) ? id : "unknown";
         console.error(`CLEANUP FAILED: conversation ${safeId(state.conversationId)}, message ${safeId(state.messageId)}; inspect Test CRM`);
       },
+      onFailure: (e) => { console.error(`FAIL: ${publicMessage(e)}`); process.exitCode = 1; },
     });
     console.log(`Groshly preview bridge on port ${bridge.port}; upload ${bridge.tokenFile} (expires in 2 minutes)`);
-    const close = () => { void bridge.close().finally(() => process.exit(0)); };
+    const close = () => { void bridge.close().finally(() => process.exit(process.exitCode ?? 0)); };
     process.once("SIGINT", close);
     process.once("SIGTERM", close);
     setTimeout(close, 120_000);
