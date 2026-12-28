@@ -22,7 +22,7 @@ import {
   formatAiCost,
   formatBillingMoney,
 } from "./finance-billing-format";
-import { useUiText } from "@/i18n/ui-text";
+import { useUiLocale, useUiText } from "@/i18n/ui-text";
 export function FinanceOverviewSection({ botId, environment = "PRODUCTION" }: {
   botId: string;
   environment?: "LOCAL" | "PRODUCTION";
@@ -37,7 +37,7 @@ export function FinanceOverviewSection({ botId, environment = "PRODUCTION" }: {
       isLoading={overview.isLoading}
       isError={overview.isError}
       isEmpty={!overview.data}
-      loadingText="Loading billing overview"
+      loadingText={tx("Loading billing overview")}
       errorText={tx("Could not load Finance billing overview.")}
       emptyText={tx("Billing overview is unavailable")}
       onRetry={() => void overview.refetch()}
@@ -46,8 +46,15 @@ export function FinanceOverviewSection({ botId, environment = "PRODUCTION" }: {
     </QueryContentState>
   );
 }
+const activityLabels: Record<BotBillingOverviewView["recentActivity"][number]["type"], string> = {
+  SUBSCRIPTION: "Subscription",
+  PAYMENT_SUCCEEDED: "Payment received",
+  PAYMENT_FAILED: "Payment failed",
+};
+
 function Overview({ data }: { data: BotBillingOverviewView }) {
   const tx = useUiText();
+  const locale = useUiLocale();
   const analytics = data.analytics;
   const conversion = analytics.registeredUsers
     ? (analytics.paidUsers / analytics.registeredUsers) * 100
@@ -132,14 +139,14 @@ function Overview({ data }: { data: BotBillingOverviewView }) {
                 className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
               >
                 <span className="text-neutral-200">
-                  {item.type.replaceAll("_", " ")}
+                  {tx(activityLabels[item.type])}
                   {item.plan ? ` · ${item.plan.name}` : ""}
                   {item.amountMinor != null
                     ? ` · ${formatBillingMoney(item.amountMinor, item.currency)}`
                     : ""}
                 </span>
                 <span className="text-xs text-neutral-500">
-                  {formatBillingDate(item.occurredAt)}
+                  {formatBillingDate(item.occurredAt, locale)}
                 </span>
               </div>
             ))}
@@ -178,7 +185,7 @@ function AiUsagePanel({ data }: { data: BotBillingOverviewView["aiUsage"] }) {
       </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-4">
         {[
-          ["Requests", data.requests.toLocaleString()],
+          ["AI requests", data.requests.toLocaleString()],
           ["Input tokens", data.inputTokens.toLocaleString()],
           ["Cached input", data.cachedInputTokens.toLocaleString()],
           ["Output tokens", data.outputTokens.toLocaleString()],

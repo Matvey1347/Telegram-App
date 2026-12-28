@@ -99,7 +99,7 @@ export function BotsV2(props: BotsV2Props) {
               isLoading={botsQuery.isLoading}
               isError={botsQuery.isError}
               isEmpty={!bots.length}
-              loadingText="Loading bots"
+              loadingText={tx("Loading bots")}
               errorText={tx("Failed to load Telegram bots.")}
               emptyText=""
             >

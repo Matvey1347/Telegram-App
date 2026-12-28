@@ -20,7 +20,7 @@ export function BotBillingMetricsSection({ botId }: { botId: string }) {
       isLoading={analytics.isLoading}
       isError={analytics.isError}
       isEmpty={!analytics.data}
-      loadingText="Loading billing statistics"
+      loadingText={tx("Loading billing statistics")}
       errorText={tx("Failed to load billing statistics.")}
       emptyText={tx("Billing statistics are unavailable")}
       onRetry={() => void analytics.refetch()}
