@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
+import { isExternalAdSaleClientContact } from '@telegram-system/shared';
 import {
   Prisma,
   TelegramAdCrmDealStage,
@@ -23,9 +25,19 @@ import {
   isDedicatedSaleCancellation,
 } from './telegram-ad-sales-lifecycle-records';
 import { rethrowPaymentWriteConflict } from './telegram-ad-sale-payment-write';
+import { expectedPaymentAccount } from './telegram-ad-sales-pay-later';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueSaleDetailMoney } from './telegram-ad-sale-display-money';
+import {
+  holdPostForRemoval,
+  PostAlreadySoldException,
+  releaseHeldPosts,
+  type RemovalHold,
+} from './telegram-ad-sales-sold-post';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
+import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
+
+const checkoutAdvertiserResolver = new TelegramAdvertiserCheckoutResolverService();
 
 export async function listSales(
   operations: Pick<TelegramAdSalesOperations, 'saleReadService'>,
@@ -195,6 +207,13 @@ export async function updateSale(
       'Cannot change the settlement currency of a paid sale; resolve active payments first',
     );
   }
+  const typedContact = dto.advertiserContact?.trim();
+  const nameOnly =
+    typedContact &&
+    typedContact === dto.advertiserName?.trim() &&
+    /\p{L}/u.test(typedContact) &&
+    !isExternalAdSaleClientContact(typedContact);
+  const buyerContact = nameOnly ? null : dto.advertiserContact?.trim() || null;
   const saleUpdate = {
     where: { id, workspaceId },
     data: {
@@ -205,7 +224,7 @@ export async function updateSale(
         : { advertiserTelegram: dto.advertiserTelegram?.trim() || null }),
       ...(dto.advertiserContact === undefined
         ? {}
-        : { advertiserContact: dto.advertiserContact?.trim() || null }),
+        : { advertiserContact: buyerContact }),
       ...(dto.advertiserCompanyName === undefined
         ? {}
         : {
@@ -217,6 +236,19 @@ export async function updateSale(
       ...(dto.returnComment === undefined ? {} : { returnComment: dto.returnComment?.trim() || null }),
       ...(dto.externalAgreedAmount === 0 && existing.externalAgreedAmount != null ? { externalAgreedAmount: 0 } : {}),
       ...(dto.origin === undefined ? {} : { origin: dto.origin }),
+      // The account is a hint in the deal currency: a new currency drops it instead of being refused.
+      ...(dto.expectedAccountId === undefined
+        ? currencyChanged && existing.expectedAccountId
+          ? { expectedAccountId: null }
+          : {}
+        : {
+            expectedAccountId: await expectedPaymentAccount(
+              operations.prisma,
+              workspaceId,
+              dto.expectedAccountId,
+              dto.settlementCurrency ?? existing.settlementCurrency,
+            ),
+          }),
       ...(dto.settlementCurrency === undefined ? {} : { settlementCurrency: dto.settlementCurrency }),
       ...(dto.reservedUntil === undefined
         ? {}
@@ -265,39 +297,127 @@ export async function updateSale(
     },
     include: operations.includeSaleRelations(),
   } satisfies Prisma.TelegramAdSaleUpdateArgs;
+  const resolveBuyer =
+    dto.advertiserId === null &&
+    !!dto.advertiserName?.trim() &&
+    dto.advertiserName.trim() !== 'Direct sale' &&
+    !(
+      dto.advertiserName.trim() === 'Advertiser' &&
+      !dto.advertiserContact &&
+      !dto.advertiserTelegram
+    );
   const sale =
-    dto.settlementCurrency !== undefined
+    dto.settlementCurrency !== undefined || resolveBuyer
       ? await operations.prisma
           .$transaction(
             async (tx) => {
-              const current = await tx.telegramAdSale.findFirst({
-                where: { id, workspaceId },
-                select: { settlementCurrency: true },
-              });
-              if (
-                !current ||
-                current.settlementCurrency !== existing.settlementCurrency
-              ) {
-                throw new ConflictException(
-                  'Deal currency changed before saving; reload and retry',
+              if (resolveBuyer) {
+                await acquirePostgresTransactionLock(
+                  tx,
+                  `ad-sale-buyer:${workspaceId}`,
                 );
-              }
-              if (currencyChanged) {
-                const activePayments = await tx.telegramAdSalePayment.count({
-                  where: {
-                    workspaceId,
-                    telegramAdSaleId: id,
-                    status: 'ACTIVE',
+                await tx.$queryRaw`SELECT id FROM "TelegramAdSale" WHERE id = ${id} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
+                const currentBuyer = await tx.telegramAdSale.findFirst({
+                  where: { id, workspaceId },
+                  select: {
+                    advertiserId: true,
+                    advertiserName: true,
+                    advertiserContact: true,
+                    advertiserTelegram: true,
+                    advertiser: {
+                      select: {
+                        id: true,
+                        displayName: true,
+                        telegramUsername: true,
+                        companyName: true,
+                      },
+                    },
                   },
                 });
-                if (activePayments > 0)
-                  throw new BadRequestException(
-                    'Cannot change the settlement currency of a paid sale',
+                if (!currentBuyer)
+                  throw new NotFoundException('Sale not found');
+                const changed =
+                  dto.advertiserName!.trim() !== currentBuyer.advertiserName ||
+                  (dto.advertiserContact !== undefined &&
+                    buyerContact !== currentBuyer.advertiserContact) ||
+                  (dto.advertiserTelegram !== undefined &&
+                    (dto.advertiserTelegram?.trim() || null) !==
+                      currentBuyer.advertiserTelegram);
+                if (changed) {
+                  const buyer = await checkoutAdvertiserResolver.resolve(
+                    tx,
+                    {
+                      advertiserName: dto.advertiserName!,
+                      advertiserTelegram: dto.advertiserTelegram,
+                      advertiserContact: buyerContact,
+                      advertiserCompanyName: dto.advertiserCompanyName,
+                      createAdvertiser: true,
+                    },
+                    {
+                      workspaceId,
+                      userId,
+                      ownerMemberId:
+                        assignedMemberId === undefined
+                          ? existing.assignedMemberId
+                          : assignedMemberId,
+                      selected: null,
+                    },
                   );
+                  saleUpdate.data.advertiserId = buyer?.id ?? null;
+                  if (buyer) {
+                    saleUpdate.data.advertiserNameSnapshot = buyer.displayName;
+                    saleUpdate.data.advertiserTelegramSnapshot =
+                      buyer.telegramUsername;
+                    saleUpdate.data.advertiserCompanySnapshot =
+                      buyer.companyName;
+                  }
+                } else if (currentBuyer.advertiserId) {
+                  saleUpdate.data.advertiserId = currentBuyer.advertiserId;
+                  if (currentBuyer.advertiser) {
+                    saleUpdate.data.advertiserNameSnapshot =
+                      currentBuyer.advertiser.displayName;
+                    saleUpdate.data.advertiserTelegramSnapshot =
+                      currentBuyer.advertiser.telegramUsername;
+                    saleUpdate.data.advertiserCompanySnapshot =
+                      currentBuyer.advertiser.companyName;
+                  }
+                }
+              }
+              if (dto.settlementCurrency !== undefined) {
+                const current = await tx.telegramAdSale.findFirst({
+                  where: { id, workspaceId },
+                  select: { settlementCurrency: true },
+                });
+                if (
+                  !current ||
+                  current.settlementCurrency !== existing.settlementCurrency
+                ) {
+                  throw new ConflictException(
+                    'Deal currency changed before saving; reload and retry',
+                  );
+                }
+                if (currencyChanged) {
+                  const activePayments = await tx.telegramAdSalePayment.count({
+                    where: {
+                      workspaceId,
+                      telegramAdSaleId: id,
+                      status: 'ACTIVE',
+                    },
+                  });
+                  if (activePayments > 0)
+                    throw new BadRequestException(
+                      'Cannot change the settlement currency of a paid sale',
+                    );
+                }
               }
               return tx.telegramAdSale.update(saleUpdate);
             },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+            {
+              isolationLevel:
+                dto.settlementCurrency !== undefined
+                  ? Prisma.TransactionIsolationLevel.Serializable
+                  : Prisma.TransactionIsolationLevel.ReadCommitted,
+            },
           )
           .catch(rethrowPaymentWriteConflict)
       : await operations.prisma.telegramAdSale.update(saleUpdate);
@@ -338,41 +458,64 @@ export async function deleteSale(
       existing.placements.map((placement: { telegramChannelId: string }) => placement.telegramChannelId),
     ),
   ];
-  const publishedPlacements = existing.placements.filter(
-    (placement) =>
-      placement.publishedAt &&
-      !placement.deletedAt &&
-      (placement.managedPost?.telegramMessageIds.length || placement.telegramPost?.telegramMessageId),
-  );
-  const cancellationClaims = await cancelAdSaleNativePosts(
-    workspaceId,
-    existing.placements,
-    operations.telegramManagedPostPublicationService,
-  );
-  for (const placement of publishedPlacements) {
-    await operations.deletePublishedPlacement(workspaceId, placement.id, {
-      notifyScheduler: false,
-    });
-  }
-
-  const managedPostIds = existing.placements.flatMap((placement) =>
-    placement.managedPost?.id ? [placement.managedPost.id] : [],
-  );
-  const telegramPostIds = existing.placements.flatMap((placement) =>
-    placement.telegramPost?.id ? [placement.telegramPost.id] : [],
-  );
-  await operations.prisma.$transaction(
-    async (tx) => {
-      await deleteAdSaleRecords(tx, {
-        workspaceId,
-        saleId: id,
-        managedPostIds,
-        telegramPostIds,
-        cancellationClaims,
+  // A post sold again after this deal was over stays with its new ad. The others
+  // cannot be sold until they are removed.
+  const placements: typeof existing.placements = [];
+  const holds = new Map<string, RemovalHold>();
+  const hold = async (placement: (typeof existing.placements)[number]) => {
+    try {
+      const mine = holds.get(placement.id);
+      const held = await holdPostForRemoval(operations.prisma, { workspaceId, saleId: id }, placement, mine);
+      holds.set(placement.id, mine ? { ...held, before: mine.before } : held);
+      return true;
+    } catch (error) {
+      if (error instanceof PostAlreadySoldException) return false;
+      throw error;
+    }
+  };
+  try {
+    for (const placement of existing.placements) {
+      if (await hold(placement)) placements.push(placement);
+    }
+    const cancellationClaims = await cancelAdSaleNativePosts(
+      workspaceId,
+      placements,
+      operations.telegramManagedPostPublicationService,
+    );
+    for (const placement of placements) {
+      const isInChannel =
+        placement.publishedAt &&
+        !placement.deletedAt &&
+        (placement.managedPost?.telegramMessageIds.length || placement.telegramPost?.telegramMessageId);
+      // Held once more: the earlier removals may have taken longer than the hold.
+      if (!isInChannel || !(await hold(placement))) continue;
+      await operations.deletePublishedPlacement(workspaceId, placement.id, {
+        notifyScheduler: false,
       });
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-  );
+    }
+
+    const managedPostIds = placements.flatMap((placement) =>
+      placement.managedPost?.id ? [placement.managedPost.id] : [],
+    );
+    const telegramPostIds = placements.flatMap((placement) =>
+      placement.telegramPost?.id ? [placement.telegramPost.id] : [],
+    );
+    await operations.prisma.$transaction(
+      async (tx) => {
+        await deleteAdSaleRecords(tx, {
+          workspaceId,
+          saleId: id,
+          managedPostIds,
+          telegramPostIds,
+          cancellationClaims,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (error) {
+    await releaseHeldPosts(operations.prisma, [...holds.values()]);
+    throw error;
+  }
   operations.invalidateAvailabilityCache(workspaceId);
   operations.notifyAdDeletionDueWorkChanged();
   if (existing.advertiserId) await operations.recalculateAdvertiserStats(workspaceId, existing.advertiserId);

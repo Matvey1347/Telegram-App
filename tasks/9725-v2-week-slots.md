@@ -3,7 +3,7 @@ id: 9725
 title: "Сегодня — календарь слотов на неделю"
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 11
 depends: [9724]
 links: "issue #2048"

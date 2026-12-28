@@ -2,6 +2,7 @@
 
 import { CustomSelect, FormField } from "@/components/ui/primitives";
 import { IntegerInput } from "@/components/ui/integer-input";
+import { useUiText } from "@/i18n/ui-text";
 
 export type AiPostingMode = "TEST" | "REVIEW" | "AUTOPILOT";
 
@@ -16,20 +17,21 @@ export function AiPostingModeFields({
   onModeChange: (mode: AiPostingMode) => void;
   onDraftExpirationChange: (days: number) => void;
 }) {
+  const tx = useUiText();
   return (
     <>
-      <FormField label="Режим работы">
+      <FormField label={tx("Mode")}>
         <CustomSelect
           value={mode}
           onChange={(value) => onModeChange(value as AiPostingMode)}
           options={[
-            { value: "TEST", label: "Тест: только черновики" },
-            { value: "REVIEW", label: "Ревью перед публикацией" },
-            { value: "AUTOPILOT", label: "Автопилот" },
+            { value: "TEST", label: tx("Test: drafts only") },
+            { value: "REVIEW", label: tx("Review before publishing") },
+            { value: "AUTOPILOT", label: tx("Autopilot") },
           ]}
         />
       </FormField>
-      <FormField label="Срок годности черновика, дней">
+      <FormField label={tx("Draft lifetime, days")}>
         <IntegerInput
           min={1}
           max={365}

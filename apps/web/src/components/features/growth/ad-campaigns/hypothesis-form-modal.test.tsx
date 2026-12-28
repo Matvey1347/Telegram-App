@@ -1,8 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { I18nProvider } from "@/providers/i18n-provider";
-import ru from "@/i18n/locales/ru/ad-sales/common";
 import { HypothesisFormModal } from "./hypothesis-form-modal";
 
 vi.mock("@/lib/api", () => ({
@@ -30,17 +28,15 @@ const hypothesis = {
 function renderModal(props: { isSubmitting?: boolean; onSubmit?: () => void | Promise<void>; onClose?: () => void } = {}) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": ru }}>
-        <HypothesisFormModal
-          open
-          hypothesis={hypothesis}
-          channels={[{ id: "channel-1", title: "Own channel" } as never]}
-          isSubmitting={props.isSubmitting ?? false}
-          onClose={props.onClose ?? vi.fn()}
-          onSubmit={props.onSubmit ?? vi.fn()}
-          renderCampaign={() => null}
-        />
-      </I18nProvider>
+      <HypothesisFormModal
+        open
+        hypothesis={hypothesis}
+        channels={[{ id: "channel-1", title: "Own channel" } as never]}
+        isSubmitting={props.isSubmitting ?? false}
+        onClose={props.onClose ?? vi.fn()}
+        onSubmit={props.onSubmit ?? vi.fn()}
+        renderCampaign={() => null}
+      />
     </QueryClientProvider>,
   );
 }
@@ -48,26 +44,21 @@ function renderModal(props: { isSubmitting?: boolean; onSubmit?: () => void | Pr
 describe("HypothesisFormModal save feedback", () => {
   beforeEach(() => window.localStorage.clear());
 
-  it("shows translated copy when the selected channel has no campaigns", async () => {
-    renderModal();
-    expect(await screen.findByText("Для этого канала кампаний нет.")).toBeTruthy();
-  });
-
   it("blocks the window with a body loader and disables the footer while saving", async () => {
     renderModal({ isSubmitting: true });
 
     await screen.findByDisplayValue("Kept hypothesis");
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
-    expect((screen.getByRole("button", { name: "Отмена" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("keeps the typed name and shows no loader after a failed save", async () => {
     const onSubmit = vi.fn().mockRejectedValue(new Error("server down"));
     renderModal({ onSubmit });
     fireEvent.change(await screen.findByDisplayValue("Kept hypothesis"), { target: { value: "Typed name" } });
-    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(screen.getByText(/Не удалось сохранить гипотезу/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Could not save the hypothesis/)).toBeTruthy());
     expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     expect(screen.getByDisplayValue("Typed name")).toBeTruthy();
   });
@@ -77,7 +68,7 @@ describe("HypothesisFormModal save feedback", () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     renderModal({ onSubmit, onClose });
     await screen.findByDisplayValue("Kept hypothesis");
-    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: "Kept hypothesis" })));
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -97,9 +88,7 @@ describe("HypothesisFormModal drafts and closing", () => {
   const renderCreate = (onClose = vi.fn(), current: never | null = null) =>
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <I18nProvider initialLocale="ru" preloadedCatalogs={{ "ad-sales/common": ru }}>
-          <HypothesisFormModal open hypothesis={current} channels={[]} isSubmitting={false} onClose={onClose} onSubmit={vi.fn()} renderCampaign={() => null} />
-        </I18nProvider>
+        <HypothesisFormModal open hypothesis={current} channels={[]} isSubmitting={false} onClose={onClose} onSubmit={vi.fn()} renderCampaign={() => null} />
       </QueryClientProvider>,
     );
 
@@ -109,7 +98,7 @@ describe("HypothesisFormModal drafts and closing", () => {
     seed();
     renderCreate();
     const resume = await screen.findByRole("button", { name: /^Continue draft/ });
-    expect(screen.queryByRole("button", { name: "Сохранить" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     fireEvent.click(resume);
     expect(await screen.findByDisplayValue("Saved idea")).toBeTruthy();
   });

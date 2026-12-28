@@ -1,5 +1,5 @@
 /** Sells an ad through the step window of the v2 design; returns the same persisted sale as `sellAd`. */
-const { ORIGIN, eventually, chooseDate } = require('./harness.cjs');
+const { ORIGIN, assert, eventually, chooseDate } = require('./harness.cjs');
 
 async function sellAdV2(ctx, { advertiser, channelTitles, dates, paidDay, total }, readSale) {
   const { page } = ctx;
@@ -43,10 +43,12 @@ async function sellAdV2(ctx, { advertiser, channelTitles, dates, paidDay, total 
   await window.getByLabel('Payment time').fill('09:00');
   await next('Next');
   await question('Where is the post?');
-  // No post is taken: the sale is recorded without one and the post is added later in the deal.
+  // The sale is recorded without a post, and it is added later in the deal.
+  await window.getByRole('radio', { name: /^Add later/ }).click();
   await next('Next');
   await next('Record the sale');
   const sale = await eventually(() => readSale(ctx, advertiser), (value) => value?.payments.length === 1, 'v2 checkout sale and receipt');
+  assert(sale.placements.every((placement) => placement.postPlan === 'LATER'), 'every placement remembers that its post was put off');
   await window.waitFor({ state: 'hidden', timeout: 30000 });
   // The deal editor and Finance after the sale are the classic part of the same scenario.
   await page.context().addCookies([{ ...cookie, value: 'classic.dark' }]);

@@ -1,4 +1,5 @@
 "use client";
+import { currencyLabel, moneyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { Button, CustomSelect, DateInput, FormField, Modal, Input, TimeInput } from "@/components/ui/primitives";
@@ -6,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { accountDisplayName } from "@/lib/features/finance/account-display";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { useI18n } from "@/providers/i18n-provider";
+import { useUiText } from "@/i18n/ui-text";
 import { adSaleClientLabel } from "./ad-sales-sales-tab";
 import { usePayLeads } from "./use-pay-leads";
 import { PayLeadsWindow } from "./v2/pay-leads-window";
@@ -19,6 +21,7 @@ export function PayLeadsModal(props: PayLeadsProps) {
 
 function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
   const { t } = useI18n();
+  const tx = useUiText();
   const { form: { paidDate, paidTime, unitPrice, counts }, patch, setCount, accountId, currency, active, deals,
     summary, paidAt, drafts, submit, pending, failed, loading, disabled } = usePayLeads(onClose);
   return (
@@ -33,7 +36,7 @@ function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
             className="text-sm text-neutral-300"
             data-testid="pay-leads-total"
           >
-            {summary.quantity} × {unitPrice || "0"} = {summary.total} {currency}
+            {summary.quantity} × {unitPrice || "0"} = {moneyLabel(summary.total, currency)}
           </span>
           <Button
             type="button"
@@ -64,14 +67,14 @@ function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
                 placeholder={t("adSale.account")}
                 options={active.map((account) => ({
                   value: account.id,
-                  label: `${accountDisplayName(account)} (${account.currency})`,
+                  label: `${accountDisplayName(account)} (${currencyLabel(account.currency)})`,
                   iconUrl: account.iconPresentation?.type === "image" ? account.iconPresentation.url : undefined,
                   iconEmoji: account.iconPresentation?.type === "unicode" ? account.iconPresentation.value : undefined,
                   iconFallback: account.name,
                 }))}
               />
             </FormField>
-            <FormField label={`${t("adSale.pricePerLead")}${currency ? `, ${currency}` : ""}`} required>
+            <FormField label={`${t("adSale.pricePerLead")}${currency ? `, ${currencyLabel(currency)}` : ""}`} required>
               <CurrencyAmountInput
                 currency={currency}
                 inputMode="decimal"
@@ -94,7 +97,7 @@ function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
                     onChange={(event) => setCount(sale.id, event.target.checked ? "1" : "")}
                   />
                   <span className="min-w-0 break-words">
-                    {adSaleClientLabel(sale)}
+                    {adSaleClientLabel(sale, tx)}
                     {Number(sale.totalPaidAmount || 0) > 0 ? (
                       <span className="mt-0.5 block text-xs text-neutral-400">{t("adSale.paidBefore")}</span>
                     ) : null}
@@ -103,7 +106,7 @@ function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
                 <div className="w-24 shrink-0">
                   <Input
                     inputMode="numeric"
-                    aria-label={`${t("adSale.leads")}: ${adSaleClientLabel(sale)}`}
+                    aria-label={`${t("adSale.leads")}: ${adSaleClientLabel(sale, tx)}`}
                     placeholder={t("adSale.leads")}
                     value={counts[sale.id] ?? ""}
                     onChange={(event) => setCount(sale.id, event.target.value)}
@@ -118,7 +121,7 @@ function ClassicPayLeadsModal({ onClose }: PayLeadsProps) {
             ) : !active.length ? (
               <li>{t("adSale.noAccount")}</li>
             ) : !deals.length ? (
-              <li>{t("adSale.noLeads", { currency })}</li>
+              <li>{t("adSale.noLeads", { currency: currencyLabel(currency) })}</li>
             ) : null}
           </ul>
           <div className="mt-4 grid grid-cols-2 gap-3 [&>*]:min-w-0" data-testid="pay-leads-paid-at">

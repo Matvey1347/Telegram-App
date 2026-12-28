@@ -9,20 +9,22 @@ import { PageHeader } from "@/components/ui/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { AdsSectionTabs, useAdsSection, type AdsSection } from "@/components/features/growth/ad-campaigns/ads-section-tabs";
 import { adsSectionHeader } from "@/components/features/growth/ad-campaigns/ads-section-header";
+import { useUiText } from "@/i18n/ui-text";
 import { AdCampaignsPage } from "@/components/features/growth/ad-campaigns/ads-workspace";
 
 function AdCampaignSectionSkeleton() {
+  const tx = useUiText();
   const section = useAdsSection();
   const v2 = useIsV2(), ru = useOptionalI18n()?.locale === "ru";
   const header = adsSectionHeader(section, v2 && ru);
 
   return (
     <AppShell>
-      <PageHeader title={header.title} subtitle={header.subtitle} />
+      <PageHeader title={tx(header.title)} subtitle={header.subtitle && tx(header.subtitle)} />
       <AdsSectionTabs value={section} />
       <div
         role="status"
-        aria-label="Loading promotion section"
+        aria-label={tx("Loading promotion section")}
         aria-busy="true"
         className="space-y-4"
       >
@@ -51,8 +53,8 @@ const LazyCrossPromotionPlansPage = dynamic(
 export default function AdsPage() {
   const section: AdsSection = useAdsSection();
   const [filtersOpen, toggleFilters] = useAdsFilterVisibility();
-  const filterPresentation = useFilterPresentation();
   const v2 = useIsV2();
+  const filterPresentation = useFilterPresentation(v2 && (section === "promo" || section === "hypotheses") ? "v2" : undefined);
   // The v2 campaigns header keeps filters under "⋯".
   const showFilterToggle = (v2 ? ["hypotheses", "promo"] : ["campaigns", "hypotheses", "promo"]).includes(section);
   const sectionTabs = (

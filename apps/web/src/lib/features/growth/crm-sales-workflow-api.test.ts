@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { silentFeedbackConfig } from "@/lib/http/api-client";
 import { crmSalesWorkflowApi } from "./crm-sales-workflow-api";
 
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
@@ -9,7 +10,7 @@ describe("CRM sales workflow API", () => {
     await crmSalesWorkflowApi.setStatus("thread/one", { manualStatus: "CLOSED" });
     await crmSalesWorkflowApi.schedule("thread/one", { at: "2027-01-01T12:00:00Z" });
     await crmSalesWorkflowApi.followUpAction("thread/one", "task/one", { action: "CANCEL" });
-    expect(api.patch).toHaveBeenNthCalledWith(1, "/telegram-crm/conversations/thread%2Fone/sales-workflow", { manualStatus: "CLOSED" });
+    expect(api.patch).toHaveBeenNthCalledWith(1, "/telegram-crm/conversations/thread%2Fone/sales-workflow", { manualStatus: "CLOSED" }, silentFeedbackConfig);
     expect(api.post).toHaveBeenCalledWith("/telegram-crm/conversations/thread%2Fone/follow-up", { at: "2027-01-01T12:00:00Z" });
     expect(api.patch).toHaveBeenNthCalledWith(2, "/telegram-crm/conversations/thread%2Fone/follow-up/task%2Fone", { action: "CANCEL" });
   });

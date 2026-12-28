@@ -33,12 +33,9 @@ describe("NavigationV2", () => {
     expect(subPages("CRM")).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("puts analytics next to the dashboard and marks only the page on screen", () => {
-    show("/analytics");
-    const names = screen.getAllByRole("link").map((item) => item.textContent);
-    expect(names.slice(0, 2)).toEqual([navigation["navigation.overview"], "Analytics"]);
-    expect(link("Analytics")).toHaveAttribute("aria-current", "page");
-    expect(link(navigation["navigation.overview"])).not.toHaveAttribute("aria-current");
+  it("does not offer the removed analytics page", () => {
+    show("/");
+    expect(screen.queryByRole("link", { name: "Analytics" })).toBeNull();
   });
 
   it("keeps only AI under Operations and hides the empty group without AI access", () => {
@@ -55,6 +52,12 @@ describe("NavigationV2", () => {
 
   it("keeps Posts active without a submenu on a direct calendar link", () => {
     show("/telegram-posts/c1/calendar");
+    expect(link("Posts")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: /^Posts:/ })).toBeNull();
+  });
+
+  it("keeps Posts active without a submenu on the summary", () => {
+    show("/telegram-posts/summary");
     expect(link("Posts")).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("button", { name: /^Posts:/ })).toBeNull();
   });

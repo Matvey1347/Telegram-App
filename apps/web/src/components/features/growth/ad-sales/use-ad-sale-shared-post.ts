@@ -4,21 +4,17 @@ import { renderAdSaleBotPreview } from "./ad-sale-invite-template";
 import type { SalePlacementDraft } from "./ad-sale-types";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { hasPlacementPostContent } from "./placement-post/placement-post-content";
+import { useUiText } from "@/i18n/ui-text";
 
-/** The owner of the imports a sale draft waits for; a separate post adds its placement: "ad-sale:<draft>:<placement>". */
-export const saleImportOwner = (draftId: string) => `ad-sale:${draftId}`;
-
-/** The one post of the whole sale and its exchange with the system bot; both designs draw it. */
-export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, systemBotUsername, onImported, enabled, draftId }: {
+/** The one post of the whole sale and its exchange with the system bot, in the classic window. */
+export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, systemBotUsername, onImported }: {
   placements: SalePlacementDraft[];
   setPlacements: Dispatch<SetStateAction<SalePlacementDraft[]>>;
   workspaceId?: string | null;
   systemBotUsername?: string | null;
   onImported?: () => void;
-  enabled?: boolean;
-  /** The draft on the screen: only the one that asked for a post gets it. The classic window does not say. */
-  draftId?: string | null;
 }) {
+  const tx = useUiText();
   const [pendingSharedDraft, setPendingSharedDraft] =
     useState<PlacementManagedPostDraft | null>(null);
   const placementDraft = placements.find(
@@ -58,12 +54,10 @@ export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, sy
   )?.inviteLinkUrl;
   const botFlow = useTelegramSystemBotPostFlow({
     mode: "single",
-    recoveryKey: draftId === undefined ? "ad-sale" : draftId ? saleImportOwner(draftId) : undefined,
-    ownImport: draftId !== undefined,
+    recoveryKey: "ad-sale",
     importContext: "Ad sale",
     workspaceId,
     botUsername: systemBotUsername,
-    enabled,
     onImported: (importedDraft) => {
       onImported?.();
       updateSharedDraft(importedDraft);
@@ -72,9 +66,9 @@ export function useAdSaleSharedPost({ placements, setPlacements, workspaceId, sy
       ? renderAdSaleBotPreview(draft, previewInviteLink)
       : null,
     errorCopy: {
-      read: "Could not load the post from Telegram. Try again.",
-      start: "Could not prepare the bot workspace. Try again.",
-      preview: "Could not send the post to the bot. Try again.",
+      read: tx("Could not load the post from Telegram. Try again."),
+      start: tx("Could not prepare the bot workspace. Try again."),
+      preview: tx("Could not send the post to the bot. Try again."),
     },
   });
   return { draft, draftHasContent, updateSharedDraft, botFlow };

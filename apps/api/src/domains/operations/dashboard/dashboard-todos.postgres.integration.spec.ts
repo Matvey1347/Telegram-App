@@ -113,19 +113,36 @@ integration('dashboard to-do list in PostgreSQL', () => {
     const posted = { place: { publishedAt: inDays(-1) } };
     await sale('No amount', { days: -12, ...posted });
     await sale('Not paid', { days: -1, price: 500, ...posted });
-    await sale('Leads', { days: -20, dealKind: 'LEADS', ...posted });
+    await sale('Leads', {
+      days: -20,
+      dealKind: 'LEADS',
+      financeSkipped: true,
+      ...posted,
+    });
     await sale('Half of the leads', {
       days: -25,
       dealKind: 'LEADS',
+      financeSkipped: true,
       price: 500,
       paid: 200,
+      ...posted,
+    });
+    await sale('Paid leads', {
+      dealKind: 'LEADS',
+      financeSkipped: true,
+      price: 500,
+      paid: 500,
       ...posted,
     });
     // The post goes out through another service: not a thing to do.
     await sale('Paid, no post', { days: 2, price: 500, paid: 500 });
     // What came in is what the deal brought: nobody chases the last hryvnia.
     await sale('A little less', { days: 1, price: 200, paid: 199 });
-    await sale('Split sums', { days: 1, price: 1650, paid: 1649.9999999999998 });
+    await sale('Split sums', {
+      days: 1,
+      price: 1650,
+      paid: 1649.9999999999998,
+    });
     await sale('Paid', { days: -2, price: 500, paid: 500, ...posted });
     await sale('Free', { days: -2, financeSkipped: true, ...posted });
     await sale('Cancelled', { status: 'CANCELLED' });

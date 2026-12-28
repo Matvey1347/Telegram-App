@@ -441,6 +441,44 @@ describe("useTelegramSystemBotPostFlow", () => {
     expect(result.current.importStatus).toBe("idle");
   });
 
+  it("tells a server that does not hear the bot from any other failure", async () => {
+    mocks.startPostImport.mockRejectedValueOnce(
+      Object.assign(new Error("conflict"), {
+        isAxiosError: true,
+        response: {
+          status: 409,
+          data: { code: "TELEGRAM_SYSTEM_BOT_NOT_LISTENING" },
+        },
+      }),
+    );
+    const { result } = renderHook(() =>
+      useTelegramSystemBotPostFlow({ mode: "single", workspaceId: "workspace-1" }),
+    );
+    await act(async () => result.current.startImport());
+    expect(result.current).toMatchObject({ notListening: true, importStatus: "idle" });
+    await act(async () => result.current.startImport());
+    expect(result.current.notListening).toBe(false);
+  });
+
+  it("goes on waiting when the user comes back after the first two minutes", async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() =>
+      useTelegramSystemBotPostFlow({ mode: "single", workspaceId: "workspace-1" }),
+    );
+    await act(async () => result.current.startImport());
+    await act(async () => vi.advanceTimersByTimeAsync(180_000));
+    const before = mocks.readPostImport.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.readPostImport).toHaveBeenCalledTimes(before);
+    window.dispatchEvent(new Event("focus"));
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(mocks.readPostImport.mock.calls.length).toBeGreaterThan(before + 1);
+    await act(async () => vi.advanceTimersByTimeAsync(180_000));
+    const after = mocks.readPostImport.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.readPostImport).toHaveBeenCalledTimes(after);
+  });
+
   it("ignores a post that arrives after the import was dropped, even when the server cannot be told", async () => {
     let answer!: (result: unknown) => void;
     mocks.readPostImport.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));

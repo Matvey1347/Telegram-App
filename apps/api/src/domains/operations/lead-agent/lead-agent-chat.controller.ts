@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   HttpCode,
   Post,
@@ -15,6 +14,7 @@ import {
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { requireLeadOwner } from './lead-agent-owner';
 import { LeadAgentChatService } from './lead-agent-chat.service';
 
 class LeadMessageDto {
@@ -27,7 +27,6 @@ class LeadMessageDto {
   text!: string;
 }
 
-/** Answers hold money and clients, so the chat belongs to the workspace owner. */
 @UseGuards(JwtAuthGuard)
 @Controller('operations/agents/lead/messages')
 export class LeadAgentChatController {
@@ -36,13 +35,8 @@ export class LeadAgentChatController {
     private readonly chat: LeadAgentChatService,
   ) {}
 
-  private async owner(userId: string) {
-    const access = await this.authorization.require(
-      userId,
-      'operations.manageAi',
-    );
-    if (!access.isOwner) throw new ForbiddenException();
-    return access.workspaceId;
+  private owner(userId: string) {
+    return requireLeadOwner(this.authorization, userId);
   }
 
   @Get() async list(@CurrentUser() user: JwtUser) {

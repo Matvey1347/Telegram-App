@@ -3,7 +3,7 @@ const { ORIGIN, assert, eventually } = require('../lib/harness.cjs');
 /** One window: the amount typed for an expense is still there for an income and a transfer. */
 const moneyWindow = async (page) => {
   const sheet = page.getByRole('dialog', { name: 'Finance', exact: true });
-  const amount = sheet.getByRole('spinbutton', { name: 'Amount', exact: true });
+  const amount = sheet.getByRole('textbox', { name: 'Amount', exact: true });
   await amount.fill('25');
   const tabs = sheet.getByRole('group', { name: 'What to record' });
   for (const [tab, submit] of [['Expense', 'Record expense'], ['Income', 'Record income'], ['Transfer', 'Transfer']]) {

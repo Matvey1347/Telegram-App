@@ -24,8 +24,11 @@ import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-pu
 import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-replacement';
 import { restoreSlots, unsentRemovals, type UnsentRemoval } from './cross-promotion-unsent-removal';
 import { unsentChanges, restoreUnapplied } from './cross-promotion-unsent-changes';
-import { applyUnsentChanges } from './cross-promotion-unsent-changes-apply';
-import { TelegramManagedPostMoveRequestService } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
+import { applyUnsentChanges, MoveLimitRefused } from './cross-promotion-unsent-changes-apply';
+import {
+  MANAGED_POST_MOVE_LIMIT_MESSAGE,
+  TelegramManagedPostMoveRequestService,
+} from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
 import { rollbackPlacements } from './cross-promotion-placement-rollback';
 import { publicScheduleFailure } from './cross-promotion-save-refusal';
 import { StructuredHttpException } from '../../../common/http/structured-http-error';
@@ -201,8 +204,17 @@ export class CrossPromotionPlanSchedulingService {
     const next = publisherPublications(dto);
     return applyUnsentChanges(changes, {
       held: async () => Boolean(await this.plans.claimedSnapshot(userId, id, revision)),
+      log: (line) => this.logger.warn(line),
       move: async ({ managedPostId, from, to }) => {
-        await this.moves.request({ workspaceId, postId: managedPostId, from, to });
+        try {
+          await this.moves.request({ workspaceId, postId: managedPostId, from, to });
+        } catch (error) {
+          const limited =
+            error instanceof HttpException &&
+            (error.getResponse() as { message?: unknown }).message === MANAGED_POST_MOVE_LIMIT_MESSAGE;
+          if (limited) throw new MoveLimitRefused();
+          throw error;
+        }
       },
       edit: async ({ publicationId, telegramChannelId, managedPostId }) => {
         const publication = next.find((item) => item.id === publicationId)!;

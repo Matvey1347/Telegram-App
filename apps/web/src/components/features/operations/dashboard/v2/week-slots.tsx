@@ -10,6 +10,7 @@ import { channelLocalDateKey, channelLocalTime, zonedDateTimeToUtc } from "@/lib
 import { useAuth } from "@/hooks/use-auth";
 import type { ExactSlot } from "@/hooks/use-create-request";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
+import { channelName } from "@/lib/channel-name";
 import { useDashboardCalendar } from "@/lib/features/telegram/use-dashboard-calendar";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -79,7 +80,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
     <div className={styles.board}>
       <Select className={styles.weekSelect} aria-label={ru ? "Канал" : "Channel"} value={id} onChange={(event) => setSelected(event.target.value)}>
         {channels.map((channel) => <option key={channel.id} value={channel.id}
-          data-icon-url={channel.photoUrl ?? undefined} data-icon-fallback={initials(channel.title)}>{channel.title}</option>)}
+          data-icon-url={channel.photoUrl ?? undefined} data-icon-fallback={initials(channel.title)}>{channelName(channel.title)}</option>)}
       </Select>
       <div className={styles.weekNav}>
         <button type="button" aria-label={ru ? "Предыдущая неделя" : "Previous week"} onClick={() => setOffset(offset - 1)}><ChevronLeft size={20} /></button>
@@ -111,7 +112,7 @@ export function WeekSlots({ calendar, day, entry, canCreate, onCreate, onClose }
                 const regular = kind === "CONTENT";
                 const status = regular ? (ru ? "время поста" : "post time") : (ru ? "свободно" : "free");
                 const warning = underTop ? (ru ? ", рядом чужой топ" : ", another ad is on top") : "";
-                const label = `${title}, ${date(days[i], short)}, ${time}: ${status}${warning}`;
+                const label = `${channelName(title)}, ${date(days[i], short)}, ${time}: ${status}${warning}`;
                 return <button key={`${slotId} ${at}`} type="button" className={styles.entry} disabled={!enabled}
                   data-tone={underTop ? "top" : regular ? "plain" : "free"}
                   aria-label={label} title={label} onClick={() => create({ channelId: id, at })}>

@@ -26,6 +26,7 @@ export function MessageTemplatesModalV2({
     <MessageTemplatesFrame
       state={state}
       onClose={onClose}
+      size={state.editor ? "xl" : "sm"}
       footer={
         state.editor ? (
           <div

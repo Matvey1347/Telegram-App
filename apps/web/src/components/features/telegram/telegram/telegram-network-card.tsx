@@ -1,5 +1,6 @@
 "use client";
 
+import { withCurrency } from "@/lib/features/finance/currency-label";
 import Link from "@/components/navigation/link";
 import {
   Eye,
@@ -34,6 +35,7 @@ import {
   NetworkDynamicsSummary,
   NetworkTrafficAttributionSummary,
 } from "./telegram-network-insights";
+import { useUiText } from "@/i18n/ui-text";
 
 function number(value: unknown, decimals = 0) {
   const parsed = Number(value ?? 0);
@@ -73,7 +75,7 @@ function makeMoneyFormatters(rates: ExchangeRate[] | undefined) {
       return money(amount, currency, settings);
     }
     const shown = toDisplayMoney(amount, currency || settings?.primaryCurrency, rates);
-    return `${number(shown.amount / 1_000, 1)}K ${shown.currency}`.trim();
+    return withCurrency(`${number(shown.amount / 1_000, 1)}K`, shown.currency);
   };
   return { money, compactMoney };
 }
@@ -117,13 +119,14 @@ function NetworkChannels({
 }: {
   channels: TelegramChannelNetworkMember[];
 }) {
+  const tx = useUiText();
   if (!channels.length) {
-    return <span className="text-xs text-neutral-500">0 channels</span>;
+    return <span className="text-xs text-neutral-500">{tx("No channels")}</span>;
   }
   return (
     <TelegramChannelAvatarList
       channels={channels}
-      ariaLabel={`Show ${channels.length} network channels`}
+      ariaLabel={tx("Show {count} network channels", { count: channels.length })}
       getHref={(channel) => `/telegram/channels/${channel.id}`}
     />
   );
@@ -140,6 +143,7 @@ function FormatPrice({
   currency?: string | null;
   settings?: CurrencySettings | null;
 }) {
+  const tx = useUiText();
   const { money } = makeMoneyFormatters(useFinanceDisplay().rates);
   return (
     <div className="min-w-0 rounded-md border border-neutral-800/80 bg-neutral-950/55 px-2 py-1.5">
@@ -150,8 +154,8 @@ function FormatPrice({
       <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[11px] text-neutral-500">
         <Eye size={12} className="shrink-0 text-sky-300" aria-hidden="true" />
         {pricing?.expectedViews != null
-          ? `${number(pricing.expectedViews)} views`
-          : "Not enough data"}
+          ? tx("{expectedViews} views", { expectedViews: number(pricing.expectedViews) })
+          : tx("Not enough data")}
       </p>
     </div>
   );
@@ -174,6 +178,7 @@ export function TelegramNetworkCard({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const tx = useUiText();
   const i18n = useOptionalI18n();
   const { money, compactMoney } = makeMoneyFormatters(useFinanceDisplay().rates);
   const summary = network.summary;
@@ -211,8 +216,8 @@ export function TelegramNetworkCard({
             iconId={network.iconId}
             icon={network.iconPresentation}
             onChange={onIconChange}
-            buttonLabel="Choose network emoji"
-            ariaLabel={`Choose emoji for ${network.name}`}
+            buttonLabel={tx("Choose network emoji")}
+            ariaLabel={tx("Choose emoji for {name}", { name: network.name })}
             className="shrink-0"
           />
         )}
@@ -226,7 +231,7 @@ export function TelegramNetworkCard({
             </Link>
             {network.isSystem ? (
               <span className="rounded border border-sky-700/80 bg-sky-950/40 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-300">
-                System
+                {tx("System")}
               </span>
             ) : null}
           </div>
@@ -236,17 +241,17 @@ export function TelegramNetworkCard({
               <Users
                 size={14}
                 className="text-violet-300"
-                aria-label="Audience"
+                aria-label={tx("Audience")}
               />
               <strong className="justify-self-end font-semibold text-white">
                 {pendingJoinRequests == null
-                  ? i18n?.t("common.noData") ?? "No data"
+                  ? i18n?.t("common.noData") ?? tx("No data")
                   : number(pendingJoinRequests)}
               </strong>
               <UserPlus
                 size={14}
                 className="text-amber-300"
-                aria-label="Pending join requests"
+                aria-label={tx("Pending join requests")}
               />
             </span>
             <span className="text-neutral-600">/</span>
@@ -256,19 +261,19 @@ export function TelegramNetworkCard({
             <Smile
               size={14}
               className="text-amber-300"
-              aria-label="Reaction rate"
+              aria-label={tx("Reaction rate")}
             />
             <span>{percent(summary.reactionRate)}</span>
           </div>
         </div>
         {network.canEdit || network.canDelete ? (
-          <TelegramCardActionsMenu label={`Actions for ${network.name}`}>
+          <TelegramCardActionsMenu label={tx("Actions for {name}", { name: network.name })}>
             {network.canEdit ? (
               <TelegramCardMenuAction
                 label={
                   network.isSystem
-                    ? "Configure included channels"
-                    : "Edit network"
+                    ? tx("Configure included channels")
+                    : tx("Edit network")
                 }
                 icon={<Pencil size={17} />}
                 onClick={onEdit}
@@ -277,7 +282,7 @@ export function TelegramNetworkCard({
             {network.canDelete ? (
               <TelegramCardMenuAction
                 danger
-                label="Delete network"
+                label={tx("Delete network")}
                 icon={<Trash2 size={17} />}
                 onClick={onDelete}
               />
@@ -288,7 +293,7 @@ export function TelegramNetworkCard({
 
       <div className="mt-3 grid grid-cols-4 gap-x-1.5">
         <Metric
-          label="Spend"
+          label={tx("Spend")}
           value={
             <Tooltip
               side="bottom"
@@ -296,15 +301,15 @@ export function TelegramNetworkCard({
               content={
                 <span className="grid min-w-44 gap-1.5">
                   {positiveAmount(economics?.purchasePrice) > 0 ? (
-                    <span className="flex justify-between gap-4"><span className="text-neutral-400">Bought for</span><span>{money(economics?.purchasePrice, economicsCurrency, moneySettings)}</span></span>
+                    <span className="flex justify-between gap-4"><span className="text-neutral-400">{tx("Bought for")}</span><span>{money(economics?.purchasePrice, economicsCurrency, moneySettings)}</span></span>
                   ) : null}
                   {positiveAmount(economics?.adSpend) > 0 ? (
-                    <span className="flex justify-between gap-4"><span className="text-neutral-400">Ad spend</span><span>{money(economics?.adSpend, economicsCurrency, moneySettings)}</span></span>
+                    <span className="flex justify-between gap-4"><span className="text-neutral-400">{tx("Ad spend")}</span><span>{money(economics?.adSpend, economicsCurrency, moneySettings)}</span></span>
                   ) : null}
                 </span>
               }
             >
-              <button type="button" className="truncate text-left" aria-label="Show spend breakdown" title={money(economics?.invested, economicsCurrency, moneySettings)}>
+              <button type="button" className="truncate text-left" aria-label={tx("Show spend breakdown")} title={money(economics?.invested, economicsCurrency, moneySettings)}>
                 {compactMoney(economics?.invested, economicsCurrency, moneySettings)}
               </button>
             </Tooltip>
@@ -320,7 +325,7 @@ export function TelegramNetworkCard({
               aria-hidden="true"
             />
           }
-          label="Sub"
+          label={tx("Sub")}
           value={money(subscriberCost, economicsCurrency, moneySettings)}
           compact
         />
@@ -332,12 +337,12 @@ export function TelegramNetworkCard({
               aria-hidden="true"
             />
           }
-          label="Active"
+          label={tx("Active")}
           value={money(activeCost, economicsCurrency, moneySettings)}
           compact
         />
         <Metric
-          label="Earned"
+          label={tx("Earned")}
           value={compactMoney(economics?.revenue, economicsCurrency, moneySettings)}
           tone="text-emerald-300"
           compact
@@ -347,7 +352,7 @@ export function TelegramNetworkCard({
       {pricing ? (
         <>
           <p className="mt-1.5 text-xs text-neutral-500">
-            CPM {money(pricing.cpm, pricing.currency, moneySettings)}
+            {tx("CPM")} {money(pricing.cpm, pricing.currency, moneySettings)}
           </p>
           <div className="mt-1.5 grid grid-cols-3 gap-1.5">
             <FormatPrice
@@ -363,7 +368,7 @@ export function TelegramNetworkCard({
               settings={moneySettings}
             />
             <FormatPrice
-              label="No delete"
+              label={tx("No delete")}
               pricing={pricing.permanent}
               currency={pricing.currency}
               settings={moneySettings}
@@ -379,7 +384,7 @@ export function TelegramNetworkCard({
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
         <span className="inline-flex items-center gap-2">
           <Percent size={14} className="text-teal-300" aria-hidden="true" />
-          <span className="text-neutral-500">Payback</span>
+          <span className="text-neutral-500">{tx("Payback")}</span>
           <strong className="font-semibold text-white">
             {percent(economics?.paybackPercent)}
           </strong>
@@ -394,7 +399,7 @@ export function TelegramNetworkCard({
             <strong className="font-semibold text-white">
               {number(economics.estimatedAdsRemaining)}
             </strong>{" "}
-            ads to break even
+            {tx("ads to break even")}
           </span>
         ) : null}
       </div>

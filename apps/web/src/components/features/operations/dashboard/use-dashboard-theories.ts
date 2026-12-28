@@ -19,11 +19,14 @@ import { dashboardKeys } from "@/lib/query-keys";
 import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
 import { formatDashboardDate, type DashboardPeriod } from "./dashboard-period";
 
+/** Confirmed start of the current admission test, in UTC. */
+const INTAKE_SINCE = "2026-12-26T16:29:00.000Z";
+
 /** Admission test progress; one cache entry for both designs. */
 export function useIntakeTest() {
   return useQuery({
-    queryKey: dashboardKeys.intakeTest(),
-    queryFn: getDashboardIntakeTest,
+    queryKey: dashboardKeys.intakeTest(INTAKE_SINCE),
+    queryFn: () => getDashboardIntakeTest({ since: INTAKE_SINCE }),
     staleTime: 300_000,
   });
 }

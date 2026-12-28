@@ -6,7 +6,7 @@ describe("CalendarSlotCard", () => {
   it.each([
     [undefined, "Agreed 175 USD"],
     [undefined, "Leads"],
-    [{ amount: "7000", currency: "UAH" }, "Agreed 7,000 UAH"],
+    [{ amount: "7000", currency: "UAH" }, "Agreed 7,000грн"],
   ])("renders the agreed price and hides technical slot labels", (displayAgreedPrice, expected) => {
     render(
       <CalendarSlotCard

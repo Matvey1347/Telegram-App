@@ -8,6 +8,7 @@ import type { CreativeLabels } from "./creative-labels";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
 import { CreativeMedia } from "./creative-media";
 import { CreativeVerdictBadge } from "@/components/features/growth/ad-campaigns/creative-verdict-badge";
+import { useUiText } from "@/i18n/ui-text";
 
 const BOTTLENECK_STEP_LABELS = {
   views_to_requests: "views → requests",
@@ -28,6 +29,7 @@ export function CreativeCard({
   onComment: (entry: WorkspaceCreative, text: string) => Promise<unknown>;
   onDelete: (entry: WorkspaceCreative) => Promise<unknown>;
 }) {
+  const tx = useUiText();
   const heading = useId();
   const [comment, setComment] = useState("");
   const [action, setAction] = useState<"comment" | "delete" | null>(null);
@@ -76,7 +78,7 @@ export function CreativeCard({
           {entry.performanceVerdict ? <CreativeVerdictBadge verdict={entry.performanceVerdict} /> : null}
           {entry.performanceBottleneck?.bottleneck ? (
             <p className="text-[11px] text-neutral-400">
-              {`Bottleneck: ${BOTTLENECK_STEP_LABELS[entry.performanceBottleneck.bottleneck]}`}
+              {tx("Bottleneck: {value}", { value: tx(BOTTLENECK_STEP_LABELS[entry.performanceBottleneck.bottleneck]) })}
             </p>
           ) : null}
           {entry.performanceChannels?.length ? (

@@ -9,10 +9,61 @@ import { CODEX_READ_SOURCE, isProPlan, QUOTA_MAX_AGE_MS } from "./codex-quota-re
 export const DEFAULT_MIN_FREE_WEEKLY_PCT = 10;
 // Fable may use at most half of the Max weekly limit; we stop a little earlier.
 export const DEFAULT_FABLE_MAX_WEEKLY_PCT = 45;
-// 22:00 in Europe/Warsaw on 14 December 2026.
-const PLUS_PERMISSION_END = Date.parse("2026-12-14T21:00:00Z");
-export const BOGDAN_RESERVES = { minFreeWeeklyPct: 30, minFreeFiveHourPct: 20 };
-export const DIMA_NIGHT = { from: "20:00", to: "02:00", timeZone: "Europe/Warsaw", minFreeFiveHourPct: 50 };
+// Owner 2026-12-27: Bogdan's and Dima's Codex keep at least 30% of the 5-hour and
+// of the weekly window free. A run is started only well below that line, so that the
+// reading lag and the run's own burn fit, and is interrupted shortly before it.
+export const OWNER_RESERVE = { weeklyPct: 30, fiveHourPct: 30 };
+export const START_MARGIN = { weeklyPct: 10, fiveHourPct: 20 }; // start: week <= 60, 5h <= 50 used
+export const STOP_MARGIN = 5; // interrupt at 65 used
+export const LIVE_READ_MAX_AGE_MS = 2 * 60_000;
+export const GUARD_MAX_AGE_MS = 150_000; // one pass is 60 s; a dead writer is refused at once
+const PROTECTED_INSTANCES = new Set(["codex_2", "codex_4"]);
+const PROTECTED_ACCOUNTS = new Set(["d8b71154-7cd1-4bf7-8975-0e7b7dab0f46", "ad6ed4dc-edbf-4d62-8ac1-37ff9dfd0f70"]);
+
+export function isProtected(instance, accountId, config = {}) {
+  return PROTECTED_INSTANCES.has(instance) || PROTECTED_ACCOUNTS.has(accountId) ||
+    Boolean(config.accounts?.[accountId]?.ownerReserve);
+}
+
+// Config may raise the reserve, never lower it.
+export function ownerReserveFor(accountId, config = {}) {
+  const own = config.accounts?.[accountId]?.ownerReserve ?? {};
+  const atLeast = (key) => Math.max(OWNER_RESERVE[key], Number.isFinite(own[key]) ? own[key] : 0);
+  return { weeklyPct: atLeast("weeklyPct"), fiveHourPct: atLeast("fiveHourPct") };
+}
+
+// Both windows, read from the provider itself moments ago.
+export function liveQuota(reading, now = new Date()) {
+  const age = now.getTime() - Date.parse(reading?.observedAt);
+  return reading?.quotaSource === CODEX_READ_SOURCE && !reading.error && !reading.denied &&
+    age >= -5000 && age <= LIVE_READ_MAX_AGE_MS &&
+    ["weekly", "fiveHour"].every((window) => Number.isFinite(reading[`${window}Pct`]) &&
+      Date.parse(reading[`${window}ResetsAt`]) > now.getTime());
+}
+
+export function liveWeeklyQuota(reading, now = new Date()) {
+  const age = now.getTime() - Date.parse(reading?.observedAt);
+  const reset = reading?.weeklyResetsAt;
+  return reading?.quotaSource === CODEX_READ_SOURCE && !reading.error && !reading.denied &&
+    age >= -5000 && age <= LIVE_READ_MAX_AGE_MS && Number.isFinite(reading.weeklyPct) &&
+    (reset === undefined || Date.parse(reset) > now.getTime());
+}
+
+function protectedVerdict({ name, instance, accountId, config, usage, now }) {
+  if (!accountId) return `${name}: профиль не сопоставлен с аккаунтом`;
+  const guard = usage.quotaGuard;
+  if (guard?.canInterrupt !== true || !(now.getTime() - Date.parse(guard.at) <= GUARD_MAX_AGE_MS))
+    return `${name}: сторож квот не работает`;
+  const reading = usage.codexQuotaReads?.[instance];
+  if (!liveQuota(reading, now)) return `${name}: нет свежего живого чтения обоих окон`;
+  const reserve = ownerReserveFor(accountId, config);
+  for (const [window, label] of [["fiveHour", "5 ч"], ["weekly", "неделя"]]) {
+    const max = 100 - reserve[`${window}Pct`] - START_MARGIN[`${window}Pct`];
+    if (reading[`${window}Pct`] > max)
+      return `${name}: ${label} ${reading[`${window}Pct`]}% израсходовано, новый прогон только до ${max}%`;
+  }
+  return null;
+}
 
 export function enabledProviderInstances(settings, config) {
   const out = { claude: [], codex: [] };
@@ -96,9 +147,10 @@ export function currentWeeklyReading(readings, now = new Date()) {
     .reduce((max, reading) => (!max || reading.weeklyPct > max.weeklyPct ? reading : max), null);
 }
 
-export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {} }) {
-  return family === "claude" ? policy.minFreeWeeklyPct ?? 0 : (instance && instance === config.temporaryCodexPlus?.proInstance) ? 10
-    : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
+export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {}, plan }) {
+  if (family === "claude") return policy.minFreeWeeklyPct ?? 0;
+  const minimum = plan !== "plus" || (instance && instance === config.temporaryCodexPlus?.proInstance) ? 15 : DEFAULT_MIN_FREE_WEEKLY_PCT;
+  return Math.max(minimum, policy.minFreeWeeklyPct ?? 0);
 }
 
 // Returns why an instance must not get new work, or null when it may.
@@ -106,54 +158,40 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
   const accountId = accountForInstance(instance, family, config);
   const policy = (accountId && config.accounts?.[accountId]) || {};
   const name = policy.label ?? accountId ?? instance;
-  const accountReading = usage.accounts?.find((a) => a.id === accountId);
-  const route = config.temporaryCodexPlus;
-  const isDima = family === "codex" && route?.plusInstance === instance;
-  const isBogdan = family === "codex" && route?.bogdanInstance === instance;
-  let reading = accountReading;
-  if (isDima || isBogdan) {
-    const proAccount = accountForInstance(route.proInstance, family, config);
-    const otherPlus = accountForInstance(isDima ? route.bogdanInstance : route.plusInstance, family, config);
-    const confirmed = isDima ? route.accessConfirmed === true && now.getTime() < PLUS_PERMISSION_END : route.bogdanAccessConfirmed === true;
-    if (policy.blocked || !confirmed || !accountId || !proAccount || proAccount === accountId || otherPlus === accountId)
-      return `${name}: нет действующего подтверждения доступа к Plus`;
-    reading = usage.codexQuotaReads?.[instance];
-    const age = now.getTime() - Date.parse(reading?.observedAt);
-    if (reading?.quotaSource !== CODEX_READ_SOURCE || reading.error || reading.denied || reading.plan !== "plus" ||
-        !(age >= 0 && age <= QUOTA_MAX_AGE_MS) ||
-        !["weekly", "fiveHour"].every((window) => Number.isFinite(reading[`${window}Pct`]) &&
-          Date.parse(reading[`${window}ResetsAt`]) > now.getTime()))
-      return `${name}: резерв Plus не подтверждён свежим чтением`;
-    if (isBogdan) {
-      const { minFreeFiveHourPct, minFreeWeeklyPct } = BOGDAN_RESERVES;
-      if (reading.fiveHourPct >= 100 - minFreeFiveHourPct) return `${name}: резерв ${minFreeFiveHourPct}% окна 5 ч`;
-      if (reading.weeklyPct >= 100 - minFreeWeeklyPct) return `${name}: недельный резерв ${minFreeWeeklyPct}%`;
-      return null;
-    }
-  } else {
-    if (policy.blocked) return `${name}: аккаунт не используется по правилу владельца`;
-    // Owner lifted the Plus restriction on 2026-12-13 (config.codexPlusOpen): Plus accounts are used
-    // like any other account, limited only by their weekly/5h reserves.
-    if (family === "codex" && config.codexPlusOpen !== true) {
-      const direct = usage.codexQuotaReads?.[instance];
-      const plan = direct?.plan ?? usage.codexInstanceQuotas?.[instance]?.plan ?? accountReading?.plan;
-      const plusAccounts = [route?.plusInstance, route?.bogdanInstance].filter(Boolean)
-        .map((id) => accountForInstance(id, family, config));
-      const knownPro = isProPlan(plan) || (plan == null && instance === route?.proInstance);
-      if (!accountId || plusAccounts.includes(accountId) || !knownPro ||
-          direct?.denied || (config.codexQuotaBindings?.[instance] && (!direct || direct.error)))
-        return `${name}: аккаунт не используется по правилу владельца`;
-    }
+  if (family === "codex") {
+    if (!accountId && Object.keys(config.codexInstanceAccounts ?? {}).length)
+      return `${name}: профиль не сопоставлен с аккаунтом, не используется`;
+    if (isProtected(instance, accountId, config))
+      return policy.blocked ? `${name}: аккаунт не используется по правилу владельца`
+        : protectedVerdict({ name, instance, accountId, config, usage, now });
   }
-  if (!reading) return null;
-  const minFree = isDima ? Math.max(20, policy.minFreeWeeklyPct ?? 0)
-    : effectiveWeeklyReserve({ family, instance, policy, config });
+  const reading = usage.accounts?.find((a) => a.id === accountId);
+  const route = config.temporaryCodexPlus;
+  if (policy.blocked) return `${name}: аккаунт не используется по правилу владельца`;
+  const direct = usage.codexQuotaReads?.[instance];
+  if (family === "codex" && (direct?.denied || (config.codexQuotaBindings?.[instance] && direct?.error)))
+    return `${name}: живое чтение квоты недоступно`;
+  // Owner lifted the Plus restriction on 2026-12-13 (config.codexPlusOpen): Plus accounts are used
+  // like any other account, limited only by their weekly/5h reserves.
+  if (family === "codex" && config.codexPlusOpen !== true) {
+    const plan = direct?.plan ?? usage.codexInstanceQuotas?.[instance]?.plan ?? reading?.plan;
+    const knownPro = isProPlan(plan) || (plan == null && instance === route?.proInstance);
+    if (!accountId || !knownPro || direct?.denied || (config.codexQuotaBindings?.[instance] && (!direct || direct.error)))
+      return `${name}: аккаунт не используется по правилу владельца`;
+  }
+  const plan = usage.codexQuotaReads?.[instance]?.plan ?? reading?.plan;
+  // An unidentified plan may be Pro, so it must not bypass its reserve.
+  const pro = family === "codex" && (plan !== "plus" || instance === route?.proInstance);
+  const minFree = effectiveWeeklyReserve({ family, instance, policy, config, plan: pro ? "pro" : plan });
   // The stored hold was resolved when the accounts were collected; re-check it at this moment.
-  const held = family === "codex" && !isDima && !isBogdan && "weeklyHold" in accountReading
-    ? accountReading.weeklyHold : family === "codex" ? currentWeeklyReading([reading], now) : null;
+  const held = family === "codex" && reading && "weeklyHold" in reading
+    ? reading.weeklyHold : family === "codex" ? currentWeeklyReading([reading], now) : null;
   const weekly = family === "codex" ? (held && quotaWindowCurrent(held, "weekly", now) ? held : null)
     : quotaWindowFresh(reading, "weekly", now) ? reading : null;
-  if (weekly && weekly.weeklyPct >= 100 - minFree) return `${name}: неделя ${weekly.weeklyPct}%, резерв ${minFree}%`;
+  if (pro && !weekly) return `${name}: нет свежих данных недельной квоты`;
+  if (!reading) return null;
+  // Codex runs in parallel and keeps spending: stop one point before the reserve.
+  if (weekly && weekly.weeklyPct >= 100 - minFree - (family === "codex" ? 1 : 0)) return `${name}: неделя ${weekly.weeklyPct}%, резерв ${minFree}%`;
   if (/fable/i.test(model) && quotaWindowFresh(reading, "fableWeekly", now)) {
     const cap = policy.fableMaxWeeklyPct ?? DEFAULT_FABLE_MAX_WEEKLY_PCT;
     const resets = reading.fableWeeklyResetsAt && Date.parse(reading.fableWeeklyResetsAt) <= now.getTime();
@@ -162,8 +200,8 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
   if (quotaWindowFresh(reading, "fiveHour", now) && reading.fiveHourPct >= 100 &&
       !(Date.parse(reading.fiveHourResetsAt) <= now.getTime()))
     return `${name}: 5-часовой лимит исчерпан`;
-  const ev = isDima ? DIMA_NIGHT : policy.evening;
-  if (ev && quotaWindowFresh(reading, "fiveHour", now) && inEveningGuard(ev, now, isDima ? 0 : 300)) {
+  const ev = policy.evening;
+  if (ev && quotaWindowFresh(reading, "fiveHour", now) && inEveningGuard(ev, now)) {
     const resets = reading.fiveHourResetsAt && Date.parse(reading.fiveHourResetsAt) <= now.getTime();
     if (!resets && reading.fiveHourPct >= 100 - ev.minFreeFiveHourPct)
       return `${name}: 5 ч ${reading.fiveHourPct}%, вечерний резерв ${ev.minFreeFiveHourPct}%`;

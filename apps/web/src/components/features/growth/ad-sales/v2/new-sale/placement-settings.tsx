@@ -5,7 +5,6 @@ import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { Select } from "@/components/ui/v2/primitives";
 import { StepAvatar, StepField, StepFold, StepHint } from "@/components/ui/v2/step-parts";
 import type { TelegramChannel } from "@/lib/api";
-import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { adProductLabel } from "@/lib/features/growth/ad-product-label";
 import { useI18n } from "@/providers/i18n-provider";
 import { applyProductToPlacement } from "../../ad-sale-placement-draft";
@@ -45,7 +44,7 @@ export function PlacementSettings({ sale, channels, prices, onEdit }: { sale: Ne
             <option value="">{t("newSale.defaultFormat")}</option>
             {products.map(product => <option key={product.id} value={product.id}>{adProductLabel(product.name, locale === "ru")}</option>)}
           </Select></StepField>
-          {prices && <StepField label={t("newSale.total")} invalid={wrongPrice(placement)}><CurrencyAmountInput currency={currencyLabel(sale.paymentCurrency, locale)} aria-label={label(t("newSale.total"))} inputMode="decimal" value={placement.agreedPrice} onChange={event => {
+          {prices && <StepField label={t("newSale.total")} invalid={wrongPrice(placement)}><CurrencyAmountInput currency={sale.unknownAccount ? "" : sale.paymentCurrency} aria-label={label(t("newSale.total"))} inputMode="decimal" value={placement.agreedPrice} onChange={event => {
             // The same rule as in the classic window: a price typed by hand defines the total.
             if (sale.networkPricing.mode === "total") sale.networkPricing.setMode("per-placement");
             update(placement.key, item => ({ ...item, agreedPrice: event.target.value, agreedPriceManuallyEdited: true }));

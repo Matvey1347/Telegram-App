@@ -4,6 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
 import { Modal } from "@/components/ui/primitives";
 import type { TelegramPost } from "@/lib/api";
+import { useUiText } from "@/i18n/ui-text";
 
 export function TelegramPostPreviewModal({
   open,
@@ -18,10 +19,11 @@ export function TelegramPostPreviewModal({
   channelPhotoUrl?: string | null;
   post: TelegramPost | null;
 }) {
+  const tx = useUiText();
   const telegramUrl = post?.primaryTelegramMessageUrl || null;
 
   return (
-    <Modal open={open} onClose={onClose} title="Post preview" size="xl">
+    <Modal open={open} onClose={onClose} title={tx("Post preview")} size="xl">
       {post ? (
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(260px,0.78fr)_minmax(0,1.22fr)]">
           <TelegramPostPreview
@@ -37,7 +39,7 @@ export function TelegramPostPreviewModal({
           <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-900/25 p-4">
             <div>
               <p className="mb-2 text-xs uppercase tracking-wide text-slate-500">
-                Telegram link
+                {tx("Telegram link")}
               </p>
               {telegramUrl ? (
                 <a
@@ -51,32 +53,32 @@ export function TelegramPostPreviewModal({
                 </a>
               ) : (
                 <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-sm text-slate-400">
-                  Telegram link is unavailable for this post.
+                  {tx("Telegram link is unavailable for this post.")}
                 </div>
               )}
             </div>
 
             <div className="grid gap-2 sm:grid-cols-2">
               <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-                <p className="text-xs text-slate-500">Date</p>
+                <p className="text-xs text-slate-500">{tx("Date")}</p>
                 <p className="mt-1 text-sm font-medium text-white">
                   {post.postDate?.slice(0, 10) || "-"}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-                <p className="text-xs text-slate-500">Message ID</p>
+                <p className="text-xs text-slate-500">{tx("Message ID")}</p>
                 <p className="mt-1 text-sm font-medium text-white">
                   {post.telegramMessageId || "-"}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-                <p className="text-xs text-slate-500">Views</p>
+                <p className="text-xs text-slate-500">{tx("Views")}</p>
                 <p className="mt-1 text-sm font-medium text-white">
                   {Number(post.viewsCount || 0).toLocaleString()}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-                <p className="text-xs text-slate-500">Reactions</p>
+                <p className="text-xs text-slate-500">{tx("Reactions")}</p>
                 <p className="mt-1 text-sm font-medium text-white">
                   {Number(post.reactionsCount || 0).toLocaleString()}
                 </p>
@@ -87,7 +89,7 @@ export function TelegramPostPreviewModal({
             !post.imageUrls.length &&
             !post.mediaItems?.length ? (
               <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-sm text-slate-400">
-                Media preview is available only for image posts.
+                {tx("Media preview is available only for image posts.")}
               </div>
             ) : null}
           </div>

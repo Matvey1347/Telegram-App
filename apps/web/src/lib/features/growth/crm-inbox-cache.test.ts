@@ -34,12 +34,12 @@ describe("compact inbox cache", () => {
     const unread = seed(client, "UNREAD");
     const archived = telegramCrmKeys.inboxConversationsList({ filter: "ARCHIVED" });
     client.setQueryData<CrmInboxData>(archived, { pages: [{ items: [], hasMore: false, nextCursor: null }], pageParams: [null] });
-    patchInboxConversation(client, "dialog-a", { clientStatus: "VIP", manualSalesStatus: "VIP" });
+    patchInboxConversation(client, "dialog-a", { clientStatus: "VP", manualSalesStatus: "VP" });
     patchInboxConversation(client, "dialog-a", { state: "ARCHIVED" });
     expect(client.getQueryData<CrmInboxData>(active)?.pages[0].items).toEqual([]);
     expect(client.getQueryData<CrmInboxData>(archived)?.pages[0].items[0].clientStatus).toBeUndefined();
     patchInboxConversation(client, "dialog-a", { state: "ACTIVE" });
-    expect(client.getQueryData<CrmInboxData>(active)?.pages[0].items[0].clientStatus).toBe("VIP");
+    expect(client.getQueryData<CrmInboxData>(active)?.pages[0].items[0].clientStatus).toBe("VP");
     expect(client.getQueryData<CrmInboxData>(unread)?.pages[0].items).toEqual([]);
   });
   it("patches known messages and preserves server pagination without fabricating unopened history", () => {

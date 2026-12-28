@@ -33,8 +33,9 @@ export function BoardEntry({ items, titles, timezone, ru, covers, showTime = fal
   /** Channel names, in the order of `items`. */
   titles: string[];
   timezone: string; ru: boolean; covers?: boolean; showTime?: boolean;
-  onOpenSale: (saleId: string) => void;
-  onOpenPost: (item: DayItem) => void;
+  /** Without them the block only shows and explains itself. */
+  onOpenSale?: (saleId: string) => void;
+  onOpenPost?: (item: DayItem) => void;
 }) {
   const t = (russian: string, english: string) => (ru ? russian : english);
   const checks = items.map(({ ad }) => ad && formatCheck(ad, ru));
@@ -93,8 +94,8 @@ export function BoardEntry({ items, titles, timezone, ru, covers, showTime = fal
     </span>
   </>;
 
-  const body = ad?.paid != null ? <button type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>
-    : item.managedPostId && !ad ? <button type="button" {...props} onClick={() => onOpenPost(item)}>{content}</button>
+  const body = ad?.paid != null && onOpenSale ? <button type="button" {...props} onClick={() => onOpenSale(ad.adSaleId)}>{content}</button>
+    : item.managedPostId && !ad && onOpenPost ? <button type="button" {...props} onClick={() => onOpenPost(item)}>{content}</button>
     : <span role="img" tabIndex={0} {...props}>{content}</span>;
 
   const row = (title: string, value: React.ReactNode, wrong?: boolean) => value && (

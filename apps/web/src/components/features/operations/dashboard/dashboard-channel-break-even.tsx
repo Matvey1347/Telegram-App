@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { useId, useRef, useState } from "react";
 import type { DashboardChannelBreakEven as Channel, DashboardRequestPrice } from "@telegram-system/shared";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
@@ -100,7 +101,7 @@ export function DashboardChannelBreakEven({
           {rows.length > 0 && (
             <div className="w-full sm:w-52">
               <label htmlFor={inputId} className="mb-1 block text-sm text-neutral-300">
-                {t("Cost per request", "Цена заявки")} ({currency})
+                {t("Cost per request", "Цена заявки")} ({currencyLabel(currency)})
               </label>
               <CurrencyAmountInput
                 currency={currency}

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -76,5 +77,15 @@ export class TelegramAdvertiserLinksController {
   ) {
     await this.authorization.requireEditContact(user.sub, id);
     return this.links.setArchived(user.sub, id, linkId, false);
+  }
+
+  @Delete(':linkId')
+  async remove(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('linkId') linkId: string,
+  ) {
+    await this.authorization.requireEditContact(user.sub, id);
+    return this.links.remove(user.sub, id, linkId);
   }
 }

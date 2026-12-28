@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { scheduledTasksApi, type ScheduledTaskView } from "@/lib/api";
 import { scheduledTaskKeys } from "@/lib/query-keys";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { ScheduledTasksPage } from "./scheduled-tasks-page";
 
 vi.mock("@/components/layout/app-shell", () => ({
@@ -57,6 +58,15 @@ describe("ScheduledTasksPage dialogs", () => {
     } }] });
     render(<QueryClientProvider client={client}><ScheduledTasksPage /></QueryClientProvider>);
     expect(screen.getByText(resultSummary)).toBeInTheDocument();
+  });
+
+  it("speaks the interface language, including the names the API sends", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(scheduledTaskKeys.list(), { items: [{ ...task, name: "Daily analytics sync" }] });
+    render(<I18nProvider initialLocale="ru"><QueryClientProvider client={client}><ScheduledTasksPage /></QueryClientProvider></I18nProvider>);
+    expect(screen.getByText("Ежедневная аналитика")).toBeInTheDocument();
+    expect(screen.getByText(/Каждый день в 09:00/)).toBeInTheDocument();
+    expect(screen.queryByText("Workspace Operations")).toBeNull();
   });
 
   it("does not mount modal workflows until the user opens one", async () => {

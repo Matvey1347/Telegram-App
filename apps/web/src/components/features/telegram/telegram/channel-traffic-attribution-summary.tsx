@@ -1,5 +1,6 @@
 "use client";
 
+import { currencyLabel, withCurrency } from "@/lib/features/finance/currency-label";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { UsersRound, UserMinus } from "lucide-react";
@@ -7,6 +8,7 @@ import { Tooltip } from "@/components/ui/primitives";
 import type { TelegramChannel } from "@/lib/api";
 import { audienceBalance } from "./audience-balance";
 import { formatTrafficAttributionPeriod } from "./traffic-attribution-period";
+import { useUiText, type UiText } from "@/i18n/ui-text";
 
 const loadTrafficAttributionModal = () =>
   import("./channel-traffic-attribution-modal").then(
@@ -23,7 +25,7 @@ const ChannelTrafficAttributionModal = dynamic(loadTrafficAttributionModal, {
 function money(value: number | null, currency: string) {
   return value == null
     ? "—"
-    : `${number(value, value < 10 ? 2 : 1)} ${currency}`;
+    : withCurrency(number(value, value < 10 ? 2 : 1), currency);
 }
 
 function number(value: unknown, digits = 0) {
@@ -38,8 +40,8 @@ function numberOrNull(value: unknown) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function formatKpi(value: number | null, currency: string, prefix: string) {
-  return value == null ? "—" : `${prefix} ${number(value, 2)} ${currency}`;
+function formatKpi(value: number | null, currency: string, side: "to {price}" | "from {price}", tx: UiText) {
+  return value == null ? "—" : tx(side, { price: withCurrency(number(value, 2), currency) });
 }
 
 function signed(value: number) {
@@ -70,6 +72,7 @@ function KpiRangeChip({
 }
 
 function PaidCpaKpiTooltip({ channel }: { channel: TelegramChannel }) {
+  const tx = useUiText();
   const currency = channel.kpiCurrency || channel.adBaseCurrency || "USD";
   const targetTo = numberOrNull(channel.targetCpa);
   const stopFrom =
@@ -77,19 +80,19 @@ function PaidCpaKpiTooltip({ channel }: { channel: TelegramChannel }) {
 
   return (
     <div className="w-72 space-y-2">
-      <div className="font-semibold text-white">KPI ({currency})</div>
+      <div className="font-semibold text-white">{tx("KPI ({unit})", { unit: currencyLabel(currency) })}</div>
       <div className="flex flex-wrap gap-1.5">
         <KpiRangeChip
           tone="target"
-          label={`target ${formatKpi(targetTo, currency, "to")}`}
+          label={tx("target {targetTo}", { targetTo: formatKpi(targetTo, currency, "to {price}", tx) })}
         />
         <KpiRangeChip
           tone="ok"
-          label={`ok ${targetTo != null && stopFrom != null ? `${number(targetTo, 2)}–${number(stopFrom, 2)} ${currency}` : "—"}`}
+          label={tx("ok {value}", { value: targetTo != null && stopFrom != null ? `${number(targetTo, 2)}–${withCurrency(number(stopFrom, 2), currency)}` : "—" })}
         />
         <KpiRangeChip
           tone="stop"
-          label={`stop ${formatKpi(stopFrom, currency, "from")}`}
+          label={tx("stop {stopFrom}", { stopFrom: formatKpi(stopFrom, currency, "from {price}", tx) })}
         />
       </div>
     </div>
@@ -103,6 +106,7 @@ export function ChannelTrafficAttributionSummary({
   channel: TelegramChannel;
   compact?: boolean;
 }) {
+  const tx = useUiText();
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const summary = channel.preview?.trafficAttribution;
@@ -151,10 +155,10 @@ export function ChannelTrafficAttributionSummary({
             type="button"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             onFocus={() => void loadTrafficAttributionModal()}
-            aria-label={`Open traffic attribution for ${channel.title}`}
+            aria-label={tx("Open traffic attribution for {title}", { title: channel.title })}
           >
             <UsersRound size={14} className="text-violet-300" />
-            Traffic sources
+            {tx("Traffic sources")}
           </button>
           {channelSnapshotPeriod ? (
             <span
@@ -173,18 +177,18 @@ export function ChannelTrafficAttributionSummary({
               setExpanded((value) => !value);
             }}
           >
-            {expanded ? "Hide details" : "Show details"}
+            {expanded ? tx("Hide details") : tx("Show details")}
           </button>
         </div>
         {subscriberChange != null ? (
           <span className="mt-1 block rounded border border-neutral-800/80 bg-neutral-950/40 px-1.5 py-1 text-[10px] tabular-nums">
             <span className="grid grid-cols-[auto_1fr_1fr_1fr] gap-x-2 gap-y-0.5">
               <span className="text-neutral-500" />
-              <span className="text-right text-neutral-500">Subs</span>
-              <span className="text-right text-neutral-500">Requests</span>
-              <span className="text-right text-neutral-500">Total</span>
+              <span className="text-right text-neutral-500">{tx("Subs")}</span>
+              <span className="text-right text-neutral-500">{tx("Requests")}</span>
+              <span className="text-right text-neutral-500">{tx("Total")}</span>
               {expanded ? (<>
-              <span className="text-neutral-500">{periodRow.start}</span>
+              <span className="text-neutral-500">{tx(periodRow.start)}</span>
               <span className="text-right text-neutral-200">
                 {number(trendMetrics!.subscribers!.previous)}
               </span>
@@ -194,7 +198,7 @@ export function ChannelTrafficAttributionSummary({
               <span className="text-right text-neutral-200">
                 {totalPrevious != null ? number(totalPrevious) : "—"}
               </span>
-              <span className="text-neutral-500">{periodRow.now}</span>
+              <span className="text-neutral-500">{tx(periodRow.now)}</span>
               <span className="text-right text-neutral-200">
                 {number(trendMetrics!.subscribers!.current)}
               </span>
@@ -205,7 +209,7 @@ export function ChannelTrafficAttributionSummary({
                 {totalCurrent != null ? number(totalCurrent) : "—"}
               </span>
               </>) : null}
-              <span className="text-neutral-500">Difference</span>
+              <span className="text-neutral-500">{tx("Difference")}</span>
               <strong
                 className={`text-right ${subscriberChange > 0 ? "text-emerald-300" : subscriberChange < 0 ? "text-rose-300" : "text-neutral-300"}`}
               >
@@ -230,19 +234,19 @@ export function ChannelTrafficAttributionSummary({
           className={`grid grid-cols-3 gap-2 text-xs tabular-nums ${compact ? "mt-1" : "mt-1.5"}`}
         >
           <span>
-            <span className="block text-neutral-500">Acquired</span>
+            <span className="block text-neutral-500">{tx("Acquired")}</span>
             <strong className="text-emerald-300">
               +{number(summary.acquired)}
             </strong>
           </span>
           <span>
-            <span className="block text-neutral-500">Lost / drop</span>
+            <span className="block text-neutral-500">{tx("Lost / drop")}</span>
             <strong className="inline-flex items-center gap-1 text-rose-300">
               <UserMinus size={12} /> {number(summary.unsubscribed)}
             </strong>
           </span>
           <span>
-            <span className="block text-neutral-500">Paid CPA · all</span>
+            <span className="block text-neutral-500">{tx("Paid CPA · all")}</span>
             <Tooltip content={<PaidCpaKpiTooltip channel={channel} />}>
               <button
                 type="button"
@@ -253,7 +257,7 @@ export function ChannelTrafficAttributionSummary({
                       ? "text-rose-300"
                       : "text-white"
                 }`}
-                aria-label={`Paid CPA ${money(paidCpa, summary.currency)}. Show KPI ranges.`}
+                aria-label={tx("Paid CPA {paidCpa}. Show KPI ranges.", { paidCpa: money(paidCpa, summary.currency) })}
                 onClick={(event) => event.stopPropagation()}
               >
                 {money(paidCpa, summary.currency)}

@@ -14,6 +14,7 @@ import { ApplyAllView } from "./apply-all-view";
 import { MoneyStep, PlacementsStep } from "./deal-steps";
 import { NewPaymentView, PaymentView } from "./payment-views";
 import { withSharedTime } from "./placement-draft";
+import { PlacementRows } from "./placement-rows";
 import { PlacementView } from "./placement-view";
 import { dealAccess } from "./use-deal-access";
 
@@ -152,6 +153,44 @@ describe("one time for all placements", () => {
 });
 
 describe("placement steps", () => {
+  const booked = () => screen.queryByText("booked");
+  const missed = { ...deal("PLACEMENT"), placements: [{ ...placement, status: "MISSED" }] } as unknown as TelegramAdSale;
+  it.each(["where", "when", "price", "post"] as const)("does not say «booked» on the «%s» screen, and still says what went wrong", (part) => {
+    const { unmount } = show(placementView(deal("PLACEMENT"), part));
+    expect(booked()).toBeNull();
+    unmount();
+    show(placementView(missed, part));
+    // The line and the pill say the same.
+    expect(screen.getAllByText("not published")).toHaveLength(2);
+  });
+
+  it.each(["where", "when", "post"] as const)("does not say «booked» in the list of the «%s» step", (part) => {
+    show(<PlacementsStep overview={overview(deal("PLACEMENT"))} part={part} bot={{}} onView={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /^News/ })).toBeInTheDocument();
+    expect(booked()).toBeNull();
+  });
+
+  it("does not say «booked» under the price of the payment step", () => {
+    show(<MoneyStep overview={overview(deal("PLACEMENT"))} canPay dirty={false} onView={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /^News/ })).toBeInTheDocument();
+    expect(booked()).toBeNull();
+  });
+
+  it("names the format by the hours it was sold with, also when another feed is chosen", () => {
+    const sold = { ...deal("PLACEMENT"), placements: [{ ...placement, topDurationMinutesSnapshot: 120, feedDurationHoursSnapshot: 48 }] } as unknown as TelegramAdSale;
+    const products = [{ id: "f", name: "1/48", feedDurationHours: 48 }, { id: "g", name: "1/72", feedDurationHours: 72 }] as never;
+    const step = (chosen: string) => {
+      const drafts = [{ ...draft, telegramAdProductId: chosen, topDurationMinutes: 120 }];
+      const { container, unmount } = show(<>{placementView(sold, "when", { products, draft: drafts[0] })}
+        <PlacementRows {...overview(sold, { drafts, productsByChannelId: { news: products } })} /></>);
+      const seen = [screen.getByRole("button", { pressed: true }).textContent, container.querySelector(".nx-line")?.textContent];
+      unmount();
+      return seen;
+    };
+    expect(step("f")).toEqual(["2/48", expect.stringContaining("· 2/48")]);
+    expect(step("g")).toEqual(["2/72", expect.stringContaining("· 2/72")]);
+  });
+
   it("does not call a missing post a problem", () => {
     show(<PlacementsStep overview={overview(deal("PLACEMENT"))} part="when" bot={{}} onView={vi.fn()} />);
     expect(screen.getByRole("button", { name: /^News/ })).not.toHaveTextContent(/post/i);

@@ -14,7 +14,8 @@ vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "workspa
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
 vi.mock("@/lib/api", async original => ({
   ...await original<typeof import("@/lib/api")>(), workspaceMembersApi: members,
-  telegramAdSalesApi: { listAdvertisers: async () => ({ items: [] }), listProductsByChannels: async () => ({}) },
+  telegramAdSalesApi: { listAdvertisers: async () => ({ items: [] }), listProductsByChannels: async () => ({}),
+    findCheckoutAttempt: async () => ({ recorded: false, saleId: null }) },
 }));
 
 beforeEach(() => {

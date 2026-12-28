@@ -5,7 +5,8 @@ const messages = {
   "telegram.posts.autopilotReport.next": "Следующая публикация",
   "telegram.posts.autopilotReport.position": "Публикация {index} из {count}",
   "telegram.posts.autopilotReport.title": "Публикации из запуска автопилота",
-  "telegram.posts.autopilotReport.unavailable": "Публикации из этого запуска недоступны.",
+  "telegram.posts.autopilotReport.unavailable":
+    "Публикации из этого запуска недоступны.",
   "telegram.posts.title": "Публикации Telegram",
   "telegram.posts.subtitle":
     "Создавайте черновики, публикуйте сразу или планируйте публикации в Telegram",
@@ -13,6 +14,18 @@ const messages = {
   "telegram.posts.tabs.groups": "Группы",
   "telegram.posts.tabs.editor": "Редактор",
   "telegram.posts.tabs.calendar": "Календарь",
+  "telegram.posts.summary.channel": "Канал",
+  "telegram.posts.summary.drafts": "Черновики",
+  "telegram.posts.summary.bot": "Через бота",
+  "telegram.posts.summary.until": "{count} до {date}",
+  "telegram.posts.summary.inTelegram": "ещё {count} в самом Telegram",
+  "telegram.posts.summary.unknownSender": "ещё {count} без отправителя",
+  "telegram.posts.summary.none": "нет",
+  "telegram.posts.summary.cost": "Цена поста, {days} дней",
+  "telegram.posts.summary.costNone": "нет данных",
+  "telegram.posts.summary.costPartial": "не у всех постов есть цена",
+  "telegram.posts.summary.error": "Не удалось загрузить сводку.",
+  "telegram.posts.summary.empty": "Каналов пока нет",
   "telegram.posts.channelActions": "Действия с каналом",
   "telegram.posts.newPost": "Новая публикация",
   "telegram.posts.newGroup": "Новая группа",
@@ -80,6 +93,11 @@ const messages = {
   "telegram.posts.schedules.past": "Время прошло",
   "telegram.posts.schedules.noSlotsForDate":
     "На эту дату у канала нет назначенных слотов.",
+  "telegram.posts.schedules.time": "Время публикации",
+  "telegram.posts.schedules.timeHint": "Укажите любое будущее время или выберите слот ниже, и оно подставится само.",
+  "telegram.posts.schedules.optional": "Необязательный",
+  "telegram.posts.schedules.optionalHint": "Необязательный: в некоторые дни можно пропустить",
+  "telegram.posts.channelViews": "Публикации канала",
   "telegram.posts.schedules.customTime": "Своё время публикации",
   "telegram.posts.schedules.customTimeHint":
     "Используйте, только если ни один слот канала не подходит.",
@@ -98,7 +116,8 @@ const messages = {
   "telegramPosts.status.failed": "Ошибка",
   "telegram.posts.status.synced": "Синхронизировано",
   "telegram.posts.remoteStatus.unknown": "Статус в Telegram неизвестен",
-  "telegram.posts.remoteStatus.uncertainPublication": "Результат отправки неизвестен. Перед удалением нужна сверка с Telegram.",
+  "telegram.posts.remoteStatus.uncertainPublication":
+    "Результат отправки неизвестен. Перед удалением нужна сверка с Telegram.",
   "telegram.posts.remoteStatus.missing": "Не найдено в Telegram",
   "telegram.posts.remoteStatus.broken": "Ссылка на Telegram не работает",
   "telegram.posts.remoteStatus.autoDeleted":
@@ -152,7 +171,8 @@ const messages = {
   "telegram.posts.support.fileReadError": "Не удалось прочитать файл.",
   "telegram.posts.support.importGroups": "Импорт групп",
   "telegram.posts.support.promptCopied": "Инструкция скопирована.",
-  "telegram.posts.support.returnDrafts": "Вернуть выбранные публикации в черновики",
+  "telegram.posts.support.returnDrafts":
+    "Вернуть выбранные публикации в черновики",
   "telegram.posts.support.rescheduleAll":
     "Перепланировать запланированные публикации",
   "telegram.posts.support.rescheduling": "Перепланируем…",
@@ -244,6 +264,13 @@ const messages = {
   "telegram.posts.support.returning": "Возвращаем…",
   "telegram.posts.support.resetResult":
     "Удалено запланированных сообщений Telegram: {deleted}; возвращено публикаций в черновики: {returned}.",
+  "telegram.posts.support.resetIssuesTitle": "Публикации, требующие внимания",
+  "telegram.posts.support.resetLinkedDependants":
+    "На эту публикацию ссылаются запланированные: {posts}",
+  "telegram.posts.support.resetDependantsCheckFailed":
+    "Не удалось проверить зависимые запланированные публикации.",
+  "telegram.posts.support.resetNotEligible":
+    "Публикация не подходит для обычного сброса расписания",
   "telegram.posts.support.resetEmpty":
     "Запланированные сообщения Telegram и системные публикации не найдены.",
   "telegram.posts.support.resetError":

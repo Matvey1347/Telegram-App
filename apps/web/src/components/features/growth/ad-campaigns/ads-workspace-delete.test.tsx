@@ -16,15 +16,10 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }),
 }));
+const { language } = vi.hoisted(() => ({ language: { russian: false } }));
 vi.mock("@/providers/i18n-provider", () => ({
-  useI18n: () => ({
-    t: (key: string) =>
-      key === "ads.workspace.failedDeleteCampaign"
-        ? "Failed to delete campaign."
-        : key,
-    locale: "en",
-  }),
-  useOptionalI18n: () => null,
+  useI18n: () => ({ t: (key: string) => key, locale: language.russian ? "ru" : "en" }),
+  useOptionalI18n: () => language.russian ? { t: (key: string) => key, locale: "ru" } : null,
 }));
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ workspace: { access: { isOwner: true, permissionKeys: [] } } }),
@@ -57,7 +52,10 @@ beforeEach(() => {
   vi.mocked(adHypothesesApi.listPage).mockResolvedValue(page([]) as never);
   vi.mocked(promosApi.listPage).mockResolvedValue(page([]) as never);
 });
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+  language.russian = false;
+});
 
 async function clickDelete() {
   renderWithProviders(<AdsPage />);
@@ -83,4 +81,27 @@ it("shows no dialog or loading toast when deleting fails", async () => {
   await waitFor(() => expect(screen.getByText("Failed to delete campaign.")).toBeInTheDocument());
   expect(screen.queryByText("Удалено.")).toBeNull();
   expect(screen.queryByText("Deleted.")).toBeNull();
+});
+
+it("opens v2 campaigns in table view without the encyclopedia", async () => {
+  const tabs = await import("@/components/layout/v2/section-tabs");
+  const v2 = vi.spyOn(tabs, "useIsV2").mockReturnValue(true);
+  try {
+    renderWithProviders(<AdsPage />);
+    expect(await screen.findByRole("table")).toHaveTextContent("Per subscriber");
+    expect(screen.queryByRole("button", { name: "Creative encyclopedia" })).toBeNull();
+  } finally {
+    v2.mockRestore();
+  }
+});
+
+it("says in Russian that there are no campaigns or that they did not load", async () => {
+  language.russian = true;
+  vi.mocked(adCampaignsApi.listPage).mockResolvedValue(page([]) as never);
+  const { unmount } = renderWithProviders(<AdsPage />);
+  expect(await screen.findByText("Кампаний нет")).toBeInTheDocument();
+  unmount();
+  vi.mocked(adCampaignsApi.listPage).mockRejectedValue(new Error("boom"));
+  renderWithProviders(<AdsPage />);
+  expect(await screen.findByText("Не удалось загрузить кампании.")).toBeInTheDocument();
 });

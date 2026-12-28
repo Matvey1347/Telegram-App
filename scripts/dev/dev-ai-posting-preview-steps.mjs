@@ -51,7 +51,7 @@ export function conflictLines(state) {
   if (!conflicting.length) return [];
   return [
     `!!! КОНФЛИКТ, НЕ ВЛИТО веток: ${conflicting.length}. Их свежей версии на стенде НЕТ:`,
-    ...conflicting.map((target) => `!!!   ${targetLabel(target)}: с ${target.conflict.since ?? "?"}, файлы: ${target.conflict.files?.join(", ") || "не определены"}`),
+    ...conflicting.map((target) => `!!!   ${targetLabel(target)}: с ${target.conflict.since ?? "?"}, ${target.conflict.unavailable ? "ветку не удалось получить; " : ""}файлы: ${target.conflict.files?.join(", ") || "не определены"}`),
     "!!! Влей в ветку свежий origin/main и разреши конфликт (или договорись с веткой, которая меняет те же файлы). Повтор идёт при каждом обновлении, ветка вернётся сама",
   ];
 }

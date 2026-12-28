@@ -38,8 +38,10 @@ import { useCreateRequest } from "@/hooks/use-create-request";
 import { CrmNavigation } from "./crm/crm-navigation";
 import { resolveAdSalesSurface } from "./crm/crm-routes";
 import { useCrmDealDeepLink } from "./use-crm-deal-deep-link";
+import { useSelectedSale } from "./use-selected-sale";
 import { useAdSaleCheckout, useAdSaleProducts, useAdSaleWindowData, type CreatedAdSale } from "./use-ad-sale-window";
 import { useAdSalesCalendarPreferences, useAdSalesCalendarRange } from "./use-ad-sales-calendar-state";
+import { useUiText } from "@/i18n/ui-text";
 
 const adSalesDataCacheOptions = {
   staleTime: 2 * 60 * 1000,
@@ -66,10 +68,10 @@ function LegacyAdSalesPage() {
   const pathname = useAppPathname();
   const searchParams = useSearchParams();
   const requestedChannelId = searchParams.get("channelId")?.trim() || null;
-  const requestedSaleId = searchParams.get("saleId")?.trim() || null;
   const router = useRouter();
   const queryClient = useQueryClient();
   const deal = useDealText();
+  const tx = useUiText();
   const { pushToast } = useAppToast();
   const saleAction = useModalAction();
   const tab = routeTabFromPathname(pathname);
@@ -81,9 +83,7 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [salesPageSize, setSalesPageSize] = useState(25);
   const [saleSearch, setSaleSearch] = useState("");
   const deferredSaleSearch = useDeferredValue(saleSearch.trim());
-  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(
-    requestedSaleId,
-  );
+  const [selectedSaleId, setSelectedSaleId] = useSelectedSale();
   const [payLeadsOpen, setPayLeadsOpen] = useState(false);
   useCreateRequest(["pay-leads"], () => setPayLeadsOpen(true));
   const [adSaleModalOpen, setAdSaleModalOpen] = useState(
@@ -195,9 +195,8 @@ useEffect(() => {
     retry: false,
   });
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (selectedSaleQuery.isError) setSelectedSaleId(null);
-  }, [selectedSaleQuery.isError]);
+  }, [selectedSaleQuery.isError, setSelectedSaleId]);
 
   const allCalendarChannelIds = useMemo(
     () => channels.map((channel) => channel.id),
@@ -444,13 +443,13 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
   };
   return (
     <>
-      <PageTabHead title="Selling" emoji="💼" color="#0f766e" />
+      <PageTabHead title={tx("Selling")} emoji="💼" color="#0f766e" />
       {v2 ? (
         <DealsHeader onCreate={openNewSale} />
       ) : (
         <PageHeader
-          title="Selling"
-          subtitle={SUBTITLE}
+          title={tx("Selling")}
+          subtitle={tx(SUBTITLE)}
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Button className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-5 whitespace-nowrap" onClick={openNewSale}>
@@ -535,6 +534,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         adSaleModalOpen={adSaleModalOpen}
         setAdSaleModalOpen={setAdSaleModalOpen}
         accounts={accounts}
+        onLoadAccounts={saleWindow.loadAccounts}
         channels={saleableChannels}
         networks={saleableNetworks}
         productsByChannelId={productsByChannelId}

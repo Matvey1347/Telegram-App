@@ -1,4 +1,5 @@
 "use client";
+import { currencyLabel } from "@/lib/features/finance/currency-label";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useEffect, useRef, useState } from "react";
 import Link from "@/components/navigation/link";
@@ -18,8 +19,8 @@ import {
 } from "@/components/ui/primitives";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
-import { normalizeAdSaleModalDraft } from "./ad-sale-modal-draft";
-import { adSaleOriginOptions } from "./ad-sale-origin";
+import { saleDraftRows, savedSaleDraftRows } from "./ad-sale-modal-draft";
+import { dealOriginOptions } from "./ad-sale-origin";
 import { AdSalePlacementScope } from "./ad-sale-placement-scope";
 import { AdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { AdSaleSharedPost } from "./ad-sale-shared-post";
@@ -31,8 +32,10 @@ import { AdSalePlacementCard } from "./ad-sale-placement-card";
 import { FormSectionNumber } from "../form-section-number";
 import { AdSaleModalSummary } from "./ad-sale-modal-summary";
 import { addAdSalePlacementDate } from "@/lib/features/growth/ad-sales-bulk-date-builder";
-import { isAdSaleCheckoutUncertain, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttempt, getAdSaleCheckoutWorkspace, isAdSaleCheckoutUncertain, setAdSaleCheckoutAttempt, startDifferentAdSaleAttempt } from "@/lib/features/growth/ad-sale-checkout-attempt";
+import { findAdSaleAttempt, shareAdSaleAttempt } from "@/lib/features/growth/ad-sale-sent-attempts";
 import { useI18n } from "@/providers/i18n-provider";
+import { unknownAccountText } from "./deal-expected-account";
 import { Handshake, Plus, Radio, Save, Users } from "lucide-react";
 import {
   useAdSaleModalController,
@@ -40,6 +43,7 @@ import {
 } from "./ad-sale-modal-controller";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { NewSaleWizard } from "./v2/new-sale/new-sale-wizard";
+import { useUiText } from "@/i18n/ui-text";
 
 export type { SalePlacementDraft } from "./ad-sale-types";
 
@@ -50,6 +54,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
 }
 
 function ClassicAdSaleModal(props: AdSaleModalProps) {
+  const tx = useUiText();
   const { t } = useI18n();
   const {
     open,
@@ -71,7 +76,6 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
   } = props;
   const background = useOptionalBackgroundModal();
   const busy = background ? background.pending : externalBusy;
-  const [savedDraftId, setSavedDraftId] = useState<string | undefined>();
   const [savingDraft, setSavingDraft] = useState(false);
   const [expandPlacementSettings, setExpandPlacementSettings] = useState(false);
   const [returnToDrafts, setReturnToDrafts] = useState(false);
@@ -98,10 +102,10 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     setAdvertiserMatches,
     assignedMemberId,
     setAssignedMemberId,
+    fillSeller,
     saleOrigin,
     setSaleOrigin,
-    financeSkipped,
-    setFinanceSkipped,
+    financeSkipped, paymentLater, unpaid, choosePayment,
     accountId,
     setAccountId,
     accountManuallySelectedRef,
@@ -127,7 +131,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     networkPricing,
     quotePreview,
     paymentAmount,
-    paymentCurrency,
+    paymentCurrency, unknownAccount,
     commonTime,
     effectiveChannelIds,
     commonFormats,
@@ -137,12 +141,11 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     canSubmit,
     submit,
     sharedPostActive,
-    continueDraft,
+    continueDraft, continueSavedDraft, keepDraftAs, setDraftKey, isMeaningfulDraft, storedDraftKey, draftId,
     deleteDraft,
     createNewDraft,
     showDraftPicker,
     currentDraft,
-    restoreDraft,
   } = useAdSaleModalController({
     ...props,
     productsByChannelId: providedProductsByChannelId,
@@ -151,33 +154,51 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     if (!onSaveDraft) return;
     setSavingDraft(true);
     try {
+      const from = draftId;
+      // The step window may have sent this draft: whoever sends it next does so under the same key.
+      const workspace = background?.workspaceId || getAdSaleCheckoutWorkspace();
+      const sent = findAdSaleAttempt([from, savedDraftId].filter((id) => id != null), workspace, currentDraft.checkoutKey);
+      const key = sent ? shareAdSaleAttempt(sent, workspace) : currentDraft.checkoutKey;
       const id = await onSaveDraft(
-        currentDraft,
+        key ? { ...currentDraft, checkoutKey: key } : currentDraft,
         savedDraftId,
       );
-      setSavedDraftId(id);
+      // The copy in this browser and the saved draft are one draft from now on.
+      if (from) keepDraftAs({ from, to: id, key, same: savedDraftId === id });
     } finally {
       setSavingDraft(false);
     }
   };
-  const storedDrafts = savedDrafts.flatMap((draft) => {
-    const form = normalizeAdSaleModalDraft(draft.payload);
-    return form ? [{
-      id: draft.id, createdAt: draft.createdAt, updatedAt: draft.updatedAt,
-      schemaVersion: 1, form, preview: { title: draft.title ?? undefined },
-    }] : [];
-  });
-  const pickerDrafts = viewingSavedDrafts ? [...pendingDrafts, ...storedDrafts] : pendingDrafts;
+  const storedDrafts = savedSaleDraftRows(savedDrafts);
+  // The copy of a saved draft names it itself; an older copy is known by its id once the list has loaded.
+  const savedDraftId = currentDraft.savedDraftId ?? storedDrafts.find(({ id }) => id === draftId)?.id;
+  const pickerDrafts = viewingSavedDrafts ? saleDraftRows(pendingDrafts, storedDrafts) : pendingDrafts;
+  const isLocalDraft = (id: string) => pendingDrafts.some((draft) => draft.id === id);
   const uncertain = isAdSaleCheckoutUncertain();
+  const shownCurrency = unknownAccount ? "" : paymentCurrency;
   const creatingSale = useRef(false);
+  const sentDraft = useRef<string | null>(null);
   const createSale = async () => {
     if (creatingSale.current || isAdSaleCheckoutUncertain()) return;
     creatingSale.current = true;
+    const workspace = background?.workspaceId || getAdSaleCheckoutWorkspace();
+    const originalKey = (draftId && storedDraftKey(draftId)) || currentDraft.checkoutKey;
+    if (originalKey) setAdSaleCheckoutAttempt(originalKey, workspace);
+    else if (sentDraft.current && sentDraft.current !== draftId) clearAdSaleCheckoutAttempt(getAdSaleCheckoutAttempt(workspace), workspace);
+    const sentKey = getAdSaleCheckoutAttempt(workspace);
+    sentDraft.current = draftId;
+    const emptySnapshot = !originalKey && !currentDraft.savedDraftId && !isMeaningfulDraft(currentDraft) ? currentDraft : undefined;
     try {
-      const published = await submit();
+      // Until the answer comes the sale may be there, also when the tab is closed or the answer is lost. The draft
+      // carries the key it went out under, so whoever sends it again sends the same sale.
+      if (draftId) setDraftKey(draftId, sentKey);
+      const published = await submit(Boolean(originalKey));
+      // A refusal means that there is no sale: the draft is as it was. The tab forgets the key of a recorded one.
+      const refused = !published && !isAdSaleCheckoutUncertain(workspace) && getAdSaleCheckoutAttempt(workspace) === sentKey;
+      if (draftId && refused) setDraftKey(draftId, originalKey, emptySnapshot);
+      if (refused && originalKey) clearAdSaleCheckoutAttempt(sentKey, workspace);
       if (published && savedDraftId && onDeleteSavedDraft) {
         await onDeleteSavedDraft(savedDraftId, background?.workspaceId || undefined);
-        setSavedDraftId(undefined);
       }
     } finally { creatingSale.current = false; }
   };
@@ -200,8 +221,8 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
     ))].sort();
     return {
       date,
-      time: times.length > 1 ? "Mixed" : times[0] || "Not set",
-      format: formats.length > 1 ? "Mixed" : formats[0] || undefined,
+      time: times.length > 1 ? tx("Mixed") : times[0] || tx("Not set"),
+      format: formats.length > 1 ? tx("Mixed") : formats[0] || undefined,
     };
   });
   const useSeparateTimesByDate = separateTimesByDate || new Set(dateTimeValues).size > 1;
@@ -212,18 +233,17 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
         open={open && (background?.visible ?? true)}
         loading={busy}
         allowCloseWhileLoading={Boolean(background?.pending)}
-        readOnlyReason={background?.workspaceId && typeof window !== "undefined" && localStorage.getItem("selected-workspace-id") !== background.workspaceId ? "Switch back to the original workspace to edit this sale." : undefined}
+        readOnlyReason={background?.workspaceId && typeof window !== "undefined" && localStorage.getItem("selected-workspace-id") !== background.workspaceId ? tx("Switch back to the original workspace to edit this sale.") : undefined}
         onClose={() => {
           setReturnToDrafts(false);
           setViewingSavedDrafts(false);
-          if (!background?.pending) setSavedDraftId(undefined);
           if (background) background.close(); else onClose();
         }}
-        title="New ad sale"
+        title={tx("New ad sale")}
         headerAction={headerAction}
         leadingHeaderAction={
           !pickerDrafts.length && (returnToDrafts || storedDrafts.length > 0) ? <ModalBackButton
-            label="Back to saved drafts"
+            label={tx("Back to saved drafts")}
             onClick={() => {
               setReturnToDrafts(false);
               setViewingSavedDrafts(true);
@@ -243,18 +263,19 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 onClick={() => void saveDraft()}
               >
                 <Save size={16} aria-hidden="true" />
-                {savingDraft ? "Saving draft…" : "Save draft"}
+                {savingDraft ? tx("Saving draft…") : tx("Save draft")}
               </Button>
             ) : null}
             <Button
               type="button"
               onClick={() => void createSale()}
               loading={busy}
-              disabled={!canSubmit || uncertain}
-              aria-label={submissionError && !uncertain ? "Retry sale creation" : "Create sale"}
+              // A save on its way would leave the sold draft on the server.
+              disabled={!canSubmit || uncertain || savingDraft}
+              aria-label={submissionError && !uncertain ? tx("Retry sale creation") : tx("Create sale")}
             >
               {busy ? null : <Plus size={16} aria-hidden="true" />}
-              {submissionError && !uncertain ? "Retry" : "Create sale"}
+              {submissionError && !uncertain ? tx("Retry") : tx("Create sale")}
             </Button>
           </div>
         ) : undefined}
@@ -267,7 +288,6 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
             <p className="mt-3">{t("adSale.differentSaleNotice")}</p>
             <Button className="mt-2" variant="secondary" onClick={() => {
               startDifferentAdSaleAttempt();
-              setSavedDraftId(undefined);
               createNewDraft();
             }}>{t("adSale.differentSale")}</Button>
           </div>
@@ -276,31 +296,25 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
           <ModalDraftPicker
             drafts={pickerDrafts}
             titleFor={(draft) =>
-              draft.advertiserContact || "Unfinished Ad Sale draft"
+              draft.advertiserContact || tx("Unfinished Ad Sale draft")
             }
             onContinue={(draft) => {
               setReturnToDrafts(true);
               setViewingSavedDrafts(false);
               const stored = storedDrafts.find(({ id }) => id === draft.id);
-              setSavedDraftId(stored?.id);
-              if (stored) {
-                createNewDraft();
-                restoreDraft(stored.form);
-              } else {
-                continueDraft(draft);
-              }
+              // The copy in this browser holds what was typed after the last save.
+              if (stored && !isLocalDraft(draft.id)) continueSavedDraft(stored);
+              else continueDraft(draft);
             }}
             onDelete={(draft) => {
-              if (storedDrafts.some(({ id }) => id === draft.id)) {
-                void onDeleteSavedDraft?.(draft.id);
-              } else {
-                deleteDraft(draft);
-              }
+              // One row is one draft: its saved copy and the copy in this browser go together.
+              const linked = draft.form.savedDraftId ?? storedDrafts.find(({ id }) => id === draft.id)?.id;
+              if (linked) void onDeleteSavedDraft?.(linked);
+              if (isLocalDraft(draft.id)) deleteDraft(draft);
             }}
             onCreateNew={() => {
               setReturnToDrafts(true);
               setViewingSavedDrafts(false);
-              setSavedDraftId(undefined);
               createNewDraft();
             }}
           />
@@ -310,12 +324,12 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
               <div className="flex min-w-0 flex-col gap-4">
                 <div
                   role="group"
-                  aria-label="Channels used for the sale"
+                  aria-label={tx("Channels used for the sale")}
                   className="grid grid-cols-3 gap-2"
                 >
                   {[
-                    { label: "My channels", external: false, lead: false, icon: Radio },
-                    { label: "External channels", external: true, lead: false, icon: Handshake },
+                    { label: tx("My channels"), external: false, lead: false, icon: Radio },
+                    { label: tx("External channels"), external: true, lead: false, icon: Handshake },
                     { label: t("adSale.leads"), external: false, lead: true, icon: Users },
                   ].map(({ label, external, lead, icon: Icon }) => (
                     <button
@@ -333,7 +347,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 <section className="order-1 min-w-0 space-y-3 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
                   <SectionHeading
                     number="1"
-                    title={leads ? "Client" : "Client and sale origin"}
+                    title={leads ? tx("Client") : tx("Client and sale origin")}
                   />
                   <div className="grid min-w-0 gap-3 md:grid-cols-3 [&>div>span:first-child]:flex [&>div>span:first-child]:h-7 [&>div>span:first-child]:items-center">
                     <AdSaleClientField
@@ -359,7 +373,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                       }}
                     />
 
-                    {!leads && <FormField label="Sale origin">
+                    {!leads && <FormField label={tx("Sale origin")}>
                       <div className="[&>div>button]:h-[42px] [&>div>button]:min-h-0">
                         <CustomSelect
                           value={saleOrigin}
@@ -367,15 +381,16 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                             saleOriginManuallySelectedRef.current = true;
                             setSaleOrigin(value as TelegramAdSaleOrigin);
                           }}
-                          options={adSaleOriginOptions}
+                          options={dealOriginOptions(t)}
                         />
                       </div>
                     </FormField>}
-                    <FormField label="Member">
+                    <FormField label={tx("Member")}>
                       <div className="[&>div>button]:h-[42px] [&>div>button]:min-h-0">
                         <MemberSelect
                           value={assignedMemberId}
                           onChange={setAssignedMemberId}
+                          onDefault={fillSeller}
                           defaultToCurrent
                         />
                       </div>
@@ -394,9 +409,9 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
 
                 {externalSale ? (
                   <section className="order-2 min-w-0 space-y-3 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
-                    <SectionHeading number="2" title="External channels" />
-                    <FormField label="Channel owner" required>
-                      <Input aria-label="Channel owner" value={externalChannelOwner} maxLength={160}
+                    <SectionHeading number="2" title={tx("External channels")} />
+                    <FormField label={tx("Channel owner")} required>
+                      <Input aria-label={tx("Channel owner")} value={externalChannelOwner} maxLength={160}
                         onChange={(event) => setExternalChannelOwner(event.target.value)} />
                     </FormField>
                   </section>
@@ -404,7 +419,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 <div className="order-2 min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
                   <SectionHeading
                     number="2"
-                    title="Where and when will it run?"
+                    title={tx("Where and when will it run?")}
                   />
                   <AdSalePlacementScope
                     mode={channelSelectionMode}
@@ -504,10 +519,10 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                   />
                   <div id="ad-sale-placements" className="space-y-3 border-t border-neutral-800 pt-3">
                     <div className="flex min-w-0 flex-col items-start gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
-                      <h3 className="text-sm font-semibold text-white">Placements</h3>
+                      <h3 className="text-sm font-semibold text-white">{tx("Placements")}</h3>
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className="rounded-full border border-neutral-800 bg-neutral-950 px-3 py-1 text-xs text-neutral-400">
-                          {placements.length} placement{placements.length === 1 ? "" : "s"}
+                          {tx(placements.length === 1 ? "{count} placement" : "{count} placements", { count: placements.length })}
                         </span>
                         {placements.length ? (
                           <button
@@ -516,7 +531,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                             onClick={() => setExpandPlacementSettings((value) => !value)}
                             className="rounded-md px-2 py-1 text-xs font-medium text-blue-300 hover:bg-blue-950/40 hover:text-blue-200"
                           >
-                            {expandPlacementSettings ? "Hide" : "Show placements"}
+                            {expandPlacementSettings ? tx("Hide") : tx("Show placements")}
                           </button>
                         ) : null}
                       </div>
@@ -534,7 +549,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                               placement={placement}
                               channel={channel}
                               products={products}
-                              currency={paymentCurrency}
+                              currency={shownCurrency}
                               priceLocked={!financeSkipped && networkPricing.mode === "total"}
                               showPricing={!financeSkipped}
                               sharedPostActive={sharedPostActive}
@@ -556,7 +571,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                       </div>
                     ) : null : (
                       <div className="rounded-xl border border-dashed border-neutral-700 bg-neutral-950/50 p-4 text-sm text-neutral-400">
-                        Select a network or one or more channels to generate booking rows.
+                        {tx("Select a network or one or more channels to generate booking rows.")}
                       </div>
                     )}
                   </div>
@@ -565,25 +580,26 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 )}
                 {!leads && <section className="order-4 min-w-0 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
                   <div className="flex flex-col gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
-                    <SectionHeading number="3" title="Payment and financial tracking" />
-                    {!externalSale && <InlineSwitch label="Payment" ariaLabel="Financial transaction" checked={!financeSkipped} onChange={(checked) => setFinanceSkipped(!checked)} />}
+                    <SectionHeading number="3" title={tx("Payment and financial tracking")} />
+                    {!externalSale && <InlineSwitch label={tx("Payment")} ariaLabel={tx("Financial transaction")} checked={!unpaid} onChange={(checked) => choosePayment("free", !checked)} />}
                   </div>
                   <div className="mt-4 space-y-3">
+                    {paymentLater && <p className="text-xs text-neutral-400">{tx("Paid later: no payment is recorded now. Switch «Payment» on if the money has come.")}</p>}
                     {!financeSkipped ? (
                     <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2 lg:items-start [&>*]:min-w-0 [&_button]:max-w-full [&_button]:min-w-0">
-                        <FormField label="Financial account" required>
+                        <FormField label={paymentLater ? tx("Expected account") : tx("Financial account")} required={!paymentLater}>
                           <CustomSelect
-                            value={accountId}
+                            value={unknownAccount?.id ?? accountId}
                             onChange={(nextAccountId) => {
                               accountManuallySelectedRef.current = true;
                               setAccountId(nextAccountId);
                             }}
-                            placeholder="Select account"
-                            options={accounts
+                            placeholder={tx("Select account")}
+                            options={[...(unknownAccount ? [{ value: "", label: t("newSale.noAccount") }, { value: unknownAccount.id, label: t("newSale.draftAccount") }] : []), ...accounts
                               .filter((account) => account.isActive)
                               .map((account) => ({
                                 value: account.id,
-                                label: `${accountDisplayName(account)} (${account.currency})`,
+                                label: `${accountDisplayName(account)} (${currencyLabel(account.currency)})`,
                                 iconUrl:
                                   account.iconPresentation?.type === "image"
                                     ? account.iconPresentation.url
@@ -593,12 +609,13 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                                     ? account.iconPresentation.value
                                     : undefined,
                                 iconFallback: account.name,
-                              }))}
+                              }))]}
                           />
+                          {unknownAccount && <p role="status" className="mt-1 text-xs text-amber-300">{t(unknownAccountText(unknownAccount))}</p>}
                         </FormField>
                         {externalSale ? (
-                          <FormField label={`Amount received (${paymentCurrency})`} required>
-                            <CurrencyAmountInput currency={paymentCurrency} aria-label="Amount received" value={externalAmount} inputMode="decimal"
+                          <FormField label={tx("Amount received ({money})", { money: currencyLabel(paymentCurrency) })} required>
+                            <CurrencyAmountInput currency={paymentCurrency} aria-label={tx("Amount received")} value={externalAmount} inputMode="decimal"
                               onChange={(event) => setExternalAmount(event.target.value)} />
                           </FormField>
                         ) : <AdSaleNetworkPricing
@@ -606,14 +623,16 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                           totalPrice={networkPricing.totalPrice}
                           recommendedTotal={networkPricing.recommendedTotal}
                           allocatedTotal={networkPricing.allocatedTotal}
-                          currency={paymentCurrency}
+                          currency={shownCurrency}
                           placementCount={placements.length}
                           quotesReady={quotePreview.hasResolvedQuote}
                           onTotalPriceChange={networkPricing.setTotalPrice}
                         />}
-                        <FormField label="Payment date" required><DateInput aria-label="Payment date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></FormField>
-                        <FormField label="Payment time" required><TimeInput aria-label="Payment time" value={paymentTime} onChange={(event) => setPaymentTime(event.target.value)} /></FormField>
-                        <p className="text-xs text-neutral-400 lg:col-span-2">Actual receipt time ({props.workspaceTimezone}), independent of advertising placement dates.</p>
+                        {!paymentLater && <>
+                          <FormField label={tx("Payment date")} required><DateInput aria-label={tx("Payment date")} value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></FormField>
+                          <FormField label={tx("Payment time")} required><TimeInput aria-label={tx("Payment time")} value={paymentTime} onChange={(event) => setPaymentTime(event.target.value)} /></FormField>
+                          <p className="text-xs text-neutral-400 lg:col-span-2">{tx("Actual receipt time ({timezone}), independent of advertising placement dates.", { timezone: props.workspaceTimezone })}</p>
+                        </>}
                       </div>
                     ) : null}
                   </div>
@@ -622,13 +641,13 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 {externalSale ? null : postMode !== "none" ? (
                 <section className="order-5 min-w-0 space-y-3 border-0 bg-transparent p-0 sm:rounded-xl sm:border sm:border-neutral-800 sm:bg-neutral-900/50 sm:p-4">
                   <div className="flex flex-col gap-2 min-[520px]:flex-row min-[520px]:items-start min-[520px]:justify-between">
-                  <div className="hidden sm:block"><SectionHeading number={leads ? "3" : "4"} title="Advertising post" /></div>
+                  <div className="hidden sm:block"><SectionHeading number={leads ? "3" : "4"} title={tx("Advertising post")} /></div>
                     <div className="flex min-w-0 flex-wrap items-center justify-start gap-x-4 gap-y-2 min-[520px]:justify-end">
-                      <InlineSwitch label="Separate posts" ariaLabel="Separate post per placement" checked={postMode === "individual"} onChange={(checked) => {
+                      <InlineSwitch label={tx("Separate posts")} ariaLabel={tx("Separate post per placement")} checked={postMode === "individual"} onChange={(checked) => {
                         setPostMode(checked ? "individual" : "shared");
                         if (checked) setExpandPlacementSettings(true);
                       }} />
-                      <InlineSwitch label="Post" ariaLabel="Advertising post" checked onChange={(checked) => {
+                      <InlineSwitch label={tx("Post")} ariaLabel={tx("Advertising post")} checked onChange={(checked) => {
                         if (!checked) {
                           previousPostModeRef.current = postMode === "individual" ? "individual" : "shared";
                           setPostMode("none");
@@ -650,8 +669,8 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 ) : (
                   <section className="order-5 min-w-0 rounded-none border-0 bg-transparent p-0 sm:rounded-xl sm:border sm:border-neutral-800 sm:bg-neutral-900/50 sm:p-4">
                     <div className="flex items-center justify-between gap-3">
-                      <div className="hidden sm:block"><SectionHeading number={leads ? "3" : "4"} title="Advertising post" /></div>
-                      <InlineSwitch label="Post" ariaLabel="Advertising post" checked={false} onChange={() => setPostMode(previousPostModeRef.current)} />
+                      <div className="hidden sm:block"><SectionHeading number={leads ? "3" : "4"} title={tx("Advertising post")} /></div>
+                      <InlineSwitch label={tx("Post")} ariaLabel={tx("Advertising post")} checked={false} onChange={() => setPostMode(previousPostModeRef.current)} />
                     </div>
                   </section>
                 )}
@@ -677,7 +696,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                 financeSkipped={financeSkipped}
                 leadsLabel={leads ? t("adSale.leads") : undefined}
                 amount={paymentAmount}
-                currency={paymentCurrency}
+                currency={shownCurrency}
                 submissionError={submissionError}
               />
             </div>
@@ -689,9 +708,8 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
             ) : null}
             {!externalSale && !leads && quotePreview.limitExceeded ? (
               <p className="mt-4 rounded-lg border border-amber-700 bg-amber-950/30 px-3 py-2 text-sm text-amber-200">
-                This selection requires{" "}
-                {quotePreview.requestCount.toLocaleString()} price quotes.
-                Reduce the channels or dates to 10,000 placements or fewer.
+                {tx("This selection requires")}{" "}
+                {quotePreview.requestCount.toLocaleString()}{" "}{tx("price quotes. Reduce the channels or dates to 10,000 placements or fewer.")}
               </p>
             ) : null}
             {quotePreview.errors.length ? (

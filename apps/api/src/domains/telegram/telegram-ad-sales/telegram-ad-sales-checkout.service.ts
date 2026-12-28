@@ -10,6 +10,7 @@ import {
   assertCheckoutReplayMatches,
   checkoutAgreedPrices,
   normalizeCheckoutPayment,
+  findCheckoutAttempt,
   findCheckoutReplayId,
 } from './telegram-ad-sales-checkout-replay';
 import type {
@@ -18,6 +19,10 @@ import type {
   TelegramAdSalesReservationInput,
 } from './telegram-ad-sales-checkout.types';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  expectedPaymentAccount,
+  paymentlessCheckout,
+} from './telegram-ad-sales-pay-later';
 import {
   Prisma,
   TelegramAdCrmDealStage,
@@ -51,6 +56,8 @@ import {
 } from './telegram-ad-sales-format-aliases';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
 import { CreateTelegramAdSaleCheckoutDto } from './dto';
+import { claimPostsForAds, serializableWithRetry } from './telegram-ad-sales-sold-post';
+import { moveSoldRemovalToPost } from './telegram-ad-sales-sold-removal';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
 import { assertPlacementChoices } from './telegram-ad-sales-placement-choices';
@@ -66,6 +73,8 @@ type CheckoutPost = {
 type CheckoutNetwork = Prisma.TelegramChannelNetworkGetPayload<{
   include: { channels: { select: { telegramChannelId: true } } };
 }>;
+/** `managedPostId`: a post of the caller for the only placement of the deal. */
+type CheckoutOptions = { generatedPaymentTimestamp?: boolean; managedPostId?: string };
 
 @Injectable()
 export class TelegramAdSalesCheckoutService {
@@ -80,32 +89,20 @@ export class TelegramAdSalesCheckoutService {
     private readonly advertiserResolver: TelegramAdvertiserCheckoutResolverService = new TelegramAdvertiserCheckoutResolverService(),
   ) {}
 
+  findAttempt(workspaceId: string, key: string) {
+    return findCheckoutAttempt(this.prisma, workspaceId, key);
+  }
+
   async create(
     userId: string,
     dto: CreateTelegramAdSaleCheckoutDto,
-    options: { generatedPaymentTimestamp?: boolean } = {},
+    options: CheckoutOptions = {},
   ): Promise<TelegramAdSale> {
     if (dto.dealKind === 'LEADS') {
       dto = { ...dto, origin: undefined, financeSkipped: true };
     }
-    if (dto.financeSkipped) {
-      if (dto.payment) {
-        throw new BadRequestException(
-          'A finance-skipped sale cannot include a payment',
-        );
-      }
-      const idempotencyKey = dto.idempotencyKey?.trim() ?? undefined;
-      if (!idempotencyKey) {
-        throw new BadRequestException(
-          'An idempotency key is required for a finance-skipped sale',
-        );
-      }
-      return this.reserveWithoutPayment(userId, {
-        ...dto,
-        idempotencyKey,
-        financeSkipped: true,
-      });
-    }
+    if (dto.financeSkipped || dto.paymentLater)
+      return this.createReservation(userId, paymentlessCheckout(dto), options);
     if (!dto.payment) {
       throw new BadRequestException('Payment is required');
     }
@@ -117,7 +114,7 @@ export class TelegramAdSalesCheckoutService {
         financeSkipped: false,
         payment: normalizeCheckoutPayment(dto),
       },
-      options.generatedPaymentTimestamp ?? false,
+      options,
     );
   }
 
@@ -280,14 +277,15 @@ export class TelegramAdSalesCheckoutService {
   async reserveWithoutPayment(
     userId: string,
     dto: TelegramAdSalesPaymentlessReservationInput,
+    options: CheckoutOptions = {},
   ): Promise<TelegramAdSale> {
-    return this.createReservation(userId, dto);
+    return this.createReservation(userId, dto, options);
   }
 
   private async createReservation(
     userId: string,
     dto: TelegramAdSalesReservationInput,
-    generatedPaymentTimestamp = false,
+    { generatedPaymentTimestamp = false, managedPostId }: CheckoutOptions,
   ): Promise<TelegramAdSale> {
     const externalOwner = dto.externalChannelOwner?.trim();
     if (dto.externalChannelOwner !== undefined && !externalOwner)
@@ -509,8 +507,7 @@ export class TelegramAdSalesCheckoutService {
     );
     let advertiserId: string | null = null;
     let replayed = false;
-    const saleId = await this.prisma
-      .$transaction(
+    const saleId = await serializableWithRetry(this.prisma,
         async (tx) => {
           if (externalOwner && idempotencyKey) {
             await acquirePostgresTransactionLock(
@@ -576,6 +573,14 @@ export class TelegramAdSalesCheckoutService {
               settlementCurrency: dto.settlementCurrency,
               idempotencyKey,
               financeSkipped: dto.financeSkipped === true && !payment,
+              expectedAccountId: dto.paymentLater
+                ? await expectedPaymentAccount(
+                    tx,
+                    workspaceId,
+                    dto.expectedAccountId,
+                    dto.settlementCurrency,
+                  )
+                : null,
               status: externalOwner
                 ? TelegramAdSaleStatus.COMPLETED
                 : TelegramAdSaleStatus.RESERVED,
@@ -602,6 +607,7 @@ export class TelegramAdSalesCheckoutService {
             });
           }
 
+          await claimPostsForAds(tx, workspaceId, managedPostId ? [{ managedPostId }] : dto.placements);
           await assertPlacementChoices(tx, workspaceId, advertiserId, dto.placements);
           const createdPlacements: CreatedPlacement[] = [];
           for (const [inputIndex, input] of dto.placements.entries()) {
@@ -650,12 +656,15 @@ export class TelegramAdSalesCheckoutService {
                 ...terms,
                 manualPriceReason: input.manualPriceReason?.trim() || null,
                 telegramPostId: input.telegramPostId ?? null,
+                ...(managedPostId ? { managedPostId } : {}),
+                postPlan: input.telegramPostId || managedPostId ? null : input.postPlan ?? null,
                 advertiserLinkId: input.advertiserLinkId || null,
                 promoId: input.promoId || null,
                 publishedAt: linkedPublishedAt,
                 plannedDeleteAt,
               },
             });
+            if (input.telegramPostId || managedPostId) await moveSoldRemovalToPost(tx, placement);
             await tx.telegramAdSalePlacement.update({
               where: { id: placement.id },
               data: {
@@ -733,13 +742,9 @@ export class TelegramAdSalesCheckoutService {
           }
           return sale.id;
         },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       )
       .catch(async (error: unknown) => {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          ['P2002', 'P2034'].includes(error.code)
-        ) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
           const existingId = await findCheckoutReplayId(
             this.prisma,
             workspaceId,
@@ -761,8 +766,9 @@ export class TelegramAdSalesCheckoutService {
     if (channelIds.length) this.responseCache.clearByPrefix(
       `telegram-ad-sales:availability:${workspaceId}:`,
     );
-    if (postIds.length) {
+    if (postIds.length || managedPostId) {
       notifyScheduledTaskDueWorkChanged('telegram_ad_sales.due_deletions');
+      notifyScheduledTaskDueWorkChanged('telegram.managed_posts.reconcile_due');
     }
     const saved = (await this.salesService.getSale(
       userId,

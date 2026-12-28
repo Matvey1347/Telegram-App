@@ -88,11 +88,12 @@ export function createTelegramManagedPostsApi({
           TelegramManagedPostLookupRequest
         >(`/telegram-channels/${channelId}/managed-posts/lookup`, { ids })
       ).data,
-    slotDrafts: async (channelId: string, at: string) =>
+    /** `replacing`: the scheduled post that gives this time away. */
+    slotDrafts: async (channelId: string, at: string, replacing?: string) =>
       (
         await api.get<TelegramSlotDraftsResult>(
           `/telegram-channels/${channelId}/managed-posts/slot-drafts`,
-          { params: { at } },
+          { params: { at, replacing } },
         )
       ).data,
     managedPost: async (channelId: string, postId: string) =>

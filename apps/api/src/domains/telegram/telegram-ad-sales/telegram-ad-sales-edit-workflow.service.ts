@@ -104,6 +104,7 @@ export class TelegramAdSalesEditWorkflowService {
       // The account the update will use: the one in the draft, else the stored one.
       dto.payments.map((payment) => payment.accountId ?? originalPayments.get(payment.id)!.accountId),
     );
+    await this.sales.assertDealEditCanMoveRemoval(userId, saleId, dto.placements);
     const paymentsFirst =
       dto.placements.some((item) => decimal(item.agreedPrice).lt(originalPlacements.get(item.id)!.agreedPrice)) &&
       !dto.placements.some((item) => decimal(item.agreedPrice).gt(originalPlacements.get(item.id)!.agreedPrice));
@@ -240,6 +241,7 @@ export class TelegramAdSalesEditWorkflowService {
           minimumPrice: item.minimumPrice ?? undefined,
           currency: item.currency,
           manualPriceReason: item.manualPriceReason,
+          postPlan: item.postPlan,
           telegramAdProductId: item.telegramAdProductId,
           topDurationMinutes: item.topDurationMinutes,
           feedDurationHours: item.feedDurationHours,

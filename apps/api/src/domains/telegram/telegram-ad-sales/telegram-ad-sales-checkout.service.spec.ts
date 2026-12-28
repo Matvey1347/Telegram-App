@@ -8,7 +8,7 @@ import {
 } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { CreateTelegramAdSaleCheckoutDto } from './dto';
+import { CreateTelegramAdSaleCheckoutDto, CreateTelegramAdSaleCheckoutPlacementDto } from './dto';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 
 function checkoutDto(): CreateTelegramAdSaleCheckoutDto {
@@ -51,6 +51,13 @@ const product48 = {
 
 function setup(overrides?: { account?: unknown }) {
   const tx = {
+    telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+    telegramPost: {
+      findFirst: jest.fn().mockResolvedValue({
+        telegramChannelId: 'channel-1',
+        telegramMessageId: '1',
+      }),
+    },
     account: { findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }) },
     telegramAdSale: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -59,6 +66,7 @@ function setup(overrides?: { account?: unknown }) {
         .mockResolvedValue({ id: 'sale-1', advertiserName: 'Advertiser' }),
     },
     telegramAdSalePlacement: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       create: jest.fn().mockResolvedValue({
         id: 'placement-1',
         telegramChannelId: 'channel-1',
@@ -214,6 +222,32 @@ describe('TelegramAdSalesCheckoutService', () => {
     await service.create('user-1', dto);
     expect(tx.transaction.create).not.toHaveBeenCalled();
     expect(tx.telegramAdSale.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['LATER', undefined, 'LATER'],
+    ['NONE', undefined, 'NONE'],
+    [undefined, undefined, null],
+    ['LATER', 'post-1', null],
+  ] as const)('saves the plan %s of a placement with the published post %s as %s', async (postPlan, telegramPostId, saved) => {
+    const { service, prisma, tx } = setup();
+    const dto = checkoutDto();
+    const [placement] = dto.placements;
+    prisma.telegramPost.findMany.mockResolvedValue([
+      { id: 'post-1', telegramChannelId: placement.telegramChannelId, postDate: new Date() },
+    ]);
+    await service.create('user-1', { ...dto, placements: [{ ...placement, postPlan, telegramPostId }] });
+    expect(tx.telegramAdSalePlacement.create.mock.calls[0][0].data.postPlan).toBe(saved);
+  });
+
+  it('accepts only the known plans, or none', () => {
+    const errors = (postPlan?: unknown) =>
+      validateSync(plainToInstance(CreateTelegramAdSaleCheckoutPlacementDto, { ...checkoutDto().placements[0], postPlan }))
+        .map((error) => error.property);
+    expect(errors('LATER')).toEqual([]);
+    expect(errors(null)).toEqual([]);
+    expect(errors()).toEqual([]);
+    expect(errors('SOON')).toEqual(['postPlan']);
   });
 
   it('rejects an external sale that has placements or lacks a client', async () => {
@@ -633,6 +667,30 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('refuses to send a sale again with a post the saved one does not have', async () => {
+    const { service, prisma, salesService } = setup();
+    const dto = checkoutDto();
+    prisma.telegramAdSale.findFirst.mockResolvedValue({ id: 'sale-1' });
+    const saved = {
+      id: 'sale-1',
+      status: 'RESERVED',
+      settlementCurrency: dto.settlementCurrency,
+      placements: dto.placements.map((item) => ({ ...item, telegramPostId: null })),
+      payments: [{ ...dto.payment, notes: null, status: 'ACTIVE' }],
+    };
+    salesService.getSale.mockResolvedValue(saved);
+    // The first request went out without a post and its answer was lost.
+    const chosen = dto.placements.map((item, index) => index ? item : { ...item, telegramPostId: 'post-1' });
+    await expect(service.create('user-1', { ...dto, placements: chosen })).rejects.toMatchObject({
+      response: { code: 'AD_SALE_SAVED_WITHOUT_THIS_POST' },
+    });
+    // The same sale sent again is still the saved one.
+    await expect(
+      service.create('user-1', { ...dto, placements: dto.placements.map((item) => ({ ...item, telegramPostId: null })) }),
+    ).resolves.toBe(saved);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('allocates exact decimal remainders without rounding up over the receipt', async () => {
     const { service, tx } = setup();
     const dto = checkoutDto();
@@ -799,6 +857,10 @@ describe('TelegramAdSalesCheckoutService', () => {
         minimumPrice: new Prisma.Decimal(100),
       },
     ]);
+    tx.telegramAdSalePlacement.create.mockImplementation(
+      ({ data }: { data: object }) =>
+        Promise.resolve({ id: 'placement-1', deletedAt: null, ...data }),
+    );
     const dto = checkoutDto();
 
     await service.create('user-1', {
@@ -828,6 +890,10 @@ describe('TelegramAdSalesCheckoutService', () => {
         data: { status: 'PUBLISHED' },
       }),
     );
+    // The managed post of this publication takes the sold removal time.
+    const [sql, ...values] = tx.$executeRaw.mock.calls.at(-1)!;
+    expect(sql.join('?')).toContain('UPDATE "TelegramManagedPost"');
+    expect(values).toContain(24);
   });
 
   it('splits one total price by channel audience with an exact payment balance', async () => {

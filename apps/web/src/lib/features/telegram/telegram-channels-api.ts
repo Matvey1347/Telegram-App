@@ -648,6 +648,17 @@ export function createTelegramChannelsApi({
         { scheduledAt, longTextMode, publicationSlotId, reviewedDraftUpdatedAt },
         onProgress ?? (() => undefined),
       ),
+    /** The draft takes the time of the scheduled post, which returns to drafts. */
+    replaceScheduledPost: (
+      channelId: string,
+      postId: string,
+      body: { draftId: string; draftUpdatedAt: string; scheduledAt: string },
+    ) =>
+      streamProgressAction<TelegramManagedPost, { stage: string }>(
+        `/telegram-channels/${channelId}/managed-posts/${postId}/replace-stream`,
+        body,
+        () => undefined,
+      ),
     returnManagedPostToDraft: async (channelId: string, postId: string) =>
       (
         await api.post<TelegramManagedPost>(

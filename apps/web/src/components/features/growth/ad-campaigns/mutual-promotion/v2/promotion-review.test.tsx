@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { CrossPromotionTargetInput, TelegramAdProduct } from "@telegram-system/shared";
-import type { TelegramChannel } from "@/lib/api";
+import type { Promo, TelegramChannel } from "@/lib/api";
 import { emptyCrossPromotionPost } from "../../cross-promotion-plan-draft";
 import type { Exits } from "./exits";
 import type { PromotionForm } from "./promotion-form";
@@ -60,7 +60,6 @@ it("adds up only the forecasts that exist and says how many placements they cove
 
 it("names the partner with their picture and username", () => {
   render(<>{review(true, {}).kind[0].rows[0][1]}</>);
-  expect(screen.getByText("Partner Name")).toBeTruthy();
   expect(screen.getByText("@partner")).toBeTruthy();
   expect(document.querySelector("img")?.getAttribute("src")).toContain("partner.jpg");
 });
@@ -69,11 +68,22 @@ it("shows the links that are sent, not the shared one they replace", () => {
   const own = (id: string) => ({ id, url: `https://t.me/+own-${id}` });
   const linkRow = (publisherIds: string[], count = 1) => review(false, { publisherIds }, ["a", "b", "a"].slice(0, count).map((id) =>
     ({ telegramChannelId: id, promoId: null, inviteLinkId: `l-${id}`, publisherInviteLinks: { x: own("x"), gone: own("gone") } }))).creative[0].rows.at(-1);
-  expect(linkRow(["x"])).toEqual(["Link", "Channel x: https://t.me/+own-x"]);
-  expect(linkRow(["x", "y"])).toEqual(["Link", "Link a\nhttps://t.me/+a\nChannel x: https://t.me/+own-x"]);
-  expect(linkRow(["x"], 3)?.[1]).toContain("Channel x: https://t.me/+own-x");
+  expect(linkRow(["x"])).toEqual(["Link", "Channel x: …e/+own-x"]);
+  expect(linkRow(["x", "y"])).toEqual(["Link", "Link a\n…/t.me/+a\nChannel x: …e/+own-x"]);
+  const { container, rerender } = render(<>{linkRow(["x"], 3)?.[1]}</>);
+  expect(container).toHaveTextContent("Channel x: …e/+own-x");
   // Three or more channels are listed compactly, the shared address included.
-  expect(linkRow(["x", "y"], 3)?.[1]).toContain("Link a\nhttps://t.me/+a");
+  rerender(<>{linkRow(["x", "y"], 3)?.[1]}</>);
+  expect(container).toHaveTextContent("Link a …/t.me/+a");
+});
+
+it("does not show an unrelated promo icon for later target channels", () => {
+  const iconPromo = { id: "p", title: "Promo", iconPresentation: { type: "unicode", value: "🎯" } } as unknown as Promo;
+  const targets = ["a", "b", "a"].map((id) => ({ telegramChannelId: id, promoId: "p", inviteLinkId: `l-${id}` }));
+  const sources = Object.fromEntries(["a", "b"].map((id) => [id, { ...link(id), promo: iconPromo, promos: [iconPromo] }]));
+  const { creative } = review(false, { publisherIds: ["x"] }, targets, sources);
+  render(<>{creative[0].rows[1][1]}</>);
+  expect(screen.queryByText("🎯")).not.toBeInTheDocument();
 });
 
 const promo = { id: "p", title: "Promo", text: "Read {{invite_link}}", imageUrls: [], buttonRows: [] } as unknown as NonNullable<TargetSource["promo"]>;

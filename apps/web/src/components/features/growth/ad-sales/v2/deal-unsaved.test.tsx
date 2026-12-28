@@ -213,6 +213,28 @@ describe("nothing typed is lost without a question", () => {
     expect(asked()).toBeInTheDocument();
   });
 
+  it("asks before «Leads paid» leaves a payment typed but not sent", () => {
+    const leads = { ...deal, dealKind: "LEADS", leadUnitPrice: "5", leadCount: 20 } as unknown as TelegramAdSale;
+    open(leads, { onCreatePayment: vi.fn(async () => undefined), onPayLeads: vi.fn() });
+    const typed = () => { edit("Payment"); fireEvent.click(button("Record payment")); };
+    typed();
+    type("Amount (USD)", "7");
+    back();
+    back();
+    fireEvent.click(button("Leads paid"));
+    expect(asked()).toBeInTheDocument();
+    expect(props.onPayLeads).not.toHaveBeenCalled();
+    fireEvent.click(button("Continue editing"));
+    typed();
+    expect(screen.getByLabelText("Amount (USD)")).toHaveValue("7");
+    back();
+    back();
+    fireEvent.click(button("Leads paid"));
+    discard();
+    expect(props.onPayLeads).toHaveBeenCalledOnce();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
   it("keeps a payment typed but not sent while a placement is changed and saved", async () => {
     const view = open(deal, { onCreatePayment: vi.fn(async () => undefined) });
     // The dialog hands over the fresh deal as soon as the save is through.
@@ -237,6 +259,47 @@ describe("nothing typed is lost without a question", () => {
     await waitFor(() => expect(review("Client")).toBeInTheDocument());
     fireEvent.click(button("Close"));
     expect(props.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("does not show an external-change warning when the saved deal arrives before saving finishes", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const view = open(deal, { onSave: vi.fn(() => pending) });
+    edit("When");
+    fireEvent.click(button(/^News/));
+    type("Time", "11:00");
+    save();
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+    view.update({ sale: { ...deal, updatedAt: "2" } as TelegramAdSale });
+    expect(screen.queryByText(/This deal was updated elsewhere/)).toBeNull();
+    await act(async () => finish());
+  });
+
+  it("does not show an external-change warning while recording a payment", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const view = open(deal, { onCreatePayment: vi.fn(() => pending) });
+    fireEvent.click(button("Record payment"));
+    fireEvent.click(button("Record payment"));
+    await waitFor(() => expect(props.onCreatePayment).toHaveBeenCalledOnce());
+    view.update({ sale: { ...deal, updatedAt: "2" } as TelegramAdSale });
+    expect(screen.queryByText(/This deal was updated elsewhere/)).toBeNull();
+    await act(async () => finish());
+  });
+
+  it("shows an external-change warning after a conflicting save fails", async () => {
+    let reject!: (error: Error) => void;
+    const pending = new Promise<void>((_, fail) => { reject = fail; });
+    const view = open(deal, { onSave: vi.fn(() => pending) });
+    edit("When");
+    fireEvent.click(button(/^News/));
+    type("Time", "11:00");
+    save();
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
+    view.update({ sale: { ...deal, updatedAt: "2" } as TelegramAdSale });
+    expect(screen.queryByText(/This deal was updated elsewhere/)).toBeNull();
+    await act(async () => reject(new Error("Conflict")));
+    expect(await screen.findByText(/This deal was updated elsewhere/)).toBeInTheDocument();
   });
 
   it("suggests the new sum of the deal when the payment was only opened", async () => {
