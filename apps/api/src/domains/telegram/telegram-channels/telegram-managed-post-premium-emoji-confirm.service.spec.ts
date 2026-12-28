@@ -322,28 +322,29 @@ describe('Premium emoji confirmation after bot delivery', () => {
     expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(2);
   });
 
-  it('converts a Rich Message with the next account when the first failed', async () => {
+  it('does not retry a Rich conversion after an unclassified edit failure', async () => {
     const { service, mtprotoClient } = setup();
     mtprotoClient.editPostText.mockRejectedValueOnce(new Error('NO_RIGHTS'));
-    // Not yet a photo until the second account converts it.
-    mtprotoClient.getPublishedPhotoCaption.mockResolvedValueOnce(null);
     const onEdited = jest.fn();
 
-    await service.restoreCustomEmojiAfterBotDelivery({
-      ...twoEditors,
-      imageCount: 1,
-      publishMode: 'MEDIA_WITH_CAPTION',
-      captionHtml: html,
-      textHtmlParts: [],
-      replacementPhotoUrl: 'https://cdn.example.test/photo.jpg',
-      onEdited,
-    });
+    await expect(
+      service.restoreCustomEmojiAfterBotDelivery({
+        ...twoEditors,
+        imageCount: 1,
+        publishMode: 'MEDIA_WITH_CAPTION',
+        captionHtml: html,
+        textHtmlParts: [],
+        replacementPhotoUrl: 'https://cdn.example.test/photo.jpg',
+        onEdited,
+      }),
+    ).rejects.toThrow('NO_RIGHTS');
 
     expect(mtprotoClient.editPostText).toHaveBeenLastCalledWith(
       expect.objectContaining({
         replacementPhotoUrl: 'https://cdn.example.test/photo.jpg',
       }),
     );
-    expect(onEdited).toHaveBeenCalledTimes(1);
+    expect(mtprotoClient.editPostText).toHaveBeenCalledTimes(1);
+    expect(onEdited).not.toHaveBeenCalled();
   });
 });
