@@ -61,7 +61,7 @@ export class TelegramManagedPostPresentationService {
       .map((item) => item.url);
     const mediaCount = mediaItems.length;
     const html = telegramMarkupToHtml(text);
-    const richHtml =
+    let richHtml =
       (forceRichMessage || requiresNativeTelegramRichMessage(text)) &&
       mediaItems.every((item) => item.kind === 'PHOTO')
         ? [
@@ -78,6 +78,17 @@ export class TelegramManagedPostPresentationService {
               : telegramMarkupToRichHtml)(text),
           ].join('\n')
         : null;
+    if (
+      richHtml &&
+      !legacyRichMessage &&
+      !fitsTelegramRichHtmlLimits(richHtml)
+    ) {
+      const currentText = telegramMarkupToRichHtml(text);
+      const previous =
+        richHtml.slice(0, richHtml.length - currentText.length) +
+        telegramMarkupToLegacyRichHtml(text);
+      if (fitsTelegramRichHtmlLimits(previous)) richHtml = previous;
+    }
     const [plainText] = parseTelegramHtml(html);
     let captionHtml = html;
     let followupHtmlParts: string[] = [];

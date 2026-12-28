@@ -89,7 +89,9 @@ it.each([
   async (isRich, storedMode, expectedMode, expectedMethod) => {
     const botCall = jest.fn().mockResolvedValue({ ok: true });
     const photo = 'https://cdn.example.com/photo.jpg';
-    const caption = 'Text '.repeat(300);
+    // Bot API captions are limited to 1024 characters; long Rich posts use
+    // editMessageText, while the ordinary-photo case below remains short.
+    const caption = 'Text '.repeat(isRich ? 300 : 100);
     const service = new TelegramManagedPostEditTransportService(
       {
         getPublishedPhotoCaption: jest

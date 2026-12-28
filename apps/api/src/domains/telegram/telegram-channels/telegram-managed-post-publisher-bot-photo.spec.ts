@@ -115,7 +115,10 @@ it('sends the legacy Rich payload when the journal identifies an earlier attempt
     async (_ordinal, _payload, _send, extract, legacy) =>
       extract(await legacy.call()),
   );
-  await publishManagedPostViaBot({ ...input, legacyRichHtml });
+  await publishManagedPostViaBot({
+    ...input,
+    render: { ...input.render, legacyRichText: text },
+  });
   const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
   expect(body.rich_message.html).toBe(legacyRichHtml);
   expect(body.rich_message.html).toContain('<p>First</p><p>Second</p>');
