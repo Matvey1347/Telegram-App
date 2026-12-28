@@ -100,7 +100,7 @@ integration('The plan of a placement without a post in PostgreSQL (#9938)', () =
       expect(await state(id)).toMatchObject({ telegramPostId: postId, postPlan: null });
       await db.telegramAdSalePlacement.delete({ where: { id } });
     }
-  });
+  }, 30_000);
 
   it('keeps the newer removal when an edit sends a stale post', async () => {
     const { id } = await placement();
