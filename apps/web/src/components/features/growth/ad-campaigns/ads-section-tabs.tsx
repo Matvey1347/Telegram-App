@@ -112,7 +112,8 @@ export function AdsSectionTabs({ value, trailing }: { value: AdsSection; trailin
     const tabs = ADS_SECTIONS.map((section) => ({
       id: section.value, label: t(section.labelKey), href: section.href, active: section.value === current,
     }));
-    return <SectionTabs label={t("navigation.ads")} tabs={tabs} trailing={trailing} />;
+    // The action slot stays right of the tabs even when they scroll on a phone.
+    return <SectionTabs label={t("navigation.ads")} tabs={tabs} action={trailing} />;
   }
 
   return (

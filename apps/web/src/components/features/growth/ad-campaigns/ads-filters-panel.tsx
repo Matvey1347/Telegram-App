@@ -51,7 +51,7 @@ export function AdsFiltersPanel({
   const Container = dialog ? "div" : Card;
   return (
     <Container className={dialog ? "pt-1" : "mb-4"}>
-      <div className={`grid min-w-0 gap-3 ${dialog ? "" : "md:grid-cols-2"} ${viewMode === "campaigns" ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)_auto] lg:items-end" : "lg:max-w-4xl"}`}>
+      <div className={`grid min-w-0 gap-3 ${dialog ? "" : "md:grid-cols-2"} ${dialog ? "" : viewMode === "campaigns" ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)_auto] lg:items-end" : "lg:max-w-4xl"}`}>
         {extra ?? (
           <AdsChannelScopeFilter
             networks={networks}

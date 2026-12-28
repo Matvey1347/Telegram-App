@@ -109,7 +109,6 @@ const messages = {
   "ads.status_cancelled": "Отменено",
   "ads.no_active_promotions": "Нет активных продвижений.",
   "ads.excluded": "Исключена",
-  "ads.more": "Ещё",
   "ads.per_request": "Цена заявки",
   "ads.per_subscriber": "Цена подписчика",
   "ads.unsubscribed_share": "Отписки",

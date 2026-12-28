@@ -107,7 +107,6 @@ const messages = {
   "ads.status_cancelled": "Cancelled",
   "ads.no_active_promotions": "No active promotions.",
   "ads.excluded": "Excluded",
-  "ads.more": "More",
   "ads.per_request": "Per request",
   "ads.per_subscriber": "Per subscriber",
   "ads.unsubscribed_share": "Unsubscribed",
