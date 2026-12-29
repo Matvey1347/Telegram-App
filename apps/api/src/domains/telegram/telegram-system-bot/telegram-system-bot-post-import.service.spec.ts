@@ -124,6 +124,65 @@ describe('TelegramSystemBotPostImportService', () => {
     );
   });
 
+  it('sends the prompt again after a network break to Telegram', async () => {
+    const test = setup();
+    const fresh = workflow({ controlMessageId: null });
+    test.workflows.create.mockResolvedValue(fresh);
+    test.workflows.transition.mockResolvedValue(workflow());
+    test.api.sendMessage.mockRejectedValueOnce(new TypeError('fetch failed'));
+
+    await expect(test.service.prepare(scope, 'single')).resolves.toEqual({
+      workflowId: 'workflow-1',
+      mode: 'single',
+    });
+    expect(test.api.sendMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the import open when the prompt cannot be sent at all', async () => {
+    const test = setup();
+    test.workflows.create.mockResolvedValue(
+      workflow({ controlMessageId: null }),
+    );
+    test.api.sendMessage.mockRejectedValue(new TypeError('fetch failed'));
+
+    await expect(test.service.prepare(scope, 'single')).resolves.toEqual({
+      workflowId: 'workflow-1',
+      mode: 'single',
+    });
+    expect(test.api.sendMessage).toHaveBeenCalledTimes(2);
+    expect(test.workflows.transition).not.toHaveBeenCalled();
+  });
+
+  it('keeps a forwarded post handled when the prompt cannot be sent', async () => {
+    const test = setup();
+    const fresh = workflow({
+      controlMessageId: null,
+      postImportMode: 'MULTIPLE',
+      payload: { mode: 'multiple', contents: [] },
+    });
+    test.workflows.active.mockResolvedValue(fresh);
+    test.content.capture.mockResolvedValue(captured);
+    test.workflows.transition.mockResolvedValue(fresh);
+    test.api.sendMessage.mockRejectedValue(new TypeError('fetch failed'));
+
+    await expect(
+      test.service.input(scope, { message_id: 10, chat: { id: 42 } } as never),
+    ).resolves.toBeTruthy();
+  });
+
+  it('does not hide a refusal by Telegram', async () => {
+    const test = setup();
+    test.workflows.create.mockResolvedValue(
+      workflow({ controlMessageId: null }),
+    );
+    test.api.sendMessage.mockRejectedValue(new Error('bot was blocked'));
+
+    await expect(test.service.prepare(scope, 'single')).rejects.toThrow(
+      'bot was blocked',
+    );
+    expect(test.api.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('recovers a persisted active import by its workflow id after a restart', async () => {
     const test = setup();
     test.workflows.get.mockResolvedValue(workflow());
