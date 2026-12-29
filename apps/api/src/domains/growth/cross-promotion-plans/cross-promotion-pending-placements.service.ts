@@ -230,8 +230,8 @@ export class CrossPromotionPendingPlacementsService {
         );
         if (left.stuck || left.kept.length) throw unconfirmed();
       }
-      const { count } =
-        await this.prisma.crossPromotionPendingPlacement.updateMany({
+      const dismiss = (client: Prisma.TransactionClient) =>
+        client.crossPromotionPendingPlacement.updateMany({
           where: {
             id: pendingId,
             planId,
@@ -251,6 +251,14 @@ export class CrossPromotionPendingPlacementsService {
           },
           data: { dismissedAt: new Date() },
         });
+      // Activation and direct dismissal serialize on the same plan row.
+      const { count } = claim
+        ? await dismiss(this.prisma)
+        : await this.prisma.$transaction(async (tx) => {
+            await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
+            await tx.$queryRaw`SELECT "id" FROM "CrossPromotionPlan" WHERE "id" = ${planId} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
+            return dismiss(tx);
+          });
       if (!count) {
         const now = await this.find(workspaceId, planId, pendingId);
         if (now.resolvedAt) throw closed();
