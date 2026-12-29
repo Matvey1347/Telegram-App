@@ -1,32 +1,39 @@
 "use client";
 
 import { Link2, Link2Off, Unlink } from "lucide-react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { TelegramAdvertiserLink } from "@telegram-system/shared";
-import { Select } from "@/components/ui/v2/primitives";
-import { StepField, StepFold, StepGroup, StepHint, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
+import { Button, Select } from "@/components/ui/v2/primitives";
+import { StepField, StepFold, StepGroup, StepIcon, StepRow } from "@/components/ui/v2/step-parts";
 import { telegramAdSalesApi, type TelegramChannel } from "@/lib/api";
 import { channelName } from "@/lib/channel-name";
 import { channelLocalDateKey } from "@/lib/features/growth/telegram-ad-sales";
 import { useI18n } from "@/providers/i18n-provider";
-import { chosenLink, type AdSaleClientLink } from "../../ad-sale-client-link";
+import { type AdSaleClientLink } from "../../ad-sale-client-link";
+import { AddLinkForm } from "../../crm/crm-client-link-row";
+import { clientChannelsKey } from "../../crm/crm-client-link-text";
 import { dayLabel, type NewSale } from "./shared";
 
 /** The client's link a leads deal advertises; the longest unused come first, and choosing is optional. */
 export function ClientLinkChoice({ sale, channels, timezone, onEdit }:
   { sale: NewSale; channels: TelegramChannel[]; timezone: string; onEdit: () => void }) {
   const i18n = useI18n(), { t, locale } = i18n;
+  const [adding, setAdding] = useState(false), [channelId, setChannelId] = useState("");
   const advertiserId = sale.selectedAdvertiserId;
   const links = useQuery({
     queryKey: ["telegram-advertiser-links", advertiserId, false],
     queryFn: () => telegramAdSalesApi.listAdvertiserLinks(advertiserId!, false),
     enabled: Boolean(advertiserId),
   });
+  const clientChannels = useQuery({
+    queryKey: [...clientChannelsKey(advertiserId ?? ""), false],
+    queryFn: () => telegramAdSalesApi.listAdvertiserChannels(advertiserId!, false),
+    enabled: Boolean(advertiserId && adding),
+  });
   if (!advertiserId) return null;
   const choice = sale.clientLink?.advertiserId === advertiserId ? sale.clientLink : null;
   const list = links.data ?? [], notice = links.isError ? t("newSale.link.failed") : links.data && !list.length ? t("newSale.link.empty") : undefined;
-  // A saved choice is always shown with its way out: it is sent also when the list is empty or could not be read.
-  if (!chosenLink(choice) && (links.isError || !list.length)) return notice ? <StepHint>{notice}</StepHint> : null;
   const missing = (id?: string) => Boolean(id) && !list.some(link => link.id === id);
   const state = links.isPending ? t("common.loading") : <span className="text-rose-300">{t(links.isError ? "newSale.link.unchecked" : "newSale.link.gone")}</span>;
   const change = (next: Partial<AdSaleClientLink>) => {
@@ -52,6 +59,17 @@ export function ClientLinkChoice({ sale, channels, timezone, onEdit }:
         title={channelName(link.channelName)} caption={<><span className="block break-all">{link.url}</span><span className="block">{used(link)}</span></>}
         onClick={() => change({ linkId: link.id, label: link.channelName })} />)}
     </div>
+    <div className="pt-3">{adding ? <>
+      {Boolean(clientChannels.data?.length) && <StepField label={t("crmClients.links.channel")} plain>
+        <Select aria-label={t("crmClients.links.channel")} value={channelId} onChange={event => setChannelId(event.target.value)}>
+          <option value="">{t("newSale.link.otherChannel")}</option>
+          {clientChannels.data?.map(channel => <option key={channel.id} value={channel.id} data-icon-url={channel.photoUrl ?? undefined} data-icon-fallback={channel.title}>{channelName(channel.title)}</option>)}
+        </Select>
+      </StepField>}
+      <AddLinkForm key={advertiserId} advertiserId={advertiserId} channelId={channelId || undefined}
+        onCreated={link => change({ linkId: link.id, label: link.channelName })} onDone={() => { setAdding(false); setChannelId(""); }} />
+    </> :
+      <Button variant="secondary" onClick={() => setAdding(true)}>{t("crmClients.links.add")}</Button>}</div>
     {ownMissing && <p role="alert" className="mt-2 text-[13px] text-rose-300">{t("newSale.link.ownGone")}</p>}
     {placements.length > 1 && <StepFold title={t("newSale.link.own")}>
       {placements.map(placement => {

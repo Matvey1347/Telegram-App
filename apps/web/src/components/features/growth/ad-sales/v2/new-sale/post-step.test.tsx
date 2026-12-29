@@ -126,6 +126,27 @@ it("creates through Nexeloq on request and puts the link into a saved creative",
   expect(flows.createInviteLink).toHaveBeenCalledExactlyOnceWith("c3", { title: "@client 2099-06-15", requestNeeded: true, mtprotoAccountId: "system-bot-production" });
 });
 
+it("accepts a new client link before choosing which of several post links to replace", async () => {
+  renderWithI18n(<Step items={[placement("c1", "Visit https://t.me/one and https://t.me/two")]} leads />);
+  const field = screen.getByRole("textbox", { name: /Link in the post/ });
+  fireEvent.change(field, { target: { value: "t.me/newclient" } });
+  fireEvent.blur(field);
+  expect(state()).toContain("https://t.me/one and https://t.me/two");
+  expect(problem()).toBe("newSale.problem.linkOpen");
+  fireEvent.click(screen.getByRole("button", { name: /Which link leads to the client/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "https://t.me/two" }));
+  expect(state()).toContain("https://t.me/one and https://t.me/newclient");
+  expect(problem()).toBe("");
+});
+
+it("keeps the unfinished new link if the post is edited down to one link", () => {
+  renderWithI18n(<Step items={[placement("c1", "Visit https://t.me/one and https://t.me/two")]} leads />);
+  fireEvent.change(screen.getByRole("textbox", { name: /Link in the post/ }), { target: { value: "t.me/newclient" } });
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "Visit https://t.me/one" } });
+  expect(problem()).toBe("newSale.problem.linkOpen");
+});
+
 it("changes only the link of the client and names the post by its first line", () => {
   const text = (link: string) => `[Join](${link}) and __${link}__, https://t.me/client/5. https://not.me/client, https://example.com/?to=https://t.me/client, not.t.me/client`;
   const post = { ...written(text("https://t.me/client")), formattedHtml: '<a href="https://t.me/client">x</a><a href="https://not.me/client">y</a>',
@@ -311,7 +332,7 @@ it("does not go on with a link that was typed but not accepted, until it is righ
 
 it("asks which link is the client's when the post has several", async () => {
   renderWithI18n(<Step items={[placement("c1", "Go https://t.me/client or https://t.me/partner")]} leads />);
-  expect(screen.queryByRole("textbox", { name: /Link in the post/ })).toBeNull();
+  expect(screen.getByRole("textbox", { name: /Link in the post/ })).toHaveValue("");
   fireEvent.click(screen.getByRole("button", { name: "Which link leads to the client" }));
   fireEvent.click(await screen.findByRole("option", { name: "https://t.me/client" }));
   const link = screen.getByRole("textbox", { name: /Link in the post/ });
