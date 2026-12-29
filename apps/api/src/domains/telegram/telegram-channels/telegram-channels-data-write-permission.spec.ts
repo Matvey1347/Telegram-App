@@ -1,9 +1,9 @@
 import { ForbiddenException } from '@nestjs/common';
+import { TelegramChannelAdAnalysesController } from './telegram-channel-ad-analyses.controller';
 import { TelegramChannelsController } from './telegram-channels.controller';
 
 /** Channel routes that write data must not be reachable with view permissions only. */
 const ROUTES = [
-  ['createAdAnalysis', ['c1', {}], 'advertising.create', 'createAdAnalysis'],
   ['syncNow', ['c1', {}], 'channels.editAny', 'syncNow'],
   ['syncNowStream', ['c1', {}, {}], 'channels.editAny', 'syncNow'],
   ['syncHistorical', ['c1', {}], 'channels.editAny', 'syncHistorical'],
@@ -83,4 +83,20 @@ describe('TelegramChannelsController channel data write authorization', () => {
       expect(service[method]).toHaveBeenCalled();
     },
   );
+
+  it('creates an ad analysis only with advertising.create', async () => {
+    const createAdAnalysis = jest.fn();
+    const require = jest.fn().mockRejectedValueOnce(new ForbiddenException());
+    const controller = new TelegramChannelAdAnalysesController(
+      { createAdAnalysis } as never,
+      { require } as never,
+    );
+    const create = () =>
+      controller.createAdAnalysis({ sub: 'u1' } as never, 'c1', {} as never);
+    await expect(create()).rejects.toBeInstanceOf(ForbiddenException);
+    expect(require).toHaveBeenCalledWith('u1', 'advertising.create');
+    expect(createAdAnalysis).not.toHaveBeenCalled();
+    await create();
+    expect(createAdAnalysis).toHaveBeenCalledWith('u1', 'c1', {});
+  });
 });

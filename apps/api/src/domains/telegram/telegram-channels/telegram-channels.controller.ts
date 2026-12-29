@@ -16,7 +16,6 @@ import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import {
   DeepSyncDto,
-  CreateTelegramChannelAdAnalysisDto,
   CreateTelegramManagedPostDto,
   CreateTelegramChannelDto,
   HistoricalSyncDto,
@@ -43,7 +42,6 @@ import {
   SlotDraftsQueryDto,
   SyncNowDto,
   UpdateTelegramChannelDto,
-  UpdateTelegramChannelAdAnalysisDto,
   UpdateTelegramPostManualMetricsDto,
   UpdateTelegramManagedPostDto,
 } from './dto';
@@ -480,42 +478,6 @@ export class TelegramChannelsController {
     return this.service.deleteManagedPostForUser(user.sub, id, postId, {
       onlyUnpublished: true,
     });
-  }
-
-  @Get(':id/ad-analyses')
-  adAnalyses(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.service.adAnalyses(user.sub, id);
-  }
-
-  @Post(':id/ad-analyses')
-  async createAdAnalysis(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Body() dto: CreateTelegramChannelAdAnalysisDto,
-  ) {
-    await this.authorization.require(user.sub, 'advertising.create');
-    return this.service.createAdAnalysis(user.sub, id, dto);
-  }
-
-  @Patch(':id/ad-analyses/:analysisId')
-  // Own-or-any is checked in the service, which loads the record.
-  updateAdAnalysis(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Param('analysisId') analysisId: string,
-    @Body() dto: UpdateTelegramChannelAdAnalysisDto,
-  ) {
-    return this.service.updateAdAnalysis(user.sub, id, analysisId, dto);
-  }
-
-  @Delete(':id/ad-analyses/:analysisId')
-  // Own-or-any is checked in the service, which loads the record.
-  deleteAdAnalysis(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Param('analysisId') analysisId: string,
-  ) {
-    return this.service.deleteAdAnalysis(user.sub, id, analysisId);
   }
 
   @Get(':id') findOne(@CurrentUser() user: JwtUser, @Param('id') id: string) {
