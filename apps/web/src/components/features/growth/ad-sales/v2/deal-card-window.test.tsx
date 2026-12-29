@@ -50,8 +50,12 @@ beforeEach(() => {
 
 describe("v2 deal window", () => {
   it("keeps one open sheet while the dashboard editor and the deal load", async () => {
-    const bundle = Promise.withResolvers<{ default: (props: Pick<Props, "sale">) => React.ReactElement }>();
-    const Editor = lazy(() => bundle.promise);
+    let finishLoading!: () => void;
+    const bundle = new Promise<void>((resolve) => { finishLoading = resolve; });
+    const Editor = lazy(async () => {
+      await bundle;
+      return { default: ({ sale }: Pick<Props, "sale">) => card(deal, { sale }) };
+    });
     const dashboard = (sale: Props["sale"]) => <LazyDealSheet onClose={props.onClose}>
       <Editor sale={sale} />
     </LazyDealSheet>;
@@ -61,7 +65,7 @@ describe("v2 deal window", () => {
       const dialog = screen.getByRole("dialog");
       const sheet = dialog.querySelector("section");
       expect(within(dialog).getByRole("status")).toBeVisible();
-      await act(async () => bundle.resolve({ default: ({ sale }) => card(deal, { sale }) }));
+      await act(async () => finishLoading());
       expect(screen.getByRole("dialog")).toBe(dialog);
       view.rerender(dashboard(deal));
       expect(screen.getByText("Ann Lee")).toBeVisible();
