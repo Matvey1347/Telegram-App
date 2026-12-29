@@ -38,6 +38,7 @@ import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.ser
 import { CrossPromotionPlanHold } from './cross-promotion-plan-hold.interceptor';
 import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
+import { CrossPromotionRemovalAdmissionService } from './cross-promotion-removal-admission.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
 import {
   CrossPromotionPermissionGuard,
@@ -65,6 +66,7 @@ export class CrossPromotionPlansController {
     private readonly holds: CrossPromotionPlanHoldService,
     private readonly admission: CrossPromotionScheduleAdmissionService,
     private readonly authorization: WorkspaceAuthorizationService,
+    private readonly removal: CrossPromotionRemovalAdmissionService,
   ) {}
 
   @Get()
@@ -168,11 +170,15 @@ export class CrossPromotionPlansController {
     return this.drafts.save(user.sub, dto, id);
   }
 
+  /**
+   * Starts the job that removes the posts from Telegram and then the plan. No
+   * hold here: the job itself is refused while another request changes the plan.
+   */
   @Delete(':id')
   @VpPermission('advertising.deleteAny')
-  @UseInterceptors(CrossPromotionPlanHold)
+  @HttpCode(202)
   remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.scheduling.remove(user.sub, id);
+    return this.removal.remove(user.sub, id);
   }
 
   @Patch(':id/title')

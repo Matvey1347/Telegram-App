@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   HttpException,
-  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -31,14 +30,6 @@ import {
 } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
 import { rollbackPlacements } from './cross-promotion-placement-rollback';
 import { publicScheduleFailure } from './cross-promotion-save-refusal';
-import { StructuredHttpException } from '../../../common/http/structured-http-error';
-
-const removalUnconfirmed = () =>
-  new StructuredHttpException(HttpStatus.CONFLICT, {
-    code: 'CROSS_PROMOTION_REMOVAL_UNCONFIRMED',
-    message:
-      'Telegram could not confirm removal. The promotion was kept; please try again.',
-  });
 
 const planTaken = (error: unknown) =>
   error instanceof HttpException &&
@@ -268,32 +259,6 @@ export class CrossPromotionPlanSchedulingService {
       }
     }
     return { removed, failed };
-  }
-
-  async remove(userId: string, id: string) {
-    const context = await this.plans.removalContext(userId, id);
-    // A post added later whose request stopped halfway would outlive the plan.
-    if (context.halfAdded) throw removalUnconfirmed();
-    for (const post of context.overdueNativePosts ?? []) {
-      try {
-        await this.telegramChannels.verifyManagedPostTelegramId(
-          userId, post.telegramChannelId, post.id, true,
-        );
-      } catch {
-        throw removalUnconfirmed();
-      }
-    }
-    if (context.remotePostIds.length) {
-      const result = await this.remoteDeletion.deletePublishedManagedPosts({
-        workspaceId: context.workspaceId,
-        managedPostIds: context.remotePostIds,
-        exactNativeSchedules: true,
-      });
-      if (result.failed) {
-        throw removalUnconfirmed();
-      }
-    }
-    return this.plans.remove(userId, id);
   }
 
   async replacePublicationAndPublishNow(
