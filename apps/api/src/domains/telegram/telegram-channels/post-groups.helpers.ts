@@ -5,6 +5,7 @@ import {
   TelegramManagedPostStatus,
 } from '@prisma/client';
 import type { BulkActionResultItem } from '@telegram-system/shared';
+import { noScheduleIntent } from './managed-post-schedule-intent-reset';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 export type PostGroupStatusSummary = {
@@ -117,6 +118,7 @@ export function movedPostDatabaseState(
     publishedAt: null,
     scheduledAt:
       status === TelegramManagedPostStatus.SCHEDULED ? scheduledAt : null,
+    ...noScheduleIntent,
     telegramScheduledMessageIds: [] as string[],
     telegramMessageIds: [] as string[],
     telegramMessageUrls: [] as string[],

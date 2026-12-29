@@ -4,7 +4,7 @@ import { getAdSaleCheckoutAttempt, isAdSaleCheckoutUncertain, markAdSaleCheckout
 import { createTelegramAdSalesApi } from "./telegram-ad-sales-api";
 
 const post = vi.fn();
-const api = createTelegramAdSalesApi({ api: { post } as never, getPaginated: vi.fn() as never, silentFeedbackConfig: {}, streamProgressAction: vi.fn() as never });
+const api = createTelegramAdSalesApi({ api: { post } as never, getPaginated: vi.fn() as never, silentFeedbackConfig: {} });
 const failed = (status?: number, data: object = {}) => new AxiosError("Failed", undefined, {} as InternalAxiosRequestConfig, null,
   status ? { status, data } as AxiosResponse : undefined);
 

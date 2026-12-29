@@ -1,0 +1,39 @@
+import {
+  Body,
+  Controller,
+  Headers,
+  HttpCode,
+  Param,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import type { WorkspaceJobAdmission } from '@telegram-system/shared';
+import { CurrentUser } from '../../../common/current-user.decorator';
+import type { JwtUser } from '../../../common/current-user.decorator';
+import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { ScheduleManagedPostsBatchDto } from './dto';
+import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
+import { SCHEDULE_BATCH_PERMISSION } from './telegram-post-schedule-batch-job';
+
+/** Routes that hand work on the posts of a channel to a server job. */
+@UseGuards(JwtAuthGuard)
+@Controller('telegram-channels')
+export class TelegramChannelPostJobsController {
+  constructor(
+    private readonly authorization: WorkspaceAuthorizationService,
+    private readonly scheduleBatch: TelegramPostScheduleBatchAdmissionService,
+  ) {}
+
+  @Post(':id/managed-posts/schedule-batch-jobs')
+  @HttpCode(202)
+  async schedule(
+    @CurrentUser() user: JwtUser,
+    @Param('id') channelId: string,
+    @Body() dto: ScheduleManagedPostsBatchDto,
+    @Headers('idempotency-key') key: string | undefined,
+  ): Promise<WorkspaceJobAdmission> {
+    await this.authorization.require(user.sub, SCHEDULE_BATCH_PERMISSION);
+    return this.scheduleBatch.admit(user.sub, channelId, dto, key);
+  }
+}

@@ -1,3 +1,4 @@
+import { noScheduleIntent } from './managed-post-schedule-intent-reset';
 import { managedPostPublisherInclude } from './managed-post-publisher-read-model';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -540,6 +541,7 @@ export async function persistLocalManagedPostSchedule(
             Boolean(autopilotBotSchedule) ||
             (post.scheduleMode === 'LOCAL' && post.botOnlySchedule),
           scheduledAt: scheduleAt,
+          ...noScheduleIntent,
           publishedAt: null,
           telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
           telegramScheduledMessageIds: [],

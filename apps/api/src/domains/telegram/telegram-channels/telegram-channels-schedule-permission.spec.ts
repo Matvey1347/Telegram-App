@@ -14,6 +14,8 @@ import { StreamResponseService } from '../../../common/stream/stream-response.se
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramChannelGptContextExporter } from './telegram-channel-gpt-context-exporter.service';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
+import { TelegramChannelPostJobsController } from './telegram-channel-post-jobs.controller';
+import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelsService } from './telegram-channels.service';
 import { TelegramManagedPostRecoveryController } from './telegram-managed-post-recovery.controller';
@@ -110,6 +112,7 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         TelegramChannelPostGroupsController,
         TelegramManagedPostRecoveryController,
         TelegramPostCalendarPlannerController,
+        TelegramChannelPostJobsController,
       ],
       providers: [
         WorkspaceAuthorizationService,
@@ -128,6 +131,9 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
         })),
         scoped(TelegramManagedPostScheduledResetService, (a) => ({
           rescheduleChannelScheduledPosts: spy('rescheduleAll', () => a),
+        })),
+        scoped(TelegramPostScheduleBatchAdmissionService, (a) => ({
+          admit: spy('batchJob', () => a),
         })),
         { provide: TelegramChannelGptContextExporter, useValue: {} },
         { provide: TelegramManagedPostRecoverySnapshotService, useValue: {} },
@@ -169,6 +175,11 @@ describe('scheduling routes enforce workspace permissions over HTTP', () => {
       'batch-stream',
       '/telegram-channels/c1/managed-posts/schedule-batch-stream',
       'batch',
+    ],
+    [
+      'batch-job',
+      '/telegram-channels/c1/managed-posts/schedule-batch-jobs',
+      'batchJob',
     ],
     [
       'sequence',
