@@ -100,6 +100,25 @@ export function withImmediatePublisherTimes(
   };
 }
 
+/** The form cut down to one partner post; null when it has no such post. */
+export function onlyPublication(
+  dto: CreateCrossPromotionPlanDto,
+  publicationId: string,
+): CreateCrossPromotionPlanDto | null {
+  const publication = dto.publicationPost.publisherPublications?.find(
+    (item) => item.id === publicationId,
+  );
+  return publication
+    ? {
+        ...dto,
+        publicationPost: {
+          ...dto.publicationPost,
+          publisherPublications: [publication],
+        },
+      }
+    : null;
+}
+
 export function managedPostPayload(
   dto: CreateCrossPromotionPlanDto,
   post: CreateCrossPromotionPlanDto['publicationPost'],

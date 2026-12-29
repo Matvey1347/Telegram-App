@@ -151,6 +151,26 @@ export class CrossPromotionPlansController {
     return this.admission.updatePublication(user.sub, id, ids, dto, key);
   }
 
+  /** Starts the job that republishes one partner post at once. */
+  @Post(':id/publications/:publicationId/publish-now-jobs')
+  @VpPermission('posts.publish', 'advertising.editAny')
+  @HttpCode(202)
+  admitPublicationPublishNow(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('publicationId') publicationId: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.admission.publishPublicationNow(
+      user.sub,
+      id,
+      publicationId,
+      dto,
+      key,
+    );
+  }
+
   @Post('drafts')
   @VpPermission('advertising.create')
   saveDraft(
