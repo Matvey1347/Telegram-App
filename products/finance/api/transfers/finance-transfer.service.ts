@@ -13,6 +13,7 @@ import type {
   UpdateFinanceTransferDto,
 } from '@consumer-finance/api/http/finance.dto';
 import { financeTransferSavingsLinkLockKey } from '@consumer-finance/api/assets/finance-asset-locks';
+import { lockFinancePreferencesAgainstImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 import {
   financeAccountEmoji,
   financeIconPresentation,
@@ -91,6 +92,7 @@ export class FinanceTransferService {
   async update(profileId: string, id: string, dto: UpdateFinanceTransferDto) {
     const prepared = await this.prepare(profileId, dto);
     const row = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       await this.lockSavingsLink(tx, profileId, id);
       const existing = await tx.financeTransfer.findFirst({
         where: { id, profileId, deletedAt: null },
@@ -106,7 +108,7 @@ export class FinanceTransferService {
         throw new ConflictException(
           'A transfer linked to savings history cannot be changed',
         );
-      this.assertArchivedReferences(prepared, existing);
+      await this.assertPreparedAccounts(tx, profileId, prepared, existing);
       return tx.financeTransfer.update({
         where: { id: existing.id },
         data: prepared.data,
@@ -122,10 +124,13 @@ export class FinanceTransferService {
     id?: string,
   ) {
     const prepared = await this.prepare(profileId, dto);
-    this.assertArchivedReferences(prepared, null);
-    const row = await this.prisma.financeTransfer.create({
-      data: { ...(id ? { id } : {}), profileId, ...prepared.data },
-      select: transferSelect,
+    const row = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
+      await this.assertPreparedAccounts(tx, profileId, prepared, null);
+      return tx.financeTransfer.create({
+        data: { ...(id ? { id } : {}), profileId, ...prepared.data },
+        select: transferSelect,
+      });
     });
     return this.view(row);
   }
@@ -185,6 +190,7 @@ export class FinanceTransferService {
 
   async remove(profileId: string, id: string) {
     const row = await this.prisma.$transaction(async (tx) => {
+      await lockFinancePreferencesAgainstImport(tx, profileId);
       await this.lockSavingsLink(tx, profileId, id);
       const existing = await tx.financeTransfer.findFirst({
         where: { id, profileId, deletedAt: null },
@@ -202,6 +208,26 @@ export class FinanceTransferService {
       });
     });
     return this.view(row);
+  }
+
+  private async assertPreparedAccounts(
+    tx: Prisma.TransactionClient,
+    profileId: string,
+    prepared: Awaited<ReturnType<FinanceTransferService['prepare']>>,
+    existing: { fromAccountId: string; toAccountId: string } | null,
+  ) {
+    const accounts = await tx.financeAccount.findMany({
+      where: { profileId, id: { in: [prepared.data.fromAccountId, prepared.data.toAccountId] } },
+      select: { id: true, currency: true, archivedAt: true },
+    });
+    const from = accounts.find((account) => account.id === prepared.data.fromAccountId);
+    const to = accounts.find((account) => account.id === prepared.data.toAccountId);
+    if (!from || !to) throw new NotFoundException('Finance transfer account not found');
+    if (from.currency !== prepared.data.fromCurrency || to.currency !== prepared.data.toCurrency)
+      throw new ConflictException('Finance transfer accounts changed; please retry');
+    this.assertArchivedReferences({
+      ...prepared, fromArchived: Boolean(from.archivedAt), toArchived: Boolean(to.archivedAt),
+    }, existing);
   }
 
   private assertArchivedReferences(

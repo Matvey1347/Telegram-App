@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { isAxiosError } from "axios";
+import { isFinanceImportInProgress } from "@consumer-finance/web/lib/api/finance-import-error";
 import {
   useInfiniteQuery,
   useMutation,
@@ -37,11 +37,6 @@ import { FinanceMobileTransactionRow } from "@consumer-finance/web/components/le
 import { DesktopTransactionTable } from "@consumer-finance/web/components/ledger/finance-desktop-transaction-table";
 import { financePeriodDateRange } from "@consumer-finance/web/components/planning/finance-period-selector";
 import { FinanceCursorPagination } from "@consumer-finance/web/components/ui/finance-cursor-pagination";
-
-function importInProgress(error: unknown) {
-  return isAxiosError<{ code?: string }>(error) &&
-    error.response?.data?.code === "FINANCE_IMPORT_IN_PROGRESS";
-}
 
 export function FinanceTransactions({
   botId,
@@ -158,7 +153,7 @@ export function FinanceTransactions({
       pushToast(t.transactionDeleted, "info");
     },
     onError: (error) => pushToast(
-      importInProgress(error) ? t.regularPaymentImportInProgress : t.transactionDeleteError,
+      isFinanceImportInProgress(error) ? t.regularPaymentImportInProgress : t.transactionDeleteError,
       "error",
     ),
   });
@@ -181,7 +176,7 @@ export function FinanceTransactions({
       pushToast(t.transactionRestored, "success");
     },
     onError: (error) => pushToast(
-      importInProgress(error)
+      isFinanceImportInProgress(error)
         ? t.regularPaymentImportInProgress
         : t.transactionUndoError,
       "error",
