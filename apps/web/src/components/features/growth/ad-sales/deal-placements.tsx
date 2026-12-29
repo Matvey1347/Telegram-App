@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { CalendarDays, ExternalLink } from "lucide-react";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
@@ -48,7 +48,8 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
   drafts: PlacementDraft[];
   channels: Map<string, TelegramChannel>;
   productsByChannelId: Record<string, TelegramAdProduct[]>;
-  onPlacement: (placementId: string) => void;
+  /** Left out for a member who may not edit the deal: the placements are only shown. */
+  onPlacement?: (placementId: string) => void;
 }) {
   const tx = useUiText();
   const { t, locale } = useDealText();
@@ -70,17 +71,19 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
         return (
         <div
           key={p.id}
-          role="button"
-          tabIndex={0}
-          onClick={() => onPlacement(p.id)}
-          onKeyDown={(event) => {
-            if (event.target !== event.currentTarget) return;
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              onPlacement(p.id);
-            }
-          }}
-          className="min-w-0 cursor-pointer rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2.5 text-left transition hover:border-neutral-700"
+          {...(onPlacement && {
+            role: "button",
+            tabIndex: 0,
+            onClick: () => onPlacement(p.id),
+            onKeyDown: (event: KeyboardEvent) => {
+              if (event.target !== event.currentTarget) return;
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onPlacement(p.id);
+              }
+            },
+          })}
+          className={`min-w-0 rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2.5 text-left ${onPlacement ? "cursor-pointer transition hover:border-neutral-700" : ""}`}
         >
           <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -95,14 +98,14 @@ export function DealPlacements({ sale, drafts, channels, productsByChannelId, on
                 </span>
               </div>
             </div>
-            <IconButton
+            {onPlacement && <IconButton
               type="button"
               aria-label={tx("Edit placement {name}", { name: channels.get(p.telegramChannelId)?.title ?? t("dealCard.channelFallback") })}
               onClick={(event) => {
                 event.stopPropagation();
                 onPlacement(p.id);
               }}
-            />
+            />}
           </div>
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 break-words text-xs">
             <span className="inline-flex items-center gap-1.5 text-neutral-500">

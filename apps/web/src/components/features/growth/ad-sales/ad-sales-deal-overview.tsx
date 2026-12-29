@@ -18,6 +18,8 @@ import { DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
 import { DealPlacements, useDeletePublications } from "./deal-placements";
 import type { ExpectedAccount } from "./deal-expected-account";
+import { allowedOverview } from "./allowed-overview";
+import { useDealAccess } from "./v2/use-deal-access";
 import { useDealText } from "../use-deal-text";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useUiText } from "@/i18n/ui-text";
@@ -138,7 +140,11 @@ export type DealOverviewProps = {
   error: string;
 };
 
-export function DealOverview(props: DealOverviewProps) {
+export function DealOverview(given: DealOverviewProps) {
+  const access = useDealAccess(given.sale);
+  const props = allowedOverview(given, access);
+  // Without the payment right only the «free» choice of a deal that has no payments is left in the block.
+  const opensFinance = access.pay || (access.edit && Boolean(props.onFreeDeal) && !props.payments.length);
   const tx = useUiText();
   const deal = useDealText();
   const dealValue = props.sale.displayAgreedAmount ?? {
@@ -151,8 +157,8 @@ export function DealOverview(props: DealOverviewProps) {
   return (
     <div className="min-w-0 space-y-5">
       <section className="min-w-0 space-y-4 rounded-xl border border-neutral-800 bg-neutral-950/45 p-3 sm:p-4">
-        <div>{props.kindSwitch}</div>
-        <div className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-3 xl:items-end">
+        {access.edit && <div>{props.kindSwitch}</div>}
+        <fieldset disabled={!access.edit} className="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-3 xl:items-end">
           <CrmClientField
             contact={props.buyerContact}
             selectedAdvertiserId={props.selectedAdvertiserId}
@@ -162,7 +168,7 @@ export function DealOverview(props: DealOverviewProps) {
             onSelect={props.onSelectAdvertiser}
             onSearchAdvertisers={props.onSearchAdvertisers ?? (async () => [])}
           />
-          {props.leadFields ?? <FormField label={tx("Sale origin")}>
+          {props.leadFields ? <fieldset disabled={!access.pay} className="contents">{props.leadFields}</fieldset> : <FormField label={tx("Sale origin")}>
             <CustomSelect
               value={props.origin}
               onChange={(v) => props.onOrigin(v as TelegramAdSale["origin"])}
@@ -175,11 +181,11 @@ export function DealOverview(props: DealOverviewProps) {
               onChange={props.onSellerMember}
             />
           </FormField>
-        </div>
+        </fieldset>
         {props.sale.externalChannelOwner && (
           <p className="text-sm text-neutral-300">{tx("External channels ·")}{" "}{props.sale.externalChannelOwner}</p>
         )}
-        {!props.sale.externalChannelOwner && <AdSaleDealPlacementActions
+        {access.edit && !props.sale.externalChannelOwner && <AdSaleDealPlacementActions
           key={props.sale.id}
           sale={props.sale}
           productsByChannelId={props.productsByChannelId}
@@ -193,7 +199,7 @@ export function DealOverview(props: DealOverviewProps) {
         <div className="mb-3 mt-4 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h4 className="font-semibold text-white">{props.sale.externalChannelOwner ? tx("External sale") : tx("Placements")}</h4>
-            {!props.sale.externalChannelOwner && <p className="text-sm text-neutral-500">
+            {access.edit && !props.sale.externalChannelOwner && <p className="text-sm text-neutral-500">
               {tx("Choose the placement you want to edit.")}
             </p>}
             {props.sale.placements.length > 0 && (
@@ -213,14 +219,14 @@ export function DealOverview(props: DealOverviewProps) {
           </div>
         </div>
         <DealPlacements sale={props.sale} drafts={props.drafts} channels={props.channels}
-          productsByChannelId={props.productsByChannelId} onPlacement={props.onPlacement} />
+          productsByChannelId={props.productsByChannelId} onPlacement={access.edit ? props.onPlacement : undefined} />
       </section>
       <DealFinanceTransaction
         sale={props.sale}
         payments={props.payments}
         accounts={props.accounts}
         open={props.paymentOpen}
-        onToggle={props.onTogglePayment}
+        onToggle={opensFinance ? props.onTogglePayment : undefined}
         adding={addingPayment}
         onAdding={setAddingPayment}
         onPayment={props.onPayment}
@@ -234,13 +240,13 @@ export function DealOverview(props: DealOverviewProps) {
         paymentTimezone={props.paymentTimezone}
         channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channel.title]))}
       />
-      <SaveFooter
+      {access.edit && <SaveFooter
         error={props.error}
         saving={props.saving}
         onSave={props.onSave}
         deletingPublications={publications.deleting}
         onDeletePublications={publications.remove}
-      />
+      />}
     </div>
   );
 }

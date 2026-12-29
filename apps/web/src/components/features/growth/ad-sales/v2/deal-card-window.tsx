@@ -25,14 +25,9 @@ import { NestedWindow } from "./nested-window";
 import { PlacementView } from "./placement-view";
 import { useMinuteClock } from "./placement-rows";
 import { useBackGuard } from "./use-back-guard";
-import { useDealAccess, type DealAccess } from "./use-deal-access";
+import { allowedOverview } from "../allowed-overview";
+import { useDealAccess } from "./use-deal-access";
 import { useDealOverlaps } from "./use-deal-overlaps";
-
-/** Without a right its action is not offered at all: the server refuses it anyway. */
-const allowedOverview = (overview: DealOverviewProps, { pay, remove }: DealAccess): DealOverviewProps => ({ ...overview,
-  ...(!pay && { onCreatePayment: undefined, onPayLeads: undefined, onChangeCurrency: undefined, onDeletePayment: undefined,
-    kindSwitch: <fieldset className="contents" disabled>{overview.kindSwitch}</fieldset> }),
-  ...(!remove && { onDeleteSale: undefined }) });
 
 const parts: readonly string[] = ["where", "when", "price", "post"] satisfies DealPart[];
 const isPart = (view: DealView): view is DealPart => parts.includes(view);

@@ -1,5 +1,6 @@
 import { render as baseRender, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps, ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ToastProvider } from "@/providers/toast-provider";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,13 +8,17 @@ import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
 // The delete-payment window reports its result through the app alert host.
 function render(ui: ReactElement) {
-  const wrap = (element: ReactElement) => <ToastProvider>{element}</ToastProvider>;
+  const client = new QueryClient();
+  const wrap = (element: ReactElement) => <QueryClientProvider client={client}><ToastProvider>{element}</ToastProvider></QueryClientProvider>;
   const view = baseRender(wrap(ui));
   return { ...view, rerender: (next: ReactElement) => view.rerender(wrap(next)) };
 }
 // The API's real allocation validator (Prisma Decimal arithmetic), for the form → JSON → server contract.
 // The API's real allocation validator and Decimal (Prisma, 20 significant digits, half up).
 import { decimal, keptByServer, validatePaymentAllocations } from "./payment-server.test-support";
+
+const auth = vi.hoisted(() => ({ access: { isOwner: true, permissionKeys: [] as string[] } }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ workspace: { id: "w", access: auth.access } }) }));
 
 vi.mock("@/components/icons/icon-avatar", () => ({
   IconAvatar: ({ label, icon }: { label?: string; icon?: { value?: string } }) => <span aria-label={label}>{icon?.value}</span>,
