@@ -56,16 +56,35 @@ it("does not follow a job in the workspace the seller has gone to", async () => 
   expect(jobs.track).not.toHaveBeenCalled();
 });
 
-// #272: the answer was lost, the job failed, and the same sale is sent again to finish its posts.
-it("retries the failed job of a repeated sale, and shows it as it is when it cannot be retried", async () => {
-  const failed = job({ status: "PARTIAL", canRetry: true });
-  checkout.mockResolvedValue({ ...created, job: failed, replayed: true });
-  expect(await submit("v2")).toBeUndefined();
+// #272: the answer was lost, the job ended without the post, and the same sale is sent again to finish it.
+const at = "2026-06-16T14:00:00.000Z";
+const withPost = { placements: [{ channelId: "c1", scheduledAt: at, timezone: "UTC", managedPostDraft: { text: "Ad" } }] };
+const repeated = (status: string, canRetry: boolean, placement = "RESERVED") => ({ job: job({ status, canRetry }), result: null, replayed: true,
+  sale: { id: "sale-1", placements: [{ telegramChannelId: "c1", scheduledAt: at, status: placement }] } });
+const attemptKept = () => sessionStorage.getItem("telegram-ad-sale:checkout-attempt:default") !== null;
+
+it("retries the failed job of a repeated sale", async () => {
+  checkout.mockResolvedValue(repeated("PARTIAL", true));
+  expect(await submit("v2", withPost)).toBeUndefined();
   expect(jobs.retry.mock.calls).toEqual([["job-1"]]);
   expect(jobs.track).not.toHaveBeenCalled();
-  jobs.retry.mockRejectedValue(new Error("Not retryable"));
-  expect(await submit("v2")).toBeUndefined();
-  expect(jobs.track.mock.calls).toEqual([[failed]]);
+  expect(attemptKept()).toBe(false);
+});
+
+it.each([["its retry fails", "FAILED", true], ["it was cancelled", "CANCELLED", false]])("does not call the sale done without its post when %s", async (_, status, canRetry) => {
+  checkout.mockResolvedValue(repeated(status, canRetry));
+  jobs.retry.mockRejectedValue(new Error("Network Error"));
+  expect(await submit("v2", withPost)).toBeInstanceOf(Error);
+  expect(pushToast).not.toHaveBeenCalled();
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceJobKeys.active() });
+  // With a new key the next press would make a second deal.
+  expect(attemptKept()).toBe(true);
+});
+
+it("is done when the post was scheduled by hand after its job had failed", async () => {
+  checkout.mockResolvedValue(repeated("FAILED", true, "SCHEDULED"));
+  expect(await submit("v2", withPost)).toBeUndefined();
+  expect(jobs.retry).not.toHaveBeenCalled();
 });
 
 it("looks for the job of a sale whose answer was lost", async () => {

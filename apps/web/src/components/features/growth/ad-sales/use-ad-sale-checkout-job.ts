@@ -1,10 +1,12 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import type { TelegramAdSale } from "@telegram-system/shared";
 import { telegramAdSalesApi } from "@/lib/api";
 import { clearAdSaleCheckoutAttempt, getAdSaleCheckoutAttemptContext, isAdSaleCheckoutWorkspace } from "@/lib/features/growth/ad-sale-checkout-attempt";
 import { invalidateTelegramAdSaleCheckoutFailure } from "@/lib/features/growth/telegram-ad-sales-query";
 import { workspaceJobKeys } from "@/lib/query-keys";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useWorkspaceJobs } from "@/providers/workspace-jobs-provider";
 import { adSaleCheckoutPayment } from "./ad-sale-checkout-payment";
 import { adFormatRequest } from "./ad-format-choice";
@@ -50,6 +52,11 @@ const checkoutRequest = (payload: SalePayload, key: string) => ({
   })),
 });
 
+/** Whether a new post of the window is still not scheduled in its saved deal. */
+const lacksPost = (payload: SalePayload, sale: TelegramAdSale) => payload.placements.some((item) => item.managedPostDraft && !sale.placements.some((saved) =>
+  saved.telegramChannelId === item.channelId && Date.parse(saved.scheduledAt) === Date.parse(item.scheduledAt) &&
+  ["SCHEDULED", "PUBLISHED", "COMPLETED"].includes(saved.status)));
+
 /**
  * Records the sale of the window. The answer comes as soon as the deal and its payment are saved; the server makes
  * and schedules the posts as a job, and the shared job layer tells how it goes, whether or not the window is open.
@@ -58,17 +65,19 @@ export function useAdSaleCheckoutJob() {
   const { track, retry } = useWorkspaceJobs();
   const queryClient = useQueryClient();
   const refusal = useCheckoutRefusal();
+  const t = useOptionalI18n()?.t;
   return async (payload: SalePayload, workspaceId?: string) => {
     const attempt = getAdSaleCheckoutAttemptContext(workspaceId);
     try {
       const { sale, job, replayed } = await telegramAdSalesApi.checkoutSaleJob(checkoutRequest(payload, attempt.key), workspaceId);
-      clearAdSaleCheckoutAttempt(attempt.key, attempt.workspaceId);
       // A sale without posts has nothing to follow.
       if (job?.progress.total && isAdSaleCheckoutWorkspace(attempt.workspaceId)) {
-        // The answer to an earlier press was lost and its job has failed since: this press asks to finish the posts.
-        if (replayed && job.canRetry) await retry(job.id).catch(() => track(job));
-        else track(job);
+        // The answer to an earlier press was lost and its job has ended without the posts since: this press asks to finish them.
+        const unfinished = replayed && ["PARTIAL", "FAILED", "CANCELLED"].includes(job.status) && lacksPost(payload, sale);
+        if (!unfinished) track(job);
+        else if (!job.canRetry || !await retry(job.id).catch(() => null)) throw new Error(t?.("adSale.savedWithoutPost") ?? "The posts are not scheduled");
       }
+      clearAdSaleCheckoutAttempt(attempt.key, attempt.workspaceId);
       return { sale, workspaceId: attempt.workspaceId };
     } catch (error) {
       if (isAdSaleCheckoutWorkspace(attempt.workspaceId)) {
