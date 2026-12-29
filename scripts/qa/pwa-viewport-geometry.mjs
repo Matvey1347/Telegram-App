@@ -15,7 +15,7 @@ const emulate = (css) => css.replaceAll("env(safe-area-inset-bottom)", "var(--sa
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  await page.setContent(`<style>*{box-sizing:border-box}body{margin:0}:root{--safe-top:47px;--safe-bottom:34px}${emulate(bar)}${emulate(inbox)}.thread{display:flex;flex-direction:column;flex:1;min-height:0}.messages{flex:1;min-height:0}.crmComposer{height:56px}</style><nav class="bar"><div class="item">CRM</div></nav>`);
+  await page.setContent(`<style>*{box-sizing:border-box}body{margin:0}:root{--safe-top:0px;--safe-bottom:34px}${emulate(bar)}${emulate(inbox)}.thread{display:flex;flex-direction:column;flex:1;min-height:0}.messages{flex:1;min-height:0}.crmComposer{height:56px}</style><nav class="bar"><div class="item">CRM</div></nav>`);
   const nav = await page.locator(".bar").evaluate((element) => ({ bottom: element.getBoundingClientRect().bottom, padding: getComputedStyle(element).paddingBottom }));
   assert.equal(nav.bottom, 844);
   assert.equal(nav.padding, "34px");
