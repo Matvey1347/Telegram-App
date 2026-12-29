@@ -13,6 +13,7 @@ import {
 } from './telegram-ad-sales-placement-editing';
 import { createPayment } from './telegram-ad-sales-payments';
 import { schedulePlacement } from './telegram-ad-sales-publication-lifecycle';
+import { deleteSale } from './telegram-ad-sales-sale-records';
 import {
   appendPlacementFinancials,
   includeSaleRelations,
@@ -484,6 +485,64 @@ integration('Cancelling a placement with PostgreSQL', () => {
     });
     await t.cancel(placement);
     expect(await stored(placement, post.id)).toEqual(cancelledUnpaid);
+  });
+
+  it('keeps a sale while cancellation is uncertain and deletes it after recovery', async () => {
+    const post = await createPost();
+    const placement = await createPlacement(post.id);
+    const t = setup(post);
+    t.remote.historyComplete = false;
+    t.remote.deleteScheduledPost = async (params) => {
+      await t.remote.remove(params);
+      throw new Error('Lost reply');
+    };
+    const removeSale = () =>
+      deleteSale(t.operations, userId, placement.telegramAdSaleId);
+    await expect(removeSale()).rejects.toMatchObject({ status: 409 });
+    expect(
+      await db.telegramAdSale.findUnique({
+        where: { id: placement.telegramAdSaleId },
+      }),
+    ).not.toBeNull();
+    expect(
+      (
+        await db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: post.id },
+        })
+      ).deliveryClaimOwner,
+    ).toMatch(/^native-cancel:/);
+    t.remote.historyComplete = true;
+    await db.telegramManagedPost.update({
+      where: { id: post.id },
+      data: { updatedAt: new Date(Date.now() - 10 * 60_000) },
+    });
+    await expect(removeSale()).resolves.toMatchObject({
+      id: placement.telegramAdSaleId,
+    });
+    expect(
+      await db.telegramAdSale.findUnique({
+        where: { id: placement.telegramAdSaleId },
+      }),
+    ).toBeNull();
+    expect(
+      await db.telegramManagedPost.findUnique({ where: { id: post.id } }),
+    ).toBeNull();
+  });
+
+  it('deletes a sale when Telegram removed the schedule but its reply was lost', async () => {
+    const post = await createPost();
+    const placement = await createPlacement(post.id);
+    const t = setup(post);
+    t.remote.deleteScheduledPost = async (params) => {
+      await t.remote.remove(params);
+      throw new Error('Lost reply');
+    };
+    await expect(
+      deleteSale(t.operations, userId, placement.telegramAdSaleId),
+    ).resolves.toMatchObject({ id: placement.telegramAdSaleId });
+    expect(
+      await db.telegramManagedPost.findUnique({ where: { id: post.id } }),
+    ).toBeNull();
   });
 
   it('finishes a cancellation whose process died after the post was deleted', async () => {
