@@ -34,6 +34,7 @@ import type {
 } from './telegram-system-bot-post-flow.types';
 import { TelegramSystemBotPostContentService } from './telegram-system-bot-post-content.service';
 import { sendTelegramSystemBotPostPreview } from './telegram-system-bot-post-preview.sender';
+import { TelegramManagedPostPresentationService } from '../telegram-channels/telegram-managed-post-presentation.service';
 import { TelegramSystemBotWorkflowStore } from './telegram-system-bot-workflow.store';
 import {
   parseWebsitePostImportPayload,
@@ -59,6 +60,7 @@ export class TelegramSystemBotPostImportService {
     private readonly api: TelegramBotApiClient,
     private readonly workflows: TelegramSystemBotWorkflowStore,
     private readonly content: TelegramSystemBotPostContentService,
+    private readonly presentation: TelegramManagedPostPresentationService,
   ) {}
 
   isCallback(value: string | undefined) {
@@ -195,6 +197,7 @@ export class TelegramSystemBotPostImportService {
       scope,
       draft,
       storage: this.config.storage,
+      presentation: this.presentation,
     });
   }
 

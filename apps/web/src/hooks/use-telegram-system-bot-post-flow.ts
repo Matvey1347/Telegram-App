@@ -108,6 +108,7 @@ export function useTelegramSystemBotPostFlow<
   const [terminalStatus, setTerminalStatus] =
     useState<TelegramSystemBotPostImportStatus | null>(null);
   const [sendStatus, setSendStatus] = useState<ActionStatus>("idle");
+  const sendingRef = useRef(false);
   const [error, setError] = useState("");
   const [notListening, setNotListening] = useState(false);
   const [dots, setDots] = useState(1);
@@ -511,7 +512,8 @@ export function useTelegramSystemBotPostFlow<
   const send = useCallback(
     async (draftOverride?: TelegramSystemBotPostDraft) => {
       const draft = draftOverride ?? latest.current.previewDraft;
-      if (!draft || sendStatus === "working") return;
+      if (!draft || sendingRef.current) return;
+      sendingRef.current = true;
       setError("");
       setDots(1);
       setSendStatus("working");
@@ -522,9 +524,11 @@ export function useTelegramSystemBotPostFlow<
       } catch {
         setSendStatus("idle");
         setError(previewError);
+      } finally {
+        sendingRef.current = false;
       }
     },
-    [previewError, sendStatus],
+    [previewError],
   );
 
   const reset = useCallback(async () => {

@@ -28,6 +28,7 @@ import { isTimeOpen, isTimeUnanswered, isTimeUnconfirmed, settleOpenTimes } from
 import { hasPlacementPostContent } from "../../placement-post/placement-post-content";
 import { creativeClient, placementLinkId } from "../../ad-sale-client-link";
 import { PostStep } from "./post-step";
+import { SaleReviewPosts } from "./sale-review-posts";
 import { LeadStep, PriceStep, useChannelLeadPrice } from "./price-step";
 import { ALL_PLACEMENTS, linkedPost, postValue, restorePosts, withPostValue } from "./sale-post";
 import { saleProblem, type SaleStepId } from "./sale-problems";
@@ -301,6 +302,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   ];
 
   return <StepWindow<AdSaleModalDraft> open={open} hidden={background ? !background.visible : false} title={t("newSale.title")} steps={steps} drafts={drafts}
+    reviewEnd={<SaleReviewPosts placements={sale.placements} channels={channels} connected={askingBot.connected} username={askingBot.username} />}
     dirty={dirty} onClose={close} startAt={startAt} onSubmit={submit} submitLabel={t(sale.submissionError ? "newSale.retry" : "newSale.submit")}
     submitDisabled={sellerState === "loading" || !sale.financeSkipped && !sale.externalSale && !saleProblem(sale, "when") && !sale.quotePreview.hasResolvedQuote && !sale.quotePreview.errors.length}
     loading={busy} allowCloseWhileLoading={Boolean(background?.pending)}

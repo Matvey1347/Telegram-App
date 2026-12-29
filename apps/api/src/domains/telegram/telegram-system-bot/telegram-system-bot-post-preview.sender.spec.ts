@@ -1,9 +1,144 @@
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sendTelegramSystemBotPostPreview } from './telegram-system-bot-post-preview.sender';
+import { sendTelegramSystemBotPostPreview as sendPreview } from './telegram-system-bot-post-preview.sender';
+import { TelegramManagedPostPresentationService } from '../telegram-channels/telegram-managed-post-presentation.service';
+
+const presentation = new TelegramManagedPostPresentationService({} as never);
+const sendTelegramSystemBotPostPreview = (
+  input: Omit<Parameters<typeof sendPreview>[0], 'presentation'>,
+) => sendPreview({ ...input, presentation });
 
 describe('sendTelegramSystemBotPostPreview', () => {
+  it('uses the publication renderer for a rich heading', async () => {
+    const api = {
+      call: jest.fn().mockResolvedValue({ message_id: 7 }),
+      sendMediaGroup: jest.fn(),
+      sendPhoto: jest.fn(),
+    };
+    await sendTelegramSystemBotPostPreview({
+      api: api as never,
+      token: 'bot-token',
+      scope: {
+        connectionId: 'connection',
+        workspaceId: 'workspace',
+        userId: 'user',
+        telegramUserId: 'tg-user',
+        chatId: 'chat',
+        timezone: 'UTC',
+      },
+      draft: { text: '# Heading', imageUrls: [], buttonRows: [] },
+    });
+    expect(api.call).toHaveBeenCalledWith(
+      'bot-token',
+      'sendRichMessage',
+      expect.objectContaining({ rich_message: { html: '<h1>Heading</h1>' } }),
+    );
+  });
+  it('splits a long text into Telegram-sized messages', async () => {
+    const api = {
+      call: jest.fn(
+        async (_token: string, _method: string, _body: { text: string }) => ({
+          message_id: 7,
+        }),
+      ),
+      sendMediaGroup: jest.fn(),
+      sendPhoto: jest.fn(),
+    };
+    await sendTelegramSystemBotPostPreview({
+      api: api as never,
+      token: 'bot-token',
+      scope: {
+        connectionId: 'connection',
+        workspaceId: 'workspace',
+        userId: 'user',
+        telegramUserId: 'tg-user',
+        chatId: 'chat',
+        timezone: 'UTC',
+      },
+      draft: {
+        text: `${'a'.repeat(3000)} ${'b'.repeat(2000)}`,
+        imageUrls: [],
+        buttonRows: [],
+      },
+    });
+    expect(api.call).toHaveBeenCalledTimes(2);
+    expect(
+      api.call.mock.calls.every(([, , body]) => body.text.length <= 4096),
+    ).toBe(true);
+  });
+  it('sends one photo and a long caption as photo followed by text', async () => {
+    const api = {
+      call: jest.fn().mockResolvedValue({ message_id: 12 }),
+      sendPhoto: jest.fn().mockResolvedValue({ message_id: 11 }),
+      sendMediaGroup: jest.fn(),
+    };
+    await expect(
+      sendTelegramSystemBotPostPreview({
+        api: api as never,
+        token: 'bot-token',
+        scope: {
+          connectionId: 'connection',
+          workspaceId: 'workspace',
+          userId: 'user',
+          telegramUserId: 'tg-user',
+          chatId: 'chat',
+          timezone: 'UTC',
+        },
+        draft: {
+          text: 'a'.repeat(1025),
+          imageUrls: ['https://cdn.test/photo.jpg'],
+          buttonRows: [],
+        },
+      }),
+    ).resolves.toEqual({ status: 'SENT', messageIds: [11, 12] });
+    expect(api.sendPhoto).toHaveBeenCalled();
+    expect(api.sendMediaGroup).not.toHaveBeenCalled();
+  });
+  it('attaches album buttons to the last photo instead of sending a separate message', async () => {
+    const api = {
+      call: jest.fn().mockResolvedValue(true),
+      sendMediaGroup: jest
+        .fn()
+        .mockResolvedValue([{ message_id: 11 }, { message_id: 12 }]),
+    };
+    await expect(
+      sendTelegramSystemBotPostPreview({
+        api: api as never,
+        token: 'bot-token',
+        scope: {
+          connectionId: 'connection',
+          workspaceId: 'workspace',
+          userId: 'user',
+          telegramUserId: 'tg-user',
+          chatId: 'chat',
+          timezone: 'UTC',
+        },
+        draft: {
+          text: 'Album',
+          mediaItems: [
+            { kind: 'PHOTO', url: 'https://cdn.test/1.jpg' },
+            { kind: 'PHOTO', url: 'https://cdn.test/2.jpg' },
+          ],
+          buttonRows: [
+            [{ text: 'Join', url: 'https://t.me/+client', style: 'default' }],
+          ],
+        },
+      }),
+    ).resolves.toEqual({ status: 'SENT', messageIds: [11, 12] });
+    expect(api.call).toHaveBeenCalledWith(
+      'bot-token',
+      'editMessageReplyMarkup',
+      {
+        chat_id: 'chat',
+        message_id: 12,
+        reply_markup: {
+          inline_keyboard: [[{ text: 'Join', url: 'https://t.me/+client' }]],
+        },
+      },
+    );
+    expect(api.call).toHaveBeenCalledTimes(1);
+  });
   it('keeps a photo album and its caption in one Telegram publication', async () => {
     const api = {
       call: jest.fn(),
@@ -224,12 +359,31 @@ describe('sendTelegramSystemBotPostPreview', () => {
         sendPhotoFile: jest.fn().mockResolvedValue({ message_id: 77 }),
       };
       const scope = {
-        connectionId: 'c', workspaceId: 'w', userId: 'u', telegramUserId: 't', chatId: 'chat-1', timezone: 'UTC',
+        connectionId: 'c',
+        workspaceId: 'w',
+        userId: 'u',
+        telegramUserId: 't',
+        chatId: 'chat-1',
+        timezone: 'UTC',
       };
-      await expect(sendTelegramSystemBotPostPreview({
-        api: api as never, token: 'bot-token', scope, storage: { get: (name) => process.env[name] },
-        draft: { text: 'Hello', mediaItems: [{ kind: 'PHOTO', url: 'http://localhost:4310/local-object-storage/telegram/post.jpg' }], buttonRows: [] },
-      })).resolves.toEqual({ status: 'SENT', messageIds: [77] });
+      await expect(
+        sendTelegramSystemBotPostPreview({
+          api: api as never,
+          token: 'bot-token',
+          scope,
+          storage: { get: (name) => process.env[name] },
+          draft: {
+            text: 'Hello',
+            mediaItems: [
+              {
+                kind: 'PHOTO',
+                url: 'http://localhost:4310/local-object-storage/telegram/post.jpg',
+              },
+            ],
+            buttonRows: [],
+          },
+        }),
+      ).resolves.toEqual({ status: 'SENT', messageIds: [77] });
       expect(api.sendPhoto).not.toHaveBeenCalled();
       expect(api.sendPhotoFile).toHaveBeenCalledWith(
         'bot-token',
@@ -239,8 +393,15 @@ describe('sendTelegramSystemBotPostPreview', () => {
       // A public URL is still sent as a URL.
       api.sendPhoto.mockResolvedValue({ message_id: 78 });
       await sendTelegramSystemBotPostPreview({
-        api: api as never, token: 'bot-token', scope, storage: { get: (name) => process.env[name] },
-        draft: { text: 'Hello', mediaItems: [{ kind: 'PHOTO', url: 'https://cdn.test/a.jpg' }], buttonRows: [] },
+        api: api as never,
+        token: 'bot-token',
+        scope,
+        storage: { get: (name) => process.env[name] },
+        draft: {
+          text: 'Hello',
+          mediaItems: [{ kind: 'PHOTO', url: 'https://cdn.test/a.jpg' }],
+          buttonRows: [],
+        },
       });
       expect(api.sendPhoto).toHaveBeenCalledTimes(1);
     } finally {

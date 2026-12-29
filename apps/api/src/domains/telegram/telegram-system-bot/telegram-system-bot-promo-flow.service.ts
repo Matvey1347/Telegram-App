@@ -11,6 +11,7 @@ import { TelegramSystemBotConfigService } from './telegram-system-bot-config.ser
 import { TelegramSystemBotWorkflowStore } from './telegram-system-bot-workflow.store';
 import { TelegramSystemBotPostContentService } from './telegram-system-bot-post-content.service';
 import { sendTelegramSystemBotPostPreview } from './telegram-system-bot-post-preview.sender';
+import { TelegramManagedPostPresentationService } from '../telegram-channels/telegram-managed-post-presentation.service';
 import { mergeTelegramSystemBotAlbumContent } from './telegram-system-bot-post-flow.helpers';
 import type { TelegramSystemBotIncomingMessage } from './telegram-system-bot-forwarded-content.parser';
 import type {
@@ -35,6 +36,7 @@ export class TelegramSystemBotPromoFlowService {
     private readonly workflows: TelegramSystemBotWorkflowStore,
     private readonly content: TelegramSystemBotPostContentService,
     private readonly prisma: PrismaService,
+    private readonly presentation: TelegramManagedPostPresentationService,
   ) {}
 
   isCallback(value: string) {
@@ -85,6 +87,7 @@ export class TelegramSystemBotPromoFlowService {
         scope,
         draft: replaced.post,
         storage: this.config.storage,
+        presentation: this.presentation,
       }).catch(() => undefined);
       return this.render(scope, next);
     }

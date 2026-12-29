@@ -34,6 +34,7 @@ const postChoice = {
   "postChoice.publishedHint": "from the channel’s posts or by a link",
   "postChoice.empty": "Add text, a photo or a video.",
   "postChoice.send": "Send to my bot chat",
+  "postChoice.sending": "Sending…",
   "postChoice.sent": "Sent to the bot",
   "postChoice.sendFailed": "Could not send the post to the bot. Try again.",
 } as const;
