@@ -7,6 +7,7 @@ import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { CrmTagCreationProvider, useCrmTagCreation } from "./crm-tag-creation";
 
 vi.mock("@/lib/features/growth/telegram-crm-api", () => ({ telegramCrmApi: { createTag: vi.fn(), updateTag: vi.fn(), deleteTag: vi.fn() } }));
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2", theme: "light" } }) }));
 
 function Opener() {
   const open = useCrmTagCreation();
@@ -21,6 +22,12 @@ async function setup() {
 beforeEach(() => vi.clearAllMocks());
 
 describe("CRM tag modal UX", () => {
+  it("places the emoji picker beside the name field in v2", async () => {
+    await setup();
+    const name = screen.getByRole("textbox", { name: "Name" });
+    const picker = screen.getByRole("button", { name: "Choose emoji" });
+    expect(name.closest(".nx-icon-name-field")).toContainElement(picker);
+  });
   it("shows the body loader while saving and closes on success", async () => {
     let finish!: () => void;
     vi.mocked(telegramCrmApi.createTag).mockReturnValue(new Promise((resolve) => { finish = () => resolve({ id: "t", name: "VIP", color: "#38bdf8" } as never); }));

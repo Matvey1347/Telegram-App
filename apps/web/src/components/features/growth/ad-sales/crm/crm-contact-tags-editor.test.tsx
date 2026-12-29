@@ -7,6 +7,8 @@ import { ToastProvider } from "@/providers/toast-provider";
 import { CrmTagCreationProvider, useCrmTagCreation } from "./crm-tag-creation";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 
+vi.mock("@/providers/appearance-provider", () => ({ useAppearance: () => ({ appearance: { design: "v2", theme: "light" } }) }));
+
 vi.mock("@/components/icons/icon-picker", () => ({
   IconPicker: ({ onEmojiChange }: { onEmojiChange: (emoji: string) => void }) =>
     <button type="button" onClick={() => onEmojiChange("📌")}>Choose emoji</button>,
