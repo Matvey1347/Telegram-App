@@ -22,11 +22,12 @@ import {
   VoidTelegramAdSalePaymentDto,
 } from './dto';
 import { TelegramAdSalePaymentDeletionService } from './telegram-ad-sale-payment-deletion.service';
+import { TelegramAdSaleIdleGuard } from './telegram-ad-sale-idle.guard';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, TelegramAdSaleIdleGuard)
 @Controller('telegram-ad-sales')
 export class TelegramAdSalesPaymentsController {
   constructor(

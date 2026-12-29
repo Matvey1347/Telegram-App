@@ -1,3 +1,5 @@
+import { ConflictException } from '@nestjs/common';
+import { AD_SALE_CHECKOUT_KEY_USED } from '@telegram-system/shared';
 import { TelegramAdSalesCheckoutAdmissionService } from './telegram-ad-sales-checkout-admission.service';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
 
@@ -48,8 +50,12 @@ function setup() {
   const jobs = {
     findReplay: jest.fn().mockResolvedValue(null),
     admit: jest.fn().mockResolvedValue({ job: { id: 'j1' }, replayed: false }),
+    result: jest.fn().mockResolvedValue(null),
   };
-  const checkout = { create: jest.fn().mockResolvedValue(sale()) };
+  const checkout = {
+    create: jest.fn().mockResolvedValue(sale()),
+    findAttempt: jest.fn().mockResolvedValue({ saleId: 's1' }),
+  };
   const sales = { getSale: jest.fn().mockResolvedValue(sale()) };
   const workspace = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('w1'),
@@ -99,6 +105,7 @@ describe('TelegramAdSalesCheckoutAdmissionService', () => {
     expect(result).toEqual({
       sale: sale(),
       job: { id: 'j1' },
+      result: null,
       replayed: false,
     });
   });
@@ -123,13 +130,72 @@ describe('TelegramAdSalesCheckoutAdmissionService', () => {
       job: { id: 'j1', subject: { id: 's1' } },
       replayed: true,
     });
+    const kept = { p1: { post: 'DONE', schedule: 'FAILED' } };
+    jobs.result.mockResolvedValue(kept);
 
     const result = await service.admit('u1', checkoutDto(), KEY);
 
     expect(sales.getSale).toHaveBeenCalledWith('u1', 's1');
     expect(checkout.create).not.toHaveBeenCalled();
     expect(jobs.admit).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ job: { id: 'j1' }, replayed: true });
+    expect(jobs.result).toHaveBeenCalledWith('w1', 'j1');
+    expect(result).toMatchObject({
+      job: { id: 'j1' },
+      result: kept,
+      replayed: true,
+    });
+  });
+
+  it('refuses the deal of a request said to be a first one', async () => {
+    const { service, jobs } = setup();
+    jobs.findReplay.mockResolvedValue({
+      job: { id: 'j1', subject: { id: 's1' } },
+      replayed: true,
+    });
+
+    await expect(
+      service.admit('u1', checkoutDto({ rejectReplay: true }), KEY),
+    ).rejects.toMatchObject({ response: { code: AD_SALE_CHECKOUT_KEY_USED } });
+  });
+
+  it('says that the deal of the key differs, and creates nothing', async () => {
+    const { service, jobs, checkout, sales } = setup();
+    jobs.findReplay.mockRejectedValue(new ConflictException());
+    sales.getSale.mockResolvedValue(sale({ placements: [] }));
+
+    await expect(service.admit('u1', checkoutDto(), KEY)).rejects.toMatchObject(
+      { response: { code: AD_SALE_CHECKOUT_KEY_USED } },
+    );
+    expect(checkout.findAttempt).toHaveBeenCalledWith('w1', KEY);
+    expect(checkout.create).not.toHaveBeenCalled();
+
+    // The deal is gone: the key still belongs to the other request.
+    checkout.findAttempt.mockResolvedValue(null);
+    await expect(service.admit('u1', checkoutDto(), KEY)).rejects.toEqual(
+      new ConflictException(),
+    );
+  });
+
+  it('knows a repeat whose price figures were counted anew', async () => {
+    const { service, jobs } = setup();
+    const send = async (figures: object) => {
+      const [first, ...rest] = checkoutDto().placements;
+      await service.admit(
+        'u1',
+        checkoutDto({
+          placements: [{ ...first, agreedPrice: 5, ...figures }, ...rest],
+        }),
+        KEY,
+      );
+      const [request] = jobs.findReplay.mock.lastCall as [
+        { fingerprint: unknown },
+      ];
+      return JSON.stringify(request.fingerprint);
+    };
+    const sent = await send({ recommendedPrice: 7, expectedViews: 100 });
+
+    expect(await send({ recommendedPrice: 8, expectedViews: 90 })).toBe(sent);
+    expect(await send({ agreedPrice: 6 })).not.toBe(sent);
   });
 
   it('compares a repeat by the whole request, under the same key', async () => {
@@ -155,6 +221,7 @@ describe('TelegramAdSalesCheckoutAdmissionService', () => {
     await expect(service.admit('u1', checkoutDto(), KEY)).resolves.toEqual({
       sale: old,
       job: null,
+      result: null,
       replayed: true,
     });
     expect(jobs.admit).not.toHaveBeenCalled();

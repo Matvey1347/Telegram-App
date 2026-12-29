@@ -5,6 +5,7 @@ import type {
   TelegramAdSaleReturnType,
 } from "./telegram-ad-sales";
 import type { AdFormatChoice } from "../telegram-ad-format-choice";
+import type { WorkspaceJob } from "./workspace-jobs";
 
 export type TelegramAdSaleCheckoutPlacement = AdFormatChoice & {
   telegramChannelId: string;
@@ -119,6 +120,25 @@ export type TelegramAdSaleCheckoutAttempt = {
   saleId: string | null;
   /** Only of a deal the member made and may still open. */
   placements?: { channelId: string; scheduledAt: string; postReady: boolean }[];
+};
+
+/** `UNKNOWN`: the job ended without knowing; check the post before sending it. */
+export type TelegramAdSaleCheckoutStepOutcome = "DONE" | "FAILED" | "NOT_STARTED" | "UNKNOWN";
+
+/** What became of each placement's post, by placement id. Kept as it was when the job ended. */
+export type TelegramAdSaleCheckoutJobResult = Record<
+  string,
+  { post: TelegramAdSaleCheckoutStepOutcome; schedule: TelegramAdSaleCheckoutStepOutcome }
+>;
+
+/** Answer of `POST /telegram-ad-sales/checkout-jobs`: the saved deal and the job that makes its posts. */
+export type TelegramAdSaleCheckoutAdmission = {
+  sale: TelegramAdSale;
+  /** `null`: the sale is older than the kept jobs. */
+  job: WorkspaceJob | null;
+  /** `null` until the job has finished. */
+  result: TelegramAdSaleCheckoutJobResult | null;
+  replayed: boolean;
 };
 
 export type TelegramAdSaleCheckoutWorkflowResponse = {

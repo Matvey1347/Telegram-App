@@ -1,13 +1,20 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+} from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type {
   TelegramAdSale,
-  WorkspaceJobAdmission,
+  TelegramAdSaleCheckoutAdmission,
+  TelegramAdSaleCheckoutJobResult,
 } from '@telegram-system/shared';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { WORKSPACE_JOB_RETENTION_MS } from '../../operations/workspace-jobs/workspace-job.mapper';
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
+import { assertCheckoutReplayMatches } from './telegram-ad-sales-checkout-replay';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
@@ -17,12 +24,24 @@ const MAX_DRAFT_BYTES = 256 * 1024;
 const target = (channelId: string, scheduledAt: string) =>
   `${channelId}:${Date.parse(scheduledAt)}`;
 
-export type TelegramAdSaleCheckoutAdmission = {
-  sale: TelegramAdSale;
-  /** `null`: the sale is older than the kept jobs. */
-  job: WorkspaceJobAdmission['job'] | null;
-  replayed: boolean;
-};
+/**
+ * What the person asked for. Left out: what the browser works out anew before
+ * each sending, and `rejectReplay`, which is about the sending itself.
+ */
+function askedFor(dto: CreateTelegramAdSaleCheckoutDto) {
+  return {
+    ...dto,
+    rejectReplay: undefined,
+    placements: dto.placements.map((item) => ({
+      ...item,
+      recommendedPrice: undefined,
+      minimumPrice: undefined,
+      expectedViews: undefined,
+      // A share of the total, worked out from the figures above.
+      agreedPrice: dto.priceAllocation ? undefined : item.agreedPrice,
+    })),
+  };
+}
 
 /**
  * First step of a durable checkout (ADR 0002): the sale, payment and places are
@@ -57,12 +76,27 @@ export class TelegramAdSalesCheckoutAdmissionService {
       actorUserId: userId,
       kind: KIND,
       idempotencyKey,
-      fingerprint: intent,
+      fingerprint: askedFor(intent),
     } as const;
-    const replay = await this.jobs.findReplay(request);
+    const replay = await this.jobs
+      .findReplay(request)
+      .catch((error: unknown) => this.refuse(userId, request, intent, error));
     if (replay) {
-      const sale = await this.sales.getSale(userId, replay.job.subject!.id);
-      return { ...replay, sale: sale as TelegramAdSale };
+      const sale = (await this.sales.getSale(
+        userId,
+        replay.job.subject!.id,
+      )) as TelegramAdSale;
+      if (intent.rejectReplay) {
+        assertCheckoutReplayMatches(sale, intent, request.idempotencyKey!);
+      }
+      return {
+        ...replay,
+        sale,
+        result: (await this.jobs.result(
+          workspaceId,
+          replay.job.id,
+        )) as TelegramAdSaleCheckoutJobResult | null,
+      };
     }
     const drafted = intent.placements.filter((item) => item.managedPostDraft);
     const bytes = Buffer.byteLength(
@@ -89,7 +123,7 @@ export class TelegramAdSalesCheckoutAdmissionService {
     // The job of so old a sale is no longer kept. A new one could schedule
     // again a post the user has since removed.
     if (Date.now() - Date.parse(sale.createdAt) > WORKSPACE_JOB_RETENTION_MS) {
-      return { sale, job: null, replayed: true };
+      return { sale, job: null, result: null, replayed: true };
     }
     const placements = new Map(
       sale.placements.map((item) => [
@@ -124,6 +158,36 @@ export class TelegramAdSalesCheckoutAdmissionService {
           )
         : null,
     });
-    return { ...admission, sale };
+    return { ...admission, sale, result: null };
+  }
+
+  /**
+   * The key belongs to another request. When its deal differs, or lacks only
+   * the post now asked for, the answer says so, as the checkout itself does.
+   */
+  private async refuse(
+    userId: string,
+    {
+      workspaceId,
+      idempotencyKey,
+    }: { workspaceId: string; idempotencyKey?: string },
+    intent: CreateTelegramAdSaleCheckoutDto,
+    error: unknown,
+  ): Promise<never> {
+    const found =
+      error instanceof HttpException &&
+      error.getStatus() === Number(HttpStatus.CONFLICT) &&
+      idempotencyKey
+        ? await this.checkout.findAttempt(workspaceId, idempotencyKey)
+        : null;
+    if (found && idempotencyKey) {
+      const sale = await this.sales.getSale(userId, found.saleId);
+      assertCheckoutReplayMatches(
+        sale as TelegramAdSale,
+        intent,
+        idempotencyKey,
+      );
+    }
+    throw error;
   }
 }

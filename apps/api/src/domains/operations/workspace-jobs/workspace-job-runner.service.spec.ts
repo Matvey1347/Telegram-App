@@ -13,6 +13,8 @@ import {
 } from './__fixtures__/cached-reads';
 import {
   WorkspaceJobRegistry,
+  WorkspaceJobStop,
+  type WorkspaceJobKindDefinition,
   type WorkspaceJobRunContext,
   type WorkspaceJobRunResult,
 } from './workspace-job-registry.service';
@@ -143,6 +145,7 @@ function startProcess(
   table: ReturnType<typeof jobTable>,
   run?: Handler,
   cache = new ResponseCacheService(),
+  result?: WorkspaceJobKindDefinition['result'],
 ) {
   const registry = new WorkspaceJobRegistry();
   if (run) {
@@ -150,6 +153,7 @@ function startProcess(
       kind: 'cross_promotion.schedule',
       authorize: () => Promise.resolve(true),
       run,
+      result,
     });
   }
   return new WorkspaceJobRunner(
@@ -304,6 +308,76 @@ describe('WorkspaceJobRunner', () => {
 
     expect(job.status).toBe('CANCELLED');
     expect(await read()).toEqual(STALE_FOR_WORKSPACE);
+  });
+
+  const failure = {
+    stepKey: 'channel-1',
+    channel: null,
+    error: { code: 'TELEGRAM_FORBIDDEN' },
+    retryable: false,
+  };
+  // The handler's own answer is told apart from an end it did not report.
+  it.each<[string, Handler, string, unknown]>([
+    [
+      'the failures of a finished job',
+      () => Promise.resolve({ status: 'PARTIAL', failures: [failure] }),
+      'PARTIAL',
+      [failure],
+    ],
+    [
+      'no failures of a job that has none',
+      () => Promise.resolve({ status: 'SUCCEEDED' }),
+      'SUCCEEDED',
+      [],
+    ],
+    [
+      'an unknown end after a crash in a step',
+      async ({ checkpoint }) => {
+        await checkpoint();
+        throw new Error('killed');
+      },
+      'FAILED',
+      null,
+    ],
+    [
+      'an unknown end after a cancel',
+      () => Promise.reject(new WorkspaceJobStop('cancel')),
+      'CANCELLED',
+      null,
+    ],
+  ])(
+    'keeps the step results with the final status, told %s',
+    async (_name, run, status, failures) => {
+      const table = jobTable();
+      const job = table.add({ result: 'of an earlier attempt' });
+      const result = jest.fn().mockResolvedValue({ a: 'DONE' });
+
+      startProcess(table, run, undefined, result).wake();
+      await settle();
+
+      expect(result).toHaveBeenCalledTimes(1);
+      expect(result).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: 'w1' }),
+        failures,
+      );
+      expect(job).toMatchObject({ status, result: { a: 'DONE' } });
+    },
+  );
+
+  it('ends a job whose results cannot be read, without an older one', async () => {
+    const table = jobTable();
+    const job = table.add({ result: 'of an earlier attempt' });
+
+    startProcess(
+      table,
+      () => Promise.resolve({ status: 'SUCCEEDED' }),
+      undefined,
+      () => Promise.reject(new Error('database blip')),
+    ).wake();
+    await settle();
+
+    expect(job).toMatchObject({ status: 'SUCCEEDED', result: Prisma.DbNull });
+    expect(logged.warn).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the payload and a capped failure list of an unfinished job', async () => {

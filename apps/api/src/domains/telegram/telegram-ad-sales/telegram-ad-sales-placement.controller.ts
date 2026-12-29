@@ -27,11 +27,12 @@ import {
   ScheduleSaleDto,
   UpdateTelegramAdSalePlacementDto,
 } from './dto';
+import { TelegramAdSaleIdleGuard } from './telegram-ad-sale-idle.guard';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, TelegramAdSaleIdleGuard)
 @Controller('telegram-ad-sales')
 export class TelegramAdSalesPlacementController {
   constructor(

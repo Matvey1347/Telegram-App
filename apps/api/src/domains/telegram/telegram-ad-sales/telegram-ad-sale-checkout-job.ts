@@ -5,13 +5,17 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import type { WorkspaceJobStepFailure } from '@telegram-system/shared';
+import type {
+  TelegramAdSaleCheckoutJobResult,
+  WorkspaceJobStepFailure,
+} from '@telegram-system/shared';
 import { structuredErrorPayload } from '../../../common/http/structured-http-error';
 import { resolveForWorkspace } from '../../../common/workspace-scoped-provider';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   WorkspaceJobRegistry,
   type WorkspaceJobAccessTarget,
+  type WorkspaceJobResultTarget,
   type WorkspaceJobRunContext,
   type WorkspaceJobRunResult,
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
@@ -24,6 +28,11 @@ import { TelegramAdSalesService } from './telegram-ad-sales.service';
  * had passed already. Attempts cannot tell: a retry starts them over.
  */
 const LATE_SEND_MS = 15 * 60_000;
+
+/** A placement whose post waits for its time or is out. */
+const SCHEDULED = ['SCHEDULED', 'PUBLISHED', 'COMPLETED'];
+/** Statuses of a post whose sending was never tried. */
+const UNSENT = ['DRAFT', 'SCHEDULED'];
 
 export type TelegramAdSaleCheckoutPorts = {
   sales: Pick<
@@ -64,6 +73,7 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
     this.registry.register({
       kind: 'ad_sale.checkout',
       authorize: (userId, job, action) => this.authorize(userId, job, action),
+      result: (job, failures) => this.result(job, failures),
       run: async (context) =>
         this.run(context, {
           // Request-scoped: injecting it would keep this job unregistered.
@@ -106,6 +116,64 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
       if (error instanceof HttpException) return false;
       throw error;
     }
+  }
+
+  /**
+   * What the domain records say of each step. After a cancel or a crash
+   * (`failures` is null) an unconfirmed step may still have happened.
+   */
+  async result(
+    { workspaceId, subjectId, payload }: WorkspaceJobResultTarget,
+    failures: WorkspaceJobStepFailure[] | null,
+  ): Promise<TelegramAdSaleCheckoutJobResult> {
+    const { drafts = {} } = (payload ??
+      {}) as Partial<TelegramAdSaleCheckoutPayload>;
+    const ids = Object.keys(drafts);
+    const placements = ids.length
+      ? await this.prisma.telegramAdSalePlacement.findMany({
+          where: {
+            workspaceId,
+            telegramAdSaleId: subjectId ?? '',
+            id: { in: ids },
+          },
+          select: {
+            id: true,
+            status: true,
+            managedPostId: true,
+            managedPost: { select: { status: true } },
+          },
+        })
+      : [];
+    return Object.fromEntries(
+      ids.map((id) => {
+        const saved = placements.find((item) => item.id === id);
+        const scheduled = SCHEDULED.includes(saved?.status ?? '');
+        // Past this a send was tried, and a lost answer of Telegram also ends
+        // as an error: the post may be in the channel.
+        const sent =
+          saved?.managedPost && !UNSENT.includes(saved.managedPost.status);
+        const outcome = (step: 'post' | 'schedule', done: boolean) => {
+          if (done) return 'DONE';
+          const failure = failures?.find(
+            (item) => item.stepKey === `${id}:${step}`,
+          );
+          if (failure) {
+            return failure.error.code === 'AD_SALE_CHECKOUT_NEEDS_CHECK' ||
+              (step === 'schedule' && sent)
+              ? 'UNKNOWN'
+              : 'FAILED';
+          }
+          return failures && saved ? 'NOT_STARTED' : 'UNKNOWN';
+        };
+        return [
+          id,
+          {
+            post: outcome('post', scheduled || Boolean(saved?.managedPostId)),
+            schedule: outcome('schedule', scheduled),
+          },
+        ];
+      }),
+    );
   }
 
   async run(
@@ -167,6 +235,12 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
         await report('CREATING_POSTS');
         continue;
       }
+      // Done before, and maybe untied from its post since: it needs no new one.
+      if (SCHEDULED.includes(placement.status)) {
+        completed += 2;
+        await report('SCHEDULING');
+        continue;
+      }
       if (!placement.managedPostId) {
         await checkpoint();
         try {
@@ -197,13 +271,9 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
       placement = find(id);
       if (!placement || placement.status === 'CANCELLED') {
         gone(id, 'schedule');
-      } else if (
-        ['SCHEDULED', 'PUBLISHED', 'COMPLETED'].includes(placement.status)
-      ) {
+      } else if (SCHEDULED.includes(placement.status)) {
         completed += 1;
-      } else if (
-        !['DRAFT', 'SCHEDULED'].includes(placement.managedPost?.status ?? '')
-      ) {
+      } else if (!UNSENT.includes(placement.managedPost?.status ?? '')) {
         // Never resent blindly: the sending journal of the post decides.
         fail(
           id,

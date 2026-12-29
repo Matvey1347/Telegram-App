@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { loadActiveJobSummaries } from '../../operations/workspace-jobs/workspace-job-subject-summaries';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { isExternalAdSaleClientContact } from '@telegram-system/shared';
 import {
@@ -86,8 +87,10 @@ export async function getSaleForDisplay(
         select: { id: true, text: true },
       })).map((post) => [post.id, post.text] as const)
     : []);
+  const jobs = await loadActiveJobSummaries(operations.prisma, workspaceId, 'TELEGRAM_AD_SALE', [id]);
   return {
     ...sale,
+    activeJob: jobs.get(id) ?? null,
     advertisedChannels: advertised,
     placements: sale.placements.map((placement) => ({
       ...placement,
