@@ -54,13 +54,16 @@ export function setupBatchSchedule(failSource = false, extra = 0) {
   }));
   const updates: string[] = [];
   const findMany = jest.fn(({ where }: { where: PostWhere }) => {
-    if (where.id?.in)
+    const { in: ids, notIn = [] } = where.id ?? {};
+    const linked = where.text?.contains;
+    const times = where.scheduledAt?.in;
+    if (ids)
       return Promise.resolve(
         rows
-          .filter((row) => where.id.in.includes(row.id))
+          .filter((row) => ids.includes(row.id))
           .map((row) => ({ ...row })),
       );
-    if (where.OR?.some((part: { text?: unknown }) => part.text))
+    if (where.OR?.some((part) => part.text))
       return Promise.resolve(
         rows
           .filter(
@@ -69,27 +72,25 @@ export function setupBatchSchedule(failSource = false, extra = 0) {
           )
           .map((row) => ({ ...row })),
       );
-    if (where.text?.contains)
+    if (linked)
       return Promise.resolve(
         rows
           .filter(
             (row) =>
               row.status === 'SCHEDULED' &&
               row.id !== where.id?.not &&
-              row.text.includes(where.text.contains),
+              row.text.includes(linked),
           )
           .map((row) => ({ ...row })),
       );
-    if (where.scheduledAt?.in)
+    if (times)
       return Promise.resolve(
         rows
           .filter(
             (row) =>
               row.status === 'SCHEDULED' &&
-              !where.id.notIn.includes(row.id) &&
-              where.scheduledAt.in.some(
-                (time: Date) => +time === +row.scheduledAt,
-              ),
+              !notIn.includes(row.id) &&
+              times.some((time) => +time === +row.scheduledAt),
           )
           .map((row) => ({ ...row })),
       );
