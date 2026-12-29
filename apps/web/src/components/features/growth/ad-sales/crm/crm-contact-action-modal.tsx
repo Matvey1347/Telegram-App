@@ -22,6 +22,7 @@ import {
 import {
   EmptyState,
   ErrorState,
+  FormField,
   LoadingState,
   Modal,
 } from "@/components/ui/primitives";
@@ -255,11 +256,19 @@ function ContactActionContent({
 }) {
   const t = useContactInfoText();
   const tx = useUiText();
+  const v2 = useIsV2();
   const [ownerMemberId, setOwnerMemberId] = useState(
     () => contact.ownerMemberId ?? "",
   );
   const [avatarIconId, setAvatarIconId] = useState(contact.avatarIconId ?? "");
   const [avatarIcon, setAvatarIcon] = useState(contact.avatarPresentation ?? null);
+  const ownerSelect = <MemberSelect
+    allowAssignOthers
+    unassignedLabel={t("channelReminders.unassigned")}
+    aria-label={t("crmClients.info.owner")}
+    value={ownerMemberId}
+    onChange={setOwnerMemberId}
+  />;
   if (action === "deals")
     return canViewSales ? (
       <CrmContactDeals contact={contact} />
@@ -293,13 +302,7 @@ function ContactActionContent({
             </span>
           </div>
           {canEditAll ? (
-            <MemberSelect
-              allowAssignOthers
-              unassignedLabel={t("channelReminders.unassigned")}
-              aria-label={t("crmClients.info.owner")}
-              value={ownerMemberId}
-              onChange={setOwnerMemberId}
-            />
+            v2 ? <FormField label={t("crmClients.info.owner")}>{ownerSelect}</FormField> : ownerSelect
           ) : (
             <span className="self-center text-sm text-neutral-500">
               {t("crmClients.info.owner")}: {contact.ownerMember?.name || t("channelReminders.unassigned")}
