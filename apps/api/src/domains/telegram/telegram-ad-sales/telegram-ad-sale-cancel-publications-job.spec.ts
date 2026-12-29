@@ -332,6 +332,7 @@ describe('POST telegram-ad-sales/:saleId/cancel-publication-jobs', () => {
     const controller = new TelegramAdSaleJobsController(
       access as never,
       admission as never,
+      {} as never,
     );
     await expect(
       controller.cancelPublications({ sub: 'u1' } as never, 's1', 'key-0001'),

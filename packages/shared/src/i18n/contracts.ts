@@ -175,6 +175,10 @@ export const TELEGRAM_POSTS_ERROR_CODES = [
   "AD_SALE_CHECKOUT_NEEDS_CHECK",
   "AD_SALE_CANCEL_PUBLICATIONS_FAILED",
   "AD_SALE_CANCEL_PUBLICATIONS_PUBLISHED",
+  "AD_SALE_EDIT_FAILED",
+  "AD_SALE_EDIT_CHANGED",
+  "AD_SALE_EDIT_TIME_PASSED",
+  "AD_SALE_EDIT_NEEDS_CHECK",
 ] as const;
 
 export type TelegramPostsErrorCode =
@@ -291,6 +295,10 @@ export const TELEGRAM_POSTS_ERROR_KEYS: Readonly<
   AD_SALE_CHECKOUT_NEEDS_CHECK: "telegramPosts.errors.adSaleCheckoutNeedsCheck",
   AD_SALE_CANCEL_PUBLICATIONS_FAILED: "telegramPosts.errors.adSaleCancelPublicationsFailed",
   AD_SALE_CANCEL_PUBLICATIONS_PUBLISHED: "telegramPosts.errors.adSaleCancelPublicationsPublished",
+  AD_SALE_EDIT_FAILED: "telegramPosts.errors.adSaleEditFailed",
+  AD_SALE_EDIT_CHANGED: "telegramPosts.errors.adSaleEditChanged",
+  AD_SALE_EDIT_TIME_PASSED: "telegramPosts.errors.adSaleEditTimePassed",
+  AD_SALE_EDIT_NEEDS_CHECK: "telegramPosts.errors.adSaleEditNeedsCheck",
 };
 import type {
   TelegramAdSaleComputedPaymentStatus,
