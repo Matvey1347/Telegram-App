@@ -1,8 +1,5 @@
 import { planUnavailable } from './cross-promotion-plan-lock';
-import {
-  CrossPromotionScheduleJob,
-  type CrossPromotionScheduleJobPorts,
-} from './cross-promotion-schedule-job';
+import { CrossPromotionScheduleJob } from './cross-promotion-schedule-job';
 
 const emptyPost = {
   title: '',
@@ -74,9 +71,8 @@ function setup(status = 'DRAFT', post: object = emptyPost, total = 0) {
       validate: jest.fn(),
       groups: {} as never,
       mode,
-    } as unknown as CrossPromotionScheduleJobPorts);
-  const runFor = () =>
-    job.runFor(context, 'SCHEDULE', { store: store as never });
+    });
+  const runFor = () => job.runFor(context, 'SCHEDULE', { store });
   return { run, runFor, store, posts, notifyScheduled, checkpoint, moduleRef };
 }
 
@@ -141,12 +137,10 @@ it('retries while another operation temporarily holds the plan in rescheduling',
 
 it('retries if an addition claims the plan between reading and activating it', async () => {
   const { run, store, posts } = setup();
-  const state = await store.schedulingState();
-  store.schedulingState.mockResolvedValueOnce(state).mockResolvedValueOnce({
-    ...state,
-    status: 'RESCHEDULING',
+  store.activateDebtOnly.mockImplementationOnce(() => {
+    store.schedulingState.mockResolvedValueOnce({ status: 'RESCHEDULING' });
+    return Promise.resolve(false);
   });
-  store.activateDebtOnly.mockResolvedValue(false);
   await expect(run()).rejects.toThrow();
   expect(posts.createManagedPost).not.toHaveBeenCalled();
 });
