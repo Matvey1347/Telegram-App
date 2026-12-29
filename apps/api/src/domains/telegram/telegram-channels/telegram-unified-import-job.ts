@@ -3,6 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import type { Prisma } from '@prisma/client';
 import type {
   TelegramUnifiedImportManifest,
+  TelegramUnifiedImportOutcome,
   WorkspaceJobPhase,
   WorkspaceJobStepFailure,
 } from '@telegram-system/shared';
@@ -25,8 +26,7 @@ export const UNIFIED_IMPORT_KIND = 'posts.unified_import';
 const ROW_FAILED = 'TELEGRAM_POST_IMPORT_ROW_FAILED';
 
 /** A row that is done carries `imported` and the ID of what it made. */
-export type UnifiedImportPayload = {
-  manifest: TelegramUnifiedImportManifest;
+export type UnifiedImportPayload = TelegramUnifiedImportOutcome & {
   /** A crash may have left a finished row without its mark. */
   resumed?: true;
 };

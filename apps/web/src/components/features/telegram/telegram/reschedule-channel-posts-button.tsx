@@ -3,16 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, CircleAlert, RotateCw } from "lucide-react";
-import {
-  TELEGRAM_POSTS_ERROR_KEYS,
-  type WorkspaceJob,
-  type WorkspaceJobStepFailure,
-} from "@telegram-system/shared";
+import type { WorkspaceJob } from "@telegram-system/shared";
 import { Button, Modal } from "@/components/ui/primitives";
 import { admitAnew, useJobAdmission } from "@/hooks/use-job-admission";
-import type { TranslationKey } from "@/i18n/catalog";
 import { safeApiErrorMessage } from "@/i18n/error-localization";
 import { telegramChannelsApi } from "@/lib/api";
+import { telegramPostsErrorText } from "@/lib/features/telegram/telegram-posts-i18n";
 import { workspaceJobEnd } from "@/lib/workspace-job-end";
 import { useI18n } from "@/providers/i18n-provider";
 import { useWorkspaceJobs } from "@/providers/workspace-jobs-provider";
@@ -78,13 +74,6 @@ export function RescheduleChannelPostsButton({
       );
     }
     setStage("idle");
-  };
-
-  const reason = ({ error }: WorkspaceJobStepFailure) => {
-    const key = TELEGRAM_POSTS_ERROR_KEYS[
-      error.code as keyof typeof TELEGRAM_POSTS_ERROR_KEYS
-    ] as TranslationKey | undefined;
-    return key ? t(key, error.params) : error.message;
   };
 
   return (
@@ -158,7 +147,7 @@ export function RescheduleChannelPostsButton({
                     <p className="truncate text-neutral-100">
                       {failure.title || failure.stepKey}
                     </p>
-                    <p className="text-rose-300">{reason(failure)}</p>
+                    <p className="text-rose-300">{telegramPostsErrorText(failure.error, t)}</p>
                   </div>
                 </li>
               ))}

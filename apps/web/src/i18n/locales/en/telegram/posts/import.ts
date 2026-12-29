@@ -106,8 +106,6 @@ const messages = {
     "Import finished: {successful} successful, {failed} failed.",
   "telegram.posts.import.failedRowsHint":
     "Failed rows stay outside Imported and can be retried.",
-  "telegram.posts.import.stopped":
-    "Import stopped. {successful} successful, {failed} failed before cancellation.",
   "telegram.posts.import.postsError": "Could not import managed posts",
   "telegram.posts.import.dataRequired":
     "Paste rows or upload a JSON, CSV, TSV, or TXT file first.",
@@ -141,25 +139,14 @@ const messages = {
   "telegram.posts.import.unifiedPreviewError": "Could not preview the import",
   "telegram.posts.import.unifiedPreviewing": "Building preview…",
   "telegram.posts.import.unifiedApplyError": "Could not apply the import",
-  "telegram.posts.import.unifiedApplied": "Import applied ({hash})",
+  "telegram.posts.import.unifiedAccepted":
+    "The import runs on the server. You may close the window and the page.",
+  "telegram.posts.import.unifiedUnread":
+    "The outcome of the import could not be read. Press Import again to read it: nothing is imported twice. Until then the file cannot be edited.",
+  "telegram.posts.import.unifiedStopped":
+    "The import was stopped. The rows that are done are marked; the others can be imported again.",
   "telegram.posts.import.unifiedPartial":
     "Import completed with {count} failed operations. Review the details before retrying.",
-  "telegram.posts.import.progressTitle": "Import progress",
-  "telegram.posts.import.progressStarting": "Starting the import stream…",
-  "telegram.posts.import.progressSuccessful": "Successful",
-  "telegram.posts.import.progressStatus.running": "In progress",
-  "telegram.posts.import.progressStatus.completed": "Completed",
-  "telegram.posts.import.progressStatus.completed-with-errors":
-    "Completed with errors",
-  "telegram.posts.import.progressStatus.failed": "Failed",
-  "telegram.posts.import.progressStatus.cancelled": "Cancelled",
-  "telegram.posts.import.progressCounts":
-    "Created {created} · Updated {updated} · Deleted {deleted} · Scheduled {scheduled} · Unscheduled {unscheduled}",
-  "telegram.posts.import.progressCreated": "Created",
-  "telegram.posts.import.progressUpdated": "Updated",
-  "telegram.posts.import.progressDeleted": "Deleted",
-  "telegram.posts.import.progressScheduled": "Scheduled",
-  "telegram.posts.import.progressUnscheduled": "Unscheduled",
   "telegram.posts.import.unifiedValid": "Valid: {valid} · Errors: {invalid}",
   "telegram.posts.import.cancel": "Cancel",
   "telegram.posts.import.previewAction": "Preview",
