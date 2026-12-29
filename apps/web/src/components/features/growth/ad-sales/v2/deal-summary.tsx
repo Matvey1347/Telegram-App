@@ -25,6 +25,7 @@ import { originIcon } from "./new-sale/sale-summary";
 import { counted, dayLabel } from "./new-sale/shared";
 import { SummaryAvatar, SummaryEmoji, SummaryIcon, SummaryValue } from "./new-sale/summary-value";
 import { PaymentStatus } from "./payment-status";
+import { plannedLeadsAmount } from "../pay-leads-model";
 import { withDraftFormat, withDraftTime } from "./placement-draft";
 import { useMinuteClock } from "./placement-rows";
 import { OverlapWarning } from "./placement-view";
@@ -100,6 +101,10 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
     ? [{ amount: String(total), currency }]
     : sale.displayAgreedByCurrency ?? [sale.displayAgreedAmount ?? { amount: sale.totalAgreedAmount ?? "0", currency: sale.settlementCurrency }];
   const priced = value.some((money) => Number(money.amount) > 0);
+  const planned = !priced && plannedLeadsAmount({ ...sale,
+    ...(props.leadDraft ? { leadUnitPrice: props.leadDraft.price, leadCount: Number(props.leadDraft.count) || null } : {}) });
+  const sum = priced ? <DisplayMoneyAmounts amounts={value} /> : planned
+    ? <>{d("dealCard.estimate")}: <DisplayMoneyAmounts amounts={[{ amount: planned, currency }]} /></> : d("dealCard.noSum");
   const paid = { ...listed, dealKind: leads ? "LEADS" : "PLACEMENT", financeSkipped: free, totalAgreedAmount: String(total),
     totalPaidAmount: String(received || (foreign[0]?.amount ?? 0)), outstandingAmount: String(outstanding ?? 0) } as typeof listed;
 
@@ -112,7 +117,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
   return <>
     <div className="mb-3 mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <h3 tabIndex={-1} data-initial-focus className="text-2xl font-[640] leading-tight tracking-[-.04em] tabular-nums outline-none">
-        {priced ? <DisplayMoneyAmounts amounts={value} /> : d("dealCard.noSum")}</h3>
+        {sum}</h3>
       <PaymentStatus sale={paid} ru={ru} mixed={foreign.length > 0} />
     </div>
     {overlapped && <OverlapWarning overlap={overlaps.get(overlapped.id)!} timezone={overlapped.timezone}
@@ -137,7 +142,7 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       ]} />
     </>}
     <ReviewCard title={t("newSale.card.price")} action={edit} onOpen={opens("price")} rows={[
-      [t("newSale.total"), withIcon(free ? Gift : Banknote, free ? t("newSale.free") : priced ? <DisplayMoneyAmounts amounts={value} /> : d("dealCard.noSum"))],
+      [t("newSale.total"), withIcon(free ? Gift : Banknote, free ? t("newSale.free") : sum)],
       ...(props.leadDraft && Number(props.leadDraft.count) > 0 ? [
         [t("adSale.pricePerLead"), withIcon(Tag, format(props.leadDraft.price.replace(",", "."), currency))] as const,
         [t("adSale.leadCount"), withIcon(Users, props.leadDraft.count)] as const] : []),

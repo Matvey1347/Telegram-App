@@ -93,6 +93,7 @@ const newSale = {
   "newSale.noListPrice": "Для этого формата цены в прайсе нет: впиши сумму.",
   "newSale.free": "Бесплатно",
   "newSale.payLater": "Оплата будет позже",
+  "newSale.leadPayLater": "Оплата позже",
   "newSale.expectedAccount": "На какой счёт придут",
   "newSale.noAccount": "Не выбран",
   "newSale.draftAccount": "Счёт из черновика",

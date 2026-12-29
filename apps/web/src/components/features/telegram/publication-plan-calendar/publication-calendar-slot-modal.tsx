@@ -50,6 +50,7 @@ export function EventMarker({
           <DisplayMoneyAmount money={dealAmount} />
         </span>
       ) : null}
+      {showDealAmount && event.amountUnspecified ? <span>{tx("Amount not specified")}</span> : null}
       {event.kind === "VP" && event.observedViews != null ? (
         <span className="whitespace-nowrap tabular-nums" aria-label={tx("Latest synced views")} title={tx("Views in the first 72 hours, summed over all placements of this VP")}>
           {formatViewsInThousands(event.observedViews, locale)}

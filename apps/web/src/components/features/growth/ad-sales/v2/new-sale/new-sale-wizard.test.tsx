@@ -488,6 +488,20 @@ it("does not carry an automatic price to a newly typed client with the app query
   expect(screen.getByRole("textbox", { name: "Price per lead" })).toHaveValue("");
 });
 
+it("keeps a lead price without a count when payment is later", async () => {
+  const user = userEvent.setup(), leads = renderSale({ initialChannelId: "channel-1" });
+  await user.click(button("Leads"));
+  await next(); await question("When and for how long?"); await timesKnown();
+  await next(); await question("How much per lead?");
+  expect(screen.getByRole("switch", { name: "Paid later" })).toBeChecked();
+  fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "6.5" } });
+  await next(); await question("Where is the post?");
+  await next(); await next("Record the sale");
+  await waitFor(() => expect(leads.props.onSubmit).toHaveBeenCalledOnce());
+  expect(vi.mocked(leads.props.onSubmit).mock.calls[0][0]).toMatchObject({ dealKind: "LEADS", leadUnitPrice: 6.5, paymentLater: true });
+  expect(vi.mocked(leads.props.onSubmit).mock.calls[0][0].leadCount).toBeUndefined();
+});
+
 it("records a leads deal without money and a sale in someone else's channel without publications", async () => {
   const user = userEvent.setup(), leads = renderSale({ initialChannelId: "channel-1" });
   await user.click(button("Leads"));
@@ -496,6 +510,7 @@ it("records a leads deal without money and a sale in someone else's channel with
   await timesKnown();
   await next();
   await question("How much per lead?");
+  await user.click(screen.getByRole("switch", { name: "Paid later" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Price per lead" }), { target: { value: "5" } });
   await next();
   expect(screen.getByRole("alert")).toHaveTextContent("positive price and a whole number");
@@ -2708,6 +2723,23 @@ it("keeps both switches and an empty account in a draft, and opens an older draf
   expect(paySwitch("Free")).not.toBeChecked();
   expect(button("Account")).toHaveTextContent("Main");
   expect(screen.getByText(/^Paid:/)).toBeInTheDocument();
+});
+
+it("restores the placement payment choice after a leads draft", async () => {
+  const user = userEvent.setup();
+  renderSale({ savedDrafts: savedSale({ leads: true, financeSkipped: false, paymentLater: true, placementPaymentLater: true,
+    leadPrice: "5", leadCurrency: "UAH", selectedChannelIds: ["channel-1"], placements: [savedPlacement("channel-1", "a-24")] }) });
+  await openSaved();
+  await next(); await question("How much per lead?");
+  expect(paySwitch("Paid later")).toBeChecked();
+  await user.click(button("Back")); await question("When and for how long?");
+  await user.click(button("Back")); await question("In which channels?");
+  await user.click(button("Back")); await question("Who bought it?");
+  await user.click(button("Regular"));
+  await next(); await question("In which channels?");
+  await next(); await question("When and for how long?");
+  await next(); await question("How much is it?");
+  expect(paySwitch("Paid later")).toBeChecked();
 });
 
 it("does not let the classic window send a sale as paid later", async () => {

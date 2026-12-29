@@ -9,6 +9,7 @@ import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import { createPayment } from './telegram-ad-sales-payments';
+import { payLeads } from './telegram-ad-sales-lead-payments';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 const connectionString = process.env.AD_SALES_TEST_DATABASE_URL;
@@ -146,6 +147,8 @@ integration('«Оплата будет позже» in PostgreSQL (#9888)', () =
     const operations = (sales as unknown as { operations: never }).operations;
     return {
       key,
+      userId: user.id,
+      operations,
       accounts: { cash, card, dollars, foreign },
       later,
       send: (request = later()) => checkout.create(user.id, request),
@@ -213,6 +216,34 @@ integration('«Оплата будет позже» in PostgreSQL (#9888)', () =
     expect(Number(sale.outstandingAmount)).toBe(400);
     expect(Number(sale.totalPaidAmount)).toBe(0);
     expect(await f.written()).toEqual([1, 0, 0, 0]);
+  });
+
+  it('creates deferred leads with an indicative price and pays the actual leads only once', async () => {
+    const f = await fixture();
+    const request = f.later({ dealKind: 'LEADS', leadUnitPrice: 6.5 });
+    request.expectedAccountId = undefined;
+    request.placements[0].agreedPrice = 0;
+    const sale = await f.send(request);
+    expect(Number(sale.leadUnitPrice)).toBe(6.5);
+    expect(sale.leadCount).toBeNull();
+    expect(Number(sale.outstandingAmount)).toBe(0);
+    expect(await f.written()).toEqual([1, 0, 0, 0]);
+    const payment = {
+      accountId: f.accounts.cash.id,
+      currency: 'UAH',
+      paidAt: '2026-12-26T10:00:00.000Z',
+      idempotencyKey: `leads-${f.key}`,
+      sales: [{ saleId: sale.id, count: 3 }],
+      unitPrice: 6.57,
+    };
+    await payLeads(f.operations, f.userId, payment);
+    await payLeads(f.operations, f.userId, payment);
+    const paid = await f.read(sale.id);
+    expect(Number(paid.leadUnitPrice)).toBe(6.57);
+    expect(paid.leadCount).toBe(3);
+    expect(Number(paid.totalAgreedAmount)).toBe(19.71);
+    expect(Number(paid.outstandingAmount)).toBe(0);
+    expect(await f.written()).toEqual([1, 1, 1, 19.71]);
   });
 
   it('needs no account at all', async () => {

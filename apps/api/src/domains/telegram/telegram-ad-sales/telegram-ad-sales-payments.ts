@@ -316,6 +316,37 @@ export async function convertDeal(
         if (total.toNumber() !== dto.expectedAmount)
           throw new ConflictException('Deal amount changed; reload and retry');
         const leads = dto.dealKind === 'LEADS';
+        if (leads && dto.paymentLater) {
+          if (
+            !total.isZero() ||
+            current.payments.length ||
+            placements.some(
+              (p) =>
+                p.currency !== current.settlementCurrency ||
+                !decimal(p.agreedPrice).isZero(),
+            ) ||
+            (dto.count !== undefined && dto.unitPrice === undefined)
+          )
+            throw new BadRequestException(
+              'Only an unpaid leads deal without debt can be deferred',
+            );
+          return tx.telegramAdSale.update({
+            where,
+            data: {
+              dealKind: 'LEADS',
+              financeSkipped: false,
+              leadUnitPrice: dto.unitPrice ?? null,
+              leadCount: dto.count ?? null,
+            },
+            select: {
+              id: true,
+              advertiserId: true,
+              dealKind: true,
+              leadCount: true,
+              leadUnitPrice: true,
+            },
+          });
+        }
         if (leads) {
           const active = placements
             .filter((p) => p.status !== 'CANCELLED' && p.status !== 'MISSED')

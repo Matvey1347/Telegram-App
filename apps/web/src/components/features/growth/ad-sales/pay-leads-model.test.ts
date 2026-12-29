@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildPayLeadsPayload, isUnpaidLeadsDeal, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
+import { automaticLeadsPrice, buildPayLeadsPayload, isUnpaidLeadsDeal, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
+
+it("updates the automatic price for selected deals in the active currency", () => {
+  const sales = [{ id: "eur", settlementCurrency: "EUR", leadUnitPrice: "6.5" }, { id: "usd", settlementCurrency: "USD", leadUnitPrice: "8" }];
+  expect(automaticLeadsPrice(sales, "EUR", { eur: "3", usd: "1" })).toBe("6.5");
+  expect(automaticLeadsPrice(sales, "USD", { eur: "3", usd: "1" })).toBe("8");
+  expect(automaticLeadsPrice(sales, "EUR", { usd: "1" })).toBe("");
+});
 
 describe("pay leads model", () => {
   it("totals by cents without float drift", () => {

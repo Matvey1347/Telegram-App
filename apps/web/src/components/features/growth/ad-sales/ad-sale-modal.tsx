@@ -396,6 +396,7 @@ function ClassicAdSaleModal(props: AdSaleModalProps) {
                         />
                       </div>
                     </FormField>
+                    {leads && <InlineSwitch label={t("newSale.leadPayLater")} ariaLabel={t("newSale.leadPayLater")} checked={paymentLater} onChange={on => choosePayment("later", on)} />}
                     <AdSaleLeadFields
                       leads={leads}
                       pricing={leadPricing}

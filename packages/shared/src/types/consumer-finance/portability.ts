@@ -62,6 +62,32 @@ export type ConsumerFinanceImportResult = {
   warnings: string[];
 };
 
+/**
+ * One import of a profile, carried out by the server. It goes on when the page is closed; the page that comes back
+ * reads it again. An import is one transaction, so a run the server no longer knows has either left its receipt in
+ * the history or written nothing.
+ */
+export type ConsumerFinanceImportRun = {
+  id: string;
+  state: "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+  mode: "ADD" | "REPLACE";
+  fileName: string | null;
+  /** The furthest step reached; it never goes back. */
+  progress: {
+    item: ConsumerFinanceImportProgress;
+    current: number;
+    total: number;
+  } | null;
+  result: ConsumerFinanceImportResult | null;
+  error: { code: string; message: string; path?: string } | null;
+  startedAt: string;
+  finishedAt: string | null;
+};
+
+export type ConsumerFinanceImportRunResponse = {
+  run: ConsumerFinanceImportRun | null;
+};
+
 export type ConsumerFinancePortabilityOperation =
   | "IMPORT"
   | "EXPORT"

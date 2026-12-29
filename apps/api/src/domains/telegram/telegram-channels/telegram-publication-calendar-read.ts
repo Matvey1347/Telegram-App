@@ -204,6 +204,8 @@ export async function readTelegramPublicationCalendar(
             settlementCurrency: true,
             externalAgreedAmount: true,
             financeSkipped: true,
+            dealKind: true,
+            leadCount: true,
             placements: {
               where: { workspaceId },
               select: { agreedPrice: true, currency: true },
@@ -647,9 +649,13 @@ export async function readTelegramPublicationCalendar(
       vpEventsByPublication.set(key, event);
   }
   const currency = query.displayCurrency ?? schedule.workspace?.primaryCurrency;
+  const amountUnspecified = (sale: (typeof placements)[number]['sale']) =>
+    sale.dealKind === 'LEADS' && sale.leadCount == null &&
+    (sale.externalAgreedAmount == null || sale.externalAgreedAmount.isZero()) &&
+    sale.placements.every((item) => item.agreedPrice.isZero());
   const deals = new Map<string, (typeof placements)[number]['sale']>();
   for (const { sale, telegramAdSaleId } of placements) {
-    if (!sale.financeSkipped) deals.set(telegramAdSaleId, sale);
+    if (!sale.financeSkipped && !amountUnspecified(sale)) deals.set(telegramAdSaleId, sale);
   }
   const dealAmounts = currency
     ? await valueDatedMoney(
@@ -687,7 +693,7 @@ export async function readTelegramPublicationCalendar(
         workspaceId,
         currency,
         placements
-          .filter((placement) => !placement.sale.financeSkipped)
+          .filter((placement) => deals.has(placement.telegramAdSaleId))
           .map((placement) => ({
             id: placement.id,
             amount: placement.agreedPrice.toString(),
@@ -712,6 +718,7 @@ export async function readTelegramPublicationCalendar(
         adSaleId: placement.telegramAdSaleId,
         placementUpdatedAt: placement.updatedAt?.toISOString(),
         dealAmount,
+        amountUnspecified: amountUnspecified(placement.sale),
         placementAmount: placementAmounts?.get(placement.id),
         channelAvatarUrl: placement.telegramChannel?.photoUrl ?? null,
         channelTitle: placement.telegramChannel?.title ?? null,

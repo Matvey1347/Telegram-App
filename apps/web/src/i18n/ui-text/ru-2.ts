@@ -259,6 +259,7 @@ const ru: Record<string, string> = {
   "Save payment or placement price edits separately.": "Сохраняйте оплату и цены размещений по отдельности.",
   "Deal type": "Тип сделки",
   "Price per lead": "Цена за заявку",
+  "Paid later": "Оплата позже",
   "Lead count": "Число заявок",
   "Less than already received: edit the payment first.": "Меньше уже полученного: сначала измените оплату.",
   "The post was not found in this channel.": "Пост не найден в этом канале.",

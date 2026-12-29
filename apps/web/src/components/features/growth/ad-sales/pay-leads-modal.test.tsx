@@ -127,6 +127,59 @@ describe("PayLeadsModal", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("prefills the remembered price of the chosen unpaid deal", async () => {
+    api.listSalesPage.mockReset();
+    api.listSalesPage.mockResolvedValue({ items: [{ id: "s1", advertiserName: "Ann", settlementCurrency: "EUR", leadUnitPrice: "6.5" }] });
+    render(<QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={[]} onClose={vi.fn()} /></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Ann" }));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("6.5");
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "6.57" } });
+    fireEvent.change(screen.getByLabelText("Leads: Ann"), { target: { value: "3" } });
+    fireEvent.click(screen.getByText("Record payment"));
+    await waitFor(() => expect(api.payLeads).toHaveBeenCalledOnce());
+    expect(api.payLeads.mock.calls[0][0]).toMatchObject({ unitPrice: 6.57, sales: [{ saleId: "s1", count: 3 }] });
+  });
+
+  it("recalculates the automatic price when changing accounts, but keeps a manually entered price", async () => {
+    api.accounts.mockResolvedValue([...accounts, { id: "usd", name: "Dollars", currency: "USD", isActive: true }]);
+    api.listSalesPage.mockResolvedValue({ items: [
+      { id: "s1", advertiserName: "Ann", settlementCurrency: "EUR", leadUnitPrice: "6.5" },
+      { id: "s2", advertiserName: "Bob", settlementCurrency: "USD", leadUnitPrice: "8" },
+    ] });
+    render(<QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={[]} onClose={vi.fn()} /></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Ann" }));
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByText("Dollars (USD)"));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Bob" }));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("8");
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByText("Main (EUR)"));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("6.5");
+    fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByText("Dollars (USD)"));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("9");
+  });
+
+  it("replaces an automatic price after restoring a payment draft and choosing another deal", async () => {
+    api.listSalesPage.mockReset();
+    api.listSalesPage.mockResolvedValue({ items: [
+      { id: "s1", advertiserName: "Ann", settlementCurrency: "EUR", leadUnitPrice: "6.5" },
+      { id: "s2", advertiserName: "Bob", settlementCurrency: "EUR", leadUnitPrice: "8" },
+    ] });
+    const view = () => <QueryClientProvider client={new QueryClient()}><PayLeadsModal channels={[]} onClose={vi.fn()} /></QueryClientProvider>;
+    const first = render(view());
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Ann" }));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("6.5");
+    await waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
+    first.unmount();
+    render(view());
+    fireEvent.click(await screen.findByRole("button", { name: /Continue draft/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Ann" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Bob" }));
+    expect(screen.getByLabelText("Price per lead")).toHaveValue("8");
+  });
+
   it("loads accounts on first open and pays two checked deals in Russian", async () => {
     api.listSalesPage.mockResolvedValue({
       items: ["Ann", "Bob", "Cid"].map(id => ({

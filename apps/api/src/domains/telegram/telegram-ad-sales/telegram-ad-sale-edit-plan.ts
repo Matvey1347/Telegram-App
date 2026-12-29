@@ -75,14 +75,35 @@ const savedPayment = (payment: TelegramAdSalePayment): SavedPayment => ({
 
 /** Pricing the deal already has is not an edit. */
 export function pricingSaved(
-  sale: Pick<TelegramAdSale, 'dealKind' | 'leadCount' | 'leadUnitPrice'>,
+  sale: Pick<
+    TelegramAdSale,
+    | 'dealKind'
+    | 'financeSkipped'
+    | 'leadCount'
+    | 'leadUnitPrice'
+    | 'totalAgreedAmount'
+    | 'placements'
+  >,
   pricing: NonNullable<SaleEdit['pricing']>,
 ) {
+  const agreed = Number(
+    sale.totalAgreedAmount ??
+      sale.placements.reduce((sum, item) => sum + Number(item.agreedPrice), 0),
+  );
   return (
     sale.dealKind === pricing.dealKind &&
     (pricing.dealKind === 'PLACEMENT' ||
-      (sale.leadCount === pricing.count &&
-        Number(sale.leadUnitPrice) === pricing.unitPrice))
+      ((sale.leadCount ?? null) === (pricing.count ?? null) &&
+        (sale.leadUnitPrice == null
+          ? pricing.unitPrice == null
+          : pricing.unitPrice != null &&
+            Number(sale.leadUnitPrice) === pricing.unitPrice) &&
+        (pricing.paymentLater
+          ? sale.financeSkipped !== true && agreed === 0
+          : pricing.unitPrice !== undefined &&
+            pricing.count !== undefined &&
+            Math.round(agreed * 100) ===
+              Math.round(pricing.unitPrice * 100) * pricing.count)))
   );
 }
 

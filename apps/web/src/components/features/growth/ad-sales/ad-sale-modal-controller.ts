@@ -86,7 +86,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
-    saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped, paymentLater: laterChosen, setPaymentLater,
+    saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped, paymentLater: laterChosen, setPaymentLater, placementPaymentLater, setPlacementPaymentLater,
     accountId: chosenAccountId, accountCurrency, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
@@ -112,12 +112,12 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     selectedNetworkId, selectedChannelIds, setSelectedChannelIds, slotChannelId: initialChannelId }, channels);
   const financeSkipped = !externalSale && (leads || skipPlacementFinance);
   // Every window keeps it, also one without the switch: a shared draft must not turn into money that never came.
-  const paymentLater = !externalSale && !financeSkipped && laterChosen;
+  const paymentLater = !externalSale && (leads || !financeSkipped) && laterChosen;
   // The expected account is only a hint: one that is closed, or that this member may not see, is neither shown nor sent.
   // What the seller chose stays in the draft and names the sale when it is sent again.
   const accountId = paymentLater && !accounts.some((account) => account.id === chosenAccountId && account.isActive) ? "" : chosenAccountId;
   // Without its currency the sum of the draft would be recorded in the one of the channels.
-  const unknownAccount = useUnknownAccount(open && paymentLater && !accountCurrency ? chosenAccountId : "", options.onLoadAccounts);
+  const unknownAccount = useUnknownAccount(open && paymentLater && !leads && !accountCurrency ? chosenAccountId : "", options.onLoadAccounts);
   /** Nothing is written to Finance now: a free deal, or one whose money comes later. */
   const unpaid = financeSkipped || paymentLater;
   const paymentAmount = externalSale ? Number(externalAmount.replace(",", ".")) || 0 : placementAmount;
@@ -336,7 +336,9 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   // Planned price and count of a leads deal are optional, but a half-filled or invalid pair blocks saving.
   const leadFilled = leads && (leadPricing.price.trim() !== "" || leadPricing.count.trim() !== "");
   const leadSummary = payLeadsSummary(leadPricing.price, { lead: leadPricing.count });
-  const leadPricingInvalid = leadFilled && leadSummary.invalid;
+  const leadPricingInvalid = leadFilled && (paymentLater && leads
+    ? payLeadsSummary(leadPricing.price, { lead: leadPricing.count.trim() || "1" }).invalid
+    : leadSummary.invalid);
   const canSubmit = !unknownAccount && validPaymentDate && !leadPricingInvalid && (externalSale ? Boolean(
     externalChannelOwner.trim() && selectedAccount?.isActive &&
     /^\d+(?:[.,]\d{1,2})?$/.test(externalAmount.trim()) && Number.isFinite(paymentAmount) && paymentAmount > 0 &&
@@ -386,7 +388,7 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
   async function performSubmit(workspaceId: string, rejectReplay: boolean) {
     setSubmissionError("");
     try {
-      const sentAccountId = paymentLater && !accountId && chosenAccountId && options.onLoadAccounts ? await awaitedAccount(options.onLoadAccounts) : accountId;
+      const sentAccountId = paymentLater && !leads && !accountId && chosenAccountId && options.onLoadAccounts ? await awaitedAccount(options.onLoadAccounts) : accountId;
       const normalizedContact = advertiserContact.trim();
       const hasAdvertiserDetails = Boolean(
         normalizedContact || selectedAdvertiserId,
@@ -405,11 +407,12 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
             : advertiserTelegram.trim() || undefined,
         advertiserContact: clientByName && !selectedAdvertiserId && isAdSaleClientName(normalizedContact) ? undefined : normalizedContact || undefined,
         ...(leads ? { dealKind: "LEADS" as const } : {}),
-        ...(leadFilled ? { leadUnitPrice: Number(leadPricing.price.replace(",", ".")), leadCount: leadSummary.quantity } : {}),
+        ...(leads && leadPricing.price.trim() ? { leadUnitPrice: Number(leadPricing.price.replace(",", ".")) } : {}),
+        ...(leads && leadPricing.count.trim() ? { leadCount: leadSummary.quantity } : {}),
         origin: leads ? undefined : saleOrigin,
         assignedMemberId: assignedMemberId || (clientByName && !sellerChosen ? undefined : null),
-        financeSkipped,
-        ...(paymentLater ? { paymentLater, chosenAccountId: chosenAccountId || undefined } : {}),
+        financeSkipped: financeSkipped && !paymentLater,
+        ...(paymentLater ? { paymentLater, ...(!leads ? { chosenAccountId: chosenAccountId || undefined } : {}) } : {}),
         accountId: financeSkipped ? undefined : sentAccountId || undefined,
         paymentAmount: financeSkipped ? undefined : paymentAmount,
         paymentPaidAt: paymentInstant?.toISOString(),
@@ -503,13 +506,13 @@ export function useAdSaleModalController(options: AdSaleModalProps, { clientByNa
     );
   // prettier-ignore
   return {
-    leads, setLeads: chooseLeads, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
+    leads, setLeads: (next: boolean) => { if (next !== leads) { if (next) setPlacementPaymentLater(laterChosen); setPaymentLater(next || placementPaymentLater); } chooseLeads(next); }, leadPricing, setLeadPricing, clientLink, setClientLink, externalSale, setExternalSale, externalChannelOwner, setExternalChannelOwner, externalAmount, setExternalAmount,
     advertiserTelegram, setAdvertiserTelegram, advertiserContact, setAdvertiserContact,
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId, fillSeller, sellerChosen, setSellerChosen, dropSellerChoice,
     saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped, paymentLater, unknownAccount, unpaid,
     // One answer about the money at a time: a free deal is not one paid later.
-    choosePayment: (kind: "free" | "later", on: boolean) => { setFinanceSkipped(kind === "free" && on); setPaymentLater(kind === "later" && on); },
+    choosePayment: (kind: "free" | "later", on: boolean) => { if (!leads) setFinanceSkipped(kind === "free" && on); setPaymentLater(kind === "later" && on); },
     accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,

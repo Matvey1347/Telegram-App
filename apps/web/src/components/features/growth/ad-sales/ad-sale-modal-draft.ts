@@ -26,8 +26,10 @@ export type AdSaleModalDraft = {
   sellerChosen?: boolean;
   saleOrigin: TelegramAdSaleOrigin;
   financeSkipped?: boolean;
-  /** «Оплата будет позже»: the price stays, the payment is recorded another time. Never together with `financeSkipped`. */
+  /** «Оплата будет позже»: the price stays, the payment is recorded another time. */
   paymentLater?: boolean;
+  /** The placement mode to restore when switching back from leads. */
+  placementPaymentLater?: boolean;
   /** The currency of the account of a sale paid later: its sums stay in it while the account is not loaded, closed or hidden. */
   accountCurrency?: string;
   accountId: string;
@@ -75,7 +77,8 @@ export function normalizeAdSaleModalDraft(
     assignedMemberId: draft.assignedMemberId ?? "",
     saleOrigin: draft.saleOrigin ?? "DIRECT",
     financeSkipped: draft.financeSkipped ?? false,
-    paymentLater: draft.paymentLater === true && !draft.financeSkipped,
+    paymentLater: draft.paymentLater === true && (draft.leads === true || !draft.financeSkipped),
+    placementPaymentLater: draft.placementPaymentLater === true ? true : undefined,
     accountCurrency: typeof draft.accountCurrency === "string" ? draft.accountCurrency : undefined,
     accountId: draft.accountId ?? "",
     paymentDate: typeof draft.paymentDate === "string" ? draft.paymentDate : undefined,

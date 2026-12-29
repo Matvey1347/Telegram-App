@@ -48,6 +48,7 @@ export type AvailabilityPlacement = {
     advertiserNameSnapshot: string | null;
     status: unknown;
     dealKind?: 'PLACEMENT' | 'LEADS';
+    leadCount?: number | null;
     financeSkipped?: boolean;
     paymentStatus?: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'OVERPAID' | null;
     saleAgreedAmount?: Prisma.Decimal;
@@ -340,6 +341,7 @@ export function buildAdSalesAvailability(input: AvailabilityBuildInput) {
                   null,
                 saleStatus: existing.sale?.status ?? null,
                 dealKind: existing.sale?.dealKind,
+                leadCount: existing.sale?.leadCount,
                 financeSkipped: existing.sale?.financeSkipped ?? false,
                 paymentStatus: existing.sale?.paymentStatus ?? null,
                 agreedPrice: decimalToString(existing.agreedPrice),

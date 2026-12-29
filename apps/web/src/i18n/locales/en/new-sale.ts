@@ -93,6 +93,7 @@ const newSale = {
   "newSale.noListPrice": "The price list has no price for this format: enter the sum.",
   "newSale.free": "Free",
   "newSale.payLater": "Paid later",
+  "newSale.leadPayLater": "Paid later",
   "newSale.expectedAccount": "Account the money will come to",
   "newSale.noAccount": "Not chosen",
   "newSale.draftAccount": "Account from the draft",

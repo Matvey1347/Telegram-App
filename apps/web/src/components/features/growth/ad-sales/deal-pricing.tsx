@@ -3,6 +3,7 @@ import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { FormField, Input } from "@/components/ui/primitives";
+import { SwitchInput } from "@/components/ui/buttons";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SegmentedControl as Chips } from "@/components/ui/v2/primitives";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
@@ -11,15 +12,16 @@ import type { DealPricing } from "@/lib/features/growth/telegram-ad-sales-api";
 import { payLeadsSummary } from "./pay-leads-model";
 import { useUiText } from "@/i18n/ui-text";
 
-export function pricingDraft(sale: TelegramAdSale) {
+type Draft = { kind: "LEADS" | "PLACEMENT"; price: string; count: string; paymentLater?: boolean };
+
+export function pricingDraft(sale: TelegramAdSale): Draft {
   return {
     kind: sale.dealKind ?? "PLACEMENT",
     price: sale.leadUnitPrice ?? "",
     count: String(sale.leadCount ?? ""),
+    paymentLater: Number(sale.totalAgreedAmount) === 0 && !(sale.payments ?? []).some(p => p.status !== "VOIDED") ? true : undefined,
   };
 }
-
-type Draft = ReturnType<typeof pricingDraft>;
 
 /**
  * While the deal is a leads deal, keeps an empty (or still auto-filled) price per lead
@@ -71,12 +73,16 @@ export function useDealPricing(sale: TelegramAdSale, draft: Draft) {
   const summary = payLeadsSummary(draft.price, { [sale.id]: draft.count });
   const price = Number(draft.price.replace(",", "."));
   const leads = draft.kind === "LEADS";
-  const changed = draft.kind !== (sale.dealKind ?? "PLACEMENT") ||
+  const changed = draft.kind !== (sale.dealKind ?? "PLACEMENT") || draft.paymentLater !== pricingDraft(sale).paymentLater ||
     (leads && (price !== Number(sale.leadUnitPrice ?? 0) || Number(draft.count) !== (sale.leadCount ?? 0)));
-  const invalid = changed && leads && summary.invalid;
+  const deferredSummary = payLeadsSummary(draft.price, { [sale.id]: draft.count.trim() || "1" });
+  const invalid = changed && leads && (draft.paymentLater
+    ? Boolean((draft.price.trim() || draft.count.trim()) && deferredSummary.invalid) : summary.invalid);
   const expectedAmount = Number(sale.totalAgreedAmount);
   const pricing: DealPricing | undefined = !changed || invalid ? undefined : leads
-    ? { dealKind: "LEADS", unitPrice: price, count: summary.quantity, expectedAmount }
+    ? draft.paymentLater
+      ? { dealKind: "LEADS", paymentLater: true, ...(draft.price.trim() ? { unitPrice: price } : {}), ...(draft.count.trim() ? { count: summary.quantity } : {}), expectedAmount }
+      : { dealKind: "LEADS", unitPrice: price, count: summary.quantity, expectedAmount }
     : { dealKind: "PLACEMENT", expectedAmount };
   const payments = (sale.payments ?? []).filter(p => p.status !== "VOIDED");
   // Money in another currency cannot be compared with the price, so the balance is not shown.
@@ -85,7 +91,7 @@ export function useDealPricing(sale: TelegramAdSale, draft: Draft) {
   return {
     pricing, leads,
     received: leads && !summary.invalid ? received : 0,
-    total: leads && !summary.invalid ? summary.total : null,
+    total: leads && !draft.paymentLater && !summary.invalid ? summary.total : null,
     error: invalid ? i18n?.t("adSale.invalidPricing") ?? tx("Enter a positive price and whole lead count.") : "",
     conflict: i18n?.t("adSale.separatePricing") ?? tx("Save payment or placement price edits separately."),
   };
@@ -125,6 +131,11 @@ export function DealLeadFields({ draft, onChange, disabled, total, currency, rec
   const count = i18n?.t("adSale.leadCount") ?? tx("Lead count");
   return (
     <div className="min-w-0 space-y-1 xl:col-span-2">
+      {draft.paymentLater !== undefined && <label className="flex items-center justify-between gap-2 text-sm">
+        {i18n?.t("newSale.leadPayLater") ?? tx("Paid later")}
+        <SwitchInput role="switch" aria-label={i18n?.t("newSale.leadPayLater") ?? tx("Paid later")} checked={draft.paymentLater} disabled={disabled}
+          onChange={event => onChange({ ...draft, paymentLater: event.target.checked })} />
+      </label>}
       <div className="grid min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0">
         <FormField label={`${price}${currency ? `, ${currencyLabel(currency)}` : ""}`}>
           <CurrencyAmountInput currency={currency} aria-label={price} inputMode="decimal" value={draft.price} disabled={disabled}

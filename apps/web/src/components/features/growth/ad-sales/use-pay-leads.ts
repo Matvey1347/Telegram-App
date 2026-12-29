@@ -10,13 +10,14 @@ import { useI18n } from "@/providers/i18n-provider";
 import { accountKeys } from "@/lib/query-keys";
 import { accountsApi, apiErrorMessage, telegramAdSalesApi } from "@/lib/api";
 import { invalidateTelegramAdSalesDerivedQueries } from "@/lib/features/growth/telegram-ad-sales-query";
-import { buildPayLeadsPayload, localDateKey, localTimeKey, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
+import { automaticLeadsPrice, buildPayLeadsPayload, localDateKey, localTimeKey, payLeadsFingerprint, payLeadsSummary, resolvePaidAt } from "./pay-leads-model";
 
 type Form = {
   accountId: string;
   paidDate: string;
   paidTime: string;
   unitPrice: string;
+  automaticPrice: string;
   counts: Record<string, string>;
   /** Idempotency key of every payment sent from this form and not confirmed yet, by what it asked for. */
   attempts: Record<string, string>;
@@ -35,6 +36,7 @@ function normalizeForm(value: unknown, fallback: Form): Form {
     paidDate: typeof v.paidDate === "string" ? v.paidDate : fallback.paidDate,
     paidTime: typeof v.paidTime === "string" ? v.paidTime : fallback.paidTime,
     unitPrice: typeof v.unitPrice === "string" ? v.unitPrice : "",
+    automaticPrice: typeof v.automaticPrice === "string" ? v.automaticPrice : "",
     counts: strings(v.counts),
     attempts: strings(v.attempts),
   };
@@ -115,6 +117,7 @@ export function usePayLeads(onClose: () => void) {
       paidDate: localDateKey(new Date()),
       paidTime: localTimeKey(new Date()),
       unitPrice: "",
+      automaticPrice: "",
       counts: {},
       attempts: {},
     }),
@@ -170,9 +173,20 @@ export function usePayLeads(onClose: () => void) {
       onClose();
     }
   };
-  const setCount = (saleId: string, count: string) =>
-    setForm((f) => ({ ...f, counts: { ...f.counts, [saleId]: count } }));
-  const patch = (next: Partial<Omit<Form, "counts" | "attempts">>) => setForm((f) => ({ ...f, ...next }));
+  const setCount = (saleId: string, count: string) => {
+    const nextCounts = { ...counts, [saleId]: count };
+    const automatic = !unitPrice || unitPrice === form.automaticPrice;
+    const price = automaticLeadsPrice(sales, currency, nextCounts);
+    setForm((f) => ({ ...f, counts: { ...f.counts, [saleId]: count }, ...(automatic ? { unitPrice: price, automaticPrice: price } : {}) }));
+  };
+  const patch = (next: Partial<Omit<Form, "counts" | "attempts">>) => {
+    setForm((f) => {
+      const newCurrency = active.find((account) => account.id === next.accountId)?.currency ?? "";
+      const price = next.accountId !== undefined && (!f.unitPrice || f.unitPrice === f.automaticPrice)
+        ? automaticLeadsPrice(sales, newCurrency, f.counts) : null;
+      return { ...f, ...next, ...(price !== null ? { unitPrice: price, automaticPrice: price } : {}), ...(next.unitPrice !== undefined ? { automaticPrice: "" } : {}) };
+    });
+  };
   return {
     form, patch, setCount, accountId, currency, active, deals, summary, paidAt, drafts, submit,
     pending, failed, loading,
