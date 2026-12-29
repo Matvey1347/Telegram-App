@@ -2,8 +2,8 @@ import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics
 
 describe('campaignInviteWindowMetrics', () => {
   const links = [
-    { id: 'one', joinedCount: 700, requestedCount: 90 },
-    { id: 'two', joinedCount: 40, requestedCount: 3 },
+    { id: 'one', joinedCount: 700, requestedCount: 90, memberLimit: null },
+    { id: 'two', joinedCount: 40, requestedCount: 3, memberLimit: null },
   ];
 
   it('uses each selected interval independently and leaves other links unchanged', () => {

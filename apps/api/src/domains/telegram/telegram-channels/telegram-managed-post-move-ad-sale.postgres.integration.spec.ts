@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { deletePublishedPlacement } from '../telegram-ad-sales/telegram-ad-sales-placement-deletion';
 import { reconcileSale } from '../telegram-ad-sales/telegram-ad-sales-publication-lifecycle';
 import {
@@ -29,7 +30,7 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
       )
     )
       throw new Error('Requires an explicitly configured localhost database');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     userId = (
       await db.user.create({
         data: {
@@ -575,6 +576,7 @@ integration('Move of a post that belongs to an ad sale (PostgreSQL)', () => {
                   ...sales,
                   deletePublishedPlacement: jest.fn(),
                   telegramManagedPostPublicationService: {
+                    settleNativeCancellation: async () => 'STANDS',
                     cancelScheduledManagedPost: async () => {
                       await db.telegramManagedPost.update({
                         where: { id: soldPost.id },

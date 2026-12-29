@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { Client } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import {
   loadAdSalesProductsForChannelsWithDefaults,
   materializeDefaultAdSalesProducts,
@@ -80,7 +81,7 @@ run('one hour on top migration (real Postgres)', () => {
   beforeAll(async () => {
     client = new Client({ connectionString: url });
     await client.connect();
-    prisma = new PrismaClient({
+    prisma = testPrismaClient({
       adapter: new PrismaPg({ connectionString: url }),
     });
     workspaceId = (await prisma.workspace.create({ data: { name: 'ZZ 9849' } }))

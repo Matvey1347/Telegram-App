@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramCrmSalesWorkflowService } from './telegram-crm-sales-workflow.service';
 import { TelegramCrmConversationService } from './telegram-crm-conversation.service';
@@ -15,7 +16,7 @@ const database = process.env.PUBLICATION_TEST_DATABASE_URL;
       !['localhost', '127.0.0.1', '[::1]'].includes(new URL(database!).hostname)
     )
       throw new Error('Requires disposable local PostgreSQL');
-    prisma = new PrismaClient({
+    prisma = testPrismaClient({
       adapter: new PrismaPg({ connectionString: database! }),
     });
     workspaceId = (

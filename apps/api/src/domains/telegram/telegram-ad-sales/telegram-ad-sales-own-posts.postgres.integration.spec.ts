@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { readDashboardCalendar } from '../telegram-channels/telegram-dashboard-calendar';
 import { slotsOutsideAdTops } from '../telegram-channels/telegram-ad-tops';
@@ -53,7 +54,7 @@ integration.each(['workspace', 'channel'])('Ad sale and a post of another %s (Po
       )
     )
       throw new Error('Requires an explicitly configured localhost database');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
     prisma = db as PrismaService;
     userId = (
       await db.user.create({

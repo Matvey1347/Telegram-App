@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { TelegramAiPostingAnalyticsService } from './telegram-ai-posting-analytics.service';
 import { TelegramPublicationSummaryService } from './telegram-publication-summary.service';
 import {
@@ -21,7 +22,7 @@ integration('publication summary in PostgreSQL', () => {
       )
     )
       throw new Error('Local test database only');
-    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    db = testPrismaClient({ adapter: new PrismaPg({ connectionString }) });
   });
   afterAll(async () => {
     for (const { workspaceId, userId } of created) {

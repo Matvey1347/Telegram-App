@@ -9,6 +9,7 @@ import {
   TelegramAdSaleStatus,
 } from '@prisma/client';
 import type { TelegramManagedPostPublicationService } from '../telegram-channels/telegram-managed-post-publication.service';
+import { unconfirmedCancellationClaim } from '../telegram-channels/telegram-managed-post-native-cancellation';
 import type { UpdateTelegramAdSaleDto } from './dto';
 import { withOwnPosts } from './telegram-ad-sales-own-posts';
 import { notOnSale } from './telegram-ad-sales-sold-post';
@@ -73,7 +74,9 @@ export async function cancelAdSaleRecords(
   });
 }
 
-type CancellablePost = Parameters<TelegramManagedPostPublicationService['cancelScheduledManagedPost']>[1];
+type CancellablePost = Parameters<
+  TelegramManagedPostPublicationService['cancelScheduledManagedPost']
+>[1];
 
 function saleDeleteBlocked(reason: string, action: string) {
   return new ConflictException({
@@ -92,7 +95,9 @@ export async function cancelAdSaleNativePosts(
   }>,
   publication: Pick<
     TelegramManagedPostPublicationService,
-    'cancelScheduledManagedPost' | 'inspectPastNativeSchedule'
+    | 'cancelScheduledManagedPost'
+    | 'inspectPastNativeSchedule'
+    | 'settleNativeCancellation'
   >,
   now = () => Date.now(),
 ) {
@@ -104,11 +109,21 @@ export async function cancelAdSaleNativePosts(
   }
   const isPast = (post: CancellablePost) =>
     !!post.scheduledAt && post.scheduledAt.getTime() <= now();
-  // Reconcile past schedules first (read-only), so a blocked deletion cannot
+  const deletedPast = new Set<string>();
+  // Reconcile past schedules first, so a blocked deletion cannot
   // leave other future placements already cancelled in Telegram.
   for (const post of selected.values()) {
     if (!isPast(post)) continue;
-    let outcome: Awaited<ReturnType<typeof publication.inspectPastNativeSchedule>>;
+    const settled = await publication
+      .settleNativeCancellation(workspaceId, post.id)
+      .catch(() => 'UNKNOWN' as const);
+    if (settled === 'REMOVED' || settled === 'DELETED') {
+      if (settled === 'DELETED') deletedPast.add(post.id);
+      continue;
+    }
+    let outcome: Awaited<
+      ReturnType<typeof publication.inspectPastNativeSchedule>
+    >;
     try {
       outcome = await publication.inspectPastNativeSchedule(workspaceId, post);
     } catch (error) {
@@ -131,8 +146,31 @@ export async function cancelAdSaleNativePosts(
   }
   const claims = new Map<string, string>();
   for (const post of selected.values()) {
+    if (deletedPast.has(post.id)) continue;
     try {
-      const claim = await publication.cancelScheduledManagedPost(workspaceId, post);
+      if (!isPast(post)) {
+        const previous = await publication
+          .settleNativeCancellation(workspaceId, post.id)
+          .catch(() => 'UNKNOWN' as const);
+        if (previous === 'DELETED') continue;
+      }
+      let claim: string | void;
+      try {
+        claim = await publication.cancelScheduledManagedPost(workspaceId, post);
+      } catch (error) {
+        const cause = error instanceof Error ? error.cause : undefined;
+        const outcome = await publication
+          .settleNativeCancellation(
+            workspaceId,
+            post.id,
+            unconfirmedCancellationClaim(error) ??
+              unconfirmedCancellationClaim(cause),
+          )
+          .catch(() => 'UNKNOWN' as const);
+        if (outcome === 'DELETED') continue;
+        if (outcome !== 'REMOVED') throw error;
+        claim = await publication.cancelScheduledManagedPost(workspaceId, post);
+      }
       if (claim) claims.set(post.id, claim);
     } catch (error) {
       if (error instanceof HttpException) throw error;
@@ -180,7 +218,9 @@ export async function deleteAdSaleRecords(
           workspaceId: true,
           telegramChannelId: true,
           managedPostId: true,
-          managedPost: { select: { workspaceId: true, telegramChannelId: true } },
+          managedPost: {
+            select: { workspaceId: true, telegramChannelId: true },
+          },
         },
       })
     : [];
@@ -205,12 +245,20 @@ export async function deleteAdSaleRecords(
   }
   if (managedPostIds.length) {
     await tx.telegramManagedPost.deleteMany({
-      where: { workspaceId, id: { in: [...new Set(managedPostIds)] }, ...notOnSale() },
+      where: {
+        workspaceId,
+        id: { in: [...new Set(managedPostIds)] },
+        ...notOnSale(),
+      },
     });
   }
   if (input.telegramPostIds.length) {
     await tx.telegramPost.deleteMany({
-      where: { workspaceId, id: { in: [...new Set(input.telegramPostIds)] }, ...notOnSale() },
+      where: {
+        workspaceId,
+        id: { in: [...new Set(input.telegramPostIds)] },
+        ...notOnSale(),
+      },
     });
   }
 }

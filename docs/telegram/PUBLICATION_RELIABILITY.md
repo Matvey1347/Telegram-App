@@ -736,6 +736,17 @@ text, media count and time window. Two cases kept really published posts
   posts are linked. Deletion,
   rescheduling, explicit sync and recovery keep the
   strict rule: several matches are never resolved.
+- **Named by a person.** What automatic matching leaves `SCHEDULED`/`MISSING`
+  can be linked by hand through `PATCH …/telegram-url`
+  (`telegram-managed-post-missed-native-link.ts`): the schedule is native,
+  overdue by 15 minutes, never attempted, not an ad, a VP (folder or direct) or
+  a batch, and has no auto-delete timer, which would remove the message once the
+  post is published. The message is in the synced channel history within 6 h of
+  the slot with equal visible text. `publishedAt` is the time of that message.
+  Nothing is read from or sent to Telegram, and any other scheduled post still
+  refuses a manual link. A message already bound to another post by automatic
+  matching may be named too: then two posts share its ID until the other one is
+  relinked, and deleting either with its Telegram copy removes that message.
 
 Rollout: every promoted post runs the existing transition (dependant repair,
 `deleteAt` from the old publication date). Before deploying, count overdue
@@ -870,3 +881,8 @@ history finishes the cancellation, but only when the queue was read at least 15 
 planned time (later it may be going out); anything else leaves the mark, tells the user, and the next
 attempt settles it. Regressions: `telegram-ad-placement-cancellation.postgres.integration.spec.ts`
 and `telegram-managed-post-cancellation-outcome.spec.ts`.
+
+Deleting a sale also settles an interrupted native cancellation before retrying it.
+An unconfirmed outcome keeps the sale and returns 409. An acknowledged cancellation
+can be consumed even after the scheduled time; an unacknowledged past schedule
+remains blocked until its outcome is established.

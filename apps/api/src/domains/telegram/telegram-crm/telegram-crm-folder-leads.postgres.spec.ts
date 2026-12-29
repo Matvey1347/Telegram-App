@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { testPrismaClient } from '@api/test-support/test-prisma-client';
 import { syncCrmDialogFolders } from './telegram-crm-folder-sync';
 import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
@@ -33,7 +34,7 @@ if (database) {
     );
 
     beforeAll(async () => {
-      db = new PrismaClient({
+      db = testPrismaClient({
         adapter: new PrismaPg({ connectionString: database! }),
       });
       await db.workspace.create({

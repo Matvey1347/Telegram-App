@@ -45,6 +45,17 @@ describe('TelegramInviteCampaignService.recalculateCampaignMetricsById', () => {
     );
   });
 
+  it('stores joins and cost within the member limit of each link', async () => {
+    const { prisma, service } = build();
+    prisma.telegramInviteLink.findMany.mockImplementation(async ({ select }) =>
+      [{ joinedCount: 627, memberLimit: 20 }, { joinedCount: 5, memberLimit: null }].map((link) =>
+        Object.fromEntries(Object.entries(link).filter(([key]) => select[key]))));
+    await service.recalculateCampaignMetricsById('c1', 'A');
+    expect(prisma.adCampaign.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ joinedCount: 25, cpa: 2 }) }),
+    );
+  });
+
   it('does not read or update a campaign of another workspace', async () => {
     const { prisma, service } = build();
     const result = await service.recalculateCampaignMetricsById('c1', 'B');
