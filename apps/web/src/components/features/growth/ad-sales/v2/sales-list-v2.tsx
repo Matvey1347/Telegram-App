@@ -90,6 +90,7 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
             {sales.map((sale) => {
               const name = adSaleClientLabel(sale, tx);
               const avatar = sale.advertiserSummary?.avatarPresentation;
+              const can = props.saleAccess?.(sale);
               return (
                 <div key={sale.id} data-unpaid-leads={isUnpaidLeadsDeal(sale) || undefined}
                   className="flex items-center gap-1 border-b border-neutral-800 last:border-0">
@@ -104,11 +105,11 @@ export function SalesListV2(props: ComponentProps<typeof SalesTab>) {
                       status={<PaymentStatus sale={sale} ru={ru} />}
                     />
                   </div>
-                  {!props.embedded && <CardActionsMenu label={`${ru ? "Действия:" : "Actions for"} ${name}`} onEdit={() => props.onOpenSale(sale.id)}
+                  {!props.embedded && (can?.edit || can?.remove) && <CardActionsMenu label={`${ru ? "Действия:" : "Actions for"} ${name}`} onEdit={can.edit ? () => props.onOpenSale(sale.id) : undefined}
                     editLabel={ru ? "Изменить сделку" : "Edit deal"}>
-                    <CardMenuAction label={ru ? "Отправить подтверждение в бот" : "Send confirmation to bot"} icon={<Bot size={16} />}
-                      disabled={botConfirmation.isPending} onClick={() => botConfirmation.mutate(sale.id)} />
-                    <CardMenuAction label={ru ? "Удалить сделку" : "Delete deal"} icon={<Trash2 size={16} />} danger onClick={() => setDeleteSale(sale)} />
+                    {can.edit && <CardMenuAction label={ru ? "Отправить подтверждение в бот" : "Send confirmation to bot"} icon={<Bot size={16} />}
+                      disabled={botConfirmation.isPending} onClick={() => botConfirmation.mutate(sale.id)} />}
+                    {can.remove && <CardMenuAction label={ru ? "Удалить сделку" : "Delete deal"} icon={<Trash2 size={16} />} danger onClick={() => setDeleteSale(sale)} />}
                   </CardActionsMenu>}
                 </div>
               );

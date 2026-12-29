@@ -17,6 +17,19 @@ export function dealAccess(access: Pick<EffectiveWorkspaceAccess, "isOwner" | "p
     remove: workspaceCan(access, "adSales.sales.deleteAny") || own && workspaceCan(access, "adSales.sales.deleteOwn") };
 }
 
+/** What this member may do on the deals page: start a sale, record paid leads, and act on each listed deal. */
+export function useDealListAccess() {
+  const access = useAuth().workspace?.access;
+  const deletesOnlyOwn = workspaceCan(access, "adSales.sales.deleteOwn") && !workspaceCan(access, "adSales.sales.deleteAny");
+  const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select(), enabled: deletesOnlyOwn });
+  const me = members.data?.find((member) => member.isCurrentUser)?.id;
+  return {
+    create: workspaceCan(access, "adSales.sales.create"),
+    pay: dealAccess(access, false).pay,
+    forSale: (sale: Pick<TelegramAdSale, "assignedMemberId">) => dealAccess(access, Boolean(me) && me === sale.assignedMemberId),
+  };
+}
+
 export function useDealAccess(sale: Pick<TelegramAdSale, "assignedMemberId">) {
   const access = useAuth().workspace?.access;
   const members = useQuery({ queryKey: memberKeys.membersSelect(), queryFn: () => workspaceMembersApi.select() });
