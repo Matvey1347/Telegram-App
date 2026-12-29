@@ -31,9 +31,13 @@ export function hasWorkspacePermission(
   return access.isOwner || access.permissionKeys.includes(permissionKey);
 }
 
+/** Putting a promotion into the channels' schedule. Roles made before `advertising.schedule` do it with the posts right. */
+export const PROMOTION_SCHEDULE_KEYS = ["advertising.schedule", "posts.schedule"] as const;
+
 /**
  * True when the member may change anything in the workspace. A role made only of
- * `view…` capabilities (an investor) may not touch shared material either.
+ * `view…` capabilities (an investor) may not touch shared material either;
+ * neither does the right to receive one's own notifications count.
  */
 export function canWriteInWorkspace(
   access: Pick<EffectiveWorkspaceAccess, "isOwner" | "permissionKeys">,
@@ -43,6 +47,7 @@ export function canWriteInWorkspace(
     access.permissionKeys.some(
       (key) =>
         WORKSPACE_PERMISSION_KEYS.has(key) &&
+        key !== "operations.notifications" &&
         !key.slice(key.lastIndexOf(".") + 1).startsWith("view"),
     )
   );

@@ -112,6 +112,15 @@ describe('writing shared workspace material', () => {
     expect(write).toHaveBeenCalledTimes(1);
   });
 
+  it.each(Object.entries(ROUTES))(
+    '%s is refused to a viewer who only receives notifications',
+    async (_, route) => {
+      const { result, write } = await call(route, 'operations.notifications');
+      await expect(result).rejects.toBeInstanceOf(ForbiddenException);
+      expect(write).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(Object.entries(LINK_ROUTES))(
     '%s needs a right where links are used, not any write right',
     async (_, route) => {

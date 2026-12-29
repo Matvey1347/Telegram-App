@@ -50,12 +50,10 @@ export const WORKSPACE_ROLE_PRESETS: readonly WorkspaceRolePreset[] = [
     mode: "ALLOWLIST",
     permissionKeys: [
       ...keys(SELLER_FEATURES, (c) =>
-        ["view", "viewOwn", "create", "editOwn", "deleteOwn"].includes(c),
+        ["view", "viewOwn", "create", "editOwn", "deleteOwn", "schedule"].includes(c),
       ),
       "dashboard.view",
       "channels.view",
-      // A promotion is put into the channels' schedule; without it a seller only keeps drafts.
-      "posts.schedule",
     ],
   },
   {

@@ -33,10 +33,9 @@ describe('workspace role presets', () => {
     expect(keys).toEqual(expect.arrayContaining(['adSales.sales.create']));
     expect(keys.some((k) => k.startsWith('finance.'))).toBe(false);
     expect(keys.some((k) => k.startsWith('members.'))).toBe(false);
-    // Scheduling a promotion needs `posts.schedule` on the API, and nothing more of posts.
-    expect(keys.filter((k) => k.startsWith('posts.'))).toEqual([
-      'posts.schedule',
-    ]);
+    // `posts.schedule` would also reset and move the content manager's posts.
+    expect(keys.some((k) => k.startsWith('posts.'))).toBe(false);
+    expect(keys).toContain('advertising.schedule');
     expect(keys).toEqual(
       expect.arrayContaining(['advertising.create', 'advertising.editOwn']),
     );

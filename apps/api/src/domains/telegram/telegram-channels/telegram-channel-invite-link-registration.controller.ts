@@ -34,7 +34,9 @@ const INVITE_LINK_WRITE_KEYS = [
   'adSales.sales',
   'bots',
 ].flatMap((feature) =>
-  ['create', 'editOwn', 'editAny'].map((action) => `${feature}.${action}`),
+  ['create', 'editOwn', 'editAny', 'manage'].map(
+    (action) => `${feature}.${action}`,
+  ),
 );
 
 class RegisterTelegramChannelInviteLinkDto {
