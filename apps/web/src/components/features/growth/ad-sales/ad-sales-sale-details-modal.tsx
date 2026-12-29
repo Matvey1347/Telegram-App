@@ -25,7 +25,7 @@ import { PlacementEditor, type PaymentDraft, type PlacementDraft, type Placement
 import { resolvePaymentTime } from "./payment-time";
 import { ReceiptNotSent } from "./pending-receipt";
 import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
-import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
+import { allocationsExceedAmount, equalPaymentAllocations, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, normalizedPaymentAllocations, priceBelowAllocations } from "./payment-reallocation";
 import { DealDetailsSkeleton, DealOverview, type DealOverviewProps } from "./ad-sales-deal-overview";
 import { useIsV2 } from "@/components/layout/v2/section-tabs";
 import { channelName } from "@/lib/channel-name";
@@ -784,17 +784,5 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         : <DealOverview {...overview} />)}
       {deletePayment}
     </Modal>
-  );
-}
-
-function normalizedPaymentAllocations(payment: PaymentDraft) {
-  return (payment.allocations ?? []).map(({ placementId, amount }) => ({ placementId, amount: toNumber(amount) })).filter(({ amount }) => amount > 0);
-}
-
-function equalPaymentAllocations(payment: PaymentDraft, original: NonNullable<TelegramAdSale["payments"]>[number]) {
-  const allocations = normalizedPaymentAllocations(payment);
-  const prior = original.allocations ?? [];
-  return allocations.length === prior.length && allocations.every((value) =>
-    prior.some((entry) => entry.telegramAdSalePlacementId === value.placementId && toNumber(entry.amount) === value.amount),
   );
 }

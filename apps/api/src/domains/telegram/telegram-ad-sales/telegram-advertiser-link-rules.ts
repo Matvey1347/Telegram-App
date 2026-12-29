@@ -8,6 +8,23 @@ type Links = Pick<
   'telegramAdvertiserLink' | 'telegramAdvertiser'
 >;
 
+export function saleCardHandles(card: {
+  telegramUsername: string | null;
+  contacts: { normalizedValue: string; identityState: string }[];
+  crmPeers: { username: string | null }[];
+}) {
+  const names = card.crmPeers.length
+    ? card.crmPeers.map((peer) => peer.username)
+    : card.contacts.length
+      ? card.contacts
+          .filter((item) => item.identityState === 'ACTIVE')
+          .map((item) => item.normalizedValue)
+      : [card.telegramUsername];
+  return names.flatMap((name) =>
+    name?.trim() ? [name.trim().replace(/^@/, '').toLowerCase()] : [],
+  );
+}
+
 // Old sales cards can have only the active username, imported cards only a peer.
 // Never join by display name, or let a reused username override a Telegram ID.
 export async function saleCardIds(
@@ -33,16 +50,7 @@ export async function saleCardIds(
     },
   });
   if (!card) return [];
-  const names = card.crmPeers.length
-    ? card.crmPeers.map((peer) => peer.username)
-    : card.contacts.length
-      ? card.contacts
-          .filter((item) => item.identityState === 'ACTIVE')
-          .map((item) => item.normalizedValue)
-      : [card.telegramUsername];
-  const handles = names.flatMap((name) =>
-    name?.trim() ? [name.trim().replace(/^@/, '').toLowerCase()] : [],
-  );
+  const handles = saleCardHandles(card);
   if (!handles.length) return [advertiserId];
   const username = { in: handles, mode: 'insensitive' as const };
   const matches = await db.telegramAdvertiser.findMany({

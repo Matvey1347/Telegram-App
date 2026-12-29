@@ -1,14 +1,46 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramAdvertisedChannel } from '@telegram-system/shared';
 import { linksIn } from './telegram-ad-post-links';
+import { saleCardHandles } from './telegram-advertiser-link-rules';
 
 type AdvertisedLink = {
   advertiserId: string;
   channelName: string;
-  channel: { id: string; title: string } | null;
+  channel: { id: string; title: string; telegramChatId?: string | null } | null;
 };
 const titleOf = (link: AdvertisedLink) =>
   link.channel?.title ?? link.channelName;
+
+const identitySelect = {
+  telegramUsername: true,
+  archivedAt: true,
+  ownerMemberId: true,
+  contacts: {
+    where: { type: 'TELEGRAM_USERNAME' },
+    select: { normalizedValue: true, identityState: true },
+  },
+  crmPeers: { select: { telegramUserId: true, username: true } },
+} as const;
+type Identity = {
+  telegramUsername: string | null;
+  archivedAt?: Date | null;
+  ownerMemberId?: string | null;
+  contacts: { normalizedValue: string; identityState: string }[];
+  crmPeers: { telegramUserId: string; username: string | null }[];
+};
+function commonHandles(
+  a: Identity | null | undefined,
+  b: Identity | null | undefined,
+) {
+  if (!a || !b || a.archivedAt || b.archivedAt) return [];
+  if (
+    new Set([...a.crmPeers, ...b.crmPeers].map((peer) => peer.telegramUserId))
+      .size > 1
+  )
+    return [];
+  const right = new Set(saleCardHandles(b));
+  return saleCardHandles(a).filter((handle) => right.has(handle));
+}
 
 /**
  * The client's channel a deal paid per request advertises, by placement: the link chosen in the deal,
@@ -19,6 +51,7 @@ async function readAdvertisedLinks(
   db: PrismaService,
   workspaceId: string,
   placementIds: string[],
+  scope?: { ownerMemberId?: string },
 ): Promise<Map<string, AdvertisedLink[]>> {
   if (!placementIds.length) return new Map();
   const placements = await db.telegramAdSalePlacement.findMany({
@@ -31,7 +64,9 @@ async function readAdvertisedLinks(
       id: true,
       advertiserLinkId: true,
       creativeSnapshot: true,
-      sale: { select: { advertiserId: true } },
+      sale: {
+        select: { advertiserId: true, advertiser: { select: identitySelect } },
+      },
       managedPost: {
         select: { workspaceId: true, text: true, buttonRows: true },
       },
@@ -44,6 +79,15 @@ async function readAdvertisedLinks(
     ...new Set(placements.flatMap((row) => row.sale.advertiserId ?? [])),
   ];
   if (!advertisers.length) return new Map();
+  const postUrls = [
+    ...new Set(
+      placements.flatMap((row) =>
+        [row.managedPost, row.creativeSnapshot, row.telegramPost].flatMap(
+          (source) => linksIn(source),
+        ),
+      ),
+    ),
+  ];
   // Archived links too: an older deal still leads to the channel the link belonged to.
   const links = await db.telegramAdvertiserLink.findMany({
     where: {
@@ -51,6 +95,7 @@ async function readAdvertisedLinks(
       OR: [
         { advertiserId: { in: advertisers } },
         { id: { in: placements.flatMap((row) => row.advertiserLinkId ?? []) } },
+        { normalizedUrl: { in: postUrls } },
       ],
     },
     select: {
@@ -58,18 +103,68 @@ async function readAdvertisedLinks(
       advertiserId: true,
       normalizedUrl: true,
       channelName: true,
-      channel: { select: { id: true, title: true } },
+      channel: { select: { id: true, title: true, telegramChatId: true } },
+      advertiser: { select: identitySelect },
     },
   });
+  const allowed = (identity: Identity | null | undefined) =>
+    Boolean(
+      scope &&
+      identity &&
+      (!scope.ownerMemberId || identity.ownerMemberId === scope.ownerMemberId),
+    );
+  const possible = [
+    ...new Set(
+      placements.flatMap((placement) =>
+        links.flatMap((link) =>
+          link.advertiserId === placement.sale.advertiserId ||
+          !allowed(placement.sale.advertiser) ||
+          !allowed(link.advertiser)
+            ? []
+            : commonHandles(placement.sale.advertiser, link.advertiser),
+        ),
+      ),
+    ),
+  ];
+  const peers = possible.length
+    ? await db.telegramCrmPeer.findMany({
+        where: {
+          workspaceId,
+          username: { in: possible, mode: 'insensitive' },
+          contact: {
+            archivedAt: null,
+            ...(scope?.ownerMemberId
+              ? { ownerMemberId: scope.ownerMemberId }
+              : {}),
+          },
+        },
+        select: { username: true, telegramUserId: true },
+      })
+    : [];
   const channels = new Map<string, AdvertisedLink[]>();
   for (const placement of placements) {
+    const handles = new Set(
+      placement.sale.advertiser
+        ? saleCardHandles(placement.sale.advertiser)
+        : [],
+    );
+    const ambiguous =
+      new Set(
+        peers
+          .filter(
+            (peer) => peer.username && handles.has(peer.username.toLowerCase()),
+          )
+          .map((peer) => peer.telegramUserId),
+      ).size > 1;
     const own = links.filter(
-      (link) => link.advertiserId === placement.sale.advertiserId,
+      (link) =>
+        link.advertiserId === placement.sale.advertiserId ||
+        (!ambiguous &&
+          allowed(placement.sale.advertiser) &&
+          allowed(link.advertiser) &&
+          commonHandles(placement.sale.advertiser, link.advertiser).length > 0),
     );
-    // Checkout has already checked this choice, including the buyer's other CRM cards.
-    let matched = links.filter(
-      (link) => link.id === placement.advertiserLinkId,
-    );
+    let matched: typeof links = [];
     const post = (row: { workspaceId: string } | null) =>
       row?.workspaceId === workspaceId
         ? { ...row, workspaceId: undefined }
@@ -79,9 +174,42 @@ async function readAdvertisedLinks(
     for (const source of current
       ? [current]
       : [placement.creativeSnapshot, post(placement.telegramPost)]) {
-      if (matched.length) break;
       const inPost = new Set(linksIn(source));
-      matched = own.filter((link) => inPost.has(link.normalizedUrl));
+      // The selected link can belong to another card, but it must still be in the post.
+      const candidates = own.filter((link) => inPost.has(link.normalizedUrl));
+      const selected = links.filter(
+        (link) =>
+          link.id === placement.advertiserLinkId &&
+          inPost.has(link.normalizedUrl),
+      );
+      const primaryUrls = new Set(
+        candidates
+          .filter((link) => link.advertiserId === placement.sale.advertiserId)
+          .map((link) => link.normalizedUrl),
+      );
+      const preferred = candidates.filter(
+        (link) =>
+          link.advertiserId === placement.sale.advertiserId ||
+          !primaryUrls.has(link.normalizedUrl),
+      );
+      matched = selected.length
+        ? selected
+        : preferred.filter((link) => {
+            const sameUrl = preferred.filter(
+              (other) => other.normalizedUrl === link.normalizedUrl,
+            );
+            return (
+              new Set(
+                sameUrl.map((other) =>
+                  other.channel?.telegramChatId
+                    ? `chat:${other.channel.telegramChatId}`
+                    : (other.channel?.id ??
+                      `${other.advertiserId}:${other.channelName}`),
+                ),
+              ).size === 1
+            );
+          });
+      if (matched.length) break;
     }
     if (matched.length) channels.set(placement.id, matched);
   }
@@ -96,8 +224,14 @@ export async function readDealAdvertisedChannels(
   db: PrismaService,
   workspaceId: string,
   placementIds: string[],
+  options?: { scope?: { ownerMemberId?: string }; includePhotos?: boolean },
 ): Promise<TelegramAdvertisedChannel[]> {
-  const links = await readAdvertisedLinks(db, workspaceId, placementIds);
+  const links = await readAdvertisedLinks(
+    db,
+    workspaceId,
+    placementIds,
+    options?.scope,
+  );
   const found = new Map<string, TelegramAdvertisedChannel & { id?: string }>();
   const candidates = new Map<string, Set<string>>();
   for (const matched of links.values())
@@ -116,7 +250,9 @@ export async function readDealAdvertisedChannels(
       const ids = candidates.get(titleKey);
       const id =
         link.channel?.id ?? (ids?.size === 1 ? [...ids][0] : undefined);
-      const key = `${link.advertiserId}\u0000${id ? `id:${id}` : `title:${title}`}`;
+      const key = link.channel?.telegramChatId
+        ? `chat:${link.channel.telegramChatId}`
+        : `${link.advertiserId}\u0000${id ? `id:${id}` : `title:${title}`}`;
       const channel = found.get(key) ?? {
         title,
         photoUrl: null,
@@ -128,16 +264,17 @@ export async function readDealAdvertisedChannels(
       found.set(key, channel);
     }
   const ids = [...found.values()].flatMap((channel) => channel.id ?? []);
-  const photos = ids.length
-    ? await db.telegramAdvertiserChannel.findMany({
-        where: { workspaceId, id: { in: ids } },
-        select: {
-          id: true,
-          photoUrl: true,
-          telegramChannel: { select: { workspaceId: true, photoUrl: true } },
-        },
-      })
-    : [];
+  const photos =
+    ids.length && options?.includePhotos !== false
+      ? await db.telegramAdvertiserChannel.findMany({
+          where: { workspaceId, id: { in: ids } },
+          select: {
+            id: true,
+            photoUrl: true,
+            telegramChannel: { select: { workspaceId: true, photoUrl: true } },
+          },
+        })
+      : [];
   return [...found.values()].map(({ id, ...channel }) => {
     const row = photos.find((photo) => photo.id === id);
     const own =

@@ -1,9 +1,19 @@
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
 import { expect, it } from "vitest";
-import { agreedLine, MAX_PAID_DEALS, payClientLeads, payingClients } from "./pay-client-leads-model";
+import { agreedLine, MAX_PAID_DEALS, payClientLeads, payingClients, splitClientLeadCount } from "./pay-client-leads-model";
 
 const deal = (id: string, more = {}) => ({ id, advertiserId: "c", advertiserName: "Ann", totalPaidAmount: "0", ...more }) as TelegramAdSaleListItem;
 const line = { price: "", count: "", paidAmount: 0 };
+
+it("distributes one count equally, with the remainder first and no lost cents", () => {
+  expect(splitClientLeadCount([deal("a"), deal("b"), deal("c")], "7", "2,35")).toEqual([
+    { saleId: "a", count: 3, unitPrice: 2.35 },
+    { saleId: "b", count: 2, unitPrice: 2.35 },
+    { saleId: "c", count: 2, unitPrice: 2.35 },
+  ]);
+  expect(splitClientLeadCount([deal("a")], "1", "0,07")).toEqual([{ saleId: "a", count: 1, unitPrice: 0.07 }]);
+  expect(splitClientLeadCount([deal("a"), deal("b")], "1", "7")).toBeNull();
+});
 
 it.each(["10000", "9999999.97", "0,07"])("splits %s without losing a cent", typed => {
   const deals = [deal("a"), deal("b"), deal("c")], pay = payClientLeads(deals, { a: line, b: line, c: line }, "total", typed);

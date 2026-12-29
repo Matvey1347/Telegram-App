@@ -119,7 +119,8 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
       channel={channels.get(overlapped.telegramChannelId)?.title ?? d("dealCard.channelFallback")} onMove={onView && (() => { onView("when"); props.onPlacement(overlapped.id); })} />}
     <ReviewCard title={t("newSale.card.who")} action={edit} onOpen={opens("who")} rows={[
       [t("newSale.type"), withIcon(leads ? UserPlus : Megaphone, t(leads ? "newSale.card.lead" : sale.externalChannelOwner ? "newSale.externalChannels" : "newSale.ownChannels"))],
-      [t("newSale.client"), client ? <SummaryValue icon={<SummaryAvatar name={client} url={photo} />}>{client}</SummaryValue> : withIcon(UserRound, t("newSale.directSale"))],
+      [t("newSale.client"), <div key="client" className="grid gap-1.5">{client ? <SummaryValue icon={<SummaryAvatar name={client} url={photo} />}>{client}</SummaryValue> : withIcon(UserRound, t("newSale.directSale"))}
+        {leads && (advertised.length ? <AdvertisedChannels channels={advertised} /> : <span>{d("dealCard.summary.channelUnknown")}</span>)}</div>],
       ...(leads ? [] : [[t("newSale.originLabel"), <SummaryValue key="origin" icon={origin && <SummaryEmoji icon={origin} name="" />}>{t(`newSale.origin.${props.origin}`)}</SummaryValue>] as const]),
       [t("newSale.seller"), !seller ? withIcon(UserRound, t("newSale.noSeller")) : <SummaryValue key="seller" icon={member?.avatarPresentation
         ? <SummaryEmoji icon={member.avatarPresentation} name={seller} /> : <SummaryAvatar name={seller} />}>{seller}</SummaryValue>],
@@ -129,7 +130,6 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
     {shown.length > 0 && <>
       <ReviewCard title={t("newSale.card.where")} action={edit} onOpen={opens("where")} rows={[
         [t("newSale.channelsLabel"), <DealChannels key="channels" sold={sold} knownIds={[...channels.keys()]} />],
-        ...(advertised.length ? [[d("dealCard.summary.advertises"), <AdvertisedChannels key="advertised" channels={advertised} />] as const] : []),
       ]} />
       <ReviewCard title={t("newSale.card.when")} action={edit} onOpen={opens("when")} rows={[
         [t("newSale.outings"), outings.length > 4 ? withIcon(CalendarClock, counted(i18n, "placements", shown.length)) : lines(outings.map((item) => withIcon(CalendarClock, item, item)))],
@@ -153,8 +153,9 @@ export function DealSummary({ figures, overlaps, onView, ...props }: DealOvervie
           {`${format(props.freeDeal ? "0" : payment.amount, payment.currency)} · ${paidAt(payment)}`}</SummaryValue>))] as const] : []),
     ]} />
     {/* Without a post the card is its name and «Add»: that there is none needs no words. */}
-    {shown.length > 0 && (withPost.length > 0 || withoutPost || onView) && <ReviewCard title={t("newSale.card.post")} action={withPost.length || withoutPost ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={withoutPost ? [[t("newSale.post"), withIcon(FileText, t("postChoice.none"))]] : !withPost.length ? [] : [
-      [t("newSale.post"), <DealPosts key="posts" shown={shown} />]]} />}
+    {shown.length > 0 && (withPost.length > 0 || withoutPost || onView) && <ReviewCard title={t("newSale.card.post")} action={withPost.length || withoutPost ? edit : d("dealCard.summary.add")} onOpen={opens("post")} rows={[
+      ...(withoutPost ? [[t("newSale.post"), withIcon(FileText, t("postChoice.none"))] as const] : !withPost.length ? [] : [[t("newSale.post"), <DealPosts key="posts" shown={shown} />] as const]),
+      ...(leads ? [[d("dealCard.summary.advertises"), advertised.length ? <AdvertisedChannels key="advertised" channels={advertised} /> : d("dealCard.summary.channelUnknown")] as const] : [])]} />}
     {published && <DealActivity sale={sale} />}
     <MoreActions overview={props} canEdit={Boolean(onView)} />
   </>;

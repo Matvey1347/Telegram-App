@@ -7,6 +7,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
 import { ownAdSalesOnly } from './own-ad-sales-only';
+import { advertisedChannelScope } from './telegram-advertised-channel-scope';
 
 /** HTTP authorization boundary: service callers in the bot/publication lanes
  * have their own authorization and must not depend on request-scoped state. */
@@ -16,6 +17,10 @@ export class TelegramAdSalesHttpAuthorizationService {
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
   ) {}
+
+  advertisedScope(userId: string) {
+    return advertisedChannelScope(this.authorization, userId);
+  }
 
   async requireCreate(userId: string, registerPayment = false) {
     const access = await this.authorization.require(

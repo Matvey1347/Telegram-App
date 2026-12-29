@@ -19,6 +19,7 @@ import { useOptionalBackgroundModal } from "@/providers/background-modal-provide
 import { useI18n } from "@/providers/i18n-provider";
 import { advertiserContact } from "../../../crm/crm-client-field";
 import { useClientLeadPrice } from "../../crm/crm-client-channel-price";
+import { useSaleLinks } from "./client-link-choice";
 import { clientChannelsKey } from "../../crm/crm-client-link-text";
 import { useAdSaleModalController, type AdSaleModalProps } from "../../ad-sale-modal-controller";
 import { saleDraftRows, savedSaleDraftRows, type AdSaleModalDraft } from "../../ad-sale-modal-draft";
@@ -114,6 +115,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
   const chosenIds = clientChoice ? (sale.placements.length ? sale.placements.map(placement => placementLinkId(clientChoice, sale.selectedAdvertiserId, placement.key, sale.placements.length)) : [clientChoice.linkId]).filter(Boolean) : [];
   const chosenChannelIds = [...new Set(chosenIds.map(id => channelRows?.find(channel => channel.links.some(link => link.id === id))?.id ?? ""))];
   const clientLead = useClientLeadPrice(sale.selectedAdvertiserId ?? "", suggests && sale.leads);
+  const clientLinks = useSaleLinks(suggests && sale.leads ? sale.selectedAdvertiserId ?? "" : "");
   // An API without the client's price answers with an error: the client then has none.
   const clientPrice = clientLead.data ?? (clientLead.isError ? null : undefined);
   const channelPrices = useMemo(() => channelRows?.map(channel => ({ id: channel.id, leadUnitPrice: channel.leadUnitPrice ?? null, leadCurrency: channel.leadCurrency ?? null })), [channelRows]);
@@ -270,7 +272,7 @@ export function NewSaleWizard(props: AdSaleModalProps) {
     Boolean(sale.externalChannelOwner || sale.externalAmount || sale.leadPricing.price || sale.leadPricing.count);
   const busy = background ? background.pending : props.busy;
   const summary = saleSummary({ sale, i18n, accounts, channels, networks, timezone,
-    initialAdvertiser: props.initialAdvertiser, member: seller, sellerNote });
+    initialAdvertiser: props.initialAdvertiser, member: seller, sellerNote, clientLinks: clientLinks.data });
   const step = (id: SaleStepId, content: WindowStep["content"], more: Partial<WindowStep> = {}): WindowStep => ({
     id, content, question: t(`newSale.question.${id}`), review: [{ title: t(`newSale.card.${id}`), rows: summary[id] }], validate: () => problem(id), ...more,
   });

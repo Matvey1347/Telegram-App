@@ -263,6 +263,7 @@ const dealCard = {
   "dealCard.summary.edit": "Изменить",
   "dealCard.summary.add": "Добавить",
   "dealCard.summary.advertises": "Рекламируем",
+  "dealCard.summary.channelUnknown": "канал не определён",
   "dealCard.summary.now": "Сейчас",
   "dealCard.summary.received": "Пришло",
   "dealCard.summary.left": "Осталось",

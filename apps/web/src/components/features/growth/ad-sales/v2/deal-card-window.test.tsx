@@ -113,6 +113,12 @@ describe("v2 deal window", () => {
     expect(screen.getByText("Advertises").parentElement).toHaveTextContent(/Mirror$/);
   });
 
+  it("shows the advertised channel beside the post, or says it is undetermined", () => {
+    const leads = { ...paid, dealKind: "LEADS", placements: [{ ...paid.placements[0], managedPostId: "m", managedPost: { title: "Ad", text: "Ad" } }] } as TelegramAdSale;
+    render(card(leads));
+    expect(within(screen.getByRole("region", { name: "Post" })).getByText("Channel not identified")).toBeVisible();
+  });
+
   describe("says what the deal is about by name", () => {
     const channels = ["a", "b", "c"].map((id) => ({ id, title: `Channel ${id}`, photoUrl: null })) as unknown as Props["channels"];
     const row = (caption: string) => screen.getByText(caption, { selector: "span" }).parentElement!;
