@@ -59,7 +59,10 @@ describe('bot invite creation HTTP response', () => {
           useValue: registration,
         },
         { provide: TelegramInviteLinkMaintenanceService, useValue: {} },
-        { provide: WorkspaceAuthorizationService, useValue: {} },
+        {
+          provide: WorkspaceAuthorizationService,
+          useValue: { requireAny: jest.fn() },
+        },
       ],
     })
       .overrideGuard(JwtAuthGuard)

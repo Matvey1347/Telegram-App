@@ -1,3 +1,4 @@
+import { PROMOTION_SCHEDULE_KEYS } from "@telegram-system/shared";
 import { telegramAdSalesApi, telegramChannelsApi } from "@/lib/api";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
@@ -20,10 +21,9 @@ export function canMove(e: Event, access: Parameters<typeof workspaceCan>[0], no
       e.status === "PUBLISHING" || e.status === "PUBLISHED") return false;
   if (e.kind === "AD") return !!e.adSaleId && workspaceCan(access,"adSales.sales.view") &&
     workspaceCan(access,"adSales.sales.editOwn","adSales.sales.editAny");
-  if (!workspaceCan(access,"posts.schedule")) return false;
-  if (e.kind === "VP") return !!e.crossPromotionPlanId && !!publicationId(e) &&
+  if (e.kind === "VP") return workspaceCan(access,...PROMOTION_SCHEDULE_KEYS) && !!e.crossPromotionPlanId && !!publicationId(e) &&
     workspaceCan(access,"advertising.editOwn","advertising.editAny");
-  return e.status === "SCHEDULED";
+  return workspaceCan(access,"posts.schedule") && e.status === "SCHEDULED";
 }
 
 export function targetTime(day: string, time: string, zone: string) {
