@@ -4,11 +4,14 @@ import { createContext, useContext, type PropsWithChildren } from "react";
 import { useAppearance } from "@/providers/appearance-provider";
 
 const FieldHasLabel = createContext(false);
+const FieldName = createContext<string | undefined>(undefined);
 
 /** Everything inside already has a visible label; a window opened from the field starts anew with `labelled={false}`. */
-export function FieldLabelScope({ labelled = true, children }: PropsWithChildren<{ labelled?: boolean }>) {
-  return <FieldHasLabel.Provider value={labelled}>{children}</FieldHasLabel.Provider>;
+export function FieldLabelScope({ labelled = true, name, children }: PropsWithChildren<{ labelled?: boolean; name?: string }>) {
+  return <FieldHasLabel.Provider value={labelled}><FieldName.Provider value={labelled ? name : undefined}>{children}</FieldName.Provider></FieldHasLabel.Provider>;
 }
+
+export function useFieldName() { return useContext(FieldName); }
 
 export type FrameLabelProps = {
   /** The label in the border when it differs from the accessible name; `false` for a field that is no form field, as a message line. */

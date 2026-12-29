@@ -66,6 +66,7 @@ export function FormField({
   label,
   required,
   error,
+  nameSelect = false,
   as: Root = "div",
   className = "",
   children,
@@ -73,6 +74,8 @@ export function FormField({
   label: React.ReactNode;
   required?: boolean;
   error?: string;
+  /** Include this field's label in the accessible name of a child selector. */
+  nameSelect?: boolean;
   /** "label" names a text field and moves the focus into it. */
   as?: "div" | "label";
   className?: string;
@@ -83,7 +86,7 @@ export function FormField({
         {label}
         {required ? <span className="ml-1 text-red-400">*</span> : null}
       </span>
-      <FieldLabelScope>{children}</FieldLabelScope>
+      <FieldLabelScope name={nameSelect && typeof label === "string" ? label : undefined}>{children}</FieldLabelScope>
       {error ? <p className="mt-1 text-xs text-red-400">{error}</p> : null}
     </Root>
   );
