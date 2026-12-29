@@ -1,5 +1,9 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { BulkActionResultItem } from '@telegram-system/shared';
+import {
+  at as day,
+  setupBatchSchedule,
+} from './__fixtures__/managed-post-batch-schedule.fixture';
 import { WorkspaceJobStop } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import { TelegramPostScheduleBatchAdmissionService } from './telegram-post-schedule-batch-admission.service';
 import {
@@ -19,12 +23,17 @@ type Row = {
   title: string;
   status: string;
   scheduledAt: Date | null;
+  publishedAt: Date | null;
+  takenBack: boolean;
 };
 const row = (id: string, status = 'DRAFT', time?: string): Row => ({
   id,
   title: `Post ${id}`,
   status,
-  scheduledAt: time ? new Date(time) : null,
+  // A published post keeps no scheduled time.
+  scheduledAt: time && status !== 'PUBLISHED' ? new Date(time) : null,
+  publishedAt: time && status === 'PUBLISHED' ? new Date(time) : null,
+  takenBack: false,
 });
 
 /** `refused` posts get an answer of their own, `taken` times end the call. */
@@ -42,16 +51,18 @@ function setup(
         _channel: string,
         dto: { items: { postId: string; scheduledAt: string }[] },
         onProgress: (item: BulkActionResultItem) => Promise<void>,
-        beforePost: () => Promise<void>,
+        beforePost: (postId: string) => Promise<boolean>,
       ) => {
         calls.push(dto.items.map(({ postId }) => postId));
-        if (dto.items.some(({ scheduledAt }) => taken.includes(scheduledAt)))
+        const busy = dto.items.filter((item) => taken.includes(item.scheduledAt));
+        if (busy.length)
           throw new BadRequestException({
             code: 'TELEGRAM_POST_INVALID_SCHEDULE',
             message: 'Taken',
+            details: { postIds: busy.map(({ postId }) => postId) },
           });
         for (const { postId, scheduledAt } of dto.items) {
-          await beforePost();
+          if (!(await beforePost(postId))) continue;
           const success = !refused.includes(postId);
           if (success)
             Object.assign(rows.find(({ id }) => id === postId)!, {
@@ -81,7 +92,7 @@ function setup(
         job: {
           actorUserId: 'u1',
           subjectId: 'c1',
-          payload: { items },
+          payload: { askedAt: at(0), items },
         } as never,
         checkpoint,
         progress,
@@ -134,7 +145,7 @@ describe('TelegramPostScheduleBatchJob', () => {
   it('counts a post that went out at its time and asks nothing for it', async () => {
     const { run, calls } = setup(
       [item('a', '2020-01-01T10:00:00.000Z')],
-      [row('a', 'PUBLISHED', '2020-01-01T10:00:00.000Z')],
+      [row('a', 'PUBLISHED', '2020-01-01T10:04:00.000Z')],
     );
     await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
     expect(calls).toEqual([]);
@@ -200,7 +211,7 @@ describe('TelegramPostScheduleBatchJob', () => {
       [at(10)],
     );
     const result = await run();
-    expect(calls).toEqual([['a', 'b'], ['a'], ['b']]);
+    expect(calls).toEqual([['a', 'b'], ['b'], ['a']]);
     expect(result).toMatchObject({
       status: 'PARTIAL',
       failures: [
@@ -220,6 +231,198 @@ describe('TelegramPostScheduleBatchJob', () => {
     const { run, authorize } = setup([item('a', at(10))], [row('a')]);
     authorize.mockRejectedValue(new Error('connection lost'));
     await expect(run()).rejects.toThrow('connection lost');
+  });
+});
+
+/** The job over the real batch, publication and publisher services. */
+describe('TelegramPostScheduleBatchJob with the real batch', () => {
+  type Item = { postId: string; scheduledAt: string };
+  type Schedule = Record<string, Date | null>;
+  const ask = (postId: string, time: Date): Item => ({
+    postId,
+    scheduledAt: time.toISOString(),
+  });
+
+  /** `asked` is the schedule at the request, `now` what became of it since. */
+  function real(asked: Schedule, now: Schedule = asked, takenBack = '') {
+    const h = setupBatchSchedule(false, 3);
+    const post = (id: string) => h.rows.find((r) => r.id === id)!;
+    const plan = (id: string, scheduledAt: Date | null) =>
+      Object.assign(post(id), {
+        scheduledAt,
+        status: scheduledAt ? 'SCHEDULED' : 'DRAFT',
+      });
+    for (const [id, time] of Object.entries(now)) plan(id, time);
+    const none = {} as never;
+    const run = (
+      items: Item[],
+      checkpoint: () => Promise<void> = () => Promise.resolve(),
+    ) =>
+      new TelegramPostScheduleBatchJob(none, none, none).run(
+        {
+          job: {
+            actorUserId: 'user',
+            subjectId: 'channel',
+            payload: {
+              askedAt: at(0),
+              items: items.map((it) => ({
+                ...it,
+                title: it.postId,
+                previousAt: asked[it.postId]?.toISOString() ?? null,
+              })),
+            },
+          } as never,
+          checkpoint,
+          progress: () => Promise.resolve(),
+        },
+        {
+          bulk: h.service,
+          authorize: () => Promise.resolve(),
+          posts: (ids) =>
+            Promise.resolve(
+              h.rows
+                .filter(({ id }) => ids.includes(id))
+                .map((r) => ({
+                  ...r,
+                  publishedAt: null,
+                  takenBack: r.id === takenBack,
+                })),
+            ),
+        },
+      );
+    return { run, plan, time: (id: string) => post(id).scheduledAt };
+  }
+  const codes = (result: Awaited<ReturnType<TelegramPostScheduleBatchJob['run']>>) =>
+    Object.fromEntries(
+      (result.failures ?? []).map((f) => [f.stepKey, f.error.code]),
+    );
+  const CHANGED = 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING';
+  const TAKEN = 'TELEGRAM_POST_INVALID_SCHEDULE';
+
+  it('keeps the time a person gave a post while the batch was running', async () => {
+    const h = real({ 'other-0': day(1), 'other-1': day(2) });
+    let steps = 0;
+    const result = await h.run(
+      [ask('other-0', day(16)), ask('other-1', day(17))],
+      () => {
+        if (++steps === 2) h.plan('other-1', day(22));
+        return Promise.resolve();
+      },
+    );
+    expect([h.time('other-0'), h.time('other-1')]).toEqual([day(16), day(22)]);
+    expect(codes(result)).toEqual({ 'other-1': CHANGED });
+  });
+
+  it('does not schedule again a post a person returned to drafts', async () => {
+    const h = real(
+      { 'other-0': day(1), 'other-1': null, 'other-2': null },
+      { 'other-0': null, 'other-1': null, 'other-2': null },
+      // This one got its time from the first run of the job.
+      'other-1',
+    );
+    const result = await h.run([
+      ask('other-0', day(16)),
+      ask('other-1', day(17)),
+      ask('other-2', day(18)),
+    ]);
+    expect([h.time('other-0'), h.time('other-1'), h.time('other-2')]).toEqual([
+      null,
+      null,
+      day(18),
+    ]);
+    expect(codes(result)).toEqual({ 'other-0': CHANGED, 'other-1': CHANGED });
+  });
+
+  it('moves neighbours to each other\'s times although a third time is taken', async () => {
+    const times = {
+      target: day(4),
+      source: day(5),
+      'other-0': day(10),
+      'other-1': day(11),
+      'other-2': day(20),
+    };
+    const h = real(times);
+    const result = await h.run([
+      ask('other-0', day(11)),
+      ask('other-1', day(12)),
+      ask('target', day(20)),
+    ]);
+    expect([h.time('other-0'), h.time('other-1'), h.time('target')]).toEqual([
+      day(11),
+      day(12),
+      day(4),
+    ]);
+    expect(codes(result)).toEqual({ target: TAKEN });
+  });
+
+  it('keeps the order of linked posts although a third time is taken', async () => {
+    const h = real({
+      target: day(10),
+      source: day(11),
+      'other-0': day(1),
+      'other-1': day(20),
+    });
+    const result = await h.run([
+      ask('target', day(12)),
+      ask('source', day(13)),
+      ask('other-0', day(20)),
+    ]);
+    expect([h.time('target'), h.time('source')]).toEqual([day(12), day(13)]);
+    expect(codes(result)).toEqual({ 'other-0': TAKEN });
+  });
+
+  it('holds a post back only while its neighbour keeps the time', async () => {
+    const h = real({
+      'other-0': day(10),
+      'other-1': day(11),
+      'other-2': day(20),
+    });
+    const result = await h.run([
+      ask('other-0', day(11)),
+      ask('other-1', day(20)),
+    ]);
+    // The neighbour could not leave 11:00, so nobody else gets it.
+    expect([h.time('other-0'), h.time('other-1')]).toEqual([day(10), day(11)]);
+    expect(codes(result)).toEqual({ 'other-0': TAKEN, 'other-1': TAKEN });
+  });
+});
+
+describe('what the job reads about its posts', () => {
+  it('knows a draft that had a time since the request', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      { id: 'a', status: 'DRAFT', scheduledAt: null, publishedAt: null },
+      { id: 'b', status: 'SCHEDULED', scheduledAt: day(1), publishedAt: null },
+    ]);
+    const copies = jest
+      .fn()
+      .mockResolvedValue([{ telegramManagedPostId: 'a' }]);
+    const job = new TelegramPostScheduleBatchJob(
+      {
+        telegramManagedPost: { findMany },
+        telegramManagedPostRevision: { findMany: copies },
+      } as never,
+      {} as never,
+      {} as never,
+    );
+    const posts = await job.readPosts(
+      { workspaceId: 'w1', telegramChannelId: 'c1' },
+      ['a', 'b'],
+      day(0),
+    );
+    expect(posts.map(({ id, takenBack }) => [id, takenBack])).toEqual([
+      ['a', true],
+      ['b', false],
+    ]);
+    expect(copies).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          telegramManagedPostId: { in: ['a'] },
+          workspaceId: 'w1',
+          status: 'SCHEDULED',
+          createdAt: { gte: day(0) },
+        },
+      }),
+    );
   });
 });
 
@@ -262,6 +465,7 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
         kind: 'posts.schedule_batch',
         subject: { type: 'TELEGRAM_CHANNEL', id: 'c1', title: 'News' },
         payload: {
+          askedAt: expect.any(String),
           items: [
             item('a', at(12)),
             { ...item('b', at(10)), previousAt: at(8) },

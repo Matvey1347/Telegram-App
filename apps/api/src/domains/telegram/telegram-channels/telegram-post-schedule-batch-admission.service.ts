@@ -39,12 +39,16 @@ export class TelegramPostScheduleBatchAdmissionService {
       { items },
     );
     const payload: ScheduleBatchPayload = {
+      askedAt: new Date().toISOString(),
       items: items.map((item) => {
         const post = postById.get(item.postId)!;
         return {
           ...item,
           title: post.title,
-          previousAt: post.scheduledAt?.toISOString() ?? null,
+          previousAt:
+            post.status === 'SCHEDULED'
+              ? (post.scheduledAt?.toISOString() ?? null)
+              : null,
         };
       }),
     };

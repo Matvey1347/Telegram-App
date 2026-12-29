@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import type {
   BulkActionResult,
@@ -14,8 +14,8 @@ import { TelegramChannelsSupportService } from './telegram-channels-support.serv
 import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import {
+  scheduleBatchRefusal,
   telegramPostsBadRequest,
-  telegramPostsNotFound,
 } from './telegram-posts.errors';
 import { structuredErrorPayload } from '../../../common/http/structured-http-error';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
@@ -92,9 +92,12 @@ export class TelegramManagedPostBulkService {
       orderBy: { createdAt: 'asc' },
     });
     if (posts.length !== items.length) {
-      throw telegramPostsNotFound(
+      const found = new Set(posts.map(({ id }) => id));
+      throw scheduleBatchRefusal(
         'TELEGRAM_MANAGED_POST_NOT_FOUND',
         'One or more posts were not found',
+        items.filter(({ postId }) => !found.has(postId)),
+        HttpStatus.NOT_FOUND,
       );
     }
 
@@ -108,9 +111,10 @@ export class TelegramManagedPostBulkService {
         );
       }
       if (parsed.getTime() <= Date.now()) {
-        throw telegramPostsBadRequest(
+        throw scheduleBatchRefusal(
           'TELEGRAM_POST_SCHEDULE_IN_PAST',
           'Schedule date must be in the future',
+          [item],
         );
       }
       return parsed;
@@ -145,22 +149,29 @@ export class TelegramManagedPostBulkService {
         .map((post) => post.scheduledAt?.toISOString() ?? null)
         .filter((value): value is string => Boolean(value)),
     );
-    if (requestedDates.some((date) => occupiedTimes.has(date.toISOString()))) {
-      throw telegramPostsBadRequest(
+    const refused = items.filter((_, index) =>
+      occupiedTimes.has(requestedDates[index].toISOString()),
+    );
+    if (refused.length) {
+      throw scheduleBatchRefusal(
         'TELEGRAM_POST_INVALID_SCHEDULE',
         'One or more schedule times are already occupied',
+        refused,
       );
     }
     return { workspaceId, channel, items, posts, postById };
   }
 
-  /** `beforePost` runs right before a post is changed; its error ends the batch. */
+  /**
+   * `beforePost` runs right before a post is changed. Its error ends the
+   * batch, and `false` leaves out this one post, without a result.
+   */
   async scheduleManagedPostsBatch(
     userId: string,
     channelId: string,
     dto: ScheduleManagedPostsBatchDto | ScheduleManagedPostsBatchPayload,
     onProgress?: BulkProgressCallback,
-    beforePost?: () => Promise<void>,
+    beforePost?: (postId: string) => Promise<boolean>,
   ): Promise<BulkActionResult> {
     const { workspaceId, items, posts, postById } =
       await this.checkScheduleBatch(userId, channelId, dto);
@@ -274,7 +285,7 @@ export class TelegramManagedPostBulkService {
         );
         continue;
       }
-      await beforePost?.();
+      if ((await beforePost?.(post.id)) === false) continue;
       try {
         await assertLiveScheduleLinks(
           this.prisma,

@@ -22,18 +22,22 @@ export const SCHEDULE_BATCH_PERMISSION = 'posts.schedule';
 const FAILED = 'TELEGRAM_POST_PUBLISH_FAILED';
 
 export type ScheduleBatchPayload = {
+  /** Read after the posts: what they became later is not what was asked. */
+  askedAt: string;
   items: (ScheduleManagedPostsBatchItem & {
     title: string;
-    /** The time the post was planned for when the batch was asked for. */
+    /** The time the post was scheduled for when the batch was asked for. */
     previousAt: string | null;
   })[];
 };
 
 type PostState = {
   id: string;
-  title: string;
   status: string;
   scheduledAt: Date | null;
+  publishedAt: Date | null;
+  /** It had a time at some moment since the request and has none now. */
+  takenBack: boolean;
 };
 
 export type ScheduleBatchPorts = {
@@ -41,6 +45,11 @@ export type ScheduleBatchPorts = {
   bulk: Pick<TelegramManagedPostBulkService, 'scheduleManagedPostsBatch'>;
   authorize: () => Promise<void>;
 };
+
+const CHANGED = 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING';
+/** A post leaves this much after its time at the latest, clocks aside. */
+const PUBLISH_EARLY_MS = 60_000;
+const PUBLISH_LATE_MS = 15 * 60_000;
 
 /** Why a post of the batch must not be scheduled any more, if there is a reason. */
 function refusal(
@@ -65,8 +74,15 @@ function refusal(
     post.scheduledAt?.toISOString() !== item.previousAt
   ) {
     return {
-      code: 'TELEGRAM_POST_CHANGED_DURING_SCHEDULING',
+      code: CHANGED,
       message: 'The post was planned for another time meanwhile',
+    };
+  }
+  // So is a draft that had a time when asked, or got one since.
+  if (post.status === 'DRAFT' && (item.previousAt || post.takenBack)) {
+    return {
+      code: CHANGED,
+      message: 'The post was returned to drafts meanwhile',
     };
   }
   if (new Date(item.scheduledAt).getTime() <= Date.now()) {
@@ -79,13 +95,17 @@ function refusal(
 }
 
 /** Accepted for the time asked, or already out at that time. */
-const isDone = (
-  { scheduledAt }: ScheduleManagedPostsBatchItem,
+function isDone(
+  item: ScheduleManagedPostsBatchItem,
   post: PostState | undefined,
-) =>
-  post !== undefined &&
-  ['SCHEDULED', 'PUBLISHED'].includes(post.status) &&
-  post.scheduledAt?.getTime() === new Date(scheduledAt).getTime();
+) {
+  const asked = Date.parse(item.scheduledAt);
+  if (post?.status === 'SCHEDULED') return post.scheduledAt?.getTime() === asked;
+  // A published post keeps only the moment it went out.
+  if (post?.status !== 'PUBLISHED' || !post.publishedAt) return false;
+  const late = post.publishedAt.getTime() - asked;
+  return late >= -PUBLISH_EARLY_MS && late <= PUBLISH_LATE_MS;
+}
 
 /**
  * Schedules the posts of a batch one by one. What is done is read from the
@@ -131,22 +151,43 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
             await access.require(actorUserId, SCHEDULE_BATCH_PERMISSION);
           },
           posts: (ids) =>
-            this.prisma.telegramManagedPost.findMany({
-              where: {
-                id: { in: ids },
-                workspaceId,
-                telegramChannelId: subjectId ?? '',
-              },
-              select: {
-                id: true,
-                title: true,
-                status: true,
-                scheduledAt: true,
-              },
-            }),
+            this.readPosts(
+              { workspaceId, telegramChannelId: subjectId ?? '' },
+              ids,
+              new Date((context.job.payload as ScheduleBatchPayload).askedAt),
+            ),
         });
       },
     });
+  }
+
+  async readPosts(
+    channel: { workspaceId: string; telegramChannelId: string },
+    ids: string[],
+    askedAt: Date,
+  ): Promise<PostState[]> {
+    const posts = await this.prisma.telegramManagedPost.findMany({
+      where: { id: { in: ids }, ...channel },
+      select: { id: true, status: true, scheduledAt: true, publishedAt: true },
+    });
+    const drafts = posts.filter(({ status }) => status === 'DRAFT');
+    // Every way back to drafts first keeps a copy of the scheduled post.
+    const copies = drafts.length
+      ? await this.prisma.telegramManagedPostRevision.findMany({
+          where: {
+            telegramManagedPostId: { in: drafts.map(({ id }) => id) },
+            workspaceId: channel.workspaceId,
+            status: 'SCHEDULED',
+            createdAt: { gte: askedAt },
+          },
+          select: { telegramManagedPostId: true },
+          distinct: ['telegramManagedPostId'],
+        })
+      : [];
+    const takenBack = new Set(
+      copies.map(({ telegramManagedPostId }) => telegramManagedPostId),
+    );
+    return posts.map((post) => ({ ...post, takenBack: takenBack.has(post.id) }));
   }
 
   async run(
@@ -175,19 +216,10 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
       return { status: 'FAILED', errorCode: FAILED };
     }
 
-    const byId = new Map(
-      (await posts(items.map(({ postId }) => postId))).map((post) => [
-        post.id,
-        post,
-      ]),
-    );
     let completed = 0;
-    // The nearest first: the time of a post does not wait for the others.
-    const nearest = [...items].sort(
-      (a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt),
-    );
-    const left = nearest.filter((item) => {
-      const post = byId.get(item.postId);
+    const report = () => progress({ phase: 'SCHEDULING', completed });
+    /** Settles a post that needs no step; `true` when it still does. */
+    const isLeft = (item: (typeof items)[number], post?: PostState) => {
       if (isDone(item, post)) {
         completed += 1;
         return false;
@@ -195,62 +227,101 @@ export class TelegramPostScheduleBatchJob implements OnModuleInit {
       const reason = refusal(item, post);
       if (reason) fail(item.postId, reason, false);
       return !reason;
-    });
-    const report = () => progress({ phase: 'SCHEDULING', completed });
+    };
+    const read = async (ids: string[]) =>
+      new Map((await posts(ids)).map((post) => [post.id, post]));
+    const known = await read(items.map(({ postId }) => postId));
+    // The nearest first: the time of a post does not wait for the others.
+    let left = [...items]
+      .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))
+      .filter((item) => isLeft(item, known.get(item.postId)));
     await report();
 
-    // `group` is refused as a whole before any post of it is changed.
-    const schedule = async (group: typeof left): Promise<void> => {
+    // A batch takes minutes: a person may have changed the post meanwhile.
+    const beforePost = async (postId: string) => {
+      await checkpoint();
       try {
-        await bulk.scheduleManagedPostsBatch(
-          job.actorUserId,
-          job.subjectId ?? '',
-          {
-            items: group.map(({ postId, scheduledAt, longTextMode }) => ({
-              postId,
-              scheduledAt,
-              ...(longTextMode ? { longTextMode } : {}),
-            })),
-          },
-          async (item) => {
-            if (!('success' in item)) return;
-            if (item.success) completed += 1;
-            else {
-              fail(
-                item.postId,
-                {
-                  code: item.errorCode ?? FAILED,
-                  message: item.error ?? item.message,
-                  ...(item.errorParams ? { params: item.errorParams } : {}),
-                },
-                !item.skipped,
-              );
-            }
-            await report();
-          },
-          checkpoint,
-        );
+        const post = (await read([postId])).get(postId);
+        if (isLeft(items.find((item) => item.postId === postId)!, post))
+          return true;
       } catch (error) {
-        // A stop and a lost database are not refusals: the job runs again.
-        if (!(error instanceof HttpException)) throw error;
-        // One taken time must not keep the other posts from their own.
-        if (group.length > 1) {
-          for (const item of group) await schedule([item]);
-          return;
-        }
-        const { code, message, params } = structuredErrorPayload(
-          error,
-          FAILED,
-          'Could not schedule post',
-        );
-        fail(
-          group[0].postId,
-          { code, message, ...(params ? { params } : {}) },
-          true,
-        );
+        // Nothing was sent, so the step ends here and the job runs again.
+        await report();
+        throw error;
       }
+      await report();
+      return false;
     };
-    if (left.length) await schedule(left);
+    /** Schedules the posts together and returns those whose time is taken. */
+    const schedule = async (group: typeof left) => {
+      const taken: { item: (typeof left)[number]; error: StructuredApiError }[] =
+        [];
+      while (group.length) {
+        try {
+          await bulk.scheduleManagedPostsBatch(
+            job.actorUserId,
+            job.subjectId ?? '',
+            {
+              items: group.map(({ postId, scheduledAt, longTextMode }) => ({
+                postId,
+                scheduledAt,
+                ...(longTextMode ? { longTextMode } : {}),
+              })),
+            },
+            async (item) => {
+              if (!('success' in item)) return;
+              if (item.success) completed += 1;
+              else {
+                fail(
+                  item.postId,
+                  {
+                    code: item.errorCode ?? FAILED,
+                    message: item.error ?? item.message,
+                    ...(item.errorParams ? { params: item.errorParams } : {}),
+                  },
+                  !item.skipped,
+                );
+              }
+              await report();
+            },
+            beforePost,
+          );
+          return taken;
+        } catch (error) {
+          // A stop and a lost database are not refusals: the job runs again.
+          if (!(error instanceof HttpException)) throw error;
+          const { code, message, params, details } = structuredErrorPayload(
+            error,
+            FAILED,
+            'Could not schedule post',
+          );
+          const reason = { code, message, ...(params ? { params } : {}) };
+          const named = new Set(
+            (details as { postIds?: string[] } | undefined)?.postIds,
+          );
+          // Nothing was changed yet. The others go together without the posts
+          // that are the reason: their times and links depend on each other.
+          const isReason = ({ postId }: { postId: string }) =>
+            !named.size || named.has(postId);
+          for (const item of group.filter(isReason)) {
+            if (named.size && code === 'TELEGRAM_POST_INVALID_SCHEDULE')
+              taken.push({ item, error: reason });
+            else fail(item.postId, reason, true);
+          }
+          group = group.filter((item) => !isReason(item));
+        }
+      }
+      return taken;
+    };
+    while (left.length) {
+      const taken = await schedule(left);
+      // A time may be free now that another post of the batch has moved.
+      if (taken.length === left.length) {
+        for (const { item, error } of taken) fail(item.postId, error, true);
+        break;
+      }
+      left = taken.map(({ item }) => item);
+    }
 
     if (!failures.length) return { status: 'SUCCEEDED' };
     if (completed) return { status: 'PARTIAL', failures };
