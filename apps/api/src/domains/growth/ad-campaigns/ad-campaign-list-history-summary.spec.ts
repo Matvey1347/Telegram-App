@@ -18,8 +18,8 @@ describe('loadCampaignListHistorySummaries', () => {
         {
           id: 'campaign-1',
           inviteLinks: [
-            { id: 'current-link-1', joinedCount: 80, requestedCount: 10 },
-            { id: 'current-link-2', joinedCount: 5, requestedCount: 0 },
+            { id: 'current-link-1', joinedCount: 80, memberLimit: null, requestedCount: 10 },
+            { id: 'current-link-2', joinedCount: 5, memberLimit: null, requestedCount: 0 },
           ],
         },
       ],
@@ -75,7 +75,7 @@ describe('loadCampaignListHistorySummaries', () => {
         {
           id: 'campaign-1',
           inviteLinks: [
-            { id: 'remaining-link', joinedCount: 30, requestedCount: 0 },
+            { id: 'remaining-link', joinedCount: 30, memberLimit: null, requestedCount: 0 },
           ],
         },
       ],

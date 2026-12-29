@@ -8,6 +8,7 @@ import type {
   TelegramChannelTrafficAttributionPreview,
   TelegramChannelTrafficSourceKind,
 } from '@telegram-system/shared';
+import { creditedJoins } from '../../../common/analytics/invite-link-metrics';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { TelegramChannelAudienceTrendReadService } from './telegram-channel-audience-trend-read.service';
@@ -25,6 +26,14 @@ import {
   aggregateTrafficAttributionPreviews,
   unattributedTrafficHistoryPoints,
 } from './telegram-channel-traffic-attribution-preview';
+
+/** Joins within the member limit of the link, plus its pending requests. */
+function attributedTo(
+  counters: { joinedCount: number; requestedCount: number; memberLimit?: number | null },
+  limit = counters.memberLimit,
+) {
+  return creditedJoins(counters.joinedCount, limit) + counters.requestedCount;
+}
 
 type PreparedAttribution = {
   previews: Map<string, TelegramChannelTrafficAttributionPreview>;
@@ -386,7 +395,7 @@ export class TelegramChannelTrafficAttributionService {
           !legacyLink.adCampaignId) campaignLinks.push(legacyLink);
       const current = campaignLinks.length
         ? campaignLinks.reduce(
-            (sum, link) => sum + link.joinedCount + link.requestedCount,
+            (sum, link) => sum + attributedTo(link),
             0,
           )
         : Number(campaign.newSubscribers ?? campaign.joinedCount ?? 0);
@@ -395,8 +404,9 @@ export class TelegramChannelTrafficAttributionService {
             (sum, link) =>
               sum +
               Math.max(
-                Number(link.peakAttributedCount ?? 0),
-                link.joinedCount + link.requestedCount,
+                // The stored peak mixes joins and requests, so bound its joins part only.
+                creditedJoins(Number(link.peakAttributedCount ?? 0), link.memberLimit && link.memberLimit + link.requestedCount),
+                attributedTo(link),
               ),
             0,
           )
@@ -617,17 +627,16 @@ export class TelegramChannelTrafficAttributionService {
                   .filter((row) => row.syncedAt < from)
                   .at(-1);
                 const currentLink = linksById.get(inviteLinkId);
+                const limit = currentLink?.memberLimit;
                 const values = [
                   ...rows
                     .filter((row) => row.syncedAt >= from)
-                    .map((row) => row.joinedCount + row.requestedCount),
-                  ...(currentLink
-                    ? [currentLink.joinedCount + currentLink.requestedCount]
-                    : []),
+                    .map((row) => attributedTo(row, limit)),
+                  ...(currentLink ? [attributedTo(currentLink)] : []),
                 ];
                 if (!values.length) return null;
                 const baselineValue = baseline
-                  ? baseline.joinedCount + baseline.requestedCount
+                  ? attributedTo(baseline, limit)
                   : 0;
                 const acquired = Math.max(
                   0,

@@ -5,6 +5,7 @@ import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
 import { loadDashboardCampaignInputs, loadEffectiveWindowIds } from './ad-campaign-effective-windows';
 import { ensureDefaultCampaignInviteWindows, loadDueCampaignInviteWindows } from './ad-campaign-invite-window-sync';
 import { replaceCampaignInviteLinks } from './ad-campaign-link-selection';
+import { loadCampaignListHistorySummaries } from './ad-campaign-list-history-summary';
 import { buildAdCampaignPageIdQuery } from './ad-campaign-list-query';
 import { AdCampaignListReadService } from './ad-campaign-list-read.service';
 
@@ -194,5 +195,27 @@ integration('campaign invite windows in PostgreSQL', () => {
     await db.adCampaignInviteLinkWindow.updateMany({ where: { adCampaignId: limited.id }, data: { joinedCount: 300 } });
     expect(await shown(limited.id)).toEqual({ total: 50, links: [[capped.id, 50]] });
     expect(await sorted('joined_desc')).toEqual([plain.id, limited.id]);
+  });
+
+  it('caps the peak at the member limit too, and keeps snapshots without a joined count unknown', async () => {
+    const limited = await campaign('limited', '2026-12-07');
+    const plain = await campaign('plain', '2026-12-06');
+    const capped = await link(limited.id, 0, 40);
+    const free = await link(plain.id, 0, 40);
+    await db.telegramInviteLink.update({ where: { id: capped.id }, data: { memberLimit: 50 } });
+    const snapshot = (adCampaignId: string, inviteLinkId: string, day: number, joinedCount: number | null) => ({
+      workspaceId, telegramChannelId: channelId, adCampaignId, inviteLinkId, joinedCount, requestedCount: 0,
+      syncedAt: new Date(Date.UTC(2026, 11, day)),
+    });
+    await db.telegramInviteLinkSnapshot.createMany({ data: [
+      snapshot(limited.id, capped.id, 8, 627), snapshot(limited.id, capped.id, 9, null), snapshot(plain.id, free.id, 8, 627),
+    ] });
+
+    const read = await loadCampaignListHistorySummaries(prisma(), workspaceId, [
+      { id: limited.id, inviteLinks: [{ id: capped.id, joinedCount: 40, memberLimit: 50, requestedCount: 0 }] },
+      { id: plain.id, inviteLinks: [{ id: free.id, joinedCount: 40, memberLimit: null, requestedCount: 0 }] },
+    ]);
+    expect(read.get(limited.id)).toMatchObject({ currentJoinedCount: 40, peakJoinedCount: 50, peakTotalAttributed: 50 });
+    expect(read.get(plain.id)).toMatchObject({ currentJoinedCount: 40, peakJoinedCount: 627, peakTotalAttributed: 627 });
   });
 });
