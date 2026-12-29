@@ -2074,6 +2074,10 @@ describe('TelegramAdSalesService', () => {
     jest.spyOn(service as any, 'getSaleDetails').mockResolvedValue(sale);
     jest.spyOn(service, 'getSale').mockResolvedValue(sale);
 
+    prisma.telegramAdSalePlacement.findFirst.mockImplementation(({ where }: any) =>
+      Promise.resolve(sale.placements.find((item: any) => item.id === where.id && !where.OR) ?? null),
+    );
+    prisma.telegramAdSalePlacement.updateMany.mockResolvedValue({ count: 1 });
     const onProgress = jest.fn();
     await service.cancelSalePublications('user-1', 'sale-1', onProgress);
 
@@ -2081,11 +2085,13 @@ describe('TelegramAdSalesService', () => {
       'user-1',
       'channel-1',
       'managed-post-1',
+      { onlyUnpublished: true },
     );
     expect(telegramChannelsService.deleteManagedPost).toHaveBeenCalledWith(
       'user-1',
       'channel-1',
       'managed-post-legacy',
+      { onlyUnpublished: true },
     );
     expect(prisma.telegramAdSalePlacement.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
