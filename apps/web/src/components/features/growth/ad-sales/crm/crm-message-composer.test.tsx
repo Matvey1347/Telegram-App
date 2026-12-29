@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelMessageTemplatesApi } from "@/lib/features/telegram/telegram-channel-message-templates-api";
@@ -333,10 +335,17 @@ describe("CRM message composer drafts", () => {
 
 describe("CRM message composer send constraints", () => {
   it("keeps the message field and actions on one centered mobile row", () => {
+    vi.stubGlobal("innerWidth", 390);
     render(composer(vi.fn().mockResolvedValue(false)));
     const composerGroup = screen.getByRole("group", { name: "Message composer" });
     expect(composerGroup).toHaveAttribute("data-crm-composer");
-    expect(composerGroup.querySelector("[data-crm-composer-row]")).not.toBeNull();
+    const row = composerGroup.querySelector<HTMLElement>("[data-crm-composer-row]");
+    expect(row).not.toBeNull();
+    expect(row!.className.split(/\s+/)).toContain("items-center");
+    expect(composerGroup.className).toContain("--chat-safe-bottom");
+    const inboxCss = readFileSync(resolve(__dirname, "crm-inbox.module.css"), "utf8");
+    expect(inboxCss).toMatch(/\.crmComposer\s*\{[^}]*margin:\s*0\.25rem max\(0\.5rem, env\(safe-area-inset-right\)\) 0\.25rem max\(0\.5rem, env\(safe-area-inset-left\)\)/s);
+    vi.unstubAllGlobals();
   });
 
   it("formats selected text and sends the formatted draft", async () => {
