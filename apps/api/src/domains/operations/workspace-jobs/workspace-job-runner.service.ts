@@ -117,6 +117,11 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
       // These keep their lease; the next process continues them after it.
       const left = [...this.running].map(([id, { kind }]) => `${kind} ${id}`);
       this.logger.warn(`WORKSPACE_JOB_SHUTDOWN_TIMEOUT ${left.join(', ')}`);
+      await Promise.allSettled(
+        [...this.running.values()].map(({ session }) =>
+          session.returnAttempt(),
+        ),
+      );
     }
   }
 
@@ -385,7 +390,11 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
       saved = await session.release({
         status,
         ...steps,
-        failedCount: Math.max(session.failedSteps, failures.length),
+        // An earlier run may have counted steps that this one completed.
+        failedCount:
+          status === 'SUCCEEDED'
+            ? 0
+            : Math.max(session.failedSteps, failures.length),
         failures: failures.slice(
           0,
           MAX_FAILURES,
@@ -406,7 +415,12 @@ export class WorkspaceJobRunner implements OnApplicationBootstrap {
         retryAt
           ? { status: 'QUEUED', nextAttemptAt: retryAt }
           : // A planned stop of the process is not a failed attempt.
-            { status: 'QUEUED', attemptCount: { decrement: 1 } },
+            {
+              status: 'QUEUED',
+              ...(!session.attemptReturned && {
+                attemptCount: { decrement: 1 },
+              }),
+            },
       );
       if (retryAt)
         await this.cancelWaiting({
