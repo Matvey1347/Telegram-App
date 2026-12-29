@@ -693,6 +693,10 @@ const common = {
     "The placement was removed or cancelled.",
   "telegramPosts.errors.adSaleCheckoutNeedsCheck":
     "Check the post before sending it again.",
+  "telegramPosts.errors.adSaleCancelPublicationsFailed":
+    "Could not cancel the publications of the deal. Open it and try again.",
+  "telegramPosts.errors.adSaleCancelPublicationsPublished":
+    "The posts of the deal are already published, so there is nothing to cancel.",
 } as const satisfies TranslationCatalog;
 
 export default common;

@@ -359,6 +359,26 @@ describe('validateFinanceImportDocument', () => {
     expect(errorPath(invalid).path).toBe('data.regularPayments[0].anchorMonth');
   });
 
+  it('validates revision versions and bounds revision history', () => {
+    const doc = completeDocument();
+    const payment = doc.data.regularPayments![0];
+    payment.version = 2;
+    const revision = {
+      version: 1, kind: 'CREATED' as const, name: 'Rent', amount: '100', currency: 'UAH',
+      accountId: 'cash', accountName: 'Cash', accountEmoji: null,
+      categoryId: null, categoryName: null, categoryKey: null,
+      recurrence: 'MONTHLY' as const, intervalCount: 1, anchorDay: 1, anchorMonth: null,
+      nextOccurrenceAt: '2026-10-01T09:00:00.000Z', scheduleTimezone: 'UTC', note: null,
+      necessity: 'UNSPECIFIED' as const, status: 'ACTIVE' as const, effectiveAt: '2026-01-01T00:00:00.000Z',
+    };
+    payment.revisions = [revision];
+    expect(validateFinanceImportDocument(doc)).toEqual(doc);
+    payment.revisions.push({ ...revision });
+    expect(errorPath(doc).path).toBe('data.regularPayments[0].revisions[1].version');
+    payment.revisions[1].version = 3;
+    expect(errorPath(doc).path).toBe('data.regularPayments[0].revisions[1].version');
+  });
+
   it('accepts a historical payment on the account used before the subscription changed', () => {
     const document = completeDocument();
     document.data.transactions!.push({
