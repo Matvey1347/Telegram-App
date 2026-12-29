@@ -123,8 +123,9 @@ vi.mock("./pending-publication-modal", () => ({
     <button onClick={() => void onSubmit({ post: { title: "", text: "Ready", imageUrls: [], buttonRows: [] }, placements: [] })}>Schedule pending</button>,
 }));
 vi.mock("./pending-partner-modal", () => ({
-  PendingPartnerModal: ({ onSubmit }: { onSubmit: (payload: unknown) => Promise<void> }) =>
-    <button onClick={() => void onSubmit({ post: { title: "Promo", text: "Join https://t.me/+a", imageUrls: [], buttonRows: [] }, placements: [], target: { telegramChannelId: "a", promoId: "promo", inviteLinkId: "link" } })}>Add partner promo</button>,
+  PendingPartnerModal: ({ onSubmit, channels }: { onSubmit: (payload: unknown) => Promise<void>; channels: Array<{ title: string }> }) => <>
+    <span>{channels.map((channel) => channel.title).join(", ")}</span>
+    <button onClick={() => void onSubmit({ post: { title: "Promo", text: "Join https://t.me/+a", imageUrls: [], buttonRows: [] }, placements: [], target: { telegramChannelId: "a", promoId: "promo", inviteLinkId: "link" } })}>Add partner promo</button></>,
 }));
 
 describe("CrossPromotionPlansPage query loading", () => {
@@ -172,9 +173,11 @@ describe("CrossPromotionPlansPage query loading", () => {
     const target = { telegramChannelId: "a", promoId: "promo", inviteLinkId: "link" };
     const post = { title: "Promo", text: "Join https://t.me/+a", imageUrls: [], buttonRows: [] };
     vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([plan]);
+    vi.mocked(telegramChannelsApi.select).mockResolvedValue([{ id: "a", title: "Channel a" }] as never);
     const add = vi.spyOn(crossPromotionPlansApi, "completePending").mockResolvedValue({ ...plan, pendingPlacements: [], publicationPost: { partnerPublications: [{ id: pending.id, post, target, placements: [] }] } } as unknown as CrossPromotionPlan);
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} /></QueryClientProvider>);
     await userEvent.click(await screen.findByRole("button", { name: "Complete partner-1" }));
+    expect(await screen.findByText("Channel a")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Add partner promo" }));
     await waitFor(() => expect(add).toHaveBeenCalledWith("plan-1", "partner-1", { post, target, placements: [] }));
     expect(pushToast).toHaveBeenCalledWith("Post added", "success");

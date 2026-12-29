@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { keepPreviousData, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -51,4 +51,50 @@ it("does not close the debt with a post that omits its tracking link", async () 
   expect(await screen.findByRole("alert")).toHaveTextContent("The promo must contain the selected invite link.");
   expect(screen.getByRole("button", { name: "Add post" })).toBeDisabled();
   expect(submit).not.toHaveBeenCalled();
+});
+
+it("reloads the promo after it is edited before the window is opened again", async () => {
+  const promo = { id: "promo", title: "Ready promo", text: "Old {{invite_link}}", imageUrls: [], buttonRows: [], status: "active" };
+  vi.spyOn(promosApi, "listPage").mockResolvedValue({ items: [promo], pagination: { totalPages: 1 } } as never);
+  const get = vi.spyOn(promosApi, "get").mockResolvedValue(promo as never);
+  const pending = { id: "debt", side: "PARTNER", targetChannelId: "channel", placements: [], createdAt: "2029-01-01T00:00:00Z" } as CrossPromotionPendingPlacement;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const window = () => <QueryClientProvider client={client}><PendingPartnerModal plan={{ title: "VP" } as CrossPromotionPlan} pending={pending} channels={[]} onClose={vi.fn()} onSubmit={vi.fn()} /></QueryClientProvider>;
+  const first = renderWithI18n(window());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Choose a promo" })).toBeEnabled());
+  await userEvent.click(screen.getByRole("button", { name: "Choose a promo" }));
+  await userEvent.click(await screen.findByRole("button", { name: /Ready promo/ }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  first.unmount();
+  await client.invalidateQueries({ queryKey: ["promos"] });
+  get.mockResolvedValue({ ...promo, text: "New {{invite_link}}" } as never);
+  renderWithI18n(window());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Choose a promo" })).toBeEnabled());
+  await userEvent.click(screen.getByRole("button", { name: "Choose a promo" }));
+  await userEvent.click(await screen.findByRole("button", { name: /Ready promo/ }));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+});
+
+it("does not send the previous promo under a new id when the network is offline", async () => {
+  const first = { id: "first", title: "First promo", text: "First {{invite_link}}", imageUrls: [], buttonRows: [], status: "active" };
+  const second = { ...first, id: "second", title: "Second promo", text: "Second {{invite_link}}" };
+  vi.spyOn(promosApi, "listPage").mockResolvedValue({ items: [first, second], pagination: { totalPages: 1 } } as never);
+  vi.spyOn(promosApi, "get").mockImplementation(async (id) => (id === "first" ? first : second) as never);
+  const pending = { id: "debt", side: "PARTNER", targetChannelId: "channel", placements: [], createdAt: "2029-01-01T00:00:00Z" } as CrossPromotionPendingPlacement;
+  const submit = vi.fn();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, placeholderData: keepPreviousData } } });
+  renderWithI18n(<QueryClientProvider client={client}><PendingPartnerModal plan={{ title: "VP" } as CrossPromotionPlan} pending={pending} channels={[]} onClose={vi.fn()} onSubmit={submit} /></QueryClientProvider>);
+  try {
+    await waitFor(() => expect(screen.getByRole("button", { name: "Choose a promo" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Choose a promo" }));
+    await userEvent.click(await screen.findByRole("button", { name: /First promo/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Choose an invite link" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Tracking link/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add post" })).toBeEnabled());
+    onlineManager.setOnline(false);
+    await userEvent.click(screen.getByRole("button", { name: "Choose a promo" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Second promo/ }));
+    expect(screen.getByRole("button", { name: "Add post" })).toBeDisabled();
+    expect(submit).not.toHaveBeenCalled();
+  } finally { onlineManager.setOnline(true); }
 });

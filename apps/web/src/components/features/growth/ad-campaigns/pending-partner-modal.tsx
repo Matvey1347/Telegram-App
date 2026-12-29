@@ -24,13 +24,13 @@ export function PendingPartnerModal({ plan, pending, channels, onClose, onSubmit
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false);
   const inFlight = useRef(false);
   const choices = usePromoChoices(channelId, true);
-  const promo = useQuery({ queryKey: ["cross-promotion", "pending-promo", workspaceId, channelId, promoId],
+  const promo = useQuery({ queryKey: ["promos", "pending-promo", workspaceId, channelId, promoId],
     queryFn: () => promosApi.get(promoId), enabled: Boolean(channelId && promoId), staleTime: 30_000 });
   const links = useTelegramInviteLinkOptions({ channelId, selectedId: linkId, loadAllInitially: true });
   const selectedLink = links.links.find((link) => link.id === linkId);
   const activePromos = (choices.data ?? []).filter((item) => !item.archivedAt && item.status !== "archived" && isOwnPromo(item));
   const selectedPromo = activePromos.find((item) => item.id === promoId);
-  const post = selectedPromo && promo.data && selectedLink ? renderSelectedPromoDraft(promo.data, selectedLink.url) : null;
+  const post = selectedPromo && promo.data?.id === promoId && !promo.isPlaceholderData && selectedLink ? renderSelectedPromoDraft(promo.data, selectedLink.url) : null;
   const containsLink = post && selectedLink && ([post.text, post.plainText, post.formattedHtml].some((text) => text?.includes(selectedLink.url))
     || post.buttonRows.some((row) => row.some((button) => button.url.includes(selectedLink.url))));
   const ready = Boolean(post && hasPost(post) && containsLink && !promo.isFetching && !links.loading && !links.error);

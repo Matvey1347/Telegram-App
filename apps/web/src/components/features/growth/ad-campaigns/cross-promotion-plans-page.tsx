@@ -228,7 +228,7 @@ function CrossPromotionPlansContent({
     setEditingPlan(null);
   };
   const { channelsQuery, networksQuery, networksLoading, runPlanAction, saveMutation, saveDraftMutation } =
-    usePromotionPlanWindow({ open, modalKind, alsoChannels: Boolean(previewPromoId), onSaved: closePlan });
+    usePromotionPlanWindow({ open, modalKind, alsoChannels: Boolean(previewPromoId || pendingToComplete?.pending.side === "PARTNER"), onSaved: closePlan });
   const updateDetailsMutation = useMutation({
     mutationFn: (details: UpdateCrossPromotionPlanDetails) => {
       if (!editingPlan) throw new Error("Promotion is not available");
