@@ -1,3 +1,4 @@
+import { PROMOTION_SCHEDULE_KEYS } from "@telegram-system/shared";
 import { useAuth } from "@/hooks/use-auth";
 import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 
@@ -9,7 +10,7 @@ import { workspaceCan } from "@/lib/features/workspace/workspace-can";
 export function usePromotionAccess() {
   const access = useAuth().workspace?.access;
   const edit = workspaceCan(access, "advertising.editAny", "advertising.editOwn");
-  const schedule = edit && workspaceCan(access, "posts.schedule");
+  const schedule = edit && workspaceCan(access, ...PROMOTION_SCHEDULE_KEYS);
   return {
     create: workspaceCan(access, "advertising.create"),
     edit,

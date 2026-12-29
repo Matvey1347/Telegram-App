@@ -15,6 +15,7 @@ import {
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
   ImportTelegramCustomEmojiPackDto,
   ResolveTelegramCustomEmojiDocumentsDto,
@@ -27,20 +28,23 @@ export class TelegramCustomEmojiController {
   constructor(
     private readonly service: TelegramCustomEmojiService,
     private readonly streams: StreamResponseService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
   @Get() list(@CurrentUser() user: JwtUser) {
     return this.service.list(user.sub);
   }
-  @Post('import') import(
+  @Post('import') async import(
     @CurrentUser() user: JwtUser,
     @Body() dto: ImportTelegramCustomEmojiPackDto,
   ) {
+    await this.authorization.requireWriter(user.sub);
     return this.service.importPack(user.sub, { source: dto.source });
   }
-  @Post(':packId/refresh') refresh(
+  @Post(':packId/refresh') async refresh(
     @CurrentUser() user: JwtUser,
     @Param('packId') packId: string,
   ) {
+    await this.authorization.requireWriter(user.sub);
     return this.service.refreshPack(user.sub, packId);
   }
   @Post('resolve') resolveDocuments(
@@ -60,10 +64,11 @@ export class TelegramCustomEmojiController {
         ),
     });
   }
-  @Delete(':packId') detach(
+  @Delete(':packId') async detach(
     @CurrentUser() user: JwtUser,
     @Param('packId') packId: string,
   ) {
+    await this.authorization.requireWriter(user.sub);
     return this.service.deletePack(user.sub, packId);
   }
 }

@@ -27,6 +27,7 @@ describe("usePromotionAccess", () => {
     ["nothing to an investor", ["advertising.view", "finance.view"], []],
     ["own records to a seller, without scheduling", ["advertising.create", "advertising.editOwn", "advertising.deleteOwn"], ["create", "edit", "remove"]],
     ["scheduling only together with editing", ["posts.schedule"], []],
+    ["scheduling with the promotion right", ["advertising.editOwn", "advertising.schedule"], ["edit", "schedule"]],
     ["expenses only with the finance right", ["advertising.editAny", "finance.create", "posts.schedule"], ["edit", "schedule", "expense", "editPromo"]],
   ])("gives %s", (_, keys, expected) => {
     expect(allowed(keys as string[] | undefined)).toEqual(expected);
