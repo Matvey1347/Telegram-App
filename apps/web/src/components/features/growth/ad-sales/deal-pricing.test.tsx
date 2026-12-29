@@ -44,7 +44,8 @@ describe("existing deal pricing", () => {
     fireEvent.change(screen.getByLabelText("Price per lead"), { target: { value: "6.57" } });
     fireEvent.click(screen.getByRole("button", { name: /Save changes|^Сохранить/ }));
     await waitFor(() => expect(close).toHaveBeenCalledWith(null));
-    expect(save).toHaveBeenCalledWith("deal", { dealKind: "LEADS", unitPrice: 6.57, paymentLater: true, expectedAmount: 0 });
+    expect(save).toHaveBeenCalledWith("deal", { placements: [], payments: [],
+      pricing: { dealKind: "LEADS", unitPrice: 6.57, paymentLater: true, expectedAmount: 0 } }, expect.any(String));
   });
 
   it("does not show zero as the deal amount when the lead count is missing", () => {
