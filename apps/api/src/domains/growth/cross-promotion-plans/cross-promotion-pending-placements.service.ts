@@ -1,5 +1,6 @@
 import {
   HttpStatus,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -10,6 +11,7 @@ import {
   StructuredHttpException,
 } from '../../../common/http/structured-http-error';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { planUnavailable, underPlanLock } from './cross-promotion-plan-lock';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
 import {
@@ -252,17 +254,25 @@ export class CrossPromotionPendingPlacementsService {
           data: { dismissedAt: new Date() },
         });
       // Activation and direct dismissal serialize on the same plan row.
-      const { count } = claim
+      const result = claim
         ? await dismiss(this.prisma)
-        : await this.prisma.$transaction(async (tx) => {
-            await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
-            await tx.$queryRaw`SELECT "id" FROM "CrossPromotionPlan" WHERE "id" = ${planId} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
-            return dismiss(tx);
-          });
+        : await underPlanLock(this.prisma, workspaceId, planId, dismiss).catch(
+            (error: unknown) => {
+              if (error instanceof HttpException) throw error;
+              throw planUnavailable(planId, error);
+            },
+          );
+      if (!result)
+        throw new NotFoundException('Cross-promotion plan not found');
+      const { count } = result;
       if (!count) {
         const now = await this.find(workspaceId, planId, pendingId);
         if (now.resolvedAt) throw closed();
-        if (!now.dismissedAt) throw unconfirmed();
+        if (!now.dismissedAt) {
+          if (!claim && !links(now.placementPostIds).length)
+            throw saveRefusal('CROSS_PROMOTION_PLAN_CHANGED');
+          throw unconfirmed();
+        }
       }
     } finally {
       if (claim) await this.plans.releaseAddition(userId, planId, claim);

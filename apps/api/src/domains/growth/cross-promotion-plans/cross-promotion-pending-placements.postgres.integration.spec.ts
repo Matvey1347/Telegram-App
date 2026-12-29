@@ -410,6 +410,136 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     }
   });
 
+  it('keeps dismissal behind activation until the plan transaction commits', async () => {
+    const { planId, pendingId } = await deferredDraft();
+    const { service } = setup();
+    let updated!: () => void;
+    let release!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      updated = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const wrapped = new Proxy(db, {
+      get(client, key) {
+        if (key !== '$transaction') return Reflect.get(client, key, client) as unknown;
+        return (
+          run: (tx: Prisma.TransactionClient) => Promise<unknown>,
+          options: object,
+        ) =>
+          client.$transaction(async (tx) => {
+            const proxy = new Proxy(tx, {
+              get(transaction, name) {
+                if (name !== 'crossPromotionPlan')
+                  return Reflect.get(transaction, name, transaction) as unknown;
+                return new Proxy(transaction.crossPromotionPlan, {
+                  get(delegate, method) {
+                    if (method !== 'updateMany')
+                      return Reflect.get(delegate, method, delegate) as unknown;
+                    return async (
+                      args: Prisma.CrossPromotionPlanUpdateManyArgs,
+                    ) => {
+                      const result = await delegate.updateMany(args);
+                      if (result.count) {
+                        updated();
+                        await gate;
+                      }
+                      return result;
+                    };
+                  },
+                });
+              },
+            });
+            return run(proxy);
+          }, options);
+      },
+    });
+    const store = new CrossPromotionPlanPlacementStore(
+      wrapped as never,
+      {} as never,
+      {} as never,
+    );
+    const activation = store.activateDebtOnly(workspaceId, planId);
+    await Promise.race([
+      reached,
+      activation.then(() => {
+        throw new Error('activation finished before the gate');
+      }),
+    ]);
+    const dismissal = service.dismiss('user', planId, pendingId);
+    const early = await Promise.race([
+      dismissal.then(
+        () => 'finished',
+        () => 'finished',
+      ),
+      new Promise<string>((resolve) =>
+        setTimeout(() => resolve('waiting'), 200),
+      ),
+    ]);
+    release();
+    expect(await activation).toBe(true);
+    await expect(dismissal).rejects.toMatchObject({
+      response: { code: 'CROSS_PROMOTION_PLAN_CHANGED' },
+    });
+    expect(early).toBe('waiting');
+    expect((await plan(planId)).pendingPlacements[0].dismissedAt).toBeNull();
+  });
+
+  it('does not deadlock when a draft is deleted while its debt is dismissed', async () => {
+    const { service, plans } = setup();
+    for (let index = 0; index < 80; index++) {
+      const { planId, pendingId } = await deferredDraft();
+      const results = await Promise.allSettled([
+        service.dismiss('user', planId, pendingId),
+        plans.remove('user', planId),
+      ]);
+      expect(results.some((result) => result.status === 'fulfilled')).toBe(true);
+      for (const result of results)
+        if (result.status === 'rejected') {
+          expect(String(result.reason)).not.toMatch(/deadlock|40P01/i);
+          expect(result.reason as unknown).not.toMatchObject({ response: { code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE' } });
+        }
+    }
+  });
+
+  it('reports a busy plan when activation cannot obtain its lock', async () => {
+    const { planId } = await deferredDraft();
+    let locked!: () => void;
+    let release!: () => void;
+    const acquired = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "CrossPromotionPlan" WHERE "id" = ${planId} FOR NO KEY UPDATE`;
+        locked();
+        await gate;
+      },
+      { timeout: 10_000 },
+    );
+    await acquired;
+    const store = new CrossPromotionPlanPlacementStore(
+      db as never,
+      {} as never,
+      {} as never,
+    );
+    try {
+      await expect(
+        store.activateDebtOnly(workspaceId, planId),
+      ).rejects.toMatchObject({
+        response: { code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE' },
+      });
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await store.activateDebtOnly(workspaceId, planId)).toBe(true);
+  }, 15_000);
+
   it('adds one post per channel for two simultaneous requests, before the plan started', async () => {
     const { service } = setup();
     const { planId, pendingId } = await seed();

@@ -204,6 +204,8 @@ function setup() {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
   };
   Object.assign(prisma, {
+    $executeRaw: jest.fn().mockResolvedValue(0),
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'plan-1' }]),
     $transaction: jest.fn((callback: (tx: typeof prisma) => unknown) =>
       callback(prisma),
     ),
