@@ -38,7 +38,7 @@ function setup() {
     },
     workspaceCreativeAttachment: { findFirst: jest.fn() },
     adCampaign: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
-    adCampaignBotInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
+    telegramChannel: { findMany: async () => [] },
   };
   const workspace = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue(workspaceId),

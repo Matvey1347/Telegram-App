@@ -11,7 +11,7 @@ import {
   createPaginatedResponse,
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
-import { campaignBotRequestShares } from './bot-request-share';
+import { campaignBotRequestShares, withoutBotLinks } from './bot-request-share';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { valueCampaignResults } from './ad-campaign-result-money';
@@ -236,14 +236,14 @@ export class AdCampaignListReadService {
       rows.filter((row) => row.inviteLinkWindows.length).map((row) => row.id),
     );
     rows = rows.map((row) => ({ ...row, inviteLinkWindows: row.inviteLinkWindows.filter((window) => effective.has(window.id)) }));
-    const [legacyChannels, historySummaries, botShares, unsubscribes] = await Promise.all([
+    const [legacyChannels, historySummaries, bot, unsubscribes] = await Promise.all([
       this.resolveLegacyChannels(workspaceId, rows),
       loadCampaignListHistorySummaries(this.prisma, workspaceId, rows),
       campaignBotRequestShares(this.prisma, workspaceId, rows.map((row) => row.id)),
       loadCampaignUnsubscribes(this.prisma, workspaceId, rows),
     ]);
     const items = applyCreativeBenchmarks(
-      rows.map((row) => this.mapRow(row, legacyChannels, historySummaries, botShares.get(row.id) ?? 0, unsubscribes.get(row.id))),
+      rows.map((row) => this.mapRow(row, legacyChannels, historySummaries, bot.shares.get(row.id) ?? 0, bot.botLinkIds, unsubscribes.get(row.id))),
     );
     const valued = items.length
       ? await this.valueResults(
@@ -342,6 +342,7 @@ export class AdCampaignListReadService {
     legacyChannels: Map<string, TelegramSource>,
     historySummaries: Map<string, CampaignListHistorySummary>,
     botShare = 0,
+    botLinkIds?: ReadonlySet<string>,
     unsubscribes: CampaignUnsubscribes | null = null,
   ) {
     const linkedPromos = new Map(
@@ -367,7 +368,8 @@ export class AdCampaignListReadService {
     ]);
     const attributionCount =
       row.advertisingTelegramChannels.length + row.advertisingChannels.length;
-    const counts = campaignInviteWindowMetrics(row.inviteLinks, row.inviteLinkWindows, row.startedAt ?? row.placementDate);
+    const ownLinks = withoutBotLinks(row.inviteLinks, botLinkIds);
+    const counts = campaignInviteWindowMetrics(ownLinks, row.inviteLinkWindows, row.startedAt ?? row.placementDate);
     const unavailable = counts.joined == null || counts.pending == null;
     const effectiveJoined = row.inviteLinks.length ? counts?.joined ?? null : row.joinedCount;
     const requestedCount = counts.pending == null ? null : counts.pending + botShare;

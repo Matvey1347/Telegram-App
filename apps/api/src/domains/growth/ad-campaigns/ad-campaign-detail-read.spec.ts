@@ -20,7 +20,7 @@ it.each([false, true])('values detail amounts on the placement date (invite wind
   }]);
   const service = new AdCampaignDetailRead(
     {
-      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findFirst },
+      telegramChannel: { findMany: async () => [] }, adCampaign: { findFirst },
       adCampaignInviteLinkWindow: {
         findMany: async () => windowed ? [{ id: 'window', inviteLinkId: 'invite', joinedCount: 6, pendingCount: 0 }] : [],
       },
@@ -59,7 +59,8 @@ it('measures activation against the joins the card shows, within the member limi
   const preloadAdmissionViewAnalytics = jest.fn().mockResolvedValue(new Map());
   const service = new AdCampaignDetailRead(
     {
-      adCampaignBotInviteLink: { findMany: async () => [] }, adCampaign: { findFirst: async () => row },
+      adCampaign: { findFirst: async () => row },
+      telegramChannel: { findMany: async () => [] },
       adCampaignInviteLinkWindow: { findMany: async () => [] },
       telegramInviteLinkMember: { findMany: async () => [] },
       $queryRaw: async () => [],
