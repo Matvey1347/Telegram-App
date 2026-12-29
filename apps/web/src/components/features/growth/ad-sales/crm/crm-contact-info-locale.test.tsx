@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { CrmContactDetail } from "@telegram-system/shared";
 import { authKeys } from "@/lib/query-keys";
 import { api } from "@/lib/http/api-client";
@@ -9,6 +9,12 @@ import adSalesEn from "@/i18n/locales/en/ad-sales/common";
 import { I18nProvider } from "@/providers/i18n-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import { CrmContactActionModal } from "./crm-contact-action-modal";
+
+const design = vi.hoisted(() => ({ v2: false }));
+vi.mock("@/components/layout/v2/section-tabs", async (original) => ({
+  ...(await original<typeof import("@/components/layout/v2/section-tabs")>()),
+  useIsV2: () => design.v2,
+}));
 
 const contact: CrmContactDetail = {
   id: "contact-1",
@@ -65,7 +71,7 @@ const contact: CrmContactDetail = {
 
 
 const originalAdapter = api.defaults.adapter;
-afterEach(() => { api.defaults.adapter = originalAdapter; });
+afterEach(() => { api.defaults.adapter = originalAdapter; design.v2 = false; });
 type Options = { fails?: (method: string, url: string) => boolean; permissionKeys?: string[] };
 function openContact(value: CrmContactDetail, preparations: unknown[] = [], options: Options | "ru" | "en" = {}) {
   const locale = typeof options === "string" ? options : "ru";
@@ -87,6 +93,13 @@ function openContact(value: CrmContactDetail, preparations: unknown[] = [], opti
     <CrmContactActionModal contactId="contact-1" action="info" onClose={() => {}} />
   </ToastProvider></QueryClientProvider></I18nProvider>);
 }
+
+it("shows the owner label in the v2 contact form", async () => {
+  design.v2 = true;
+  openContact(contact);
+  expect(await screen.findByText("Ответственный")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Ответственный" })).toBeVisible();
+});
 
 it("shows a populated contact in Russian and uses an avatar placeholder", async () => {
   openContact(contact);
