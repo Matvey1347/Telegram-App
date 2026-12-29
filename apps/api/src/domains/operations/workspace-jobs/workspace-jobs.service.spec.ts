@@ -1249,6 +1249,25 @@ describe('stableJson', () => {
     expect(stableJson({ at: new Date('2026-12-12T10:00:00Z') })).not.toBe(
       stableJson({ at: new Date('2026-12-13T10:00:00Z') }),
     );
-    expect(() => stableJson({ items: new Map() })).toThrow(TypeError);
   });
+
+  it('reads a validated request body, whose nested items are class instances', () => {
+    class ItemDto {
+      constructor(readonly postId: string) {}
+    }
+
+    expect(stableJson({ items: [new ItemDto('p1')] })).toBe(
+      stableJson({ items: [{ postId: 'p1' }] }),
+    );
+    expect(stableJson({ items: [new ItemDto('p1')] })).not.toBe(
+      stableJson({ items: [new ItemDto('p2')] }),
+    );
+  });
+
+  it.each([new Map([['a', 1]]), new Set([1]), Buffer.from('a'), /a/u])(
+    'refuses %p, whose content its fields do not show',
+    (value) => {
+      expect(() => stableJson({ items: value })).toThrow(TypeError);
+    },
+  );
 });
