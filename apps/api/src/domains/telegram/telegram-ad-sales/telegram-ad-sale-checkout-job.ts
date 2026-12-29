@@ -14,13 +14,12 @@ import { resolveForWorkspace } from '../../../common/workspace-scoped-provider';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   WorkspaceJobRegistry,
-  type WorkspaceJobAccessTarget,
   type WorkspaceJobResultTarget,
   type WorkspaceJobRunContext,
   type WorkspaceJobRunResult,
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import type { CreatePlacementManagedPostDto } from './dto';
-import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
+import { authorizeAdSaleJob } from './telegram-ad-sale-job-access';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
 /**
@@ -72,7 +71,8 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
   onModuleInit() {
     this.registry.register({
       kind: 'ad_sale.checkout',
-      authorize: (userId, job, action) => this.authorize(userId, job, action),
+      authorize: (userId, job, action) =>
+        authorizeAdSaleJob(this.moduleRef, userId, job, action),
       result: (job, failures) => this.result(job, failures),
       run: async (context) =>
         this.run(context, {
@@ -92,30 +92,6 @@ export class TelegramAdSaleCheckoutJob implements OnModuleInit {
             }),
         }),
     });
-  }
-
-  /** Whoever sees the sale sees its job; acting on it needs to edit it. */
-  async authorize(
-    userId: string,
-    { workspaceId, subjectId }: WorkspaceJobAccessTarget,
-    action: 'view' | 'manage',
-  ) {
-    const access = await resolveForWorkspace(
-      this.moduleRef,
-      TelegramAdSalesHttpAuthorizationService,
-      workspaceId,
-    );
-    try {
-      await access.requireSale(
-        userId,
-        subjectId ?? '',
-        action === 'view' ? 'view' : 'edit',
-      );
-      return true;
-    } catch (error) {
-      if (error instanceof HttpException) return false;
-      throw error;
-    }
   }
 
   /**
