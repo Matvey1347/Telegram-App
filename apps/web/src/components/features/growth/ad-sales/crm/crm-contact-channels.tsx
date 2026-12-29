@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   CrmContactDetail,
@@ -12,6 +12,8 @@ import { safeContactUrl } from "./manual/safe-contact-url";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { authApi } from "@/lib/api";
 import { authKeys } from "@/lib/query-keys";
+import { useAppearance } from "@/providers/appearance-provider";
+import { StepField } from "@/components/ui/v2/step-parts";
 import {
   CrmContactChannelMark,
   type CrmContactChannelName,
@@ -27,6 +29,10 @@ const channels = [
 ] as const;
 
 type ChannelType = (typeof channels)[number]["type"];
+
+function ContactField({ v2, label, plain, children }: { v2: boolean; label: string; plain?: boolean; children: ReactNode }) {
+  return v2 ? <StepField label={label} plain={plain}>{children}</StepField> : children;
+}
 
 function presentation(
   contact: Pick<TelegramAdvertiserContact, "type" | "label">,
@@ -52,6 +58,7 @@ export function CrmContactChannels({
   initialChannels?: CrmContactDetail["contactChannels"];
 }) {
   const t = useContactInfoText();
+  const v2 = useAppearance().appearance.design === "v2";
   const queryClient = useQueryClient();
   const [channelLabel, setChannelLabel] = useState("Instagram");
   const [value, setValue] = useState("");
@@ -205,7 +212,7 @@ export function CrmContactChannels({
       ) : null}
       {canEdit && selected ? (
         <div className="grid gap-2 sm:grid-cols-[150px_minmax(0,1fr)_auto]">
-          <CustomSelect
+          <ContactField v2={v2} label={t("crmClients.info.channel")} plain><CustomSelect
             value={selected.label}
             onChange={setChannelLabel}
             ariaLabel={t("crmClients.info.channel")}
@@ -220,15 +227,16 @@ export function CrmContactChannels({
                 />
               ),
             }))}
-          />
-          <Input
+          /></ContactField>
+          <ContactField v2={v2} label={t("crmClients.info.channelLink")}><Input
             value={value}
             onChange={(event) => setValue(event.target.value)}
             placeholder={t("crmClients.info.profilePlaceholder")}
             aria-label={t("crmClients.info.channelLink")}
-          />
+          /></ContactField>
           <Button
             type="button"
+            className={v2 ? "sm:mt-2 sm:h-[46px]" : undefined}
             disabled={!value.trim() || add.isPending}
             onClick={() =>
               add.mutate({
