@@ -4,6 +4,7 @@ import { saveRefusal } from './cross-promotion-save-refusal';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import type { CreateCrossPromotionPlanDto } from './dto';
+import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
 import type { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { OPEN_PENDING } from './cross-promotion-pending-placement';
 import {
@@ -20,6 +21,7 @@ import {
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import {
   checkHistoricalSave,
+  hasNoStoredPublisherPosts,
   recordedLinks,
   rethrowStaleWrite,
 } from './cross-promotion-unsent-slot-guard';
@@ -102,9 +104,13 @@ export async function saveCompletedPlan(
     existing.placementPostIds,
     [],
   );
+  const emptyPlan = hasNoStoredPublisherPosts(
+    json<CrossPromotionPlacementPost>(existing.publicationPost, {} as CrossPromotionPlacementPost),
+    existing.placementPostIds,
+  );
   if (
     existing.status === 'DRAFT' ||
-    (existing.status === 'ACTIVE' && !storedPlacements.length && !addition.links.length)
+    (existing.status === 'ACTIVE' && !storedPlacements.length && !(emptyPlan && addition.links.length))
   ) {
     throw new BadRequestException(
       'This promotion has no scheduled posts. Activate it to create the publications first',

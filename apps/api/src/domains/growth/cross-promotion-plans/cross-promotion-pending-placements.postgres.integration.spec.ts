@@ -454,6 +454,15 @@ integration('publications whose post is added later, on PostgreSQL', () => {
     expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
   });
 
+  it('does not relax an active plan with configured posts whose links are missing', async () => {
+    const { service } = setup();
+    const { planId, pendingId } = await seed({ status: 'ACTIVE', start: -1 });
+    await db.crossPromotionPlan.update({ where: { id: planId }, data: { placementPostIds: [] } });
+    await expect(service.addPublication('user', planId, pendingId, added(), allowed)).rejects.toThrow();
+    expect(await posts()).toHaveLength(0);
+    expect((await plan(planId)).pendingPlacements[0].resolvedAt).toBeNull();
+  });
+
   it('gives a completed plan its late post', async () => {
     const { service } = setup();
     const { planId, pendingId } = await seed({

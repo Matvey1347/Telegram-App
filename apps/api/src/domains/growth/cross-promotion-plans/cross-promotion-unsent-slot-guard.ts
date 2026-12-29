@@ -127,6 +127,12 @@ function uniqueSlots(slots: Slot[], publicationId?: string) {
   return byKey;
 }
 
+/** Both empty arrays and no linked posts distinguish an empty plan from merged legacy history. */
+export const hasNoStoredPublisherPosts = (post: CrossPromotionPlacementPost, links: unknown) =>
+  Array.isArray(post.publisherPublications) && !post.publisherPublications.length &&
+  Array.isArray(post.publisherPlacements) && !post.publisherPlacements.length &&
+  Array.isArray(links) && !links.length;
+
 /** A legacy plan stores one implicit publication; the editor sends it with its own id. */
 const isLegacySave = (
   storedPost: CrossPromotionPlacementPost,
@@ -134,13 +140,7 @@ const isLegacySave = (
   storedLinks: unknown,
 ) =>
   !storedPost.publisherPublications?.length &&
-  !(
-    Array.isArray(storedPost.publisherPublications) &&
-    Array.isArray(storedPost.publisherPlacements) &&
-    !storedPost.publisherPlacements.length &&
-    Array.isArray(storedLinks) &&
-    !storedLinks.length
-  ) &&
+  !hasNoStoredPublisherPosts(storedPost, storedLinks) &&
   dto.publicationPost.publisherPublications?.length === 1;
 
 /**
