@@ -40,6 +40,11 @@ it("creates a named type with an emoji and makes it selectable for a promo", asy
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Screen /></QueryClientProvider>);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Create type" }));
+  const nameField = screen.getByRole("textbox", { name: "Name" });
+  const row = nameField.closest(".nx-icon-name-field");
+  expect(row).not.toBeNull();
+  expect(within(row as HTMLElement).getByRole("button", { name: "Choose emoji" })).toBeInTheDocument();
+  expect(nameField).toBeRequired();
   await user.type(screen.getByRole("textbox", { name: "Name" }), "Travel");
   await user.click(screen.getByRole("button", { name: "Choose emoji" }));
   await user.click(screen.getByRole("button", { name: "Create" }));
