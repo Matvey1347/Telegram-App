@@ -86,10 +86,17 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
 
   const { setTargets } = form;
   const onSource = useCallback((id: string, source: TargetSource) => setSources((current) => ({ ...current, [id]: source })), []);
+  const onTarget = useCallback((id: string, patch: Partial<(typeof targets)[number]>) => {
+    setTargets((current) => current.map((target) => (target.clientId ?? target.telegramChannelId) === id ? { ...target, ...patch } : target));
+  }, [setTargets]);
   const onDefault = useCallback((id: string, patch: Partial<(typeof targets)[number]>) => {
-    if (editingPlan && plan?.targets.some(target=>target.telegramChannelId === id)) return;
-    setTargets((current) => current.map((target) => target.telegramChannelId === id ? { ...target, ...patch } : target));
-  }, [editingPlan, plan, setTargets]);
+    const row = targets.find((target) => (target.clientId ?? target.telegramChannelId) === id);
+    if (editingPlan && plan?.targets.some(target => (target.clientId ?? target.telegramChannelId) === id || (id.startsWith("legacy-") && !target.clientId && target.telegramChannelId === row?.telegramChannelId))) return;
+    setTargets((current) => {
+      if (patch.inviteLinkId && current.some((target) => (target.clientId ?? target.telegramChannelId) !== id && target.inviteLinkId === patch.inviteLinkId)) return current;
+      return current.map((target) => (target.clientId ?? target.telegramChannelId) === id ? { ...target, ...patch } : target);
+    });
+  }, [editingPlan, plan, setTargets, targets]);
 
   /** Everything the user answers goes through here: only then closing asks about the draft. */
   const act = <A extends unknown[]>(change: (...args: A) => void) => (...args: A) => { setTouched(true); change(...args); };
@@ -109,6 +116,11 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     // Any other answer ends the wait, so the post that comes was asked for last, also before the window was closed.
     onImported: (owner, draft) => {
       const put = (value: PostValue) => withPost(withSource(value, "bot"), draft);
+      if (owner.startsWith("target:")) {
+        const id = owner.slice("target:".length);
+        if (targets.some((target) => (target.clientId ?? target.telegramChannelId) === id)) form.chooseTargetPost(id, draft);
+        return;
+      }
       if (owner !== OWN_POST) return editExits((current) => changePost(current, owner, put));
       form.chooseOwnPost();
       editOwn(put);
@@ -117,18 +129,18 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
   const editExits = (update: (current: Exits) => Exits) => {
     setTouched(true); latest.current = update(latest.current); setExits(latest.current);
     // The publication that waited for its post is gone.
-    if (bot.waitingFor && bot.waitingFor !== OWN_POST && !publications(latest.current).some(({ id }) => id === bot.waitingFor)) bot.cancel();
+    if (bot.waitingFor && bot.waitingFor !== OWN_POST && !bot.waitingFor.startsWith("target:") && !publications(latest.current).some(({ id }) => id === bot.waitingFor)) bot.cancel();
   };
   const change = (next: Exits) => editExits(() => next);
   const editOwn = (update: (current: PostValue) => PostValue) => { setTouched(true); latestOwn.current = update(latestOwn.current); form.setOwn(latestOwn.current); };
   // Asking the bot is the answer itself, so it is kept in the draft: the post must find it after a reload.
   const askingBot = { ...bot, take: (owner: string) => {
     const ask = (value: PostValue) => withSource(value, "bot");
-    if (owner === OWN_POST) editOwn(ask); else editExits((current) => changePost(current, owner, ask));
+    if (owner === OWN_POST) editOwn(ask); else if (!owner.startsWith("target:")) editExits((current) => changePost(current, owner, ask));
     return bot.take(owner);
   } };
   /** A promo is the answer instead of the own post, also of one still on its way. */
-  const choosePromo = act((id: string, promoId: string | null) => { bot.cancel(OWN_POST); form.choosePromo(id, promoId); });
+  const choosePromo = act((id: string, promoId: string | null) => { bot.cancel(OWN_POST); bot.cancel(`target:${id}`); form.choosePromo(id, promoId); });
   const forgetImports = (id = importOwner) => {
     if (id === importOwner) bot.cancel();
     if (id && connection?.currentWorkspaceId) forgetOwnPostImports(connection.currentWorkspaceId, "single", promotionImportOwner(id));
@@ -208,8 +220,8 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
     content: <PartnerPromosStep targets={targets} channels={channels} sources={sources} bot={askingBot} allowLater={!editingPlan}
       own={{ on: form.usesOwnPost, value: form.own }}
       linkTitle={() => placementLinkName({ date: exits.date, partner: form.username || form.contact })}
-      onAdd={act(form.addTarget)} onRemove={act(form.removeTarget)} onTarget={act(onDefault)} onPromo={choosePromo}
-      onLater={(id) => choosePromo(id, null)} onOwn={act(form.chooseOwnPost)} onOwnPost={editOwn} />,
+      onAdd={act(form.addTarget)} onRemove={act((id) => { bot.cancel(`target:${id}`); form.removeTarget(id); })} onTarget={act(onTarget)} onPromo={choosePromo}
+      onLater={(id) => choosePromo(id, null)} onOwn={act(form.chooseOwnPost)} onOwnPost={editOwn} onCustom={act(form.chooseTargetPost)} />,
   };
   /** The partner post on my side in one place: my channels, the day and time, then the post itself. */
   const mine: WindowStep = {
@@ -225,12 +237,12 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
   const ordered = direct ? [who, promos, mine] : [their, where, when, creative];
 
   async function save() {
-    if (editingPlan) return onSchedule(sources);
     // The wait belongs to this draft of the browser and would end with it: the post would come to nobody.
-    if (bot.waitingFor === OWN_POST) return { stepId: "creative", message: say("Свой пост из бота ещё не пришёл. Дождись его или останови ожидание.", "Your own post has not come from the bot yet. Wait for it or stop waiting.") };
+    if (bot.waitingFor === OWN_POST || bot.waitingFor.startsWith("target:")) return { stepId: "creative", message: say("Свой пост из бота ещё не пришёл. Дождись его или останови ожидание.", "Your own post has not come from the bot yet. Wait for it or stop waiting.") };
+    if (editingPlan) return onSchedule(sources);
     if (missing.length) return onSaveDraft();
     const needed = targets.filter((target) => !(direct && !form.usesOwnPost && isExplicitPartnerLater(target)));
-    const used = needed.map((target) => sources[target.telegramChannelId]);
+    const used = needed.map((target) => sources[target.clientId ?? target.telegramChannelId]);
     if (used.some((source) => !source || source.loading)) return { message: say("Посты и ссылки ещё загружаются. Нажми ещё раз через пару секунд.", "Posts and links are still loading. Try again in a few seconds.") };
     const broken = needed.some((target, i) => target.inviteLinkId && !used[i].link || !form.usesOwnPost && target.promoId && !used[i].promo);
     if (broken) return { stepId: "creative", message: say("Не удалось загрузить выбранный пост или ссылку. Выбери их ещё раз.", "Could not load the chosen post or link. Choose them again.") };
@@ -239,7 +251,7 @@ export function PromotionWizard({ form, plan, lockedDraft, notice, drafts, meani
 
   const today = channelLocalDateKey(new Date(), timezone);
   return <>
-    {targets.map((target) => <TargetSourceLoader key={target.telegramChannelId} target={target} onDefault={onDefault} onSource={onSource} />)}
+    {targets.map((target) => <TargetSourceLoader key={target.clientId ?? target.telegramChannelId} target={target} onDefault={onDefault} onSource={onSource} />)}
     <StepWindow open title={plan ? say("Изменить", "Edit") : direct ? say("Взаимопиар", "Mutual promotion") : say("Свои каналы", "My channels")}
       steps={loading ? [] : editingPlan ? ordered.map(step=>({...step,validate:undefined})) : ordered} drafts={plan ? null : windowDrafts} dirty={touched && (meaningful || Boolean(plan))} onClose={onClose}
       startAt={plan ? null : undefined}

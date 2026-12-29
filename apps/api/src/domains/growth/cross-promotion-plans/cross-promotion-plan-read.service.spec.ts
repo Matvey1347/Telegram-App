@@ -484,6 +484,12 @@ describe('CrossPromotionPlanReadService', () => {
           joinedCount: 15,
           requestedCount: 6,
         },
+        {
+          inviteLinkId: 'link-2',
+          syncedAt: new Date('2026-09-17T11:59:00.000Z'),
+          joinedCount: 9,
+          requestedCount: 3,
+        },
       ]),
     };
     const service = new CrossPromotionPlanReadService({
@@ -510,6 +516,16 @@ describe('CrossPromotionPlanReadService', () => {
             joinedObserved: true, requestedObserved: true,
             joinedObservedAt: new Date(), requestedObservedAt: new Date(),
           },
+          {
+            id: 'link-2',
+            url: 'https://t.me/+other',
+            joinedCount: 9,
+            requestedCount: 3,
+            joinedObserved: true,
+            requestedObserved: true,
+            joinedObservedAt: new Date(),
+            requestedObservedAt: new Date(),
+          },
         ]),
       },
       telegramInviteLinkSnapshot,
@@ -535,6 +551,12 @@ describe('CrossPromotionPlanReadService', () => {
           promoId: null,
           inviteLinkId: 'link-1',
         },
+        {
+          telegramChannelId: 'channel-1',
+          promoId: null,
+          inviteLinkId: 'link-2',
+          clientId: 'second',
+        },
       ],
       publicationPost: {
         title: '',
@@ -554,6 +576,7 @@ describe('CrossPromotionPlanReadService', () => {
       nextDueAt: null,
       baselineTargetCounters: [
         { inviteLinkId: 'link-1', joinedCount: 10, requestedCount: 2 },
+        { inviteLinkId: 'link-2', joinedCount: 2, requestedCount: 1 },
       ],
       baselinePublisherSubscribers: [],
       placementPostIds: [],
@@ -573,13 +596,20 @@ describe('CrossPromotionPlanReadService', () => {
         peakRequestedCount: 72,
       }),
     );
+    expect(result.targetResults[1]).toEqual(
+      expect.objectContaining({
+        inviteLinkId: 'link-2',
+        joinedCount: 7,
+        requestedCount: 2,
+      }),
+    );
     expect(telegramInviteLinkSnapshot.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         // Jest asymmetric matchers are intentionally dynamic at this assertion boundary.
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         where: expect.objectContaining({
           workspaceId: 'workspace-1',
-          inviteLinkId: { in: ['link-1'] },
+          inviteLinkId: { in: ['link-1', 'link-2'] },
           syncedAt: {
             lte: new Date(trackingEndsAt.getTime() + 30 * 3_600_000),
           },

@@ -26,8 +26,7 @@ export function useTelegramWorkspaceView({ initialPostView }: Input) {
 
   const queryClient = useQueryClient();
 
-  const { pushToast, setProgress, clearProgress, startOperation } =
-    useAppToast();
+  const { pushToast, startOperation } = useAppToast();
 
   const [customEmojiPacksOpen, setCustomEmojiPacksOpen] = useState(false);
 
@@ -40,8 +39,6 @@ export function useTelegramWorkspaceView({ initialPostView }: Input) {
     restoredPostIdRef,
     queryClient,
     pushToast,
-    setProgress,
-    clearProgress,
     startOperation,
     customEmojiPacksOpen,
     setCustomEmojiPacksOpen,

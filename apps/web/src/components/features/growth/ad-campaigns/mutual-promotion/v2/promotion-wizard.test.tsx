@@ -17,9 +17,9 @@ import { promotionDraftNamespace } from "../../promotion-draft-namespace";
 
 vi.mock("@/components/layout/v2/section-tabs", () => ({ useIsV2: () => true }));
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ pushToast: vi.fn() }) }));
-const links = vi.hoisted(() => ({ initial: vi.fn() }));
+const links = vi.hoisted(() => ({ initial: vi.fn(), all: vi.fn() }));
 vi.mock("@/lib/api", async (original) => ({
-  ...await original<object>(), getTelegramChannelInitialInviteLink: links.initial,
+  ...await original<object>(), getTelegramChannelInitialInviteLink: links.initial, getAllTelegramChannelInviteLinks: links.all,
 }));
 
 const channels = ["a", "b", "c"].map((id) => ({ id, title: `Channel ${id}`, adminLinks: [{}] }) as unknown as TelegramChannel);
@@ -43,7 +43,14 @@ beforeEach(() => {
   vi.spyOn(promosApi, "listPage").mockImplementation(async ({ telegramChannelId: id, archived } = {}) => (
     { items: archived ? [] : [{ id: `p-${id}`, title: `Promo ${id}`, text: `Read ${id}`, status: "active" }], pagination: { hasNextPage: false, totalPages: 1 } }) as never);
   vi.spyOn(promosApi, "get").mockImplementation(async (id) => ({ id, title: id, text: `Read ${id}`, imageUrls: [], buttonRows: [] }) as never);
-  links.initial.mockImplementation(async (id: string) => [{ id: `l-${id}`, name: `Link ${id}`, url: `https://t.me/+${id}`, telegramChannelId: id, isDefaultForChannel: true }]);
+  links.initial.mockImplementation(async (id: string, selectedId?: string) => [
+    { id: `l-${id}`, name: `Link ${id}`, url: `https://t.me/+${id}`, telegramChannelId: id, isDefaultForChannel: true },
+    ...(selectedId === `other-${id}` ? [{ id: selectedId, name: `Other ${id}`, url: `https://t.me/+other-${id}`, telegramChannelId: id }] : []),
+  ]);
+  links.all.mockImplementation(async (id: string) => [
+    { id: `l-${id}`, name: `Link ${id}`, url: `https://t.me/+${id}`, telegramChannelId: id },
+    { id: `other-${id}`, name: `Other ${id}`, url: `https://t.me/+other-${id}`, telegramChannelId: id },
+  ]);
 });
 let clock = 0;
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -65,7 +72,7 @@ function open(kind: CrossPromotionPlanKind, initial: CrossPromotionPlan | null =
     </QueryClientProvider>;
   };
   const rendered = renderWithI18n(window(networkOptionsState, networks));
-  return { ...spies, refreshNetworks: (options: TelegramChannelNetworkOption[]) => rendered.rerender(window(undefined, options)) };
+  return { ...spies, unmount: rendered.unmount, refreshNetworks: (options: TelegramChannelNetworkOption[]) => rendered.rerender(window(undefined, options)) };
 }
 const next = (user: UserEvent, name: RegExp | string = "Next") => user.click(screen.getByRole("button", { name }));
 /** My channels of the partner post are picked in their own dialog on the last step. */
@@ -844,6 +851,84 @@ const savedDraft = (targets: object[]) => ({ ...last, status: "DRAFT", placement
   publicationPost: { ...ready(), formDraft: { title: "", publisherIds: ["a"], partnerIds: [], partnerContact: "@saved_partner", partnerTelegram: "@saved_partner", date: "2030-01-11", time: "12:00",
     post: ready(), targets, publisherSettings: { formatIds: { a: "a-124" }, times: {} } } } }) as unknown as CrossPromotionPlan;
 const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); };
+
+it("saves two promos for the same channel and opens both for editing", async () => {
+  vi.mocked(promosApi.listPage).mockImplementation(async ({ telegramChannelId: id, archived } = {}) => ({
+    items: archived ? [] : [{ id: `p-${id}`, title: `Promo ${id}`, status: "active" }, { id: `q-${id}`, title: `Second ${id}`, status: "active" }],
+    pagination: { hasNextPage: false, totalPages: 1 },
+  }) as never);
+  const user = userEvent.setup(), first = open("DIRECT_MUTUAL");
+  await user.type(await screen.findByLabelText("Partner"), "@partner_two");
+  await next(user);
+  await addPromo(user, "a");
+  await user.click(screen.getByRole("button", { name: /Add a promo/ }));
+  await user.click(within(screen.getByRole("dialog", { name: "Which channel does the partner advertise?" })).getByRole("button", { name: "Channel a" }));
+  await user.click(await screen.findByRole("radio", { name: "Second a" }));
+  await user.click(await screen.findByRole("button", { name: /Choose a link/ }));
+  await user.click(await screen.findByRole("radio", { name: /Other a/ }));
+  await next(user);
+  await chooseMine(user, "a");
+  await openPost(user);
+  await user.click(screen.getByRole("radio", { name: /Write here/ }));
+  await user.type(screen.getByPlaceholderText("Post text"), "Partner post");
+  await next(user);
+  await next(user, "Schedule");
+  await waitFor(() => expect(first.onSubmit).toHaveBeenCalledOnce());
+  const saved = first.onSubmit.mock.calls[0][0];
+  expect(saved.targets).toEqual([
+    expect.objectContaining({ telegramChannelId: "a", promoId: "p-a", inviteLinkId: "l-a" }),
+    expect.objectContaining({ telegramChannelId: "a", promoId: "q-a", inviteLinkId: "other-a" }),
+  ]);
+  expect(saved.targets[0].clientId).not.toBe(saved.targets[1].clientId);
+  first.unmount();
+  const plan = { ...savedDraft(saved.targets), ...saved, status: "SCHEDULED", id: "saved", targetResults: [], publisherResults: [], partnerResults: [], placementPostIds: [] } as CrossPromotionPlan;
+  open("DIRECT_MUTUAL", plan);
+  await screen.findByRole("heading", { name: "Review" });
+  await user.click(screen.getByRole("button", { name: "Step 2" }));
+  expect(await screen.findByRole("button", { name: /Promo a.*Change/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Second a.*Change/ })).toBeVisible();
+});
+
+it("keeps independent choices when editing a legacy shared custom post", async () => {
+  const user = userEvent.setup();
+  const targets = ["a", "b"].map((id) => ({ telegramChannelId: id, promoId: null, inviteLinkId: `l-${id}` }));
+  const original = { ...savedDraft(targets), status: "SCHEDULED", publicationPost: {
+    ...ready(), partnerPostSource: "CUSTOM", partnerPublicationPost: { ...ready(), text: "Legacy custom" },
+  } } as CrossPromotionPlan;
+  const first = open("DIRECT_MUTUAL", original);
+  await screen.findByRole("heading", { name: "Review" });
+  await user.click(screen.getByRole("button", { name: "Step 2" }));
+  await user.click(screen.getAllByRole("button", { name: /Own post.*Change/ })[0]);
+  await user.click(await screen.findByRole("radio", { name: "Promo a" }));
+  await user.click(screen.getByRole("button", { name: "Step 4" }));
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(first.onUpdateDetails).toHaveBeenCalledOnce());
+  const updated = first.onUpdateDetails.mock.calls[0][0];
+  expect(updated).toMatchObject({ partnerPostSource: "PROMO", targets: [
+    { telegramChannelId: "a", promoId: "p-a" },
+    { telegramChannelId: "b", customPost: { text: "Legacy custom" } },
+  ] });
+  first.unmount();
+  open("DIRECT_MUTUAL", { ...original, targets: updated.targets, publicationPost: { ...original.publicationPost, partnerPostSource: updated.partnerPostSource } });
+  await screen.findByRole("heading", { name: "Review" });
+  await user.click(screen.getByRole("button", { name: "Step 2" }));
+  expect(await screen.findByRole("button", { name: /Promo a.*Change/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Own post.*Change/ })).toBeVisible();
+});
+
+it("saves an unchanged old plan even when duplicate channel rows need temporary ids", async () => {
+  links.initial.mockResolvedValue([]);
+  const targets = [
+    { telegramChannelId: "a", promoId: "p-a", inviteLinkId: "old-one" },
+    { telegramChannelId: "a", promoId: "q-a", inviteLinkId: "old-two" },
+  ];
+  const plan = { ...savedDraft(targets), status: "SCHEDULED", publicationPost: ready() } as CrossPromotionPlan;
+  const { onUpdateDetails } = open("DIRECT_MUTUAL", plan);
+  await screen.findByRole("heading", { name: "Review" });
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(onUpdateDetails).toHaveBeenCalledOnce());
+  expect(onUpdateDetails.mock.calls[0][0]).not.toHaveProperty("targets");
+});
 
 it("schedules a restored draft with an explicit partner debt", async () => {
   const { onSubmit } = open("DIRECT_MUTUAL", savedDraft([later()]));

@@ -9,8 +9,10 @@ import {
   dashboardKeys,
   memberFinanceKeys,
   networkKeys,
+  telegramAiPostingKeys,
   telegramAdSalesKeys as channelAdSaleKeys,
   telegramChannelKeys,
+  telegramContentHypothesisKeys,
   telegramPostKeys,
   telegramPublicationScheduleKeys,
 } from "@/lib/query-keys";
@@ -89,12 +91,52 @@ const adSaleEdit: WorkspaceJobKindPresentation = {
   ],
 };
 
+/** Posts of one channel that got another time or lost it. */
+const channelPosts = (title: TranslationKey): WorkspaceJobKindPresentation => ({
+  title,
+  refresh: ({ subject }) => [
+    ...(subject
+      ? [
+          telegramPostKeys.managedLists(subject.id),
+          telegramPostKeys.managedCalendar(subject.id),
+          telegramPostKeys.postGroups(subject.id),
+          telegramPostKeys.linkTargets(subject.id),
+          telegramPostKeys.plannerFormats(subject.id),
+          telegramPostKeys.plannerSlots(subject.id),
+          ["telegram-ad-availability", "telegram-posts-overlay", subject.id],
+        ]
+      : [telegramPostKeys.managedRoot(), telegramPostKeys.managedCalendarRoot()]),
+    telegramPostKeys.postGroupRoot(),
+    telegramPublicationScheduleKeys.occurrencesRoot(),
+    telegramPublicationScheduleKeys.occurrencesByChannelsRoot(),
+    telegramPublicationScheduleKeys.calendarRoot(),
+  ],
+});
+
+/** An import file also brings groups, hypotheses, spheres and rubrics. */
+const unifiedImport: WorkspaceJobKindPresentation = {
+  title: "workspaceJobs.kind.posts.unified_import",
+  refresh: (job) => [
+    ...channelPosts("workspaceJobs.kind.posts.unified_import").refresh(job),
+    ...(job.subject
+      ? [
+          telegramContentHypothesisKeys.list(job.subject.id),
+          telegramContentHypothesisKeys.postOptions(job.subject.id),
+          telegramAiPostingKeys.settings(job.subject.id),
+        ]
+      : []),
+  ],
+};
+
 export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
 > = {
   "ad_sale.checkout": adSaleCheckout,
   "ad_sale.cancel_publications": adSaleCancellation,
   "ad_sale.edit": adSaleEdit,
+  "posts.schedule_batch": channelPosts("workspaceJobs.kind.posts.schedule_batch"),
+  "posts.reschedule_channel": channelPosts("workspaceJobs.kind.posts.reschedule_channel"),
+  "posts.unified_import": unifiedImport,
   "cross_promotion.schedule": crossPromotionPosts,
   "cross_promotion.reschedule": crossPromotionPosts,
   "cross_promotion.reschedule_publish_now": crossPromotionPosts,

@@ -144,6 +144,42 @@ describe('WorkspaceJobRunSession', () => {
     session.close();
   });
 
+  it('keeps what a job says about its done steps, with the progress', async () => {
+    const { session, stored, writes, database } = setup();
+    const { keep, progress, checkpoint } = session.context();
+
+    keep({ done: 1 });
+    await progress({ phase: 'CREATING_POSTS', completed: 1 });
+    expect(stored).toMatchObject({ payload: { done: 1 }, progressCompleted: 1 });
+
+    // A failed write is not forgotten.
+    jest.advanceTimersByTime(1_000);
+    database.down = true;
+    keep({ done: 2 });
+    await progress({ phase: 'CREATING_POSTS', completed: 2 });
+    expect(stored).toMatchObject({ payload: { done: 1 } });
+    database.down = false;
+    jest.advanceTimersByTime(1_000);
+    await checkpoint();
+    expect(stored).toMatchObject({ payload: { done: 2 } });
+
+    // The payload goes out once, not with every renewal of the lease.
+    jest.advanceTimersByTime(1_000);
+    await progress({ phase: 'CREATING_POSTS', completed: 3 });
+    expect(writes.mock.lastCall?.[0]).not.toHaveProperty('data.payload');
+
+    keep({ done: 3 });
+    await session.release({ status: 'PARTIAL' });
+    expect(stored).toMatchObject({ payload: { done: 3 }, status: 'PARTIAL' });
+  });
+
+  it('lets a finished job drop what it kept', async () => {
+    const { session, stored } = setup();
+    session.context().keep({ done: 1 });
+    await session.release({ status: 'SUCCEEDED', payload: 'dropped' });
+    expect(stored.payload).toBe('dropped');
+  });
+
   it('stops before the next step once cancel was requested', async () => {
     const { session, stored } = setup();
     const remote = jest.fn((step: number) => {

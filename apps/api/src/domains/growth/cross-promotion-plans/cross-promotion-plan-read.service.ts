@@ -665,6 +665,7 @@ export class CrossPromotionPlanReadService {
             currentJoinedCount,
             currentRequestedCount,
             peakRequestedCount,
+            clientId: target.clientId,
             telegramChannelId: target.telegramChannelId,
             inviteLinkId: target.inviteLinkId,
             publisherChannelId: target.publisherChannelId,

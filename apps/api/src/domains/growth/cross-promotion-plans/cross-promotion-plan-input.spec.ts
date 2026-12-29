@@ -1,4 +1,4 @@
-import { promoFitsChannel } from './cross-promotion-plan-input';
+import { promoFitsChannel, validatePlanInput } from './cross-promotion-plan-input';
 
 describe('promoFitsChannel', () => {
   it('accepts a promo of the promoted channel', () => {
@@ -19,4 +19,17 @@ describe('promoFitsChannel', () => {
     ).toBe(false);
     expect(promoFitsChannel(undefined, 'channel-1')).toBe(false);
   });
+});
+
+it('rejects duplicate promo identities even when channels may repeat', async () => {
+  await expect(
+    validatePlanInput({} as never, 'workspace', {
+      kind: 'DIRECT_MUTUAL',
+      publisherChannelIds: ['publisher'],
+      targets: [
+        { clientId: 'same', telegramChannelId: 'channel', inviteLinkId: 'one' },
+        { clientId: 'same', telegramChannelId: 'channel', inviteLinkId: 'two' },
+      ],
+    } as never),
+  ).rejects.toThrow('Promo identities must be unique');
 });

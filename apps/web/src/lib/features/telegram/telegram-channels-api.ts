@@ -7,10 +7,8 @@ import type {
   ManagedPostsSyncResult,
   PaginatedResponse,
   ResetChannelScheduledPostsResult,
-  RescheduleChannelScheduledPostProgress,
-  RescheduleChannelScheduledPostsPlan,
-  RescheduleChannelScheduledPostsResult,
   ScheduleManagedPostsBatchPayload,
+  WorkspaceJobAdmission,
   TelegramChannelSyncProgressItem,
   TelegramChannelPerformanceHistory,
   TelegramChannelPerformanceHistoryRange,
@@ -584,7 +582,8 @@ export function createTelegramChannelsApi({
               background ? silentFeedbackConfig : undefined,
             )
           ).data,
-    schedulePostGroupSequence: async (
+    /** Plans the posts of a group as a server job. */
+    schedulePostGroupSequenceJob: async (
       groupId: string,
       payload: {
         startDate: string;
@@ -595,22 +594,18 @@ export function createTelegramChannelsApi({
         overwriteExistingScheduled?: boolean;
         includeFailed?: boolean;
       },
-      background = false,
-      onProgress?: BulkProgressHandler,
+      idempotencyKey: string,
     ) =>
-      onProgress
-        ? streamBulkAction(
-            `/telegram-channels/post-groups/${groupId}/schedule-sequence-stream`,
-            payload,
-            onProgress,
-          )
-        : (
-            await api.post<BulkActionResult>(
-              `/telegram-channels/post-groups/${groupId}/schedule-sequence`,
-              payload,
-              background ? silentFeedbackConfig : undefined,
-            )
-          ).data,
+      (
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/post-groups/${groupId}/schedule-sequence-jobs`,
+          payload,
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
+        )
+      ).data,
     publishManagedPost: async (
       channelId: string,
       postId: string,
@@ -673,44 +668,37 @@ export function createTelegramChannelsApi({
           `/telegram-channels/${channelId}/managed-posts/reset-scheduled-to-drafts`, { postIds },
         )
       ).data,
-    rescheduleChannelScheduledPosts: async (
+    /** Checks the whole schedule as a server job: it goes on when the page is closed. */
+    rescheduleChannelPostsJob: async (
       channelId: string,
-      postIds: string[],
-      onProgress: StreamProgressHandler<RescheduleChannelScheduledPostProgress>,
-      options?: { signal?: AbortSignal; onHeartbeat?: () => void },
+      idempotencyKey: string,
     ) =>
-      streamProgressAction<
-        RescheduleChannelScheduledPostsResult,
-        RescheduleChannelScheduledPostProgress
-      >(
-        `/telegram-channels/${channelId}/managed-posts/reschedule-all-stream`,
-        { postIds },
-        onProgress,
-        options,
-      ),
-    listChannelRescheduleCandidates: async (channelId: string) =>
       (
-        await api.get<RescheduleChannelScheduledPostsPlan>(
-          `/telegram-channels/${channelId}/reschedule-managed-posts-plan`,
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/${channelId}/managed-posts/reschedule-jobs`,
+          undefined,
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
         )
       ).data,
-    scheduleManagedPostsBatch: async (
+    /** Plans the posts as a server job: it goes on when the page is closed. */
+    scheduleManagedPostsBatchJob: async (
       channelId: string,
       payload: ScheduleManagedPostsBatchPayload,
-      onProgress?: BulkProgressHandler,
+      idempotencyKey: string,
     ) =>
-      onProgress
-        ? streamBulkAction(
-            `/telegram-channels/${channelId}/managed-posts/schedule-batch-stream`,
-            payload,
-            onProgress,
-          )
-        : (
-            await api.post<BulkActionResult>(
-              `/telegram-channels/${channelId}/managed-posts/schedule-batch`,
-              payload,
-            )
-          ).data,
+      (
+        await api.post<WorkspaceJobAdmission>(
+          `/telegram-channels/${channelId}/managed-posts/schedule-batch-jobs`,
+          payload,
+          {
+            ...silentFeedbackConfig,
+            headers: { "Idempotency-Key": idempotencyKey },
+          },
+        )
+      ).data,
     deleteManagedPost: async (channelId: string, postId: string) =>
       (
         await api.delete<TelegramManagedPost>(

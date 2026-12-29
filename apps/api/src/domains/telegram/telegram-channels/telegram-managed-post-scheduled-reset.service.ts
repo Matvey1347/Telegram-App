@@ -1,10 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import type {
-  RescheduleChannelScheduledPostsResult,
-  RescheduleChannelScheduledPostProgress,
-  ResetChannelScheduledPostsResult,
-} from '@telegram-system/shared';
+import type { ResetChannelScheduledPostsResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
@@ -12,7 +8,6 @@ import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { telegramChannelNotFound } from './telegram-posts.errors';
 import { ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
-import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
 import {
   loadBatchDependants,
   orderByDependants,
@@ -30,30 +25,7 @@ export class TelegramManagedPostScheduledResetService {
     private readonly revisions: TelegramManagedPostRevisionStore,
     private readonly groups: TelegramPostGroupsService,
     private readonly publication: TelegramManagedPostPublicationService,
-    private readonly rescheduler: TelegramManagedPostReschedulerService,
   ) {}
-
-  rescheduleChannelScheduledPosts(
-    userId: string,
-    channelId: string,
-    onProgress?: (
-      item: RescheduleChannelScheduledPostProgress,
-      current: number,
-      total: number,
-    ) => void,
-    postIds?: string[],
-  ): Promise<RescheduleChannelScheduledPostsResult> {
-    return this.rescheduler.rescheduleChannelScheduledPosts(
-      userId,
-      channelId,
-      onProgress,
-      postIds,
-    );
-  }
-
-  listChannelRescheduleCandidates(userId: string, channelId: string) {
-    return this.rescheduler.listChannelRescheduleCandidates(userId, channelId);
-  }
 
   async resetChannelScheduledPosts(
     userId: string,

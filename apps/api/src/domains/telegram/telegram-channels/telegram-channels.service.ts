@@ -72,7 +72,6 @@ export class TelegramChannelsService {
   scheduleManagedPostsBatch: TelegramManagedPostBulkService['scheduleManagedPostsBatch'];
   publishPostGroup: TelegramManagedPostGroupBulkService['publishPostGroup'];
   resetPostGroupToDrafts: TelegramManagedPostGroupBulkService['resetPostGroupToDrafts'];
-  schedulePostGroupSequence: TelegramManagedPostGroupBulkService['schedulePostGroupSequence'];
   deleteManagedPostsBatch: TelegramManagedPostDeletionService['deleteManagedPostsBatch'];
   syncManagedPosts: TelegramManagedPostRemoteSyncService['syncManagedPosts'];
   reorderManagedPostSidebar: TelegramManagedPostCommandService['reorderManagedPostSidebar'];
@@ -206,8 +205,6 @@ export class TelegramChannelsService {
     this.publishPostGroup = groupBulk.publishPostGroup.bind(groupBulk);
     this.resetPostGroupToDrafts =
       groupBulk.resetPostGroupToDrafts.bind(groupBulk);
-    this.schedulePostGroupSequence =
-      groupBulk.schedulePostGroupSequence.bind(groupBulk);
     this.deleteManagedPostsBatch =
       deletion.deleteManagedPostsBatch.bind(deletion);
     this.syncManagedPosts = remoteSync.syncManagedPosts.bind(remoteSync);

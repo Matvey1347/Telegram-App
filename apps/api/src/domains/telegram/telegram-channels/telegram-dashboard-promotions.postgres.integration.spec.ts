@@ -84,6 +84,13 @@ integration('VPs on the day board in PostgreSQL', () => {
         requestedCount: 1,
       };
       const running = await plan(-3, ['a', 'b'], [counter]);
+      await db.crossPromotionPlan.update({
+        where: { id: running.id },
+        data: { targets: [
+          { clientId: 'one', inviteLinkId: link.id, telegramChannelId: channel.id },
+          { clientId: 'two', inviteLinkId: link.id, telegramChannelId: channel.id },
+        ] },
+      });
       await plan(-3, ['unmeasured'], []);
       await plan(
         -3,

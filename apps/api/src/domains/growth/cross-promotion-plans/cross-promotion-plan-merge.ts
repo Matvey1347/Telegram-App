@@ -40,6 +40,48 @@ const uniqueBy = <T>(items: T[], key: (item: T) => string) => [
   ...new Map(items.map((item) => [key(item), item])).values(),
 ];
 
+/** Preserve repeats inside a plan while matching equivalent rows across plans. */
+function mergeTargets(target: MergeablePlan, source: MergeablePlan) {
+  const first = json<CrossPromotionTargetInput[]>(target.targets, []);
+  const second = json<CrossPromotionTargetInput[]>(source.targets, []);
+  const signature = (item: CrossPromotionTargetInput, plan: MergeablePlan) => {
+    const post = plan.publicationPost as CrossPromotionPlacementPost;
+    const publication = post.partnerPublications?.find(
+      ({ target: candidate }) =>
+        (!item.clientId || candidate?.clientId === item.clientId) &&
+        candidate?.telegramChannelId === item.telegramChannelId &&
+        candidate?.inviteLinkId === item.inviteLinkId &&
+        (candidate?.promoId ?? null) === (item.promoId ?? null),
+    );
+    return JSON.stringify([
+      item.telegramChannelId,
+      item.promoId ?? null,
+      item.inviteLinkId,
+      item.customPost ??
+        publication?.post ??
+        (post.partnerPostSource === 'CUSTOM'
+          ? post.partnerPublicationPost
+          : null) ??
+        null,
+    ]);
+  };
+  const counts = new Map<string, number>();
+  for (const item of first) {
+    const key = signature(item, target);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [
+    ...first,
+    ...second.filter((item) => {
+      const key = signature(item, source),
+        remaining = counts.get(key) ?? 0;
+      if (!remaining) return true;
+      counts.set(key, remaining - 1);
+      return false;
+    }),
+  ];
+}
+
 /** Only past, live direct exchanges of one CRM partner may be combined. */
 export function assertHistoricalMergeable(
   target: MergeablePlan,
@@ -147,14 +189,7 @@ export function combineHistoricalPlans(
       ...target.partnerChannelIds,
       ...source.partnerChannelIds,
     ]),
-    targets: uniqueBy(
-      [
-        ...json<CrossPromotionTargetInput[]>(target.targets, []),
-        ...json<CrossPromotionTargetInput[]>(source.targets, []),
-      ],
-      (item) =>
-        `${item.telegramChannelId}:${item.promoId ?? ''}:${item.inviteLinkId}`,
-    ),
+    targets: mergeTargets(target, source),
     publicationPost,
     placementPostIds: uniqueBy(
       [...targetPlacements, ...sourcePlacements],

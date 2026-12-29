@@ -35,7 +35,7 @@ export const isExplicitLater = (item: { post: TelegramSystemBotPostDraft; answer
 
 /** A promo picked in either window replaces the earlier deferral. */
 export const isExplicitPartnerLater = (target: CrossPromotionTargetInput) =>
-  target.partnerPostLater === true && !target.promoId;
+  target.partnerPostLater === true && !target.promoId && !target.customPost;
 
 type SubmitArgs = {
   form: CrossPromotionForm;
@@ -86,7 +86,7 @@ export function invalidCrossPromotionFields({
     if (!hasCrossPromotionPostContent(form.post) && !later({ post: form.post, answer: form.mainPublication?.answer })) invalid.push("Post text");
     if (form.targets.some((target) =>
       !target.telegramChannelId || (!(pendingAllowed && ready && form.outboundMode === "PROMO" && isExplicitPartnerLater(target)) &&
-        (!target.inviteLinkId || (form.outboundMode === "PROMO" && !target.promoId)))
+        (!target.inviteLinkId || (form.outboundMode === "PROMO" && !target.promoId && !(target.customPost && hasCrossPromotionPostContent(target.customPost)))))
     )) invalid.push("Partner channel, invite link or promo");
     if (form.targets.length && form.outboundMode === "CUSTOM" && !hasCrossPromotionPostContent(form.outboundPost)) {
       invalid.push("Outbound post");

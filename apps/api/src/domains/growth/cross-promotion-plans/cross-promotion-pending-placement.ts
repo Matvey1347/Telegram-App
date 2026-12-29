@@ -314,9 +314,11 @@ export function planWithPublication(
   const { target } = dto;
   const known = targets.some(
     (item) =>
-      item.telegramChannelId === target?.telegramChannelId &&
-      item.inviteLinkId === target.inviteLinkId &&
-      (item.promoId ?? null) === (target.promoId ?? null),
+      target?.clientId
+        ? item.clientId === target.clientId
+        : item.telegramChannelId === target?.telegramChannelId &&
+          item.inviteLinkId === target.inviteLinkId &&
+          (item.promoId ?? null) === (target.promoId ?? null),
   );
   const [item] = publications;
   const placements = publications.flatMap((added) => added.placements);

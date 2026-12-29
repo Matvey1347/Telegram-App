@@ -223,6 +223,18 @@ describe('TelegramPostScheduleBatchJob', () => {
     });
   });
 
+  it('takes a group larger than one batch in parts', async () => {
+    const ids = Array.from({ length: 51 }, (_, i) => `p${i}`);
+    const { run, calls } = setup(
+      ids.map((id, i) =>
+        item(id, new Date(Date.UTC(2100, 0, 1 + i)).toISOString()),
+      ),
+      ids.map((id) => row(id)),
+    );
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(calls.map((batch) => batch.length)).toEqual([50, 1]);
+  });
+
   it('ends without a change when the author lost the right', async () => {
     const { run, calls, authorize } = setup([item('a', at(10))], [row('a')]);
     authorize.mockRejectedValue(new ForbiddenException());
@@ -247,8 +259,13 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
   });
 
   /** `asked` is the schedule at the request, `now` what became of it since. */
-  function real(asked: Schedule, now: Schedule = asked, takenBack = '') {
-    const h = setupBatchSchedule(false, 3);
+  function real(
+    asked: Schedule,
+    now: Schedule = asked,
+    takenBack = '',
+    extra = 3,
+  ) {
+    const h = setupBatchSchedule(false, extra);
     const post = (id: string) => h.rows.find((r) => r.id === id)!;
     const plan = (id: string, scheduledAt: Date | null) =>
       Object.assign(post(id), {
@@ -293,7 +310,12 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
             ),
         },
       );
-    return { run, plan, time: (id: string) => post(id).scheduledAt };
+    return {
+      run,
+      plan,
+      rows: h.rows,
+      time: (id: string) => post(id).scheduledAt,
+    };
   }
   const codes = (
     result: Awaited<ReturnType<TelegramPostScheduleBatchJob['run']>>,
@@ -374,6 +396,37 @@ describe('TelegramPostScheduleBatchJob with the real batch', () => {
     ]);
     expect([h.time('target'), h.time('source')]).toEqual([day(12), day(13)]);
     expect(codes(result)).toEqual({ 'other-0': TAKEN });
+  });
+
+  it('shifts a group larger than one batch by one place', async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `other-${i}`);
+    const place = (i: number) => new Date(Date.UTC(2100, 1, 1 + i, 10));
+    const h = real(
+      Object.fromEntries(ids.map((id, i) => [id, place(i)])),
+      undefined,
+      '',
+      ids.length,
+    );
+    const result = await h.run(ids.map((id, i) => ask(id, place(i + 1))));
+    // The last of the first batch waits until its time is free.
+    expect(result).toEqual({ status: 'SUCCEEDED' });
+    expect(ids.map(h.time)).toEqual(ids.map((_, i) => place(i + 1)));
+  });
+
+  it('moves a post whose link comes from the next part of a large group', async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `other-${i}`);
+    const place = (i: number, hour = 10) =>
+      new Date(Date.UTC(2100, 1, 1 + i, hour));
+    const h = real(
+      Object.fromEntries(ids.map((id, i) => [id, place(i)])),
+      undefined,
+      '',
+      ids.length,
+    );
+    h.rows.find(({ id }) => id === 'other-50')!.text = '[x](tg-post:other-49)';
+    const result = await h.run(ids.map((id, i) => ask(id, place(i + 1, 12))));
+    expect(result).toEqual({ status: 'SUCCEEDED' });
+    expect(ids.map(h.time)).toEqual(ids.map((_, i) => place(i + 1, 12)));
   });
 
   it('holds a post back only while its neighbour keeps the time', async () => {
@@ -521,9 +574,22 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
         ]),
       }),
     };
+    const groups = {
+      planPostGroupSequence: jest.fn().mockResolvedValue({
+        channel: { id: 'c7', title: 'Group channel' },
+        posts: [
+          {
+            post: row('g'),
+            scheduledAt: at(9),
+            longTextMode: 'CAPTION_THEN_TEXT',
+          },
+        ],
+      }),
+    };
     const service = new TelegramPostScheduleBatchAdmissionService(
       { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('w1') } as never,
       bulk as never,
+      groups as never,
       jobs as never,
     );
     const items = [
@@ -534,6 +600,13 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
       jobs,
       bulk,
       admit: () => service.admit('u1', 'c1', { items }, 'key-12345'),
+      admitSequence: () =>
+        service.admitSequence(
+          'u1',
+          'g1',
+          { startDate: '2100-01-01', time: '09:00', intervalDays: 1 },
+          'key-12345',
+        ),
     };
   };
 
@@ -553,6 +626,22 @@ describe('TelegramPostScheduleBatchAdmissionService', () => {
         },
         total: 2,
         deadlineAt: new Date(at(10)),
+      }),
+    );
+  });
+
+  it('hands the planned times of a group to the same job', async () => {
+    const { admitSequence, jobs } = make();
+    await admitSequence();
+    expect(jobs.admit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'posts.schedule_batch',
+        subject: { type: 'TELEGRAM_CHANNEL', id: 'c7', title: 'Group channel' },
+        payload: {
+          askedAt: expect.any(String) as string,
+          items: [{ ...item('g', at(9)), longTextMode: 'CAPTION_THEN_TEXT' }],
+        },
+        total: 1,
       }),
     );
   });
