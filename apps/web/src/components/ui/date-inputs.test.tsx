@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { DateInput, DateRangeInput } from "./date-inputs";
 
 describe("date picker month arrows", () => {
+  it("does not offer clearing a required date", () => {
+    render(<DateInput required value="2026-12-01" onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button"));
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+  });
   it("uses the supplied local today for the Today shortcut", () => {
     const change = vi.fn();
     render(<DateInput value="2026-12-01" todayDate="2026-12-22" onChange={change} />);

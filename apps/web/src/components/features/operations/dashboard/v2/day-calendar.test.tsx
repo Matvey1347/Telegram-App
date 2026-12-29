@@ -97,8 +97,8 @@ describe("board channels", () => {
         wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>,
       });
       expect(result.current.days[0]).toBe("2026-12-01");
-      vi.setSystemTime(new Date("2026-12-23T00:01:00Z"));
-      act(() => result.current.refreshNow());
+      act(() => vi.advanceTimersByTime(120_000));
+      expect(result.current.now.toISOString()).toBe("2026-12-23T00:00:00.050Z");
       expect(result.current.days[0]).toBe("2026-12-01");
     } finally { vi.useRealTimers(); }
   });
@@ -183,7 +183,7 @@ describe("board channels", () => {
       expect(result.current.now.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T10:00:00Z"));
       act(() => { vi.advanceTimersByTime(3_600_000); });
       expect(result.current.now.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T11:00:00Z"));
-      expect(vi.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(1); // The next local midnight still needs one wake-up.
     } finally { read.mockReturnValue({}); vi.useRealTimers(); }
   });
 

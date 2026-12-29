@@ -227,13 +227,13 @@ export function DateInput({ triggerLabel, todayDate, ...props }: React.InputHTML
                 })}
               </div>
               <div className="mt-2 flex justify-between text-xs">
-                <button
+                {!props.required && <button
                   type="button"
                   className="text-neutral-400 hover:text-white"
                   onClick={() => commit("")}
                 >
                   {ui.clear}
-                </button>
+                </button>}
                 <button
                   type="button"
                   className="text-blue-300 hover:text-blue-200"

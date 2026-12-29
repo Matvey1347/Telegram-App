@@ -5,6 +5,7 @@ import { useAdSalesChannels } from "@/components/features/growth/ad-sales/use-ad
 import { useAuth } from "@/hooks/use-auth";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 import { useDashboardCalendar } from "@/lib/features/telegram/use-dashboard-calendar";
+import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { boardDays, boardRange, calendarItems } from "./day-calendar-model";
 import { useChannelOrder } from "./use-channel-order";
 import { useWakeAt } from "./use-wake-at";
@@ -22,6 +23,7 @@ export function useDayCalendar(skip = 0, selected?: string | null) {
     return () => document.removeEventListener("visibilitychange", refresh);
   }, [refreshNow]);
   const today = boardDays(timezone, now)[0];
+  const tomorrow = boardDays(timezone, now)[1];
   const days = useMemo(() => boardDays("UTC", new Date(Date.parse(`${selected ?? today}T12:00:00Z`) + skip * 86_400_000)), [today, skip, selected]);
   const range = useMemo(() => boardRange(days, timezone), [days, timezone]);
   const { query: channelsQuery, channels: owned, saleableChannels } = useAdSalesChannels(true);
@@ -38,7 +40,7 @@ export function useDayCalendar(skip = 0, selected?: string | null) {
       .filter(({ state }) => state === "AVAILABLE").map(({ scheduledAt }) => Date.parse(scheduledAt)).filter((time) => time > now.getTime());
     return ahead.length ? ahead.reduce((a, b) => Math.min(a, b)) : null;
   }, [calendar.data, now]);
-  useWakeAt(nextSlot, refreshNow);
+  useWakeAt(Math.min(nextSlot ?? Infinity, zonedDateTimeToUtc(tomorrow, "00:00", timezone).getTime()), refreshNow);
   return {
     now, refreshNow, timezone, days, channels, items, networks,
     postableChannels: saleableChannels,

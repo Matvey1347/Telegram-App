@@ -80,7 +80,7 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
     const grid = gridRef.current;
     const column = grid?.querySelector<HTMLElement>("[data-start]");
     if (grid) grid.scrollLeft = column ? column.offsetLeft - 50 : 0;
-  }, [current, day, mode]);
+  }, [current, day, mode, calendar.loading, calendar.failed]);
 
   const actions = dayAction ? [] : createActionsFor(workspace?.access).filter(({ kind }) => PLACE_KINDS.includes(kind));
   // Posts and sales need the right to post in this very channel; their own windows leave such channels out.
@@ -135,16 +135,16 @@ export function DayBoard({ calendar, onOpenSale, dayAction, onNavigate }: {
   return (
     <section aria-label={ru ? "Доска дня" : "Day board"} className={styles.board}>
       <div className={styles.head}>
-        <h2>{board.free ? `${ru ? "Свободно" : "Free:"} ${freeText}` : ru ? "Свободных мест нет" : "No free slots"}</h2>
-        <button type="button" className={styles.link} onClick={() => setMode(mode === "ads" ? "all" : "ads")}>
+        <h2>{calendar.loading || calendar.failed ? (ru ? "Доска дня" : "Day board") : board.free ? `${ru ? "Свободно" : "Free:"} ${freeText}` : ru ? "Свободных мест нет" : "No free slots"}</h2>
+        <button type="button" className={styles.link} disabled={calendar.loading || calendar.failed} onClick={() => setMode(mode === "ads" ? "all" : "ads")}>
           {mode === "ads" ? (ru ? "Все слоты" : "All slots") : (ru ? "Реклама" : "Ads")}
         </button>
-        {!dayAction && <button type="button" className={styles.link} disabled={!channels.length} onClick={() => setWeek(true)}>{ru ? "Вся неделя" : "Full week"}</button>}
+        {!dayAction && <button type="button" className={styles.link} disabled={!channels.length || calendar.loading || calendar.failed} onClick={() => setWeek(true)}>{ru ? "Вся неделя" : "Full week"}</button>}
       </div>
       {onNavigate && <div className={styles.navigation}>
           <button type="button" aria-label={ru ? "Предыдущий день" : "Previous day"} onClick={() => navigate(previous.toISOString().slice(0, 10))}>‹</button>
-          <DateInput key={day} aria-label={ru ? "День" : "Day"} triggerLabel={ru ? "Выбрать день" : "Choose day"} todayDate={today} value={day} onChange={(event) => { if (event.target.value) navigate(event.target.value); }} />
-          <button type="button" aria-label={ru ? "Вернуться к сегодня" : "Go to today"} onClick={() => navigate(today)}>{ru ? "Сегодня" : "Today"}</button>
+          <DateInput key={day} required aria-label={ru ? "День" : "Day"} triggerLabel={ru ? "Выбрать день" : "Choose day"} todayDate={today} value={day} onChange={(event) => { if (event.target.value) navigate(event.target.value); }} />
+          <button type="button" aria-label={ru ? "Вернуться к сегодня" : "Go to today"} onClick={() => { refreshNow(); navigate(channelLocalDateKey(new Date(), timezone)); }}>{ru ? "Сегодня" : "Today"}</button>
       </div>}
       {calendar.failed ? <ErrorState text={ru ? "Не удалось загрузить календарь дня" : "Could not load the day calendar"} onRetry={calendar.retry} />
         : calendar.loading ? <Skeleton className={styles.calendarLoading} /> : <>

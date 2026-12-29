@@ -71,13 +71,33 @@ describe("day board", () => {
 
   it("keeps navigation available when a date fails to load", () => {
     const navigate = vi.fn();
+    vi.setSystemTime(new Date(at("11:20")));
     render(<QueryClientProvider client={new QueryClient()}><DayBoard onNavigate={navigate} calendar={{
       now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-01"],
       channels: [], postableChannels: [], items: [], failed: true, retry: vi.fn(),
     } as unknown as DayCalendar} /></QueryClientProvider>);
     expect(screen.getByText("Could not load the day calendar")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "No free slots" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go to today" }));
     expect(navigate).toHaveBeenCalledWith("2026-12-22");
+  });
+
+  it("does not report availability or offer the week view while loading", () => {
+    show({ loading: true }, [], [], "as is");
+    expect(screen.queryByRole("heading", { name: "No free slots" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Full week" })).toBeDisabled();
+  });
+
+  it("returns to the current day even if the page stayed open past midnight", () => {
+    const navigate = vi.fn(), refreshNow = vi.fn();
+    vi.setSystemTime(new Date(at("00:01", 23)));
+    render(<QueryClientProvider client={new QueryClient()}><DayBoard onNavigate={navigate} calendar={{
+      now: new Date(at("23:59", 22)), refreshNow, timezone: "UTC", days: ["2026-12-01"],
+      channels: [], postableChannels: [], items: [],
+    } as unknown as DayCalendar} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Go to today" }));
+    expect(navigate).toHaveBeenCalledWith("2026-12-23");
+    expect(refreshNow).toHaveBeenCalled();
   });
 
   it("keeps the filter and navigation focus while loading another day", () => {
@@ -97,6 +117,19 @@ describe("day board", () => {
     expect(previous).toHaveFocus();
     rerender(board(false));
     expect(screen.getByRole("button", { name: "All slots" })).toBeVisible();
+  });
+
+  it("scrolls to the current time after the calendar finishes loading", () => {
+    const offset = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockReturnValue(500);
+    try {
+      const calendar = { now: new Date(at("11:20")), refreshNow: vi.fn(), timezone: "UTC", days: ["2026-12-22"],
+        channels: [{ id: "city", title: "City" }], postableChannels: [], items: [], slots: { city: [slot("12:00")] } } as unknown as DayCalendar;
+      const client = new QueryClient();
+      const board = (loading: boolean) => <QueryClientProvider client={client}><DayBoard calendar={{ ...calendar, loading }} /></QueryClientProvider>;
+      const { rerender, container } = render(board(true));
+      rerender(board(false));
+      expect(container.querySelector("[data-mode]")!.scrollLeft).toBe(450);
+    } finally { offset.mockRestore(); }
   });
 
   it("shows historical entries without opening editors or offering past slots", () => {
