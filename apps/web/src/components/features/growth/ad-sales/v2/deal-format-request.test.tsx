@@ -87,3 +87,11 @@ it("asks to load the deal again when somebody else has changed the format since"
   await waitFor(() => expect(sent()).toHaveLength(1));
   expect(await screen.findByRole("button", { name: /Reload/ })).toBeVisible();
 });
+
+it("explains in the window why a post waiting in Telegram cannot be moved now, and keeps the time typed", async () => {
+  open({ type: "error", code: "AD_POST_MOVE_TOO_CLOSE", message: "x" });
+  changeTime();
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(inWindow()).toEqual([expect.stringContaining("more than 10 minutes ahead")]));
+  expect(screen.getByLabelText("Time")).toHaveValue("15:30");
+});
